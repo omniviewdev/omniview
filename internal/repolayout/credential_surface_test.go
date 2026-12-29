@@ -16,11 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The records are the one door to a plugin's records: OwnerView settles an erasure that an uninstall of the plugin left owed
-// before it hands out a view. The store is held only by CredentialRecords, in a field that is not exported. What would make
-// that a convention is something that this package exports and that hands the store, or a key custody, on: a method that
-// returns it, an exported field, an embedded one, a type that is the store, a variable that holds it. The compiler lets any
-// of them through, so this test reads the exported declarations of the package and fails on one.
+// The records (backend/pkg/plugin) are the one door to a plugin's records: OwnerView settles an erasure that an uninstall of
+// the plugin left owed before it hands out a view. The store is held only by CredentialRecords, in a field that is not
+// exported, and the wiring (backend/pkg/credentials) keeps none. What would make that a convention is something that either
+// package exports and that hands the store, or a key custody, on: a method that returns it, an exported field, an embedded
+// one, a type that is the store, a variable that holds it. The compiler lets any of them through, so these tests read the
+// exported declarations of both packages and fail on one.
 
 const (
 	surfaceStorePath   = "github.com/omniviewdev/omniview/internal/credentialstore"
@@ -191,6 +192,68 @@ func TestNothingThePackageExportsHandsOnTheCredentialStoreOrACustody(t *testing.
 		t.Error(violation + ": the store is reached only through CredentialRecords.OwnerView, which settles an owed erasure first. " +
 			"Do not export a way to the store or to a custody; take what a reader needs from OwnerRecords, or add it there.")
 	}
+}
+
+// exportedNames lists what a Go file exports: functions, types, variables, constants, and the methods of exported types.
+func exportedNames(name string, source []byte) ([]string, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var exported []string
+	add := func(names ...*ast.Ident) {
+		for _, id := range names {
+			if id.IsExported() {
+				exported = append(exported, id.Name)
+			}
+		}
+	}
+	for _, declaration := range file.Decls {
+		switch d := declaration.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				add(d.Name)
+			} else if receiver := typeName(d.Recv.List[0].Type); ast.IsExported(receiver) && d.Name.IsExported() {
+				exported = append(exported, receiver+"."+d.Name.Name)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				add(specNames(spec)...)
+			}
+		}
+	}
+	return exported, nil
+}
+
+// specNames are the names that a type, variable or constant declaration gives.
+func specNames(spec ast.Spec) []*ast.Ident {
+	switch s := spec.(type) {
+	case *ast.TypeSpec:
+		return []*ast.Ident{s.Name}
+	case *ast.ValueSpec:
+		return s.Names
+	}
+	return nil
+}
+
+// The audit above reads what a declaration names, not what its type is inferred to be, so the wiring, which holds the store
+// and the custody, is also held to what it exports by name. Every file counts, whatever its build constraints say.
+func TestTheWiringExportsOnlyItsThreeFunctions(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join("..", "..", wiringDirectory))
+	require.NoError(t, err)
+	var exported []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		source, readErr := os.ReadFile(filepath.Join("..", "..", wiringDirectory, entry.Name()))
+		require.NoError(t, readErr)
+		found, parseErr := exportedNames(entry.Name(), source)
+		require.NoError(t, parseErr)
+		exported = append(exported, found...)
+	}
+	assert.ElementsMatch(t, []string{"DevelopmentInstance", "GraphKeys", "Wire"}, exported,
+		"%s exports these three and no more: what else it holds can open the store or choose a custody", wiringDirectory)
 }
 
 // The audit itself: it finds each way that an exported declaration can hand the store on, and nothing that a view hands out.

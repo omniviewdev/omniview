@@ -243,7 +243,8 @@ func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *test
 
 // An import list says which packages may use the store and the custody, not for what: the records import both and must
 // never choose a custody or open a store. So the three functions that do are named in the wiring alone, and in the
-// package that declares each.
+// package that declares each. The limit: a function of an owning package that wraps one of the three is called there
+// without an import, so this rule sees neither the wrapper nor who calls it. There is none today.
 func credentialConstructors() map[string][]string {
 	return map[string][]string{
 		storeImportPath: {"Open"},
