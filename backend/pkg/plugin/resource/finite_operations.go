@@ -37,6 +37,12 @@ type sourceEpochSnapshot struct {
 
 // operationGeneration joins native plugin ownership to the actual invocation.
 // A target label is never consulted for authorization, lookup, or source access.
+// The host's refusals of a call whose connection changes under it. A plugin's own error is neither, whatever its class.
+var (
+	errRouteChanging = resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+	errRouteChanged  = resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed.")
+)
+
 func (c *controller) operationGeneration(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ResourceProvider, *pluginState, context.Context, func(), error) {
 	return c.operationGenerationExpected(ctx, pluginID, route, nil)
 }
@@ -65,7 +71,7 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 	}
 	if generation.sourceTransitioning(route.Connection) {
 		c.pluginsMu.RUnlock()
-		return nil, nil, nil, nil, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+		return nil, nil, nil, nil, errRouteChanging
 	}
 	epoch := sourceEpochSnapshot{Connection: route.Connection, Epoch: generation.sourceEpoch[route.Connection]}
 	provider := generation.provider
@@ -98,10 +104,10 @@ func (c *controller) currentGenerationLocked(ctx context.Context, pluginID strin
 		return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
 	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceEpoch[epoch.Connection] != epoch.Epoch {
-		return resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed.")
+		return errRouteChanged
 	}
 	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceTransitioning(epoch.Connection) {
-		return resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+		return errRouteChanging
 	}
 	return nil
 }

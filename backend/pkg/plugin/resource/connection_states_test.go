@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -231,4 +234,161 @@ func TestAStartThatBeginsDuringASilentReadIsSaidToBeConnecting(t *testing.T) {
 		time.Sleep(silenceFollowTimeout) // The plugin is asked once more, and then given up.
 		synctest.Wait()
 	})
+}
+
+// A window that reads while another loads the list reads the connections as unanswered. A load that a person asked for tells
+// no other window, so the plugin is asked once more when the change is over, and the windows read again.
+func TestAWindowThatReadDuringALoadIsToldWhenTheChangeIsOver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, emitter := newTestControllerWithEmitter(t)
+		listed := []types.Connection{{ID: "one", Name: "one"}}
+		provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: answersConnected}
+		provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+		provider.ListConnectionsFunc = provider.NativeConnectionsFunc
+		provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+			time.Sleep(connectionReadTimeout + time.Second)
+			return listed, nil
+		}
+		registerMockPlugin(ctrl, "slow", provider)
+		ctrl.connections["slow"] = listed
+		takenToRun(ctrl, "slow", "one")
+		loaded := make(chan struct{})
+		go func() {
+			defer close(loaded)
+			_, err := ctrl.LoadConnections(testInvocationContext(), "slow")
+			assert.NoError(t, err)
+		}()
+		synctest.Wait()
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		require.True(t, states["slow"][0].Unanswered)
+		told := emitter.CountEvents("slow/connection/sync")
+		<-loaded
+		time.Sleep(silenceFollowTimeout)
+		synctest.Wait()
+		require.Equal(t, told+1, emitter.CountEvents("slow/connection/sync"))
+	})
+}
+
+func answersConnected(context.Context, string) (types.ConnectionStatus, error) {
+	return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+}
+
+// exited is the backend of a process that has ended and is not loaded again yet.
+type exited struct{ plugintypes.PluginBackend }
+
+func (exited) Exited() bool { return true }
+
+// A plugin that is stopped, retired or dead while it is read answers with whatever its end makes of the call. That is no
+// failure of the read of the other plugins, and a plugin that is gone when the read ends is left out of it.
+func TestAPluginThatEndsWhileItIsReadCostsNoOtherPlugin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// end ends the plugin, from within the call that asks for a state.
+		end    func(ctx context.Context, ctrl *controller) (types.ConnectionStatus, error)
+		isGone bool
+	}{
+		"stopped": {isGone: true, end: func(ctx context.Context, ctrl *controller) (types.ConnectionStatus, error) {
+			go func() { _ = ctrl.OnPluginStop("ending", defaultMeta()) }()
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}},
+		"its transport is retired": {end: func(_ context.Context, ctrl *controller) (types.ConnectionStatus, error) {
+			ctrl.pluginsMu.Lock()
+			defer ctrl.pluginsMu.Unlock()
+			ctrl.plugins["ending"].provider = nil
+			return answersConnected(context.Background(), "")
+		}},
+		"its process is dead": {end: func(_ context.Context, ctrl *controller) (types.ConnectionStatus, error) {
+			ctrl.pluginsMu.Lock()
+			defer ctrl.pluginsMu.Unlock()
+			ctrl.plugins["ending"].backend = exited{}
+			return types.ConnectionStatus{}, errors.New("transport is closing")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _ := newTestControllerWithEmitter(t)
+				ending := &readinessTestProvider{mockProvider: connectionOverlayTestProvider()}
+				ending.statusFunc = func(ctx context.Context, _ string) (types.ConnectionStatus, error) { return tc.end(ctx, ctrl) }
+				registerMockPlugin(ctrl, "ending", ending)
+				registerMockPlugin(ctrl, "other", &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: answersConnected})
+				for _, plugin := range []string{"ending", "other"} {
+					ctrl.connections[plugin] = []types.Connection{{ID: "one", Name: "one"}, {ID: "two", Name: "two"}}
+					takenToRun(ctrl, plugin, "one", "two")
+				}
+
+				states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+				require.NoError(t, err)
+				require.Len(t, states["other"], 2)
+				for _, state := range states["other"] {
+					require.Equal(t, types.ConnectionStatusConnected, state.Readiness)
+				}
+				if tc.isGone {
+					require.NotContains(t, states, "ending")
+				} else {
+					require.Len(t, states["ending"], 2)
+					for _, state := range states["ending"] {
+						require.NotEqual(t, types.ConnectionStatusConnected, state.Readiness)
+					}
+				}
+				time.Sleep(silenceFollowTimeout)
+				synctest.Wait()
+			})
+		})
+	}
+}
+
+// A change of a connection that ends while its state is asked for makes the answer worthless, not the read: it is asked again.
+func TestAChangeThatEndsDuringTheAskCostsNoRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		var changed atomic.Bool
+		provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider()}
+		provider.statusFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+			if changed.CompareAndSwap(false, true) {
+				ctrl.pluginsMu.Lock()
+				defer ctrl.pluginsMu.Unlock()
+				state := ctrl.plugins["changed"]
+				if state.sourceEpoch == nil {
+					state.sourceEpoch = map[string]uint64{}
+				}
+				state.sourceEpoch[id]++
+				state.borrowableStarts[id] = state.sourceEpoch[id]
+			}
+			return answersConnected(ctx, id)
+		}
+		registerMockPlugin(ctrl, "changed", provider)
+		ctrl.connections["changed"] = []types.Connection{{ID: "one", Name: "one"}}
+		takenToRun(ctrl, "changed", "one")
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		require.Equal(t, types.ConnectionStatusConnected, states["changed"][0].Readiness)
+	})
+}
+
+// What a plugin itself says to a read of a state is its word, also with the class the host has for a changing connection: it
+// is not asked again until it counts as silent.
+func TestAPluginsOwnRefusalIsNotTakenForAChange(t *testing.T) {
+	for _, code := range []string{"UNAVAILABLE", "RESET_REQUIRED"} {
+		t.Run(code, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _ := newTestControllerWithEmitter(t)
+				refusal := resource.NewError(code, "The plugin's own word.")
+				registerMockPlugin(ctrl, "own", &readinessTestProvider{
+					mockProvider: connectionOverlayTestProvider(),
+					statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+						return types.ConnectionStatus{}, refusal
+					},
+				})
+				ctrl.connections["own"] = []types.Connection{{ID: "one", Name: "one"}}
+
+				begun := time.Now()
+				_, err := ctrl.GetAllConnectionStates(testInvocationContext())
+				require.ErrorContains(t, err, "The plugin's own word.")
+				require.Zero(t, time.Since(begun))
+			})
+		})
+	}
 }

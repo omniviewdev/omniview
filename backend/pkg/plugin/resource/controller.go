@@ -1830,6 +1830,11 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 	if failure != nil {
 		return nil, failure
 	}
+	for pluginID := range result {
+		if read.generation(pluginID) == nil {
+			delete(result, pluginID) // It was stopped while it was read.
+		}
+	}
 	return result, nil
 }
 
@@ -1876,6 +1881,7 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 	c := read.ctrl
 	reading, cancel := context.WithTimeout(ctx, read.limit)
 	defer cancel()
+	process := read.generation(pluginID)
 	conns := c.displayed(pluginID, connections)
 	states := make([]ConnectionState, 0, len(conns))
 	isSilent := false
@@ -1890,7 +1896,8 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 			// A start that began while the plugin was asked is answered without it.
 			cs, isAnswered, err = read.ask(ctx, reading, pluginID, conn, isSilent)
 		}
-		if !isAnswered {
+		// What a process that has ended, or is ending, answers is no word of the plugin, and no failure of the others' read.
+		if !isAnswered || err != nil && !read.discovery && ctx.Err() == nil && read.isOver(pluginID, process) {
 			cs, err = read.silent(pluginID, conn), nil
 		}
 		if err != nil {
@@ -1936,13 +1943,13 @@ func (read connectionRead) ask(
 	return state, err == nil || read.discovery || ctx.Err() != nil || time.Now().Before(until), err
 }
 
-// state is the state of a connection. The route of one that is changing, which for a load lasts until the list has come, cannot
-// be read: a window's read asks again, so that a change that ends in time costs no row, and one that does not costs no more
-// than a plugin that says nothing.
+// state is the state of a connection. One that is changing, which for a load lasts until the list has come, cannot be read:
+// a window's read asks again, so that a change that ends in time costs no row, and one that does not costs no more than a
+// plugin that says nothing.
 func (read connectionRead) state(ctx context.Context, pluginID string, conn types.Connection) (ConnectionState, error) {
 	for {
 		state, err := read.ctrl.connectionState(ctx, pluginID, conn)
-		if !read.isChanging(err, pluginID, conn.ID) {
+		if read.discovery || !errors.Is(err, errRouteChanging) && !errors.Is(err, errRouteChanged) {
 			return state, err
 		}
 		select {
@@ -1953,16 +1960,13 @@ func (read connectionRead) state(ctx context.Context, pluginID string, conn type
 	}
 }
 
-// isChanging says that a window's read of a connection failed because its route is changing.
-func (read connectionRead) isChanging(err error, pluginID, connectionID string) bool {
-	if read.discovery || resource.ErrorCode(err) != sourceReadUnavailableCode {
-		return false
-	}
+// isOver says that the process of the plugin that was asked has ended or is ending.
+func (read connectionRead) isOver(pluginID string, process *pluginState) bool {
 	c := read.ctrl
 	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	generation := c.plugins[pluginID]
-	return generation != nil && generation.sourceTransitioning(connectionID)
+	isRetired := process == nil || c.plugins[pluginID] != process || process.provider == nil || process.ctx.Err() != nil
+	c.pluginsMu.RUnlock()
+	return isRetired || process.backend != nil && process.backend.Exited()
 }
 
 // silent is what the host says of a connection whose plugin did not say its state: what it knows itself. One that it takes to
@@ -2010,7 +2014,8 @@ func (read connectionRead) followSilence(pluginID string, conn types.Connection)
 		ctx, cancel := context.WithTimeout(invocation.HostContext(generation.ctx), silenceFollowTimeout)
 		defer cancel()
 		defer context.AfterFunc(quit, cancel)()
-		if _, err := c.connectionState(ctx, pluginID, conn); err == nil {
+		// A change is waited out: the load that makes it need not tell the windows when it is over.
+		if _, err := read.state(ctx, pluginID, conn); err == nil {
 			c.emitConnectionSync(pluginID)
 		}
 	})
