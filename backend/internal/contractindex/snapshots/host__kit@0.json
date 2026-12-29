@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 71,
+  "revision": 72,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f6ed40d15a4406a8ba2a608331898c6457a4fdf57cca78b49cc7c4e6a9e99b95",
+  "digest": "sha256:a93803abe1cc9a90c9296edee16978b664bb54fbe7202aacdaa5d9db2900d5d7",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2274,6 +2274,14 @@
       "since": 0
     },
     {
+      "key": "export:Picture",
+      "since": 72
+    },
+    {
+      "key": "export:PictureProps",
+      "since": 72
+    },
+    {
       "key": "export:Pipeline",
       "since": 0
     },
@@ -3472,6 +3480,14 @@
     {
       "key": "export:UnitId",
       "since": 0
+    },
+    {
+      "key": "export:ValueChange",
+      "since": 72
+    },
+    {
+      "key": "export:ValueChangeProps",
+      "since": 72
     },
     {
       "key": "export:ValuePicker",
@@ -9842,6 +9858,10 @@
       "since": 15
     },
     {
+      "key": "member:LegendItem.id",
+      "since": 72
+    },
+    {
       "key": "member:LegendItem.label",
       "since": 0
     },
@@ -9868,6 +9888,14 @@
     {
       "key": "member:LegendProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:LegendProps.onSelect",
+      "since": 72
+    },
+    {
+      "key": "member:LegendProps.selected",
+      "since": 72
     },
     {
       "key": "member:LevelMeterProps.caption",
@@ -12934,6 +12962,34 @@
       "since": 0
     },
     {
+      "key": "member:PictureProps.alt",
+      "since": 72
+    },
+    {
+      "key": "member:PictureProps.children",
+      "since": 72
+    },
+    {
+      "key": "member:PictureProps.crop",
+      "since": 72
+    },
+    {
+      "key": "member:PictureProps.height",
+      "since": 72
+    },
+    {
+      "key": "member:PictureProps.onOpen",
+      "since": 72
+    },
+    {
+      "key": "member:PictureProps.src",
+      "since": 72
+    },
+    {
+      "key": "member:PictureProps.width",
+      "since": 72
+    },
+    {
       "key": "member:PipelineProps.columns",
       "since": 0
     },
@@ -15426,6 +15482,10 @@
       "since": 0
     },
     {
+      "key": "member:StackBarPart.id",
+      "since": 72
+    },
+    {
       "key": "member:StackBarPart.label",
       "since": 0
     },
@@ -15454,8 +15514,20 @@
       "since": 0
     },
     {
+      "key": "member:StackBarProps.onSelect",
+      "since": 72
+    },
+    {
       "key": "member:StackBarProps.parts",
       "since": 0
+    },
+    {
+      "key": "member:StackBarProps.pending",
+      "since": 72
+    },
+    {
+      "key": "member:StackBarProps.selected",
+      "since": 72
     },
     {
       "key": "member:StackBarProps.size",
@@ -17536,6 +17608,18 @@
     {
       "key": "member:UNIT_DIMENSIONS.length",
       "since": 0
+    },
+    {
+      "key": "member:ValueChangeProps.from",
+      "since": 72
+    },
+    {
+      "key": "member:ValueChangeProps.mono",
+      "since": 72
+    },
+    {
+      "key": "member:ValueChangeProps.to",
+      "since": 72
     },
     {
       "key": "member:ValuePickerOption.description",

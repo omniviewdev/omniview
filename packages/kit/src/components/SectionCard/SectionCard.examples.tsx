@@ -169,6 +169,11 @@ export const FlushTable = () => (
   </SectionCard>
 );
 
+/** The mark of what the section is about, and a count: the count keeps its box. */
+export const WithMarkAndCount = () => (
+  <SectionCard title="Connections" count={5} mark={{ icon: 'server' }} />
+);
+
 /** The same look at the next level: a section below a section of the page is an h3, and an h4 below that. */
 export const LevelThree = () => (
   <SectionCard title="Containers" level={3} count={2} pad>

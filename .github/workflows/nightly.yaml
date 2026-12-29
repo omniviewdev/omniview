@@ -8,7 +8,6 @@ on:
 permissions:
   contents: write
   actions: read
-  id-token: write
   packages: read
 
 concurrency:
@@ -67,6 +66,32 @@ jobs:
             echo "should_build=false" >> "$GITHUB_OUTPUT"
             echo "No commits in the last 24 hours — skipping nightly build"
           fi
+
+  # Tells the update service that the build started. No job needs a report job, and none can fail the run.
+  report-building:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # the update service checks with GitHub which run reports
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the build
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: nightly
+          VERSION: ${{ needs.check-changes.outputs.nightly_version }}
+        run: node build/updater/report-build.mjs building
 
   build:
     needs: check-changes
@@ -129,12 +154,43 @@ jobs:
             --version "${{ needs.check-changes.outputs.nightly_version }}" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+  report-end:
+    needs: [check-changes, build, check-homebrew, publish-updates]
+    if: always() && (needs.check-changes.result == 'failure' || needs.check-changes.outputs.should_build == 'true')
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the end
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: nightly
+          VERSION: ${{ needs.check-changes.outputs.nightly_version }}
+          STATE: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'finished' }}
+          FAILED_JOB: ${{ needs.check-changes.result == 'failure' && 'resolve' || needs.build.result == 'failure' && 'build' || needs.check-homebrew.result == 'failure' && 'check' || needs.publish-updates.result == 'failure' && 'upload' || '' }}
+        run: node build/updater/report-build.mjs "$STATE" "$FAILED_JOB"
+
   # ─────────────────────────────────────────────────────────────────────────────
   # NPM — publish @omniviewdev/* nightly packages
   # ─────────────────────────────────────────────────────────────────────────────
   publish-npm:
     needs: [check-changes, build, check-homebrew]
     if: needs.check-changes.outputs.should_build == 'true'
+    # npm knows this workflow as a trusted publisher and checks the identity of the run.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/npm-publish.yml
     with:
       version: ${{ needs.check-changes.outputs.nightly_version }}
