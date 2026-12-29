@@ -46,11 +46,21 @@ export function usePanelChords(store: PanelStore | undefined): void {
         store.toggleSidebar();
       } else {
         const shown = store.selectors.shown(store.getSnapshot());
-        if (shown?.session === null || shown?.session === undefined) {
+        // On a tab of a session the key is for that session, also where another is shown. A key that is held closes one.
+        const on =
+          event.target instanceof Element
+            ? event.target
+                .closest('[data-shell-part="sessionTabs"] [role="tab"]')
+                ?.getAttribute('data-tab-id')
+            : undefined;
+        const session = on ?? shown?.session;
+        if (shown === null || session === null || session === undefined || event.repeat) {
           return;
         }
 
-        const closed = store.closeSession(shown.session);
+        const strip = store.selectors.sessionIds(store.getSnapshot(), shown.tool);
+        const at = strip.indexOf(session);
+        const closed = store.closeSession(session);
         if (closed.status !== 'done') {
           return;
         }
@@ -58,7 +68,12 @@ export function usePanelChords(store: PanelStore | undefined): void {
         if (closed.active === null) {
           focusTab('panelTools', shown.tool);
         } else {
-          focusTab('sessionTabs', closed.active);
+          focusTab(
+            'sessionTabs',
+            on === undefined || on === null
+              ? closed.active
+              : (strip[at + 1] ?? strip[at - 1] ?? closed.active),
+          );
         }
       }
     },

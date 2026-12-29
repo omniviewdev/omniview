@@ -26,7 +26,7 @@ export function useOtherPage(context: TabContext | undefined): string | undefine
   });
 }
 
-function useEnvironment(context: TabContext | undefined): Environment | undefined {
+export function useEnvironment(context: TabContext | undefined): Environment | undefined {
   const source = useOptionalPanel()?.environments;
   const plugin = context?.plugin?.id;
   const key = context?.connection?.id;

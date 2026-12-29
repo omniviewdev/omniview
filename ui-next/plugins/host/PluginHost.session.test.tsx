@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -441,7 +442,7 @@ describe('saving the window', () => {
       }),
     );
     await user.click(screen.getByRole('button', { name: 'Second' }));
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await settle(1000);
 
     // However the bursts fell, the last document holds all three: the tabs, which was used last and the open panel.

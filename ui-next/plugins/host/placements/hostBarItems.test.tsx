@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../../shell/panel/testing';
 import { ThemeCatalog, type ThemeCatalogTheme } from '@omniviewdev/kit';
 import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
@@ -150,7 +151,7 @@ describe("the host's items in the status bar", () => {
 
     expect(
       [...bar().children].map((part) => part.getAttribute('role') ?? part.tagName.toLowerCase()),
-    ).toEqual(['toolbar', 'nav', 'button']);
+    ).toEqual(['div', 'div', 'nav', 'button']);
     expect(ending()).toBeNull();
     expect(within(bar()).queryByRole('toolbar', { name: 'Status items' })).toBeNull();
   });
@@ -161,7 +162,7 @@ describe("the host's items in the status bar", () => {
     );
     await arrive(() => ending() !== null, 'the theme preview');
 
-    const toggle = within(bar()).getByRole('button', { name: 'Panel' });
+    const toggle = panelSwitch();
     const path = within(bar()).getByRole('navigation', { name: 'Current resource' });
     const bell = bar().querySelector('[data-notices-part="bell"]')!;
     expect(precedes(toggle, path)).toBe(true);

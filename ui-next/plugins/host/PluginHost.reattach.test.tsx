@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
@@ -110,7 +111,7 @@ describe('a window that was reloaded, through the real host', () => {
     const { user, loader } = mount({
       restore: async () => Promise.resolve([found('term-2', feed)]),
     });
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await waitFor(() => {
       expect(loader.engines).toHaveLength(1);
     });
@@ -126,7 +127,7 @@ describe('a window that was reloaded, through the real host', () => {
     await waitFor(() => {
       expect(feed.listeners()).toBeGreaterThan(0);
     });
-    expect(screen.getByRole('button', { name: 'Panel' })).toHaveAttribute('aria-pressed', 'true');
+    expect(panelSwitch()).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('tab', { name: 'bash', selected: true })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'zsh, ended' })).toBeInTheDocument();
     // The registry never takes the keyboard for a terminal it finds again, and the panel takes none when it opens with the window: the focus is where the page left it.
@@ -154,7 +155,7 @@ describe('a window that was reloaded, through the real host', () => {
     await waitFor(() => {
       expect(restore).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByRole('button', { name: 'Panel' })).toHaveAttribute('aria-pressed', 'true');
+    expect(panelSwitch()).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('The earlier output is gone')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'bash, ended', selected: true })).toBeInTheDocument();
     expect(loader.engines).toHaveLength(0);
@@ -166,7 +167,7 @@ describe('a window that was reloaded, through the real host', () => {
     await waitFor(() => {
       expect(feed.listeners()).toBeGreaterThan(0);
     });
-    expect(screen.getByRole('button', { name: 'Panel' })).toHaveAttribute('aria-pressed', 'false');
+    expect(panelSwitch()).not.toHaveAttribute('aria-pressed');
     expect(screen.queryByRole('tab', { name: 'bash' })).toBeNull();
     expect(loader.engines).toHaveLength(0);
   });
@@ -174,7 +175,7 @@ describe('a window that was reloaded, through the real host', () => {
   it('keeps the tab ended, with the note, when the host lists no terminal for it (the app restarted, and a terminal does not outlive it): nothing is offered', async () => {
     const restore = vi.fn(async (): Promise<readonly TerminalTarget[]> => Promise.resolve([]));
     const { user, loader } = mount({ restore });
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await waitFor(() => {
       expect(restore).toHaveBeenCalledTimes(1);
     });
@@ -188,7 +189,7 @@ describe('a window that was reloaded, through the real host', () => {
       Promise.reject(new Error('the host did not answer')),
     );
     const { user } = mount({ restore });
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await waitFor(() => {
       expect(console.warn).toHaveBeenCalledTimes(1);
     });

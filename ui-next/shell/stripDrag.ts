@@ -114,14 +114,21 @@ function slotAt(
   rtl: boolean,
 ): DropSlot {
   const within = (at: number) => Math.min(Math.max(at, box.left), box.right);
-  const faces = [...scroller.children];
-  const slot = dropSlot(
+  // A tab that stands in a group stays in it: the marker is shown where it can go, and nowhere else.
+  const group = face instanceof HTMLElement ? face.dataset.group : undefined;
+  const all = [...scroller.children];
+  const faces =
+    group === undefined
+      ? all
+      : all.filter((one) => one instanceof HTMLElement && one.dataset.group === group);
+  const found = dropSlot(
     within(x),
     faces.map((one) => one.getBoundingClientRect()),
     face === undefined ? faces.length : faces.indexOf(face),
     faces.filter((one) => one.hasAttribute('data-pinned')).length,
     rtl,
   );
+  const slot = { ...found, to: found.to + Math.max(0, all.indexOf(faces[0])) };
   marker.style.translate = `${String(within(slot.x))}px ${String(box.top)}px`;
   return slot;
 }

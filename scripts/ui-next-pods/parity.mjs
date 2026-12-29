@@ -635,7 +635,7 @@ export async function checkProblems({
     await openConnection(page, kubeconfig);
     const tools = page.getByRole('tablist', { name: 'Panel tools' });
     if (!(await tools.isVisible())) {
-      await page.getByRole('button', { name: 'Panel', exact: true }).click();
+      await page.locator('[data-shell-part="panelToggle"]').click();
     }
 
     await tools.locator('[data-tab-id="problems"]').click();

@@ -1,4 +1,4 @@
-import { isIconName, type IconName } from '@omniviewdev/kit';
+import { Icon, isIconName, type IconName } from '@omniviewdev/kit';
 import type { SessionItem, SessionState } from '../core/panel';
 import { SessionGlyph } from '../SubjectGlyph';
 import { useToolItem } from './hooks';
@@ -14,17 +14,33 @@ const STATE_GLYPHS: Readonly<Record<Exclude<SessionState, 'running'>, IconName>>
 const FALLBACK_GLYPH = 'box';
 
 /** The lead slot of a session, in its tab and in the list of all sessions. */
-export function SessionLead({ item }: { readonly item: SessionItem }) {
+export function SessionLead({
+  item,
+  plain = false,
+}: {
+  readonly item: SessionItem;
+  /** The glyph alone, where the state is said beside it. */
+  readonly plain?: boolean | undefined;
+}) {
   const tool = useToolItem(item.tool);
-  const stateGlyph = item.state === 'running' ? undefined : STATE_GLYPHS[item.state];
+  const stateGlyph = plain || item.state === 'running' ? undefined : STATE_GLYPHS[item.state];
   const toolGlyph = tool !== undefined && isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH;
   return (
     <span
       className={styles.lead}
       data-shell-part="sessionLead"
-      data-state={item.state === 'running' ? undefined : item.state}
+      data-state={plain || item.state === 'running' ? undefined : item.state}
     >
       <SessionGlyph icon={stateGlyph ?? toolGlyph} subject={item.subject} />
+    </span>
+  );
+}
+
+/** How a session stands that is not steady, in the slot at the end of its tab: nothing for one that runs. */
+export function SessionStateMark({ state }: { readonly state: SessionState }) {
+  return state === 'running' ? null : (
+    <span className={styles.lead} data-shell-part="sessionState" data-state={state}>
+      <Icon name={state === 'ended' ? 'circle-minus' : STATE_GLYPHS[state]} />
     </span>
   );
 }

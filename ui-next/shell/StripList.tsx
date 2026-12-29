@@ -1,6 +1,8 @@
 import { Avatar, Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
 import {
+  Fragment,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -12,7 +14,7 @@ import type { ContextIdentity } from './core/tabs/types';
 import { useTabLabels } from './labels';
 // Its rules are in the strip's stylesheet: a chunk with one of its own cannot be read again by a window that was offline (WebKit never asks again; Chromium takes the list without its style).
 import styles from './tabs/TabStrip.module.css';
-import { useOverflow } from './useOverflow';
+import { useHiddenCount, useOverflow } from './useOverflow';
 
 // The list of all the tabs of a strip, the top row's and the panel's sessions alike. Each brings its rows.
 
@@ -22,16 +24,20 @@ type StripListProps = {
   readonly ids: readonly string[];
   /** What the button and its list are called: `All tabs`. */
   readonly label: string;
+  /** The button says how many tabs have no room. */
+  readonly counted?: boolean | undefined;
   /** The list, drawn while it is open: `StripRows`, which calls `done` when it is to close. */
   readonly children: (done: () => void) => ReactNode;
 };
 
 /** The list of all the tabs of a strip (ch16 S49), behind a button at the end of the strip while some face is out of view. The faces are at their narrowest by then, so its coming takes room from the scroller and none from a face. */
-export function StripList({ scroller, ids, label, children }: StripListProps) {
-  const overflows = useOverflow(scroller, ids, useTabLabels());
+export function StripList({ scroller, ids, label, counted = false, children }: StripListProps) {
+  const labels = useTabLabels();
+  const overflows = useOverflow(scroller, ids, labels);
+  const hidden = useHiddenCount(scroller, ids, counted);
   const [open, setOpen] = useState(false);
   return overflows || open ? (
-    <Button label={label} open={open} onOpenChange={setOpen}>
+    <Button scroller={scroller} label={label} more={hidden} open={open} onOpenChange={setOpen}>
       {children(() => {
         setOpen(false);
       })}
@@ -41,11 +47,16 @@ export function StripList({ scroller, ids, label, children }: StripListProps) {
 
 /** The button and the popover it opens. */
 function Button({
+  scroller,
+  more,
   label,
   open,
   onOpenChange,
   children,
 }: {
+  readonly scroller: RefObject<HTMLElement | null>;
+  /** How many tabs have no room, where the button says it. */
+  readonly more: number;
   readonly label: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -55,20 +66,31 @@ function Button({
   // The button goes when every face is in view again. Where the keyboard was on it (a list closed by Escape), it goes to the tab on screen and not to the page.
   useLayoutEffect(() => {
     const element = seat.current;
+    const strip = scroller.current;
     return () => {
       if (element?.contains(document.activeElement)) {
-        element.parentElement
+        strip
           ?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')
           ?.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [scroller]);
   return (
-    <span ref={seat} className={styles.allSeat} data-all-tabs="">
+    <span
+      ref={seat}
+      className={styles.allSeat}
+      data-all-tabs=""
+      data-counted={more > 0 ? '' : undefined}
+    >
       <Popover
-        label={label}
-        face={<Icon name="chevron-down" />}
-        iconOnly
+        label={more > 0 ? `${label}, ${String(more)} more` : label}
+        face={
+          <>
+            {more > 0 ? <Text>{`${String(more)} more`}</Text> : null}
+            <Icon name="chevron-down" size={more > 0 ? 12 : 16} />
+          </>
+        }
+        iconOnly={more === 0}
         width="wide"
         align="end"
         open={open}
@@ -92,7 +114,35 @@ export type StripRow = {
   readonly whose?: ContextIdentity | undefined;
   readonly words: ReadonlyArray<string | undefined>;
   readonly unsaved: boolean;
+  /** What the rows from this one on belong to. Rows of one heading stand together. Absent: the list has none. */
+  readonly heading?: StripHeading | undefined;
 };
+
+export type StripHeading = {
+  readonly key: string;
+  readonly name: string;
+  readonly glyph: ReactNode;
+  /** What stands after its name. */
+  readonly mark?: ReactNode;
+};
+
+type RowsOf = { readonly heading: StripHeading | undefined; readonly rows: readonly StripRow[] };
+
+/** The rows by their heading, in their order. */
+function groupsOf(rows: readonly StripRow[]): readonly RowsOf[] {
+  const groups: Array<{ readonly heading: StripHeading | undefined; readonly rows: StripRow[] }> =
+    [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last !== undefined && last.heading?.key === row.heading?.key) {
+      last.rows.push(row);
+    } else {
+      groups.push({ heading: row.heading, rows: [row] });
+    }
+  }
+
+  return groups;
+}
 
 type StripRowsProps = {
   readonly label: string;
@@ -105,6 +155,8 @@ type StripRowsProps = {
   /** Closes a tab. It answers whether that is done: one that asks first is not. */
   readonly onClose: (id: string) => boolean;
   readonly onDone: () => void;
+  /** What can be done with more than one row, at the foot. */
+  readonly foot?: ReactNode;
 };
 
 /** The list, with a search over it: the rows whose words hold each word typed. */
@@ -117,8 +169,10 @@ export function StripRows({
   onGo,
   onClose,
   onDone,
+  foot,
 }: StripRowsProps) {
   const [query, setQuery] = useState('');
+  const prefix = useId();
   const root = useRef<HTMLDivElement>(null);
   // Where the keyboard goes once the row it was on is gone: the one that took its place.
   const refocus = useRef<number | null>(null);
@@ -198,54 +252,77 @@ export function StripRows({
         }}
       />
       {rows.length === 0 ? <Text tone="muted">{none}</Text> : null}
-      <ul className={styles.allList} aria-label={label}>
-        {rows.map(({ id, name, note, glyph, title, where, whose, unsaved }, at) => (
-          <li key={id} className={styles.allRow}>
-            <button
-              type="button"
-              tabIndex={0}
-              className={styles.allGo}
-              data-tab-row=""
-              aria-label={name}
-              aria-description={note}
-              {...tip(note)}
-              aria-current={id === current ? 'page' : undefined}
-              onClick={() => {
-                go(id);
-              }}
+      <div className={styles.allList}>
+        {groupsOf(rows).map(({ heading, rows: held }) => (
+          <Fragment key={heading?.key ?? ''}>
+            {heading === undefined ? null : (
+              <div id={`${prefix}${heading.key}`} className={styles.allHeading} aria-hidden="true">
+                {heading.glyph}
+                <Text variant="caption" tone="muted">
+                  {heading.name}
+                </Text>
+                {heading.mark}
+              </div>
+            )}
+            <ul
+              className={styles.allRows}
+              aria-label={heading === undefined ? label : undefined}
+              aria-labelledby={heading === undefined ? undefined : `${prefix}${heading.key}`}
             >
-              {glyph}
-              <span className={styles.allTitle} dir="auto">
-                <Text>{title}</Text>
-              </span>
-              {where === '' ? null : (
-                <span className={styles.allWhere} dir="auto">
-                  {whose === undefined ? null : (
-                    <>
-                      <Avatar identity={whose} size={16} />{' '}
-                    </>
-                  )}
-                  <Text variant="caption" tone="muted">
-                    {where}
-                  </Text>
-                </span>
-              )}
-              {unsaved ? <Icon name="dot" /> : null}
-            </button>
-            <button
-              type="button"
-              tabIndex={0}
-              className={styles.allClose}
-              aria-label={`Close ${title}`}
-              onClick={() => {
-                close(id, at);
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          </li>
+              {held.map(({ id, name, note, glyph, title, where, whose, unsaved }) => (
+                <li key={id} className={styles.allRow}>
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.allGo}
+                    data-tab-row=""
+                    aria-label={name}
+                    aria-description={note}
+                    {...tip(note)}
+                    aria-current={id === current ? 'page' : undefined}
+                    onClick={() => {
+                      go(id);
+                    }}
+                  >
+                    {glyph}
+                    <span className={styles.allTitle} dir="auto">
+                      <Text>{title}</Text>
+                    </span>
+                    {where === '' ? null : (
+                      <span className={styles.allWhere} dir="auto">
+                        {whose === undefined ? null : (
+                          <>
+                            <Avatar identity={whose} size={16} />{' '}
+                          </>
+                        )}
+                        <Text variant="caption" tone="muted">
+                          {where}
+                        </Text>
+                      </span>
+                    )}
+                    {unsaved ? <Icon name="dot" /> : null}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.allClose}
+                    aria-label={`Close ${title}`}
+                    onClick={() => {
+                      close(
+                        id,
+                        rows.findIndex((row) => row.id === id),
+                      );
+                    }}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Fragment>
         ))}
-      </ul>
+      </div>
+      {foot}
     </div>
   );
 }

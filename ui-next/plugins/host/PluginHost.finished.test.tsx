@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +64,7 @@ function mount() {
 describe('a long command in a terminal that is not in front', () => {
   it("is a toast of the window's notices with a Show, and Show brings that terminal forward", async () => {
     const { feeds, user } = mount();
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await user.click(screen.getAllByRole('button', { name: 'New terminal' })[0]);
     await user.click(screen.getAllByRole('button', { name: 'New terminal' })[0]);
     expect(feeds).toHaveLength(2);

@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import {
   MenuHost,
   menuTrigger,
@@ -2845,7 +2846,7 @@ function progressFixture() {
 async function showOperations(report: (current: number) => void) {
   report(0);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
   await user.click(screen.getByRole('tab', { name: 'Activity' }));
   const progress = await screen.findByRole('progressbar', { name: 'Restart' });
   expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');

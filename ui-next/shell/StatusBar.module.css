@@ -278,10 +278,13 @@
   }
 
   /* The panel's toolbar: the toggle is the only control in it. The host's contributed items are a toolbar of their own (`chrome/`). */
+  /* The first control stands where the first tool of an open panel does. */
   .items {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
+    position: relative;
+    inset-inline-start: -1px;
   }
 
   /* The panel's toggle (S91): a 24 px target, 4 px above and below and 8 px beside a 16 px glyph, radius 4. Hover is the lighter fill and open the pressed one; the panel being open is a toggle's

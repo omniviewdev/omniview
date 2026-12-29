@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
@@ -110,7 +111,7 @@ const target = (feed: FakeFeed, patch: Partial<LogTargetV1> = {}): LogTargetV1 =
 /** How long a test waits for the view's status strip to say what the list holds: the strip is told on its own clock, at most four times a second, so a quarter of a second and a frame, with room for a starved runner, inside the test's own 5 s. */
 const STRIP_WAIT_MS = 3_000;
 
-const toggle = () => screen.getByRole('button', { name: 'Panel' });
+const toggle = () => panelSwitch();
 const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
 
 beforeEach(() => {
@@ -518,7 +519,7 @@ describe('a plugin that opens the same target again (P1b-3d)', () => {
     expect(
       document
         .querySelector(
-          `[data-shell-part="sessionTab"][data-tab-id="${first?.id ?? ''}"] [data-shell-part="sessionLead"]`,
+          `[data-shell-part="sessionTab"][data-tab-id="${first?.id ?? ''}"] [data-shell-part="sessionState"]`,
         )
         ?.getAttribute('data-state'),
     ).toBe('ended');

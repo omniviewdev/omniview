@@ -2259,12 +2259,12 @@ async function checkPanel(page, base, engine) {
   await page.getByRole('region', { name: 'Plugins you can open' }).waitFor({ timeout: 30_000 });
   await openFirstPlugin(page);
   await page.getByRole('tab', { name: 'Items' }).waitFor({ timeout: 30_000 });
-  const toggle = page.getByRole('button', { name: 'Panel', exact: true });
+  const toggle = page.locator('[data-shell-part="panelToggle"]');
   const region = page.locator('[data-shell-region="panel"]');
   assert.equal(
-    await toggle.getAttribute('aria-pressed'),
-    'false',
-    `${engine}: the panel starts closed`,
+    await toggle.getAttribute('data-tool-id'),
+    'terminal',
+    `${engine}: the panel starts closed, with its tools in the status bar and Terminal the one it opens on`,
   );
   assert.equal(await region.isVisible(), false, `${engine}: and draws nothing`);
   await toggle.click();
@@ -2399,7 +2399,7 @@ async function checkPanelLate(page, base, engine) {
     else held.push(route);
   });
   await open(page, base);
-  const toggle = page.getByRole('button', { name: 'Panel', exact: true });
+  const toggle = page.locator('[data-shell-part="panelToggle"]');
   await toggle.click();
   await page.locator('[data-shell-region="panel"]').waitFor({ state: 'visible' });
   const tools = page.getByRole('tablist', { name: 'Panel tools' }).getByRole('tab');
@@ -2523,7 +2523,7 @@ async function checkLogs(page, base, engine) {
     };
     return {
       body: read(document.querySelector('[data-shell-part="panelBody"]:not([hidden])')),
-      column: read(
+      tools: read(
         document.querySelector(
           '[data-shell-part="panelBody"]:not([hidden]) [data-shell-part="logsTools"]',
         ),
@@ -2531,21 +2531,14 @@ async function checkLogs(page, base, engine) {
       view: read(document.querySelector('[data-log-session]')),
     };
   });
-  // The body is the toolbar's column (the mock's 40 px: `.panel__tools`) and the log view beside it, which fills the rest (P1b-4a).
-  const [bodyX, bodyWidth, bodyHeight] = box.body;
-  const [columnX, columnWidth, columnHeight] = box.column;
-  const [viewX, viewWidth, viewHeight] = box.view;
+  // The log view fills the body, and its tools stand at the end of its one row.
   assert.ok(
-    Math.abs(columnX - bodyX) <= 1 &&
-      Math.abs(columnWidth - 40) <= 1 &&
-      Math.abs(columnHeight - bodyHeight) <= 1,
-    `${engine}: the toolbar's column is the body's left 40 px (${JSON.stringify(box)})`,
+    box.view.every((side, index) => Math.abs(side - box.body[index]) <= 1),
+    `${engine}: the log view fills the panel's body (${JSON.stringify(box)})`,
   );
   assert.ok(
-    Math.abs(viewX - (bodyX + columnWidth)) <= 1 &&
-      Math.abs(viewWidth - (bodyWidth - columnWidth)) <= 1 &&
-      Math.abs(viewHeight - bodyHeight) <= 1,
-    `${engine}: the log view fills the panel's body beside the column (${JSON.stringify(box)})`,
+    Math.abs(box.tools[0] + box.tools[1] - (box.body[0] + box.body[1])) <= 12 && box.tools[2] <= 28,
+    `${engine}: the tools are at the end of the row (${JSON.stringify(box)})`,
   );
   assert.deepEqual(
     await page.evaluate(() => ({ ...Reflect.get(window, '__fixtureLogs') })),
@@ -2595,7 +2588,7 @@ async function checkLogs(page, base, engine) {
   const waitingOf = async () =>
     Number(
       (
-        /Paused, ([\d,]+) new lines? waiting/.exec(
+        /Paused · ([\d,]+) new lines?/.exec(
           await page.getByRole('group', { name: 'Session status' }).innerText(),
         )?.[1] ?? '-1'
       ).replace(/,/g, ''),
@@ -2610,10 +2603,8 @@ async function checkLogs(page, base, engine) {
   await pause.click();
   await page.waitForFunction(
     () =>
-      /Paused, [\d,]+ new lines? waiting/.test(
-        document.querySelector(
-          '[data-shell-part="panelBody"]:not([hidden]) [aria-label="Session status"]',
-        )?.textContent ?? '',
+      /Paused · [\d,]+ new lines?/.test(
+        document.querySelector('[aria-label="Session status"]')?.textContent ?? '',
       ),
     null,
     { timeout: 15_000 },
@@ -3756,7 +3747,7 @@ async function checkKept(page, base, engine) {
     rowsOff >= rowsBefore,
     `${engine}: the lines it had stay (${String(rowsBefore)} then ${String(rowsOff)})`,
   );
-  await log.getByText('Stream ended').waitFor();
+  await page.locator('[data-shell-part="sessionStatus"]').getByText('Stream ended').waitFor();
   await new Promise((resolve) => setTimeout(resolve, 800));
   assert.equal(await rowsOf(), rowsOff, `${engine}: and no line comes after the end`);
   // The negative control `double-close`: the plugin's count of closes is one more, as if the host had closed a feed twice.
@@ -4689,7 +4680,7 @@ async function checkProcess(browser, engine, binary, work) {
         );
       },
     );
-    await log.getByText('Stream ended').waitFor();
+    await page.locator('[data-shell-part="sessionStatus"]').getByText('Stream ended').waitFor();
     await kept.hover();
     await card.waitFor();
     assert.match(
@@ -5106,7 +5097,7 @@ async function checkFailedLoad(browser, engine, binary, work) {
     await page.getByRole('link', { name: 'orders-api' }).click();
     await itemHeading.waitFor();
     await details.waitFor({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    await page.locator('[data-shell-part="panelToggle"]').click();
     await streams.waitFor();
     // The baseline: what is on screen before the load fails, asked for in words none of the controls' patterns match.
     assert.deepEqual(
@@ -5271,7 +5262,7 @@ async function checkFailedLoad(browser, engine, binary, work) {
       .waitFor({ timeout: 30_000 });
     await page.getByRole('alert').waitFor();
     // The panel is the window's own state: a reload brings back what the session held of it, which is not what this check is about, so it is opened if it is not.
-    const toggle = page.getByRole('button', { name: 'Panel', exact: true });
+    const toggle = page.locator('[data-shell-part="panelToggle"]');
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
     await copyStreams.waitFor();
     const opened =
@@ -9819,7 +9810,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
 
   // The strip of tools and what each tab says: its accessible name (which carries the words of its badge), the text a person reads, and the badge it draws (none, a count, or a dot of a tone).
-  const toggle = page.getByRole('button', { name: 'Panel', exact: true });
+  const toggle = page.locator('[data-shell-part="panelToggle"]');
   const strip = page.getByRole('tablist', { name: 'Panel tools' });
   const toolTab = (id) => strip.locator(`[data-tab-id="${id}"]`);
   const toolsSay = async () =>
@@ -11363,7 +11354,7 @@ async function checkSession(browser, getHost, restart, engine) {
     });
   };
   const strip = (page) => page.getByRole('tablist', { name: 'Open tabs' });
-  const toggleOf = (page) => page.getByRole('button', { name: 'Panel', exact: true });
+  const toggleOf = (page) => page.locator('[data-shell-part="panelToggle"]');
   const slots = async () => callHost(getHost().base, 'GetState', 'main');
   const kept = async () =>
     Object.entries(await slots()).filter(([name]) => name.startsWith('session.invalid.'));
@@ -21016,8 +21007,18 @@ async function checkTerminalFindMenu(page, base, engine) {
   const commandItems = offered.filter((label) => COMMAND_ITEMS.includes(label));
   assert.deepEqual(
     baseItems,
-    ['Copy', 'Paste', 'Select all', 'Clear', 'Find', 'Open link', 'New terminal here'],
-    `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,
+    [
+      'Copy',
+      'Paste',
+      'Select all',
+      'Clear',
+      'Find',
+      'Open link',
+      'Rename session…',
+      'Split terminal',
+      'New terminal here',
+    ],
+    `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link, Rename session, Split terminal and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,
   );
   assert.ok(
     commandItems.length === 0 ||
@@ -27202,7 +27203,7 @@ async function checkExtensions(browser, engine, binary, work) {
       .waitFor({ timeout: 30_000 });
     const panelTools = page.getByRole('tablist', { name: 'Panel tools' });
     const panelWasOpen = await panelTools.isVisible();
-    if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    if (!panelWasOpen) await page.locator('[data-shell-part="panelToggle"]').click();
     await panelTools.locator('[data-tab-id="problems"]').click();
     const problemRows = async () =>
       page
@@ -27234,7 +27235,7 @@ async function checkExtensions(browser, engine, binary, work) {
         `${engine}: Problems lists the contributor's view that threw as an error naming its offer and the offer built against another definition as a warning (the warning row: ${JSON.stringify(refusedRow)})`,
       );
     });
-    if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    if (!panelWasOpen) await page.locator('[data-shell-part="panelToggle"]').click();
     // THE EXTENSIONS PAGE AND THE SLOT OVERLAY (EX5b): the palette opens the page, which lists the offer built against another definition as Refused and the view that threw as Failed, each in two lines (what is wrong and what to do about it, without the names the row says), and the tab with a condition as showing where it holds; an extension turned off there says Off with its sentence and leaves the owner's page, and comes back when it is turned on;
     // the overlay numbers the places of the owner's pages and its legend, a pill first, says by number what each is, links a row and its place by the pointer, keeps three hundred planted badges apart and clear of the window's edge and the legend, and gives the focus back when its own control turns it off. Each is read after what it waits for is there and made again, as a perturbed page, by its control.
     const mac = await page.evaluate(() => navigator.platform.includes('Mac'));
@@ -29112,7 +29113,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const refused = page.getByRole('alert', { name: /^Error: Refuse/ });
     await refused.waitFor({ timeout: 30_000 });
     const problemsWasShut = !(await panelTools.isVisible());
-    if (problemsWasShut) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    if (problemsWasShut) await page.locator('[data-shell-part="panelToggle"]').click();
     await panelTools.locator('[data-tab-id="problems"]').click();
     const REFUSAL_ROW = (row) =>
       row.includes('Extension failed') && row.includes('The fixture refuses on purpose.');
@@ -29140,7 +29141,7 @@ async function checkExtensions(browser, engine, binary, work) {
           `${engine}: a command that refuses is told as an error with its reason and is an error of Problems`,
         ),
     );
-    if (problemsWasShut) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    if (problemsWasShut) await page.locator('[data-shell-part="panelToggle"]').click();
 
     // Browser mode must reach Go and fail closed. Prompt copy, focus, and the effect of Cancel/Allow belong to a native two-window test.
     const askedBeforePurge = askedOfPeer.length;
@@ -29366,7 +29367,7 @@ async function checkExtensions(browser, engine, binary, work) {
         );
     await refusal().waitFor({ timeout: 30_000 });
     if (!(await panelTools.isVisible()))
-      await page.getByRole('button', { name: 'Panel', exact: true }).click();
+      await page.locator('[data-shell-part="panelToggle"]').click();
     await panelTools.locator('[data-tab-id="problems"]').click();
     const NO_BACKEND_ROW = (row) =>
       row.includes('Extension failed') &&
@@ -29401,7 +29402,7 @@ async function checkExtensions(browser, engine, binary, work) {
           `${engine}: a contributor with no backend is told so, by the host, in the tab and in Problems`,
         ),
     );
-    if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    if (!panelWasOpen) await page.locator('[data-shell-part="panelToggle"]').click();
     // 9. THE OWNER'S SAVED DATA (LH2): the owner's lobby counts its presses in a key of its own store, through `pluginData` of `@omniviewdev/runtime/ui/v2` (a name the contributor's copy of the entry does not have). A press is kept by the host: the lobby says 1, says 1 after the page is loaded
     // again, and a second window, a second page of the host that is opened afterwards and never loaded again, follows a press made in the first: the host tells every window `plugin/data/changed` and the window reads the key again.
     const lobbyReadout = (target) => target.getByRole('status').filter({ hasText: /^Presses: / });

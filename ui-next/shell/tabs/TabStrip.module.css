@@ -439,6 +439,12 @@
     block-size: 28px;
   }
 
+  /* With the number of the tabs that have no room: one width, so that the number moves nothing. */
+  .allSeat[data-counted] {
+    flex-basis: 76px;
+    inline-size: 76px;
+  }
+
   .allRoot {
     display: flex;
     flex-direction: column;
@@ -448,10 +454,21 @@
 
   .allList {
     max-block-size: min(60dvh, 28rem);
+    overflow-y: auto;
+  }
+
+  .allRows {
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
+  }
+
+  .allHeading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-8) var(--ov-spacing-4);
+    overflow-wrap: anywhere;
   }
 
   .allRow {

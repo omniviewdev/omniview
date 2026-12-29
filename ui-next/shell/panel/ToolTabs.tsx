@@ -1,16 +1,49 @@
-import { Icon, Text, isIconName, tip } from '@omniviewdev/kit';
-import type { ToolId } from '../core/panel';
+import { Icon, RovingGroup, Text, isIconName, tip } from '@omniviewdev/kit';
+import type { ToolId, ToolItem } from '../core/panel';
 import { useTablist } from '../tablist';
 import { askShownBodyFocus } from './bodyFocus';
+import { hidePanel, showPanel } from './focus';
 import { usePanel } from './context';
 import { useActiveTool, useToolBadge, useToolIds, useToolItem } from './hooks';
 import styles from './Header.module.css';
-import { NOT_ALL_READ } from './badge';
+import { NOT_ALL_READ, type ToolBadge } from './badge';
 import { isQuiet, tabName, ToolBadgeMark } from './ToolBadge';
 import { toolTabId } from './words';
 
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
 const FALLBACK_GLYPH = 'box';
+
+/** The tools whose word stays in a narrow window. Of the others the glyph and the number stay. */
+const WORDS_STAY: ReadonlySet<string> = new Set(['terminal', 'logs', 'problems']);
+
+const tipOf = (id: ToolId, item: ToolItem, badge: ToolBadge | undefined): string | undefined => {
+  const quiet = badge !== undefined && isQuiet(badge) ? NOT_ALL_READ : undefined;
+  return WORDS_STAY.has(id) ? quiet : [item.label, quiet].filter(Boolean).join('\n');
+};
+
+function ToolFace({
+  id,
+  item,
+  badge,
+}: {
+  readonly id: ToolId;
+  readonly item: ToolItem;
+  readonly badge: ToolBadge | undefined;
+}) {
+  return (
+    <>
+      <Icon name={isIconName(item.icon) ? item.icon : FALLBACK_GLYPH} />
+      <span
+        className={styles.toolLabel}
+        data-yields={WORDS_STAY.has(id) ? undefined : ''}
+        dir="auto"
+      >
+        <Text>{item.label}</Text>
+      </span>
+      {badge === undefined ? null : <ToolBadgeMark badge={badge} />}
+    </>
+  );
+}
 
 type ToolTabProps = {
   readonly id: ToolId;
@@ -41,8 +74,8 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       role="tab"
       id={toolTabId(prefix, id)}
       className={styles.toolTab}
-      aria-label={badge === undefined ? undefined : tabName(item.label, badge)}
-      {...(badge !== undefined && isQuiet(badge) ? tip(NOT_ALL_READ) : {})}
+      aria-label={tabName(item.label, badge)}
+      {...tip(tipOf(id, item, badge))}
       aria-selected={selected}
       aria-controls={controls}
       tabIndex={stop ? 0 : -1}
@@ -50,16 +83,21 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       data-shell-focus={stop ? '' : undefined}
       onClick={(event) => {
         event.currentTarget.focus();
+        if (selected) {
+          // The word of what is shown puts it away. The second press of a double click is no press of its own: the first may be what brought the panel under the pointer.
+          if (event.detail < 2) {
+            hidePanel(store);
+          }
+
+          return;
+        }
+
         store.activateTool(id);
         // A tool brought on screen by a press is wanting to work in it: the keyboard goes into the body of its session (./bodyFocus.ts), which takes it when it can.
         askShownBodyFocus(store);
       }}
     >
-      <Icon name={isIconName(item.icon) ? item.icon : FALLBACK_GLYPH} />
-      <span className={styles.toolLabel} dir="auto">
-        <Text>{item.label}</Text>
-      </span>
-      {badge === undefined ? null : <ToolBadgeMark badge={badge} />}
+      <ToolFace id={id} item={item} badge={badge} />
     </button>
   );
 }
@@ -99,5 +137,52 @@ export function ToolTabs({
         />
       ))}
     </div>
+  );
+}
+
+function ToolWord({
+  id,
+  active,
+  chord,
+}: {
+  readonly id: ToolId;
+  readonly active: boolean;
+  readonly chord: string | undefined;
+}) {
+  const { store } = usePanel();
+  const item = useToolItem(id);
+  const badge = useToolBadge(id);
+  if (item === undefined) {
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      className={styles.toolTab}
+      aria-label={tabName(item.label, badge)}
+      aria-keyshortcuts={active ? chord : undefined}
+      data-tool-id={id}
+      data-shell-part={active ? 'panelToggle' : undefined}
+      {...tip(tipOf(id, item, badge))}
+      onClick={() => {
+        showPanel(store, { tool: id });
+      }}
+    >
+      <ToolFace id={id} item={item} badge={badge} />
+    </button>
+  );
+}
+
+/** The tools of a panel that is closed, the one it was last on in the toggle's part (`chord` opens the panel on it), in the status bar under the places they have in its header: a press opens the panel on one. One tab stop. */
+export function ToolWords({ chord }: { readonly chord: string | undefined }) {
+  const ids = useToolIds();
+  const active = useActiveTool();
+  return (
+    <RovingGroup label="Panel" role="toolbar" gap={4} align="center" data-shell-part="panelWords">
+      {ids.map((id) => (
+        <ToolWord key={id} id={id} active={id === active} chord={chord} />
+      ))}
+    </RovingGroup>
   );
 }

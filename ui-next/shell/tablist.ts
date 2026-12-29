@@ -16,6 +16,9 @@ import { bindStripDrag } from './stripDrag';
 // keyboard hands the focus to its neighbour and one moved keeps the focus, and that the pointer drags a tab to another place (`stripDrag.ts`). A strip is a scroller whose direct children are the tabs' faces, each carrying `data-tab-id` (a face is the
 // `role="tab"` button itself, or an element that holds it and its close control).
 
+/** The most of a wheel's step that is kept, in px: half a tab, which is what brings a strip of whole tabs to the next. At the end of a strip no more than that has to be taken back. */
+const SNAP = 80;
+
 export type TablistOptions = {
   /** The tabs, in order, by the id each face carries in `data-tab-id`. */
   readonly ids: readonly string[];
@@ -162,6 +165,8 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
       return undefined;
     }
 
+    // A strip that stands on whole tabs alone takes a step of the wheel when it comes to one: what is left of it is kept for the next.
+    let left = 0;
     const onWheel = (event: WheelEvent) => {
       if (
         event.ctrlKey ||
@@ -173,8 +178,12 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
 
       event.preventDefault();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
-      element.scrollLeft +=
-        event.deltaY * unit * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+      const before = element.scrollLeft;
+      const by =
+        left + event.deltaY * unit * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+      element.scrollLeft = before + by;
+      const moved = element.scrollLeft - before;
+      left = moved === 0 ? Math.max(-SNAP, Math.min(SNAP, by)) : 0;
     };
 
     element.addEventListener('wheel', onWheel, { passive: false });
