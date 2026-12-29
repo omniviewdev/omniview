@@ -37,6 +37,7 @@ import { builtinRows, resolveSchemes, type Resolution } from '../core/keymap/sch
 import { platformOf, resolveChord, type Platform } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { HostDocument, HostDocumentId, HostDocumentSnapshot } from '../settings/hostDocument';
+import { addListener } from '../../listen';
 
 // What the window's chord router asks for the keymap, and the store that holds a person's bindings. The router reads `keymapOf(window)`: the keymap of the store the host installed for the window, or the
 // defaults alone where none is (a window that has no host to ask, the Settings window, a test). The store keeps the settings category `keymap` through the host's document client
@@ -482,10 +483,7 @@ export function keymapOf(scope: Window): Keymap {
 /** Tells when the window's keymap changes: a store is installed or removed, or the person's bindings change. */
 export function watchKeymap(scope: Window, listener: () => void): () => void {
   const holder = holderOf(scope);
-  holder.listeners.add(listener);
-  return () => {
-    holder.listeners.delete(listener);
-  };
+  return addListener(holder.listeners, listener);
 }
 
 /** Makes this the window's keymap until the returned function is called. */

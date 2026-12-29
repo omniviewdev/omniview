@@ -1,3 +1,5 @@
+import { addListener } from './listen';
+
 type DiagnosticRuntimeIdentity = { windowName: string | null; identityError: string | null };
 type RuntimeRegistration = { windowName: string; token: string; pending?: boolean };
 type RegistrationClient = {
@@ -23,10 +25,7 @@ export function createDiagnosticRuntimeIdentity() {
 
   return {
     subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot() {
       return snapshot;

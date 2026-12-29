@@ -23,6 +23,7 @@ import {
   type StoredList,
   type StoredItem,
 } from './document';
+import { addListener } from '../../listen';
 
 // The window's copy of the person's arrangements (`document.ts`): the column choices of every list, the tab and section choices of every detail page, the trees of every sidebar and the order of the bars' items, ONE document that the host keeps as a settings category.
 // The layout chosen for each page that offers several is in it too.
@@ -529,12 +530,7 @@ export function createColumnLayoutStore({
     notify();
   };
 
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const subscribe = (listener: () => void): (() => void) => addListener(listeners, listener);
 
   return {
     subscribe,

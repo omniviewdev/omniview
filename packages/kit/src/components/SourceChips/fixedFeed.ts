@@ -9,6 +9,7 @@ import type {
   LogFeedSource,
   LogFeedStats,
 } from '@omniviewdev/kit';
+import { addListener } from '../../shared/listen';
 
 const WORDS = [
   'request handled',
@@ -50,12 +51,7 @@ export function fixedFeed(
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => status,
     read: (max): LogFeedBatch => {
       const lines = status.paused ? [] : held.splice(0, Math.max(0, Math.floor(max)));

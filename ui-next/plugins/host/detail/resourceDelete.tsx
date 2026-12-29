@@ -22,6 +22,7 @@ import type { ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { runBuiltinDelete, type DeleteActionHost } from '../actions/project/delete';
 import type { PluginSource } from '../context/contributions';
 import { placeNow, type PlaceHost } from './detailScope';
+import { addListener } from '../../../listen';
 
 const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;
 const UNAVAILABLE =
@@ -619,10 +620,7 @@ export function createResourceDeletes(
 
   return {
     subscribeReceipts(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     wasRequested,
     isRunning,

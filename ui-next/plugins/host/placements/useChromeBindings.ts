@@ -11,6 +11,7 @@ import { tell } from '../extensions/extensionDiagnostics';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type { HostItemStore } from './hostItems';
 import { hasItems, pointOf } from './points';
+import { addListener } from '../../../listen';
 
 // The window's bars, as the host gives them to the shell: the gate. What draws the items of the bars (the item controller, the components of the status bar and the top row and their list of Customize layout, and their styles) is a chunk of its own (`chrome.ts`), and
 // this is the only thing of it that the window's entry carries. The chunk is read once the window has painted and only when a bar has something to arrange: an offer admitted at the point of one of them or an item the host itself says. A window whose bars have none
@@ -78,12 +79,7 @@ function watchBars(
               layouts,
               hostItems,
               now: () => latest.current,
-              navigated: (changed) => {
-                moved.add(changed);
-                return () => {
-                  moved.delete(changed);
-                };
-              },
+              navigated: (changed) => addListener(moved, changed),
             });
             stop = started.stop;
             seat(started.bindings);

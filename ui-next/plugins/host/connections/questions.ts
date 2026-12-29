@@ -1,5 +1,6 @@
 import type { ButtonTone, ConfirmSubject, IconName } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { addListener } from '../../../listen';
 
 // The question a verb on a connection asks the person before it runs (KL4): a disconnect, which stops what is open on the connection, and a removal. The HOST asks it, in its own dialog (`ConnectionQuestion.tsx`, the kit's
 // `ConfirmDialog`), and never the plugin: a verb of `context.connections` that needs an answer opens this question and does nothing until the person says yes, so no plugin can run it without. Framework-free, like the rest of this
@@ -129,12 +130,7 @@ export function createQuestions(): Questions {
 
   return {
     getSnapshot: () => open?.shown ?? null,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     ask,
     setChecked,
     confirm,

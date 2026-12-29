@@ -40,6 +40,7 @@ import { Published } from '../../plugins/host/context/published';
 import { acme, answering, widgetPage } from '../../plugins/testing';
 import { createTabsStore, platformOf, type Contributions, type Description, type Route } from '..';
 import { StaticShell, STATIC_RAIL } from '../testing';
+import { addListener } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -144,12 +145,7 @@ let entries: readonly PluginEntry[] = INSTALLED.map(readyOf);
 const heard = new Set<() => void>();
 const plugins: PluginSource = {
   getSnapshot: () => entries,
-  subscribe: (listener) => {
-    heard.add(listener);
-    return () => {
-      heard.delete(listener);
-    };
-  },
+  subscribe: (listener) => addListener(heard, listener),
 };
 const set = (next: readonly PluginEntry[]): void => {
   entries = next;

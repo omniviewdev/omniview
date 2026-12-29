@@ -1,4 +1,5 @@
 import { line } from './core/notices/text';
+import { addListener } from '../listen';
 
 type Outcome = 'done' | 'failed' | 'cancelled';
 
@@ -202,10 +203,7 @@ export function createActivity() {
     },
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
   };
 }

@@ -3,6 +3,8 @@
 // how the sign-in ended (`credential/sign_in_ended`), which is how the store hears it too (`signInThrough`). This is what the window keeps of it, for its dialog (`SignInPrompt.tsx`): the sign-ins on screen, the page opened again, and a cancel,
 // which ends the sign-in in every window. Framework-free, like the rest of this directory.
 
+import { addListener } from '../../../listen';
+
 /** A sign-in as the host told it: what the dialog draws. */
 export type SignInPrompt = {
   /** The host's id of the sign-in, which cancels it. */
@@ -202,12 +204,7 @@ export function createSignIns(source: SignInSource): SignInsStore {
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => {
       const stop = source.onSignIn?.(told);
       return () => {

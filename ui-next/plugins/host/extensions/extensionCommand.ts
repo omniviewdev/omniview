@@ -2,6 +2,7 @@ import type { NoticesStore } from '../../../shell';
 import { line } from '../../../shell/core/notices/text';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import { tell } from './extensionDiagnostics';
+import { addListener } from '../../../listen';
 
 // A command is a contributor's code that runs because a person chose a menu item. When the offer requires it, the native broker must approve the choice before the host loads contributor code. The command runs with the facts of the point and the few things the host offers
 // (`CommandContextV1`), gives up after a deadline, and tells what came of it. Until the run STARTS (the person answered, the surface verified what it must) it depends on the choice: its contributor, its offer, the facts it asked for and the page it was chosen in must stand, or nothing runs
@@ -79,12 +80,7 @@ function createExtensionCommands(): ExtensionCommands {
         }
       };
     },
-    subscribe: (listener) => {
-      runs.add(listener);
-      return () => {
-        runs.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(runs, listener),
   };
 }
 

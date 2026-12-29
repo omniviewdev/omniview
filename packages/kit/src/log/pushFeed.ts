@@ -10,6 +10,7 @@ import type {
   LogFeedState,
   LogFeedStats,
 } from './types';
+import { addListener } from '../shared/listen';
 
 export type PushLogFeedOptions = {
   /** The most lines held for a reader that is slow or paused; past it the oldest are dropped and counted. Default 100,000, the view's own default for the lines it keeps. */
@@ -155,12 +156,7 @@ export function createPushLogFeed({
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => status,
     read,
     // The producer says nothing of which lines are live, so the feed counts none: the view's strip shows no rate, which is not a rate of 0.

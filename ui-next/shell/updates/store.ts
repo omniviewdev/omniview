@@ -14,6 +14,7 @@ import {
   type UpdateStatus,
 } from './types';
 import { toldByNotes } from './types';
+import { addListener } from '../../listen';
 
 // The window's one model of updates: the app's status, the plugins' updates, the restart question and whether the dialog is open. Framework-free, over an injected client. Nothing polls: the host's events say what changed.
 
@@ -583,12 +584,7 @@ export function createUpdates(
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => snapshot,
     attach,
     request,

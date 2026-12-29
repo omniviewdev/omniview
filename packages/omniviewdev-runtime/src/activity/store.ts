@@ -1,5 +1,6 @@
 import type { ActivityChange, ActivityRecord, ActivitySnapshot, TaskState } from './types';
 import type { ActivityClient } from './client';
+import { addListener } from '../listen';
 
 export const isActiveTask = (record: ActivityRecord) =>
   record.kind === 'task' &&
@@ -186,12 +187,7 @@ export class ActivityStore {
   };
   private view: ActivityView = { records: [] };
   getSnapshot = () => this.view;
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void) => addListener(this.listeners, listener);
   /** The one place that changes the records: the list changes at the record's place, and is never sorted again. */
   private hold(id: string, next: ActivityRecord | undefined) {
     const ordered = (this.ordered ??= [...this.view.records]);

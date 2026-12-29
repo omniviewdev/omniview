@@ -1,5 +1,6 @@
 import type { CloseResult, PanelStore, SessionId } from '../../core/panel';
 import type { CloseQuestion } from './state';
+import { addListener } from '../../../listen';
 
 // The question a close asks (ch16 S115: "Closing a session with a foreground process running opens a confirmation (Terminate session?, buttons Cancel and Terminate session); any other close is immediate";
 // decision L12). Every path of the panel to a close (the tab's button, its middle button, Delete on the tab, the close chord) ends in `store.closeSession`, and that call is synchronous by design, so the
@@ -187,12 +188,7 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
       };
     },
     getSnapshot: () => prompt,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     confirm: () => {
       if (prompt === null || store === undefined) {
         return undefined;

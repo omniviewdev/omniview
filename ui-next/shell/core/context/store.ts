@@ -13,6 +13,7 @@ import {
   sameSelection,
 } from './admit';
 import type { SelectionV1 } from './types';
+import { addListener } from '../../../listen';
 
 // The per-tab store: what a page says it is focused on, and what is selected in it, for each tab that is open. It is not saved with the session: a restored tab has neither. It is the place views V8 adds hover, time and variables to.
 //
@@ -224,12 +225,7 @@ export function createTabContextStore(): TabContextStore {
       notify();
     },
 
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
 
     attach: (tabs) => {
       if (source !== undefined) {

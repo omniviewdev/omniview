@@ -1,5 +1,6 @@
 import { createContext, type RefObject } from 'react';
 import { searchTarget } from '../../shared/entry';
+import { addListener } from '../../shared/listen';
 
 /** Which field of a surface is its search field, kept current while fields are registered. */
 export type TargetStore = {
@@ -32,12 +33,7 @@ export function createTargetStore(
 
   return {
     get: () => target,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     register: () => {
       // A field of a nested provider can be the outer surface's first, so the outer provider reads again too.
       const leaveParent = parent?.register();

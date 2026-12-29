@@ -2,6 +2,7 @@ import type { ToolBadge } from '../badge';
 import { badgeOf, NOTHING, sameFixes } from './model';
 import type { Condition, Problems, ProblemsSnapshot, Severity } from './types';
 import { problemCount } from './words';
+import { addListener } from '../../../listen';
 
 // A list of problems for the tests and probes of the tool's body, where the host's registry stands: what is said under a name replaces what was said under it, in the order a list of the host has, and a row that says
 // what it said is the object it was.
@@ -70,12 +71,7 @@ export function createProblems(): FakeProblems {
       retries += 1;
     },
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     search: (query) => {
       searched.push(query);
       // The list answers at once.

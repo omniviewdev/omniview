@@ -1,6 +1,8 @@
 // What a person has typed that no tab holds: a dialog, a sheet, a form of a window or of a page's own store. The window tells the host of it with its tabs' drafts, and the host asks before a
 // close or a quit loses it. Only input that is worth a question is held: not an empty form, nor one as it opened.
 
+import { addListener } from '../../listen';
+
 /**
  * A draft as the host is told of it (`window.UnsavedTab`). `plugin`: the plugin whose end drops it, empty for one that outlives its plugin's. `owner`: the plugin of the page that a form of another plugin is on, whose end drops it too.
  * `kept`: the window keeps the text for a new load of the plugin too (`keptDrafts.ts`), so that only an end that takes the plugin away loses it, not one after which it runs again. `stays`: the window keeps it for as long as its plugin's load, so a new load
@@ -31,10 +33,7 @@ const held = new Map<string, Held>();
 const listeners = new Set<() => void>();
 /** Calls `listener` in the commit that changes what is held, so it writes no React state and no store. Returns the function that stops it. */
 export function watchDrafts(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return addListener(listeners, listener);
 }
 
 const changed = (): void => {
@@ -179,10 +178,7 @@ const losing = new Set<string>();
 export function watchLostDrafts(
   listener: (plugin: string, name: string | undefined) => void,
 ): () => void {
-  lostListeners.add(listener);
-  return () => {
-    lostListeners.delete(listener);
-  };
+  return addListener(lostListeners, listener);
 }
 
 /** A plugin in development loaded again over typed text. All that one step of the window drops is told once. `name`: what the load that held it was called, where its caller knows. */

@@ -66,6 +66,7 @@ import { SharedNotice } from './SharedNotice';
 import { useSharedCatalog, type SharedSource } from './sharedRegistry';
 import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
+import { addListener } from '../../listen';
 
 // Read when a person first asks to uninstall.
 const UninstallConfirm = lazy(async () =>
@@ -212,12 +213,7 @@ function releaseOperations(client: RegistryClient) {
 
   return {
     getSnapshot: () => state,
-    subscribe: (listener: () => void) => {
-      subscribers.add(listener);
-      return () => {
-        subscribers.delete(listener);
-      };
-    },
+    subscribe: (listener: () => void) => addListener(subscribers, listener),
     clearFailure: () => {
       if (state.failed !== null) {
         publish({ running: state.running, failed: null });

@@ -1,5 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { OpenPalette, PaletteStore } from '../core/palette';
+import { addListener } from '../../listen';
 
 // What the shell asks of its host to draw the command palette. The model (../core/palette) is the host's: it makes the store with the seam it needs (the tab model, the plugins, the commands), and
 // hands the shell this. The shell knows no provider and no plugin; it draws the store's snapshot and calls its operations. Plain data and functions.
@@ -32,12 +33,7 @@ export function createAnnouncer(): Announcer {
       }
     },
     getSnapshot: () => current,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
   };
 }
 

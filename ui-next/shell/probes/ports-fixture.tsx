@@ -37,6 +37,7 @@ import { PluginHost } from '../../plugins/host/PluginHost';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import type { PortsDeps } from '../panel/ports';
 import { productionPorts } from '../panel/ports/api';
+import { addListener } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
@@ -102,12 +103,7 @@ const names: NonNullable<PortsDeps['names']> = {
 };
 
 /** The page's events connection coming back after a gap: the probe tells it (`window.__ports.reconnected.fire()`), as the runtime's socket does when it reconnects. `?control=reconnect-ignored` is a page that never tells. */
-const reconnect: PortsDeps['reconnect'] = (listener) => {
-  reconnecting.add(listener);
-  return () => {
-    reconnecting.delete(listener);
-  };
-};
+const reconnect: PortsDeps['reconnect'] = (listener) => addListener(reconnecting, listener);
 
 /** The window coming back to a person: the product's own (the window's `focus` and the page's `visibilitychange`), counted, so that the probe can say how many listen. `?control=wake-leak` never lets go of what it listens with. */
 const wake: PortsDeps['wake'] = (listener) => {

@@ -27,6 +27,7 @@ import {
   type ExtensionMenuNavigation,
 } from '../extensions/extensionMenuNavigation';
 import type { ResourceShells } from './resourceShells';
+import { addListener } from '../../../listen';
 
 export type TerminalMenuOpening = {
   readonly key: number;
@@ -91,10 +92,7 @@ export function createTerminalExtensionMenu({
   return {
     getSnapshot: () => snapshot,
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     dismiss() {
       retire?.();

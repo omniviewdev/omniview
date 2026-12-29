@@ -50,6 +50,7 @@ import {
   SCREEN_TAKEN,
 } from './gutter/words';
 import { drainLine, exitLine, failureLines } from './state';
+import { addListener } from '../../../listen';
 
 // The screen of a terminal session: the one object between a feed and an emulator (docs/ui-next/status/T1.md, "The screen"). It is framework-free and knows no xterm: it is written against `Engine`, and the body
 // (`TerminalBody.tsx`) only gives it a host element and tells it whether it is on screen. The rules:
@@ -1474,12 +1475,7 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
       sayCommands(plan.earlier === true ? RERUN_EARLIER : plan.enter ? RERUN_SENT : RERUN_TYPED);
     },
-    onEvent: (listener) => {
-      commandListeners.add(listener);
-      return () => {
-        commandListeners.delete(listener);
-      };
-    },
+    onEvent: (listener) => addListener(commandListeners, listener),
   };
 
   return {
@@ -1680,12 +1676,7 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
       engine = undefined;
     },
 
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
 
     getSnapshot: () => snapshot,
 

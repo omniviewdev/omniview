@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { addListener } from '../../listen';
 
 // Whether the main window's first page has drawn something meaningful (`startupSettled` in main.tsx): the consent sheet counts its 10 s from then.
 
@@ -20,12 +21,7 @@ export function createInteractiveGate(): InteractiveGate {
         }
       }
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     get: () => settled,
   };
 }

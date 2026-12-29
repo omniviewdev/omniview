@@ -25,6 +25,7 @@ import {
 } from '../generated/tokenNames';
 import { applyRootAttributes } from './applyRoot';
 import { ThemeCatalog, type ThemeCatalogTheme } from './ThemeCatalog';
+import { addListener } from '../shared/listen';
 
 export type ThemeState = {
   /** The id the host asked for, as given. */
@@ -63,12 +64,7 @@ const CatalogContext = createContext(builtinCatalog);
 // The scheme of the document's one provider, for what is drawn outside its tree (a menu of a host that stands above it).
 let documentScheme: ThemeScheme | undefined;
 const schemeListeners = new Set<() => void>();
-const subscribeScheme = (listener: () => void) => {
-  schemeListeners.add(listener);
-  return () => {
-    schemeListeners.delete(listener);
-  };
-};
+const subscribeScheme = (listener: () => void) => addListener(schemeListeners, listener);
 
 function publishScheme(scheme: ThemeScheme | undefined): void {
   documentScheme = scheme;

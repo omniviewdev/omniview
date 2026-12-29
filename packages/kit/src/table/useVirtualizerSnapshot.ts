@@ -10,6 +10,7 @@ import {
   type VirtualItem,
   type VirtualizerOptions,
 } from '@tanstack/react-virtual';
+import { addListener } from '../shared/listen';
 
 type DefaultedOptions = 'observeElementRect' | 'observeElementOffset' | 'scrollToFn';
 export type VirtualizerSnapshotOptions<TScroll extends Element, TItem extends Element> = Omit<
@@ -34,10 +35,7 @@ function createVirtualizerStore<TScroll extends Element, TItem extends Element>(
   return {
     instance,
     subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     notify() {
       for (const listener of listeners) {

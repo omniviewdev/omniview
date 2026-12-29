@@ -6,6 +6,7 @@ import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connecti
 import { labelOf } from './labels';
 import type { HostConnection } from './types';
 import { faceOf, loginActOf } from './words';
+import { addListener } from '../../../listen';
 
 // The picker the scope lane's connection face opens (HM1), made from what the window knows: the connections of the plugin whose page is on screen, each by its NAME with the state it is in (`words.ts`), and the one the face says
 // now. The shell draws it and tells the host what was chosen; nothing here draws.
@@ -64,12 +65,7 @@ export const askForConnectionPicker = (): void => {
   }
 };
 
-const asked = (show: () => void): (() => void) => {
-  requests.add(show);
-  return () => {
-    requests.delete(show);
-  };
-};
+const asked = (show: () => void): (() => void) => addListener(requests, show);
 
 /** Why a connection is in the state it is. One the host lost has since when, first so that the clipped row still says it ("Since 14:32 · The connection needs you to sign in."); the sentence of a silent server says it itself. */
 export function reasonOf(connection: HostConnection): string | undefined {

@@ -19,6 +19,7 @@ import {
   type SettingsClient,
   type SettingsScope,
 } from './types';
+import { addListener } from '../../../listen';
 
 export type { PluginPage, PluginInventory } from './pluginPages';
 
@@ -701,12 +702,7 @@ function createScopeSession(
 
   return {
     getState: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     load,
     changed,
     resetMaterial,
@@ -742,21 +738,11 @@ function createScopeSession(
     },
     announcements: {
       getSnapshot: () => said,
-      subscribe: (listener) => {
-        sayListeners.add(listener);
-        return () => {
-          sayListeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(sayListeners, listener),
     },
     elsewhere: {
       getSnapshot: () => notes,
-      subscribe: (listener) => {
-        noteListeners.add(listener);
-        return () => {
-          noteListeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(noteListeners, listener),
     },
     dispose: () => {
       if (disposed) {

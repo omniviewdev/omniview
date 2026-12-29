@@ -42,6 +42,7 @@ import {
 } from '../../packages/omniviewdev-runtime/src/viewdata/state';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from '../graph/core/catalogStatements';
 import type { GraphModel } from '../graph/core/model';
+import { addListener } from '../listen';
 
 // The one stand-in for the host's graph history, for every test of a page or a section of the window that reads it or follows it: what `createGraphReads()` gives a window (`reads`), and what the host's graph arm tells a page that binds it (`bindings`, which is
 // `useGraphBinding`). It holds nothing of a host. A plugin's tests of its own pages have another, over `ctx.graph` (`createGraphDouble` of `@omniviewdev/runtime/ui/testing`). Every read waits for the test to answer it and is kept, in order, with what it asked; a binding says what the test says of it,
@@ -460,12 +461,7 @@ function bindingsDouble(
     return count;
   };
 
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const subscribe = (listener: () => void): (() => void) => addListener(listeners, listener);
 
   const tell = (): void => {
     version += 1;

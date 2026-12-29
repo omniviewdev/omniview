@@ -69,6 +69,7 @@ import {
   type PointPlacement,
   opensLinked,
 } from './extensionDeclarations';
+import { addListener } from '../../../listen';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement, Selector };
@@ -1141,17 +1142,11 @@ export class ExtensionAuthority {
       return () => undefined;
     }
 
-    this.#slotWatchers.add(listener);
-    return () => {
-      this.#slotWatchers.delete(listener);
-    };
+    return addListener(this.#slotWatchers, listener);
   }
 
   subscribeLeaving(listener: (plugin: string) => void): () => void {
-    this.#leaving.add(listener);
-    return () => {
-      this.#leaving.delete(listener);
-    };
+    return addListener(this.#leaving, listener);
   }
 
   /** Called once, in a microtask, after anything that `catalogue()` or `refusals()` show may have changed, and by no read. It builds nothing: read what you need then. */
@@ -1160,10 +1155,7 @@ export class ExtensionAuthority {
       return () => undefined;
     }
 
-    this.#watchers.add(listener);
-    return () => {
-      this.#watchers.delete(listener);
-    };
+    return addListener(this.#watchers, listener);
   }
 
   /** The holder identifies one real outlet; a visit identifies one showing, not a URL. Pass undefined synchronously on hide. */
@@ -1656,10 +1648,7 @@ export class ExtensionAuthority {
 
   /** Calls `listener` when what the host read of a visit's links changes. */
   subscribeLinked(listener: () => void): () => void {
-    this.#linkedListeners.add(listener);
-    return () => {
-      this.#linkedListeners.delete(listener);
-    };
+    return addListener(this.#linkedListeners, listener);
   }
 
   linkedOf(token: ExtensionDemand): LinkedAnswer | undefined {

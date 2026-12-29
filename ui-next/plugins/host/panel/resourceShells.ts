@@ -26,6 +26,7 @@ import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../context/contributions';
 import type { ContextOf } from '../pages/tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
+import { addListener } from '../../../listen';
 
 export type ShellOwner = PluginEntry & { readonly phase: 'ready' };
 export type ShellOrigin = Omit<TerminalMenuOriginV1, 'surface'> & {
@@ -312,12 +313,7 @@ export function createResourceShells({
         connected(entry, connection) &&
         sessions.feedOf(opened.id) === feed &&
         feed.getSnapshot().state === 'running';
-      const onRetire = (listener: () => void) => {
-        watchers.add(listener);
-        return () => {
-          watchers.delete(listener);
-        };
-      };
+      const onRetire = (listener: () => void) => addListener(watchers, listener);
 
       // The launch view can be gone. Match the current owner's independently issued witness by full native identity.
       const witnessOf = (root: ExtensionRootV1): MenuWitness | undefined => {

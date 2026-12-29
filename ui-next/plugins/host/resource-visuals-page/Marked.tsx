@@ -1,5 +1,6 @@
 import { createMatcher, Highlight, type Matcher } from '@omniviewdev/kit';
 import { createContext, useContext, useSyncExternalStore } from 'react';
+import { addListener } from '../../../listen';
 
 // The marks of a search in a cell. A cell reads the search from a store and not from its row: a text whose marks stay where they are is not drawn again, and neither is its row.
 
@@ -14,12 +15,7 @@ export function createSearch(): Search {
   let query = '';
   let matcher: Matcher | undefined;
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     get: () => matcher,
     set: (next) => {
       if (next === query) {

@@ -26,6 +26,7 @@ import type {
   StopOutcome,
 } from './types';
 import { CONTACT_LOST } from './words';
+import { addListener } from '../../../listen';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114). It reads the feed's task records (`../activity`: the one subscription the window has to the host's activity service, which the Problems tool reads too) and
 // turns them into rows that already hold every decision a table needs: the order (S122: running work first, then the newest), the producer's words for progress, what Cancel may say (S84), what is unread (S81) and the dot the tab
@@ -916,12 +917,7 @@ export function createOperations(deps: OperationsDeps): Operations {
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => {
       const attachment = {};
       attachments.add(attachment);

@@ -23,6 +23,7 @@ import {
   type SourceViewSnapshot,
   type ViewOpen,
 } from './store';
+import { addListener } from '../listen';
 
 /** The sources whose answer is told whole. */
 export type AnswerSource = 'schema' | 'counts' | 'problems' | 'organization';
@@ -338,10 +339,7 @@ export async function openAnswerView(
       return opened.mode;
     },
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot() {
       return snapshot;

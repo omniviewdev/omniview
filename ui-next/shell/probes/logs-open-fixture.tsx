@@ -27,6 +27,7 @@ import {
 } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { LogSession } from '../panel/logs/LogSession';
+import { addListener } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const RATE = Number(params.get('rate') ?? 5);
@@ -150,12 +151,7 @@ function makeFeed(): LogFeed & {
   return {
     made,
     start,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => status,
     read: (max): LogFeedBatch => {
       const lines = held.splice(0, max);

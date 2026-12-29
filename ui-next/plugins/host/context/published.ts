@@ -5,6 +5,8 @@
 // A published value stays when its publisher stops (a hidden page releases its effects, and the frame of the tab that is on screen is the one that matters), and a value equal to the one
 // held changes nothing and tells nobody, so a hook that builds a new object on every render does not loop the frame. A table whose keys come and go (the frames of pages, by route) is trimmed by its owner with `drop`.
 
+import { addListener } from '../../../listen';
+
 export class Published<T> {
   private readonly values = new Map<string, { readonly value: T; readonly text: string }>();
   private readonly listeners = new Set<() => void>();
@@ -17,20 +19,11 @@ export class Published<T> {
   entries = (): ReadonlyArray<readonly [string, T]> =>
     [...this.values].map(([key, held]) => [key, held.value] as const);
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void): (() => void) => addListener(this.listeners, listener);
 
   /** Tells `listener` the key of each value published that changed something, before the listeners of `subscribe` are told, and never for a drop. */
-  onPublish = (listener: (key: string) => void): (() => void) => {
-    this.publications.add(listener);
-    return () => {
-      this.publications.delete(listener);
-    };
-  };
+  onPublish = (listener: (key: string) => void): (() => void) =>
+    addListener(this.publications, listener);
 
   /** Holds `value` for `key`. Answers whether it changed anything. Plain data only: equality is by content. */
   publish(key: string, value: T): boolean {

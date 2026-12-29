@@ -34,6 +34,7 @@ import { HOST_PLUGIN } from '../hostPages';
 import { resourceRoute } from '../pages/resources';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';
+import { addListener } from '../../../listen';
 
 // The host's side of the Problems and Operations tools (ch16 S121, S122): what keeps them true while the window lives. The list of problems is the host's registry, which keeps the failed
 // connections, the alerts of plugins, the problems of linked plugins and the findings of checks itself; the window reads it (`problems/store`) and publishes to it only what it alone knows, each read where it is already
@@ -381,12 +382,7 @@ function problemActions(
 
                 triggerAction(runner, item, {
                   current,
-                  watch: (changed) => {
-                    running.add(changed);
-                    return () => {
-                      running.delete(changed);
-                    };
-                  },
+                  watch: (changed) => addListener(running, changed),
                 });
               },
             };

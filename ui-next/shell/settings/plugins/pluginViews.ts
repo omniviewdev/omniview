@@ -4,6 +4,7 @@ import {
 } from '../../../plugins/contract/settingsViews';
 import { BundleTimeoutError } from '../../../plugins/loader/failure';
 import { importBundle } from '../../../plugins/loader/importBundle';
+import { addListener } from '../../../listen';
 
 // The Settings window's dealing with the code of a plugin's custom views. A plugin's bundle is imported only when a person opens a row or a page that declares a view of the plugin (`handle.open`), never at the window's start and never for a search (a view is
 // searched by what its setting declares). The import is bounded (4 s), a bundle that does not load, does not provide the view or whose view throws gives the standard control, and a view that throws three times in a window's life is switched off for it. The epoch
@@ -150,12 +151,7 @@ export function createPluginViews(options: PluginViewsOptions = {}): PluginViews
       id,
       kind,
       getSnapshot: () => state,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(listeners, listener),
       open: () => {
         if (state.phase !== 'idle') {
           return;

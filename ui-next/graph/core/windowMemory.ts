@@ -1,6 +1,7 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import { normalised } from './diagnostic';
+import { addListener } from '../../listen';
 
 // What the Graph pages of one window remember between them, for as long as the window lives (nothing is kept across a restart): the resources that were centred, which the first open of the next tab offers, and the statements that were run, which the Query
 // view offers again. It is made once for the window (`createGraphPage`) and holds nothing the history says is current: it is about what was seen. It lives in the window's memory only: it is never written to a tab's state, a route or the disk, and it is
@@ -64,12 +65,7 @@ export function createWindowMemory(): WindowMemory {
           changed(NONE_RAN);
         }
       },
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(listeners, listener),
     },
     recent: (connection) => recent.get(connection) ?? NONE,
     centred: (connection, address) => {

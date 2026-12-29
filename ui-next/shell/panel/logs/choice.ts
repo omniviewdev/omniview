@@ -1,5 +1,6 @@
 import type { LogSelectionResult, LogSourceSelection } from './catalog';
 import { failureNote } from './sources';
+import { addListener } from '../../../listen';
 
 // What a person has chosen of the sources of a session, between the moment they ask and the moment the feed answers (LOGS-MS S4b). A chip is on the screen at once (D7a: chips apply at once), so the host holds the choice itself
 // and tells the feed after: the selection it asked for, the sources it turned on and off (until the feed's own listing says the same), and a note when the feed refuses. The calls to the feed go one after the other, each when the one
@@ -176,12 +177,7 @@ export function createLogChoice(
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
 
     getSnapshot: () => state,
 

@@ -73,6 +73,7 @@ import { createShellList, type ShellList } from '../panel/terminal/profiles';
 import type { HostSnapshot } from '../settings/model/types';
 import { loadSession, windowStorage, type WindowState } from '../session';
 import { createHost, FRAME, fromBase64, KNOWN, toBase64, URLS } from './terminal-host.mjs';
+import { addListener } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
@@ -1409,10 +1410,7 @@ function ChunkCounter() {
       setCount((n) => n + 1);
     };
 
-    chunkListeners.add(listener);
-    return () => {
-      chunkListeners.delete(listener);
-    };
+    return addListener(chunkListeners, listener);
   }, []);
   return <span hidden>{count}</span>;
 }
@@ -1519,12 +1517,7 @@ function probePreferences(): PreferencesSource {
         },
       };
     },
-    onChanged: (listener) => {
-      heard.add(listener);
-      return () => {
-        heard.delete(listener);
-      };
-    },
+    onChanged: (listener) => addListener(heard, listener),
   });
 }
 

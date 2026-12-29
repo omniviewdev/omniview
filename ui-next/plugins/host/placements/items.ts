@@ -36,6 +36,7 @@ import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
 import type { HostBarSpec, HostItemStore } from './hostItems';
 import { sameFace } from './face';
 import { readItem, refusal, type BarFace, type ItemPlacement, type ItemRead } from './itemResult';
+import { addListener } from '../../../listen';
 
 // The items of the window's bars (the status bar and the top row): what plugins offer at the host's points `host/status-bar` and `host/top-bar`, kept live, and what the host itself says (`hostItems.tsx`), as one set of entries for each bar, in the order a
 // person arranged. One controller for the window, no React: the shell reads it as an external store. It owns, for every placement of the catalogue that takes items, one lease of the extension authority (so a placement added to the catalogue needs no code here),
@@ -384,12 +385,8 @@ class Items implements ItemController {
     console.error(`[placements] ${id} at ${placement} failed to render`, error);
   }
 
-  readonly #subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  readonly #subscribe = (listener: () => void): (() => void) =>
+    addListener(this.#listeners, listener);
 
   // ── the window ───────────────────────────────────────────────────────────────
 

@@ -10,6 +10,7 @@ import {
   type FindFlag,
   type FindInput,
 } from './findModel';
+import { addListener } from '../../../../listen';
 
 // The behaviour behind the find bar, with no DOM (the view is `FindBar.tsx`, the words and the keys are `findModel.ts`): one session for a terminal's screen, a store the bar reads (`useSyncExternalStore`) and the screen's
 // keys talk to. It holds what the bar holds (the text, the switches), whether it is open, and where the engine says the find stands; and it is the one place that talks to the engine's finder:
@@ -248,12 +249,7 @@ export function createFindSession(options: FindSessionOptions = {}): FindSession
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
 
     getSnapshot: () => snapshot,
 

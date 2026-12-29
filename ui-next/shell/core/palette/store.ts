@@ -70,6 +70,7 @@ import {
   type Section,
   type SectionRef,
 } from './types';
+import { addListener } from '../../../listen';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. The
 // tab model's store (../tabs/store.ts) is the pattern. The snapshot is the whole palette as data (rows, sections, the active row, the status runs, the keys of the footer, the sentence);
@@ -2249,12 +2250,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
   };
 
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const subscribe = (listener: () => void): (() => void) => addListener(listeners, listener);
 
   return {
     getSnapshot: () => state,
