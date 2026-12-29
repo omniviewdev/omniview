@@ -184,6 +184,9 @@
     flex: 0 1 200px;
     min-width: min(140px, 100%);
     max-block-size: fit-content;
+    /* What the field asks of its lane is 200 px, whatever its text stops before: WebKit adds the input's padding to it, so the first letter typed, which brings the count, wrapped a heading that had room. */
+    contain: inline-size;
+    contain-intrinsic-inline-size: 200px;
   }
 
   .root[data-ov-size='row'] .input {

@@ -3355,6 +3355,35 @@ async function containerPartsV3(page, where) {
         );
   }
 
+  // A letter in the search of a heading brings its count and moves nothing: the commands ask of the lane what they asked before.
+  const search = page.locator('[data-example="SectionCard/WithSearchAndFilter"]');
+  const commandsWidth = () =>
+    search
+      .locator('[data-ov-part="actions"]')
+      .evaluate((actions) => actions.getBoundingClientRect().width);
+  const resting = await commandsWidth();
+  await search.locator('input[type="search"]').fill('r');
+  const typed = await commandsWidth();
+  await search.locator('input[type="search"]').fill('');
+  if (!near(typed, resting, 0.5))
+    fail(
+      where,
+      `SectionCard/WithSearchAndFilter: the commands are ${typed} wide with a letter typed, ${resting} without`,
+    );
+
+  // A part's heading keeps its height with a choice of the row size, which is as wide as its words.
+  const part = await page
+    .locator('[data-example="SectionCard/WithPart"] [data-ov-part="section-part"]')
+    .evaluate((section) => ({
+      lane: section.querySelector('[data-ov-part="lane"]').getBoundingClientRect().height,
+      choice: section.querySelector('select').getBoundingClientRect().width,
+    }));
+  if (part.lane > 29.5 || part.choice >= 200)
+    fail(
+      where,
+      `SectionCard/WithPart: the part's lane is ${part.lane} px high and its choice ${part.choice} wide, expected 29 at the most and the width of its words`,
+    );
+
   // The grid of sections: equal columns for the sections of a run, a section of a whole row as wide as the grid, and a stack where it is narrow.
   const [wideGrid, middleGrid, narrowGrid] = read.grids;
   if (wideGrid.grid === undefined) fail(where, 'SectionGrid/Default: no grid');

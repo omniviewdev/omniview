@@ -64,13 +64,22 @@ const SOURCES = [
 function SearchableSettings() {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('all');
+  const shown = SETTINGS.filter((setting) =>
+    setting.name.toLowerCase().includes(query.toLowerCase()),
+  );
   return (
     <SectionCard
       title="Settings"
       count={9}
       actions={
         <>
-          <SearchField label="Search settings" size="row" value={query} onValueChange={setQuery} />
+          <SearchField
+            label="Search settings"
+            size="row"
+            value={query}
+            onValueChange={setQuery}
+            {...(query === '' ? {} : { count: `${String(shown.length)} of ${String(SETTINGS.length)}` })}
+          />
           <Select
             label="Source"
             width="normal"
@@ -90,9 +99,7 @@ function SearchableSettings() {
           </tr>
         </thead>
         <tbody>
-          {SETTINGS.filter((setting) =>
-            setting.name.toLowerCase().includes(query.toLowerCase()),
-          ).map((setting) => (
+          {shown.map((setting) => (
             <tr key={setting.name}>
               <td>{setting.name}</td>
               <td>{setting.value}</td>
