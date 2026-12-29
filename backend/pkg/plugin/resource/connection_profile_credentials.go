@@ -182,8 +182,12 @@ func prepareProfileCredentials(root *appstate.ScopedRoot, previous desiredConnec
 		err = syncConnectionProfileDirectory(root)
 	}
 	if err != nil {
-		root.Remove(name)
-		return desiredConnectionProfile{}, errors.New("connection profiles: cannot persist private credentials")
+		err = errors.New("connection profiles: cannot persist private credentials")
+		if removeErr := root.Remove(name); removeErr != nil && !os.IsNotExist(removeErr) {
+			// Nothing refers to the file, and the next replay's sweep removes it. The system's error names it, so it is not passed on.
+			err = errors.Join(err, errors.New("connection profiles: cannot remove the unfinished private file"))
+		}
+		return desiredConnectionProfile{}, err
 	}
 	return profile, nil
 }
