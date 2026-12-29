@@ -364,6 +364,7 @@ export default function MarkdownContent({
         ref={root}
         className={styles.document}
         data-ov-windowed={enabled ? '' : undefined}
+        style={{ '--_height': enabled ? `${totalSize}px` : undefined }}
         onFocus={hold}
         onBlur={() => {
           controls.hold(-1);

@@ -11,6 +11,7 @@
 //   ?actionMs=150     how long each action the page asks for takes, once it is let go
 //   ?theme=void       the theme the window starts in (a probe changes it later with the root attribute, as the kit's own probes do)
 //   ?registry=1      a representative rated listing with a README, reviews and one selectable release, never real registry data
+//   ?readme=250      with ?registry=1: the README has as many KB
 //   #/host/plugins    the address of the page: the window opens it as it opens any link (the palette's command "Plugins" is the other way, and the one a person uses)
 //
 // The six plugins are in the states of world.mjs: `alpha`, `beta` and `zeta` run, `delta` was turned off, `epsilon` is starting (the inventory says so), and `gamma` crashed after the window had loaded it (the host told the window, as it does: the
@@ -458,7 +459,10 @@ const primary: RegistryClient = {
     more: false,
   }),
   channels: async () => [],
-  readme: async () => (representative ? SAMPLE_README : ''),
+  readme: async () =>
+    representative
+      ? SAMPLE_README.repeat(Math.ceil((number('readme', 0) * 1024) / SAMPLE_README.length) || 1)
+      : '',
   reviews: async (_id, page) => (representative && page === 1 ? SAMPLE_REVIEWS : []),
   install: async () => {
     throw new Error('This fixture cannot install packages');

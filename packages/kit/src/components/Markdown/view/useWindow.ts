@@ -28,6 +28,8 @@ import { endOf, offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller'
 const FALLBACK = 1000;
 /** Without an event for this long, the scrolling has ended. */
 const SETTLED = 150;
+/** A key scrolls within this long, or something else took it. */
+const ANSWERED = 500;
 
 /** The groups whose height is read in the frame that mounts them. */
 const MEASURED_AT_ONCE = 12;
@@ -152,6 +154,39 @@ export function useArrival(
 
 type Engine = Virtualizer<Element, Element>;
 
+type Goal = 'start' | 'end';
+
+/** The way from where the page is to an end of it. A part of a pixel is none. */
+function wayTo(scroller: Element, goal: Goal): number {
+  const way = (goal === 'end' ? endOf(scroller) : 0) - scroller.scrollTop;
+  return Math.abs(way) <= 1 ? 0 : way;
+}
+
+/** The end of the page that a key goes to, if it goes to one. In a field it moves in the text, and elsewhere it is another page's. */
+function goalOf(
+  { key, altKey, metaKey, shiftKey, target, defaultPrevented }: KeyboardEvent,
+  scroller: Element,
+): Goal | undefined {
+  // The key scrolls what it was pressed in, or the only thing there is when nothing has the focus. With Shift it selects.
+  if (
+    defaultPrevented ||
+    altKey ||
+    shiftKey ||
+    !(target instanceof HTMLElement) ||
+    !(target.contains(scroller) || scroller.contains(target)) ||
+    target.isContentEditable ||
+    target.matches('input, select, textarea')
+  ) {
+    return undefined;
+  }
+
+  if (key === 'Home' || (metaKey && key === 'ArrowUp')) {
+    return 'start';
+  }
+
+  return key === 'End' || (metaKey && key === 'ArrowDown') ? 'end' : undefined;
+}
+
 /** The engine of one document, and what it is asked beside the window itself. */
 class Controls {
   /** The group that has the focus. */
@@ -169,6 +204,10 @@ class Controls {
   #engine: Engine | undefined;
   #scroller: Element | null = null;
   #look: (() => void) | undefined;
+  /** Where the last key goes to. WebKit animates that, and stops when the position is corrected on the way. */
+  #goal: Goal | undefined;
+  /** Until when that has to begin. A later scroll has nothing to do with the key. */
+  #due = 0;
 
   constructor(root: RefObject<HTMLElement | null>) {
     this.#root = root;
@@ -256,6 +295,17 @@ class Controls {
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const page = root.ownerDocument;
+    const pressed = (event: KeyboardEvent) => {
+      const goal = goalOf(event, scroller);
+      this.#goal = goal === undefined || wayTo(scroller, goal) === 0 ? undefined : goal;
+      this.#due = performance.now() + ANSWERED;
+    };
+
+    const taken = () => {
+      this.#goal = undefined;
+    };
+
     const tell = (isScrolling: boolean) => {
       this.#believed = offsetIn(scroller, root);
       report(this.#believed, isScrolling);
@@ -268,20 +318,35 @@ class Controls {
     };
 
     const scrolled = () => {
+      if (performance.now() > this.#due) {
+        this.#goal = undefined;
+      }
+
+      this.#due = Infinity;
       this.#ends.add(endOf(scroller));
       tell(true);
       clearTimeout(timer);
-      timer = setTimeout(look, SETTLED);
+      timer = setTimeout(() => {
+        this.#reachGoal(scroller);
+        look();
+      }, SETTLED);
     };
 
     const target = scrollTarget(scroller);
     this.#look = look;
     look();
     target.addEventListener('scroll', scrolled, { passive: true });
+    page.addEventListener('keydown', pressed);
+    page.addEventListener('wheel', taken, { capture: true, passive: true });
+    page.addEventListener('pointerdown', taken, true);
     return () => {
       clearTimeout(timer);
       this.#look = undefined;
       target.removeEventListener('scroll', scrolled);
+      page.removeEventListener('keydown', pressed);
+      page.removeEventListener('wheel', taken, true);
+      page.removeEventListener('pointerdown', taken, true);
+      taken();
     };
   };
 
@@ -348,6 +413,12 @@ class Controls {
     if (this.#scroller !== null) {
       this.#ends.add(endOf(this.#scroller));
     }
+  };
+
+  /** Text was added, which is no reason to follow it. */
+  readonly grow = () => {
+    this.#goal = undefined;
+    this.restart();
   };
 
   /** Goes on to the end when what stands before it turned out to be taller than was expected. */
@@ -430,6 +501,20 @@ class Controls {
 
     return false;
   };
+
+  /** Goes the rest of the way after a scroll that ended before its goal. What is mounted there can have another height, so that the next look goes on. */
+  #reachGoal(scroller: Element) {
+    const goal = this.#goal;
+    if (goal === undefined) {
+      return;
+    }
+
+    const before = scroller.scrollTop;
+    scroller.scrollTop += wayTo(scroller, goal);
+    if (scroller.scrollTop === before) {
+      this.#goal = undefined;
+    }
+  }
 }
 
 export function useWindow(
@@ -483,7 +568,7 @@ export function useWindow(
     if (enabled && drawn.current === groups) {
       controls.keepEnd();
     } else if (enabled) {
-      controls.restart();
+      controls.grow();
     }
 
     drawn.current = groups;

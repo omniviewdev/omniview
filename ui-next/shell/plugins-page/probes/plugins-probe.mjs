@@ -24,6 +24,8 @@
 //                     .arrows ArrowDown, ArrowUp, Home and End move the focus and select nothing; .choose Enter and Space choose a row; .menu Enter on More opens its menu on Disable, Escape closes it and gives the focus back; .progress Enter on
 //                     Reload shows the progress with the focus, and when the work ends the focus is on a button of the cluster; .confirm the confirm opens on Cancel, Tab never reaches the page behind it, Escape closes it and the focus is back on
 //                     the More button that opened it
+//   readme.jump       in the section `keyboard`: a README of 250 KB, of which only what is near the view is mounted, stays where a far jump brings it (WebKit once laid the page out without the new part and went back), and has its end at the end
+//   readme.key        End and Home reach their end in it, and give way to the wheel
 //   perf.*            plugins-perf.mjs, with TWO HUNDRED plugins, at the first viewport of the run, EVERY ASSERTION A COUNT (none depends on how fast the machine is: the runner is slower than a laptop, and a time asserted on it failed three pull requests;
 //                     production build for the animation frames, development build for the commits): .mount the list mounts in ONE commit (the page's profiler), its rows in ONE batch of DOM changes; .event a state event for one plugin renders ONE row in
 //                     ONE commit and changes no node outside that row (and for the plugin on screen its row and the detail only); .open the command to the list: the first commit after it has every row, the list is in the document by the first animation-frame
@@ -829,6 +831,98 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await opened.context.close();
 }
 
+/** Far jumps in a long README. The page is a size container, which is what WebKit needs to lose its place. */
+async function readmeSection(browser, engine, viewportName, viewport, origin) {
+  const where = `${engine} ${viewportName}`;
+  const opened = await open(browser, fixtureUrl(origin, 'registry=1&readme=250'), viewport, {
+    waitFor: '[data-pl-page]',
+  });
+  const { page } = opened;
+  await page.getByRole('radio', { name: /^Registry/ }).click();
+  await page.waitForSelector('[aria-label="README"] [data-ov-windowed]', { timeout: WAIT });
+  await settleFrames(page);
+  const jumps = await page.evaluate(async () => {
+    const readme = document.querySelector('[aria-label="README"] [data-ov-windowed]');
+    let scroller = readme;
+    while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    const found = [];
+    for (const to of [60_000, 20_000, Infinity, 0, 40_000, Infinity]) {
+      scroller.scrollTop = Math.min(to, scroller.scrollHeight);
+      const went = scroller.scrollTop;
+      for (let frame = 0; frame < 30; frame += 1) await new Promise(requestAnimationFrame);
+      const last = readme.lastElementChild.getBoundingClientRect().bottom;
+      found.push({
+        to: to === Infinity ? 'the end' : to,
+        went,
+        at: scroller.scrollTop,
+        end: scroller.scrollHeight - scroller.clientHeight,
+        blank: readme.getBoundingClientRect().bottom - last,
+      });
+    }
+    return found;
+  });
+  for (const { to, went, at, end, blank } of jumps) {
+    count('readme.jump');
+    // The heights that are read on the way move the position by a little.
+    if (to === 'the end' ? end - at > 2 : Math.abs(at - went) > 1000)
+      fail('readme.jump', where, `a jump to ${to} went to ${went} and is at ${at} of ${end}`);
+    if (blank > 2) fail('readme.jump', where, `${blank} px without text under the README`);
+  }
+  // WebKit animates the way of a key, and stops when the position is corrected on it.
+  const panel = page
+    .getByRole('tabpanel')
+    .filter({ has: page.locator('[aria-label="README"]') })
+    .last();
+  const left = (key) =>
+    panel.evaluate((element, to) => {
+      let scroller = element.querySelector('[aria-label="README"]');
+      while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+        scroller = scroller.parentElement;
+      const end = scroller.scrollHeight - scroller.clientHeight;
+      return Math.round(to === 'End' ? end - scroller.scrollTop : scroller.scrollTop);
+    }, key);
+  await panel.focus();
+  for (const key of ['Home', 'End', 'Home', 'End']) {
+    await page.keyboard.press(key);
+    await sleep(1500);
+    count('readme.key');
+    const missing = await left(key);
+    if (missing > 2) fail('readme.key', where, `${key} stopped ${missing} px before it`);
+  }
+
+  // A key that has nowhere to go says nothing of a later scroll by the page itself.
+  await page.keyboard.press('End');
+  await sleep(700);
+  const moved = await panel.evaluate(async (element) => {
+    let scroller = element.querySelector('[aria-label="README"]');
+    while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    scroller.scrollTop = 30_000;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return scroller.scrollTop;
+  });
+  count('readme.key');
+  if (Math.abs(moved - 30_000) > 1000)
+    fail('readme.key', where, `after End at the end, a scroll to 30000 is at ${moved}`);
+
+  // Whoever turns the wheel after that is not brought to the end after all.
+  await page.keyboard.press('Home');
+  await sleep(1500);
+  await panel.hover();
+  await page.keyboard.press('End');
+  // Until its animation has ended, the browser itself takes no wheel.
+  await sleep(400);
+  await page.mouse.wheel(0, -2000);
+  await sleep(1500);
+  count('readme.key');
+  if ((await left('End')) < 1000)
+    fail('readme.key', where, 'End went on after the wheel was turned back');
+
+  for (const error of opened.errors) fail('page.error', where, error);
+  await opened.context.close();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // The negative controls (rule 28): each perturbs ONE thing in the page or in the measurement, and the probe must see it in the assertion the control is named for and in no other; with that assertion removed (ASSERTION_OFF=<its pattern>, which a
 // run prints) the same fault must pass undetected. Run one with
@@ -928,6 +1022,10 @@ for (const engine of engineNames) {
     if (wants('keyboard'))
       await timed(engine, 'keyboard', () =>
         keyboardSection(browser, engine, viewportName, viewport, production.origin, perturb),
+      );
+    if (wants('keyboard') && CONTROL === '' && viewportName === viewportNames[0])
+      await timed(engine, 'readme', () =>
+        readmeSection(browser, engine, viewportName, viewport, production.origin),
       );
     // Every count of the perf section (commits, frames, batches, nodes, timers) is the same at every viewport, and its runs are the longest of the probe: it runs at the first viewport of the run (1440 x 900), once for each engine.
     if (wants('perf') && viewportName === viewportNames[0]) {
