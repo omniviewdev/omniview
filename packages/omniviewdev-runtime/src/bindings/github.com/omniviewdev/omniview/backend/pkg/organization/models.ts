@@ -810,6 +810,11 @@ export class Row {
     "word"?: string;
 
     /**
+     * Production says whether the word counts as production, and is absent where nobody said so.
+     */
+    "production"?: boolean | null;
+
+    /**
      * Doubt says that the word may not be of the system that the connection reaches now.
      */
     "doubt"?: Doubt;
