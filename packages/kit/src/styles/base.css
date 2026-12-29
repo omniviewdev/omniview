@@ -26,6 +26,18 @@
     user-select: none;
   }
 
+  /* An engine's own rule makes the text of an open modal dialog selectable again. */
+  dialog {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* An engine drags a link's address and a picture out of a web page; a desktop window does not. */
+  a,
+  img {
+    -webkit-user-drag: none;
+  }
+
   :where(:root, [data-ov-theme])
     :where(input, textarea, [contenteditable]:not([contenteditable='false'])) {
     -webkit-user-select: text;
