@@ -2,15 +2,18 @@ package devcompose
 
 import (
 	"bytes"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"gopkg.in/yaml.v3"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 // Every accepted policy has aggregate-root semantics. Adding a policy requires
@@ -45,7 +48,7 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 	sourcePatches := map[string]map[string]string{}
 	patchOwners := map[string]string{}
 	apply := func(settings map[string]any, path string) error {
-		for _, key := range sortedKeys(settings) {
+		for _, key := range slices.Sorted(maps.Keys(settings)) {
 			if key == "packages" {
 				continue
 			}
@@ -72,7 +75,7 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 				}
 				normalized := mapping(value)
 				effective := mapping(out[key])
-				for _, selector := range sortedKeys(normalized) {
+				for _, selector := range slices.Sorted(maps.Keys(normalized)) {
 					patch, valid := normalized[selector].(string)
 					if !valid {
 						return refusal("invalid patch path for %q", safeSetting(selector))
@@ -99,12 +102,12 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 		}
 		return nil
 	}
-	for _, dir := range sortedKeys(s.configs) {
+	for _, dir := range slices.Sorted(maps.Keys(s.configs)) {
 		if err := apply(s.configs[dir], filepath.Join(dir, workspaceFile)); err != nil {
 			return reconciledPolicy{}, err
 		}
 	}
-	for _, dir := range sortedKeys(s.manifests) {
+	for _, dir := range slices.Sorted(maps.Keys(s.manifests)) {
 		m := s.manifests[dir]
 		if pnpm, ok := m["pnpm"]; ok {
 			settings := mapping(pnpm)
@@ -129,7 +132,7 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 			}
 		}
 	}
-	for _, rel := range sortedKeys(npmrcPaths) {
+	for _, rel := range slices.Sorted(maps.Keys(npmrcPaths)) {
 		path := filepath.Join(w.Root, rel)
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -378,7 +381,7 @@ func mergePolicyMap(a, b any, key, left, right string) (any, error) {
 	for k, v := range am {
 		out[k] = v
 	}
-	for _, k := range sortedKeys(bm) {
+	for _, k := range slices.Sorted(maps.Keys(bm)) {
 		v := bm[k]
 		if old, ok := out[k]; ok && !reflect.DeepEqual(old, v) {
 			if key == "allowBuilds" {

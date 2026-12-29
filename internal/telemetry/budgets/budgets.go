@@ -6,6 +6,7 @@ package budgets
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -145,7 +146,7 @@ func (c *checker) budget(id string, b *Budget) {
 	if b.Unit == UnitRefreshInterval || m.Exponential() {
 		return
 	}
-	for _, tier := range sortedTiers(b.Tiers) {
+	for _, tier := range slices.Sorted(maps.Keys(b.Tiers)) {
 		if v := b.Tiers[tier]; !slices.Contains(m.Buckets, v) {
 			c.addf(id, "tier %s threshold %v is not a bucket bound of %s %v", tier, v, b.Metric, m.Buckets)
 		}
@@ -203,7 +204,7 @@ func (c *checker) tiers(id string, b *Budget) {
 	if _, ok := b.Tiers[TierLow]; !ok {
 		c.addf(id, "tiers.low is required (the low tier is the gate)")
 	}
-	for _, tier := range sortedTiers(b.Tiers) {
+	for _, tier := range slices.Sorted(maps.Keys(b.Tiers)) {
 		if tier != TierLow && tier != TierMid && tier != TierHigh {
 			c.addf(id, "unknown tier %q (want low, mid or high)", tier)
 		}
@@ -239,13 +240,4 @@ func (c *checker) match(id string, b *Budget, sig registry.Signal, name string, 
 			c.addf(id, "match value %q is not a declared value of %s", v, k)
 		}
 	}
-}
-
-func sortedTiers(m map[string]float64) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }

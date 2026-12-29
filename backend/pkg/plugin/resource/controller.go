@@ -2528,7 +2528,7 @@ func (c *controller) scheduleAutoConnect(
 		if !auto.Enabled {
 			continue
 		}
-		if !containsAutoConnectTrigger(auto.Triggers, trigger) {
+		if !slices.Contains(auto.Triggers, trigger) {
 			continue
 		}
 
@@ -2620,18 +2620,6 @@ func (c *controller) clearAutoConnectAttempts(pluginID string) {
 			delete(c.autoConnectAttempts, key)
 		}
 	}
-}
-
-func containsAutoConnectTrigger(
-	triggers []types.ConnectionAutoConnectTrigger,
-	trigger types.ConnectionAutoConnectTrigger,
-) bool {
-	for _, t := range triggers {
-		if t == trigger {
-			return true
-		}
-	}
-	return false
 }
 
 func autoConnectConnectionSignature(conn types.Connection) string {
