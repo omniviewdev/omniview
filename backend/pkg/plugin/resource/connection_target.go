@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/systemdigest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -142,8 +143,7 @@ func targetsOf(connections []types.Connection) map[string]string {
 	out := make(map[string]string, len(connections))
 	for i := range connections {
 		if target := connections[i].Target; target != "" {
-			sum := sha256.Sum256([]byte(target))
-			out[connections[i].ID] = hex.EncodeToString(sum[:16])
+			out[connections[i].ID] = systemdigest.Of(target).Hex()
 		}
 	}
 	return out

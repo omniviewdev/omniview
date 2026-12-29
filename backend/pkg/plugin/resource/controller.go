@@ -42,6 +42,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -197,8 +198,11 @@ type Controller interface {
 	EndSourcePage(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
-	// OnConnectionRemoved registers who is told of the removal of a connection, which a rename is not (connection_change.go).
+	// OnConnectionRemoved adds who is told of the removal of a connection, which a rename is not (connection_change.go).
 	OnConnectionRemoved(func(pluginID, connectionID string) func() error)
+	// OnConnectionsListed and OnSystemSeen register who is told which system is behind each connection (organization_port.go).
+	OnConnectionsListed(listed func(pluginID string, listed []Listed))
+	OnSystemSeen(seen func(pluginID, connectionID string, keys []link.ConnectionKey))
 	// OnCatalogRetired subscribes to the retirements of a connection, or of a plugin, for cause, which no change hook
 	// surrounds (retirement_notifications.go).
 	OnCatalogRetired(callback func(plugin, connection string)) func()
@@ -247,6 +251,7 @@ type pluginState struct {
 	provider      ResourceProvider
 	backend       plugintypes.PluginBackend
 	version       int
+	release       string // the version of the plugin itself
 	cancel        context.CancelFunc
 	ctx           context.Context
 	generationID  string
@@ -370,9 +375,11 @@ type controller struct {
 	hooks nativeHooks
 	// leftOpen watches the objects that are left open (LeftOpen).
 	leftOpen leftopen.Watcher
-	// connectionRemovedHook is told of each connection that is removed (OnConnectionRemoved).
-	connectionRemovedHook func(pluginID, connectionID string) func() error
-	connectionRetireHook  func(pluginID, connectionID string)
+	// connectionRemovedHooks are told of each connection that is removed (OnConnectionRemoved).
+	connectionRemovedHooks []func(pluginID, connectionID string) func() error
+	// evidence is who is told which system is behind each connection (organization_port.go).
+	evidence             evidenceObservers
+	connectionRetireHook func(pluginID, connectionID string)
 	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
 	retirements routeRetirements
 	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
@@ -641,16 +648,17 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	c.connsMu.Unlock()
 }
 
-func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend plugintypes.PluginBackend) (retErr error) {
-	return c.onPluginStart(pluginID, backend, true)
+func (c *controller) OnPluginStart(pluginID string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
+	return c.onPluginStart(pluginID, meta.Version, backend, true)
 }
 
 // OnPluginStartWithoutAutoConnect starts a required owner backend without starting connections.
-func (c *controller) OnPluginStartWithoutAutoConnect(pluginID string, _ config.PluginMeta, backend plugintypes.PluginBackend) error {
-	return c.onPluginStart(pluginID, backend, false)
+func (c *controller) OnPluginStartWithoutAutoConnect(pluginID string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
+	return c.onPluginStart(pluginID, meta.Version, backend, false)
 }
 
-func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBackend, autoConnect bool) (retErr error) {
+//nolint:gocognit,gocyclo,cyclop,funlen // One start in its order, under the locks that each part of it needs.
+func (c *controller) onPluginStart(pluginID, release string, backend plugintypes.PluginBackend, autoConnect bool) (retErr error) {
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStart")
@@ -670,7 +678,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 
 	state := &pluginState{
 		version: version, backend: backend, cancel: watchCancel, ctx: watchCtx, generationID: generationID,
-		suppressAutoConnect: !autoConnect, published: make(chan struct{}),
+		suppressAutoConnect: !autoConnect, release: release, published: make(chan struct{}),
 	}
 	c.pluginsMu.RLock()
 	existing := c.plugins[pluginID]

@@ -146,6 +146,11 @@ func residueFiles() []string {
 		"builtin/other/connections.json",
 		"metrics/.configuration-6f1a9e0c-4b7d-4c6e-9f1a-2d3e4f5a6b7c",
 		"metrics/dashboards.json",
+		"organization.previous.json",
+		"organization.copy-2026-12-27.json",
+		"organization.json.new",
+		"organization.json.invalid.1700000005",
+		"organization-cache.json",
 	}
 }
 
@@ -192,7 +197,7 @@ func apply(t *testing.T, source string) string {
 	if err := WriteSwitchSeed(target, source); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	return target

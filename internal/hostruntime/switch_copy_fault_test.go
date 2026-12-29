@@ -33,7 +33,7 @@ func TestStartingWithoutACopyThatFailed(t *testing.T) {
 	if err := instance.WriteSwitchSeed(target, source); err != nil {
 		t.Fatal(err)
 	}
-	failed := instance.ApplySwitchSeed(target)
+	failed := instance.ApplySwitchSeed(target, nil)
 	if failed == nil {
 		t.Fatal("the copy did not fail")
 	}
@@ -46,7 +46,7 @@ func TestStartingWithoutACopyThatFailed(t *testing.T) {
 	if startErr != nil || !launched {
 		t.Fatalf("started again after the profile was let go: %v, %v", launched, startErr)
 	}
-	if err := instance.ApplySwitchSeed(target); err != nil {
+	if err := instance.ApplySwitchSeed(target, nil); err != nil {
 		t.Fatalf("the next start still fails: %v", err)
 	}
 	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
