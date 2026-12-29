@@ -91,7 +91,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
-	"github.com/omniviewdev/omniview/internal/atscreen"
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
@@ -488,16 +487,7 @@ func Run(cfg Config) {
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
 	var pluginManager plugin.Manager
-	presenter := consent.NewPresenter(app, func() consent.Theme {
-		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
-	}, resource.ConnectionTiles(resourceController, visualAssets.Small))
-	presenter, openQuestions := quit.CountQuestions(presenter)
-	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
-	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
-		meta, _ := pluginManager.GetPluginMeta(id)
-		return meta.Name
-	}), actions.WithPresence(atscreen.Here, atscreen.Awake))
-	endings := resourceController.Endings(presenter)
+	presenter, openQuestions, broker, endings := openAsking(app, visualAssets, coreSettings, resourceController, &pluginManager)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	// Before a plugin starts: the image store collects nothing until it knows which pictures connections have.
