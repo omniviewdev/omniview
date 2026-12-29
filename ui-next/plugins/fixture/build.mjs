@@ -119,35 +119,38 @@ const PORTS = { variant: 'ports', name: PORTS_NAME };
 
 /**
  * The one file the fixture takes from outside its own directory: the kit's synthetic feed (`src/logs.ts`), which gives its Logs sessions their lines. No entry of the kit exports it (it is development and
- * documentation only), so a plugin cannot import it by name; the fixture bundles the file itself, named here by path as the import writes it (no extension). It imports nothing at run time.
+ * documentation only), so a plugin cannot import it by name; the fixture bundles the file itself, named here by path as the import writes it (no extension). At run time it imports the kit's `shared/listen` alone, which imports nothing.
  */
 const SYNTHETIC_FEED = path.resolve(
   here,
   '../../../packages/kit/src/components/LogView/syntheticFeed',
 );
+const LISTEN = path.resolve(here, '../../../packages/kit/src/shared/listen');
 
 /**
- * The synthetic feed lies outside the fixture's project and is a file of the kit, and the build helper refuses both: the bundle takes its text as a module of the fixture's own, which no file of a package is.
+ * The synthetic feed and what it imports lie outside the fixture's project and are files of the kit, and the build helper refuses both: the bundle takes their text as modules of the fixture's own, which no file of a package is.
  */
 function syntheticFeed() {
   const feed = '\0fixture:synthetic-feed';
+  const listen = '\0fixture:listen';
+  const files = new Map([
+    [feed, `${SYNTHETIC_FEED}.ts`],
+    [listen, `${LISTEN}.ts`],
+  ]);
   return {
     name: 'fixture-synthetic-feed',
     enforce: 'pre',
     resolveId(source, importer) {
-      return importer !== undefined &&
-        source.startsWith('.') &&
-        path.resolve(path.dirname(importer), source) === SYNTHETIC_FEED
-        ? feed
-        : null;
+      if (importer === undefined || !source.startsWith('.')) {
+        return null;
+      }
+
+      const file = path.resolve(path.dirname(files.get(importer) ?? importer), source);
+      return file === SYNTHETIC_FEED ? feed : file === LISTEN ? listen : null;
     },
     async load(id) {
-      return id === feed
-        ? transformWithEsbuild(
-            await readFile(`${SYNTHETIC_FEED}.ts`, 'utf8'),
-            `${SYNTHETIC_FEED}.ts`,
-          )
-        : null;
+      const file = files.get(id);
+      return file === undefined ? null : transformWithEsbuild(await readFile(file, 'utf8'), file);
     },
   };
 }
