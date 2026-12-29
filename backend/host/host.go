@@ -50,7 +50,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	leftopendesktop "github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/omniview/backend/pkg/opener"
@@ -91,7 +90,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
-	"github.com/omniviewdev/omniview/internal/atscreen"
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
@@ -133,7 +131,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -326,6 +323,9 @@ func Run(cfg Config) {
 	assets, icon, fieldGateway, reportGateway := cfg.Assets, cfg.Icon, cfg.FieldGateway, cfg.ReportGateway
 	// The runtime_ready startup phase: the loader, Go's runtime and every package init are behind us (plans/06 section 2.3).
 	hostperf.Mark(hostperf.MainEntry)
+
+	// --- The process: helper modes, profiling and the profile.
+
 	perfControls, ended := runEarlyModes(assets)
 	if ended {
 		return
@@ -342,6 +342,9 @@ func Run(cfg Config) {
 	inspectorRequested := profile.Descriptor.Kind == developmentKind && perfControls.InspectorEndpointPath != ""
 	var pluginAssets, defaultAssets http.Handler
 	var loadThemeBoot func(*http.Request) any
+
+	// --- The application options, before anything is opened.
+
 	options := application.Options{
 		Name:        profile.Descriptor.DisplayName,
 		Description: appName + " " + version.Version,
@@ -395,6 +398,9 @@ func Run(cfg Config) {
 	}
 	profile, releaseProfile = lockDevelopmentProfile(&options, profile, releaseProfile)
 	publishChildEnvironment(profile)
+
+	// --- The state directory, and crash capture over it.
+
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
 	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
 	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
@@ -404,9 +410,11 @@ func Run(cfg Config) {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
 		os.Exit(1)
 	}
-	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
-	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) })
-	defer stateDir.Close()
+	var cleanup cleanups
+	defer cleanup.run()
+	// Added before the state's own end, so that it runs after it: the app that starts finds nothing held.
+	cleanup.add(func() { second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) }) })
+	cleanup.add(func() { stateDir.Close() })
 
 	hostCrashDir, hostCrash, hostCrashErr := startCrashCapture(stateDir, profile.Descriptor.Channel, options.SingleInstance)
 	atQuitEnd := quit.InstallEnd(&options, hostCrash)
@@ -420,6 +428,8 @@ func Run(cfg Config) {
 	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (internal/telemetry/crashcapture/crash_trigger_dev.go).
 	crashcapture.FireTestCrash(os.Getenv)
 
+	// --- The Wails application.
+
 	// Wails decides the production-channel singleton before writable settings
 	// open, even for two explicit roots in one channel. The canonical root
 	// flock above remains authoritative for every profile; duplicate-root
@@ -429,6 +439,8 @@ func Run(cfg Config) {
 	perf.Mark("host.wails.new.return")
 	prepareRuntime(profile, releaseProfile)
 
+	// --- Settings, network and artwork.
+
 	// Open bbolt settings store. The store learns which core settings are
 	// credentials from their definitions, so that clearing or replacing one removes
 	// its old bytes from the database file.
@@ -436,18 +448,13 @@ func Run(cfg Config) {
 
 	fieldInstall := fieldGateway != "" && profile.Descriptor.Kind == "production" && profile.Descriptor.Channel == "feature-ui-next"
 	telemetryDev := version.IsDevelopment() && !fieldInstall
-	settingsStore, coreDefinitions := openSettingsStore(stateDir, telemetryDev)
-	if settingsStore != nil {
-		defer settingsStore.Close()
-		if migrateErr := settingsstore.MigrateFromGOB(stateDir.Root(), settingsStore); migrateErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: settings migration had errors: %v\n", migrateErr)
-		}
-	}
-
-	visualAssets, coreSettings := loadCoreSettings(stateDir, settingsStore, coreDefinitions)
+	settingsStore, visualAssets, coreSettings := openSettings(stateDir, &cleanup, telemetryDev)
 	networkController, networkTransport := installNetwork(coreSettings)
 	settingsProvider := coreSettings.Provider()
 	artworkHold, visualArtwork := openArtwork(stateDir, settingsStore, coreSettings, settingsProvider, visualAssets, networkTransport)
+
+	// --- Diagnostics, telemetry, the log and crash reports.
+
 	telemetryCfg, levelInputs, policyErr := telemetryConfig(telemetryDev, coreSettings)
 	applicationDiagnostics, diagnosticsHTTP := openDiagnostics(profile, perf, telemetryCfg)
 	atQuitEnd.CloseDiagnostics = func() {
@@ -481,7 +488,9 @@ func Run(cfg Config) {
 	}
 
 	hostProfiling := startHostProfiling(settingsProvider, coreSettings, log)
-	defer hostProfiling.Close()
+	cleanup.add(func() { hostProfiling.Close() })
+
+	// --- Resources, and what asks a person.
 
 	// Setup the plugin systems
 	mcpAuthority := mcprelay.NewAuthority()
@@ -494,63 +503,25 @@ func Run(cfg Config) {
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
 	var pluginManager plugin.Manager
-	presenter := consent.NewPresenter(app, func() consent.Theme {
-		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
-	}, resource.ConnectionTiles(resourceController, visualAssets.Small))
-	presenter, openQuestions := quit.CountQuestions(presenter)
-	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
-	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
-		meta, _ := pluginManager.GetPluginMeta(id)
-		return meta.Name
-	}), actions.WithPresence(atscreen.Here, atscreen.Awake))
-	endings := resourceController.Endings(presenter)
+	presenter, openQuestions, broker, endings := openAsking(app, visualAssets, coreSettings, resourceController, &pluginManager)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	// Before a plugin starts: the image store collects nothing until it knows which pictures connections have.
 	if picturesErr := resource.KeepConnectionPictures(resourceController, stateDir.Plugins()); picturesErr != nil {
 		log.Warnw(context.Background(), "saved connection looks could not all be read; no stored image is collected until they can be, which is tried every hour", "errorClass", telemetryutil.ErrorClass(picturesErr))
 	}
-	windowLog := invocation.WithLogger(log.Named("window-realm"))
-	var resourceUIRealm *invocation.WindowRealm
-	if browserSockets == nil {
-		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner,
-			windowLog, invocation.WithNativeWindowCreation(app.Window.OnCreate))
-	} else {
-		// Server-mode registry windows never emit a native close event.
-		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
-	}
-	resourceUIRealm.OnPageEnd(func(_ invocation.WindowIdentity, scope *invocation.Scope) {
-		resourceController.EndSourcePage(scope.Principal().Owner())
-	})
-	// Each window is told the events of its own source views through the window that the realm names for it when they are sent, and through no other.
-	resourceController.SetViewWindows(resourceUIRealm)
-	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
+
+	// --- Windows, inventory, activity and the graph recording (openWindowRealm, openActivity).
+
+	resourceUIRealm, authenticatedWindows := openWindowRealm(browserSockets, app, log, resourceController)
 	attachInventory, closeInventory := resourceinventory.Configure(stateDir, resourceController, log)
 	if closeInventory != nil {
-		defer closeInventory()
+		cleanup.add(closeInventory)
 		app.OnShutdown(closeInventory)
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
-	// Only a window the realm saw the host create is shown the session of an agent that made an action, in the snapshot it is answered with: a page of a browser, and a session of
-	// the audit gateway, are not. No event carries it: in server mode the broadcast below reaches every page and every socket, whichever subscription the change was built for.
-	var broadcastActivity func(string, activity.Change)
-	if browserSockets != nil {
-		broadcastActivity = func(topic string, change activity.Change) { app.Event.Emit(topic, change) }
-	}
-	activityFeeds := activity.NewWindowFeeds(broadcastActivity)
-	activityService, err := activity.NewService(stateDir.RootDir(), activityFeeds.Deliver, activity.WithHostWindows(resourceUIRealm))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot open activity history: %v\n", err)
-		os.Exit(1)
-	}
-	if failure := activityService.LoadFailure(); failure != nil {
-		// Class only: the decoder error can describe file content.
-		log.Errorw(context.Background(), "activity history unreadable; starting empty",
-			"file", failure.File, "quarantine", failure.Quarantine,
-			"errorClass", telemetryutil.ErrorClass(failure.Cause), "errorType", fmt.Sprintf("%T", failure.Cause))
-	}
-
+	activityFeeds, activityService := openActivity(browserSockets, stateDir, app, log, resourceUIRealm)
 	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
 	// that says it is not here. It creates nothing on disk until it records; the service closes it at shutdown.
 	graphHistoryBackend, graphHistoryErr := graphhistory.Open(graphhistory.Config{
@@ -571,7 +542,7 @@ func Run(cfg Config) {
 	// that holds a kind that is sensitive first asks for them, and not before: while no kind that is held is sensitive nothing touches the custody and nothing is written. The ingest, the live walk and the keys of the
 	// connections take one policy, which says which kinds are sensitive and what hashes their values; it is made here, and given to each.
 	graphKeys := credentials.GraphKeys(profile.Descriptor, stateDir.RootDir())
-	defer graphKeys.Close()
+	cleanup.add(func() { graphKeys.Close() })
 	// The host's own list of sensitive kinds goes here, and nowhere else. It has none yet, and the SDK marks no core kind sensitive, so no kind is sensitive today and nothing touches the custody.
 	graphKeyPolicy := resource.NewGraphKeyPolicy(graphKeys, nil)
 	graphIngest.SetKeyPolicy(graphKeyPolicy)
@@ -581,37 +552,14 @@ func Run(cfg Config) {
 		// The history's live index holds key digests in memory, so the hub can join a resource that is not recorded to one that is.
 		// Without an open history there is no reader, and installing the feed would start unnecessary plugin reads.
 		graphLinks := links.New(links.DefaultLimits())
-		defer graphLinks.Close()
+		cleanup.add(func() { graphLinks.Close() })
 		graphIngest.SetLinks(graphLinks)
 		runHistories = append(runHistories, graphIngest)
 	}
-	// What is paused, suspended, cordoned or stopped through this host and still so (backend/pkg/leftopen).
-	leftOpenConnections, watchLeftOpen, err := resource.LeftOpen(resourceController)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
-		os.Exit(1)
-	}
-	declarations, ok := resourceController.(interface {
-		Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool)
-	})
-	if !ok {
-		fmt.Fprintln(os.Stderr, "fatal: the resource controller does not answer declarations")
-		os.Exit(1)
-	}
-	var leftOpenDatabase leftopen.Database
-	if settingsStore != nil {
-		leftOpenDatabase = settingsStore
-	}
-	leftOpen := leftopen.Open(leftopen.Config{
-		Now:      time.Now,
-		Database: leftOpenDatabase, Descriptors: declarations.Declared, Connections: leftOpenConnections,
-		Changed: func(revision uint64) {
-			app.Event.Emit(leftopendesktop.ChangedEvent, map[string]uint64{"revision": revision})
-		},
-	})
-	defer leftOpen.Close()
-	watchLeftOpen(leftOpen)
-	actionHistory := actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns(), leftOpen)...)
+	leftOpen, actionHistory := openLeftOpen(&cleanup, app, settingsStore, resourceController, runHistories)
+
+	// --- Graph reads and access.
+
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
@@ -640,10 +588,12 @@ func Run(cfg Config) {
 		resource.NewGraphHistoryActivity(activityService),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
+	// --- Settings effects, the controllers of UI capabilities and who approves.
+
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
 	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
-	defer settingseffects.Wire(settingsController, resourceController, log.Named("settings-effects"))()
+	cleanup.add(settingseffects.Wire(settingsController, resourceController, log.Named("settings-effects")))
 
 	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,
@@ -674,6 +624,9 @@ func Run(cfg Config) {
 	})
 	resourceController.SetUnbackedUI(unbackedUI(&pluginManager))
 	resourceController.SetWindowFocused(signalshost.WindowFocused)
+
+	// --- Signals and organization.
+
 	names := signalshost.ConnectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -711,10 +664,13 @@ func Run(cfg Config) {
 	}, log.Named("organization"))
 	organizationhost.Follow(resourceController, organized, log.Named("organization"))
 	if organized != nil {
-		defer organized.Close()
+		cleanup.add(func() { organized.Close() })
 	}
 	app.OnShutdown(signals.Close)
 	app.OnShutdown(visualArtwork.Close)
+
+	// --- Checks.
+
 	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
 	var checkDatabase checksettings.Database
 	if settingsStore != nil {
@@ -730,7 +686,7 @@ func Run(cfg Config) {
 		problemDatabase = settingsStore
 	}
 	problemList := problems.New(problemDatabase)
-	defer problemList.Close()
+	cleanup.add(func() { problemList.Close() })
 	checksInBackground := func() bool {
 		on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
 		return on
@@ -783,15 +739,18 @@ func Run(cfg Config) {
 		Holding:    checkCauses.Holding,
 		Background: checksInBackground,
 	})
-	defer checkProblems.Close()
-	defer checkCauses.Close()
+	cleanup.add(func() { checkProblems.Close() })
+	cleanup.add(func() { checkCauses.Close() })
 	checkHost.OnChange(checkProblems.Changed)
 	checkHost.OnChange(checkCauses.Changed)
 	// Visual rules read the worst finding of an object and how many it has.
 	checkFacts := factsource.New(checkHost, visualEngine)
-	defer checkFacts.Close()
+	cleanup.add(func() { checkFacts.Close() })
 	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
+
+	// --- Page context.
+
 	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
 	// answers of it, of what the host holds of its plugins and of what the checks found.
 	pageStore := agentcontext.NewStore()
@@ -815,6 +774,9 @@ func Run(cfg Config) {
 	app.OnShutdown(pageView.Close)
 	pageHost.Observe(pageView.Changed)
 	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
+
+	// --- Problems.
+
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
 	problemPlugin := func(id string) string {
@@ -845,7 +807,7 @@ func Run(cfg Config) {
 			}
 		},
 	})
-	defer connectionProblems.Close()
+	cleanup.add(func() { connectionProblems.Close() })
 	// A plugin that had stopped by itself changes no connection when it is turned off.
 	app.Event.On("plugin/enablement_changed", func(*application.CustomEvent) { connectionProblems.Changed() })
 	if observeErr := resource.OnConnectionsChange(resourceController, func() {
@@ -859,7 +821,7 @@ func Run(cfg Config) {
 		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
 		Records: func() []activity.Record { return activityService.Snapshot().Records },
 	})
-	defer alerts.Close()
+	cleanup.add(func() { alerts.Close() })
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
@@ -876,7 +838,7 @@ func Run(cfg Config) {
 			return ""
 		},
 	})
-	defer runs.Close()
+	cleanup.add(func() { runs.Close() })
 	activityService.OnTroubleChange(runs.Changed)
 	runProblems.Store(runs)
 	runs.Changed()
@@ -912,6 +874,9 @@ func Run(cfg Config) {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", problemServiceErr)
 		os.Exit(1)
 	}
+
+	// --- The services of actions, checks, graph queries and data.
+
 	// The service of actions is made below, and no press reaches the checks' before the application runs.
 	var actionService *actions.Service
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
@@ -949,6 +914,8 @@ func Run(cfg Config) {
 		}
 		return derived.ParseFolders(document)
 	})
+
+	// --- Plugins.
 
 	pluginLogManager := openPluginLogs(logDir, telemetrySvc, log)
 
@@ -1044,6 +1011,8 @@ func Run(cfg Config) {
 	// controller's event listeners, the manager will attempt to reload it.
 	resourceController.SetCrashCallback(pluginManager.HandlePluginCrash)
 
+	// --- Plugin development.
+
 	devServerManager := devserver.NewDevServerManager(
 		log,
 		stateDir.RootDir(),
@@ -1085,7 +1054,7 @@ func Run(cfg Config) {
 				app.Event.RegisterApplicationEventHook(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 					nativeQuit.Start(config)
 				})
-				defer nativeQuit.Close()
+				cleanup.add(func() { nativeQuit.Close() })
 			}
 			if err = devServerManager.ConfigureProcessSupervisor(config); err != nil {
 				fmt.Fprintf(os.Stderr, "fatal: cannot configure managed process supervisor: %v\n", err)
@@ -1134,13 +1103,15 @@ func Run(cfg Config) {
 	developmentProblems := problemsources.NewDevtools(problemsources.DevtoolsConfig{
 		Registry: problemList, Plugins: func() []devtools.Plugin { return devTools.List().Plugins },
 	})
-	defer developmentProblems.Close()
+	cleanup.add(func() { developmentProblems.Close() })
 	devProblems.Store(developmentProblems)
 	developmentProblems.Changed()
 
 	if pluginLogManager != nil {
 		pluginManager.SetPluginLogManager(pluginLogManager)
 	}
+
+	// --- The page's openers, reports and updates.
 
 	liveInstance := instance.NewLive(profile.Descriptor)
 	// The page opens addresses and saves files through these; the URL opener is told of the host's own servers below.
@@ -1193,6 +1164,9 @@ func Run(cfg Config) {
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
 	var rebuildMenu atomic.Pointer[func(keymap.Selection)]
+
+	// --- Startup, plugin pages and themes.
+
 	bootstrapSvc := &bootstrap.Service{
 		Log:                  log,
 		Settings:             coreSettings,
@@ -1265,6 +1239,8 @@ func Run(cfg Config) {
 	registryService := wireThemes(themeService, appearanceService, pluginManager, authorizeLocalWindow, &loadThemeBoot, serverMode, log)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
+	// --- Credentials and what agents reach.
+
 	// A nil *Store must stay a nil interface: the relay then runs in memory.
 	var mcpRelayStore mcprelay.ConfigStore
 	if settingsStore != nil {
@@ -1287,30 +1263,7 @@ func Run(cfg Config) {
 		}
 		grants.Wire(signalshost.GrantAbout(names, signals.Service), watch)
 	}
-	credentialService := plugin.NewCredentialService(
-		pluginManager, resource.NewAppEmitter(app), approver,
-		// The address of a sign-in is opened as every address of the page is: by the host's opener, with its checks.
-		func(address string) bool {
-			result, openErr := urlOpener.OpenExternalURL(address)
-			return openErr == nil && result.Opened
-		})
-	// A question about a data source names the credential that its slot holds.
-	if asked, isSignals := sourceQuestions.(*signalshost.SignalsApprover); isSignals {
-		asked.SetBound(signalshost.BoundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends))
-	}
-	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
-	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-	var borrowedChanged func(changed func()) (stop func())
-	var watchBorrowedRoute func(context.Context, string, string, string) context.Context
-	if borrower, ok := pluginManager.(interface { //nolint:govet // shadows ok, which nothing reads after this
-		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-		OnPluginPhaseChange(changed func()) (stop func())
-		WatchBorrowedRoute(context.Context, string, string, string) context.Context
-	}); ok {
-		borrowedConnections = borrower.BorrowedConnections
-		borrowedChanged = borrower.OnPluginPhaseChange
-		watchBorrowedRoute = borrower.WatchBorrowedRoute
-	}
+	credentialService, borrowedConnections, borrowedChanged, watchBorrowedRoute := openCredentialService(app, &pluginManager, approver, sourceQuestions, urlOpener)
 	agentRecorder := actions.NewAgentRecorder(activityService, actionHistory)
 	agentRecorder.SetTraceStageFilter(actionTraceFilter)
 	// An agent reads the graph through the hub, as a window does, with the tools of one host family: its calls are admitted by the same boundary, bounded by the pool the graph services
@@ -1325,10 +1278,10 @@ func Run(cfg Config) {
 	})
 	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView), problemTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
-	defer hostCatalog.Close()
+	cleanup.add(func() { hostCatalog.Close() })
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
-	defer stopHostCatalogEvents()
+	cleanup.add(stopHostCatalogEvents)
 	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry()}
 	// Every change of check settings is a host action, which a person is asked about.
 	checkEntries, checkEntriesErr := hostactions.Entries(hostactions.Config{
@@ -1394,6 +1347,8 @@ func Run(cfg Config) {
 			return ownservers.ProfilerAddress(status.Running, status.URL)
 		}, devServerManager.ListenAddresses))
 	})
+
+	// --- What the page views.
 
 	uiInspectionEnabled, _ := coreSettings.CategoryValues("developer")["ui_inspection_enabled"].(bool)
 	uiinspection.Install(app, uiInspectionEnabled)
@@ -1476,6 +1431,9 @@ func Run(cfg Config) {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
 		return runErr
 	})
+
+	// --- The bound services: the one list, in startup order.
+
 	systemNotices := wireSystemNotices(app, coreSettings, appearanceService, activityService, connectionProblems, presenter, resourceUIRealm, &windowService)
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
@@ -1574,18 +1532,9 @@ func Run(cfg Config) {
 		os.Exit(1)
 	}
 
-	windowTemplate := newWindowTemplate(app, coreSettings, pluginManager, profile, themeService)
+	// --- The window, and the run.
 
-	// Create the main window
-	mainWindowOptions := windowTemplate
-	mainWindowOptions.Name = window.MainWindowName
-	mainWindowOptions.Width = DefaultWebviewWidth
-	mainWindowOptions.Height = DefaultWebviewHeight
-	mainWindowOptions.MinWidth = MinWebviewWidth
-	mainWindowOptions.MinHeight = MinWebviewHeight
-	perf.Mark("host.window.new.entry")
-	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
-	perf.Mark("host.window.new.return")
+	windowTemplate, mainWindow := openMainWindow(perf, &profile, app, coreSettings, &pluginManager, themeService)
 	app.OnShutdown(startupJoin.Close)
 	app.OnShutdown(stalls.Close)
 	app.OnShutdown(slowness.Close)
@@ -1664,7 +1613,7 @@ func Run(cfg Config) {
 		wkperf.StartStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
 			stopSampling := wkperf.StartProcessSampling(mainWindow, perf, plugin.WkperfProcesses(pluginManager))
-			defer stopSampling()
+			cleanup.add(stopSampling)
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
 				wkperf.RegisterPresentation(app, mainWindow, perf)
@@ -1687,7 +1636,7 @@ func Run(cfg Config) {
 		})
 	}
 	if inspectorRequested {
-		defer wkperf.StopInspector()
+		cleanup.add(wkperf.StopInspector)
 		app.OnShutdown(wkperf.ShutdownInspector)
 		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 			wkperf.StartInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
