@@ -16,6 +16,18 @@
     min-inline-size: 136px;
   }
 
+  /* A place that has no tile: a glyph in the room of one. */
+  .home {
+    display: grid;
+    flex: 0 0 24px;
+    place-items: center;
+    block-size: 24px;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    box-sizing: border-box;
+    color: var(--ov-icon);
+  }
+
   .words {
     display: flex;
     flex: 1 1 0;

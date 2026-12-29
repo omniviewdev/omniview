@@ -45,20 +45,29 @@ function useEnvironment(context: TabContext | undefined): Environment | undefine
 export function SessionPlace({
   session,
   other,
+  home,
 }: {
   readonly session: Pick<Session, 'title' | 'scope' | 'context'>;
   /** What `useOtherPage` said, which the row takes its ground from too. */
   readonly other: string | undefined;
+  /** Where a session of no connection is, in words: a shell of this computer. */
+  readonly home?: string | undefined;
 }) {
   const { context, title, scope } = session;
   const environment = useEnvironment(context);
   const connection = context?.connection;
   const identity = connection && normaliseIdentity(connection);
-  const name = connection === undefined || connection.name === '' ? undefined : connection.name;
+  const name = connection === undefined || connection.name === '' ? home : connection.name;
   const object = scope === '' || scope === name ? title : `${title} · ${scope}`;
   return (
     <div className={styles.place} data-shell-part="sessionPlace">
-      {identity === undefined ? null : <Avatar identity={identity} size={24} />}
+      {identity !== undefined ? (
+        <Avatar identity={identity} size={24} />
+      ) : home === undefined ? null : (
+        <span className={styles.home}>
+          <Icon name="square-terminal" size={16} />
+        </span>
+      )}
       <span className={styles.words}>
         <span className={styles.name}>
           <span className={styles.text} data-ov-clip="">

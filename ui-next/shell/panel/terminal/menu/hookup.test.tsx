@@ -1,5 +1,12 @@
-import { MenuHost } from '@omniviewdev/kit';
-import { act, cleanup, fireEvent, render, screen as page } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../../testing';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderAlone,
+  screen as page,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore, HOST } from '../../../core/panel';
 import type { EngineLoader } from '../engine';
@@ -27,6 +34,9 @@ import { createTerminalSessions, type TerminalSessions } from '../TerminalSessio
 import { TERMINAL_TOOL } from '../tool';
 import { createXtermEngine } from '../xtermEngine';
 import '../canvasStandIn';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // The terminal's context menu and its links in the body that draws them: the real body, screen and registry, the kit's real menu host, and a fake emulator for the first two sections, the real one (xterm.js, in jsdom: no layout, no
 // drawing) for the last. What is checked here is the hook-up: that the body's elements and the screen carry what the two hooks give them, and that what a person does reaches the emulator and the registry. What a real renderer
@@ -113,16 +123,14 @@ function mount(
 
   const newHere = vi.fn<(session: string) => void>();
   render(
-    <MenuHost>
-      <TerminalBody
-        sessions={sessions}
-        session={session}
-        visible
-        load={options.real === true ? real : loader.load}
-        screenReader={createScreenReaderChoice()}
-        {...(options.here === undefined ? {} : { onNewHere: newHere })}
-      />
-    </MenuHost>,
+    <TerminalBody
+      sessions={sessions}
+      session={session}
+      visible
+      load={options.real === true ? real : loader.load}
+      screenReader={createScreenReaderChoice()}
+      {...(options.here === undefined ? {} : { onNewHere: newHere })}
+    />,
   );
   return {
     loader,

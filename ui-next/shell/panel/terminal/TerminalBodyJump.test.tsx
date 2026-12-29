@@ -1,4 +1,6 @@
-import { act, cleanup, render, screen as page } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../testing';
+import { act, cleanup, render as renderAlone, screen as page } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST } from '../../core/panel';
 import type { PlacedMark, TerminalMark } from './feed';
@@ -7,6 +9,9 @@ import { fakeEngineLoader, fakeTerminalFeed } from './testing';
 import { TerminalBody } from './TerminalBody';
 import { createTerminalSessions } from './TerminalSessions';
 import { TERMINAL_TOOL } from './tool';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // "SHOW" OF THE FINISHED-COMMAND NOTICE, ON THE BODY (issue #694 step 6): the registry keeps the request to move a terminal's view to a command; the body that shows the session takes it once its screen is there, moves the view to the
 // command, puts the keyboard in the terminal (the person pressed Show: it is theirs to ask for, wherever the keyboard was) and says where it went in the live region. A request for a terminal that is not on screen waits for it.

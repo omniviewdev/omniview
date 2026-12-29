@@ -1,10 +1,15 @@
-import { Button } from '@omniviewdev/kit';
+import { Button, useWidth } from '@omniviewdev/kit';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { platformOf } from '../../core/chords';
-import type { Session, SessionId } from '../../core/panel';
+import { HOST, type Session, type SessionId } from '../../core/panel';
 import { focusIsFree } from '../bodyFocus';
 import { copyToClipboard } from '../logs/clipboard';
+import { useOptionalPanel } from '../context';
+import { PRESS } from '../linkPress';
 import { PanelEmpty } from '../PanelEmpty';
+import { SessionPlace, useOtherPage } from '../SessionPlace';
+import { useStatusSeat } from '../status';
 import { usePaneRoom, usePaneSeat } from '../panes/room';
 import { useMaybeRenaming } from '../renaming';
 import { useCommandChord } from '../../chords/useKeymap';
@@ -37,7 +42,7 @@ import {
 import styles from './TerminalBody.module.css';
 import { atMost } from '../../within';
 
-// The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): the toolbar, the screen over its fixed status lane, and the words a person who cannot see them is told. The panel keeps
+// The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): one row with whose terminal it is, how it stands and the tools, the screen under it, and the words a person who cannot see them is told. The panel keeps
 // every body mounted from the first time it is shown until its session closes, so what a body does while it is NOT on screen is decided here and in `screen.ts`: it draws nothing, and it does not stop reading. The
 // emulator's state (its screen, its scrollback) stays, and so does the screen's own listener on the feed: a hidden screen goes on reading, parsing and acknowledging what the process writes, in frames of a smaller share,
 // so that a build in a session that is not shown is never stalled by the view. What is released while it is hidden is what only a screen on show needs: the lane's listener on the feed, the
@@ -50,6 +55,9 @@ import { atMost } from '../../within';
 
 /** How long Copy confirms itself with a check (the mock's `confirmCopy`, and the Logs toolbar's). */
 const CONFIRM_MS = 2_000;
+
+/** The width of a pane, in px, under which its row keeps the tools a hand reaches for and leaves the others to the menu. */
+const NARROW = 560;
 
 const COPY_FAILED =
   "Couldn't copy. The clipboard isn't available here. Copy the selection with the keyboard.";
@@ -576,7 +584,35 @@ function TerminalView({
           }),
     };
   }, [sessions, viewFiles, fileLinks]);
+  const splitReason =
+    onSplit === undefined
+      ? undefined
+      : !canSplit
+        ? NO_DIRECTORY
+        : room === null
+          ? NO_PANES
+          : room.fits
+            ? undefined
+            : NO_ROOM;
+  const splitNow =
+    onSplit === undefined || room === null || splitReason !== undefined
+      ? undefined
+      : () => {
+          onSplit(session.id, room.extent());
+        };
   const menu = useTerminalMenu({
+    rename:
+      renaming === null
+        ? undefined
+        : session.held === true
+          ? { reason: HELD_RENAME }
+          : { run: rename },
+    split:
+      splitNow !== undefined
+        ? { run: splitNow }
+        : splitReason === undefined
+          ? undefined
+          : { reason: splitReason },
     sessionId: session.id,
     screen,
     status,
@@ -601,6 +637,15 @@ function TerminalView({
   const toggle = useCommandChord('host.panel.toggle', { platform, native: true });
   const hint = `Escape and Tab go to the shell. Press F6 to move to the next part of the window${platform === 'mac' && toggle !== undefined ? `, or ${toggle.text} to hide the panel` : ''}. ${screenReaderWords(reading, platform)} ${accessibleViewWords(platform)}${tier === undefined ? '' : ` Shell integration. ${tier.text}`}`;
 
+  const row = useRef<HTMLDivElement>(null);
+  const narrow = useWidth(row, NARROW) < NARROW;
+  const other = useOtherPage(session.context);
+  const panel = useOptionalPanel();
+  const { route } = session;
+  const connection = session.context?.connection?.name;
+  const seatInBar = useStatusSeat(visible && (seat === null || seat.active));
+  const said = lane.words === '' ? 'Running' : lane.words;
+
   return (
     // The keyboard comes in: the file links of the lines in view are asked about now, so that the first Open link of a person who never touches the pointer already lists them (the host answers from its cache of 10 s).
     <div
@@ -611,49 +656,17 @@ function TerminalView({
         void viewFiles?.warm();
       }}
     >
-      <div className={styles.tools} data-shell-part="terminalTools">
-        <TerminalToolbar
-          selected={view.selected}
-          copied={copied}
-          finding={find.isOpen}
-          platform={platform}
-          onFind={find.isOpen ? find.close : find.open}
-          onClear={() => {
-            screen.clear();
-          }}
-          onCopy={copy}
-          onRename={renaming === null || session.held === true ? undefined : rename}
-          renameReason={session.held === true ? HELD_RENAME : undefined}
-          onSplit={
-            onSplit === undefined || room === null || !room.fits || !canSplit
-              ? undefined
-              : () => {
-                  onSplit(session.id, room.extent());
-                }
-          }
-          splitReason={
-            onSplit === undefined
-              ? undefined
-              : !canSplit
-                ? NO_DIRECTORY
-                : room === null
-                  ? NO_PANES
-                  : NO_ROOM
-          }
+      <div
+        ref={row}
+        className={styles.row}
+        data-shell-part="terminalRow"
+        data-tone={other === undefined ? undefined : 'warning'}
+      >
+        <SessionPlace
+          session={session}
+          other={other}
+          home={session.plugin === HOST ? 'This computer' : undefined}
         />
-      </div>
-      <div className={styles.main}>
-        <div
-          ref={host}
-          className={styles.screen}
-          data-shell-part="terminalScreen"
-          tabIndex={-1}
-          {...menu.host}
-        />
-        {find.element}
-        {reader.element}
-        {links.element}
-        {gutter.element}
         <div className={styles.lane} role="status" data-shell-part="terminalLane">
           {lane.words === '' ? null : (
             <>
@@ -681,7 +694,59 @@ function TerminalView({
             </div>
           ) : null}
         </div>
+        {other === undefined ||
+        route === undefined ||
+        panel === null ||
+        connection === undefined ? null : (
+          <Button
+            size="row"
+            data-shell-part="terminalShow"
+            onClick={() => {
+              panel.linkOf(route).open(PRESS);
+            }}
+          >
+            {`Show ${connection}`}
+          </Button>
+        )}
+        <TerminalToolbar
+          narrow={narrow}
+          menu={menu.button}
+          selected={view.selected}
+          copied={copied}
+          finding={find.isOpen}
+          platform={platform}
+          onFind={find.isOpen ? find.close : find.open}
+          onClear={() => {
+            screen.clear();
+          }}
+          onCopy={copy}
+          onRename={renaming === null || session.held === true ? undefined : rename}
+          renameReason={session.held === true ? HELD_RENAME : undefined}
+          onSplit={splitNow}
+          splitReason={splitReason}
+        />
       </div>
+      <div className={styles.main}>
+        <div
+          ref={host}
+          className={styles.screen}
+          data-shell-part="terminalScreen"
+          tabIndex={-1}
+          {...menu.host}
+        />
+        {find.element}
+        {reader.element}
+        {links.element}
+        {gutter.element}
+      </div>
+      {seatInBar === null
+        ? null
+        : createPortal(
+            <span className={styles.said}>
+              <span>{said}</span>
+            </span>,
+            seatInBar,
+          )}
       <span id={hintId} className={styles.hint}>
         {hint}
       </span>

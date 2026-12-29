@@ -1,13 +1,18 @@
-import { cleanup, render, screen as page, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../testing';
+import { cleanup, render as renderAlone, screen as page, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST } from '../../core/panel';
-import { PaneRoomProvider, PaneSeatProvider, type PaneRoom } from '../panes/room';
+import { PaneRoomProvider, PaneSeatProvider, type PaneSeat, type PaneRoom } from '../panes/room';
 import { fakeEngineLoader, fakeTerminalFeed } from './testing';
 import { createScreenReaderChoice } from './screenReader';
 import { TerminalBody } from './TerminalBody';
 import { createTerminalSessions } from './TerminalSessions';
 import { TERMINAL_TOOL } from './tool';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // The Split terminal button of the Terminal tool's toolbar (#697 step 6): in the body of each pane, against the real registry and screen with a FAKE emulator (what a real one does with the pane's size is the probe's). It asks the deck for the
 // length the panes would share, and the window to split; it says why it cannot when there is no room or no way to say where the terminal is.
@@ -65,7 +70,7 @@ describe('Split terminal', () => {
   it("is in the toolbar's one Tab stop with the other buttons (it is a member of the roving group), and is named for a screen reader", () => {
     mount({ room: { fits: true, extent: () => 900 }, onSplit: vi.fn() });
     const toolbar = page.getByRole('toolbar', { name: 'Terminal tools' });
-    expect(toolbar.querySelectorAll('[data-terminal-tool]')).toHaveLength(5);
+    expect(toolbar.querySelectorAll('[data-terminal-tool]')).toHaveLength(6);
     expect(toolbar.querySelector('[data-terminal-tool="split"]')).not.toBeNull();
   });
 
@@ -106,7 +111,7 @@ describe('Split terminal', () => {
 });
 
 describe("the input's name in a group of panes", () => {
-  function seated(seat: { readonly index: number; readonly count: number } | null) {
+  function seated(seat: PaneSeat | null) {
     const store = createPanelStore({ now: () => 1_000, newId: () => 's1' });
     store.registerTool(TERMINAL_TOOL);
     const sessions = createTerminalSessions(store, { newId: () => 'term-1' });
@@ -133,7 +138,7 @@ describe("the input's name in a group of panes", () => {
   }
 
   it('says which pane it is in and how many there are, so that a screen reader announces it when the keyboard arrives: Terminal input, pane 2 of 3, ...', async () => {
-    const loader = seated({ index: 1, count: 3 });
+    const loader = seated({ index: 1, count: 3, active: true });
     await screen.findByRole('toolbar', { name: 'Terminal tools' });
     expect(loader.engines.at(0)?.labels.at(-1)?.[0]).toBe('Terminal input, pane 2 of 3, Terminal');
   });
@@ -143,7 +148,7 @@ describe("the input's name in a group of panes", () => {
     await screen.findByRole('toolbar', { name: 'Terminal tools' });
     expect(loader.engines.at(0)?.labels.at(-1)?.[0]).toBe('Terminal input, Terminal');
     cleanup();
-    const one = seated({ index: 0, count: 1 });
+    const one = seated({ index: 0, count: 1, active: true });
     await screen.findByRole('toolbar', { name: 'Terminal tools' });
     expect(one.engines.at(0)?.labels.at(-1)?.[0]).toBe('Terminal input, Terminal');
   });
