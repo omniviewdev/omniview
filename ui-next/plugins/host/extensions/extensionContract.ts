@@ -12,11 +12,15 @@ import {
   type ExtensionManifest,
   type ExtensionOffer,
   type ExtensionPoint,
-  type OutletTests,
   type PublishedProtocol,
 } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 import type { RequiredConnection } from '../../loader/requirement';
+import type {
+  PreparedEdge,
+  Protocol,
+  ExtensionFields,
+} from '../../../shell/plugins-page/extensionTypes';
 
 export type {
   ExtensionEdge,
@@ -25,7 +29,6 @@ export type {
   ExtensionOffer,
   ExtensionPoint,
 } from '@omniviewdev/runtime/internal/extensions-v2';
-export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 /** What a plugin's manifest says it is drawn by: the image the host serves for it, the brand it is the product of and the glyph its category stands for. It is there for a plugin with no page, which the window holds no other entry of. */
 export type SourceMark = {
@@ -63,22 +66,7 @@ export type DeclaredExtensionPoint = {
   readonly declaration: ExtensionPoint | ExtensionHostPoint;
   readonly sourceGeneration: string;
 };
-
-type Protocol = {
-  readonly key: string;
-  readonly fields: ExtensionFields;
-  readonly optional: readonly string[];
-};
 export type PreparedPoint = { readonly info: DeclaredExtensionPoint; readonly protocol: Protocol };
-/** `when` is the condition of the binding in the words a person reads; empty where there is none. */
-export type PreparedEdge = {
-  readonly name: string;
-  readonly offer: ExtensionOffer;
-  readonly edge: ExtensionEdge;
-  readonly protocol: Protocol;
-  readonly when: string;
-  readonly rules?: OutletTests | undefined;
-};
 export type PreparedSource = {
   readonly points: readonly PreparedPoint[];
   readonly edges: readonly PreparedEdge[];

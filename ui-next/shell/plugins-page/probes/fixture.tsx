@@ -27,7 +27,7 @@ import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-q
 import { Profiler, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { registerHostPage, type HostPageProps } from '../../../plugins/host/hostPages';
+import { registerHostPage, type HostPageProps } from '../../hostPages';
 import { describePlugins } from '../../../plugins/host/window/inventory';
 import { listenForLifecycle } from '../../../plugins/loader/lifecycle';
 import { PluginHost } from '../../../plugins/host/PluginHost';
@@ -43,6 +43,7 @@ import { productionDeps } from '../host';
 import { catalogKey } from '../registry';
 import { createPluginsPage } from '../PluginsPage';
 import { WORLD, type WorldPlugin } from './world.mjs';
+import { ExtensionFactsContext } from '../extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -480,7 +481,9 @@ registerHostPage({
         pageCommits.push({ phase, actualDuration, at: performance.now() });
       }}
     >
-      <PluginsPage {...props} />
+      <ExtensionFactsContext.Provider value={null}>
+        <PluginsPage {...props} />
+      </ExtensionFactsContext.Provider>
     </Profiler>
   ),
 });

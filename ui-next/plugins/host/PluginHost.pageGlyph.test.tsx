@@ -12,7 +12,7 @@ import type {
 import { fakeVisuals } from '../../shell/testingVisuals';
 import { installDialog } from '../../shell/palette/testing';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { allHostPages, registerHostPage } from './hostPages';
+import { allHostPages, registerHostPage } from '../../shell/hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

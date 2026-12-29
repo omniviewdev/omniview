@@ -5,9 +5,10 @@ import checking from '../../../../backend/pkg/problems/desktop/testdata/search_c
 import nothing from '../../../../backend/pkg/problems/desktop/testdata/search_nothing.json';
 import type { SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { ProblemsBody } from '../../../shell/panel/problems/ProblemsBody';
-import type { ProblemsApi } from './api';
+import type { ProblemsApi } from '../../../shell/panel/problems/hostProblems';
 import { createProblemsList } from './list';
-import { createHostProblems, type HostProblems } from './store';
+import { createHostProblems } from './store';
+import { type HostProblems } from '../../../shell/panel/problems/hostProblems';
 
 // The Problems tool over what the host's service really answers: the recordings that its own test holds it to (backend/pkg/problems/desktop/checking_test.go).
 

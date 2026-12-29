@@ -33,9 +33,10 @@ import {
 } from '../extensions/extensionRoleLoader';
 import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
 import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
-import type { HostBarSpec, HostItemStore } from './hostItems';
-import { sameFace } from './face';
-import { readItem, refusal, type BarFace, type ItemPlacement, type ItemRead } from './itemResult';
+import type { HostBarSpec, HostItemStore } from '../../../shell/chrome/hostItems';
+import { sameFace } from '../../../shell/chrome/face';
+import { readItem, refusal, type ItemRead } from './itemResult';
+import { type BarFace, type ItemPlacement } from '../../../shell/chrome/itemFace';
 import { addListener } from '../../../listen';
 
 // The items of the window's bars (the status bar and the top row): what plugins offer at the host's points `host/status-bar` and `host/top-bar`, kept live, and what the host itself says (`hostItems.tsx`), as one set of entries for each bar, in the order a

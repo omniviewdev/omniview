@@ -53,7 +53,7 @@ import {
   hostConnections,
   unusedVerbs,
 } from '../plugins/host/home/homeTesting';
-import { HOST_PLUGIN } from './hostPage';
+import { HOST_PLUGIN } from './hostPages';
 import { askedRecord } from '../plugins/host/detail/inspectRecord';
 import { QuickView } from '../plugins/host/detail/QuickView';
 import { tabContextOf } from '../plugins/host/pages/tabContext';
@@ -97,7 +97,7 @@ import { createProblems } from './panel/problems/testing';
 import { createOperations } from './panel/operations/model';
 import { OperationsBody } from './panel/operations/OperationsBody';
 import { names as knownNames, task } from './panel/operations/testing';
-import type { HostConnections } from '../plugins/host/connections';
+import type { HostConnections } from './connections/contracts';
 import type { RecordedStore } from './settings/model/recordedConnections';
 import AllTabs from './tabs/AllTabs';
 import { TabCard } from './tabs/TabCard';

@@ -1,5 +1,6 @@
 import { useChordRoute } from '../../../shell/chords/router';
-import { slotsAnnouncement, type SlotSwitch } from './slotSwitch';
+import { slotsAnnouncement } from './slotSwitch';
+import { type SlotSwitch } from '../../../shell/slotSwitch';
 
 /** Window guards and the live region that announces a change to the overlay. */
 export type SlotsChordGuards = {

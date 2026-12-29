@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NoticesStore } from '../../../shell/core/notices';
 import { createRemoveFromHome } from './removeFromHome';
-import type { OrganizationStore } from './store';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
 
 const settled = async () =>
   new Promise((resolve) => {

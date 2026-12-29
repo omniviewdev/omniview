@@ -1,4 +1,4 @@
-import type { IdentityEdits } from './identityEdits';
+import type { IdentityEdits } from '../../../shell/connections/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionVerbs } from '.';
 import { createQuestions } from './questions';

@@ -1,7 +1,7 @@
 import { clip } from '../../../shell';
 import { asOfWords } from '../home/asOf';
 import { linkUnder, type CardDraft, type CardField, type CardPart, type StepOf } from './cardDraft';
-import type { CardConflict, SaidCard, SaidField, SaidRow } from './types';
+import type { CardConflict, SaidCard, SaidField, SaidRow } from '../../../shell/organization/types';
 
 /** The sentence under the environment: the word is a label, and the host does nothing because of it. */
 export const LABEL_ONLY = 'Only a label: Omniview does not ask or block because of it.';

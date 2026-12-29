@@ -1,7 +1,8 @@
 import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
-import { sameFace } from './face';
-import { readItem, refusal, type BarFace, type ItemPlacement } from './itemResult';
+import { sameFace } from '../../../shell/chrome/face';
+import { readItem, refusal } from './itemResult';
+import { type BarFace, type ItemPlacement } from '../../../shell/chrome/itemFace';
 
 // What an item may emit is the `result` of its placement in the catalogue, so these hold every member of every item placement to what it says, with a value of each type and vocabulary the catalogue names: a type or a vocabulary
 // that the catalogue gains, and this file or the reader does not know, fails here.

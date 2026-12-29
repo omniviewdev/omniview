@@ -7,7 +7,7 @@ import {
   NOT_KNOWN_YET,
   PLACEMENT_WORD,
   waitingToHear,
-} from './extensionWords';
+} from '../../../shell/plugins-page/extensionWords';
 
 // What the slot overlay says of a place (EX5b): which point it is (`<owner>/<point>`), what kind of place, and who fills it, in the names of the plugins, or that nobody does. Pure: the layer reads the authority and gives this the facts.
 

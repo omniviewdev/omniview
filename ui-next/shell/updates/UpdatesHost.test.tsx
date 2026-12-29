@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ChromeItemsProvider, useChromeItems } from '../../plugins/host/placements/hostItems';
+import { ChromeItemsProvider, useChromeItems } from '../chrome/hostItems';
 import { makeNotices, manualClock } from '../core/notices/testing';
 import { installDialog } from '../palette/testing';
 import { createUpdates } from './store';

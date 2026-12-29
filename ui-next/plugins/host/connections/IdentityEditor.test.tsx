@@ -4,13 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { IdentityEditor } from './IdentityEditor';
+import { createIdentityEdits } from './identityEdits';
 import {
-  createIdentityEdits,
   type ConnectionLook,
   type ConnectionLooksApi,
   type ConnectionLookState,
   type IdentityChange,
-} from './identityEdits';
+} from '../../../shell/connections/contracts';
 import { IdentityEditing } from './IdentityEditing';
 import { connection, connectionStore } from '../home/homeTesting';
 

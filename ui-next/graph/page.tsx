@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { PlacementBoundary } from '../page/PlacementBoundary';
-import type { HostPageDefinition, HostPageProps } from '../plugins/host/hostPages';
+import type { HostPageDefinition, HostPageProps } from '../shell/hostPages';
 import { PlaceholderPage } from '../plugins/host/pages/PlaceholderPage';
 import { useReportSettled } from '../shell/tabs/settle';
 import {

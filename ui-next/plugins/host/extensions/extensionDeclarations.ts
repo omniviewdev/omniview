@@ -1,20 +1,13 @@
 import type { ExtensionEdge, OutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { line } from '../../../shell/core/notices/text';
+import type { ExtensionOffer, PreparedSource } from './extensionContract';
+import type { PreparedEdge } from '../../../shell/plugins-page/extensionTypes';
 import type {
-  ExtensionHostPoint,
-  ExtensionOffer,
-  ExtensionPoint,
-  PreparedEdge,
-  PreparedSource,
-} from './extensionContract';
-
-// What a plugin's static extension manifest says, as plain lines (EX5b): the points it lets others add to and the offers it adds to other plugins' points. It is read from the manifest the host already decoded, so it is there without running anything of the plugin; the Extensions
-// page and the Plugins page list it. A plugin's own words (a label, a condition) go through the host's text gate.
-
-/** Where a point puts what is offered to it. The host's own closed set: the places a plugin's points may be at, and the points the host declares. */
-export type PointPlacement = (ExtensionPoint | ExtensionHostPoint)['placement'];
-export type PointKind = (ExtensionPoint | ExtensionHostPoint)['kind'];
+  DeclaredPoint,
+  ContributedOffer,
+  OfferAction,
+} from '../../../shell/plugins-page/extensionTypes';
 
 /** The plugin in a qualified ID: `<plugin>/<point>` or `<plugin>/<offer>`. */
 export const pluginOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('/'));
@@ -39,15 +32,6 @@ const testOf = (test: Condition, rules: OutletTests | undefined): string => {
 /** What decides whether an offer applies, as a person reads it (`kind equals Thing and manager equals tools`); empty for an offer that applies wherever its point is placed. */
 export const whenOf = (when: ExtensionEdge['when'], rules?: OutletTests): string =>
   line((when ?? []).map((test) => testOf(test, rules)).join(' and '), 256);
-
-type ActionKind = NonNullable<
-  Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']
->['kind'];
-
-/** What a menu item or an item of a bar does. Only local commands declare their own confirmation in the manifest. */
-export type OfferAction =
-  | { readonly kind: Exclude<ActionKind, 'command'> }
-  | { readonly kind: 'command'; readonly confirm?: { readonly destructive: boolean } };
 
 /** What an offer does when it is chosen. Nothing for what is not a menu item or an item of a bar, and for an item that does nothing. */
 export function actionOf(offer: PreparedEdge['offer']): OfferAction | undefined {
@@ -96,38 +80,6 @@ export function openViewActionOf(offer: ExtensionOffer): OpenViewAction | undefi
     ? offer.action
     : undefined;
 }
-
-/** One point a plugin declares: a place other plugins may add to. */
-export type DeclaredPoint = {
-  /** `<plugin>/<point>`. */
-  readonly point: string;
-  readonly label: string;
-  readonly placement: PointPlacement;
-  readonly kind: PointKind;
-  readonly protocol: string;
-  /** The facts the point publishes to what is added to it. */
-  readonly fields: readonly string[];
-};
-
-/** One thing a plugin adds to another plugin's point (one binding of an offer). */
-export type ContributedOffer = {
-  /** `<target>|<offer>`: the binding, which is also the key of the diagnostics' record of it. */
-  readonly key: string;
-  /** `<plugin>/<offer>`. */
-  readonly offer: string;
-  readonly label: string;
-  readonly kind: PointKind;
-  /** What a menu item or an item of a bar does when it is chosen. Absent for what has no action. */
-  readonly action?: OfferAction;
-  /** `<owner>/<point>`: the point it is added to. */
-  readonly target: string;
-  /** The facts it asks the point for. */
-  readonly requests: readonly string[];
-  /** The kinds of its own plugin that it reads through the links of the page's resource, when it reads any. */
-  readonly linked?: readonly string[];
-  /** What decides whether it applies: empty when it applies wherever the point is placed. */
-  readonly when: string;
-};
 
 /** What an offer reads through links: a view or a section offer may. */
 export const linkedOfferOf = (offer: ExtensionOffer): OfferLinkedV2 | undefined =>

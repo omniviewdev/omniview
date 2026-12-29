@@ -1,6 +1,6 @@
 import pages from '../../../../.changes/pages.json';
 import type { Opener } from '../../../shell/whats-new/parts';
-import { allHostPages, openHostPage, type HostPageProps } from '../hostPages';
+import { allHostPages, openHostPage, type HostPageProps } from '../../../shell/hostPages';
 
 /** Answers what opens the page a change names (`open`), or nothing where this window does not have it. */
 export function openerOf({

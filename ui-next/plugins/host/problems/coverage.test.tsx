@@ -2,7 +2,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HostConnections } from '../connections';
+import type { HostConnections } from '../../../shell/connections/contracts';
 import type { ConnectionState, HostConnection } from '../../../shell/connections/types';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import ProblemsTool from './ProblemsTool';

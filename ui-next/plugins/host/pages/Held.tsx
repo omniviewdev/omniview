@@ -5,7 +5,7 @@ import { useLayoutEffect } from 'react';
 import type { PageSignIn } from '../../../page/signIn';
 import { useReportSettled, type Route, type TabsStore } from '../../../shell';
 import { labelOf } from '../../../shell/connections/labels';
-import type { ConnectionsStore } from '../connections/store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { HostConnection } from '../../../shell/connections/types';
 import { routeKey } from '../context/contributions';
 import type { PageFrames } from './frameLifetime';

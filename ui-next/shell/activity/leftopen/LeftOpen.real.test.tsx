@@ -4,8 +4,8 @@ import { Listing } from '../../../../packages/omniviewdev-runtime/src/bindings/g
 import { createActionRunner } from '../../../plugins/host/actions/run';
 import { createActionStore } from '../../../plugins/host/actions/store';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { listedOf } from './host';
-import { createLeftOpen } from './model';
+import { listedOf } from '../../../plugins/host/leftopen/host';
+import { createLeftOpen } from '../../../plugins/host/leftopen/model';
 
 const native = vi.hoisted(() => ({
   startResourceAction: vi.fn(),

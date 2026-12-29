@@ -2,7 +2,8 @@ import type {
   Resolved as Entry,
   ResolvedAnswer,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
-import { createHostProblems, type HostProblems } from '../problems/store';
+import { createHostProblems } from '../problems/store';
+import { type HostProblems } from '../../../shell/panel/problems/hostProblems';
 import { fakeProblemsService } from '../problems/testing';
 
 // What resolved, as the Home and Problems fixtures show it with `?resolved=1`: invented rows and gaps over the tests' fake host. `?resolved=gaps` has the gaps alone.

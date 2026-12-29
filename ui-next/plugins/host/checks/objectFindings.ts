@@ -11,7 +11,7 @@ import type {
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { withLimit } from '../../../shell/core/reading';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import type { FindingApi } from '../../../shell/checks/api';
 import { unjudged } from '../../../shell/checks/coverage';
 import { followed, readSubject, sharedViews } from './subject';

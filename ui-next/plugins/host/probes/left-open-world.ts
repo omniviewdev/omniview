@@ -1,8 +1,5 @@
-import {
-  createLeftOpen,
-  type LeftOpen,
-  type LeftOpenDeps,
-} from '../../../shell/activity/leftopen/model';
+import { createLeftOpen, type LeftOpenDeps } from '../leftopen/model';
+import { type LeftOpen } from '../../../shell/activity/leftopen/types';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 
 // What was left open, as the Home fixture shows it with `?left=1`: invented entries, their opposites offered by a fake of the window's actions.

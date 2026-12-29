@@ -16,7 +16,7 @@ import { staticTabs } from '../../../shell/testing';
 import type { PluginSource } from '../../loader/pluginSource';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { startChrome } from './chrome';
-import { useChromeItems } from './hostItems';
+import { useChromeItems } from '../../../shell/chrome/hostItems';
 import { useChromeBindings } from './useChromeBindings';
 
 // Test support only: nothing in the product imports this file. A window as the host makes it for its bars (the shell, the extension authority, the layout store, the host's items and the code that draws them), with nothing invented but the pieces a test

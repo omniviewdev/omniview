@@ -1,4 +1,4 @@
-import type { RailBadge, RailBadgeSource } from '../hostPage';
+import type { RailBadge, RailBadgeSource } from '../hostPages';
 import { needingPerson, needingWords } from './core/attention';
 import { bindingsOf, credentialsOf, revocationsOf, statusOf } from './core/read';
 import type { RevocationFacts } from './core/revocations';

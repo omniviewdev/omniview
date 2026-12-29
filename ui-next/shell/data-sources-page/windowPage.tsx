@@ -1,4 +1,4 @@
-import { openHostPage, type HostPageProps } from '../../plugins/host/hostPages';
+import { openHostPage, type HostPageProps } from '../hostPages';
 import { credentialsPage } from '../credentials-page';
 import { credentialsClient } from '../credentials-page/service';
 import { pluginsPage } from '../plugins-page';

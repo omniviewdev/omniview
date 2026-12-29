@@ -73,7 +73,7 @@ import {
 } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../../page';
 import { line } from '../../shell/core/notices/text';
-import type { ConnectionsStore } from '../../plugins/host/connections';
+import type { ConnectionsStore } from '../../shell/connections/contracts';
 import {
   recordsConnection,
   type RecordedStore,

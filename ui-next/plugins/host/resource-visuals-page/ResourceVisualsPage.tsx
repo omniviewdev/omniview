@@ -20,9 +20,9 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelIn } from '../../../shell/connections/labels';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import type { PluginSource } from '../../loader/pluginSource';
 import { REFRESH_LIMIT_MS } from '../../../page/useRefreshFeedback';
 import { useHeldDraft } from '../../../shell/useHeldDraft';

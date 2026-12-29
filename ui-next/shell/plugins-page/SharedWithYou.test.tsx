@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -5,7 +6,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/context/contributions';
-import { registerHostPage } from '../../plugins/host/hostPages';
+import { registerHostPage } from '../hostPages';
 import { openExternal } from '../openExternal';
 import { Published } from '../../plugins/host/context/published';
 import { makeNotices, manualClock } from '../core/notices/testing';
@@ -30,6 +31,16 @@ import {
 import type { InventoryEntry } from './core/types';
 import { createPluginsPage, PLUGINS_ROUTE } from './PluginsPage';
 import { watchRegistryCache } from './registry';
+import { ExtensionFactsContext } from './extensionFacts';
+
+/** The page without the plugin host: it says it has no extension authority. */
+function Hostless({ children }: { readonly children: ReactNode }) {
+  return (
+    <ExtensionFactsContext.Provider value={null}>
+      <MenuHost>{children}</MenuHost>
+    </ExtensionFactsContext.Provider>
+  );
+}
 
 vi.mock('../openExternal', () => ({ openExternal: vi.fn(async () => undefined) }));
 
@@ -178,7 +189,7 @@ async function mount(patch: Partial<World> = {}, installed: readonly InventoryEn
         />
       </NoticesProvider>
     </QueryClientProvider>,
-    { wrapper: MenuHost },
+    { wrapper: Hostless },
   );
   await act(settle);
   if (installed.length === 0) {

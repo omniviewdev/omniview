@@ -9,7 +9,7 @@ import {
 } from '@omniviewdev/kit';
 import type { DetailChartSection } from '@omniviewdev/runtime/ui/pages/v1';
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { openHostPage } from '../../../plugins/host/hostPages';
+import { openHostPage } from '../../hostPages';
 import type { TabId, TabsStore } from '../../../shell';
 import type { ConnectionSource } from '../../credentials-page/store';
 import { dataSourcesPage } from '../lazyPage';

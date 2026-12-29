@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import type { Cards } from './cards';
+import type { Cards } from '../../../shell/organization/contracts';
 import type { CardSheetProps } from './CardSheet';
-import type { OrganizationStore } from './store';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
 
 // Where the window draws the card that is open. The sheet is loaded with the first one: most windows edit none.
 

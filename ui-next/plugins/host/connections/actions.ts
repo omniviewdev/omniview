@@ -15,10 +15,11 @@ import { type PluginSource } from '../../loader/pluginSource';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
 import type { AskDiscard } from '../window/useViewNavigation';
-import type { ConnectionsStore } from './store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelIn } from '../../../shell/connections/labels';
 import type { ConnectOutcome } from '../../../shell/connections/types';
 import { addListener } from '../../../listen';
+import type { ConnectionActions, ActionResult } from '../../../shell/connections/contracts';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with
 // the store saying "connecting" while it runs and why it failed when it did (`store.ts`); only a connection that is connected is routed to. A page is never left to start the connection it finds stopped: the person has said which one
@@ -33,37 +34,9 @@ import { addListener } from '../../../listen';
 //   `goOrSwitch` from the palette: `switchTab` when the tab on screen is the connection's plugin's, else `go`.
 
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
-type OpenOptions = NonNullable<Parameters<TabsStore['open']>[1]>;
-
-/** What an action came to: done, or why not, in a sentence a person reads (the palette says it, the picker's row already says what the store knows). */
-export type ActionResult =
-  | { readonly ok: true }
-  | {
-      readonly ok: false;
-      readonly reason: string;
-      readonly cancelled?: true;
-      /** A notice said it. */ readonly told?: true;
-    };
 
 /** Where an open that a plugin's page asked for says it came from, in the tab model's record of where an open came from (`Home` says `home`, the palette `palette`). */
 export const PAGE_SOURCE = 'landing';
-
-export type ConnectionActions = {
-  /**
-   * The tab goes to another connection of its plugin. Resolves when it has, or when it could not. A later choice for the same tab supersedes this one: the earlier answers `ok` and changes nothing.
-   * `seen` answers whether the list the choice was made in is still open to say why the start failed: where it is not, a notice does, and a notice says every other refusal, which that list knows nothing of. Without it the caller says what this answers.
-   */
-  readonly switchTab: (tab: TabId, key: string, seen?: () => boolean) => Promise<ActionResult>;
-  /** The change of connection that a tab waits for: the key it goes to, while the person has not left the page it was asked on. */
-  readonly pending: {
-    readonly of: (tab: TabId) => string | undefined;
-    readonly subscribe: (listener: () => void) => () => void;
-  };
-  /** The plugin's first page in the connection, opened in a tab by the open model. */
-  readonly go: (plugin: string, key: string, options: OpenOptions) => Promise<ActionResult>;
-  /** The palette's row: the tab on screen goes there when it is the plugin's, else a tab opens. */
-  readonly goOrSwitch: (plugin: string, key: string) => Promise<ActionResult>;
-};
 
 export type ConnectionActionsDeps = {
   readonly tabs: TabsStore;

@@ -1,7 +1,7 @@
 import { HOST_OWNER, PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
-import type { HostItemStore } from './hostItems';
-import type { ItemPlacement } from './itemResult';
+import type { HostItemStore } from '../../../shell/chrome/hostItems';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 
 // What the window asks of a bar's point before anything that draws its items is read: whether there is anything at it at all. Both questions are the authority's index and the host's own items, and read no module of a contributor.
 

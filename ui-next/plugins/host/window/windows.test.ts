@@ -10,7 +10,7 @@ import {
 } from '../../../shell/core/tabs';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { createConnectionActions } from '../connections/actions';
-import type { ConnectionsStore } from '../connections/store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { withWindows, type WindowService } from './windows';
 
 // A window opening another, over the host's window service (a recording stand-in, so what is under test is what the host asks of it and what the model does with the answer).

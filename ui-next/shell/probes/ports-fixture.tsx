@@ -38,6 +38,7 @@ import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import type { PortsDeps } from '../panel/ports';
 import { productionPorts } from '../panel/ports/api';
 import { addListener } from '../../listen';
+import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
@@ -409,22 +410,24 @@ if (root !== null) {
           }}
         >
           {control === 'idle-commits' ? <IdleTicker /> : null}
-          <PluginHost
-            plugins={plugins}
-            inventory="ready"
-            link={{ plugin: undefined, page: undefined, connection: undefined, params: {} }}
-            onRetry={() => undefined}
-            onRetryInventory={() => undefined}
-            ports={{
-              client,
-              events,
-              openExternal,
-              names,
-              reconnect,
-              wake,
-              ...(control === 'flood-sync' ? { frame: atOnce } : {}),
-            }}
-          />
+          <ExtensionFactsContext.Provider value={null}>
+            <PluginHost
+              plugins={plugins}
+              inventory="ready"
+              link={{ plugin: undefined, page: undefined, connection: undefined, params: {} }}
+              onRetry={() => undefined}
+              onRetryInventory={() => undefined}
+              ports={{
+                client,
+                events,
+                openExternal,
+                names,
+                reconnect,
+                wake,
+                ...(control === 'flood-sync' ? { frame: atOnce } : {}),
+              }}
+            />
+          </ExtensionFactsContext.Provider>
         </Profiler>
       </MenuHost>
       <TooltipHost />

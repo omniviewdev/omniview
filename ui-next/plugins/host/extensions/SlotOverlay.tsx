@@ -5,7 +5,7 @@ import type { ExtensionAuthority } from './extensionAuthority';
 import { badgeWidth, placeBadges, type Box } from './slotBadges';
 import { labelsOf, type SlotFacts, type SlotLabel } from './slotLabels';
 import { useMarkers } from './slotMarkers';
-import type { SlotSwitch } from './slotSwitch';
+import type { SlotSwitch } from '../../../shell/slotSwitch';
 import styles from './SlotOverlay.module.css';
 
 // The slot overlay (EX5b): a layer over the live window that numbers every place where a plugin may extend it, and a legend that says what each number is. Each place is outlined, with one small numbered badge at the corner of its outline that never covers more than itself, stays inside

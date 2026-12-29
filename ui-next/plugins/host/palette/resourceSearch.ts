@@ -28,7 +28,7 @@ import type {
 import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 import { askedPage, askedParams, objectOf } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { claimsDetail } from '../../../shell/plugins-page/claims';
 import { schemaObjectTarget } from '../schemaPages/routes';

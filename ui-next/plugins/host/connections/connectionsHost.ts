@@ -9,7 +9,8 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { dispositionOf, platformOf } from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
-import { PAGE_SOURCE, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from '.';
+import { PAGE_SOURCE, type ConnectionVerbs } from '.';
+import { type ConnectionsStore, type HostConnections } from '../../../shell/connections/contracts';
 import { faceOf, isCredentialRefusal } from '../../../shell/connections/words';
 import { type HostConnection } from '../../../shell/connections/types';
 import { type ConnectionsState } from '../../../shell/connections/types';

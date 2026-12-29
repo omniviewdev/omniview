@@ -182,8 +182,9 @@ import {
   type Operations,
 } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
-import type { ProblemsApi } from './problems/api';
-import { createHostProblems, type HostProblems } from './problems/store';
+import type { ProblemsApi } from '../../shell/panel/problems/hostProblems';
+import { createHostProblems } from './problems/store';
+import { type HostProblems } from '../../shell/panel/problems/hostProblems';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { openThemeRegistry, PLUGINS_ROUTE, pluginsPage } from '../../shell/plugins-page';
 import { hostModalOpen } from '../../shell/consent/ConsentPrompt';
@@ -197,11 +198,8 @@ import { whatsNewPage } from './whatsNew/page';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { isWorkspacePage, OPEN_WORKSPACE_PAGE_EVENT } from '../../shell/settings/workspacePages';
-import {
-  createLeftOpen,
-  type LeftOpen,
-  type LeftOpenApi,
-} from '../../shell/activity/leftopen/model';
+import { createLeftOpen, type LeftOpenApi } from './leftopen/model';
+import { type LeftOpen } from '../../shell/activity/leftopen/types';
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
@@ -268,7 +266,7 @@ import { CardPlace } from './organization/CardPlace';
 import { createCards } from './organization/cards';
 import { createRemoveFromHome } from './organization/removeFromHome';
 import { createOrganization } from './organization/store';
-import type { OrganizationState } from './organization/types';
+import type { OrganizationState } from '../../shell/organization/types';
 import {
   ConnectionQuestion,
   createConnectionActions,
@@ -278,12 +276,11 @@ import {
   createSignIns,
   IdentityEditing,
   pickerOf,
-  SignInPrompt,
   type ConnectionsApi,
-  type ConnectionsStore,
   type ConnectionVerbs,
-  type HostConnections,
+  SignInPrompt,
 } from './connections';
+import { type ConnectionsStore, type HostConnections } from '../../shell/connections/contracts';
 import { type ConnectionsState } from '../../shell/connections/types';
 import { isReading } from '../../shell/connections/words';
 import { connectionSettingsOf } from './connections/connectionSettings';
@@ -330,7 +327,7 @@ import {
   textParamsOf,
   type PluginChoice,
 } from './context/contributions';
-import { HOME_PAGE } from '../../shell/hostPage';
+import { HOME_PAGE } from '../../shell/hostPages';
 import { type PluginSource } from '../loader/pluginSource';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
@@ -358,7 +355,12 @@ import { ExtensionView, Restarting } from './extensions/ExtensionView';
 import { ViewStays } from './extensions/ViewStays';
 import { Still } from './extensions/Still';
 import { readPanelStarts } from './pages/panelStarts';
-import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensions/extensionWords';
+import {
+  couldNotRead,
+  doesNotServe,
+  PLUGIN_FAILED,
+  PLUGIN_OFF,
+} from '../../shell/plugins-page/extensionWords';
 import { pluginOf } from './extensions/extensionDeclarations';
 import { ViewTitles } from './pages/ViewTitles';
 import { spaced, viewWords } from './pages/viewTitle';
@@ -376,7 +378,8 @@ import {
   type OpenView,
   type TabNavigation,
 } from './window/useViewNavigation';
-import { homePage, type HomeProblems } from './home/homePage';
+import { homePage } from './home/homePage';
+import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
 import { sourceGapOf } from './pages/sourceGap';
 import {
   HOME_PAGE_ID,
@@ -387,8 +390,8 @@ import {
   railPages,
   registerHostPage,
   type RailBadges,
-} from './hostPages';
-import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPage';
+} from '../../shell/hostPages';
+import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPages';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';
@@ -398,7 +401,7 @@ import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
-import { useChromeItems } from './placements/hostItems';
+import { useChromeItems } from '../../shell/chrome/hostItems';
 import {
   createHostPalette,
   type HostPalette,
@@ -555,7 +558,8 @@ import { devPluginsPage } from '../../shell/dev-plugins-page';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { graphPage } from '../../graph';
 import { SlotOverlayGate } from './extensions/SlotOverlayGate';
-import { createSlotSwitch, type SlotSwitch } from './extensions/slotSwitch';
+import { createSlotSwitch } from './extensions/slotSwitch';
+import { type SlotSwitch } from '../../shell/slotSwitch';
 import { useSlotsChord } from './extensions/useSlotsChord';
 
 const FirstStart = lazy(async () =>

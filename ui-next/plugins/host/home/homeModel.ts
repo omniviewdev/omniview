@@ -21,7 +21,7 @@ import type {
   SaidRow,
   SaidShelf,
   SaidUnread,
-} from '../organization/types';
+} from '../../../shell/organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { compareRail, fallbackGlyphOf, railOf, type RailEntry } from '../../../shell/pluginRail';
 

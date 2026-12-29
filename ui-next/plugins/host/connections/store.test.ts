@@ -5,12 +5,8 @@ import type { ConnectionsApi, StartStatus, StateRecord } from './api';
 import { NAME_MAX } from '../../../shell/connections/connectionName';
 import { choiceOfList, resolveConnection } from '../context/connection';
 import { unusedVerbs } from '../home/homeTesting';
-import {
-  createConnectionsStore,
-  type ConnectionsStore,
-  type ConnectionsStoreOptions,
-  type Hold,
-} from './store';
+import { createConnectionsStore, type ConnectionsStoreOptions } from './store';
+import { type ConnectionsStore, type Hold } from '../../../shell/connections/contracts';
 import { labelOf } from '../../../shell/connections/labels';
 import type { ConnectOutcome, ConnectionState } from '../../../shell/connections/types';
 import { DETAIL_MAX } from '../../../shell/connections/words';

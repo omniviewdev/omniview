@@ -1,6 +1,6 @@
 import { Checkbox, ConfirmDialog, Stack, Status, Text } from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
-import type { Questions } from './questions';
+import type { Questions } from '../../../shell/connections/contracts';
 
 // The dialog of the question a verb on a connection asks (KL4; `questions.ts`): the kit's `ConfirmDialog`, drawn by the host over the window, nothing while no question is open. Mounting is opening: the question is the
 // store's, so a dialog that is shown for another question starts clean (`key`), and the person's answer goes back to the store, which settles the verb the plugin called. A question with an option (a removal that may clear the history of

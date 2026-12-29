@@ -8,7 +8,7 @@ import {
   type PluginIconSize,
 } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageProps } from '../hostPages';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { DEFAULT_RAIL_ICON, failedOf, railOf } from '../pluginRail';
 import { kitGlyphOf } from '../settings/view/glyph';

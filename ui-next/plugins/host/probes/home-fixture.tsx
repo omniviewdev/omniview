@@ -9,7 +9,7 @@ import type {
   ConnectionActions,
   ConnectionsStore,
   HostConnections,
-} from '../connections';
+} from '../../../shell/connections/contracts';
 import type { ConnectionState, HostConnection } from '../../../shell/connections/types';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';

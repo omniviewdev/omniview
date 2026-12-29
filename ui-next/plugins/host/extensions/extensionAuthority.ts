@@ -19,11 +19,11 @@ import {
   type ExtensionFactSet,
   type ExtensionOffer,
   type ExtensionSource,
-  type PreparedEdge,
   type PreparedPoint,
   type PreparedSource,
   type SourceMark,
 } from './extensionContract';
+import { type PreparedEdge } from '../../../shell/plugins-page/extensionTypes';
 import {
   holdsLink,
   wantsOf,
@@ -63,13 +63,11 @@ import {
   declaredPoints,
   linkedOfferOf,
   pluginOf,
-  type ContributedOffer,
-  type DeclaredPoint,
-  type OfferAction,
-  type PointPlacement,
   opensLinked,
 } from './extensionDeclarations';
+import { type OfferAction, type PointPlacement } from '../../../shell/plugins-page/extensionTypes';
 import { addListener } from '../../../listen';
+import type { PluginExtensions, ExtensionState } from '../../../shell/plugins-page/extensionTypes';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement, Selector };
@@ -178,9 +176,6 @@ type Demand = {
   checking: boolean;
   token?: ExtensionDemand;
 };
-
-/** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (its placement's `edgeWindow` and `contributor` caps); `off`, one that a person turned off. */
-export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
 /** A command that has started: the signal that says when it must stop, and its own end (`ExtensionAuthority.beginRun`). */
 export type ExtensionRun = { readonly signal: AbortSignal; readonly end: () => void };
 /** A sentence said in the room a row has: what is wrong, and what to do about it. */
@@ -269,23 +264,6 @@ export type NotRunning = {
 };
 /** Where a plugin's extensions stand for a view of one of them. */
 export type Standing = 'starting' | 'off' | 'failed' | 'ready';
-
-/** What a plugin lets others add to (`points`) and what it adds to others (`offers`), from its static manifest alone: it is there without a line of the plugin running. */
-export type PluginExtensions = {
-  readonly version?: string;
-  /** The sets of facts of types that it shares with all plugins, and those of others that its offers read, each in words: the set and its fields. Absent where there is neither. Nothing is asked of a person for them. */
-  readonly facts?: { readonly shared: readonly string[]; readonly read: readonly string[] };
-  readonly points: readonly DeclaredPoint[];
-  readonly offers: ReadonlyArray<
-    ContributedOffer & {
-      /** What the plugin that owns the target is called, and the label of the point: the owner's own words through the host's gate, or the IDs while no running plugin declares it. */
-      readonly ownerName: string;
-      readonly pointLabel: string;
-      /** The ID of the read it uses, when the owner declares one. */
-      readonly readId?: string;
-    }
-  >;
-};
 
 /** A point a live page of this window has placed or watches, and who fills it now. A menu is placed only while it is open, so it is listed then. */
 export type LiveSlot = {

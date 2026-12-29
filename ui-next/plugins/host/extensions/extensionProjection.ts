@@ -1,5 +1,6 @@
 import { MAX_LIST_ITEM, MAX_LIST_ITEMS } from '@omniviewdev/runtime/internal/extensions-v2';
-import type { ExtensionEdge, ExtensionFields } from './extensionContract';
+import type { ExtensionEdge } from './extensionContract';
+import type { ExtensionFields } from '../../../shell/plugins-page/extensionTypes';
 import { weigh } from '../panel/portSize';
 
 type Scalar = string | number;

@@ -15,7 +15,7 @@ import {
   type Operations,
 } from '../../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Fixes } from '../../../shell/panel/problems';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import type { WindowActionHost } from '../actions/host';
 import {
   problemProposal,
@@ -26,13 +26,13 @@ import {
 import { triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
-import type { ConnectionActions, ConnectionsStore } from '../connections';
+import type { ConnectionActions, ConnectionsStore } from '../../../shell/connections/contracts';
 import type { HostConnection } from '../../../shell/connections/types';
 import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { HOME_PAGE } from '../../../shell/hostPage';
+import { HOME_PAGE } from '../../../shell/hostPages';
 import { type PluginSource } from '../../loader/pluginSource';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { resourceRoute } from '../pages/resources';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';

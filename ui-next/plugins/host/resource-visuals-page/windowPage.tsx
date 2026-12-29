@@ -1,4 +1,4 @@
-import type { HostPageProps } from '../hostPages';
+import type { HostPageProps } from '../../../shell/hostPages';
 import { runtimeClient } from '../../../shell/settings/runtime';
 import { useReportSettled } from '../../../shell/tabs/settle';
 import { ResourceVisualsPage } from './ResourceVisualsPage';

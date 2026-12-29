@@ -1,6 +1,6 @@
 import { EmptyBody } from '@omniviewdev/kit';
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import type { HostPageProps } from '../../../plugins/host/hostPages';
+import type { HostPageProps } from '../../hostPages';
 import { OPERATIONS_WORDS } from '../../panel/operations/tool';
 import { OperationsBody } from '../../panel/operations/OperationsBody';
 import type { DrawFinding, Operation, Operations } from '../../panel/operations/types';

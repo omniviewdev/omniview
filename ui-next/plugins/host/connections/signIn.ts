@@ -4,23 +4,7 @@
 // which ends the sign-in in every window. Framework-free, like the rest of this directory.
 
 import { addListener } from '../../../listen';
-
-/** A sign-in as the host told it: what the dialog draws. */
-export type SignInPrompt = {
-  /** The host's id of the sign-in, which cancels it. */
-  readonly id: string;
-  readonly plugin: string;
-  /** The connection's key. */
-  readonly key: string;
-  /** The page the person approves the sign-in at: always `https:`. */
-  readonly address: string;
-  /** The code that the page shows, or asks for. */
-  readonly code: string;
-  /** The page already carries the code: the person compares it with the page. Otherwise they type it there. */
-  readonly codeInAddress: boolean;
-  /** The host opened the page in the system's browser. */
-  readonly opened: boolean;
-};
+import type { SignInsStore, SignInPrompt } from '../../../shell/connections/contracts';
 
 /** How a sign-in ended, as the host words it: the person approved it; a person cancelled it; the person denied it or did not approve it in time; or it failed otherwise. */
 export type SignInOutcome = 'signed-in' | 'cancelled' | 'not-approved' | 'failed';
@@ -160,18 +144,6 @@ export type SignInSource = {
   readonly onSignIn?: ((listener: (notice: SignInNotice) => void) => () => void) | undefined;
   readonly cancelSignIn?: ((id: string) => Promise<unknown>) | undefined;
   readonly openAddress?: ((address: string) => Promise<unknown>) | undefined;
-};
-
-export type SignInsStore = {
-  /** The sign-in the dialog shows (the first that is under way), or none. The same object until it changes. */
-  readonly getSnapshot: () => SignInPrompt | null;
-  readonly subscribe: (listener: () => void) => () => void;
-  /** Follows what the host says of sign-ins while the window lives; answers the function that stops, which forgets them. */
-  readonly attach: () => () => void;
-  /** Opens the page of the sign-in on screen again, through the host's opener. */
-  readonly open: () => void;
-  /** Ends the sign-in on screen: the host cancels it, in every window, and the dialog goes at once. */
-  readonly cancel: () => void;
 };
 
 export function createSignIns(source: SignInSource): SignInsStore {

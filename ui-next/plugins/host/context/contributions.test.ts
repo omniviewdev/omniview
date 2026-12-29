@@ -14,11 +14,11 @@ import {
   routeKey,
   type PluginChoice,
 } from './contributions';
-import { HOME_PAGE } from '../../../shell/hostPage';
+import { HOME_PAGE } from '../../../shell/hostPages';
 import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore } from '../home/homeTesting';
-import { HOME_ROUTE, registerHostPage } from '../hostPages';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOME_ROUTE, registerHostPage } from '../../../shell/hostPages';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from './published';
 

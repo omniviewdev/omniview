@@ -6,8 +6,8 @@ import {
   ViewFrame,
   type PageHeaderState,
 } from '@omniviewdev/kit';
-import { type HostPageDefinition } from '../../plugins/host/hostPages';
-import { HOST_PLUGIN } from '../hostPage';
+import { type HostPageDefinition } from '../hostPages';
+import { HOST_PLUGIN } from '../hostPages';
 import { Card } from './Card';
 import { headerState } from './core/model';
 import { PAGE } from './core/words';

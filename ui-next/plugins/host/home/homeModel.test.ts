@@ -4,7 +4,7 @@ import { asOfWords } from './asOf';
 import type { HostConnection } from '../../../shell/connections/types';
 import { homeEntriesOf, homeIdOf, homeModelOf, rowKeeper } from './homeModel';
 import { connection, readyEntry, saidOf } from './homeTesting';
-import type { SaidHome } from '../organization/types';
+import type { SaidHome } from '../../../shell/organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
 
 // What Home draws (homeModel.ts): the blocks of the host, joined with the connections that the window holds. Nothing here draws or reads a store.
