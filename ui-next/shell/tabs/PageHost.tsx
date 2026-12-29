@@ -468,6 +468,7 @@ export function PageHost({
     store.keep();
   };
 
+  // With no tab on screen (`TabsState.left`) the mounted pages stay behind the empty one, with what is typed in them.
   const hosted = active !== null && mounted.length > 0;
   const emptyEntry = usePageEntry(!hosted);
   const searchKeys = usePageSearchKeys();
@@ -488,24 +489,20 @@ export function PageHost({
       {around(
         <Staying
           around={around}
-          items={
-            hosted
-              ? mounted.map((id) => ({
-                  key: id,
-                  node: (
-                    <PageSlot
-                      id={id}
-                      visible={id === active}
-                      layout={box}
-                      held={id === active ? hold.held : null}
-                      release={hold.release}
-                      renderPage={renderPage}
-                      pageKey={pageKey}
-                    />
-                  ),
-                }))
-              : []
-          }
+          items={mounted.map((id) => ({
+            key: id,
+            node: (
+              <PageSlot
+                id={id}
+                visible={id === active}
+                layout={box}
+                held={id === active ? hold.held : null}
+                release={hold.release}
+                renderPage={renderPage}
+                pageKey={pageKey}
+              />
+            ),
+          }))}
         />,
       )}
       {hosted ? null : (

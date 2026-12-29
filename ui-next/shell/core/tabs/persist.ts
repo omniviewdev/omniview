@@ -178,7 +178,13 @@ export function serialise(state: TabsState): PersistedTabs {
     }
   }
 
-  return { version: STATE_VERSION, active: state.active, recent: state.recent, tabs };
+  return {
+    version: STATE_VERSION,
+    active: state.active,
+    recent: state.recent,
+    ...(state.left === undefined ? {} : { left: bare(state.left) }),
+    tabs,
+  };
 }
 
 export type RestoreOptions = {
@@ -233,7 +239,8 @@ export function restoreTabs(raw: unknown, options: RestoreOptions): RestoreResul
   });
 
   const kept = settle(read, problems);
-  if (kept.length === 0) {
+  const left = migrated.value.active === null ? leftOf(migrated.value.left, plugins) : undefined;
+  if (kept.length === 0 && (left === undefined || tabs.length > 0)) {
     return { ok: false, reason: 'empty', detail: 'no saved tab could be read' };
   }
 
@@ -254,21 +261,18 @@ export function restoreTabs(raw: unknown, options: RestoreOptions): RestoreResul
   }
 
   // The tab on screen leads, whatever a damaged document says, and what is not one of the tabs is left out.
-  const used = new Set<TabId>(
-    active === null
-      ? []
-      : [
-          active,
-          ...(Array.isArray(recent) ? recent : []).filter(
-            (id: unknown): id is TabId => typeof id === 'string' && Object.hasOwn(byId, id),
-          ),
-        ],
-  );
+  const used = new Set<TabId>([
+    ...(active === null ? [] : [active]),
+    ...(Array.isArray(recent) ? recent : []).filter(
+      (id: unknown): id is TabId => typeof id === 'string' && Object.hasOwn(byId, id),
+    ),
+  ]);
   const state: TabsState = Object.freeze({
     version: STATE_VERSION,
     tabs: Object.freeze(byId),
     order: Object.freeze(kept.map((tab) => tab.id)),
     active,
+    ...(left === undefined ? {} : { left }),
     activeVisit: 0,
     mounted: Object.freeze(active === null ? [] : [active]),
     recent: Object.freeze([...used]),
@@ -278,6 +282,13 @@ export function restoreTabs(raw: unknown, options: RestoreOptions): RestoreResul
     started: true,
   });
   return { ok: true, state, repaired: problems.length > 0, problems };
+}
+
+/** The place of a window that was saved with no page of a connection open; none for a damaged one. */
+function leftOf(saved: unknown, plugins: Plugins): TabRoute | undefined {
+  const asked = normaliseTabRoute(saved);
+  const back = asked === undefined ? false : plugins.restore(asked);
+  return back === false ? undefined : back;
 }
 
 /** The pinned zone first, one preview, one tab per singleton page: the rules a sound strip keeps, applied to what was read. */

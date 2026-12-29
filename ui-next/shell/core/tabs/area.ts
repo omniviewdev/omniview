@@ -1,6 +1,6 @@
 import type { Plugins } from './plugins';
 import { historyOf } from './state';
-import type { AreaKey, History, PersistedHistory, Tab, TabRoute } from './types';
+import type { AreaKey, History, PersistedHistory, Tab, TabId, TabRoute, TabsState } from './types';
 
 // The area a page belongs to: the connection it is read in, the pages of its app that are read in none, or the window's own pages. A tab never leaves its area: what is opened from it in another is another tab.
 // Only the host knows the last two (`Contributions.area`); without its word a route says its area alone where it names a connection.
@@ -66,6 +66,23 @@ export const mayStep = (
   tab: Pick<Tab, 'history' | 'location'>,
   entry: TabRoute,
 ): boolean => areas.area(entry) === undefined || sameArea(areas, tab, entry);
+
+/** The tabs of the area of a tab, in the order of the strip: those of its connection, whichever plugin draws them. */
+export function inArea(state: TabsState, areas: Areas, id: TabId): readonly TabId[] {
+  const tab = state.tabs[id];
+  if (!tab) {
+    return [];
+  }
+
+  const own = areaOfTab(areas, tab);
+  return state.order.filter((other) => {
+    const { [other]: each } = state.tabs;
+    return (
+      areaOfTab(areas, each) === own &&
+      (own !== undefined || each.location.route.plugin === tab.location.route.plugin)
+    );
+  });
+}
 
 /** A history read back, without the entries that are surely of another area than the tab: an older build moved a tab between connections. One of a page that says no area stays. */
 export function withinArea(areas: Areas, history: History): History {

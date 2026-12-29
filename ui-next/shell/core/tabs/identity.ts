@@ -261,6 +261,10 @@ function readAlike(
   return [...titles.values()].filter((alike) => alike.length > 1);
 }
 
+/** Whether the window shows a connection with no page open: none of the tabs is of it. */
+export const outside = ({ active, left }: TabsState): boolean =>
+  active === null && left !== undefined;
+
 /**
  * The identity of every tab in the strip. Where a tab's face and qualifier are the ones `previous` made its identity from, the same entry comes back untouched; where they
  * changed but the identity reads the same, the same identity object does. So what reads one tab's identity does not see another tab's change.
@@ -318,6 +322,17 @@ export function identities(
         }),
         qualifiers,
       );
+    }
+  }
+
+  // With no page of its connection open the window stands in one that none of these tabs is of: each says its own.
+  if (outside(state)) {
+    qualifiers ??= new Map();
+    for (const [i, id] of order.entries()) {
+      const name = faces[i]?.context?.connection?.name ?? faces[i]?.scope?.label;
+      if (name !== undefined && !qualifiers.has(id)) {
+        qualifiers.set(id, [name]);
+      }
     }
   }
 

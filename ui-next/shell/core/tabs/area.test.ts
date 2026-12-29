@@ -3,6 +3,7 @@ import { areaOfTab, connectionArea } from './area';
 import { restoreTabs, serialise } from './persist';
 import { checkInvariants } from './state';
 import {
+  areaWorld as areas,
   boot,
   cloudPage,
   doneId,
@@ -10,40 +11,13 @@ import {
   makeWorld,
   stackPage,
   tabOf,
-  type World,
 } from './testing';
-import type { Contributions, Route, TabId } from './types';
+import type { Route, TabId } from './types';
 
 // A tab stays in its area: the connection its page is read in, the pages of its app that are read in none, or the window's own. Nothing that opens a page, and no step in a history, takes a tab of one area to a page of another.
 
 const NORTH = { connection: 'north' };
 const SOUTH = { connection: 'south' };
-
-/** The fixture world, where `overview` of a plugin is read in no connection, and says which area a page is in as the plugin host does. */
-function areas(): World {
-  const world = makeWorld();
-  const contributions: Contributions = {
-    ...world.contributions,
-    area: (route) => {
-      if (route.kind === undefined && route.plugin === 'host') {
-        const { plugin, connection } = route.params;
-        return typeof plugin === 'string' && typeof connection === 'string'
-          ? connectionArea(plugin, connection)
-          : 'home';
-      }
-
-      const key = route.kind === undefined ? route.params.connection : route.connection;
-      if (typeof key === 'string') {
-        return connectionArea(route.plugin, key);
-      }
-
-      return route.kind === undefined && route.contribution === 'overview'
-        ? `app:${route.plugin}`
-        : undefined;
-    },
-  };
-  return { ...world, contributions };
-}
 
 const bootAreas = () => boot({ home: false, world: areas() });
 const connectionIn = (h: ReturnType<typeof boot>, id: TabId) =>

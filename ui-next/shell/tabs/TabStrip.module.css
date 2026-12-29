@@ -448,10 +448,21 @@
 
   .allList {
     max-block-size: min(60dvh, 28rem);
+    overflow-y: auto;
+  }
+
+  .allRows {
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
+  }
+
+  .allHeading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-8) var(--ov-spacing-4);
+    overflow-wrap: anywhere;
   }
 
   .allRow {

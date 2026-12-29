@@ -136,6 +136,13 @@ export type TabContext = {
   readonly resourceKey?: string | undefined;
 };
 
+/** What an area is called and drawn by: the tile of its connection, the mark of its app, or its name alone. */
+export type AreaFace = {
+  readonly name: string;
+  readonly connection?: ContextIdentity | undefined;
+  readonly plugin?: ContextPlugin | undefined;
+};
+
 /** The picture of the plugin that added a view to another's sidebar: its image on the window's own origin, else its brand's mark. */
 export type TabMark = { readonly image?: string | undefined; readonly brand?: string | undefined };
 
@@ -211,6 +218,10 @@ export type Contributions = {
     | undefined;
   /** The area a page belongs to (`AreaKey`). `undefined`: it is read in a connection that nobody has chosen yet. `UNKNOWN_AREA`: its plugin has not loaded, and no tab goes there or leaves it. Absent, or failing: a route is of the connection that it names. */
   readonly area?: ((route: TabRoute) => AreaKey | undefined) | undefined;
+  /** The page that the window shows once the last tab of the area of `route` is closed: its Home. `undefined`: the window stays there with no page (`TabsState.left`), as in a connection. Absent: so for an area, and the neighbour in the strip for a page of none. */
+  readonly afterLast?: ((route: TabRoute) => RouteInput | undefined) | undefined;
+  /** What a person knows the area of a page by. Absent: what the tab's own face says. */
+  readonly describeArea?: ((route: TabRoute) => AreaFace | undefined) | undefined;
   /** Runs on a saved or recently closed tab before it comes back: the plugin may rewrite its route or drop the tab (`false`) (ch16 DM1). */
   readonly restore?: ((route: Route) => Route | false) | undefined;
   /**
@@ -356,15 +367,17 @@ export type TabsState = {
   readonly order: readonly TabId[];
   /** The tab on screen; null in an empty strip or when only background views have opened and none was selected. */
   readonly active: TabId | null;
+  /** The page that was on screen when the last tab of its connection was closed: the window is still in that connection, with no page, until a tab is shown. Only while `active` is null. It is saved. */
+  readonly left?: TabRoute | undefined;
   /** Changes when another tab is shown, even if the user returns to the same tab and location. Never saved. */
   readonly activeVisit: number;
   /**
-   * The tabs whose page is mounted, most recently shown first; the tab on screen leads (ch16 S29, S32). A tab enters when it is shown, never before (a tab restored or opened in the
+   * The tabs whose page is mounted, most recently shown first; the tab on screen leads (ch16 S29, S32); with none on screen they all stay behind, with what is typed in them. A tab enters when it is shown, never before (a tab restored or opened in the
    * background has no page); it leaves when it is closed or when `keepAlive` evicts it, the least recently shown first. A tab that left is mounted again only when it is shown again:
    * closing a tab or raising the cap brings nothing back. `selectors.mounted` lists the same tabs in strip order.
    */
   readonly mounted: readonly TabId[];
-  /** The order of use: every tab that was shown and is still open, most recently shown first, so the tab on screen leads. A tab that was only opened behind is not in it. Unlike `mounted` it has no cap, and it is saved. */
+  /** The order of use: every tab that was shown and is still open, most recently shown first, so the tab on screen leads where there is one. A tab that was only opened behind is not in it. Unlike `mounted` it has no cap, and it is saved. */
   readonly recent: readonly TabId[];
   /** Newest first, at most 25 (ch16 S30). */
   readonly closed: readonly ClosedTab[];
@@ -454,7 +467,8 @@ export type OpenResult =
   /** The destination wants a window of its own (ch16 S64) and the model has none: nothing changed. `existing` is the singleton that is already open. */
   | { readonly status: 'window'; readonly route: TabRoute; readonly existing?: TabId | undefined };
 
-export type CloseScope = 'others' | 'right' | 'left' | 'unpinned';
+/** Which tabs of the area of a tab a close takes: `area` is all of them, the pinned too, which the others skip. */
+export type CloseScope = 'others' | 'right' | 'left' | 'unpinned' | 'area';
 
 export type CloseResult =
   | Done<{ readonly closed: readonly TabId[]; readonly active: TabId | null }>
@@ -541,6 +555,8 @@ export type NavigateOptions = NavigationGuard & {
 export type ReopenOptions = {
   /** A closed tab to bring back. Default: the newest that its plugin can still serve. */
   readonly id?: TabId | undefined;
+  /** Only a tab of this area. */
+  readonly area?: AreaKey | undefined;
 };
 
 /** Whether a closed tab can come back, and if not why (ch16 CR3). `message` is for a person; `reason` is for a program. */
@@ -659,5 +675,7 @@ export type PersistedTabs = {
   readonly active: TabId | null;
   /** The order of use (`TabsState.recent`). */
   readonly recent: readonly TabId[];
+  /** `TabsState.left`. A build that does not know it opens with nothing chosen. */
+  readonly left?: TabRoute;
   readonly tabs: readonly PersistedTab[];
 };

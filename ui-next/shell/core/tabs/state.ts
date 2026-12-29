@@ -264,6 +264,7 @@ export function show(state: TabsState, id: TabId): TabsState {
     tabs,
     recent,
     active: id,
+    left: undefined,
     activeVisit: state.active === id ? state.activeVisit : state.activeVisit + 1,
     mounted,
     started: true,
@@ -319,8 +320,8 @@ export function checkInvariants(state: TabsState): string[] {
   }
 
   checkTabs(state, bad);
-  if (state.active === null && state.mounted.length > 0) {
-    bad.push('pages are mounted with no tab on screen');
+  if (state.active !== null && state.left !== undefined) {
+    bad.push('a tab is on screen in a window that was left with none');
   }
 
   if (state.active !== null && state.mounted[0] !== state.active) {
@@ -341,7 +342,7 @@ export function checkInvariants(state: TabsState): string[] {
     bad.push('the order of use holds what is not a tab, or a tab twice');
   }
 
-  if ((state.recent[0] ?? null) !== state.active) {
+  if (state.active !== null && state.recent[0] !== state.active) {
     bad.push('the tab on screen does not lead the order of use');
   }
 

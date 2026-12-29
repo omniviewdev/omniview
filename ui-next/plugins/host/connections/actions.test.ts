@@ -689,8 +689,13 @@ describe('a change of connection that is still starting', () => {
 
   it('fills the tab of a page that waits for a choice, and opens no second one', async () => {
     const { h, north, actions, end, at } = late();
+    const waiting = 'waiting';
+    h.store.adopt({
+      id: waiting,
+      route: { plugin: 'stack', contribution: 'services', params: {} },
+      pinned: false,
+    });
     h.store.close(north);
-    const waiting = h.open(stackPage('services'));
     const pending = actions.switchTab(waiting, 'south');
     end();
     await expect(pending).resolves.toEqual({ ok: true });

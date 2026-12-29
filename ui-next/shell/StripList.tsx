@@ -1,5 +1,6 @@
 import { Avatar, Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -92,7 +93,33 @@ export type StripRow = {
   readonly whose?: ContextIdentity | undefined;
   readonly words: ReadonlyArray<string | undefined>;
   readonly unsaved: boolean;
+  /** What the rows from this one on belong to. Rows of one heading stand together. Absent: the list has none. */
+  readonly heading?: StripHeading | undefined;
 };
+
+export type StripHeading = {
+  readonly key: string;
+  readonly name: string;
+  readonly glyph: ReactNode;
+};
+
+type RowsOf = { readonly heading: StripHeading | undefined; readonly rows: readonly StripRow[] };
+
+/** The rows by their heading, in their order. */
+function groupsOf(rows: readonly StripRow[]): readonly RowsOf[] {
+  const groups: Array<{ readonly heading: StripHeading | undefined; readonly rows: StripRow[] }> =
+    [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last !== undefined && last.heading?.key === row.heading?.key) {
+      last.rows.push(row);
+    } else {
+      groups.push({ heading: row.heading, rows: [row] });
+    }
+  }
+
+  return groups;
+}
 
 type StripRowsProps = {
   readonly label: string;
@@ -127,9 +154,17 @@ export function StripRows({
     const text = held.join(' ').toLowerCase();
     return words.every((word) => text.includes(word));
   });
-  // The keyboard starts in the search: a frame after the list is there, when the popover has been shown and has taken the focus itself. A person who is already on a row is left there.
+  // The keyboard starts in the search, with the tab on screen in sight: a frame after the list is there, when the popover has been shown and has taken the focus itself. A person who is already on a row is left there.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
+      const now = root.current?.querySelector('[aria-current]');
+      const list = now?.closest(`.${styles.allList}`);
+      if (now && list) {
+        const row = now.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        list.scrollTop += row.top - box.top - (box.height - row.height) / 2;
+      }
+
       if (root.current !== null && !root.current.contains(document.activeElement)) {
         root.current.querySelector('input')?.focus();
       }
@@ -198,54 +233,71 @@ export function StripRows({
         }}
       />
       {rows.length === 0 ? <Text tone="muted">{none}</Text> : null}
-      <ul className={styles.allList} aria-label={label}>
-        {rows.map(({ id, name, note, glyph, title, where, whose, unsaved }, at) => (
-          <li key={id} className={styles.allRow}>
-            <button
-              type="button"
-              tabIndex={0}
-              className={styles.allGo}
-              data-tab-row=""
-              aria-label={name}
-              aria-description={note}
-              {...tip(note)}
-              aria-current={id === current ? 'page' : undefined}
-              onClick={() => {
-                go(id);
-              }}
-            >
-              {glyph}
-              <span className={styles.allTitle} dir="auto">
-                <Text>{title}</Text>
-              </span>
-              {where === '' ? null : (
-                <span className={styles.allWhere} dir="auto">
-                  {whose === undefined ? null : (
-                    <>
-                      <Avatar identity={whose} size={16} />{' '}
-                    </>
-                  )}
-                  <Text variant="caption" tone="muted">
-                    {where}
-                  </Text>
-                </span>
-              )}
-              {unsaved ? <Icon name="dot" /> : null}
-            </button>
-            <button
-              type="button"
-              tabIndex={0}
-              className={styles.allClose}
-              aria-label={`Close ${title}`}
-              onClick={() => {
-                close(id, at);
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          </li>
+      <div className={styles.allList}>
+        {groupsOf(rows).map(({ heading, rows: held }) => (
+          <Fragment key={heading?.key ?? ''}>
+            {heading === undefined ? null : (
+              <div className={styles.allHeading} aria-hidden="true">
+                {heading.glyph}
+                <Text variant="caption" tone="muted">
+                  {heading.name}
+                </Text>
+              </div>
+            )}
+            <ul className={styles.allRows} aria-label={heading?.name ?? label}>
+              {held.map(({ id, name, note, glyph, title, where, whose, unsaved }) => (
+                <li key={id} className={styles.allRow}>
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.allGo}
+                    data-tab-row=""
+                    aria-label={name}
+                    aria-description={note}
+                    {...tip(note)}
+                    aria-current={id === current ? 'page' : undefined}
+                    onClick={() => {
+                      go(id);
+                    }}
+                  >
+                    {glyph}
+                    <span className={styles.allTitle} dir="auto">
+                      <Text>{title}</Text>
+                    </span>
+                    {where === '' ? null : (
+                      <span className={styles.allWhere} dir="auto">
+                        {whose === undefined ? null : (
+                          <>
+                            <Avatar identity={whose} size={16} />{' '}
+                          </>
+                        )}
+                        <Text variant="caption" tone="muted">
+                          {where}
+                        </Text>
+                      </span>
+                    )}
+                    {unsaved ? <Icon name="dot" /> : null}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.allClose}
+                    aria-label={`Close ${title}`}
+                    onClick={() => {
+                      close(
+                        id,
+                        rows.findIndex((row) => row.id === id),
+                      );
+                    }}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Fragment>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }

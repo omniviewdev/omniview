@@ -18,13 +18,14 @@ import {
   setViewTitle,
   step,
 } from './arrange';
-import { areaOfTab, sameArea } from './area';
+import { areaOfTab, inArea, sameArea } from './area';
 import {
   adopt,
   canReopen,
   close,
   closeMany,
   closePlugin,
+  closeSet,
   detach,
   duplicate,
   reopen,
@@ -37,6 +38,7 @@ import type { Context } from './resolve';
 import { createSelectors } from './selectors';
 import { applyKeepAlive, emptyState, patch, type Step } from './state';
 import type {
+  AreaFace,
   AreaKey,
   Attention,
   CloseResult,
@@ -116,6 +118,10 @@ export type TabsStore = {
 
   /** The area of a tab (`area.ts`); `undefined` for one that waits for a choice of its connection, and for no tab. */
   readonly areaOf: (id: TabId) => AreaKey | undefined;
+  /** What a person knows the area of a tab by. */
+  readonly areaFace: (id: TabId) => AreaFace;
+  /** The tabs of the area of a tab, in the order of the strip. */
+  readonly inArea: (id: TabId) => readonly TabId[];
   /** Whether the tab can go to `route` itself; anything else opens as another tab. */
   readonly sameArea: (id: TabId, route: TabRoute) => boolean;
 
@@ -132,7 +138,9 @@ export type TabsStore = {
   readonly detach: (id: TabId, guard?: Guard) => CloseResult;
   /** Shows a tab that arrives from another window, as `serialise` saved it there: with its id, route, history and pin. */
   readonly adopt: (tab: unknown) => TabResult;
+  /** Closes tabs of the area of a tab; `closing` says which. */
   readonly closeMany: (scope: CloseScope, id?: TabId, guard?: Guard) => CloseResult;
+  readonly closing: (scope: CloseScope, id: TabId) => readonly TabId[];
   readonly closePlugin: (plugin: string, guard?: Guard) => CloseResult;
   readonly reopen: (options?: ReopenOptions) => TabResult;
   readonly canReopen: (options?: ReopenOptions) => ReopenCheck;
@@ -283,6 +291,18 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
       const tab = state.tabs[id];
       return tab && areaOfTab(ctx.plugins, tab);
     },
+    areaFace: (id) => {
+      const { location, face } = state.tabs[id];
+      return (
+        ctx.plugins.describeArea(location.route) ?? {
+          name:
+            [face.context?.connection?.name, face.scope?.label, face.pluginName].find(
+              (name) => name !== undefined && name !== '',
+            ) ?? face.title,
+        }
+      );
+    },
+    inArea: (id) => inArea(state, ctx.plugins, id),
     sameArea: (id, route) => {
       const tab = state.tabs[id];
       return tab !== undefined && sameArea(ctx.plugins, tab, route);
@@ -294,10 +314,11 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     goto: (n) => run(goto(state, n)),
     last: () => run(last(state)),
 
-    close: (id, guard) => run(close(state, target(id), guard)),
-    detach: (id, guard) => run(detach(state, id, guard)),
+    close: (id, guard) => run(close(state, ctx, target(id), guard)),
+    detach: (id, guard) => run(detach(state, ctx, id, guard)),
     adopt: (saved) => run(adopt(state, ctx, saved)),
-    closeMany: (scope, id, guard) => run(closeMany(state, scope, target(id), guard)),
+    closeMany: (scope, id, guard) => run(closeMany(state, ctx, scope, target(id), guard)),
+    closing: (scope, id) => closeSet(state, ctx, scope, id),
     closePlugin: (plugin, guard) => run(closePlugin(state, plugin, guard)),
     reopen: (reopenOptions) => run(reopen(state, ctx, reopenOptions)),
     canReopen: (reopenOptions) => canReopen(state, ctx, reopenOptions),

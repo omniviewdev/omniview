@@ -309,6 +309,7 @@ import {
   type ResolvedConnection,
 } from './context/connection';
 import {
+  areaConnectionOf,
   askedPage,
   askedParams,
   connectionOf,
@@ -398,6 +399,7 @@ import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';
 import { lazyPart, readAhead } from './pages/lazyPart';
+import { NoPages } from './pages/NoPages';
 import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
@@ -607,7 +609,7 @@ export type PluginHostProps = {
   readonly onRetry: (id: string) => void;
   /** Asks again for the list of installed plugins. */
   readonly onRetryInventory: () => void;
-  /** Closes the window, where the app has one of its own: what Command W does with no tab open, on a Mac. Absent in a browser tab. */
+  /** Closes the window, where the app has one of its own: what the command Close window does, on a Mac. Absent in a browser tab. */
   readonly onCloseWindow?: (() => void) | undefined;
   /** Quits the app; absent where the window is a browser tab. */
   readonly onQuit?: (() => void) | undefined;
@@ -1980,8 +1982,9 @@ type FrameInputs = {
   readonly heard: boolean;
   /** The plugins have not all settled yet, once: the rail is not listed and no sidebar is drawn, and their regions are reserved empty (the sidebar's only for a page that will have one). */
   readonly held: boolean;
-  /** The route of the tab on screen. */
+  /** The route of the tab on screen, or, with the last page of a connection closed (`emptied`), of its plugin's first page there. */
   readonly route: TabRoute | undefined;
+  readonly emptied: boolean;
   /** The owner's own entries of its sidebar point. */
   readonly group: SidebarGroup | undefined;
   /** Another plugin declares a page there, so the sidebar is a stack from the start. */
@@ -2080,6 +2083,7 @@ function registrationOf({
   heard,
   held,
   route,
+  emptied,
   lane,
   inspector,
   rail,
@@ -2141,12 +2145,13 @@ function registrationOf({
         identityOf(object, textParamsOf(ordinary)),
         readIn,
       );
-    const onPage = viewed
-      ? undefined
-      : (own ??
-        (asked?.page === undefined
-          ? undefined
-          : currentIn(trees, asked.page, asked.params, readIn)));
+    const onPage =
+      viewed || emptied
+        ? undefined
+        : (own ??
+          (asked?.page === undefined
+            ? undefined
+            : currentIn(trees, asked.page, asked.params, readIn)));
     const onView = viewed
       ? leaves?.find((leaf) => leaf.binding.offer === route.offer)?.node.id
       : undefined;
@@ -2274,8 +2279,9 @@ function registrationOf({
     ...holdingBoth,
     rail: railData,
     // A detail page and an overview page (which draws the same anatomy for a scope) are frames (a pane whose root is a kit view frame): their header and strip are the frame's fixed chrome and the active tab's panel is its one scroll region (`ViewFrame`). A custom page is a document unless it says it owns its scrolling (`layout`). A list owns its own scrolling.
-    layout:
-      page?.kind === 'custom'
+    layout: emptied
+      ? 'frame'
+      : page?.kind === 'custom'
         ? (page.layout ?? 'document')
         : page?.kind === 'detail' || page?.kind === 'overview'
           ? 'frame'
@@ -2285,6 +2291,8 @@ function registrationOf({
     ...(page?.kind === 'custom' && inspector !== undefined ? { inspector } : {}),
   };
 }
+
+type NoPagesInputs = Parameters<typeof NoPages>[0];
 
 type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
   Pick<PluginHostProps, 'inventory' | 'onRetryInventory'> & {
@@ -2298,6 +2306,10 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly findings: Omit<FindingsSlotProps, 'subject'>;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
+    /** What the connection shows whose last page was closed. Absent: the window is in none. */
+    readonly noPages: NoPagesInputs | undefined;
+    /** Whether the window has no tab at all: it may have some and show none of them. */
+    readonly none: boolean;
     /** The same for Home, where it is drawn with no plugin installed. Absent: one is, or it is not known yet. */
     readonly addPlugin: (() => void) | undefined;
   };
@@ -2323,6 +2335,23 @@ function useSomethingKept(
   return installed || (said?.phase === 'asked' ? undefined : (said?.home?.apps.length ?? 0) > 0);
 }
 
+/** Where a window is whose last page of a connection was closed at `left`: the plugin's first page there. `undefined` once the connection is not in the list any more, or its plugin does not run. */
+function emptiedIn(
+  entries: readonly PluginEntry[],
+  left: TabRoute | undefined,
+  known: ConnectionsState | undefined,
+): Route | undefined {
+  const at = left && areaConnectionOf(entries, left);
+  const entry = entries.find((candidate) => candidate.id === at?.plugin);
+  if (at === undefined || entry?.phase !== 'ready') {
+    return undefined;
+  }
+
+  const { home, pages } = entry.contribution;
+  const route = { plugin: at.plugin, contribution: home, params: { connection: at.key } };
+  return resolveConnection(route, pages[home], known).kind === 'gone' ? undefined : route;
+}
+
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function EmptyWindow({
   entries,
@@ -2336,6 +2365,8 @@ function EmptyWindow({
   plugins,
   connections,
   findings,
+  noPages,
+  none,
 }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0 && (inventory !== 'ready' || kept !== true)) {
@@ -2382,9 +2413,19 @@ function EmptyWindow({
     );
   }
 
+  if (noPages !== undefined) {
+    return (
+      <>
+        <NoPages {...noPages} />
+        <Settled />
+      </>
+    );
+  }
+
   return (
     <>
       <NoTabs
+        none={none}
         plugins={plugins}
         connections={connections}
         onOpen={onOpen}
@@ -6054,7 +6095,13 @@ export function PluginHost({
   // Where the window is, read once: the tab on screen, its visit and its location, as every other reader of the page on screen has them. A change of the tab's own title or flags is not a change of this.
   const place = useSyncExternalStore(tabs.subscribe, () => activePlaceIn(tabs));
   const { location, tabId: activeId, visit: activeVisit } = place;
-  const route = location?.route;
+  // With the last page of a connection closed the window is still there: its sidebar is that of the plugin's first page in it, with nothing marked, until a tab is shown.
+  const left = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().left);
+  const emptied = useMemo(
+    () => emptiedIn(entries, left, knownConnections),
+    [entries, left, knownConnections],
+  );
+  const route = location?.route ?? emptied;
   const rail = railOf(entries);
   const failed = failedOf(entries);
 
@@ -6267,92 +6314,95 @@ export function PluginHost({
   );
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const laneKey = namedOnScreen ?? readIn;
-  const lane = laneFor(
-    route?.kind === 'extension-view' ? mountedScope : frame?.scope,
-    hostConnections === undefined ||
-      knownConnections === undefined ||
-      route === undefined ||
-      activeId === null
-      ? undefined
-      : (face) =>
-          pickerOf({
-            plugin: route.plugin,
-            connections: knownConnections.connections,
-            named: namedOnScreen,
-            pending: pendingKey,
-            text: face.text.trim() === '' ? undefined : face.text,
-            icon: face.icon,
-            onOpen: () => {
-              void hostConnections.store.refresh();
-            },
-            onChoose: (key) => {
-              const now = tabs.getSnapshot();
-              if (
-                (route.kind === 'extension-view' ||
-                  now.tabs[activeId]?.location.route.kind === 'extension-view') &&
-                staleOrigin(now, origin)
-              ) {
-                return;
-              }
-
-              // The list the choice is made in, which says itself why a start failed: no other that is open does.
-              const list = document.querySelector('[data-ov-scope-picker="popup"]');
-              void hostConnections.actions.switchTab(
-                activeId,
-                key,
-                () => list?.isConnected === true,
-              );
-            },
-            onDisconnect:
-              host.verbs === undefined
-                ? undefined
-                : (key) => {
-                    void host.verbs?.disconnect(route.plugin, key);
+  const lane =
+    emptied === undefined
+      ? laneFor(
+          route?.kind === 'extension-view' ? mountedScope : frame?.scope,
+          hostConnections === undefined ||
+            knownConnections === undefined ||
+            route === undefined ||
+            activeId === null
+            ? undefined
+            : (face) =>
+                pickerOf({
+                  plugin: route.plugin,
+                  connections: knownConnections.connections,
+                  named: namedOnScreen,
+                  pending: pendingKey,
+                  text: face.text.trim() === '' ? undefined : face.text,
+                  icon: face.icon,
+                  onOpen: () => {
+                    void hostConnections.store.refresh();
                   },
-            onSignIn: (key) => {
-              void hostConnections.store.startOver(route.plugin, key);
-            },
-            onCancel: (key) => {
-              void hostConnections.store.cancel(route.plugin, key);
-            },
-            onEdit:
-              hostConnections.identity === undefined
-                ? undefined
-                : (key) => {
-                    hostConnections.identity?.open(route.plugin, key);
-                  },
-            edit:
-              cardsOf === undefined
-                ? undefined
-                : cardsOf === 'here'
-                  ? {
-                      label: 'Edit details…',
-                      run: (key) => {
-                        hostConnections.cards?.edit(route.plugin, key);
-                      },
+                  onChoose: (key) => {
+                    const now = tabs.getSnapshot();
+                    if (
+                      (route.kind === 'extension-view' ||
+                        now.tabs[activeId]?.location.route.kind === 'extension-view') &&
+                      staleOrigin(now, origin)
+                    ) {
+                      return;
                     }
-                  : {
-                      label: `Edit in ${onScreen?.name ?? route.plugin}`,
-                      run: () => {
-                        const home = host.contributions.home?.(route.plugin);
-                        if (home !== undefined) {
-                          tabs.open({ route: home }, { how: 'smart', source: 'connection' });
-                        }
-                      },
-                    },
-          }),
-    route === undefined || laneKey === undefined
-      ? undefined
-      : {
-          name: hostName,
-          identity: connectionIdentity({
-            plugin: route.plugin,
-            key: laneKey,
-            name: hostName ?? '',
-          }),
-        },
-    controls,
-  );
+
+                    // The list the choice is made in, which says itself why a start failed: no other that is open does.
+                    const list = document.querySelector('[data-ov-scope-picker="popup"]');
+                    void hostConnections.actions.switchTab(
+                      activeId,
+                      key,
+                      () => list?.isConnected === true,
+                    );
+                  },
+                  onDisconnect:
+                    host.verbs === undefined
+                      ? undefined
+                      : (key) => {
+                          void host.verbs?.disconnect(route.plugin, key);
+                        },
+                  onSignIn: (key) => {
+                    void hostConnections.store.startOver(route.plugin, key);
+                  },
+                  onCancel: (key) => {
+                    void hostConnections.store.cancel(route.plugin, key);
+                  },
+                  onEdit:
+                    hostConnections.identity === undefined
+                      ? undefined
+                      : (key) => {
+                          hostConnections.identity?.open(route.plugin, key);
+                        },
+                  edit:
+                    cardsOf === undefined
+                      ? undefined
+                      : cardsOf === 'here'
+                        ? {
+                            label: 'Edit details…',
+                            run: (key) => {
+                              hostConnections.cards?.edit(route.plugin, key);
+                            },
+                          }
+                        : {
+                            label: `Edit in ${onScreen?.name ?? route.plugin}`,
+                            run: () => {
+                              const home = host.contributions.home?.(route.plugin);
+                              if (home !== undefined) {
+                                tabs.open({ route: home }, { how: 'smart', source: 'connection' });
+                              }
+                            },
+                          },
+                }),
+          route === undefined || laneKey === undefined
+            ? undefined
+            : {
+                name: hostName,
+                identity: connectionIdentity({
+                  plugin: route.plugin,
+                  key: laneKey,
+                  name: hostName ?? '',
+                }),
+              },
+          controls,
+        )
+      : undefined;
   // The values of each dimension whose control the lane on screen draws are followed while it is drawn (SC1, S5b): the host says when the plugin's backend lists them otherwise, so a picker that is open, and what a chosen value that is gone says, follow it with no
   // timer. A connection that is not connected is not followed (its backend refuses a watch, and a watch is asked again when the connection is connected); a window with no list of connections follows whatever is drawn. What the page on screen draws a control of is
   // known once it has published its frame, which is after its first draw: until then nothing is said of it (`useScopeFollow`), and a view of another plugin draws none.
@@ -6956,8 +7006,22 @@ export function PluginHost({
     otherPanes,
   );
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
+  const emptiedArea = emptied && host.contributions.area?.(emptied);
+  const emptiedConnection = emptied && host.contributions.describeArea?.(emptied)?.connection;
+  const noPages =
+    emptied === undefined || emptiedArea === undefined || emptiedConnection === undefined
+      ? undefined
+      : {
+          tabs: userTabs,
+          area: emptiedArea,
+          connection: emptiedConnection,
+          onOpen: () => {
+            userTabs.open({ route: emptied }, { source: 'home' });
+          },
+        };
   const registration = registrationOf({
     entries,
+    emptied: emptied !== undefined,
     heard: inventory === 'ready' && kept !== undefined,
     coming,
     waiting,
@@ -7177,6 +7241,8 @@ export function PluginHost({
                   inventory={inventory}
                   kept={kept}
                   onRetryInventory={onRetryInventory}
+                  noPages={noPages}
+                  none={tabs.getSnapshot().order.length === 0}
                   onOpen={open}
                   onBrowse={browsePlugins}
                   addPlugin={noPlugin ? browsePlugins : undefined}
@@ -7194,7 +7260,6 @@ export function PluginHost({
             onMoveRail={arrangement?.onMove}
             onHideRail={arrangement?.onHide}
             onNewTab={newTab}
-            onCloseWindow={onCloseWindow}
             panel={bindings}
             palette={host.palette}
             notices={host.notices}

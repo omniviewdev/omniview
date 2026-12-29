@@ -2184,8 +2184,12 @@ async function checkRail(page, base, engine) {
     `${engine}: the entries opened no second tab of a plugin`,
   );
 
-  // Decision A17: closing the last tab leaves an empty window, and nothing opens a page by itself.
+  // Decision A17: the last page of an app leads Home while others are open, Home to the tab used last, and the last tab leaves an empty window: nothing opens a page by itself.
   await page.keyboard.press(chord);
+  await page.getByRole('tab', { name: 'Home', selected: true }).waitFor();
+  await page.keyboard.press(chord);
+  await page.getByRole('tab', { name: /^Items/, selected: true }).waitFor();
+  assert.equal(await page.getByRole('tab').count(), 1, `${engine}: the other app's tab is left`);
   await page.keyboard.press(chord);
   await page.getByText('No tabs are open.').waitFor();
   assert.equal(await page.getByRole('tab').count(), 0, `${engine}: no tab is left`);

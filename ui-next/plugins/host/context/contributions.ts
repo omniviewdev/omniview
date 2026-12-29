@@ -12,9 +12,11 @@ import {
 import {
   connectionArea,
   UNKNOWN_AREA,
+  type AreaFace,
   type AreaKey,
   type TabRoute,
 } from '../../../shell/core/tabs';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { GRAPH_PAGE } from '../../../graph/route';
 import type {
   ContributionV1,
@@ -389,13 +391,35 @@ export function shownConnectionOf(
 const HOME_AREA: AreaKey = 'home';
 const appArea = (plugin: string): AreaKey => JSON.stringify(['app', plugin]);
 
+/** The connection whose area a page is of: the one it shows, or is about (`CustomPageV1.subject`: its settings), whichever plugin draws it. */
+export function areaConnectionOf(
+  entries: readonly PluginEntry[],
+  route: TabRoute,
+): { readonly plugin: string; readonly key: string } | undefined {
+  const shown = shownConnectionOf(entries, route);
+  if (shown !== undefined || route.kind === 'extension-view') {
+    return shown;
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const page =
+    entry?.phase === 'ready'
+      ? entry.contribution.pages[pageOf(entry.contribution, route)]
+      : undefined;
+  const about =
+    page?.kind === 'custom' && page.scope === 'plugin' && page.subject !== undefined
+      ? textParamsOf(route)[page.subject]
+      : undefined;
+  return about === undefined ? undefined : { plugin: route.plugin, key: about };
+}
+
 /**
- * The area of a page, which a tab never leaves (`Contributions.area`): the connection it shows, or is about (`CustomPageV1.subject`: its settings), whichever plugin draws it; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice.
+ * The area of a page, which a tab never leaves (`Contributions.area`): its connection; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice.
  */
 function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | undefined {
-  const shown = shownConnectionOf(entries, route);
-  if (shown !== undefined) {
-    return connectionArea(shown.plugin, shown.key);
+  const connection = areaConnectionOf(entries, route);
+  if (connection !== undefined) {
+    return connectionArea(connection.plugin, connection.key);
   }
 
   if (route.kind === 'extension-view') {
@@ -411,13 +435,34 @@ function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | und
     return UNKNOWN_AREA;
   }
 
-  const page = entry.contribution.pages[pageOf(entry.contribution, route)];
-  if (page?.kind !== 'custom' || page.scope !== 'plugin') {
-    return undefined;
+  return readsNoConnection(entry.contribution.pages[pageOf(entry.contribution, route)])
+    ? appArea(route.plugin)
+    : undefined;
+}
+
+/** What a person knows a connection by, where its name is not known: the key is never said. */
+const UNNAMED = 'this connection';
+
+/** The words and the picture of an area (`Contributions.describeArea`). */
+function areaFaceOf(
+  entries: readonly PluginEntry[],
+  names: ConnectionNames,
+  route: TabRoute,
+): AreaFace | undefined {
+  const connection = areaConnectionOf(entries, route);
+  if (connection !== undefined) {
+    const { plugin, key } = connection;
+    const name = names.named(plugin, key) ?? names.get(plugin, key) ?? UNNAMED;
+    return { name, connection: connectionIdentity({ plugin, key, name }) };
   }
 
-  const about = page.subject === undefined ? undefined : textParamsOf(route)[page.subject];
-  return about === undefined ? appArea(route.plugin) : connectionArea(route.plugin, about);
+  if (route.plugin === HOST_PLUGIN) {
+    return { name: 'Home', plugin: { id: HOST_PLUGIN, name: 'Home', icon: { glyph: 'house' } } };
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const { plugin } = entry === undefined ? {} : tabContextOf({ entry });
+  return plugin && { name: plugin.name, plugin };
 }
 
 /** The routes that were read while their plugin had several connections: nobody chose, and the last one that is left is no choice of the person's either. */
@@ -611,6 +656,9 @@ export function createContributions({
   return {
     describeView,
     area: (route) => areaOf(plugins.getSnapshot(), route),
+    afterLast: (route) =>
+      areaConnectionOf(plugins.getSnapshot(), route) === undefined ? HOME_ROUTE : undefined,
+    describeArea: (route) => areaFaceOf(plugins.getSnapshot(), names, route),
     describe: (route): Description | undefined => {
       // A page of the host's own (the Plugins page, Home): no scope, no path and no plugin name (ch16 X7). Plugins is a singleton tab of the whole window (ch16 S9); Home is an ordinary tab, and several may exist.
       const hosted = hostPageOf(route);

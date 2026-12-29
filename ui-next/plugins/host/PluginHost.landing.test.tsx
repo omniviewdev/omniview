@@ -1083,6 +1083,7 @@ describe('a custom page that changes its own parameters', () => {
       screen.getByRole('tab', { selected: true, name: /south/ }),
       new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
     );
+    await user.click(screen.getByRole('tab', { name: /north/ }));
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
 
     // Back is north's page again, drawn anew: the callbacks of the page that was are still not its own.

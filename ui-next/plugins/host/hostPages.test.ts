@@ -110,6 +110,7 @@ describe('with no host page registered', () => {
       'Close other tabs',
       'Close tabs to the left',
       'Close all but pinned',
+      'Close all in Acme',
       'Duplicate tab',
       'Pin tab',
       'Reload tab',
