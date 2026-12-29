@@ -748,6 +748,9 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		priors.Profiles = append(priors.Profiles, resolved.state.Profiles...)
 		profile, prepareErr := prepareProfileCredentials(root, priors, origin, *connection, credentials)
 		if prepareErr != nil {
+			if errors.Is(prepareErr, errPrivateFileLeft) && c.logger != nil {
+				c.logger.Warnw(ctx, "connection profile save left a private file behind", "pluginID", pluginID)
+			}
 			return ConnectionProfileResult{}, prepareErr
 		}
 		next = claims.lift(next, id)
