@@ -123,6 +123,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/stall"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
+	feed "github.com/omniviewdev/omniview/internal/updater"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/omniview/internal/wailslog"
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
@@ -1247,8 +1248,14 @@ func main() {
 
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
 	pluginAssetHandler := plugin.NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
+	served := visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets))
+	// A development build has the pictures of release notes in its tree, and its dev server answers for them.
+	if !version.IsDevelopment() {
+		mayFetch := func() bool { return update.MayFetchPictures(updateService) }
+		served = feed.NewPictures(filepath.Join(stateDir.Root(), "release-media"), mayFetch).Middleware(served)
+	}
 	// Held signal payloads come first: the plugin handler answers every other path under /_/.
-	pluginAssets = signals.Payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
+	pluginAssets = signals.Payloads(served)
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).

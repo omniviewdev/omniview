@@ -151,6 +151,15 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           node build/updater/publish-to-update-service.mjs --channel stable --version "$version" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      # The update is offered without its notes too, so this never fails the release. The workflow "Release notes" sends them again.
+      - name: Publish the release notes to the apps
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+        run: node build/updater/publish-notes.mjs
 
   report-end:
     needs: [version, build, check-homebrew, publish-updates]

@@ -87,7 +87,7 @@ function Commands({
 }
 
 /** One highlight: its picture beside its words. */
-function Solo({ change, opener, onEnlarge }: ChangeTools & { readonly change: Change }) {
+export function Solo({ change, opener, onEnlarge }: ChangeTools & { readonly change: Change }) {
   return (
     <section className={styles.solo} aria-label="Highlight">
       <Shot change={change} onEnlarge={onEnlarge} />

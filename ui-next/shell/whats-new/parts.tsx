@@ -7,6 +7,7 @@ import {
   KeyHint,
   Picture,
   SectionCard,
+  Sheet,
   StackBar,
   Text,
   ValueChange,
@@ -247,6 +248,30 @@ export function MaintenanceCard({
         </ul>
       )}
     </SectionCard>
+  );
+}
+
+/** The picture of a change in a sheet of its own. */
+export function LargePicture({
+  change,
+  onClose,
+}: {
+  readonly change: Change | undefined;
+  readonly onClose: () => void;
+}) {
+  return change?.media === undefined ? null : (
+    <Sheet title={change.title} size="settings" onClose={onClose}>
+      <div className={styles.large}>
+        <div style={{ '--_ratio': change.media.width / change.media.height }}>
+          <Picture
+            src={pictureOf(change.media)}
+            alt={change.alt ?? ''}
+            width={change.media.width}
+            height={change.media.height}
+          />
+        </div>
+      </div>
+    </Sheet>
   );
 }
 

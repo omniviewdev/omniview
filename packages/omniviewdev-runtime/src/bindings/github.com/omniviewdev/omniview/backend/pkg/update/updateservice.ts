@@ -53,6 +53,14 @@ export function ListChannels(): $CancellablePromise<$models.ChannelList> {
 }
 
 /**
+ * ReleaseNotes returns the documents of the newest releases of the channel that updates come from, as a JSON array. An error means that there is nothing more to tell
+ * of an update than its status says.
+ */
+export function ReleaseNotes(): $CancellablePromise<string> {
+    return $Call.ByID(523265786);
+}
+
+/**
  * Restart applies the prepared update. Active work blocks it unless the caller confirms.
  */
 export function Restart(restartDespiteActiveWork: boolean): $CancellablePromise<void> {

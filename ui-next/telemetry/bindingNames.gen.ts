@@ -55,6 +55,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   508766232: '_desktop_service.FoundSources',
   518040675: '_resource_graphqueryservice.Path',
   520255202: 'WindowClient.OpenSettings',
+  523265786: '_update_updateservice.ReleaseNotes',
   533354793: '_crashsend_binding.Acknowledge',
   544400550: '_desktop_service.HideFound',
   550607756: 'PluginManager.ListPlugins',
