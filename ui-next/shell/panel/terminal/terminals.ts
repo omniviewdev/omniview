@@ -328,7 +328,9 @@ export function createTerminals(
       const held =
         target.sessionId !== undefined &&
         Object.hasOwn(store.getSnapshot().sessions, target.sessionId);
-      if (target.ended === true && !held) {
+      // A saved tab that is gone was closed while the host was asked: it gets no new one. Its terminal is not held, so the host ends it with its lease.
+      const closed = !held && target.sessionId !== undefined && sought.includes(target.sessionId);
+      if (closed || (target.ended === true && !held)) {
         continue;
       }
 
