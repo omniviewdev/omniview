@@ -229,6 +229,7 @@ it.each([
   ['a comment', 'Words <!-- a note for the team', 'Words '],
   ['the beginning of a comment', 'Words <!-', 'Words '],
   ['a comment behind one that is closed', 'Words <!-- a --> b <!-- c', 'Words <!-- a --> b '],
+  ['a comment of nothing', 'Words <!--> more', undefined],
   ['an address in angle brackets', 'See <https://bank.co', 'See '],
   ['a mailbox in angle brackets', 'See <me@exa', 'See '],
   ['an address with a mark in it that is closed', 'See <https://a.test/a_b> and', undefined],

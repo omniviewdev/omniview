@@ -105,7 +105,7 @@ export function StructuralHtml() {
   );
 }
 
-/** A table with more in it than the pane is wide: it scrolls, and breaks no word before that. */
+/** A table with more in it than the pane is wide: long keys are broken, and short words are not. */
 export function WideTable() {
   return (
     <Markdown

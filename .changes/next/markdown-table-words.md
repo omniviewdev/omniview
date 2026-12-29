@@ -6,4 +6,4 @@ audience: user
 title: Words in the tables of a README
 ---
 
-A table that is wider than its pane now scrolls. Before, it broke short words such as `bool` letter by letter to fit.
+Short words in the tables of a README, such as `bool` or `string`, stay whole. Before, they broke letter by letter where a table was tight.

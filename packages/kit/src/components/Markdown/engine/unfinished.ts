@@ -30,7 +30,7 @@ function behind(pattern: RegExp, text: string, at: number): number {
 export function tagAt(text: string, start: number): Unfinished {
   if (text[start + 1] === '!') {
     // Nothing of a comment is drawn, so all of it waits.
-    const close = text.startsWith('<!--', start) ? text.indexOf('-->', start + 4) : -1;
+    const close = text.startsWith('<!--', start) ? text.indexOf('-->', start + 2) : -1;
     return close >= 0
       ? close + 3
       : /^<!-{0,2}$|^<!--/.test(text.slice(start, start + 4))

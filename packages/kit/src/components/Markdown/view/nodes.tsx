@@ -500,6 +500,12 @@ function drawList(node: List, drawing: Drawing, key: number): ReactNode {
   );
 }
 
+/** A word of this many characters is broken where a cell has no room for it, such as a long key. */
+const LONG_WORD = /\S{13}/;
+/** Says of a cell that its words are short, so that its column is as wide as each of them. */
+const wordsOf = (children: Parameters<typeof textOf>[0]) =>
+  LONG_WORD.test(textOf(children)) ? undefined : 'short';
+
 const Row = memo(function Row({
   row,
   align,
@@ -520,7 +526,11 @@ const Row = memo(function Row({
   return (
     <tr>
       {row.children.map((cell, at) => (
-        <Cell key={at} data-ov-align={align?.[at] ?? undefined}>
+        <Cell
+          key={at}
+          data-ov-align={align?.[at] ?? undefined}
+          data-ov-words={wordsOf(cell.children)}
+        >
           {drawAll(cell.children, drawing)}
         </Cell>
       ))}
@@ -689,7 +699,14 @@ function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNod
     const Cell = tag;
     const { colSpan, rowSpan } = attributes;
     return (
-      <Cell key={key} id={id} colSpan={colSpan} rowSpan={rowSpan} data-ov-align={align}>
+      <Cell
+        key={key}
+        id={id}
+        colSpan={colSpan}
+        rowSpan={rowSpan}
+        data-ov-align={align}
+        data-ov-words={wordsOf(node.children)}
+      >
         {content}
       </Cell>
     );
