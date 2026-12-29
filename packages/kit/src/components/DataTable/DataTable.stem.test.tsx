@@ -181,7 +181,10 @@ canvas.measureText.mockImplementation((text) => ({ width: text.length * canvas.p
 const asked = () =>
   canvas.measureText.mock.calls.map(([text]) => text).filter((text) => text.startsWith('omni-'));
 
-function measured({ ready = true, style = {} as Record<string, string> } = {}) {
+function measured({
+  ready = true,
+  style = {},
+}: { ready?: boolean; style?: Record<string, string> } = {}) {
   const face = { ready };
   // jsdom says every element is in a monospace face.
   const layout = laid({ fontFamily: 'Some Sans', ...style });
@@ -192,10 +195,10 @@ function measured({ ready = true, style = {} as Record<string, string> } = {}) {
     configurable: true,
     value: {
       check: () => face.ready,
-      load: () => Promise.resolve([]),
-      ready: new Promise(() => {}),
-      addEventListener() {},
-      removeEventListener() {},
+      load: vi.fn().mockResolvedValue([]),
+      ready: new Promise(vi.fn()),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
     },
   });
   return { ...layout, face };

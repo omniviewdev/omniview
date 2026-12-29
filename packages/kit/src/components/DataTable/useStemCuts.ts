@@ -282,7 +282,7 @@ export function useStemCuts<TRow>(
         let cut = widest > room;
         if (cut && face !== undefined) {
           const at = `${width}/${size}`;
-          if (document.fonts?.check(face.font) !== true) {
+          if (!document.fonts?.check(face.font)) {
             early.current.set(id, at);
           } else if (early.current.get(id) !== at) {
             cut = !allFit((most) => over(room, size, step, most), widest, room, step, face);
