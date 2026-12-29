@@ -426,7 +426,9 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
           pack: from,
           id,
           heading: path.length === 0 ? 'Rules' : pluralOf(wordsOf(head)),
-          name: first ? name : `${name}, ${partName(lead.part ?? '')}`,
+          name: first
+            ? name
+            : [name, ...some.map(({ rule }) => partName(rule.part ?? ''))].join(', '),
           what,
           matches: matchesOf(all, some),
           base,
@@ -473,8 +475,10 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
 
     const { rule } = stored;
     const what = rule === undefined ? [] : whatOf(rule);
-    const name =
+    const called =
       rule === undefined ? 'Unreadable rule' : (rule.label ?? id.slice(id.lastIndexOf('/') + 1));
+    // One that is for a part alone says so: it may stand beside one of the same name for the resource.
+    const name = rule?.part === undefined ? called : `${called}, ${partName(rule.part)}`;
     own.set(id, {
       kind: 'own',
       key: id,

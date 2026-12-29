@@ -363,6 +363,15 @@ describe('a rule of the person’s own', () => {
       item.kind === 'own' ? [item.stored.length] : [],
     );
 
+  it('for a part alone says which beside its name, which stays what it is called', () => {
+    const items = itemsOf(
+      CATALOG,
+      documentWith(rule('user/a'), rule('user/a/door', { part: 'door', enabled: false })),
+    );
+    expect(items.slice(0, 2).map(({ name }) => name)).toEqual(['Mine', 'Mine, Door']);
+    expect(draftOf(items[1]).name).toBe('Mine');
+  });
+
   it('is one with those for its parts whatever their orders, and not with one that says another thing', () => {
     expect(
       owns(rule('user/a', { order: 0 }), rule('user/a/door', { part: 'door', order: 1 })),

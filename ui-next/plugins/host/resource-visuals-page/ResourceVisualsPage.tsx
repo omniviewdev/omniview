@@ -174,6 +174,7 @@ export function ResourceVisualsPage({
   const [drafts] = useState(createDrafts);
   const [rowsOf] = useState(createRows);
   const [focusNext] = useState(createFocusNext);
+  const offset = useRef(0);
   const drafting = useSyncExternalStore(drafts.subscribe, drafts.getSnapshot);
   // The field keeps up with the typing: the list follows when there is time for it.
   const needle = useDeferredValue(query.trim().toLowerCase());
@@ -537,6 +538,7 @@ export function ResourceVisualsPage({
                 overridden: here.filter(isOverridden).length,
               }}
               filters={filters}
+              offset={offset}
               onQuery={setQuery}
               onFilters={setFilters}
               onSelect={setSelected}

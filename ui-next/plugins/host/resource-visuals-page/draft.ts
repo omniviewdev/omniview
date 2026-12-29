@@ -204,7 +204,7 @@ export function draftOf(item: Item): Draft {
   const mine = seen.rules.flatMap(({ rule }) => (rule === undefined ? [] : [rule]));
   if (item.kind === 'own') {
     return {
-      name: item.name,
+      name: mine[0]?.label ?? item.name,
       target: mine[0]?.target,
       style: changedStyle(item, mine[0]?.style ?? {}),
       conditions: conditionsOf(mine),

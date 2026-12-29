@@ -7,9 +7,16 @@ import {
   type DataTableColumn,
   type DataTableNest,
 } from '@omniviewdev/kit';
-import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { DraftsContext } from './drafts';
-import { useFocusPlace } from './focus';
+import { FRAMES, useFocusPlace } from './focus';
 import { foldable, isOn, isOverridden, tileOf, type Item, type OwnItem, type Row } from './items';
 import { Marked } from './Marked';
 import styles from './ResourceVisualsPage.module.css';
@@ -88,7 +95,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
           <span className={styles.clip} data-ov-clip="">
             {row.name}
           </span>
-          <span className={styles.count}>{row.count}</span>
+          <span className={styles.count}>{row.count.toLocaleString('en-US')}</span>
         </span>
       ),
   },
@@ -143,6 +150,7 @@ export function VisualList({
   shown,
   counts,
   filters,
+  offset,
   onQuery,
   onFilters,
   onSelect,
@@ -155,6 +163,8 @@ export function VisualList({
   readonly shown: number;
   readonly counts: { readonly used: number; readonly overridden: number };
   readonly filters: Filters;
+  /** How far it was scrolled when an entry took its place, for when it comes back. */
+  readonly offset: RefObject<number>;
   readonly onQuery: (query: string) => void;
   readonly onFilters: (filters: Filters) => void;
   /** The focus or a press came to an entry. */
@@ -184,7 +194,29 @@ export function VisualList({
       },
     };
   }, [rows, shut]);
-  const table = useFocusPlace<HTMLDivElement>('list', '[aria-current="true"]', '[data-ov-index]');
+  const table = useFocusPlace<HTMLDivElement>('list', '[aria-current="true"]');
+  useLayoutEffect(() => {
+    const scroller = table.current?.querySelector('[role="region"]');
+    if (scroller == null) {
+      return undefined;
+    }
+
+    // The rows are drawn once the table knows its height, and there is nothing to scroll before.
+    const { current: wanted } = offset;
+    let [frame, left] = [0, FRAMES];
+    const restore = (): void => {
+      scroller.scrollTop = wanted;
+      if (scroller.scrollTop < wanted && left > 0) {
+        left -= 1;
+        frame = requestAnimationFrame(restore);
+      }
+    };
+    restore();
+    return () => {
+      cancelAnimationFrame(frame);
+      offset.current = scroller.scrollTop;
+    };
+  }, [table, offset]);
   return (
     <>
       <div className={styles.bar}>
