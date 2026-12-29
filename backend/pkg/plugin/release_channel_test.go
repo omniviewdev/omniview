@@ -250,20 +250,25 @@ func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
 		pm.records[id] = plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "2.0.0"}, lifecycle.PhaseInstalled)
 	}
 
-	// An interactive operation can already be in progress when the head arrives.
+	// An interactive operation can already be in progress when the head arrives. Its plugin is tried again later, and holds up no other.
 	busy := pm.installOpsLock("busy")
 	busy.Lock()
 	defer busy.Unlock()
+	pm.SetPrepareReplace(nil, func(string) (func(), int, int, string, <-chan struct{}) { return func() {}, 0, 0, "", nil })
+	ctx, quit := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pm.syncHostChannelPlugins(t.Context())
+		pm.syncHostChannelPlugins(ctx)
 	}()
+	require.Eventually(t, func() bool { return checked.Load() == int32(len(heads)) }, 10*time.Second, time.Millisecond)
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("background discovery queued behind a manual operation")
+		t.Error("the busy plugin was given up")
+	case <-time.After(100 * time.Millisecond):
 	}
+	quit()
+	<-done
 	require.Equal(t, int32(len(heads)), checked.Load())
 	for id := range heads {
 		require.Equal(t, "2.0.0", pm.records[id].Metadata.Version)

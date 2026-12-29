@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel"
@@ -72,9 +73,9 @@ type Controller interface {
 
 	// ListAllPortForwardSessions returns all port forward sessions across all plugins
 	ListAllPortForwardSessions() ([]*networker.PortForwardSession, error)
-	// RunningPortForwardSessions is those of ListAllPortForwardSessions that run, as CountSessions counts them.
+	// RunningPortForwardSessions is those of ListAllPortForwardSessions that run. CountSessions also counts those that are being made.
 	RunningPortForwardSessions() ([]*networker.PortForwardSession, error)
-	// CountSessions is how many port forwards run on a connection, with no connection named how many run on those of the plugin, and with
+	// CountSessions is how many port forwards run or are being made on a connection, with no connection named how many run on those of the plugin, and with
 	// neither named how many run in all.
 	CountSessions(pluginID, connectionID string) int
 
@@ -99,6 +100,9 @@ type Controller interface {
 
 	// CloseSessionsOf closes every port forward of a connection, and says when one did not close.
 	CloseSessionsOf(pluginID, connectionID string) error
+	// SetEnds gives it refuses, which says why nothing that would end now can be opened on a connection, and changed, which is told when a port forward
+	// opened or ended. Set before the first one.
+	SetEnds(refuses func(pluginID, connectionID string) error, changed func())
 }
 
 // make it easy for us to lookup sessions by ID, without having to know
@@ -127,6 +131,9 @@ func NewController(
 		held:             nil,
 		watching:         nil,
 		told:             nil,
+		making:           nil,
+		refuses:          nil,
+		changed:          nil,
 	}
 }
 
@@ -153,6 +160,11 @@ type controller struct {
 	watching map[string]bool
 	// told is a seam of the tests: what windows are told.
 	told func(event string, session *networker.PortForwardSession)
+	// making is the forwards that were asked for and are not made yet, one entry for each start.
+	making map[*sessionIndex]struct{}
+	// refuses and changed are SetEnds's.
+	refuses func(pluginID, connectionID string) error
+	changed func()
 }
 
 // SetReferenceAdmitter is configured by native composition before startup.
@@ -447,7 +459,48 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 			count++
 		}
 	}
+	for of := range c.making {
+		if pluginID == "" && connectionID == "" || of.pluginID == pluginID && (connectionID == "" || of.connectionID == connectionID) {
+			count++
+		}
+	}
 	return count
+}
+
+// makingCounts is how long a forward counts before it is made. Nothing ends a start that hangs in the plugin, and no list shows it.
+const makingCounts = 2 * time.Minute
+
+// beginMaking counts a forward from now on, or refuses it: an end that was let through before it, as an automatic update is, would take it.
+func (c *controller) beginMaking(of *sessionIndex) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.refuses != nil {
+		if ending := c.refuses(of.pluginID, of.connectionID); ending != nil {
+			return ending
+		}
+	}
+	if c.making == nil {
+		c.making = make(map[*sessionIndex]struct{})
+	}
+	c.making[of] = struct{}{}
+	return nil
+}
+
+// endMaking takes a forward off the count that is not made, and does nothing for one that is off it.
+func (c *controller) endMaking(of *sessionIndex) {
+	c.mu.Lock()
+	_, counted := c.making[of]
+	delete(c.making, of)
+	c.mu.Unlock()
+	if counted {
+		c.tellChanged()
+	}
+}
+
+func (c *controller) tellChanged() {
+	if c.changed != nil {
+		c.changed()
+	}
 }
 
 // runsLocked is whether a forward runs: it is listed, and has not ended. c.mu is held.
@@ -585,6 +638,13 @@ func (c *controller) startForward(
 		attribute.Int("local_port", int(opts.LocalPort)),
 		attribute.Int("remote_port", int(opts.RemotePort)),
 	)
+	// Everything from here on can take long on a slow cluster.
+	of := &sessionIndex{pluginID: pluginID, connectionID: connectionID}
+	if err := c.beginMaking(of); err != nil {
+		return nil, err
+	}
+	defer c.endMaking(of)
+	defer time.AfterFunc(makingCounts, func() { c.endMaking(of) }).Stop()
 	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
 	closes := c.closesOf(pluginID, connectionID)
 	ctx, opts, err := c.admitted(ctx, pluginID, connectionID, opts)
@@ -658,6 +718,9 @@ func (c *controller) startForward(
 		}
 		return nil, err
 	}
+	if session == nil {
+		return nil, resourcev2.NewError("PROVIDER_ERROR", "The plugin did not say which port forward it started.")
+	}
 
 	c.logger.Infow(ctx, "StartResourcePortForwardingSession: session created",
 		"pluginID", pluginID,
@@ -668,7 +731,7 @@ func (c *controller) startForward(
 	)
 
 	span.SetAttributes(attribute.String("session_id", session.ID))
-	if err = c.file(pctx, provider, sessionIndex{pluginID: pluginID, connectionID: connectionID}, session, opts, closes, attempt); err != nil {
+	if err = c.file(pctx, provider, of, session, opts, closes, attempt); err != nil {
 		return nil, err
 	}
 
@@ -722,12 +785,13 @@ func (c *controller) admitted(
 func (c *controller) file(
 	pctx *sdktypes.PluginContext,
 	provider Provider,
-	of sessionIndex,
+	making *sessionIndex,
 	session *networker.PortForwardSession,
 	opts networker.PortForwardSessionOptions,
 	closes uint64,
 	attempt *restart,
 ) error {
+	of := *making
 	c.mu.Lock()
 	if c.clients[of.pluginID] != provider {
 		// The process that made it is not served any more. It may still run, and would listen with no row.
@@ -756,6 +820,7 @@ func (c *controller) file(
 		c.mu.Lock()
 	}
 	c.sessionIndex[session.ID] = of
+	delete(c.making, making)
 	if attempt != nil {
 		attempt.started = session.ID
 	}
@@ -847,6 +912,11 @@ func (c *controller) closeForward(
 	c.tell(PortForwardSessionClosed, session)
 
 	return session, nil
+}
+
+// SetEnds keeps what an end of the plugin or its connection has to know and to say.
+func (c *controller) SetEnds(refuses func(pluginID, connectionID string) error, changed func()) {
+	c.refuses, c.changed = refuses, changed
 }
 
 func (c *controller) closesOf(pluginID, connectionID string) uint64 {

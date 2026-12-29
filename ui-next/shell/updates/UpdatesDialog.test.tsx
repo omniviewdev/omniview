@@ -413,6 +413,29 @@ describe('the Software update dialog', () => {
         'Waiting for 2 activities and unsaved changes in 3 places',
       ),
     );
+    host.held.plugins = { available: [{ ...gadgetUpdate, waitsForOthers: '1 terminal' }] };
+    await updates.check();
+    await vi.waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent(
+        'Waiting for 1 terminal',
+      ),
+    );
+    host.held.plugins = {
+      available: [
+        {
+          ...gadgetUpdate,
+          waitsFor: 1,
+          waitsForOthers: '1 terminal, 2 port forwards',
+          waitsForTabs: 1,
+        },
+      ],
+    };
+    await updates.check();
+    await vi.waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent(
+        'Waiting for 1 activity, 1 terminal, 2 port forwards and unsaved changes in 1 place',
+      ),
+    );
   });
 
   it.each([
