@@ -297,6 +297,29 @@ func (c *controller) targetMoved(pluginID, connectionID string) bool {
 	return waits
 }
 
+// resolvedFor is what a send was resolved for: the start of the plugin, and the source epoch of the connection.
+type resolvedFor struct {
+	generation string
+	epoch      uint64
+}
+
+// reach is what the write gate compares before and after its port is asked: what a send was resolved for, and the words
+// of a move that waits.
+func (c *controller) reach(pluginID, connectionID string) (any, string) {
+	if connectionID == "" {
+		return nil, ""
+	}
+	if c.targetMoved(pluginID, connectionID) {
+		return nil, c.MovedWords(pluginID, connectionID)
+	}
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if generation := c.plugins[pluginID]; generation != nil {
+		return resolvedFor{generation: generation.generationID, epoch: generation.sourceEpoch[connectionID]}, ""
+	}
+	return nil, ""
+}
+
 // ConnectionDisconnectedSentence is what an agent reads of a call on a connection that a person disconnected.
 const ConnectionDisconnectedSentence = "The connection is disconnected."
 

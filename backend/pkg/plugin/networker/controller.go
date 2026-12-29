@@ -19,6 +19,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
+	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -61,6 +63,10 @@ type Controller interface {
 	// ServiceShutdown cleans up resources during application shutdown.
 	ServiceShutdown() error
 	SetReferenceAdmitter(admit resource.ReferenceAdmitter, current func(admitted context.Context) error)
+	// SetWriteGate gives the gate that every forward on a connection is asked of. Without one none is started.
+	SetWriteGate(gate *writegate.Gate)
+	// WriteGate is the gate that was given, or nil.
+	WriteGate() *writegate.Gate
 
 	// GetSupportedPortForwardTargets returns the supported targets for port forwarding
 	GetSupportedPortForwardTargets(pluginID string) ([]string, error)
@@ -146,6 +152,7 @@ type controller struct {
 	settingsProvider  pkgsettings.Provider
 	resourceClient    resource.ConnectionReader
 	referenceAdmitter resource.ReferenceAdmitter
+	gate              *writegate.Gate
 	// referenceCurrent says whether what admitted a reference is still there.
 	referenceCurrent func(admitted context.Context) error
 
@@ -171,6 +178,11 @@ type controller struct {
 func (c *controller) SetReferenceAdmitter(admit resource.ReferenceAdmitter, current func(admitted context.Context) error) {
 	c.referenceAdmitter, c.referenceCurrent = admit, current
 }
+
+// SetWriteGate is configured by native composition before startup.
+func (c *controller) SetWriteGate(gate *writegate.Gate) { c.gate = gate }
+
+func (c *controller) WriteGate() *writegate.Gate { return c.gate }
 
 // ServiceStartup initialises the controller during application startup.
 func (c *controller) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -693,18 +705,24 @@ func (c *controller) startForward(
 		return nil, err
 	}
 
-	// Asked once the provider is known: a plugin that starts again after this is another provider, which file sees.
-	if _, named := resource.AdmittedReferenceOf(ctx); named && c.referenceCurrent(ctx) != nil {
-		return nil, connectionChanging()
-	}
-
 	c.logger.Infow(ctx, "StartResourcePortForwardingSession: dispatching to plugin",
 		"pluginID", pluginID,
 	)
 
 	// Providers retain this context for the session, beyond binding completion.
 	pctx.Context = context.WithoutCancel(pctx.Context)
-	session, err := provider.StartPortForwardSession(pctx, opts)
+	pass, err := c.gate.Ask(ctx, pluginID, connectionID, writegate.Session)
+	if err != nil {
+		return nil, err
+	}
+	// Asked once the provider is known and the gate has answered, which can take a while: a plugin that starts again after this is another provider, which file sees.
+	if c.closesOf(pluginID, connectionID) != closes {
+		return nil, connectionMoved()
+	}
+	if _, named := resource.AdmittedReferenceOf(ctx); named && c.referenceCurrent(ctx) != nil {
+		return nil, connectionChanging()
+	}
+	session, err := startProviderForward(pctx, pass, provider, pluginID, opts)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(ctx, "StartResourcePortForwardingSession: plugin returned error",
@@ -740,6 +758,21 @@ func (c *controller) startForward(
 	return session, nil
 }
 
+// startProviderForward makes the call that starts a forward in a plugin.
+func startProviderForward(
+	pctx *sdktypes.PluginContext, pass writegate.Pass, provider Provider, pluginID string, opts networker.PortForwardSessionOptions,
+) (*networker.PortForwardSession, error) {
+	if err := pass.Take(pluginID, pctx.Connection.ID); err != nil {
+		return nil, err
+	}
+	return provider.StartPortForwardSession(pctx, opts)
+}
+
+// connectionMoved is a start on a connection that was found to reach another system meanwhile.
+func connectionMoved() error {
+	return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+}
+
 // connectionChanging is a start that met a plugin that starts again, or a connection that goes elsewhere.
 func connectionChanging() error {
 	return resourcev2.NewError("RESET_REQUIRED", "The connection is changing. Try again.")
@@ -752,7 +785,10 @@ func (c *controller) admitted(
 	opts networker.PortForwardSessionOptions,
 ) (context.Context, networker.PortForwardSessionOptions, error) {
 	var target networker.PortForwardResourceConnection
+	addressed := false
 	switch connection := opts.Connection.(type) {
+	case networker.PortForwardStaticConnection, *networker.PortForwardStaticConnection:
+		addressed = true
 	case networker.PortForwardResourceConnection:
 		target = connection
 	case *networker.PortForwardResourceConnection:
@@ -761,6 +797,10 @@ func (c *controller) admitted(
 		}
 	}
 	if target.Reference == nil {
+		// Older plugins send none. The gate still asks for the connection. A forward to an address can have none, and says nothing of them.
+		if !addressed {
+			telemetry.RecordUnreferencedForward(ctx, pluginID)
+		}
 		return ctx, opts, nil
 	}
 	if c.referenceAdmitter == nil {
@@ -806,7 +846,7 @@ func (c *controller) file(
 			c.logger.Errorw(pctx.Context, "a port forward made for a moved connection could not be closed",
 				"pluginID", of.pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
 		}
-		return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+		return connectionMoved()
 	}
 	if attempt != nil && attempt.withdrawn {
 		c.mu.Unlock()

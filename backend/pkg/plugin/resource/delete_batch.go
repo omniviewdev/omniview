@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -218,17 +219,21 @@ func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatal
 		return reference, err
 	}
 	// Another target may have had the host take over a new catalog just now.
+	var pass writegate.Pass
 	if err = commit(ctx, func() error {
-		if source.checkStamp(ctx, now.stamp) == nil {
-			return nil
+		if source.checkStamp(ctx, now.stamp) != nil {
+			var moved error
+			if now, moved = c.offeredAgain(unread, source, stamp, digest, request); moved != nil {
+				return moved
+			}
 		}
-		var moved error
-		now, moved = c.offeredAgain(unread, source, stamp, digest, request)
-		return moved
+		var refused error
+		pass, refused = c.mayWrite(ctx, source.plugin, request.Route.Connection)
+		return refused
 	}); err != nil {
 		return reference, err
 	}
 	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
-	record, err := c.dispatchOnceMore(ctx, unread, source, mutator, now, request)
+	record, err := c.dispatchOnceMore(ctx, unread, pass, source, mutator, now, request)
 	return record.Reference, err
 }
