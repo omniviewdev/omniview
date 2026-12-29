@@ -1,0 +1,80 @@
+@layer ov.components {
+  /* A whole page: the header on the frame's inset, then the regions from edge to edge. */
+  .page {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    box-sizing: border-box;
+    block-size: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .header {
+    flex: none;
+    padding: 0 var(--ov-spacing-20) var(--ov-spacing-8) var(--ov-spacing-12);
+    border-block-end: 1px solid var(--ov-border-subtle);
+  }
+
+  .root {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: row;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The navigation scrolls as one, on 8 px of its own. */
+  .navigation {
+    flex: 0 0 208px;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--ov-spacing-8);
+    overflow: hidden auto;
+    border-inline-end: 1px solid var(--ov-border-subtle);
+  }
+
+  .list,
+  .side,
+  .detail,
+  .panel {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .list,
+  .side {
+    flex: 1 1 0;
+  }
+
+  .root[data-ov-grows='list']:not([data-ov-narrow]) > .side {
+    /* 440 px of a page 1225 px wide and 540 of one of 1385: a narrow page keeps its room for the list. */
+    flex: 0 0 clamp(420px, calc(62.5% - 326px), 640px);
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .root[data-ov-grows='detail']:not([data-ov-narrow]) > .list {
+    flex: 0 0 272px;
+    border-inline-end: 1px solid var(--ov-border-subtle);
+  }
+
+  .back {
+    flex: none;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
+  }
+
+  .detail {
+    flex: 1 1 0;
+  }
+
+  /* Never more than half of a low window: the detail keeps the other half. */
+  .panel {
+    flex: 0 0 min(232px, 50%);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+}

@@ -26,7 +26,11 @@ func (d *Disk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, _ := strings.CutPrefix(r.URL.Path, URLPrefix)
-	id, ok := strings.CutSuffix(name, ".png")
+	id, side, sized := sizedName(name)
+	ok := sized
+	if !sized {
+		id, ok = strings.CutSuffix(name, ".png")
+	}
 	if !ok || !ValidID(id) {
 		http.NotFound(w, r)
 		return
@@ -35,7 +39,13 @@ func (d *Disk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, whole := d.read(id)
+	var data []byte
+	var whole bool
+	if sized {
+		data, whole = d.readSized(id, side)
+	} else {
+		data, whole = d.read(id)
+	}
 	if !whole {
 		http.NotFound(w, r)
 		return
@@ -44,6 +54,6 @@ func (d *Disk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Content-Type", "image/png")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Cache-Control", "public, max-age=31536000, immutable")
-	header.Set("ETag", `"`+id+`"`)
+	header.Set("ETag", `"`+strings.TrimSuffix(name, ".png")+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }

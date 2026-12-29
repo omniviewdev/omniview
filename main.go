@@ -2103,6 +2103,7 @@ func loadCoreSettings(
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
+			coresettings.ResourceVisualsOverrides:     coresettings.GuardVisualOverrides(visualAssets),
 			coresettings.LayoutDocument:               coresettings.GuardLayout(),
 			coresettings.KeymapBindings:               coresettings.GuardKeymap,
 		},

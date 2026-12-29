@@ -11,7 +11,7 @@ import {
 } from '../model/material';
 import type { ScopeSession } from '../model/session';
 import { CustomizeThemes } from '../themes/CustomizeThemes';
-import { useFindMoreThemes } from '../useFindMoreThemes';
+import { useWorkspacePages } from '../workspacePages';
 import { hostAgentAccess } from '../agentAccessService';
 import type { AgentAccessClient } from '../model/agentAccess';
 import type { AgentServerClient } from '../model/agentServer';
@@ -117,12 +117,19 @@ function ResetMaterial({
 }
 
 function ThemeActions() {
-  const findMoreThemes = useFindMoreThemes();
+  const openPage = useWorkspacePages();
   return (
     <div className={styles.action}>
       <CustomizeThemes />
-      {findMoreThemes ? (
-        <Button size="row" variant="ghost" icon="search" onClick={findMoreThemes}>
+      {openPage ? (
+        <Button
+          size="row"
+          variant="ghost"
+          icon="search"
+          onClick={() => {
+            openPage('themes');
+          }}
+        >
           Find more themes
         </Button>
       ) : null}
@@ -178,7 +185,7 @@ export function createHostSlots(
   slots.registerPage({
     id: 'host:resource-visuals',
     position: 'after-rows',
-    render: ({ level }) => <ResourceVisualSettings level={level} />,
+    render: () => <ResourceVisualSettings />,
   });
   slots.registerPage({
     id: 'host:extensions-disabled',

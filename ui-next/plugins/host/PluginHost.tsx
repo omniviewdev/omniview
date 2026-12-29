@@ -193,7 +193,7 @@ import type { UpdateClient } from '../../shell/updates/types';
 import { UpdatesHost } from '../../shell/updates/UpdatesHost';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
+import { isWorkspacePage, OPEN_WORKSPACE_PAGE_EVENT } from '../../shell/settings/workspacePages';
 import {
   createLeftOpen,
   type LeftOpen,
@@ -202,6 +202,7 @@ import {
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
+import { resourceVisualsPage } from './resource-visuals-page';
 import {
   liveProblems,
   openable,
@@ -561,6 +562,7 @@ registerHostPage(extensionsPage);
 registerHostPage(graphPage);
 registerHostPage(credentialsPage);
 registerHostPage(dataSourcesPage);
+registerHostPage(resourceVisualsPage);
 registerHostPage(devPluginsPage);
 registerHostPage(operationsPage);
 
@@ -1673,7 +1675,11 @@ function createHost(
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,
-    findMoreThemes: () => openThemeRegistry(tabs).status === 'done',
+    openPage: (page) =>
+      (page === 'themes'
+        ? openThemeRegistry(tabs)
+        : openHostPage(tabs, resourceVisualsPage, 'settings', 'new')
+      ).status === 'done',
   });
   const slots = createSlotSwitch();
   const filterButton = (): HTMLButtonElement | undefined => {
@@ -6550,16 +6556,23 @@ export function PluginHost({
     }
 
     let listening = true;
-    const stop = windows.on(FIND_MORE_THEMES_EVENT, () => {
+    const stop = windows.on(OPEN_WORKSPACE_PAGE_EVENT, (page) => {
+      if (!isWorkspacePage(page)) {
+        return;
+      }
+
       void windows
         .name()
         .then((name) => {
           if (listening && name === MAIN_WINDOW) {
-            host.settings.findMoreThemes?.();
+            host.settings.openPage?.(page);
           }
         })
         .catch((error: unknown) => {
-          console.error('[plugins] could not identify the workspace for the theme registry', error);
+          console.error(
+            '[plugins] could not identify the workspace for a page that Settings asked for',
+            error,
+          );
         });
     });
     return () => {

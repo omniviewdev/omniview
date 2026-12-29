@@ -13,7 +13,7 @@ import { eventOf, EVENTS } from './core/read';
 import type { ApplyMode, CredentialsClient, WireSlotSuggestions } from './core/types';
 
 // The credential service as the page uses it: the generated binding, over the seam the page is written against (`CredentialsClient`). The reads, and the one call that changes the store: the reset, which a person confirms in a dialog. Plugin code runs in this realm and imports
-// `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: this one is not exported from them, and is imported from here, as the host's other private bindings are (`shell/settings/visualService.ts`). That keeps
+// `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: this one is not exported from them, and is imported from here, as the host's other private bindings are (`plugins/host/resource-visuals-page/service.ts`). That keeps
 // the calls out of the shared modules; it is NOT an access check, and the credential service cannot tell the host's page from a plugin's code. The audit gate keeps denying the methods that change a credential, the reset among them, to a remote view-only browser; the reads are allowed.
 
 /** A call of the generated binding: a promise that can be cancelled. */

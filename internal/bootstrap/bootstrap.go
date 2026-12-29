@@ -214,10 +214,11 @@ func (b *Service) applyResourceVisuals(values map[string]any) {
 		return
 	}
 	document, _ := values["configuration"].(string)
+	overrides, _ := values["overrides"].(string)
 	remote, _ := values["remoteArtwork"].(bool)
 	if b.ArtworkHold.Release() {
 		// The engine asked for nothing while it was held, so it begins again.
-		b.ResourceVisuals.ApplySettings(document, false)
+		b.ResourceVisuals.ApplySettings(document, overrides, false)
 	}
-	b.ResourceVisuals.ApplySettings(document, remote || b.ArtworkHold.Held())
+	b.ResourceVisuals.ApplySettings(document, overrides, remote || b.ArtworkHold.Held())
 }
