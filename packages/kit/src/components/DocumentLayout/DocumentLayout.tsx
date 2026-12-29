@@ -23,10 +23,17 @@ const LEAST_WIDE = 720;
 /** The height of 14 rows of the outline and of its heading. */
 const OUTLINE_ROOM = 14 * 22 + 22;
 
-/** Whether an element is as wide as a side needs. One without a size, as in a tab that is hidden, says nothing. */
-function useIsWide(): readonly [(element: HTMLElement | null) => void, boolean] {
+type Pane = {
+  /** Whether it is as wide as a side needs. */
+  readonly isWide: boolean;
+  /** Whether it has had a size: one in a tab that is hidden has none, and says nothing. */
+  readonly isShown: boolean;
+};
+
+function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [isWide, setWide] = useState(true);
+  const [isShown, setShown] = useState(false);
   useLayoutEffect(() => {
     if (element === null) {
       return undefined;
@@ -35,6 +42,7 @@ function useIsWide(): readonly [(element: HTMLElement | null) => void, boolean] 
     const measure = () => {
       if (element.clientWidth > 0) {
         setWide(element.clientWidth >= LEAST_WIDE);
+        setShown(true);
       }
     };
 
@@ -49,7 +57,7 @@ function useIsWide(): readonly [(element: HTMLElement | null) => void, boolean] 
       observer.disconnect();
     };
   }, [element]);
-  return [setElement, isWide];
+  return [setElement, { isWide, isShown }];
 }
 
 /**
@@ -59,18 +67,15 @@ function useIsWide(): readonly [(element: HTMLElement | null) => void, boolean] 
  * @icon panel-right-open
  */
 export function DocumentLayout({ label, outline, facts, children, ...rest }: DocumentLayoutProps) {
-  const [root, isWide] = useIsWide();
+  const [root, { isWide, isShown }] = usePane();
   const side = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const [isRoomy, decide] = useState<boolean>();
   useLayoutEffect(() => {
-    if (isRoomy === undefined && isWide && side.current !== null && top.current !== null) {
-      const { clientHeight } = side.current;
-      if (clientHeight > 0) {
-        decide(clientHeight - top.current.scrollHeight >= OUTLINE_ROOM);
-      }
+    if (isRoomy === undefined && isShown && isWide && side.current && top.current) {
+      decide(side.current.clientHeight - top.current.scrollHeight >= OUTLINE_ROOM);
     }
-  }, [isRoomy, isWide]);
+  }, [isRoomy, isShown, isWide]);
   // Another key, so that cards that began open begin again.
   const cards = facts && (
     <div ref={top} key={`${isWide} ${isRoomy !== false}`} className={styles.facts}>

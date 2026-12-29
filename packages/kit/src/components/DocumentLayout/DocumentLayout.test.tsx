@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useMarkdownOutline } from '../Markdown';
 import { DocumentLayout } from './DocumentLayout';
@@ -6,6 +6,7 @@ import { DocumentLayout } from './DocumentLayout';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const facts = vi.fn((isRoomy: boolean) => <p>{isRoomy ? 'Roomy' : 'Tight'}</p>);
@@ -37,4 +38,27 @@ it('says that there is no room where the facts would take that of the outline', 
 
 it('stands the facts above the text of a narrow pane, inside of what scrolls', () => {
   expect(sized(700, 800, 300).textContent).toBe('TightWords');
+});
+
+it('asks for the room of the outline when a pane that was hidden is shown', () => {
+  let shown: () => void = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+      constructor(measure: () => void) {
+        shown = measure;
+      }
+    },
+  );
+  sized(0, 0, 0);
+  expect(screen.getByText('Roomy')).toBeDefined();
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+  act(() => {
+    shown();
+  });
+  expect(screen.getByText('Tight')).toBeDefined();
 });
