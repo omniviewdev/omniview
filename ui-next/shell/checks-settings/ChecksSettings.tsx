@@ -4,6 +4,7 @@ import {
   Field,
   IconButton,
   Notice,
+  Pending,
   Select,
   Stack,
   Text,
@@ -481,7 +482,11 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
 
   return (
     <Stack gap={16}>
-      {connections === undefined && !failed ? <p role="status">Loading</p> : null}
+      {connections === undefined && !failed ? (
+        <p role="status">
+          <Pending>Loading</Pending>
+        </p>
+      ) : null}
       {connections?.length === 0 ? (
         <Text as="p">No plugin has a connection, so nothing is checked.</Text>
       ) : null}
@@ -516,7 +521,9 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
         </Notice>
       )}
       {selected !== undefined && held === undefined && !failed ? (
-        <p role="status">Loading</p>
+        <p role="status">
+          <Pending>Loading</Pending>
+        </p>
       ) : null}
       {held === undefined ? null : (
         <Connection

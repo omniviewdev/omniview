@@ -240,6 +240,8 @@ describe('the page context through the host', () => {
   });
 
   it('sends the record of the page on screen to the host, and listens to nothing once the window is gone', async () => {
+    // The window fetches this part when it draws. Read here, a busy machine's time for it is not taken from the wait below.
+    await import('./context/PageSharing');
     const publish = vi.fn(async (_document: string, _record: string) => undefined);
     let listening = 0;
     const { open } = mount({
