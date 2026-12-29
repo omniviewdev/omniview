@@ -162,12 +162,18 @@ function wayTo(scroller: Element, goal: Goal): number {
   return Math.abs(way) <= 1 ? 0 : way;
 }
 
-/** The end of the page that a key goes to, if it goes to one. In a field it moves in the text. */
-function goalOf({ key, metaKey, target, defaultPrevented }: KeyboardEvent): Goal | undefined {
+/** The end of the page that a key goes to, if it goes to one. In a field it moves in the text, and elsewhere it is another page's. */
+function goalOf(
+  { key, metaKey, target, defaultPrevented }: KeyboardEvent,
+  scroller: Element,
+): Goal | undefined {
+  // The key scrolls what it was pressed in, or the only thing there is when nothing has the focus.
   if (
     defaultPrevented ||
-    (target instanceof HTMLElement &&
-      (target.isContentEditable || target.matches('input, select, textarea')))
+    !(target instanceof HTMLElement) ||
+    !(target.contains(scroller) || scroller.contains(target)) ||
+    target.isContentEditable ||
+    target.matches('input, select, textarea')
   ) {
     return undefined;
   }
@@ -289,7 +295,7 @@ class Controls {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const page = root.ownerDocument;
     const pressed = (event: KeyboardEvent) => {
-      const goal = goalOf(event);
+      const goal = goalOf(event, scroller);
       this.#goal = goal === undefined || wayTo(scroller, goal) === 0 ? undefined : goal;
       this.#due = performance.now() + ANSWERED;
     };
