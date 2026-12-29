@@ -1,0 +1,226 @@
+/* The row of places: 40 px, chips of 26 px and trays of 30 px on one line. Its widths are counted in `Places.tsx`, which decides from them what stands here: a size changed here is changed there. */
+@layer ov.shell {
+  /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited: the row does, and each control in it does not. */
+  /* stylelint-disable property-disallowed-list */
+  .row {
+    --wails-draggable: drag;
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    block-size: 40px;
+    overflow: hidden;
+  }
+
+  .chip,
+  .home,
+  .tray,
+  .more,
+  .tools {
+    --wails-draggable: no-drag;
+  }
+  /* stylelint-enable property-disallowed-list */
+
+  .controls {
+    flex: 0 0 84px;
+    align-self: stretch;
+    inline-size: 84px;
+  }
+
+  .row:not(:has(> .controls)) {
+    padding-inline-start: var(--ov-spacing-8);
+  }
+
+  .places {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    white-space: nowrap;
+  }
+
+  .home {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .chip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    box-sizing: border-box;
+    block-size: 26px;
+    margin: 0;
+    padding-block: 0;
+    padding-inline: var(--ov-spacing-6) var(--ov-spacing-2);
+    border: 0;
+    border-radius: var(--ov-radius-tab);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    cursor: default;
+  }
+
+  .chip:hover,
+  .toggle:hover,
+  .handle:hover,
+  .block:hover,
+  .more:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .chip[aria-current],
+  .chip[aria-current]:hover {
+    background-color: var(--ov-pressed);
+  }
+
+  .chip:focus-visible,
+  .toggle:focus-visible,
+  .handle:focus-visible,
+  .block:focus-visible,
+  .more:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* Its width is the one that was counted. */
+  .name {
+    --_name: auto;
+
+    display: flex;
+    flex: none;
+    inline-size: var(--_name);
+    overflow: hidden;
+  }
+
+  .word {
+    padding-inline-end: var(--ov-spacing-4);
+  }
+
+  /* The place of what a connection says of itself. It is always there, so that nothing moves when something is said. */
+  .mark {
+    flex: none;
+    inline-size: 16px;
+    block-size: 16px;
+  }
+
+  .toggle,
+  .handle,
+  .block,
+  .more {
+    display: flex;
+    flex: none;
+    align-items: center;
+    box-sizing: border-box;
+    block-size: 26px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-tab);
+    background-color: transparent;
+    color: var(--ov-fg-muted);
+    font: inherit;
+    cursor: default;
+  }
+
+  .toggle {
+    position: relative;
+    justify-content: center;
+    inline-size: 18px;
+  }
+
+  .toggle[aria-expanded='true'],
+  .block[aria-expanded='true'],
+  .more[aria-expanded='true'] {
+    background-color: var(--ov-pressed);
+  }
+
+  .dot {
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 1px;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-status-attention);
+  }
+
+  .tray {
+    display: flex;
+    flex: none;
+    align-items: center;
+    box-sizing: border-box;
+    block-size: 30px;
+    padding-inline: var(--ov-spacing-2);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-hover-row);
+    box-shadow: inset 0 0 0 1px var(--ov-border-popup);
+  }
+
+  .tray[data-holds] {
+    background-color: var(--ov-pressed);
+  }
+
+  .handle {
+    gap: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  .folder {
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+  }
+
+  .tray[data-holds] .folder,
+  .handle:hover .folder,
+  .block:hover .folder {
+    color: var(--ov-fg);
+  }
+
+  .block {
+    gap: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .count {
+    box-sizing: border-box;
+    min-inline-size: 18px;
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-hover-toolbar);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .tiles {
+    display: flex;
+    flex: none;
+    gap: var(--ov-spacing-4);
+    inline-size: 36px;
+  }
+
+  .more {
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    inline-size: 92px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lane {
+    flex: 1 1 40px;
+    align-self: stretch;
+    min-inline-size: 40px;
+  }
+
+  .tools {
+    display: flex;
+    flex: 0 0 76px;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    padding-inline-end: var(--ov-spacing-8);
+  }
+}

@@ -1,0 +1,155 @@
+/* The row of the tabs: 32 px under the places. The tab on screen is joined to the page below it. */
+@layer ov.shell {
+  /* Both rows are the first of the window's own (`Shell.module.css`). */
+  .top {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-inline-size: 0;
+  }
+
+  [data-shell-part='window']:has(> .top) {
+    grid-template-rows: 72px minmax(0, 1fr) 5px auto 32px;
+  }
+
+  /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited. */
+  /* stylelint-disable property-disallowed-list */
+  .row {
+    --wails-draggable: drag;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: 32px;
+    padding-inline: var(--ov-spacing-6);
+  }
+
+  .cell {
+    --wails-draggable: no-drag;
+    display: flex;
+    flex: 0 0 238px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: 32px;
+    margin: 0;
+    padding-block: 0;
+    padding-inline: var(--ov-spacing-8);
+    border: 0;
+    border-radius: var(--ov-radius-popup);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  /* With nothing to press it moves the window. */
+  .cell[data-still] {
+    --wails-draggable: drag;
+  }
+  /* stylelint-enable property-disallowed-list */
+
+  .cell:not([data-still]):hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .cell[aria-expanded='true'],
+  .cell[aria-expanded='true']:hover {
+    background-color: var(--ov-pressed);
+  }
+
+  .cell:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .cell > :last-child:not(.words) {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  .tile {
+    display: grid;
+    flex: 0 0 24px;
+    place-items: center;
+    inline-size: 24px;
+    block-size: 24px;
+    color: var(--ov-icon);
+  }
+
+  .words {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .title {
+    display: flex;
+    min-inline-size: 0;
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .under {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .state {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .live {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The strip and what is free after it, which moves the window. */
+  .strip {
+    display: flex;
+    flex: 1 1 0;
+    align-items: stretch;
+    align-self: stretch;
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-4) var(--ov-spacing-24);
+  }
+
+  .strip [data-shell-part='tabStrip'],
+  .strip [role='tablist'] {
+    gap: 0;
+  }
+
+  .strip [data-shell-part='tab'] {
+    flex: 0 1 156px;
+    inline-size: 156px;
+    min-inline-size: 116px;
+    max-inline-size: 156px;
+    block-size: 29px;
+    align-self: end;
+    border-radius: var(--ov-radius-popup) var(--ov-radius-popup) 0 0;
+  }
+
+  .strip [data-shell-part='tab'][data-pinned] + [data-shell-part='tab']:not([data-pinned]) {
+    margin-inline-start: 0;
+  }
+
+  .strip [data-shell-part='tab'][data-active],
+  .strip [data-shell-part='tab'][data-active]:hover {
+    background-color: var(--ov-surface-content);
+    box-shadow: inset 0 2px 0 var(--ov-accent);
+  }
+}

@@ -548,6 +548,8 @@ import { SchemaObjectGate } from './schemaPages/detailGate';
 import { preloadSchemaList, SchemaListPart } from './schemaPages/listPart';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { NEW_FRAME } from '../../shell/newFrame';
+import { createPlaces } from './places/store';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from '../../shell/pluginRail';
 import type { RailControls } from './window/railLayout';
 import { addressOf, NO_PARAMS, type HostRoute } from './pages/route';
@@ -564,7 +566,7 @@ import {
 import { forgetDropped, type WindowScopes } from './window/windowScopes';
 import { extensionsPage } from './extensions-page';
 import { devPluginsPage } from '../../shell/dev-plugins-page';
-import type { LinkedResource } from '@omniviewdev/kit';
+import type { LinkedResource, MenuItem } from '@omniviewdev/kit';
 import { graphPage } from '../../graph';
 import { SlotOverlayGate } from './extensions/SlotOverlayGate';
 import { createSlotSwitch } from './extensions/slotSwitch';
@@ -6679,6 +6681,68 @@ export function PluginHost({
     }
   };
 
+  // The new frame has no rail: the ways of the rail are a menu there.
+  const homeMenu = (): readonly MenuItem[] => [
+    {
+      kind: 'group',
+      id: 'apps',
+      label: 'Apps',
+      items: listedOf(rail, failed).map(({ id, label, icon, brand }): MenuItem => ({
+        kind: 'action',
+        id: `app:${id}`,
+        label,
+        icon,
+        brand,
+        onSelect: () => {
+          selectRail(id);
+        },
+      })),
+    },
+    {
+      kind: 'group',
+      id: 'pages',
+      label: 'Pages',
+      items: [
+        ...(host.palette.windowCommands?.items ?? [])
+          .filter(({ id }) => id !== 'host.home')
+          .map(({ id, title, icon }): MenuItem => ({
+            kind: 'action',
+            id,
+            label: title,
+            icon,
+            onSelect: () => {
+              host.palette.windowCommands?.run(id);
+            },
+          })),
+        ...railPages().map(({ id, title, icon }): MenuItem => ({
+          kind: 'action',
+          id: `page:${id}`,
+          label: title,
+          icon,
+          onSelect: () => {
+            selectRailFooter(id);
+          },
+        })),
+      ],
+    },
+  ];
+  const [places] = useState(() =>
+    NEW_FRAME
+      ? createPlaces({
+          tabs: userTabs,
+          plugins,
+          connections: hostConnections?.store,
+          organization: hostConnections?.organization,
+          open: (plugin, connection) => {
+            host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
+          },
+          home: () => {
+            userTabs.open({ route: HOME_ROUTE }, { how: 'smart', source: 'home' });
+          },
+        })
+      : undefined,
+  );
+
   const cardUnloaded = useCallback((): void => {
     host.notices.store.notify({
       severity: 'error',
@@ -7311,6 +7375,8 @@ export function PluginHost({
             chrome={chrome}
             activity={host.activity}
             tabLabels={tabLabels}
+            places={places}
+            homeMenu={homeMenu}
           />
           {navigationDialog}
           {terminals.prompt}

@@ -1,0 +1,331 @@
+import {
+  Avatar,
+  Icon,
+  menuTrigger,
+  PluginIcon,
+  tip,
+  useMenu,
+  type MenuItem,
+} from '@omniviewdev/kit';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import type { ChromeSeat } from '../chrome/types';
+import { platformOf } from '../core/chords';
+import { CutName } from '../CutName';
+import { useMaybePalette } from '../palette/context';
+import { Search } from '../palette/Search';
+import { useMaybeSettings } from '../settings/context';
+import { Gear } from '../settings/Gear';
+import { fitUnits } from './fit';
+import styles from './Places.module.css';
+import type { Place, PlacesSource, PlaceUnit } from './types';
+import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
+
+// The metrics of the row, which the stylesheet draws and the fit counts with.
+const NARROW = 1100;
+const CONTROLS = 84;
+const EDGE = 8;
+const TOOLS = 76;
+/** What stays free to move the window by. */
+const DRAG = 40;
+const GAP = 6;
+const CHIP = 52;
+const TRAY = 32;
+const FOLDED = 100;
+const MORE = 92;
+
+export function PlaceTile({
+  place,
+  size = 16,
+}: {
+  readonly place: Place;
+  readonly size?: 16 | 24;
+}) {
+  return place.identity === undefined ? (
+    <PluginIcon
+      src={place.image}
+      brand={place.brand}
+      fallback={place.icon ?? 'package'}
+      size={size}
+    />
+  ) : (
+    <Avatar identity={place.identity} size={size} />
+  );
+}
+
+/** A press of the main button of a mouse acts at once, as on a tab; a touch and the keyboard act on the click. */
+function usePress(act: () => void) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: (event: React.PointerEvent) => {
+      pressed.current =
+        event.button === 0 &&
+        event.pointerType !== 'touch' &&
+        !(event.ctrlKey && platformOf(navigator) === 'mac');
+      if (pressed.current) {
+        act();
+      }
+    },
+    onClick: (event: MouseEvent) => {
+      if (!pressed.current || event.detail === 0) {
+        act();
+      }
+
+      pressed.current = false;
+    },
+  };
+}
+
+function Chip({
+  place,
+  text,
+  chosen,
+  onChoose,
+}: {
+  readonly place: Place;
+  /** The width of its name. */
+  readonly text: number;
+  readonly chosen: boolean;
+  readonly onChoose: (id: string) => void;
+}) {
+  const press = usePress(() => {
+    onChoose(place.id);
+  });
+  return (
+    <button
+      type="button"
+      tabIndex={0}
+      className={styles.chip}
+      aria-current={chosen ? 'true' : undefined}
+      aria-label={place.name === place.app ? place.name : `${place.name}, ${place.app}`}
+      data-shell-part="place"
+      data-shell-focus={chosen ? '' : undefined}
+      {...tip(place.name === place.app ? place.name : `${place.name}\n${place.app}`)}
+      {...press}
+    >
+      <PlaceTile place={place} />
+      <span className={styles.name} style={{ '--_name': `${String(text)}px` }}>
+        <CutName text={place.name} />
+      </span>
+      <span className={styles.mark} />
+    </button>
+  );
+}
+
+const itemOf = (place: Place, choose: (id: string) => void): MenuItem => ({
+  kind: 'action',
+  id: place.id,
+  label: place.name,
+  identity: place.identity,
+  icon: place.icon,
+  brand: place.brand,
+  metadata: place.name === place.app ? undefined : place.app,
+  onSelect: () => {
+    choose(place.id);
+  },
+});
+
+export type PlacesProps = {
+  readonly places: PlacesSource;
+  /** The way to the apps and the pages of the window, until Home lists them. */
+  readonly homeMenu: () => readonly MenuItem[];
+  /** The items the host adds, before the window's tools. */
+  readonly chrome?: ChromeSeat | undefined;
+};
+
+/**
+ * The upper row of the window: where one can be. Home, the folders with their connections, the ones in no folder and the apps, in the order of Home, then the window's tools. When there is no room folders fold and whole units leave for one menu (`fit.ts`);
+ * the place on screen, where it is not to be seen, stands at the end, so that choosing one moves none. What is free of controls moves the window.
+ */
+export function Places({ places, homeMenu, chrome }: PlacesProps) {
+  const { units, chosen } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const palette = useMaybePalette();
+  const settings = useMaybeSettings();
+  const row = useRef<HTMLElement>(null);
+  const lane = useRef<HTMLDivElement>(null);
+  const width = useWindowWidth();
+  const controls = useWindowControls();
+  const { probe, own, width: textWidth } = useTextWidth();
+  const [hands, setHands] = useState<ReadonlyMap<string, 'folded' | 'unfolded'>>(new Map());
+  // What of the pages of the window waits for the person, whose buttons are in Home's menu here.
+  const [needed, setNeeded] = useState(0);
+  const needs = palette?.windowCommands?.items.find((item) => item.needs !== undefined)?.needs;
+  useEffect(() => needs?.(setNeeded), [needs]);
+
+  const narrow = width < NARROW;
+  const most = narrow ? 112 : 140;
+  const nameOf = (place: Place): number => Math.min(most, textWidth(place.name));
+  const fit = fitUnits(
+    units.map(({ id, folder, places: held }) => ({
+      id,
+      open:
+        held.reduce((sum, place) => sum + CHIP + nameOf(place), 0) +
+        (folder === undefined ? 0 : TRAY + textWidth(folder.name, true)),
+      ...(folder === undefined ? {} : { shut: FOLDED + textWidth(folder.name, true) }),
+      hand: hands.get(id),
+      kept: held.some(({ kept }) => kept),
+    })),
+    {
+      width: width - (controls ? CONTROLS : EDGE) - own - TOOLS - DRAG,
+      gap: GAP,
+      more: MORE,
+      slot: narrow ? 158 : 192,
+    },
+  );
+  const { choose } = places;
+  const home = usePress(places.home);
+  const ways = useMenu(homeMenu);
+  const shown = units.filter(({ id }) => !fit.gone.has(id));
+  const gone = units.filter(({ id }) => fit.gone.has(id));
+  const more = useMenu(
+    () =>
+      gone.map(({ id, folder, places: held }): MenuItem => ({
+        kind: 'group',
+        id: `group:${id}`,
+        label: folder?.name,
+        items: held.map((place) => itemOf(place, choose)),
+      })),
+    gone,
+  );
+  const members = useMenu(
+    (key) => units.find(({ id }) => id === key)?.places.map((place) => itemOf(place, choose)),
+    units,
+  );
+  const seen = shown.some(
+    ({ id, places: held }) => !fit.folded.has(id) && held.some((place) => place.id === chosen?.id),
+  );
+  const fold = (unit: PlaceUnit, how: 'folded' | 'unfolded'): void => {
+    setHands((now) => new Map(now).set(unit.id, how));
+  };
+
+  const chipOf = (place: Place, text = nameOf(place)) => (
+    <Chip
+      key={place.id}
+      place={place}
+      text={text}
+      chosen={place.id === chosen?.id}
+      onChoose={choose}
+    />
+  );
+  const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
+  return (
+    <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
+      {controls ? <div className={styles.controls} data-shell-part="safeArea" /> : null}
+      <nav
+        className={styles.places}
+        data-shell-part="places"
+        data-narrow={narrow ? '' : undefined}
+        aria-label="Places"
+      >
+        <div ref={probe} className={styles.home}>
+          <button
+            type="button"
+            tabIndex={0}
+            className={styles.chip}
+            aria-current={chosen === undefined ? 'true' : undefined}
+            data-shell-part="homePlace"
+            data-shell-focus={chosen === undefined ? '' : undefined}
+            {...menuTrigger(ways, undefined, 'context')}
+            {...home}
+          >
+            <Icon name="house" />
+            <span className={styles.word}>Home</span>
+          </button>
+          <button
+            type="button"
+            tabIndex={0}
+            className={styles.toggle}
+            aria-label={
+              needed === 0 ? 'Apps and pages' : `Apps and pages, ${String(needed)} need you`
+            }
+            {...menuTrigger(ways)}
+            {...tip('Apps and pages')}
+          >
+            <Icon name="chevron-down" size={12} />
+            {needed === 0 ? null : <i className={styles.dot} aria-hidden="true" />}
+          </button>
+        </div>
+        {shown.map((unit) => {
+          const { id, folder, places: held } = unit;
+          if (folder === undefined) {
+            return chipOf(held[0]);
+          }
+
+          const folded = fit.folded.has(id);
+          const holds = folded && held.some((place) => place.id === chosen?.id);
+          return (
+            <div
+              key={id}
+              className={styles.tray}
+              role="group"
+              aria-label={folder.name}
+              data-shell-part="tray"
+              data-folded={folded ? '' : undefined}
+              data-holds={holds ? '' : undefined}
+            >
+              <button
+                type="button"
+                tabIndex={0}
+                className={styles.handle}
+                aria-expanded={!folded}
+                aria-label={folder.name}
+                {...tip(folded ? `Unfold ${folder.name}` : `Fold ${folder.name}`)}
+                onClick={() => {
+                  fold(unit, folded ? 'unfolded' : 'folded');
+                }}
+              >
+                <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
+                {folded ? null : <span className={styles.folder}>{folder.name}</span>}
+              </button>
+              {folded ? (
+                <button
+                  type="button"
+                  tabIndex={0}
+                  className={styles.block}
+                  aria-label={`${folder.name}, ${String(held.length)} ${held.length === 1 ? 'place' : 'places'}`}
+                  {...menuTrigger(members, id)}
+                  {...tip(`${folder.name}\n${held.map(({ name }) => name).join(', ')}`)}
+                >
+                  <span className={styles.folder}>{folder.name}</span>
+                  <span className={styles.count}>{held.length}</span>
+                  <span className={styles.tiles}>
+                    {held.slice(0, 2).map((place) => (
+                      <PlaceTile key={place.id} place={place} />
+                    ))}
+                  </span>
+                </button>
+              ) : (
+                held.map((place) => chipOf(place))
+              )}
+            </div>
+          );
+        })}
+        {count === 0 ? null : (
+          <button
+            type="button"
+            tabIndex={0}
+            className={styles.more}
+            data-shell-part="morePlaces"
+            {...menuTrigger(more)}
+          >
+            {count} more
+            <Icon name="chevron-down" size={12} />
+          </button>
+        )}
+        {chosen === undefined || seen || units.length === 0
+          ? null
+          : chipOf(chosen, Math.min(narrow ? 104 : 138, textWidth(chosen.name)))}
+      </nav>
+      <div ref={lane} className={styles.lane} data-shell-part="dragLane" />
+      {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={lane} region={row} />}
+      <div
+        className={styles.tools}
+        data-shell-part="actions"
+        role="group"
+        aria-label="Window actions"
+      >
+        {palette === null ? null : <Search />}
+        {settings === null ? null : <Gear />}
+      </div>
+    </header>
+  );
+}

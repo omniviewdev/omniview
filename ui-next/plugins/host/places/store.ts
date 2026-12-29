@@ -1,0 +1,184 @@
+import { addListener, tellAll } from '../../../listen';
+import { connectionArea, type AreaKey, type TabId, type TabsStore } from '../../../shell/core/tabs';
+import type { Place, PlacesSource, ShellPlaces } from '../../../shell/frame/types';
+import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
+import type { ConnectionsRead } from '../../../shell/connections/types';
+import type { PluginSource } from '../../loader/pluginSource';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
+import { appArea, HOME_AREA, shownConnectionOf } from '../context/contributions';
+import { placesOf, type AppFace, type OpenPlace } from './model';
+
+export type PlacesDeps = {
+  readonly tabs: TabsStore;
+  readonly plugins: PluginSource;
+  readonly connections: ConnectionsRead | undefined;
+  readonly organization: Pick<OrganizationStore, 'getSnapshot' | 'subscribe'> | undefined;
+  /** Opens a connection that has no tab, as Home does. */
+  readonly open: (plugin: string, key: string) => void;
+  readonly home: () => void;
+};
+
+const NONE: ShellPlaces = { units: [] };
+
+/** The window's places, for the row at its top: it follows the tabs, the connections and what the host says of them, and holds nothing of its own but the last answer. */
+export function createPlaces(deps: PlacesDeps): PlacesSource {
+  const { tabs, plugins, connections, organization, open, home } = deps;
+  const listeners = new Set<() => void>();
+  let said = NONE;
+  let keys = new Map<AreaKey, { readonly plugin: string; readonly key: string }>();
+  // Every plugin has answered once: what is still to come of the order is waited for no longer.
+  let settled = false;
+  let read: readonly unknown[] = [];
+
+  const of = (id: TabId): AreaKey => {
+    const plugin = tabs.getSnapshot().tabs[id]?.location.route.plugin;
+    return (
+      tabs.areaOf(id) ??
+      (plugin === undefined || plugin === HOST_PLUGIN ? HOME_AREA : appArea(plugin))
+    );
+  };
+
+  const here = (): AreaKey => {
+    const { active } = tabs.getSnapshot();
+    return active === null ? HOME_AREA : of(active);
+  };
+
+  const app = (plugin: string): AppFace => {
+    const entries = plugins.getSnapshot();
+    const face = railOf(entries).find((one) => one.id === plugin);
+    if (face !== undefined) {
+      const { label, icon, image, brand } = face;
+      return { name: label, icon, image, brand };
+    }
+
+    const entry = entries.find((one) => one.id === plugin);
+    return entry === undefined
+      ? { name: plugin, icon: 'package' }
+      : { name: entry.name, icon: fallbackGlyphOf(entry), brand: entry.brand };
+  };
+
+  const openPlaces = (): readonly OpenPlace[] => {
+    const state = tabs.getSnapshot();
+    const found = new Map<AreaKey, OpenPlace>();
+    for (const id of state.order) {
+      const area = of(id);
+      const tab = state.tabs[id];
+      if (area === HOME_AREA || found.has(area)) {
+        continue;
+      }
+
+      const { route } = tab.location;
+      const { context } = tab.face;
+      const shown = shownConnectionOf(plugins.getSnapshot(), route);
+      const named =
+        context?.plugin === undefined || context.connection === undefined
+          ? undefined
+          : {
+              plugin: context.plugin.id,
+              key: context.connection.id,
+              name: context.connection.name,
+            };
+      const one = [named, shown, keys.get(area)].find(
+        (known) => known !== undefined && connectionArea(known.plugin, known.key) === area,
+      );
+      found.set(area, { area, plugin: route.plugin, ...one });
+    }
+
+    return [...found.values()];
+  };
+
+  const make = (): ShellPlaces => {
+    const state = organization?.getSnapshot();
+    const entries = plugins.getSnapshot();
+    settled ||= entries.length > 0 && entries.every(({ phase }) => phase !== 'loading');
+    const listed = connections?.getSnapshot().connections ?? [];
+    keys = new Map(
+      [...(state?.home?.rows ?? []), ...listed].map(({ plugin, key }) => [
+        connectionArea(plugin, key),
+        { plugin, key },
+      ]),
+    );
+    const next = placesOf({
+      home: state?.home,
+      connections: listed,
+      open: openPlaces(),
+      here: here(),
+      app,
+    });
+    // The order is on its way: what stood here before it came would move when it does. The place on screen is named by the row below meanwhile.
+    return state?.phase === 'asked' && !settled ? { ...next, units: NONE.units } : next;
+  };
+
+  const update = (): void => {
+    const { tabs: open_, order, active } = tabs.getSnapshot();
+    const inputs = [
+      open_,
+      order,
+      active,
+      organization?.getSnapshot(),
+      connections?.getSnapshot(),
+      plugins.getSnapshot(),
+    ];
+    if (inputs.every((one, at) => one === read[at]) && read.length > 0) {
+      return;
+    }
+
+    read = inputs;
+    const next = make();
+    if (JSON.stringify(next) !== JSON.stringify(said)) {
+      said = next;
+      tellAll(listeners);
+    }
+  };
+
+  let stops: ReadonlyArray<() => void> = [];
+  const placeOf = (id: AreaKey): Place | undefined =>
+    said.units.flatMap(({ places }) => places).find((place) => place.id === id);
+
+  return {
+    getSnapshot: () => {
+      if (listeners.size === 0) {
+        update();
+      }
+
+      return said;
+    },
+    subscribe: (listener) => {
+      const stop = addListener(listeners, listener);
+      if (stops.length === 0) {
+        stops = [tabs, plugins, connections, organization].flatMap((one) =>
+          one === undefined ? [] : [one.subscribe(update)],
+        );
+        update();
+      }
+
+      return () => {
+        stop();
+        if (listeners.size === 0) {
+          for (const end of stops) {
+            end();
+          }
+
+          stops = [];
+        }
+      };
+    },
+    of,
+    here,
+    choose: (id) => {
+      const { recent, order } = tabs.getSnapshot();
+      const last = recent.find((tab) => of(tab) === id) ?? order.find((tab) => of(tab) === id);
+      if (last !== undefined) {
+        tabs.activate(last);
+        return;
+      }
+
+      const target = placeOf(id) && keys.get(id);
+      if (target !== undefined) {
+        open(target.plugin, target.key);
+      }
+    },
+    home,
+  };
+}

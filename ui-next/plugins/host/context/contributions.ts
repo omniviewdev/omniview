@@ -392,8 +392,8 @@ export function shownConnectionOf(
 }
 
 /** The area of the window's own pages, and that of the pages of an app that are read in none of its connections. */
-const HOME_AREA: AreaKey = 'home';
-const appArea = (plugin: string): AreaKey => JSON.stringify(['app', plugin]);
+export const HOME_AREA: AreaKey = 'home';
+export const appArea = (plugin: string): AreaKey => JSON.stringify(['app', plugin]);
 
 /** The connection whose area a page is of: the one it shows, or is about (`CustomPageV1.subject`: its settings), whichever plugin draws it. */
 export function areaConnectionOf(

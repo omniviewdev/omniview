@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from 'vitest';
+import { connectionArea } from '../../../shell/core/tabs';
+import { boot, dest, doneId } from '../../../shell/core/tabs/testing';
+import {
+  connection,
+  connectionStore,
+  organizationStore,
+  pluginSource,
+  readyEntry,
+  saidOf,
+} from '../home/homeTesting';
+import { createPlaces } from './store';
+
+const pods = (cluster: string) => dest('stack', 'services', { connection: cluster });
+const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => connection('stack', key, key));
+
+function world(phase: 'asked' | 'ready' = 'ready') {
+  const { store: tabs } = boot({ home: false });
+  const said = saidOf(eight, {
+    folders: [
+      {
+        key: 'one',
+        name: 'One',
+        of: [
+          ['stack', 'b'],
+          ['stack', 'a'],
+        ],
+      },
+    ],
+  });
+  const organization = organizationStore(phase === 'ready' ? said : undefined, phase);
+  const plugins = pluginSource([]);
+  const open = vi.fn<(plugin: string, key: string) => void>();
+  const places = createPlaces({
+    tabs,
+    plugins,
+    connections: connectionStore(eight),
+    organization,
+    open,
+    home: () => undefined,
+  });
+  const told = vi.fn<() => void>();
+  places.subscribe(told);
+  const row = () => places.getSnapshot().units.map(({ places: of }) => of.map(({ name }) => name));
+  return { tabs, said, organization, plugins, open, places, told, row };
+}
+
+describe('the places of the window', () => {
+  it('follow the tabs, in the order of the host', () => {
+    const { tabs, row, places } = world();
+    tabs.open(pods('g'), { how: 'new' });
+    tabs.open(pods('a'), { how: 'new' });
+    tabs.open(pods('b'), { how: 'background' });
+    expect(row()).toEqual([['b', 'a'], ['g']]);
+    expect(places.getSnapshot().chosen?.name).toBe('a');
+  });
+
+  it('go to the tab of a place that was used last, and open none that has one', () => {
+    const { tabs, places, open } = world();
+    const first = doneId(tabs.open(pods('a'), { how: 'new' }));
+    tabs.open(dest('stack', 'service', { connection: 'a', name: 'x' }), { how: 'new' });
+    tabs.activate(first);
+    tabs.open(pods('b'), { how: 'new' });
+    places.choose(connectionArea('stack', 'a'));
+    expect(tabs.getSnapshot().active).toBe(first);
+    expect(tabs.getSnapshot().order).toHaveLength(3);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('wait for the order of the host while the plugins start, and name what is on screen', () => {
+    const { tabs, row, places, organization, said } = world('asked');
+    tabs.open(pods('a'), { how: 'new' });
+    expect(row()).toEqual([]);
+    expect(places.getSnapshot().chosen?.name).toBe('a');
+    organization.say(said);
+    expect(row()).toEqual([['a']]);
+  });
+
+  it('wait no longer once the plugins have started, or when the host cannot say it', () => {
+    const late = world('asked');
+    late.tabs.open(pods('a'), { how: 'new' });
+    late.plugins.set([readyEntry('stack', 'Stack')]);
+    expect(late.row()).toEqual([['a']]);
+    const unread = world('asked');
+    unread.tabs.open(pods('a'), { how: 'new' });
+    unread.organization.say(undefined, 'unread');
+    expect(unread.row()).toEqual([['a']]);
+  });
+
+  it('say nothing again for a tab that only has another title', () => {
+    const { tabs, told } = world();
+    const id = doneId(tabs.open(pods('a'), { how: 'new' }));
+    told.mockClear();
+    tabs.setUnsaved(id, true);
+    expect(told).not.toHaveBeenCalled();
+  });
+});

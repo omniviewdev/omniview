@@ -1,12 +1,17 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
 import type { ActivityBinding } from './ActivityIndicator';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
+import type { MenuItem } from '@omniviewdev/kit';
 import { createTreeMemory } from '@omniviewdev/kit/tree';
+import { areaTabs } from './frame/areaTabs';
+import { FrameTop } from './frame/FrameTop';
+import type { PlacesSource } from './frame/types';
 import { InspectorSlot } from './Inspector';
 import { DEFAULT_TAB_LABELS, TabLabelsContext, type TabLabels } from './labels';
+import { NEW_FRAME } from './newFrame';
 import { NoticesProvider } from './notices/context';
 import type { NoticesBindings } from './notices/host';
 import { Toasts } from './notices/Toasts';
@@ -36,6 +41,8 @@ import { TopRow } from './TopRow';
 import type { TreeIntent } from './Tree';
 import { useInspectorRoom } from './useInspectorRoom';
 import { useRegionKeys } from './useRegionKeys';
+
+const NO_ITEMS = (): readonly MenuItem[] => [];
 
 export type ShellProps = {
   /** What the tab on screen's plugin says about its frame: the regions around the page. Plain data, but for the right region's content and `onClose`; the shell reads it and knows nothing of the plugin behind it. */
@@ -116,6 +123,10 @@ export type ShellProps = {
    * name of the resource the tab is about; `icon` the glyph alone. The accessible name and the card of a tab say the whole name in every case.
    */
   readonly tabLabels?: TabLabels | undefined;
+  /** The places of the window, for its new frame (`newFrame.ts`): with them the window has the row of places over the tabs of the one on screen, and no rail. Without that frame they are not read. */
+  readonly places?: PlacesSource | undefined;
+  /** The ways of the rail, in that frame. */
+  readonly homeMenu?: (() => readonly MenuItem[]) | undefined;
 };
 
 // A page settling changes only the island. Keep the release update below the
@@ -185,6 +196,8 @@ export function Shell({
   chrome,
   activity,
   tabLabels = DEFAULT_TAB_LABELS,
+  places,
+  homeMenu = NO_ITEMS,
 }: ShellProps) {
   const { plugin, rail, sidebar, scope, pending = false, held = false, inspector } = registration;
   const ids = useId();
@@ -222,20 +235,41 @@ export function Shell({
   const drawn = room ? inspector : undefined;
   useRegionKeys(root, drawn?.onClose);
   usePanelChords(panel?.store, panel?.newSessionOf(TERMINAL_TOOL_ID)?.start);
-  useTabChords(tabs, panel?.store, onNewTab);
+  const placed = NEW_FRAME ? places : undefined;
+  // The tabs that are drawn, which the keys count.
+  const row = useMemo(
+    () => (NEW_FRAME && placed ? areaTabs(tabs, placed.of, placed.here) : tabs),
+    [placed, tabs],
+  );
+  useTabChords(row, panel?.store, onNewTab);
 
-  const hasRail = (rail !== undefined && rail.entries.length > 0) || pending || held;
+  const hasRail =
+    placed === undefined && ((rail !== undefined && rail.entries.length > 0) || pending || held);
   const hasSidebar = sidebar !== undefined || pending;
   const content = (
     <TabsProvider store={tabs}>
       <div ref={root} className={styles.window} data-shell-part="window">
-        <TopRow
-          prefix={prefix}
-          panelId={panelId}
-          onNewTab={onNewTab}
-          scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />}
-          chrome={chrome?.topBar}
-        />
+        {NEW_FRAME && placed ? (
+          <FrameTop
+            places={placed}
+            homeMenu={homeMenu}
+            row={row}
+            prefix={prefix}
+            panelId={panelId}
+            onNewTab={onNewTab}
+            scope={scope}
+            scopeLabel={`${plugin.name} scope`}
+            chrome={chrome?.topBar}
+          />
+        ) : (
+          <TopRow
+            prefix={prefix}
+            panelId={panelId}
+            onNewTab={onNewTab}
+            scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />}
+            chrome={chrome?.topBar}
+          />
+        )}
         <div
           className={styles.frame}
           data-shell-part="frame"

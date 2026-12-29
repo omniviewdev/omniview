@@ -201,7 +201,11 @@ const browserSetup = ['./ui-next/test-setup.ts'];
 export default defineConfig({
   root: uiNextRoot,
   // The profiling hook (ui-next/perf/wkperf.tsx) exists only in the profiling build: OMNIVIEW_WKPERF=1, set by `task build:wkperf` together with the host's wkperf tag.
-  define: { OMNIVIEW_WKPERF_BUILD: JSON.stringify(process.env.OMNIVIEW_WKPERF === '1') },
+  // The window's new frame (ui-next/shell/newFrame.ts) exists only in a build made with OMNIVIEW_NEW_FRAME=1, and in no release.
+  define: {
+    OMNIVIEW_WKPERF_BUILD: JSON.stringify(process.env.OMNIVIEW_WKPERF === '1'),
+    OMNIVIEW_NEW_FRAME: JSON.stringify(process.env.OMNIVIEW_NEW_FRAME === '1'),
+  },
   // Source transforms must not recompile generated optimized dependencies.
   cacheDir: ownedViteCacheDirectory
     ? path.join(ownedViteCacheDirectory, 'node_modules', '.vite')
