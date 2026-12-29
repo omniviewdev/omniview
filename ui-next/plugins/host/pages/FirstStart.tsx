@@ -1,4 +1,4 @@
-import { ErrorBody, PageHeader, ViewFrame } from '@omniviewdev/kit';
+import { ErrorBody, PageHeader, Stack } from '@omniviewdev/kit';
 import { useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { useReportSettled } from '../../../shell';
 import { UpdatesContext } from '../../../shell/updates/context';
@@ -36,12 +36,13 @@ export default function FirstStart(props: FirstStartProps): ReactNode {
   );
 }
 
-/** A state whose one command leads somewhere else, which a list page has no place for: the title over the kit's state with its button. */
+/** A state whose one command leads somewhere else, which a list page has no place for: the title over the kit's state with its button, in the inset the pane gives. */
 function StatePage({ title, children }: { readonly title: string; readonly children: ReactNode }) {
   return (
-    <ViewFrame label={`${title} content`} header={<PageHeader title={title} />}>
+    <Stack gap={12}>
+      <PageHeader title={title} />
       {children}
-    </ViewFrame>
+    </Stack>
   );
 }
 

@@ -4,7 +4,7 @@ import { HomeContent, type HomeProblems } from '../home/homePage';
 import styles from './NoTabs.module.css';
 
 // What the island shows when no tab is open and the plugins have settled: the Home page (`homePage.tsx`, the same content the Home tab draws) with the line that says so (ch16 S8, amended by decision A17: the window is empty,
-// not refilled, when the last tab closes, and it says where to go from here). What that page has and lacks against the mock's Home is written in `Home.tsx`; this file adds what is the empty window's own: its inset and the
+// not refilled, when the last tab closes, and it says where to go from here). What that page has and lacks against the mock's Home is written in `Home.tsx`; this file adds what is the empty window's own: the
 // part the shell's probes read.
 
 type NoTabsProps = {
