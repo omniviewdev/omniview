@@ -267,8 +267,6 @@ export function createConnectionsStore(
   // What the host said in the last read that worked, and how reading has gone.
   let host: readonly HostConnection[] = [];
   let hasLoaded = false;
-  // How many reads said a list: one that failed leaves the rows as they were.
-  let lists = 0;
   let didFail = false;
   let reading: readonly string[] | undefined;
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
@@ -297,6 +295,8 @@ export function createConnectionsStore(
   // `version` counts what may have changed the host under a read in flight, and `shared` is the read that a call may share (the one that began at the version the host is at).
   let started = 0;
   let newest = 0;
+  // The ask whose list was taken last: the rows say something of what happened after a read was asked only where it is of a later one. A read that failed leaves them as they were.
+  let listedAt = 0;
   let version = 0;
   let shared: Read | undefined;
   /** The reads that wait to ask again (`states`), each with the number of its last ask and what ends the wait with nothing more to ask. */
@@ -367,7 +367,6 @@ export function createConnectionsStore(
     if (answer === undefined) {
       didFail = true;
     } else {
-      lists += 1;
       didFail = false;
       host = moves?.note(answer, host) ?? answer;
     }
@@ -475,6 +474,7 @@ export function createConnectionsStore(
       apply(answer, read.said);
       // A read that only failed ends no wait: the one that waits may still get the list.
       if (answer !== undefined) {
+        listedAt = read.number;
         endWaitsBefore(read.number);
       }
     }
@@ -678,7 +678,7 @@ export function createConnectionsStore(
       : outcome;
 
   /**
-   * For a start whose answer was lost, after the read that followed it: reads the list again until one that landed after the start says that the host is about it no longer. It ends too where another start took its place, where the window is
+   * For a start whose answer was lost, after the read that followed it: reads the list again until one that was asked after the start says that the host is about it no longer. It ends too where another start took its place, where the window is
    * gone, and where the reads go on saying nothing.
    */
   const awaitList = async (
@@ -689,27 +689,25 @@ export function createConnectionsStore(
     taken: Promise<ConnectOutcome> | undefined,
   ): Promise<void> => {
     let unsaid = 0;
-    // A plugin whose first list has not come again (its process was started anew) has no row, which is no word of the start.
-    const atItStill = (): boolean => isReading({ reading, connections: host }, plugin);
+    const row = () => host.find((entry) => entry.plugin === plugin && entry.key === key);
+    // No word of the start: a plugin whose first list has not come again (its process was started anew) has no row, and an `unanswered` row says only that the plugin was silent.
+    const saysNothing = (): boolean =>
+      isReading({ reading, connections: host }, plugin) || row()?.unanswered === true;
     for (
       let wait = LOST_FIRST_MS;
       attached > 0 && takeovers.get(id) === taken && unsaid < LOST_READS;
       wait = Math.min(wait * 2, LOST_LAST_MS)
     ) {
-      if (
-        lists > since &&
-        !atItStill() &&
-        host.find((entry) => entry.plugin === plugin && entry.key === key)?.state !== 'connecting'
-      ) {
+      if (listedAt > since && !saysNothing() && row()?.state !== 'connecting') {
         return;
       }
 
       // A list asked for later ends the wait, and so does the window that goes: then there is nothing to ask.
       if (await pause(wait, started)) {
-        const landed = lists;
+        const asked = started;
         version += 1;
         await refresh();
-        unsaid = lists > landed && !atItStill() ? 0 : unsaid + 1;
+        unsaid = listedAt > asked && !saysNothing() ? 0 : unsaid + 1;
       }
     }
   };
@@ -723,7 +721,7 @@ export function createConnectionsStore(
     prior: ReturnType<typeof rowOf>,
   ): Promise<ConnectOutcome> => {
     let outcome: ConnectOutcome;
-    let before: number;
+    let asked: number;
     let runs: Promise<ConnectOutcome> | undefined = ended(
       plugin,
       key,
@@ -741,11 +739,11 @@ export function createConnectionsStore(
           : first;
       // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
       version += 1;
-      before = lists;
+      asked = started;
       await refresh();
       // The start whose answer this is: the one that was waited for, or the one after a sign-in.
       if (unheard.has(outcome)) {
-        await awaitList(plugin, key, id, before, takeovers.get(id));
+        await awaitList(plugin, key, id, asked, takeovers.get(id));
       }
 
       // A person started over meanwhile: the host ended this start for that one.
@@ -767,8 +765,8 @@ export function createConnectionsStore(
     }
 
     // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
-    // A read that did not land left the rows of before the start, which say nothing of how it ended.
-    const row = lists > before ? rowOf(plugin, key) : undefined;
+    // Where no list asked after the start has landed, the rows say nothing of how it ended.
+    const row = listedAt > asked ? rowOf(plugin, key) : undefined;
     // A start that was cancelled where the row still holds the failure of the attempt before ended in that it was cancelled. A new failure is told.
     const isOld =
       outcome.status === 'failed' &&
@@ -971,15 +969,18 @@ export function createConnectionsStore(
       try {
         await api.cancel?.(plugin, key);
       } catch (error) {
-        takenBack.delete(id);
-        if (marks.has(id)) {
-          kept.set(
-            id,
-            parseAppError(error).code === 'DECLINED'
-              ? NOT_CANCELLED
-              : verbFailure(error, NOT_CANCELLED),
-          );
-          publish();
+        // A lost answer does not say whether the host took the cancel: the row says nothing of it, and the start stays taken back, for where its own answer is lost too.
+        if (!isLost(error)) {
+          takenBack.delete(id);
+          if (marks.has(id)) {
+            kept.set(
+              id,
+              parseAppError(error).code === 'DECLINED'
+                ? NOT_CANCELLED
+                : verbFailure(error, NOT_CANCELLED),
+            );
+            publish();
+          }
         }
       }
 

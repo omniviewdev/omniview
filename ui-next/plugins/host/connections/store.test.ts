@@ -1092,6 +1092,100 @@ describe('connect', () => {
     expect(world.reads).toHaveLength(2);
   });
 
+  it('does not take a list that was asked before a start whose answer was lost as word of it', async () => {
+    const world = build();
+    world.store.attach();
+    await flush();
+    const before: Answer = { acme: [record('main', 'Main', 'DISCONNECTED')] };
+    world.reads[0].resolve(before);
+    await flush();
+    void world.store.refresh();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[1].resolve(before);
+    await flush();
+    world.reads[2].reject(new Error('the host is not there'));
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
+    await flush();
+    world.reads[3].resolve(connected);
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('does not tell the failure of a list that was asked before a start as how the start ended', async () => {
+    const world = build();
+    const before: Answer = { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] };
+    await loadedWith(world, before);
+    void world.store.refresh();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].resolve({ status: 'CONNECTED' });
+    await flush();
+    world.reads[1].resolve(before);
+    await flush();
+    world.reads[2].reject(new Error('the host is not there'));
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  /** A list whose row says only that the plugin did not say the state in time. */
+  const silent = (): Answer => ({
+    acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), unanswered: true }],
+  });
+
+  it('waits on a row that only says its plugin was silent, which is no word of a start whose answer was lost', async () => {
+    expect(await lost([silent(), connected])).toEqual({ status: 'connected' });
+  });
+
+  it('tells what such a row says once thirty reads have said nothing else', async () => {
+    expect(await lost(Array.from({ length: 31 }, silent))).toMatchObject({
+      status: 'failed',
+      state: 'unreachable',
+    });
+  });
+
+  it.each([
+    [
+      'says nothing of a cancel whose own answer was lost',
+      new TypeError('Failed to fetch'),
+      undefined,
+    ],
+    [
+      'says of a cancel that the host refused',
+      wails(envelope({ code: 'DECLINED' })),
+      'Not cancelled',
+    ],
+  ])('%s', async (_, answer, reason) => {
+    const world = build({}, { cancel: async () => Promise.reject(answer) });
+    world.store.attach();
+    await flush();
+    world.reads[0].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    void world.store.cancel('acme', 'main');
+    await flush();
+    world.reads[1].resolve(pending);
+    await flush();
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connecting', reason });
+
+    // The start's own answer is lost too: only a cancel that the host may have taken makes it a cancelled one.
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+    expect(outcome.value()).toMatchObject({ status: 'failed' });
+    expect('cancelled' in (outcome.value() ?? {})).toBe(reason === undefined);
+  });
+
   it('stays cancelled where a person took back a start whose answer was lost', async () => {
     const world = build({}, { cancel: async () => undefined });
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
