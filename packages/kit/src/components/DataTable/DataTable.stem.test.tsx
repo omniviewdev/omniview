@@ -1,4 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { DataTable } from './DataTable';
@@ -60,6 +61,13 @@ function laid() {
   });
   return {
     room,
+    observed(then: () => void) {
+      for (const callback of watched) {
+        callback([], Object.create(null));
+      }
+
+      then();
+    },
     resized() {
       act(() => {
         for (const callback of watched) {
@@ -120,6 +128,29 @@ describe('the stems of a column that says its texts', () => {
     page.room.size = '20px';
     page.resized();
     expect(stems(view.container)).not.toContain(false);
+  });
+
+  it('are written on the names in the resize callback itself, which renders nothing there', () => {
+    const page = laid();
+    let commits = 0;
+    const view = render(
+      <Profiler
+        id="table"
+        onRender={() => {
+          commits += 1;
+        }}
+      >
+        {table(rowsOf(['omni-grafana', 'omni-operator']))}
+      </Profiler>,
+    );
+    page.room.width = 90;
+    const before = commits;
+    let inside: { readonly commits: number; readonly cut: readonly boolean[] } | undefined;
+    // Outside `act`: what has happened when the observer's callback returns.
+    page.observed(() => {
+      inside = { commits, cut: stems(view.container) };
+    });
+    expect(inside).toEqual({ commits: before, cut: [true, true] });
   });
 
   it('leave every name able to show itself whole when it is clipped', () => {
