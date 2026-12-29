@@ -6,4 +6,4 @@ audience: plugin-author
 instead: `ListFilterInspector` or `ListFilterBar`
 ---
 
-`QuickFilters` and the `quickFilters` property of `DataView` will be removed in 0.38.
+`QuickFilters` and the `quickFilters` property of `DataView` will be removed in 0.39.
