@@ -59,7 +59,7 @@ A person binds both through the same credential service, and is asked for the sa
 - SDK registration binds utility consumers to resource connection context. A direct provider map does not reproduce that binding by itself.
 - `ui-next/plugins/loader/importBundle.ts`: an installed bundle and a development one load through SystemJS, separate from backend execution.
 - `ui-next/plugins/loader/pluginStore.ts`: reads the installed plugins, loads their interfaces and keeps their contributions; validation and ordering must remain shared.
-- `main.go`, `backend/pkg/plugin/plugin_asset_handler.go`, and release workflows: host embeds its frontend; installed plugin assets come from profile storage. Built-in asset packaging needs an explicit production path.
+- `main.go`, `backend/host`, `backend/pkg/plugin/plugin_asset_handler.go`, and release workflows: host embeds its frontend; installed plugin assets come from profile storage. Built-in asset packaging needs an explicit production path.
 
 ## Code organization
 

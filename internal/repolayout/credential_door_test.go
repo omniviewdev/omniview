@@ -29,6 +29,8 @@ const (
 	modulePath      = "github.com/omniviewdev/omniview/"
 	storeImportPath = modulePath + "internal/credentialstore"
 	keyImportPath   = modulePath + "internal/keycustody"
+	// hostDirectoryName is the package that composes the host.
+	hostDirectoryName = "backend/host"
 	// wiringDirectory is the package that chooses the custody and opens the store.
 	wiringDirectory = "backend/pkg/credentials"
 )
@@ -119,7 +121,7 @@ func credentialImportAllowances() []importAllowance {
 		"the store or its key itself reads what an uninstalled plugin's records left to whoever installs the same plugin ID again. Go " +
 		"through the door: credentials.Wire returns the records."
 	const hostOnly = "The package holds how the host asks a person, ends and replaces itself: only the host's composition uses it. Declare the interface " +
-		"you need where you need it, and let main give it to you."
+		"you need where you need it, and let the composition give it to you."
 	return []importAllowance{
 		{
 			pkg: "internal/credentialstore",
@@ -154,29 +156,36 @@ func credentialImportAllowances() []importAllowance {
 			},
 		},
 		{
-			// "." stands for the composition of the host until it is backend/host; it then replaces "." here.
+			// The composition can reach the credential store, so who may import it is held as tight: the entry point alone.
+			pkg: hostDirectoryName,
+			why: "The composition of the host holds what only package main may start: its import of the credential wiring is " +
+				"allowed because nothing else can reach it.",
+			production: map[string]string{".": "the entry point"},
+			tests:      map[string]string{},
+		},
+		{
 			pkg: wiringDirectory,
 			why: "The package can open the credential store: only the host's composition may reach it. Take the " +
 				"credential records that credentials.Wire returned to it.",
-			production: map[string]string{".": "the composition of the host"},
+			production: map[string]string{hostDirectoryName: "the composition of the host"},
 			tests:      map[string]string{},
 		},
 		{
 			pkg:        "backend/pkg/quit",
 			why:        hostOnly,
-			production: map[string]string{".": "the composition of the host"},
+			production: map[string]string{hostDirectoryName: "the composition of the host"},
 			tests:      map[string]string{},
 		},
 		{
 			pkg:        "backend/pkg/signalshost",
 			why:        hostOnly,
-			production: map[string]string{".": "the composition of the host"},
+			production: map[string]string{hostDirectoryName: "the composition of the host"},
 			tests:      map[string]string{},
 		},
 		{
 			pkg:        "backend/pkg/update",
 			why:        hostOnly,
-			production: map[string]string{".": "the composition of the host"},
+			production: map[string]string{hostDirectoryName: "the composition of the host"},
 			tests:      map[string]string{},
 		},
 	}
@@ -347,7 +356,8 @@ func TestTheAuditOfWhatIsNamedFindsEveryWayToNameAConstructor(t *testing.T) {
 func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *testing.T) {
 	allowances := credentialImportAllowances()
 	today := map[string][]string{
-		"main.go": {
+		"main.go": {modulePath + hostDirectoryName},
+		"backend/host/host.go": {
 			modulePath + wiringDirectory, modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost",
 			modulePath + "backend/pkg/update",
 		},

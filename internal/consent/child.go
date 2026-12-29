@@ -36,7 +36,7 @@ const (
 	dragHeight = 28
 	// halves is the number of equal parts that centering splits a span into.
 	halves = 2
-	// The host window's colour (main.go): the first frame is never white.
+	// The host window's colour (backend/host): the first frame is never white.
 	backgroundRed   = 13
 	backgroundGreen = 17
 	backgroundBlue  = 23

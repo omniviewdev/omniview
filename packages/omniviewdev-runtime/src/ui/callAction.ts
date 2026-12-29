@@ -114,7 +114,7 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
  * nothing is invalidated afterwards (a page that wants fresh data asks for it), and the caller shows failures instead of the runtime raising a notification. The host leaves quiet reads out of activity
  * and applies its activity policy to other actions. Each call asks the host: none is shared with another, retried or remembered by the runtime. A value that must not
  * outlive the press that asked for it, such as a stored secret shown on request or a credential typed into a form, is therefore held by the component that asked and by nothing else. That depends on one guard outside this
- * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestWailsApplicationsKeepPrivateDataOutOfLogs`, root package, fails when it
+ * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestWailsApplicationsKeepPrivateDataOutOfLogs`, `internal/repolayout`, fails when it
  * does; `credential_service_types.go` gives the reason). Re-check that line of Wails (`messageprocessor_call.go`, "Binding call complete") whenever Wails is upgraded.
  *
  * An action of the plugin itself (`PluginActionRequest`) says an empty connection and names no resource and no type. Only a page that declares `scope: 'plugin'` may send one: the window refuses it from any other page with FORBIDDEN. Nothing needs to be connected for it, and the plugin's handler has no client of any connection.

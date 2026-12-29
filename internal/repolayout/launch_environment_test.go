@@ -113,7 +113,7 @@ func firstStatementRecords(mainFunc *ast.FuncDecl) error {
 func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.T) {
 	var files []string
 	// The host's packages that were once files of package main are held to the same rule as the root.
-	for _, directory := range []string{".", "backend/pkg/credentials", "backend/pkg/opener", "backend/pkg/quit", "backend/pkg/signalshost", "backend/pkg/update", "backend/window", "internal/instance", "internal/ownservers", "internal/telemetry", "internal/telemetry/reportwindow", "backend/pkg/plugin", "backend/pkg/checks/desktop", "internal/wkperf"} {
+	for _, directory := range []string{".", "backend/host", "backend/pkg/credentials", "backend/pkg/opener", "backend/pkg/quit", "backend/pkg/signalshost", "backend/pkg/update", "backend/window", "internal/instance", "internal/ownservers", "internal/telemetry", "internal/telemetry/reportwindow", "backend/pkg/plugin", "backend/pkg/checks/desktop", "internal/wkperf"} {
 		found, err := filepath.Glob(filepath.Join(repositoryRoot(), directory, "*.go"))
 		require.NoError(t, err)
 		require.NotEmpty(t, found, directory)
@@ -131,6 +131,7 @@ func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.
 		sources[filepath.ToSlash(relative)] = string(source)
 	}
 	require.Contains(t, sources, "main.go")
+	require.Contains(t, sources, "backend/host/host.go")
 	require.NoError(t, launchRecordedFirst(sources))
 
 	// Controls, the other half: each faulty copy turns the check red.
