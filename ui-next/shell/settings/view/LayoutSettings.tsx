@@ -30,6 +30,9 @@ function PageRow({
   const { layout, writable } = useSyncExternalStore(store.subscribe, () =>
     store.snapshot(page.page),
   );
+  const unreadable = useSyncExternalStore(store.subscribe, store.unreadable);
+  // The first read is out: none is chosen, and none can be, because the store would drop the choice.
+  const reading = !writable && !unreadable;
   return (
     <SettingsRow
       label={page.title}
@@ -38,12 +41,17 @@ function PageRow({
         store.write(page.page, undefined);
       }}
       resetLabel={`Reset ${page.title} layout`}
-      disabledReason={writable ? undefined : 'The layout could not be read.'}
+      disabledReason={unreadable ? 'The layout could not be read.' : undefined}
     >
       <SegmentedControl
         label={page.title}
-        options={page.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }))}
-        value={layoutOn(page, layout)}
+        options={page.layouts.map(({ id, label, icon }) => ({
+          value: id,
+          label,
+          icon,
+          disabledReason: reading ? 'The layout is being read.' : undefined,
+        }))}
+        value={reading ? '' : layoutOn(page, layout)}
         onValueChange={(next) => {
           store.write(page.page, next);
         }}

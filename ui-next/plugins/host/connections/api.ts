@@ -4,6 +4,10 @@ import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 // The credential service's binding is the host's own, not exported from the runtime that plugins import: it is imported by its path, as the Credentials page imports it (`shell/credentials-page/service.ts`).
 import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { openExternal } from '../../../shell/openExternal';
+import { organizationHost } from '../organization/api';
+import type { OrganizationApi } from '../organization/store';
+import type { ConnectionLooksApi } from './identityEdits';
+import { productionLooks } from './looksApi';
 import { clearOffered } from './history';
 import {
   SIGN_IN_EVENTS,
@@ -34,7 +38,7 @@ export type StateRecord = {
   readonly readinessError?: AppError | undefined;
   /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
   readonly readinessSince?: string | undefined;
-  /** The `readinessError` says only that the plugin did not say the state in time (`ConnectionState.unanswered`). */
+  /** The plugin did not say the state now (it was silent, or answered an error): `readinessError` says why, and the next read may have an answer (`ConnectionState.unanswered`). */
   readonly unanswered?: boolean | undefined;
   /** What the start that runs, or the last check of a connection that is started, waits for: `login`, else `connecting` (`ConnectionState.pending`). */
   readonly pending?: string | undefined;
@@ -81,6 +85,8 @@ export type SeenMoves = {
 };
 
 export type ConnectionsApi = SignInSource & {
+  /** What the host says of the connections as a person organized them. Absent: it says nothing. */
+  readonly organization?: OrganizationApi | undefined;
   readonly seenMoves?: SeenMoves | undefined;
   /**
    * Signs a connection in through its plugin's issuer that signs in its connections (`CredentialService.SignInConnection`): the host opens the sign-in page in the browser and tells every window the code (`signIn.ts`). Resolves when the host tells
@@ -127,6 +133,8 @@ export type ConnectionsApi = SignInSource & {
   readonly onSync: (plugin: string, listener: () => void) => () => void;
   /** The history of a connection that a removal may clear. Absent: a removal offers nothing of it. */
   readonly history?: ConnectionHistoryApi | undefined;
+  /** How each connection looks (`identityEdits.ts`). Absent: the host keeps no looks. */
+  readonly looks?: ConnectionLooksApi | undefined;
 };
 
 /** What the host says of sign-ins (`credential/sign_in_prompted`, `credential/sign_in_ended`), read by `signInNoticeOf`. */
@@ -148,6 +156,7 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionApi: ConnectionsApi = {
+  organization: organizationHost,
   states: async () => ResourceClient.GetAllConnectionStates(),
   reading: async () => ResourceClient.ReadingConnections(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
@@ -179,6 +188,7 @@ export const productionApi: ConnectionsApi = {
     Events.On(`${plugin}/connection/sync`, () => {
       listener();
     }),
+  looks: productionLooks,
   history: {
     offer: async (plugin, key) =>
       clearOffered(await GraphHistoryAdminClient.ListClearable(), plugin, key),

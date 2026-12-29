@@ -36,7 +36,9 @@ const FAILED = 'The browser did not open';
 export function ExternalLink({ address, children, ...rest }: ExternalLinkProps) {
   const open = useLinkHandler()?.external;
   const [said, say] = useState<{ readonly text: string; readonly failed: boolean }>();
-  const href = externalURL(address);
+  const opened = externalURL(address);
+  // The same string where it can be: the address may be long, and be named often.
+  const href = opened === address ? address : opened;
   const go = () => {
     say(undefined);
     void open?.(href).then(

@@ -23,6 +23,7 @@ export type ViewFrameProps = {
  * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. The frame owns its 12 px inline inset and
  * the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. The parent adds no inline inset (the host's `frame` layout).
  * The header has 12 px under it, or 2 when a strip follows: the strip's own 6 px of air make the 8 px between the header's last line and the faces.
+ * The frame alone owns the space between the chrome and the body and under the body: under a strip the content stands 8 px below it, filling or scrolling, and under the body there are 12 px. A view adds no outer inset of its own.
  *
  * Build a large view with this, not with a scrolling page: put the title, the actions and the tabs in `header` and `tabs`, the active section in `children`. A section that is itself a
  * virtualized table sets `fill` and lets the table scroll; a section that is a document leaves `fill` off and the frame scrolls it. Never nest a second scroller around a section.

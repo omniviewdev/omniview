@@ -1120,24 +1120,40 @@ func predispatchSnapshot(err error, requestID string) ActionSnapshot {
 }
 
 func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
-	if snapshot.Event.Error != nil && deniedBeforeDispatch(snapshot.Event.Error.Code) {
-		presentation := snapshot.Event.Activity
-		if snapshot.Event.Error.Code == actionDeclinedCode {
-			// The saved reason is what tells the person's own no from a policy's.
-			said := recording.Current().Presentation
-			if presentation != nil {
-				said = *presentation
-			}
-			said.Details = hostactivity.QuestionDeclined
-			presentation = &said
-		} else if said := recording.Current().Presentation; presentation == nil && hostactivity.SaidYes(said.Message) {
-			said.Message, said.Details = snapshot.Event.Error.Detail, said.Message
-			presentation = &said
-		}
-		denyRecording(recording, presentation)
+	// What the host itself did not send is denied too, whatever its class: the reason is the host's to say.
+	if snapshot.Event.Error != nil && (snapshot.Event.notSent || deniedBeforeDispatch(snapshot.Event.Error.Code)) {
+		denyRecording(recording, deniedPresentation(recording, snapshot))
 		return
 	}
 	recordActionSnapshot(recording, snapshot)
+}
+
+// deniedPresentation is what the record of a run that was denied says, nil for what it says already.
+func deniedPresentation(recording Recording, snapshot ActionSnapshot) *resourcev2.ActivityPresentation {
+	presentation := snapshot.Event.Activity
+	if snapshot.Event.Error.Code == actionDeclinedCode {
+		// The saved reason is what tells the person's own no from a policy's.
+		said := recording.Current().Presentation
+		if presentation != nil {
+			said = *presentation
+		}
+		said.Details = hostactivity.QuestionDeclined
+		return &said
+	}
+	if presentation != nil {
+		return presentation
+	}
+	said := recording.Current().Presentation
+	switch {
+	case hostactivity.SaidYes(said.Message):
+		said.Message, said.Details = snapshot.Event.Error.Detail, said.Message
+	case snapshot.Event.notSent:
+		// The host's own reason: the record, and that of a batch, is all that says it of a run whose caller was answered before.
+		said.Message = snapshot.Event.Error.Detail
+	default:
+		return nil
+	}
+	return &said
 }
 
 func cancelledActionEvent() ActionEventDTO {

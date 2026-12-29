@@ -10,9 +10,10 @@ import {
   type IconName,
   type InspectorPanelProps,
   type InspectorPanelRow,
+  Avatar,
 } from '@omniviewdev/kit';
 import type { GraphHistoryTypeState } from '@omniviewdev/runtime/models';
-import { connectionVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { connectionIdentity, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { copyToClipboard } from '../../shell/panel/logs/clipboard';
 import { bytesText } from '../../shell/settings/view/compactionCost';
@@ -220,14 +221,11 @@ function ConnectionCard({ state, say }: { readonly state: GraphSnapshot; readonl
     <InspectorPanel
       title={connectionName(state)}
       icon="server"
-      {...(current === undefined
-        ? {}
-        : {
-            visual: {
-              visual: connectionVisualKey(current.plugin, current.key),
-              fallback: 'server' as const,
-            },
-          })}
+      lead={
+        current === undefined ? undefined : (
+          <Avatar identity={connectionIdentity(current)} size={20} />
+        )
+      }
       stateMark={<RecordingStatus state={state} />}
       rows={connectionRows(state, say)}
     >

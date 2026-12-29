@@ -211,7 +211,7 @@ export type PluginChoice = {
   readonly state: 'ready' | 'unread' | 'failed';
   /** The keys of the connections the window has read for the plugin. */
   readonly keys: readonly string[];
-  /** The key of the connection the plugin was last shown in, in this window. */
+  /** The key of the connection of the plugin that was opened last, in any window. */
   readonly last: string | undefined;
 };
 
@@ -504,13 +504,7 @@ export function createContributions({
     const route = routeOfKey(published);
     const connection = route === undefined ? undefined : connectionOf(route);
     const lane = laneNameOf(frames.get(published)?.scope);
-    // Of a connection that the list does not have, a lane says what the plugin has in its place ("Loading…", "Choose connection").
-    if (
-      route !== undefined &&
-      connection !== undefined &&
-      typeof lane === 'string' &&
-      names.has(route.plugin, connection)
-    ) {
+    if (route !== undefined && connection !== undefined && typeof lane === 'string') {
       names.learn(route.plugin, connection, lane);
     }
   };
@@ -552,6 +546,8 @@ export function createContributions({
           ? undefined
           : (names.named(route.plugin, connection) ??
             (lane === null ? undefined : names.get(route.plugin, connection, lane)));
+      // What a tab is saved with as the name of its connection: the host's own, never what a page said.
+      const given = connection === undefined ? undefined : names.named(route.plugin, connection);
       const scope = connection === undefined ? undefined : { id: connection, label: name ?? '' };
       const facets = name === undefined ? [] : [name];
       if (entry.phase !== 'ready') {
@@ -567,7 +563,7 @@ export function createContributions({
           path: [entry.name],
           scope,
           facets,
-          context: tabContextOf({ entry, connection, connectionName: name }),
+          context: tabContextOf({ entry, connection, connectionName: given }),
           ...standIn,
         };
       }
@@ -589,7 +585,7 @@ export function createContributions({
           context: tabContextOf({
             entry,
             connection,
-            connectionName: name,
+            connectionName: given,
             resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) },
             about: frame?.about,
           }),
@@ -606,7 +602,7 @@ export function createContributions({
             name,
             iconOfOverview(contribution, pageOf(contribution, route), found.definition),
           ),
-          context: tabContextOf({ entry, connection, connectionName: name }),
+          context: tabContextOf({ entry, connection, connectionName: given }),
         };
       }
 
@@ -632,7 +628,7 @@ export function createContributions({
           context: tabContextOf({
             entry,
             connection: found.scope === 'plugin' ? undefined : connection,
-            connectionName: name,
+            connectionName: given,
             ...(found.definition === undefined
               ? {}
               : {
@@ -686,7 +682,7 @@ export function createContributions({
               ),
         scope,
         facets,
-        context: tabContextOf({ entry, connection, connectionName: name, about: frame?.about }),
+        context: tabContextOf({ entry, connection, connectionName: given, about: frame?.about }),
       };
     },
     availability: (route) => {

@@ -196,6 +196,7 @@ export const entries = {
     guidance: [
       'Give each option a color from the data palette and a name such as “Blue” as its label. Name the group with label, or put it in a Field.',
       'Own value; null means the default color and checks nothing. onValueChange is not called for the color that is already chosen.',
+      'Give palette for another set of hues: tone for the eight visual tones, identity for the fills of an identity. Give auto for the choice of no color of one’s own, which shows the color that would then be used.',
       'The chosen swatch shows a ring and a check mark, so color is never the only cue. The group is one Tab stop; arrows only move focus, and Enter or Space chooses.',
       'A swatch with disabledReason stays reachable and explains itself in its tooltip and description. Offer the command that returns to the default color beside the picker.',
     ],

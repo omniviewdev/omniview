@@ -1366,6 +1366,7 @@ const (
 	SpanResourceGetActions                                           = "resource.get_actions"
 	SpanResourceGetAllConnectionStates                               = "resource.get_all_connection_states"
 	SpanResourceGetConnection                                        = "resource.get_connection"
+	SpanResourceGetConnectionLook                                    = "resource.get_connection_look"
 	SpanResourceGetConnectionMetadata                                = "resource.get_connection_metadata"
 	SpanResourceGetHealth                                            = "resource.get_health"
 	SpanResourceGetRelationships                                     = "resource.get_relationships"
@@ -1385,6 +1386,7 @@ const (
 	SpanResourceLoadConnections                                      = "resource.load_connections"
 	SpanResourceMutate                                               = "resource.mutate"
 	SpanResourceNativeQuery                                          = "resource.native_query"
+	SpanResourceOfferConnectionTone                                  = "resource.offer_connection_tone"
 	SpanResourceProviderRequest                                      = "resource.provider.request"
 	SpanResourceQueryOnce                                            = "resource.query_once"
 	SpanResourceRefreshConnectionMetadata                            = "resource.refresh_connection_metadata"
@@ -1398,6 +1400,7 @@ const (
 	SpanResourceRetryConnectionSources                               = "resource.retry_connection_sources"
 	SpanResourceSaveConnectionProfile                                = "resource.save_connection_profile"
 	SpanResourceScopeValues                                          = "resource.scope_values"
+	SpanResourceSetConnectionIdentity                                = "resource.set_connection_identity"
 	SpanResourceSourceOpen                                           = "resource.source_open"
 	SpanResourceSourceSnapshot                                       = "resource.source_snapshot"
 	SpanResourceStartConnection                                      = "resource.start_connection"
@@ -1778,6 +1781,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceGetActions:                                           {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
 	SpanResourceGetAllConnectionStates:                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrProbeWorkload, AttrPyroscopeProfileID},
 	SpanResourceGetConnection:                                        {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
+	SpanResourceGetConnectionLook:                                    {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceGetConnectionMetadata:                                {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceGetHealth:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
 	SpanResourceGetRelationships:                                     {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
@@ -1797,6 +1801,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceLoadConnections:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceMutate:                                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
 	SpanResourceNativeQuery:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
+	SpanResourceOfferConnectionTone:                                  {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceProviderRequest:                                      {AttrAttempt, AttrErrorType, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrErrorCode, AttrOpName, AttrOutcome, AttrResourceKindSafe, AttrPluginIDSnake},
 	SpanResourceQueryOnce:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanResourceRefreshConnectionMetadata:                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
@@ -1810,6 +1815,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceRetryConnectionSources:                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceSaveConnectionProfile:                                {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceScopeValues:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
+	SpanResourceSetConnectionIdentity:                                {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceSourceOpen:                                           {AttrAttempt, AttrErrorType, AttrErrorClassSnake, AttrHTTPResponseStatusCode, AttrConnectionPresent, AttrErrorCode, AttrErrorGoType, AttrOutcome, AttrResourceKindSafe, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
 	SpanResourceSourceSnapshot:                                       {AttrAttempt, AttrErrorType, AttrHTTPResponseStatusCode, AttrErrorCode, AttrResourceKindSafe, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrStage},
 	SpanResourceStartConnection:                                      {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID},
@@ -1909,6 +1915,8 @@ const (
 	MetricPluginProcessMemoryRssUnit          = "By"
 	MetricPluginQuarantines                   = "omniview.plugin.quarantines"
 	MetricPluginQuarantinesUnit               = "{quarantine}"
+	MetricPluginSessionsUnreferenced          = "omniview.plugin.sessions.unreferenced"
+	MetricPluginSessionsUnreferencedUnit      = "{session}"
 	MetricPluginStreamEvents                  = "omniview.plugin.stream.events"
 	MetricPluginStreamEventsUnit              = "{event}"
 	MetricProcessCPUUtilization               = "omniview.process.cpu.utilization"
@@ -2045,6 +2053,7 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricPluginProcessCPUTime:            {AttrPlugin},
 	MetricPluginProcessMemoryRss:          {AttrPlugin},
 	MetricPluginQuarantines:               {AttrPlugin},
+	MetricPluginSessionsUnreferenced:      {AttrPluginID},
 	MetricPluginStreamEvents:              {},
 	MetricProcessCPUUtilization:           {AttrProcessType, AttrAppState},
 	MetricProcessCPUTime:                  {},

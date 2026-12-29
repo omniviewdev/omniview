@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -93,5 +94,23 @@ func TestDelegatedSchemaAuthorityRequiresGrantedResourceType(t *testing.T) {
 		require.False(t, actions.DelegatedResourceAllowed(delegation, operation, target), "schema document identity cannot act as connection-wide catalog access")
 		target.ResourceType = "secret/items"
 		require.False(t, actions.DelegatedResourceAllowed(delegation, operation, target), "shared group/version content does not grant another target")
+	}
+}
+
+// Flux acts on a cluster of Kubernetes, and has a connection of its own with the same id: the question is about the cluster.
+func TestAQuestionOfAnAgentNamesTheOwnerOfTheConnection(t *testing.T) {
+	a, cfg, _, parent := authorityFixture(t)
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "flux", ConnectionID: "cluster"}, actions.AccessAllowed))
+	allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "cluster"})
+	borrowed := ToolInfo{MCPName: "flux_suspend", PluginID: "flux", Name: "suspend", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
+	own := ToolInfo{MCPName: "flux_login", PluginID: "flux", Name: "login", Scope: ScopeConnection, Status: StatusOK}
+	a.UpdateCatalog([]ToolInfo{borrowed, own})
+	for _, tc := range []struct {
+		tool  ToolInfo
+		owner string
+	}{{borrowed, "kubernetes"}, {own, "flux"}} {
+		bound, err := a.Bind(parent, tc.tool, "cluster", []byte(`{}`))
+		require.NoError(t, err)
+		require.Equal(t, access.ConnectionRef{Plugin: tc.owner, Connection: "cluster"}, a.confirmation(bound, true).Connection, tc.tool.Name)
 	}
 }

@@ -1,4 +1,4 @@
-import type { ScopePickerMany, ScopePickerOption } from '@omniviewdev/kit';
+import { MenuHost, Sheet, type ScopePickerMany, type ScopePickerOption } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -1371,5 +1371,139 @@ describe('several choices: what is read, and what keeps it open', () => {
     fireEvent.scroll(lane());
 
     expect(popup()).toBeNull();
+  });
+});
+
+describe('the menu of an option', () => {
+  const edited = vi.fn();
+  const withMenu = make({
+    itemsOf: (id) => [
+      {
+        kind: 'action',
+        id: 'edit',
+        label: 'Edit…',
+        onSelect: () => {
+          edited(id);
+        },
+      },
+    ],
+  });
+
+  afterEach(() => {
+    edited.mockClear();
+  });
+
+  it.each(['a right click', 'the Menu key on the active one'])(
+    'opens with %s, and closes the picker as it runs',
+    async (how) => {
+      const user = userEvent.setup();
+      render(<MenuHost>{laneOf(withMenu)}</MenuHost>);
+      await user.click(face());
+      if (how === 'a right click') {
+        await user.pointer({ keys: '[MouseRight]', target: screen.getByText('south') });
+      } else {
+        await user.keyboard('{ArrowDown}');
+        fireEvent.keyDown(input(), { key: 'ContextMenu' });
+      }
+
+      await user.click(await screen.findByRole('menuitem', { name: 'Edit…' }));
+      await waitFor(() => {
+        expect(edited).toHaveBeenCalledExactlyOnceWith('south');
+      });
+      expect(popup()).toBeNull();
+    },
+  );
+
+  it('gives the focus to the face before what the item opens does, so that a sheet has it to give back', async () => {
+    function Opens() {
+      const [isOpen, setOpen] = useState(false);
+      return (
+        <MenuHost>
+          {laneOf(
+            make({
+              itemsOf: () => [
+                {
+                  kind: 'action',
+                  id: 'edit',
+                  label: 'Edit…',
+                  onSelect: () => {
+                    setOpen(true);
+                  },
+                },
+              ],
+            }),
+          )}
+          {isOpen ? (
+            <Sheet
+              title="Editor"
+              onClose={() => {
+                setOpen(false);
+              }}
+            >
+              <p>Fields</p>
+            </Sheet>
+          ) : null}
+        </MenuHost>
+      );
+    }
+
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    const user = userEvent.setup();
+    render(<Opens />);
+    await user.click(face());
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('south') });
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit…' }));
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(face()).toHaveFocus();
+    });
+  });
+
+  it('gives it to the face before what a line of the list opens does, too', async () => {
+    function Opens() {
+      const [isOpen, setOpen] = useState(false);
+      return (
+        <MenuHost>
+          {laneOf(
+            make({
+              actions: [
+                {
+                  label: 'Edit…',
+                  icon: 'pencil',
+                  onSelect: () => {
+                    setOpen(true);
+                  },
+                },
+              ],
+            }),
+          )}
+          {isOpen ? (
+            <Sheet
+              title="Editor"
+              onClose={() => {
+                setOpen(false);
+              }}
+            >
+              <p>Fields</p>
+            </Sheet>
+          ) : null}
+        </MenuHost>
+      );
+    }
+
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    const user = userEvent.setup();
+    render(<Opens />);
+    await user.click(face());
+    // Said with the keyboard: a pointer on the line would leave the focus on the face by itself.
+    await user.keyboard('{End}{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(face()).toHaveFocus();
+    });
   });
 });

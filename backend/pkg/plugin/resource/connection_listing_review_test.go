@@ -104,6 +104,9 @@ func TestAWatchedChangeThatGivesWayPutsBackWhatItRetired(t *testing.T) {
 // A death that is noted while the plugin of before is brought back keeps its pause.
 func TestADeathDuringAComebackKeepsItsPause(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	// Two deaths are told apart by when they were, and the clock of Windows does not move between two calls made at once: each reading here is later than the one before.
+	start, readings := time.Now(), atomic.Int64{}
+	ctrl.health.now = func() time.Time { return start.Add(time.Duration(readings.Add(1)) * time.Second) }
 	registerMockPlugin(ctrl, "p1", lockScopeProvider("route"))
 	ctrl.PluginGone("p1", true)
 	generation := ctrl.plugins["p1"]

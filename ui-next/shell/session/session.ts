@@ -57,6 +57,8 @@ export type AttachOptions = {
 };
 
 export type LoadedSession = {
+  /** A window has run here before: something was saved, usable or not. Undefined: the place could not be read. */
+  readonly saved: boolean | undefined;
   /** The window's two models' states and the Terminal's screen reader choice, from what was saved. Said and kept aside once, however often it is asked. */
   readonly restore: (options: RestoreOptions) => Restored;
   /** Starts saving the three. Returns the function that stops it, after writing what is pending. A window whose session could not be read saves none. */
@@ -170,7 +172,11 @@ export function withoutTabs(session: LoadedSession): LoadedSession {
 }
 
 /** A window that starts without a session and saves none: the place could not be read, so what it holds is not known. */
-const unsaved: LoadedSession = { restore: () => NOTHING, attach: () => () => undefined };
+const unsaved: LoadedSession = {
+  saved: undefined,
+  restore: () => NOTHING,
+  attach: () => () => undefined,
+};
 
 /**
  * Reads the session before the window draws. It never rejects: whatever the place does, the answer is a window to start. See `LoadedSession`.
@@ -210,6 +216,7 @@ export function openSession(
 
   let reported = false;
   return {
+    saved: text !== undefined,
     restore: ({ contributions, keepAlive, onError }) => {
       if (saved.kind !== 'saved') {
         return NOTHING;

@@ -1,3 +1,4 @@
+import { FailureFacts } from './FailureFacts';
 import {
   adjacentChange,
   Disclosure,
@@ -5,7 +6,6 @@ import {
   GraphViewToggle,
   isRangePresetValue,
   IconButton,
-  KeyValue,
   Select,
   StatusSummary,
   TabPanel,
@@ -444,22 +444,15 @@ function ExplorePanel({ model, state, say, timeZone, details }: CentreProps) {
       {plan.kind === 'failed' ? (
         <div className={styles.failure}>
           <Disclosure title={FAILURE.title}>
-            <KeyValue
-              rows={failureRows(state, 'graph', connectionName(state)).map((row) => ({
-                label: row.label,
-                value: row.value,
-                mono: row.mono,
-              }))}
-            />
+            <FailureFacts state={state} rows={failureRows(state, 'graph', connectionName(state))} />
           </Disclosure>
         </div>
       ) : mapped && state.schema.view.kind === 'failed' ? (
         <div className={styles.failure}>
           <Disclosure title={FAILURE.title}>
-            <KeyValue
-              rows={schemaFailureRows(state.schema.view.problem, connectionName(state)).map(
-                (row) => ({ label: row.label, value: row.value, mono: row.mono }),
-              )}
+            <FailureFacts
+              state={state}
+              rows={schemaFailureRows(state.schema.view.problem, connectionName(state))}
             />
           </Disclosure>
         </div>

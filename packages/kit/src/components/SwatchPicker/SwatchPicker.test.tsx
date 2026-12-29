@@ -181,4 +181,31 @@ describe('SwatchPicker', () => {
     expect(auto).toHaveBeenCalledOnce();
     expect(chosen).not.toHaveBeenCalled();
   });
+
+  it('is unavailable as a whole for a reason: nothing is chosen, and the group and each swatch say why', () => {
+    const chosen = vi.fn();
+    render(
+      <SwatchPicker
+        label="Color"
+        options={OPTIONS}
+        value={null}
+        onValueChange={chosen}
+        auto={{ color: 'blue', label: 'Auto', onSelect: chosen }}
+        disabledReason="Saving"
+      />,
+    );
+    for (const radio of radios()) {
+      fireEvent.click(radio);
+      expect(radio.getAttribute('aria-disabled')).toBe('true');
+      expect(
+        document.getElementById(radio.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe('Saving');
+    }
+
+    expect(chosen).not.toHaveBeenCalled();
+    expect(
+      document.getElementById(screen.getByRole('radiogroup').getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    ).toBe('Saving');
+  });
 });

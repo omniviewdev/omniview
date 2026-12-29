@@ -53,7 +53,7 @@ func (e *Engine) bindingLocked(key string) *VisualStyle {
 	if info := e.typeKeys[key]; info != nil {
 		return info.style
 	}
-	return nil
+	return e.savedStyle(key)
 }
 
 // EntityFacts is what backend consumers (MCP, other plugins) read of an entity:
@@ -228,11 +228,17 @@ func (b Binding) MarshalJSON() ([]byte, error) {
 	return json.Marshal([2]any{b.Key, b.Style})
 }
 
-// TypeStyles is every non-default type, connection and folder binding.
+// TypeStyles is every non-default type, connection and folder binding, those
+// of connections that no plugin lists now by what the host has on file.
 func (e *Engine) TypeStyles() map[string]*VisualStyle {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	out := make(map[string]*VisualStyle, len(e.known)+len(e.named))
+	out := make(map[string]*VisualStyle, len(e.known)+len(e.named)+len(e.saved))
+	for key, saved := range e.saved {
+		if saved.style != nil {
+			out[key] = saved.style
+		}
+	}
 	for _, info := range e.known {
 		if info.style != nil {
 			out[info.visualKey] = info.style
@@ -288,196 +294,6 @@ func (e *Engine) Bindings(keys []string) []Binding {
 	return out
 }
 
-// Preview bounds: the items it reports, and the entities it classifies per
-// hold of the store's lock.
-const (
-	previewItems = 8
-	previewChunk = 256
-)
-
-// PreviewResult is what a draft rule would do to the live store.
-type PreviewResult struct {
-	Matches int             `json:"matches"`
-	Winners []PreviewWinner `json:"winners"`
-	Samples []PreviewSample `json:"samples"`
-	Issues  []Issue         `json:"issues"`
-}
-
-// PreviewSample is one matched entity, part, connection or folder.
-type PreviewSample struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-}
-
-// PreviewWinner is a matched item the draft would restyle, with the style it
-// would show. Preview styles are not interned: their id is 0.
-type PreviewWinner struct {
-	Key   string       `json:"key"`
-	Label string       `json:"label"`
-	Style *VisualStyle `json:"style"`
-}
-
-// Preview evaluates a user rule draft, replacing a stored rule with its id,
-// against everything the store holds. It changes nothing. The entities of the
-// target's types are collected under the read lock and classified in chunks,
-// so one keystroke's preview never holds the store for a whole type.
-func (e *Engine) Preview(draft visuals.Rule) PreviewResult {
-	out := PreviewResult{Matches: 0, Winners: []PreviewWinner{}, Samples: []PreviewSample{}, Issues: []Issue{}}
-	if err := visuals.ValidateRule(draft, visuals.RuleContext{User: true, Assets: nil}); err != nil {
-		out.Issues = append(out.Issues, Issue{Rule: -1, ID: boundedText(draft.ID, visuals.MaxRuleIDBytes), Message: sentence(err)})
-		return out
-	}
-	var asset *assetRef
-	if draft.Style.Asset != "" && e.opts.Assets != nil {
-		if stored, ok := e.opts.Assets.Lookup(draft.Style.Asset); ok {
-			asset = &assetRef{id: stored.ID, url: stored.URL, mode: visuals.ModeImage}
-		}
-	}
-	rule := buildRule(compiledRule{rule: &draft, pack: "", asset: asset}, tierUser)
-	p := previewer{e: e, rule: rule, out: &out, won: false}
-	if draft.Target.Connection != nil || draft.Target.Folder != nil {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		p.named(draft.Target)
-		return out
-	}
-	e.mu.RLock()
-	var matched []*entity
-	for key, members := range e.byType {
-		if key.provider != draft.Target.Provider || !matchesPattern(draft.Target.Type, key.typ) {
-			continue
-		}
-		for n := range members {
-			if !n.described {
-				matched = append(matched, n)
-			}
-		}
-	}
-	e.mu.RUnlock()
-	// An entity's key never changes, so the candidates sort without the lock.
-	slices.SortFunc(matched, func(a, b *entity) int { return strings.Compare(a.key, b.key) })
-	for start := 0; start < len(matched); start += previewChunk {
-		e.mu.Lock()
-		for _, n := range matched[start:min(start+previewChunk, len(matched))] {
-			if !n.deleted {
-				p.entity(n, draft.Part)
-			}
-		}
-		e.mu.Unlock()
-	}
-	return out
-}
-
-// named previews a connection or folder rule (write lock held).
-func (p *previewer) named(target visuals.Target) {
-	e := p.e
-	named := make([]*namedEntity, 0)
-	for _, n := range e.named {
-		if namedTarget(target, n) {
-			named = append(named, n)
-		}
-	}
-	slices.SortFunc(named, func(a, b *namedEntity) int { return strings.Compare(a.key, b.key) })
-	for _, n := range named {
-		if !p.rule.test(n) {
-			continue
-		}
-		buckets := e.user.conns
-		if n.kind == visuals.TargetFolder {
-			buckets = e.user.folders
-		}
-		user := p.classify(single(buckets[n.plugin]), n, nil)
-		p.matched(n.key, n.name, resolveDirect(user, n.pack))
-	}
-}
-
-// entity previews a resource rule on n, or on n's parts of the rule's
-// category (write lock held).
-func (p *previewer) entity(n *entity, category string) {
-	e := p.e
-	if category == "" {
-		if !p.rule.test(n) {
-			return
-		}
-		rules := e.rulesFor(n.typeOf())
-		user := p.classify(rules.user, n, n)
-		value := resolveEntity(user, n.pack, e.art[e.logoOf(n, user, n.pack, n.parentInherited())], e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
-		p.matched(n.visualKey, entityLabel(n), value)
-		return
-	}
-	for _, part := range n.parts {
-		if part.facts.Category != category || !p.rule.test(part.facts) {
-			continue
-		}
-		rules := e.rulesFor(typeKey{provider: n.provider, typ: n.typ, part: part.facts.Category})
-		user := p.classify(rules.user, part.facts, n)
-		p.matched(n.visualKey+"#"+part.key, entityLabel(n)+" · "+part.key, resolveDirect(user, part.pack))
-	}
-}
-
-type previewer struct {
-	e    *Engine
-	rule *crule
-	out  *PreviewResult
-	won  bool
-}
-
-// classify is the user tier with the draft in place of a stored rule of its id.
-func (p *previewer) classify(buckets []*bucket, source facts, origin *entity) *classified {
-	p.e.pass++
-	var matched []*crule
-	c := newClassifier(origin, &matched)
-	for _, b := range buckets {
-		b.match(source, p.e.pass, &c)
-	}
-	keep := newClassifier(origin, nil)
-	for _, rule := range matched {
-		if rule.id != p.rule.id {
-			keep.consider(rule)
-		}
-	}
-	keep.consider(p.rule)
-	p.won = keep.direct.icon.rule == p.rule || keep.direct.tone.rule == p.rule || keep.direct.identity.rule == p.rule
-	return keep.result(nil)
-}
-
-func (p *previewer) matched(key, label string, value resolved) {
-	p.out.Matches++
-	if len(p.out.Samples) < previewItems {
-		p.out.Samples = append(p.out.Samples, PreviewSample{Key: key, Label: label})
-	}
-	wins := value.icon.rule == p.rule || value.toneFrom.rule == p.rule || value.identityFrom.rule == p.rule
-	if value.icon.rule == nil && value.toneFrom.rule == nil && value.identityFrom.rule == nil {
-		wins = p.won // a direct style (part, connection) does not record its rules
-	}
-	if wins && len(p.out.Winners) < previewItems {
-		p.out.Winners = append(p.out.Winners, PreviewWinner{Key: key, Label: label, Style: styleOf(value)})
-	}
-}
-
-func styleOf(value resolved) *VisualStyle {
-	var src string
-	var mode visuals.Mode
-	if value.asset != nil {
-		src, mode = value.asset.url, value.asset.mode
-	}
-	return &VisualStyle{ID: 0, Icon: value.glyph, Src: src, Mode: mode, Tone: value.tone, Identity: value.identity, Graph: nil}
-}
-
-// entityLabel is the entity's scope values and name: "default/nginx".
-func entityLabel(n *entity) string {
-	if len(n.scope) == 0 {
-		return n.name
-	}
-	var b strings.Builder
-	for _, entry := range n.scope {
-		b.WriteString(entry.Value)
-		b.WriteByte('/')
-	}
-	b.WriteString(n.name)
-	return b.String()
-}
-
 // CatalogResult is what the rule editor needs: targetable types with their
 // facts, connections, folders, the packs and every skipped rule.
 type CatalogResult struct {
@@ -485,7 +301,13 @@ type CatalogResult struct {
 	Connections []CatalogNamed  `json:"connections"`
 	Folders     []CatalogNamed  `json:"folders"`
 	Packs       []CatalogPack   `json:"packs"`
+	// UserMatches counts what the person's rules match, by their groups' ids
+	// (CatalogRule.Group); null as CatalogRule.Matches.
+	UserMatches map[string]*int `json:"userMatches"`
 	UserIssues  []Issue         `json:"userIssues"`
+	// OverrideIssues are the problems of the person's overrides, numbered as
+	// ParseOverrides numbers them.
+	OverrideIssues []Issue `json:"overrideIssues"`
 }
 
 // CatalogTarget is one known resource type.
@@ -510,25 +332,71 @@ type CatalogPack struct {
 	Plugin  string        `json:"plugin"`
 	Enabled bool          `json:"enabled"`
 	Rules   []CatalogRule `json:"rules"`
+	Types   []CatalogType `json:"types"`
 	Issues  []Issue       `json:"issues"`
 }
 
-// CatalogRule is one pack rule with its resolved style (id 0: not interned).
+// CatalogRule is one pack rule as the pack holds it, with its resolved style
+// (id 0: not interned).
 type CatalogRule struct {
-	ID     string             `json:"id"`
-	Label  string             `json:"label,omitempty"`
-	Target visuals.Target     `json:"target"`
-	When   []visuals.Selector `json:"when,omitempty"`
-	Part   string             `json:"part,omitempty"`
-	Style  *VisualStyle       `json:"style"`
+	ID string `json:"id"`
+	// Group is the id that a rule and the same rule for each part share: the
+	// rule's own id when it is alone.
+	Group     string             `json:"group"`
+	Label     string             `json:"label,omitempty"`
+	Target    visuals.Target     `json:"target"`
+	When      []visuals.Selector `json:"when,omitempty"`
+	Part      string             `json:"part,omitempty"`
+	Style     *VisualStyle       `json:"style"`
+	Propagate *bool              `json:"propagate,omitempty"`
+	Order     int64              `json:"order,omitempty"`
+	// Asset is the stored id of the image the style draws, for a rule of the
+	// person's to name.
+	Asset string `json:"asset,omitempty"`
+	// Matches counts the resources, connections and folders the group matches
+	// among what is read, null where nothing was read that the rule targets.
+	Matches *int `json:"matches"`
+	// Hits, on the first rule of a group of more, counts by the rules that
+	// matched, for a count of some of them.
+	Hits []RuleHits `json:"hits,omitempty"`
 }
 
-// Catalog describes the store for the rule editor.
+// RuleHits is how many things met one set of a group's rules: a bit for each, in
+// the order of the pack; the 31st stands for every further one.
+type RuleHits struct {
+	Rules   uint32 `json:"rules"`
+	Matches int    `json:"matches"`
+}
+
+// CatalogType is one pack type style.
+type CatalogType struct {
+	Target TypeTarget `json:"target"`
+	// Label is what the type is called, when the store knows it.
+	Label string       `json:"label,omitempty"`
+	Style *VisualStyle `json:"style"`
+	Asset string       `json:"asset,omitempty"`
+	// Matches counts the resources of the types that no pack style names more
+	// closely, null as CatalogRule.Matches.
+	Matches *int `json:"matches"`
+}
+
+// Catalog describes the store for the rule editor, and counts what each rule
+// matches. The count reads copies: the store's lock is held to take them, a
+// bounded number at a time, and never while a rule is tested.
 func (e *Engine) Catalog() CatalogResult {
+	out, count, user := e.describeCatalog()
+	count.run(e)
+	count.fill(&out, user)
+	return out
+}
+
+func (e *Engine) describeCatalog() (CatalogResult, *matchCount, []visuals.Rule) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
+	count := newMatchCount(e.userRules.rules)
 	out := CatalogResult{Targets: []CatalogTarget{}, Connections: []CatalogNamed{}, Folders: []CatalogNamed{}, Packs: []CatalogPack{},
-		UserIssues: append([]Issue{}, e.userIssues...)}
+		UserMatches: map[string]*int{}, UserIssues: append([]Issue{}, e.userIssues...),
+		OverrideIssues: append([]Issue{}, e.userRules.overrides.issues...)}
 	for _, info := range e.sortedKnown() {
 		if info.met {
 			out.Targets = append(out.Targets, catalogTarget(info))
@@ -550,10 +418,13 @@ func (e *Engine) Catalog() CatalogResult {
 	for plugin, packs := range e.packs {
 		for _, held := range packs {
 			out.Packs = append(out.Packs, e.catalogPack(plugin, held))
+			if held.pack != nil {
+				count.addPack(held)
+			}
 		}
 	}
 	slices.SortFunc(out.Packs, func(a, b CatalogPack) int { return strings.Compare(a.ID, b.ID) })
-	return out
+	return out, count, e.userRules.rules
 }
 
 // catalogTarget is one known type with the facts its rules can read: the
@@ -583,20 +454,48 @@ func catalogTarget(info *typeInfo) CatalogTarget {
 // with the reason.
 func (e *Engine) catalogPack(plugin string, held *loadedPack) CatalogPack {
 	if held.pack == nil {
-		return CatalogPack{ID: plugin + ":" + held.file, Plugin: plugin, Enabled: false, Rules: []CatalogRule{},
+		return CatalogPack{ID: plugin + ":" + held.file, Plugin: plugin, Enabled: false, Rules: []CatalogRule{}, Types: []CatalogType{},
 			Issues: []Issue{{Rule: -1, ID: "", Message: held.failure}}}
 	}
 	pack := held.pack
-	item := CatalogPack{ID: pack.ID, Plugin: plugin, Enabled: !slices.Contains(e.disabled, pack.ID), Rules: []CatalogRule{},
+	item := CatalogPack{ID: pack.ID, Plugin: plugin, Enabled: !slices.Contains(e.disabled, pack.ID), Rules: []CatalogRule{}, Types: []CatalogType{},
 		Issues: append([]Issue{}, held.issues...)}
-	for _, list := range [][]visuals.Rule{pack.Connections, pack.Rules} {
-		for i := range list {
-			rule := &list[i]
-			var value resolved
-			value.glyph, value.asset, value.tone, value.identity = rule.Style.Icon, held.assets[rule.Style.Asset], rule.Style.Tone, rule.Style.Identity
-			item.Rules = append(item.Rules, CatalogRule{ID: rule.ID, Label: rule.Label, Target: rule.Target, When: rule.When, Part: rule.Part,
-				Style: styleOf(value)})
+	rules := held.rules()
+	groups := groupsOf(rules)
+	for i, rule := range rules {
+		style, asset := held.styled(rule.Style)
+		item.Rules = append(item.Rules, CatalogRule{ID: rule.ID, Group: groups[i], Label: rule.Label, Target: rule.Target, When: rule.When, Part: rule.Part,
+			Style: style, Propagate: rule.Propagate, Order: rule.Order, Asset: asset, Matches: nil, Hits: nil})
+	}
+	for i := range pack.Types {
+		target := TypeTarget{Provider: pack.Types[i].Target.Provider, Type: pack.Types[i].Target.Type}
+		style, asset := held.styled(pack.Types[i].Style)
+		entry := CatalogType{Target: target, Label: "", Style: style, Asset: asset, Matches: nil}
+		if info := e.known[typeKey{provider: target.Provider, typ: target.Type, part: ""}]; info != nil {
+			entry.Label = info.label
 		}
+		item.Types = append(item.Types, entry)
 	}
 	return item
+}
+
+// rules are the pack's connection rules and then its resource rules.
+func (held *loadedPack) rules() []*visuals.Rule {
+	rules := make([]*visuals.Rule, 0, len(held.pack.Connections)+len(held.pack.Rules))
+	for _, list := range [][]visuals.Rule{held.pack.Connections, held.pack.Rules} {
+		for i := range list {
+			rules = append(rules, &list[i])
+		}
+	}
+	return rules
+}
+
+// styled is a style of the pack as it is drawn, and the stored id of its image.
+func (held *loadedPack) styled(style visuals.Style) (*VisualStyle, string) {
+	var value resolved
+	value.glyph, value.asset, value.tone, value.identity = style.Icon, held.assets[style.Asset], style.Tone, style.Identity
+	if value.asset == nil {
+		return styleOf(value), ""
+	}
+	return styleOf(value), value.asset.id
 }

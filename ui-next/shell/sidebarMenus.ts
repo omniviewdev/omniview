@@ -62,7 +62,9 @@ export function flyoutItems(
       id: node.id,
       label: node.label,
       icon: node.icon,
-      visual: { visual: node.visual, fallback: node.icon },
+      ...(node.identity === undefined
+        ? { visual: { visual: node.visual, fallback: node.icon } }
+        : { identity: node.identity, connected: node.connected }),
       ...(count === null || countApproximate ? {} : { count }),
     };
     if (node.children === undefined) {

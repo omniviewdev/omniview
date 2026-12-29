@@ -1,3 +1,4 @@
+import type { NamedConnection } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   EmptyState,
@@ -58,7 +59,7 @@ import type { Page, Way } from './page';
 import { createKept, offered, useAnswers, type Found, type Kept } from './found';
 import { draftOf } from './parts/adding';
 import { Scroller } from './parts/Scroller';
-import { Workbench } from './workbench/Workbench';
+import { SourceWorkbench } from './workbench/SourceWorkbench';
 import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
@@ -379,7 +380,7 @@ function DataSourcesView({
     typeOf(of.form, of.datasource)?.signInRequired === true &&
     known(of.keeper.target.plugin) &&
     heldBy(of) === undefined;
-  const usersOf = (of: Source): readonly string[] =>
+  const usersOf = (of: Source): readonly NamedConnection[] =>
     readersOf(snapshot, listed, of.keeper.target)
       .filter(
         (about) =>
@@ -389,7 +390,7 @@ function DataSourcesView({
             of.datasource.id,
           ) !== undefined,
       )
-      .map((about) => nameOf(about.name));
+      .map(({ plugin, key, name }) => ({ plugin, key, name: nameOf(name) }));
 
   const reread = async (target: Target): Promise<readonly Source[] | undefined> => {
     // A plugin may have forgotten a sign-in with the change, and says so to nobody.
@@ -623,7 +624,13 @@ function DataSourcesView({
     );
   } else if (beside) {
     body = (
-      <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />
+      <SourceWorkbench
+        page={page}
+        actionsFor={actionsFor}
+        onAdd={add}
+        onSaved={onSaved}
+        late={waited}
+      />
     );
   } else if (adding) {
     body = <Wizard page={page} onSaved={onSaved} />;
@@ -763,31 +770,6 @@ function DataSourcesView({
                   }
             }
           />
-          {/* The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. */}
-          {/* The count's box is there before the count, so that the next tab does not move when it arrives. */}
-          <div
-            className={styles.tabRow}
-            data-uncounted={snapshot.phase === 'ready' || waited ? undefined : ''}
-          >
-            <Tabs
-              id="data-sources"
-              label="Data sources"
-              selected={state.tab}
-              onSelect={showTab}
-              tabs={[
-                { id: 'sources', label: 'Sources', count: sources.length },
-                { id: 'coverage', label: 'Coverage' },
-              ]}
-            />
-            {covering || sources.length === 0 ? null : (
-              <LayoutSwitch
-                page="Data sources"
-                layouts={LAYOUT_OPTIONS}
-                value={layout ?? ''}
-                onValueChange={choose}
-              />
-            )}
-          </div>
           {/* It lies over the header, so that nothing moves when it comes and goes; its region stays, so that it is read out. */}
           <div role="status" className={styles.waiting}>
             {waiting ? (
@@ -797,6 +779,32 @@ function DataSourcesView({
               </>
             ) : null}
           </div>
+        </div>
+        // The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. The count's box is there before the count, so that the next tab does not move when it arrives.
+      }
+      tabs={
+        <div
+          className={styles.tabRow}
+          data-uncounted={snapshot.phase === 'ready' || waited ? undefined : ''}
+        >
+          <Tabs
+            id="data-sources"
+            label="Data sources"
+            selected={state.tab}
+            onSelect={showTab}
+            tabs={[
+              { id: 'sources', label: 'Sources', count: sources.length },
+              { id: 'coverage', label: 'Coverage' },
+            ]}
+          />
+          {covering || sources.length === 0 ? null : (
+            <LayoutSwitch
+              page="Data sources"
+              layouts={LAYOUT_OPTIONS}
+              value={layout ?? ''}
+              onValueChange={choose}
+            />
+          )}
         </div>
       }
     >

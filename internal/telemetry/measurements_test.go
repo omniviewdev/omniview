@@ -134,6 +134,21 @@ func TestProcessMeasurementsAreRealOrAbsent(t *testing.T) {
 	}
 }
 
+func TestUnreferencedForwardsAreCountedByPlugin(t *testing.T) {
+	reader := measurementReader(t)
+	RecordUnreferencedForward(t.Context(), "logs-viewer")
+	RecordUnreferencedForward(t.Context(), "logs-viewer")
+	RecordUnreferencedForward(t.Context(), "not a plugin id/../")
+	counted := map[string]int64{}
+	points, ok := measurementCollect(t, reader)[telemetrykeys.MetricPluginSessionsUnreferenced].Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	for _, point := range points.DataPoints {
+		plugin, _ := point.Attributes.Value(telemetrykeys.AttrPluginID)
+		counted[plugin.AsString()] = point.Value
+	}
+	require.Equal(t, map[string]int64{"logs-viewer": 2, "other": 1}, counted)
+}
+
 func TestPluginManifestTelemetryRejectedCountsLoadsByBoundedPluginID(t *testing.T) {
 	reader := measurementReader(t)
 	ctx := context.Background()

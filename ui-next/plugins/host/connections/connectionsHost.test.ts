@@ -1,3 +1,4 @@
+import type { IdentityEdits } from './identityEdits';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionVerbs } from '.';
 import { createQuestions } from './questions';
@@ -21,6 +22,7 @@ function fakeVerbs() {
     disconnect: vi.fn<ConnectionVerbs['disconnect']>(worked),
     remove: vi.fn<ConnectionVerbs['remove']>(worked),
     rename: vi.fn<ConnectionVerbs['rename']>(worked),
+    offerTone: vi.fn<ConnectionVerbs['offerTone']>(worked),
     refresh: vi.fn<ConnectionVerbs['refresh']>(async () => Promise.resolve()),
     questions: createQuestions(),
   };
@@ -33,6 +35,24 @@ function mount() {
   return { store, host, verbs, handle: connectionsHostsOf(host, verbs)('acme') };
 }
 
+describe('how a connection looks, for a plugin', () => {
+  it("opens the host's editor and hands over a colour for a connection of the plugin's own, and is absent where the host keeps no looks", async () => {
+    const store = connectionStore([north, south, east]);
+    const verbs = fakeVerbs();
+    const open = vi.fn();
+    const identity = { open } as unknown as IdentityEdits;
+    const handle = connectionsHostsOf({ ...hostConnections(store), identity }, verbs)('acme');
+    handle.editIdentity?.('north-1');
+    expect(open).toHaveBeenCalledExactlyOnceWith('acme', 'north-1');
+    await handle.offerTone?.('north-1', 'red');
+    expect(verbs.offerTone).toHaveBeenCalledExactlyOnceWith('acme', 'north-1', 'red');
+
+    const bare = connectionsHostsOf(hostConnections(store), verbs)('acme');
+    expect(bare.editIdentity).toBeUndefined();
+    expect(bare.offerTone).toBeUndefined();
+  });
+});
+
 describe("the view of a plugin's connections", () => {
   it("lists this plugin's connections in the window's words and is the same object until one of them changes: another plugin's change draws nothing, and the connection that did not change is the one it was", () => {
     const { handle, store } = mount();
@@ -43,6 +63,7 @@ describe("the view of a plugin's connections", () => {
       failed: false,
       connections: [
         {
+          identity: { visual: 'conn:acme/north-1', name: 'north' },
           key: 'north-1',
           name: 'north',
           description: 'Acme · region one',
@@ -53,6 +74,7 @@ describe("the view of a plugin's connections", () => {
           reason: undefined,
         },
         {
+          identity: { visual: 'conn:acme/south-2', name: 'south' },
           key: 'south-2',
           name: 'south',
           description: undefined,
@@ -235,7 +257,7 @@ describe('open and the verbs', () => {
     const { handle, verbs } = mount();
     verbs.remove.mockResolvedValueOnce({
       ok: false,
-      reason: 'This connection is not in the list.',
+      reason: 'This connection is not in the list any more.',
     });
     verbs.rename.mockResolvedValueOnce({
       ok: false,
@@ -247,7 +269,7 @@ describe('open and the verbs', () => {
     await handle.disconnect('south-2');
     await expect(handle.remove('east-3')).resolves.toEqual({
       ok: false,
-      reason: 'This connection is not in the list.',
+      reason: 'This connection is not in the list any more.',
     });
     expect(handle.rename).toBeTypeOf('function');
     await expect(handle.rename?.('east-3', 'East end')).resolves.toEqual({

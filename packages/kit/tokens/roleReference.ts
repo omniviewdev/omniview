@@ -1,6 +1,6 @@
 import type { ColorRole } from './manifest.ts';
 
-const editor = 'CodeEditor';
+const code = 'CodeEditor, Markdown';
 const terminal = 'Host terminal emulator';
 const ansi = 'Host terminal emulator, LogView';
 const status = 'Status';
@@ -126,16 +126,16 @@ export const ROLE_REFERENCE = {
     'ProgressBar, Meter, Slider',
   ],
 
-  'syntax-keyword': ['Language keywords.', editor],
-  'syntax-string': ['String literals.', editor],
-  'syntax-number': ['Numeric literals.', editor],
-  'syntax-comment': ['Comments.', editor],
-  'syntax-function': ['Function names.', editor],
-  'syntax-key': ['Field or property keys.', editor],
-  'syntax-type': ['Type names.', editor],
-  'syntax-variable': ['Variable names.', editor],
-  'syntax-annotation': ['Annotations or decorators.', editor],
-  'syntax-operator': ['Operators and other tokens a language maps to this role.', editor],
+  'syntax-keyword': ['Language keywords.', code],
+  'syntax-string': ['String literals.', code],
+  'syntax-number': ['Numeric literals.', code],
+  'syntax-comment': ['Comments.', code],
+  'syntax-function': ['Function names.', code],
+  'syntax-key': ['Field or property keys.', code],
+  'syntax-type': ['Type names.', code],
+  'syntax-variable': ['Variable names.', code],
+  'syntax-annotation': ['Annotations or decorators.', code],
+  'syntax-operator': ['Operators and other tokens a language maps to this role.', code],
 
   'icon-info': [
     'Artwork ink for the information glyph.',
@@ -241,6 +241,16 @@ export const ROLE_REFERENCE = {
   'diff-removed-bg': ['Line fill behind removed content.', `${diff}, CodeEditor`],
   'diff-added-fg': ['Line text for added content.', diff],
   'diff-removed-fg': ['Line text for removed content.', diff],
+
+  'identity-ink': ['Letters or a glyph on an identity tile.', 'Avatar, SwatchPicker'],
+  'identity-blue': ['Fill of a blue identity tile.', 'Avatar, SwatchPicker'],
+  'identity-purple': ['Fill of a purple identity tile.', 'Avatar, SwatchPicker'],
+  'identity-teal': ['Fill of a teal identity tile.', 'Avatar, SwatchPicker'],
+  'identity-pink': ['Fill of a pink identity tile.', 'Avatar, SwatchPicker'],
+  'identity-neutral': ['Fill of a neutral identity tile.', 'Avatar, SwatchPicker'],
+  'identity-orange': ['Fill of an orange identity tile.', 'Avatar, SwatchPicker'],
+  'identity-green': ['Fill of a green identity tile.', 'Avatar, SwatchPicker'],
+  'identity-red': ['Fill of a red identity tile.', 'Avatar, SwatchPicker'],
 
   'shadow-color': [
     'Ink for popup and tooltip shadows. The kit keeps their size and fade fixed.',

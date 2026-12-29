@@ -1,0 +1,45 @@
+# Sends the release notes to the apps again: after a note was corrected, or where the release could not send them. It releases nothing.
+name: Release notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: Do not read what is published (only after all signing keys were changed)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes-${{ github.ref }}
+
+env:
+  NODE_VERSION: '26.13.0'
+
+jobs:
+  send:
+    # The job signs with the keys of the updates: it runs what was reviewed, never another branch.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: [omniview]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check the change files
+        run: node scripts/changes.mjs check
+      - name: Send
+        env:
+          UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          if [ "$REPLACE" = true ]; then
+            node build/updater/publish-notes.mjs --replace
+          else
+            node build/updater/publish-notes.mjs
+          fi

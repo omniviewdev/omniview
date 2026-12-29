@@ -158,6 +158,7 @@ func (h *Hub) confirmAdmittedCommand(
 	}
 	if contract.TargetPlugin != "" {
 		confirmation.Subject, confirmation.ShowConnectionID = h.resourceQuestionSubject(input.Target.Connection, contract)
+		confirmation.Connection = access.ConnectionRef{Plugin: contract.TargetPlugin, Connection: input.Target.Connection}
 	}
 	if err = h.askApprover(pending.ctx, confirmation); err != nil {
 		var refusal *resourcev2.ResourceOperationError

@@ -22,6 +22,7 @@ import {
 } from '../../../shell';
 import { PAGE_SEARCH_KEY } from '../../../shell/core/keymap/keymap';
 import { KEYMAP_SETTINGS_TARGET } from '../../../shell/settings/model/target';
+import { activePageIn } from '../../../shell/core/context';
 import type {
   FrameV1,
   PaletteCommandV1,
@@ -2137,6 +2138,45 @@ describe('the command that goes to a connection', () => {
   });
 });
 
+describe('the command that edits the card of a connection', () => {
+  it('opens its sheet, and for an app that keeps its own cards the app', async () => {
+    const connections = hostConnections(
+      connectionStore([connection('acme', 'north', 'north'), connection('beta', 'south', 'south')]),
+    );
+    vi.mocked(connections.cards.where).mockImplementation((plugin) =>
+      plugin === 'acme' ? 'here' : 'app',
+    );
+    const w = build({ connections });
+    w.store.open({ kind: 'goto' });
+    w.store.setQuery('edit details');
+    expect(rowTitled(w, 'Edit details of north').context.text).toContain('Acme');
+    expect(rowTitled(w, 'Edit south in Beta')).toBeDefined();
+
+    await expect(
+      Promise.resolve(
+        w.palette.run({ id: 'host.connection.card', arg: { plugin: 'acme', connection: 'north' } }),
+      ),
+    ).resolves.toBe(true);
+    expect(connections.cards.edit).toHaveBeenCalledWith('acme', 'north');
+    await expect(
+      Promise.resolve(
+        w.palette.run({ id: 'host.connection.card', arg: { plugin: 'beta', connection: 'south' } }),
+      ),
+    ).resolves.toBe(true);
+    expect(connections.cards.edit).toHaveBeenCalledTimes(1);
+    expect(activePageIn(w.tabs)?.tab.location.route.plugin).toBe('beta');
+  });
+
+  it('is not there before the host has said who keeps the cards', () => {
+    const w = build({
+      connections: hostConnections(connectionStore([connection('acme', 'north', 'north')])),
+    });
+    w.store.open({ kind: 'goto' });
+    w.store.setQuery('edit details');
+    expectNoResults(w, 'edit details');
+  });
+});
+
 describe('the tabs source', () => {
   /** Three tabs: a page of acme in a connection, a page of beta, and a deep page of beta in a connection, whose plugin says where it is. The last is on screen. */
   function strip() {
@@ -3194,7 +3234,15 @@ describe('what the palette opens with', () => {
           noun: 'plugin',
           icon: 'layers',
         },
-        { kind: 'scope', id: 'north', label: 'north', plugin: 'acme', noun: 'scope', icon: '' },
+        {
+          kind: 'scope',
+          id: 'north',
+          label: 'north',
+          plugin: 'acme',
+          noun: 'scope',
+          icon: '',
+          identity: { visual: 'conn:acme/north', name: 'north' },
+        },
       ],
     });
   });

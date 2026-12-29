@@ -30,6 +30,9 @@ const (
 	DefaultProblemRows = 50
 	MaxProblemRows     = 500
 
+	// MaxOrganizationPage is the last page that an organization binding may ask for.
+	MaxOrganizationPage = 127
+
 	maxTokenBytes     = 256
 	maxVerbBytes      = 32
 	maxFieldNameBytes = 64
@@ -182,6 +185,8 @@ func (r *reader) arm(source Source) (Binding, error) {
 		b = r.counts()
 	case SourceProblems:
 		b = r.problems()
+	case SourceOrganization:
+		b = r.organization()
 	case SourceTelemetry:
 		return nil, resourcev2.NewError(codeUnsupported, "Binding field "+strconv.Quote(memberSource)+" names a source that this version reserves and does not read.")
 	default:
@@ -401,6 +406,48 @@ func (b ProblemsBinding) validate() error {
 	// The words of a search are read as the Problems tool reads them. What the search says of a bad one names a key of the host's and no value.
 	if _, err := query.Parse(b.Filter, time.Time{}, time.UTC); err != nil {
 		return refuse("filter", reasonInvalid)
+	}
+	return nil
+}
+
+func (r *reader) organization() Binding {
+	var b OrganizationBinding
+	readText(r, "read", &b.Read)
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "connection", &b.Connection)
+	if _, named := r.members["page"]; named {
+		r.value("page", &b.Page)
+	}
+	return b
+}
+
+func (b OrganizationBinding) validate() error {
+	switch b.Read {
+	case ReadHome:
+		if b.Plugin != "" {
+			return refuse("plugin", reasonInvalid)
+		}
+		if b.Connection != "" {
+			return refuse("connection", reasonInvalid)
+		}
+	case ReadCard:
+		if err := checkText("plugin", b.Plugin, true); err != nil {
+			return err
+		}
+		if err := checkText("connection", b.Connection, true); err != nil {
+			return err
+		}
+		if b.Page != 0 {
+			return refuse("page", reasonInvalid)
+		}
+	default:
+		return refuse("read", `must be "`+ReadHome+`" or "`+ReadCard+`"`)
+	}
+	if b.Page < 0 {
+		return refuse("page", reasonInvalid)
+	}
+	if b.Page > MaxOrganizationPage {
+		return overCap("page", MaxOrganizationPage, "pages")
 	}
 	return nil
 }

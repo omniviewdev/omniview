@@ -60,6 +60,8 @@ type Service struct {
 	// PluginsSettled is called once the plugin system has loaded or failed every enabled plugin, the plugins_ready startup
 	// phase (plans/06 section 2.3). It is not called when the plugin system itself fails to initialize. Nil does nothing.
 	PluginsSettled func()
+	// PluginsTried is called after both, also when the plugin system failed: no plugin is still to be started. Nil does nothing.
+	PluginsTried func()
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -104,6 +106,9 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		if b.PluginsSettled != nil {
 			b.PluginsSettled()
 		}
+	}
+	if b.PluginsTried != nil {
+		b.PluginsTried()
 	}
 	b.PluginManager.Run(pluginCtx)
 	b.Log.Infow(ctx, "host services started", "durationMs", time.Since(startedAt).Milliseconds())
@@ -214,10 +219,12 @@ func (b *Service) applyResourceVisuals(values map[string]any) {
 		return
 	}
 	document, _ := values["configuration"].(string)
+	overrides, _ := values["overrides"].(string)
 	remote, _ := values["remoteArtwork"].(bool)
+	b.ResourceVisuals.SettingsUnread(b.Settings.Unread(coresettings.ResourceVisualsConfiguration, coresettings.ResourceVisualsOverrides))
 	if b.ArtworkHold.Release() {
 		// The engine asked for nothing while it was held, so it begins again.
-		b.ResourceVisuals.ApplySettings(document, false)
+		b.ResourceVisuals.ApplySettings(document, overrides, false)
 	}
-	b.ResourceVisuals.ApplySettings(document, remote || b.ArtworkHold.Held())
+	b.ResourceVisuals.ApplySettings(document, overrides, remote || b.ArtworkHold.Held())
 }

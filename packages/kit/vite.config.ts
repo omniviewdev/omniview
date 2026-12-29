@@ -78,9 +78,7 @@ const lazyMarkdown: Plugin = {
     for (const file of staticFiles) {
       const chunk = bundle[file];
       if (chunk?.type !== 'chunk') continue;
-      if (
-        chunk.moduleIds.some((id) => /\/node_modules\/(?:react-markdown|remark-gfm)\//.test(id))
-      ) {
+      if (chunk.moduleIds.some((id) => /\/node_modules\/(?:micromark|mdast-util-)/.test(id))) {
         this.error(`Markdown parser is eager via ${file}; load it on first use only`);
       }
       for (const dependency of chunk.imports) staticFiles.add(dependency);

@@ -13,6 +13,8 @@ export const tokenGroupNotes: Readonly<Record<string, string>> = {
     'A segmented control: its fill and border, and the fill of the segment that has the focus.',
   syntax:
     'The colours of code: keywords, strings, numbers, comments, functions and the rest, in the editor and in code blocks.',
+  identity:
+    'The fills of an identity tile, one for each visual tone and all of one luminance, and the ink on them. A theme does not set them.',
   elevation: 'The ink of every shadow.',
 };
 

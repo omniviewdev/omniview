@@ -3495,16 +3495,38 @@ describe('binding a credential to a slot of a connection', () => {
     twin.calls.filter((call) => call.name === name);
   const boxOf = (sheet: HTMLElement, field: RegExp): HTMLSelectElement =>
     within(sheet).getByRole<HTMLSelectElement>('combobox', { name: field });
-  const offered = (sheet: HTMLElement, field: RegExp): string[] =>
-    within(boxOf(sheet, field))
-      .getAllByRole<HTMLOptionElement>('option')
-      .filter((option) => option.value !== '')
-      .map((option) => option.textContent ?? '');
+  /** The list of a select whose options carry marks: opened, it stands in the top layer. */
+  const listOf = (box: HTMLElement): HTMLElement => {
+    fireEvent.click(box);
+    return screen.getByRole('listbox');
+  };
+  const isNative = (box: HTMLElement): boolean => box instanceof HTMLSelectElement;
+  const offered = (sheet: HTMLElement, field: RegExp): readonly string[] => {
+    const box = boxOf(sheet, field);
+    if (isNative(box)) {
+      return within(box)
+        .getAllByRole<HTMLOptionElement>('option')
+        .filter((option) => option.value !== '')
+        .map((option) => option.textContent ?? '');
+    }
+
+    const names = within(listOf(box))
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('aria-label') ?? option.textContent ?? '');
+    fireEvent.click(box);
+    return names;
+  };
   const choose = (sheet: HTMLElement, field: RegExp, label: string): void => {
     const box = boxOf(sheet, field);
-    fireEvent.change(box, {
-      target: { value: within(box).getByRole<HTMLOptionElement>('option', { name: label }).value },
-    });
+    if (isNative(box)) {
+      fireEvent.change(box, {
+        target: {
+          value: within(box).getByRole<HTMLOptionElement>('option', { name: label }).value,
+        },
+      });
+    } else {
+      fireEvent.click(within(listOf(box)).getByRole('option', { name: label }));
+    }
   };
 
   const openBind = async (credential: string): Promise<HTMLElement> => {

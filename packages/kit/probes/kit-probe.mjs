@@ -26,6 +26,12 @@
 //               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
 //   matrix      across narrow and wide panes: the row and group names absorb spare space, data columns stay at their intrinsic widths, and the last label scrolls fully into view
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
+//   frame       ViewFrame: under a strip, the content of a scrolling body and of a filling one stands 14 px under the tabs' faces (the strip's 6 and the frame's 8), the filling one's toolbar has 8 px under it,
+//               and both bodies, scrolled to their end, keep 12 px under their content
+//               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
+//               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
+//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
+//   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -41,8 +47,19 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip or ONLY=filters runs just that section.
-const ONLY = process.env.ONLY;
+const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
+const FRAME_FAULTS = {
+  'fill-gap':
+    '[data-ov-part="view-frame-body"][data-ov-fill] { padding-block-start: 4px !important; }',
+  'strip-padding': '[data-ov-part="tabs"] { padding-block-end: 14px !important; }',
+  'bottom-inset': '[data-ov-part="view-frame-body"] { padding-block-end: 0 !important; }',
+};
+if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL))
+  throw new Error(
+    `NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`,
+  );
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header or ONLY=tiles runs just that section.
+const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -140,7 +157,12 @@ const report = {
   matrixFrames: [],
   notes: [],
 };
-const fail = (where, what) => failures.push(`${where}: ${what}`);
+const OFF =
+  process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
+const fail = (where, what) => {
+  const line = `${where}: ${what}`;
+  if (OFF === undefined || !OFF.test(line)) failures.push(line);
+};
 
 async function open(
   browser,
@@ -832,6 +854,158 @@ async function a11y(page, engineName, where) {
         `axe ${violation.impact}: ${violation.id} on ${violation.nodes} node(s): ${violation.help} ${JSON.stringify(violation.where)}`,
       );
   }
+}
+
+// ---- the frame of a large view: one gap between its strip and whatever a tab draws -------------------------------------------------------------
+async function frame(browser, url, where) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=ViewFrame`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-example="ViewFrame/FillUnderTabs"] tbody tr');
+  if (CONTROL !== '') await page.addStyleTag({ content: FRAME_FAULTS[CONTROL] });
+  await awaitFonts(page);
+  const gaps = await page.evaluate(() => {
+    const at = (example, selector) =>
+      document.querySelector(`[data-example="ViewFrame/${example}"] ${selector}`);
+    const box = (example, selector) => at(example, selector).getBoundingClientRect();
+    const under = (example, selector) =>
+      box(example, selector).top - box(example, '[data-ov-part="tab"]').bottom;
+    const end = (example, selector) => {
+      const body = at(example, '[data-ov-part="view-frame-body"]');
+      body.scrollTop = body.scrollHeight;
+      return body.getBoundingClientRect().bottom - box(example, selector).bottom;
+    };
+    const toolbar = '[data-ov-block="toolbar"]';
+    return {
+      'scrolling body under the tab faces': [under('WithTabs', '[role="tabpanel"]'), 14],
+      'filling body under the tab faces': [under('FillUnderTabs', toolbar), 14],
+      'under the toolbar': [
+        box('FillUnderTabs', '[data-ov-part="body"]').top - box('FillUnderTabs', toolbar).bottom,
+        8,
+      ],
+      'under a scrolling body': [end('WithTabs', '[role="tabpanel"]'), 12],
+      'under a filling body': [end('FillUnderTabs', '[data-ov-part="footer"]'), 12],
+    };
+  });
+  for (const [what, [gap, wanted]] of Object.entries(gaps))
+    if (Math.abs(gap - wanted) > 0.5) fail(where, `frame: ${what} is ${gap} px, not ${wanted}`);
+  report.notes.push(
+    `${where} frame: ${Object.entries(gaps)
+      .map(([what, [gap]]) => `${what} ${gap}`)
+      .join(', ')}`,
+  );
+  if (SHOTS) {
+    for (const example of ['WithTabs', 'FillUnderTabs'])
+      await page
+        .locator(`[data-example="ViewFrame/${example}"]`)
+        .screenshot({ path: path.join(SHOTS, `${where}-${example}.png`) });
+  }
+  await context.close();
+}
+
+// ---- the identity line of a page header where it is too narrow for its plain facts and the `+n` button -------------------------------------------
+async function headerFacts(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  // A `ResizeObserver` whose answer resizes what it watches says so as an error event of the window, not as a thrown one.
+  await page.addInitScript(() => {
+    window.loops = [];
+    window.addEventListener('error', (event) => window.loops.push(event.message));
+  });
+  await page.goto(`${url}&part=PageHeader`, { waitUntil: 'load' });
+  const example = '[data-example="PageHeader/LinkedFacts"]';
+  await page.waitForSelector(`${example} [data-ov-fact-more]`);
+  await awaitFonts(page);
+  // The header measures on its own resize: two frames pass before it is read.
+  const narrow = (width) =>
+    page.evaluate(
+      async ([selector, to]) => {
+        const header = document.querySelector(`${selector} header`);
+        header.parentElement.style.cssText = `width: ${to}px; max-width: none; flex: none`;
+        for (let frame = 0; frame < 3; frame += 1)
+          await new Promise((done) => requestAnimationFrame(done));
+        const more = header.querySelector('[data-ov-fact-more]');
+        if (more === null || more.getBoundingClientRect().width === 0) return null;
+        return (
+          more.getBoundingClientRect().right - more.parentElement.getBoundingClientRect().right
+        );
+      },
+      [example, width],
+    );
+  for (const width of [150, 170, 190]) {
+    const past = await narrow(width);
+    if (past === null) fail(where, `header: at ${width} px no +n button is drawn`);
+    else if (past > 0.5)
+      fail(where, `header: at ${width} px the +n button ends ${past} px past its line`);
+  }
+  const height = () =>
+    page.evaluate(
+      (selector) =>
+        document.querySelector(`${selector} [data-ov-fact]`).parentElement.getBoundingClientRect()
+          .height,
+      example,
+    );
+  await narrow(800);
+  const wide = await height();
+  await page.locator(`${example} [data-ov-fact] > button`).first().focus();
+  await narrow(230);
+  const tight = await height();
+  if (tight !== wide)
+    fail(where, `header: the line of facts is ${tight} px high where it is tight, ${wide} px wide`);
+  const loops = await page.evaluate(() => window.loops);
+  if (loops.length > 0) fail(where, `header: ${loops.join('; ')}`);
+  const focused = await page.evaluate(() =>
+    document.activeElement.hasAttribute('data-ov-fact-more'),
+  );
+  if (!focused) fail(where, 'header: the focus on a Copy that moved into the +n menu is not on +n');
+  await context.close();
+}
+
+// ---- the tile of a connection beside its name, in each kind of line ----------------------------------------------------------------------------------
+async function tileLines(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=Avatar`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-tile-line]');
+  await awaitFonts(page);
+  for (const size of ['100', '125']) {
+    const lines = await page.evaluate((text) => {
+      document.documentElement.dataset.ovTextSize = text;
+      return [...document.querySelectorAll('[data-tile-line]')].map((line) => {
+        const tile = line.querySelector('[data-ov-part="avatar"]');
+        const words = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let node = words.nextNode();
+        while (node !== null && !node.textContent.includes('orders')) node = words.nextNode();
+        let box = tile.parentElement;
+        while (!box.contains(node)) box = box.parentElement;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const [name] = range.getClientRects();
+        const [a, b] = [tile, box].map((element) => element.getBoundingClientRect());
+        return {
+          line: line.dataset.tileLine,
+          off: (name.top + name.bottom) / 2 - (a.top + a.bottom) / 2,
+          past: Math.max(b.top - name.top, name.bottom - b.bottom),
+          // A chip has an edge, which the tile neither covers nor is cut by.
+          over: Math.max(b.top + box.clientTop - a.top, a.bottom - (b.bottom - box.clientTop)),
+        };
+      });
+    }, size);
+    if (lines.length !== 5) fail(where, `tiles: ${lines.length} lines on the parts page, not 5`);
+    for (const { line, off, past, over } of lines) {
+      if (line.endsWith('chip') && over > 0.01)
+        fail(where, `tiles: ${line} at ${size}: the tile is ${over.toFixed(2)} px over the edge`);
+      if (Math.abs(off) > 1)
+        fail(where, `tiles: ${line} at ${size}: the name is ${off.toFixed(2)} px off the tile`);
+      // The box of the letters is a little higher than their line in Chromium: a pixel is no letter.
+      if (past > 1) fail(where, `tiles: ${line} at ${size}: the name is ${past.toFixed(2)} px out`);
+    }
+  }
+
+  await context.close();
 }
 
 // ---- the lane of a collection: controls flow on one line and wrap only when the pane is too narrow --------------------------------------------
@@ -3780,7 +3954,10 @@ try {
     if (ONLY === undefined || ONLY === 'strip') await strip(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'filters')
       await dockedFilters(browser, partsUrl, engineName);
-    if (ONLY === 'matrix' || ONLY === 'strip' || ONLY === 'filters') {
+    if (ONLY === undefined || ONLY === 'frame') await frame(browser, partsUrl, engineName);
+    if (ONLY === undefined || ONLY === 'header') await headerFacts(browser, partsUrl, engineName);
+    if (ONLY === undefined || ONLY === 'tiles') await tileLines(browser, partsUrl, engineName);
+    if (['matrix', 'strip', 'filters', 'frame', 'header', 'tiles'].includes(ONLY)) {
       await browser.close();
       continue;
     }
@@ -3886,4 +4063,9 @@ lines.push(
 );
 console.log(lines.join('\n'));
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
-if (failures.length) process.exitCode = 1;
+// A control passes where every engine saw its fault: what one engine saw says nothing of another.
+const clean =
+  CONTROL === ''
+    ? failures.length === 0
+    : engineNames.every((engine) => failures.some((line) => line.startsWith(engine)));
+if (!clean) process.exitCode = 1;

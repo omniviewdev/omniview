@@ -91,6 +91,7 @@ type UpdateService struct {
 	operationCancel   context.CancelFunc
 	canceled          bool
 	lastCheckedAt     string
+	asked             bool // the person has checked in this run
 	unsupportedReason string
 	unpublished       bool // the last check found no feed for the channel
 	version           string
@@ -455,11 +456,23 @@ func (s *UpdateService) offer(release *wailsupdater.Release) bool {
 	return downloaded
 }
 
+// ReleaseNotes returns the documents of the newest releases of the channel that updates come from, as a JSON array. An error means that there is nothing more to tell
+// of an update than its status says.
+func (s *UpdateService) ReleaseNotes(ctx context.Context) (string, error) {
+	if s.provider == nil {
+		return "", errors.New("updates are not configured")
+	}
+	return s.provider.Notes(ctx)
+}
+
 // Check looks for an update now. Automatic mode also downloads it.
 func (s *UpdateService) Check() error {
 	if !s.configured {
 		return errors.New("updater is not configured")
 	}
+	s.mu.Lock()
+	s.asked = true
+	s.mu.Unlock()
 	return s.check(context.Background(), s.currentMode() == coresettings.UpdateModeAutomatic)
 }
 
@@ -1114,3 +1127,17 @@ func Wire(
 func Replaces(s *UpdateService) bool { return s.replaces() }
 
 func AbandonRestart(s *UpdateService) { s.abandonRestart() }
+
+// MayFetchPictures says whether a page may bring a picture of release notes from the update server. Where a person turned the
+// checks off, nothing goes there before they check themselves; a build without an updater never does.
+func MayFetchPictures(s *UpdateService) bool {
+	if !s.configured {
+		return false
+	}
+	if s.currentMode() != coresettings.UpdateModeManual {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked // A check from before the checks were turned off is no asking.
+}

@@ -29,7 +29,7 @@ import (
 // The wrapper can only lower the level of those records, never raise any level, and it never adds, removes or changes an attribute or
 // a group. The host relies on that to hand Wails' own default logger through it at the unchanged LogLevel without changing what the
 // framework logs, or where (it must keep logged arguments and results of bound calls at the level that Wails chose). The one exception is
-// the content of a call of the activity service: see [withoutActivityContent].
+// the content of a call of those two services: see [withoutPrivateContent].
 func New(inner slog.Handler) slog.Handler {
 	return handler{inner: inner}
 }
@@ -63,7 +63,7 @@ func (h handler) Handle(ctx context.Context, record slog.Record) error {
 		}
 	}
 	record = withoutProviderText(record)
-	record = withoutActivityContent(record)
+	record = withoutPrivateContent(record)
 	if record.Level >= slog.LevelError && isUserOutcome(record.Message) {
 		record.Level = slog.LevelInfo
 		if !h.inner.Enabled(ctx, record.Level) {
@@ -125,22 +125,26 @@ func withoutProviderText(record slog.Record) slog.Record {
 }
 
 const (
-	callCompletePrefix     = "Binding call complete"
-	activityFrontendPrefix = "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService."
+	callCompletePrefix = "Binding call complete"
+	pkgPrefix          = "github.com/omniviewdev/omniview/backend/pkg/"
+	// The services whose calls hold what a producer wrote or a person typed.
+	activityFrontendPrefix = pkgPrefix + "activity.FrontendService."
+	organizationPrefix     = pkgPrefix + "organization/desktop.Service."
 )
 
-// withoutActivityContent returns Wails' debug record of a completed call of the activity service without the arguments and the result
-// of the call: they hold what a producer wrote, the log lines of its run among it, which is for a person's screen and for no log.
-func withoutActivityContent(record slog.Record) slog.Record {
+// withoutPrivateContent returns Wails' debug record of a completed call of the activity or the organization service without the arguments and the result
+// of the call: they hold what a producer wrote, the log lines of its run among it, or what a person typed of their connections, which is for a person's screen and for no log.
+func withoutPrivateContent(record slog.Record) slog.Record {
 	if !strings.HasPrefix(record.Message, callCompletePrefix) {
 		return record
 	}
-	activity := false
+	private := false
 	record.Attrs(func(attr slog.Attr) bool {
-		activity = attr.Key == "method" && strings.HasPrefix(attr.Value.String(), activityFrontendPrefix)
-		return !activity
+		method := attr.Value.String()
+		private = attr.Key == "method" && (strings.HasPrefix(method, activityFrontendPrefix) || strings.HasPrefix(method, organizationPrefix))
+		return !private
 	})
-	if !activity {
+	if !private {
 		return record
 	}
 	bare := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)

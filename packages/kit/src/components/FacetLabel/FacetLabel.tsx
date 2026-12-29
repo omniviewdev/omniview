@@ -1,4 +1,6 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import { BrandMark } from '../BrandMark/BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
 import { KindTile, type KindTileProps } from '../KindTile';
@@ -23,6 +25,8 @@ export type FacetVisual =
 export type FacetLabelProps = {
   readonly children: string;
   readonly visual?: FacetVisual | undefined;
+  /** The connection the choice is: its tile stands before the name, in place of `visual`. */
+  readonly identity?: IdentityRef | undefined;
 } & DataAttributes;
 
 /**
@@ -30,7 +34,7 @@ export type FacetLabelProps = {
  * @category Filters
  * @icon bookmark
  */
-export function FacetLabel({ children, visual, ...rest }: FacetLabelProps) {
+export function FacetLabel({ children, visual, identity, ...rest }: FacetLabelProps) {
   const state =
     visual !== undefined && 'role' in visual && hasStatusGlyph(children) ? visual : undefined;
   return (
@@ -41,7 +45,9 @@ export function FacetLabel({ children, visual, ...rest }: FacetLabelProps) {
       data-ov-role={state?.role}
       style={{ '--_status-refinement': refinementInk(state?.role, state?.refinement) }}
     >
-      {visual !== undefined && 'icon' in visual ? (
+      {identity !== undefined ? (
+        <Avatar identity={identity} size={16} />
+      ) : visual !== undefined && 'icon' in visual ? (
         visual.image === undefined && isBrandMarkId(visual.brand) ? (
           <BrandMark brand={visual.brand} icon={visual.icon} tone={visual.tone} size={16} />
         ) : (

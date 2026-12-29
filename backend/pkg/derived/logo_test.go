@@ -114,7 +114,7 @@ func TestNothingIsAskedForByARuleOfThePersonOrItsPreview(t *testing.T) {
 	facts := chartFacts("redis", logoURL)
 	h.upsert(nil, item{typ: "deployment", id: "pods"}, item{typ: "release", id: "cache", facts: facts, links: []resourcev2.DerivedLink{member("deployment", "pods", facts)}})
 	h.settle()
-	h.engine.Preview(visuals.Rule{ID: "user/mine", Target: target("release"), Style: visuals.Style{Tone: "red"}})
+	h.engine.Preview(PreviewDraft{Rules: []visuals.Rule{{ID: "user/mine", Target: target("release"), Style: visuals.Style{Tone: "red"}}}})
 	if h.art.asked != 0 {
 		t.Fatalf("asked for %d logos", h.art.asked)
 	}
@@ -207,7 +207,7 @@ func TestDescribedThingFollowsRulesWhileWatched(t *testing.T) {
 
 	// A rule that asks for a name or labels meets a thing that has none, and the editor counts resources alone.
 	draft := visuals.Rule{ID: "user/any", Target: target("release"), Style: visuals.Style{Icon: "star"}}
-	if got := h.engine.Preview(draft).Matches; got != 0 {
+	if got := h.engine.Preview(PreviewDraft{Rules: []visuals.Rule{draft}}).Matches; got != 0 {
 		t.Fatalf("the preview counts %d described things", got)
 	}
 	h.userRules(visuals.Rule{ID: "named", Target: target("release"), When: []visuals.Selector{{Field: "name", Op: visuals.OpPresent}}, Style: visuals.Style{Icon: "star"}})

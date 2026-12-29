@@ -3,6 +3,7 @@ import {
   THEME_FAMILY_CONTRACT,
   THEME_FAMILY_FORMAT,
   THEME_FAMILY_SCHEMA_ID,
+  isThemeColorRole,
   type ColorRole,
   type CompiledThemeDefinition,
   type CompileThemeFamily,
@@ -74,7 +75,9 @@ export function portableThemeFamily(
       contrast: definition.contrast,
       material: definition.material,
       presets: definition.presets,
-      colors: definition.colors as Readonly<Record<ColorRole, Hex>>,
+      colors: Object.fromEntries(
+        Object.entries(definition.colors).filter(([role]) => isThemeColorRole(role as ColorRole)),
+      ) as Readonly<Record<ColorRole, Hex>>,
       syntaxStyle: definition.syntaxStyle,
       pluginColors: splitPluginColors(definition.pluginColors),
     });

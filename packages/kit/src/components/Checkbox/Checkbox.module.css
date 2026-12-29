@@ -108,6 +108,12 @@
     cursor: default;
   }
 
+  /* The tile is on the middle of the first line of the text, which has 4 px over it. */
+  .root > [data-ov-part='avatar'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half of what the line, which grows with the text size, has over the 16 px of the tile */
+    margin-block-start: calc(var(--ov-spacing-4) + (var(--ov-lh-16) - 16px) / 2);
+  }
+
   .text {
     min-width: 0;
     padding-block: var(--ov-spacing-4);

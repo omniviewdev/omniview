@@ -1,14 +1,16 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   DataTable,
   Field,
   IconButton,
   Notice,
-  Select,
+  Pending,
   Stack,
   Text,
   Toggle,
   type DataTableColumn,
+  RichSelect,
 } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
@@ -481,15 +483,27 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
 
   return (
     <Stack gap={16}>
-      {connections === undefined && !failed ? <p role="status">Loading</p> : null}
+      {connections === undefined && !failed ? (
+        <p role="status">
+          <Pending>Loading</Pending>
+        </p>
+      ) : null}
       {connections?.length === 0 ? (
         <Text as="p">No plugin has a connection, so nothing is checked.</Text>
       ) : null}
       {connections === undefined || selected === undefined ? null : (
         <Field label="Connection">
-          <Select
+          <RichSelect
             value={selected.key}
-            options={connections.map(({ key, name }) => ({ value: key, label: name }))}
+            options={connections.map((one) => ({
+              value: one.key,
+              label: one.name,
+              identity: connectionIdentity({
+                plugin: one.plugin,
+                key: one.connection,
+                name: one.name,
+              }),
+            }))}
             onValueChange={(key) => {
               setOpen(undefined);
               store.select(key);
@@ -516,7 +530,9 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
         </Notice>
       )}
       {selected !== undefined && held === undefined && !failed ? (
-        <p role="status">Loading</p>
+        <p role="status">
+          <Pending>Loading</Pending>
+        </p>
       ) : null}
       {held === undefined ? null : (
         <Connection

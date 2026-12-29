@@ -1,3 +1,4 @@
+import type { WorkspacePage } from './workspacePages';
 import type { ComponentType } from 'react';
 import { rememberFocus, restoreFocus, type Remembered } from '../palette/focus';
 import type { SettingsSession } from './model/session';
@@ -52,7 +53,8 @@ export type SettingsControl = {
   readonly open: (target?: string) => void;
   /** Closes the sheet, whether it is open or still loading, and gives the focus back to what had it when it was asked for. */
   readonly close: () => void;
-  readonly findMoreThemes?: (() => void) | undefined;
+  /** Opens a page of the workspace that a setting leads to. The sheet closes once it is open. */
+  readonly openPage?: ((page: WorkspacePage) => void) | undefined;
   readonly page: PageMemory;
 };
 
@@ -61,8 +63,8 @@ export type SettingsControlOptions = {
   readonly load: () => Promise<SurfaceModule>;
   /** Where there are native windows: asks the host to show its Settings window (one instance: a second ask focuses it), on the page `target` names, or where it was left when it is given none. Absent: Settings is the sheet. A host that cannot show it leaves the person with the sheet. */
   readonly openWindow?: ((target?: string) => Promise<unknown>) | undefined;
-  /** Opens theme discovery in the workspace. A successful open dismisses the sheet. */
-  readonly findMoreThemes?: (() => boolean) | undefined;
+  /** Opens a page in the workspace, and says whether it did. A successful open dismisses the sheet. */
+  readonly openPage?: ((page: WorkspacePage) => boolean) | undefined;
   /** The host's settings service. Absent: the sheet reads the runtime's. */
   readonly client?: SettingsClient | undefined;
   /** Hears why the code could not be loaded. The sheet stays closed and can be asked for again. Default: the console. */
@@ -75,7 +77,7 @@ export function createSettingsControl({
   load,
   client,
   openWindow,
-  findMoreThemes,
+  openPage,
   onError,
 }: SettingsControlOptions): SettingsControl {
   let state: SettingsSheetState = CLOSED;
@@ -190,11 +192,11 @@ export function createSettingsControl({
     },
     open,
     close,
-    findMoreThemes:
-      findMoreThemes === undefined
+    openPage:
+      openPage === undefined
         ? undefined
-        : () => {
-            if (findMoreThemes()) {
+        : (page) => {
+            if (openPage(page)) {
               close();
             }
           },

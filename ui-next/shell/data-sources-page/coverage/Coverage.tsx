@@ -1,4 +1,6 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
+  Avatar,
   Button,
   EmptyState,
   Icon,
@@ -545,10 +547,20 @@ export function Coverage({ page, actionsFor, onAdd, late, loadConnections }: Pro
                       <tr key={each.key}>
                         <th scope="row">
                           <span className={styles.connection}>
-                            <bdi>
-                              <MiddleEllipsis>{each.name}</MiddleEllipsis>
-                            </bdi>
-                            {each.why === undefined ? null : <small>{UNKNOWN[each.why]}</small>}
+                            <Avatar
+                              identity={connectionIdentity({
+                                plugin,
+                                key: each.target.connection,
+                                name: each.name,
+                              })}
+                              size={16}
+                            />
+                            <span>
+                              <bdi>
+                                <MiddleEllipsis>{each.name}</MiddleEllipsis>
+                              </bdi>
+                              {each.why === undefined ? null : <small>{UNKNOWN[each.why]}</small>}
+                            </span>
                           </span>
                         </th>
                         {kinds.map((column) => {

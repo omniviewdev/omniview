@@ -8,6 +8,7 @@ const VALUES = [
   'addressKey',
   'axisChangesOf',
   'callAction',
+  'connectionIdentity',
   'connectionVisualKey',
   'coverageUnitsOf',
   'defaultVersionRow',

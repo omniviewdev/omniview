@@ -1,9 +1,11 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   GroupHeader,
   Icon,
   IconButton,
   Notice,
+  Pending,
   SearchField,
   SegmentedControl,
   SettingsRow,
@@ -201,6 +203,15 @@ function Connection({
     <li aria-label={named} className={styles.connection} data-row={keyOf(row)}>
       <SettingsRow
         label={named}
+        identity={
+          row.connectionID === ''
+            ? undefined
+            : connectionIdentity({
+                plugin: row.ownerID === '' ? row.pluginID : row.ownerID,
+                key: row.connectionID,
+                name: title,
+              })
+        }
         modified={hasOwnChoice(row)}
         resetLabel={`Use default for ${named}`}
         onReset={() => {
@@ -450,7 +461,11 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
   );
 
   if (listed.phase === 'loading') {
-    return <p role="status">Loading</p>;
+    return (
+      <p role="status">
+        <Pending>Loading</Pending>
+      </p>
+    );
   }
 
   if (listed.phase === 'failed') {

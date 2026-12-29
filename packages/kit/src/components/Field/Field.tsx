@@ -1,4 +1,6 @@
 import { useId, type ReactNode } from 'react';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Badge } from '../Badge';
 import { Highlight, type Matcher } from '../Highlight';
@@ -19,6 +21,8 @@ export type FieldLayout = 'aligned' | 'stacked' | 'row' | 'line';
 export type FieldProps = {
   /** The visible name of the field, a real `<label for>` of its control. A noun phrase, in sentence case, without a colon. In a row it is the title. */
   readonly label: string;
+  /** The connection the field is about, which its label names: its tile stands before the label. */
+  readonly identity?: IdentityRef | undefined;
   /** The control: TextInput, NumberInput, Toggle, Select or SecretInput. It takes its id, its description, its invalid state and its lock from the field. */
   readonly children: ReactNode;
   /** The field must have a value: the asterisk after the label (which assistive technology does not read) and `required` on the control. */
@@ -95,6 +99,7 @@ export type FieldProps = {
  */
 export function Field({
   label,
+  identity,
   children,
   required,
   aside,
@@ -155,6 +160,11 @@ export function Field({
       className={styles.label}
       data-ov-part="label"
     >
+      {identity === undefined ? null : (
+        <>
+          <Avatar identity={identity} size={16} />{' '}
+        </>
+      )}
       <Highlight text={label} matcher={matcher} />
       {required === true ? (
         <span className={styles.required} data-ov-part="required" aria-hidden="true">

@@ -19,6 +19,7 @@ import {
   type DataTableSort,
   type DataViewProps,
   type DataViewState,
+  type IdentityRef,
   type MenuItem,
   type MenuSource,
   type PageHeaderCommands,
@@ -161,6 +162,8 @@ type ListMenus<TRow> = {
 };
 
 type ListShellProps<TRow> = ListMenus<TRow> & {
+  /** The connection that the title names: its tile stands in place of the definition's. */
+  readonly identity?: IdentityRef | undefined;
   /** The tab's applied view, sort and scroll. Drafts and results are never written to it. */
   readonly memory?: PageMemory | undefined;
   /**
@@ -754,8 +757,9 @@ function FilterList<TRow>({
       ? match.rows
       : undefined;
   const actionRows = readable ? shown : undefined;
+  // Said only while the filters narrow the list: the footer has the total.
   const resultSummary =
-    shown === undefined
+    shown === undefined || shown.length === rows.length
       ? undefined
       : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
@@ -846,6 +850,7 @@ function FilterList<TRow>({
 }
 
 type CollectionProps<TRow> = ListMenus<TRow> & {
+  readonly identity?: IdentityRef | undefined;
   readonly definition: ListPageDefinition<TRow>;
   readonly state: DataViewState;
   readonly rows: readonly TRow[];
@@ -1204,6 +1209,7 @@ function ListCollection<TRow>({
   rowIncarnation,
   rowMenusWait,
   onDrawnRows,
+  identity,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -1768,6 +1774,7 @@ function ListCollection<TRow>({
     <PageHeader
       title={definition.title}
       tile={definition.tile}
+      identity={identity}
       commands={commands}
       extendMenu={actionRows === undefined ? undefined : extendMenu}
       menuRevision={headerMenuRevision}

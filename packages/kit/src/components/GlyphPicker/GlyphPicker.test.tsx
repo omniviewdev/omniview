@@ -103,4 +103,28 @@ describe('GlyphPicker in a Field', () => {
     );
     expect(screen.getByRole('status').textContent).toBe('');
   });
+
+  it('is unavailable as a whole for a reason: nothing is chosen, and the grid and each glyph say why', () => {
+    const chosen = vi.fn();
+    render(
+      <GlyphPicker
+        label="Glyph"
+        search="Search glyphs"
+        glyphs={['activity', 'box']}
+        value={null}
+        onValueChange={chosen}
+        disabledReason="Saving"
+      />,
+    );
+    for (const radio of screen.getAllByRole('radio')) {
+      fireEvent.click(radio);
+      expect(radio.getAttribute('aria-disabled')).toBe('true');
+    }
+
+    expect(chosen).not.toHaveBeenCalled();
+    expect(
+      document.getElementById(screen.getByRole('radiogroup').getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    ).toBe('Saving');
+  });
 });

@@ -5,6 +5,7 @@ import {
   resolveWindowName,
   SESSION_SLOT,
   SUPPLIED_SLOT,
+  ranOldInterface,
   takeSuppliedSession,
   windowStorage,
   type WindowState,
@@ -235,5 +236,25 @@ describe('a session that the action opening the window handed to it', () => {
     expect(await takeSuppliedSession({ client, name: async () => 'main' })).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe('the interface before 0.37.0', () => {
+  it.each([
+    [{}, false],
+    [{ session: '{}' }, false],
+    [{ pages: '{}' }, true],
+    [{ drawer: '{}' }, true],
+  ])('left %j: %s', async (slots, ran) => {
+    const { client, named } = world(slots);
+    expect(await ranOldInterface({ client, name: named })).toBe(ran);
+  });
+
+  it('left nothing where the window cannot be read', async () => {
+    const client: WindowState = {
+      GetState: async () => Promise.reject(new Error('down')),
+      SaveState: async () => undefined,
+    };
+    expect(await ranOldInterface({ client, name: async () => 'main' })).toBe(false);
   });
 });

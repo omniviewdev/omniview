@@ -11,6 +11,7 @@ import {
   tip,
 } from '@omniviewdev/kit';
 import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { ConnectionLabel } from '../../ConnectionLabel';
 import { SettingsWindowShown } from '../context';
 import {
   runtimeConnections,
@@ -372,7 +373,11 @@ function Editor({
                   : historyFigures(numbers.size, numbers.since ?? '');
               return (
                 <li key={id} className={styles.row}>
-                  <Text data-ov-prose="data">{name}</Text>
+                  <span className={styles.name}>
+                    <Text data-ov-prose="data">
+                      <ConnectionLabel connection={{ plugin, key: id, name }} />
+                    </Text>
+                  </span>
                   <span className={styles.end}>
                     <SizeMark held={held} />
                     {why === undefined ? null : <RecordsNothing why={why} />}
@@ -411,7 +416,11 @@ function Editor({
                     label={CONNECTIONS.notListed}
                     detail={CONNECTIONS.notListedDetail}
                   />
-                  <Text data-ov-prose="data">{connection}</Text>
+                  <span className={styles.name}>
+                    <Text data-ov-prose="data">
+                      <ConnectionLabel connection={{ plugin, key: connection, name: connection }} />
+                    </Text>
+                  </span>
                   <Chip size="small" tone="muted" data-ov-prose="data">
                     {plugin}
                   </Chip>

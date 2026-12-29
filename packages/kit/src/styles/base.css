@@ -4,7 +4,7 @@
  * `html`, `body` or `*`, and no reset: box-sizing and margins are set by each part on its own element.
  *
  * Selection: the window is a desktop app, so text is not selectable by default and a drag never selects text. Content a person
- * copies opts in with `data-ov-selectable` (kit parts: the `selectable` prop of `Text`); form text stays selectable. Both
+ * copies opts in with `data-ov-selectable` (kit parts: the `selectable` prop of `Text`), and `none` takes a part of it out again; form text stays selectable. Both
  * spellings (`-webkit-user-select` and `user-select`) are written here, once. A drag handle also cancels its press
  * (`preventDefault` on `pointerdown`), because in WebKit a drag selects the nearest selectable text whatever the handle's own
  * `user-select` is. This is the only stylesheet that writes the property (stylelint refuses it elsewhere).
@@ -26,6 +26,25 @@
     user-select: none;
   }
 
+  /* An engine's own rule makes the text of an open modal dialog selectable again. */
+  dialog {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* What went wrong and what a file says are there to be copied. */
+  dialog [role='alert'],
+  dialog pre {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* An engine drags a link's address and a picture out of a web page; a desktop window does not, but for one that says it can be dragged. */
+  a:not([draggable='true']),
+  img:not([draggable='true']) {
+    -webkit-user-drag: none;
+  }
+
   :where(:root, [data-ov-theme])
     :where(input, textarea, [contenteditable]:not([contenteditable='false'])) {
     -webkit-user-select: text;
@@ -36,6 +55,13 @@
     cursor: text;
     -webkit-user-select: text;
     user-select: text;
+  }
+
+  /* What an app says beside such content, as that it was copied, is no part of it. */
+  [data-ov-selectable='none'] {
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* A name that is cut lies whole and unseen over the halves that are drawn (`MiddleEllipsis`): where it can be selected at all, a selection takes all of it. */

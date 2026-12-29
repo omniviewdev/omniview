@@ -65,6 +65,18 @@ afterEach(() => {
 });
 
 describe('ValuePicker', () => {
+  it('draws the tile of an option that is a connection', () => {
+    render(
+      <Harness
+        options={[
+          { value: 'n', label: 'North', identity: { visual: 'conn:acme/n', name: 'North' } },
+        ]}
+      />,
+    );
+    open();
+    expect(rows()[0]?.querySelector('[data-ov-part="avatar"]')).not.toBeNull();
+  });
+
   it('says what is chosen, and opens into a multiselectable list named by its label, with the focus in its search field', async () => {
     const onValueChange = () => undefined;
     const { rerender } = render(

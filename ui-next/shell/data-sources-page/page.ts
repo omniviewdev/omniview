@@ -1,3 +1,4 @@
+import type { NamedConnection } from '@omniviewdev/runtime/ui/v2';
 import type { Found } from './found';
 import type { HostConnection } from '../../plugins/host/connections';
 import type { CredentialsSnapshot } from '../credentials-page/store';
@@ -39,8 +40,8 @@ export type Page = {
   readonly boundCredential: (source: Source) => string | undefined;
   /** The product needs a sign-in and it is known that none is bound. */
   readonly signInMissing: (source: Source) => boolean;
-  /** The names of the connections that read a source. */
-  readonly usersOf: (source: Source) => readonly string[];
+  /** The connections that read a source. */
+  readonly usersOf: (source: Source) => readonly NamedConnection[];
   /** A change is under way: nothing else is begun until it answers. */
   readonly busy: boolean;
   /** The change waits for a person's answer to the host's question: nothing was done or checked yet. */

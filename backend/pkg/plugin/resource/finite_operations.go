@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -670,7 +671,11 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if err != nil {
 		return _result, err
 	}
-	// From here the window's call ends it no more; a call that ended before this sends nothing.
+	pass, err := c.mayWrite(write, pluginID, request.Route.Connection)
+	if err != nil {
+		return _result, err
+	}
+	// From here the window's call ends it no more; a call that ended before this, while the gate was asked too, sends nothing.
 	if err = actions.KeepRunning(ctx); err != nil {
 		return _result, err
 	}
@@ -682,9 +687,9 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if needsConsent {
 		var asked offered
 		asked.descriptor, asked.stamp = descriptor, stamp
-		result, err = c.dispatchOnceMore(write, unread, source, mutator, asked, request)
+		result, err = c.dispatchOnceMore(write, unread, pass, source, mutator, asked, request)
 	} else {
-		result, err = c.dispatchMutation(write, source, mutator, request, descriptor)
+		result, err = c.dispatchMutation(write, pass, source, mutator, request, descriptor)
 	}
 	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
 		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {
@@ -715,7 +720,16 @@ func mutationCaller(kind invocation.Kind) (bool, error) {
 	return false, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 }
 
-func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
+// mayWrite asks the gate for one write on a connection of the plugin, before anything notes it as sent. ctx is the context the write is sent on.
+func (c *controller) mayWrite(ctx context.Context, pluginID, connectionID string) (writegate.Pass, error) {
+	return c.WriteGate().Ask(ctx, pluginID, connectionID, writegate.Write)
+}
+
+// dispatchMutation makes the one call of a mutation to the plugin.
+func (c *controller) dispatchMutation(ctx context.Context, pass writegate.Pass, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
+	if err := pass.Take(source.plugin, request.Route.Connection); err != nil {
+		return resourcev2.Record{}, actions.MarkRefused(err)
+	}
 	record, err := mutator.Mutate(ctx, request)
 	if err != nil {
 		return resourcev2.Record{}, actions.MarkRefused(err)
@@ -737,10 +751,11 @@ func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogS
 const sendAgainWithin = 5 * time.Second
 
 // dispatchOnceMore sends a write that a person said yes to, and sends it a second time where the plugin proves that it did not make it because the catalog
-// had moved, and the same change is offered under another one now. unread is ctx without a revision of the catalog.
-func (c *controller) dispatchOnceMore(ctx, unread context.Context, source actionCatalogSource, mutator resourcev2.Mutator, sent offered, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+// had moved, and the same change is offered under another one now. unread is ctx without a revision of the catalog. pass is for the first send: the second
+// asks the gate again.
+func (c *controller) dispatchOnceMore(ctx, unread context.Context, pass writegate.Pass, source actionCatalogSource, mutator resourcev2.Mutator, sent offered, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 	first := time.Now()
-	record, err := c.dispatchMutation(ctx, source, mutator, request, sent.descriptor)
+	record, err := c.dispatchMutation(ctx, pass, source, mutator, request, sent.descriptor)
 	if !actions.RefusedForCatalog(err) || time.Since(first) > sendAgainWithin {
 		return record, err
 	}
@@ -756,7 +771,10 @@ func (c *controller) dispatchOnceMore(ctx, unread context.Context, source action
 	if ctx.Err() != nil || c.Runs().Refuses(source.plugin, request.Route.Connection) != nil {
 		return record, err
 	}
-	return c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, now.stamp.Revision), source, mutator, request, now.descriptor)
+	if pass, err = c.mayWrite(ctx, source.plugin, request.Route.Connection); err != nil {
+		return resourcev2.Record{}, actions.MarkRefused(err)
+	}
+	return c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, now.stamp.Revision), pass, source, mutator, request, now.descriptor)
 }
 
 func finishMutation(err error, sent, deletion bool, consent *actions.DeleteConsent) {

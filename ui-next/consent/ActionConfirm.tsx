@@ -46,6 +46,7 @@ import {
 import styles from './ActionConfirm.module.css';
 import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
 import { useArmed } from './armed';
+import { Tiled } from './Tile';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
 import { worded } from './words';
@@ -781,7 +782,7 @@ const FACT_ICONS: Readonly<Record<string, IconName>> = {
 /** One value of a row: an address is whole, and wraps after the dots of its host; a note, a warning and what only explains stand beside it. */
 function FactLine({
   label,
-  value: { text, was, note = '', help = '', warn = '', address },
+  value: { text, was, note = '', help = '', warn = '', address, tile },
 }: {
   readonly label: string;
   readonly value: HostFact['values'][number];
@@ -801,9 +802,11 @@ function FactLine({
           <bdi>{breakableAfterDots(visibleText(text))}</bdi>
         </span>
       ) : (
-        <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}>
-          <bdi>{visibleText(text)}</bdi>
-        </Text>
+        <Tiled tile={tile} name={text}>
+          <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}>
+            <bdi>{visibleText(text)}</bdi>
+          </Text>
+        </Tiled>
       )}
       {note !== '' && (
         <Text variant="caption" tone="muted">
@@ -1210,9 +1213,14 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           ) : (
             target !== '' && (
               <Row icon="box" label="Target">
-                <Text variant="title">
-                  <Named text={target} />
-                </Text>
+                <Tiled
+                  tile={targetKind === 'Connection' ? request.connectionTile : undefined}
+                  name={target}
+                >
+                  <Text variant="title">
+                    <Named text={target} />
+                  </Text>
+                </Tiled>
                 {targetKind !== '' && (
                   <span className={styles.line}>
                     <Text variant="caption" tone="muted">
@@ -1237,8 +1245,14 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
                 ? { icon: 'package', label: 'File' }
                 : { icon: 'server', label: 'Connection' })}
             >
-              {connection !== connectionID && <Named text={connection} />}
-              {connectionID !== '' && <HostId id={connectionID} />}
+              <Tiled tile={request.connectionTile} name={connection}>
+                {connection === connectionID ? (
+                  <HostId id={connectionID} />
+                ) : (
+                  <Named text={connection} />
+                )}
+              </Tiled>
+              {connection !== connectionID && connectionID !== '' && <HostId id={connectionID} />}
             </Row>
           )}
           {isOfPlugin && (

@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -382,7 +383,8 @@ func (h *Hub) askPlan(ctx context.Context, run *plannedRun) (resourcev2.ActionPl
 	defer retire()
 	defer clear(token)
 	if !published {
-		return none, unavailableAction()
+		// Only the host's stop publishes no grant: the plan is called off, and refuses nobody.
+		return none, context.Canceled
 	}
 	request.DelegationToken = token
 	plan, err := planner.PlanAction(ctx, request)
@@ -985,12 +987,16 @@ func (h *Hub) writeTarget(
 	if err = target.apply.Recheck(ctx, target.write.sent); err != nil {
 		return false, err
 	}
+	pass, err := h.gate.Ask(ctx, owner, target.write.sent.Route.Connection, writegate.Write)
+	if err != nil {
+		return false, err
+	}
 	// The last look before the send: planning again and the checks above may have outlasted the person's patience.
 	if window.Err() != nil {
 		return false, resourcev2.NewError("CANCELLED", "Cancelled before it was written.")
 	}
 	markDispatched(child)
-	if _, err = target.apply.Dispatch(ctx, target.write.sent); err != nil {
+	if _, err = target.apply.Dispatch(ctx, pass, target.write.sent); err != nil {
 		if resourcev2.ErrorCode(err) == applyConflictCode {
 			return true, resourcev2.NewError(applyConflictCode, target.shown.ID+" changed before it was written.")
 		}

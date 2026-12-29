@@ -45,6 +45,10 @@ export type TileVisual = {
   readonly tone?: KindTileTone | undefined;
   /** The resolved identity, if known. The surface decides whether its own text already says it. */
   readonly identity?: string | undefined;
+  /** The one or two letters of a connection. `Avatar` alone draws them. */
+  readonly letters?: string | undefined;
+  /** The host made it for a connection of which nobody chose anything. `Avatar` alone draws it: any other part draws what it would with no visual. */
+  readonly auto?: boolean | undefined;
 };
 
 /** A mark in the tile's corner (another object's visual: the resource a terminal is attached to), over its own fallback glyph. */

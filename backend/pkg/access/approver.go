@@ -51,6 +51,22 @@ type Fact struct {
 	Values []FactValue `json:"values"`
 }
 
+// ConnectionRef names a connection to the host: the plugin whose connection it is, and its id. No connection is the zero value.
+type ConnectionRef struct{ Plugin, Connection string }
+
+// ConnectionTile is how every window draws a connection. A person approves by it, so it is the host's own record of the connection: the
+// host's window sets it as it shows a question, from a [ConnectionRef], over whatever a question brings. No caller says it, and there is
+// none where a plugin's pack changes how the connection is drawn. A plugin has one say in it: the color it offered for a connection of its
+// own, where the person chose none.
+type ConnectionTile struct {
+	Letters string `json:"letters"`
+	Icon    string `json:"icon,omitempty"`
+	// Src is a picture as a data URL, and Mask says that it is a glyph.
+	Src  string `json:"src,omitempty"`
+	Mask bool   `json:"mask,omitempty"`
+	Tone string `json:"tone,omitempty"`
+}
+
 // FactValue is one value of a [Fact].
 type FactValue struct {
 	Text string `json:"text"`
@@ -62,6 +78,9 @@ type FactValue struct {
 	Warn string `json:"warn,omitempty"`
 	// Address is an address, which is shown whole.
 	Address bool `json:"address,omitempty"`
+	// Connection is the connection that Text names, and Tile its tile.
+	Connection ConnectionRef   `json:"-"`
+	Tile       *ConnectionTile `json:"tile,omitempty"`
 }
 
 // TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
@@ -283,6 +302,9 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
+	// Connection is the connection of the question where it is not ConnectionID of the plugin, or of the owner of a borrowed one. ConnectionTile is its tile.
+	Connection     ConnectionRef   `json:"-"`
+	ConnectionTile *ConnectionTile `json:"connectionTile,omitempty"`
 	// TitleParts is the title in its parts, where it has a value. Title is the same as one text, with long values cut.
 	TitleParts []TitlePart `json:"titleParts,omitempty"`
 	// TypeTarget is set where the target is a type and no object of it.
@@ -361,6 +383,9 @@ type EndedOperation struct {
 	// Plugin is what the host's records call the plugin that runs it, and Where the connection.
 	Plugin string `json:"plugin"`
 	Where  string `json:"where,omitempty"`
+	// Connection is the connection that Where names, and Tile its tile.
+	Connection ConnectionRef   `json:"-"`
+	Tile       *ConnectionTile `json:"tile,omitempty"`
 }
 
 // EndChange is what is new for the open window of a question about an end: the operations and the title that counts them, and with Raise a

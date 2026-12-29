@@ -24,6 +24,7 @@ export const hostUpdateClient: UpdateClient = {
   switchChannel: async (target, copyCurrentData) =>
     UpdateBinding.SwitchChannel(target, copyCurrentData),
   showUpdates: async (check) => UpdateBinding.ShowUpdates(check),
+  releaseNotes: async () => UpdateBinding.ReleaseNotes(),
   pluginUpdates: async () => PluginManager.ListPluginUpdates(),
   install: async (pluginID, release) =>
     PluginManager.InstallRegistryRelease(

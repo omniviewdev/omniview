@@ -1,4 +1,15 @@
-import { Button, PageHeader, TabPanel, Tabs, Text, ViewFrame } from '@omniviewdev/kit';
+import {
+  Button,
+  DataView,
+  PageHeader,
+  SearchField,
+  TabPanel,
+  Tabs,
+  Text,
+  ViewFrame,
+  WorkspaceToolbar,
+  type DataTableColumn,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './ViewFrame.examples.module.css';
 
@@ -91,3 +102,45 @@ export const FillBody = () => (
     </ViewFrame>
   </div>
 );
+
+const ROWS = LINES.slice(0, 4);
+const COLUMNS: ReadonlyArray<DataTableColumn<string>> = [
+  { id: 'line', header: 'Line', fit: 'flex', cell: (line) => line, text: (line) => line },
+];
+
+/** A tab that fills the body stands as far under the strip as a tab that scrolls, and its toolbar has the same room above and below. */
+export const FillUnderTabs = () => {
+  const [selected, setSelected] = useState('events');
+  const [query, setQuery] = useState('');
+  return (
+    <div className={styles.box}>
+      <ViewFrame
+        label="Item tables"
+        fill
+        header={<PageHeader title="checkout" level={2} />}
+        tabs={
+          <Tabs
+            id="frame-fill-tabs"
+            label="Item tables"
+            tabs={TABS}
+            selected={selected}
+            onSelect={setSelected}
+          />
+        }
+      >
+        <TabPanel id="frame-fill-tabs" selected={selected}>
+          <DataView<string>
+            label="Lines"
+            toolbar={
+              <WorkspaceToolbar label="Search lines">
+                <SearchField label="Search lines" value={query} onValueChange={setQuery} />
+              </WorkspaceToolbar>
+            }
+            table={{ columns: COLUMNS, rows: ROWS, getRowKey: (line) => line }}
+            footer={{ shown: 4, total: { kind: 'exact', value: 4 }, noun: 'line', plural: 'lines' }}
+          />
+        </TabPanel>
+      </ViewFrame>
+    </div>
+  );
+};

@@ -56,13 +56,15 @@ type Event struct {
 	// ViewSyncFailed marks a host delivery failure, not a provider status.
 	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
 
-	// Graph, Read, Schema, Counts and Problems are the payloads of the graph, read, schema, counts and problems arms.
+	// Graph, Read, Schema, Counts, Problems and Organization are the payloads of the graph, read, schema, counts, problems and organization arms.
 	Graph  *GraphPayload  `json:"graph,omitempty"`
 	Read   *ReadPayload   `json:"read,omitempty"`
 	Schema *SchemaPayload `json:"schema,omitempty"`
 	Counts *CountsPayload `json:"counts,omitempty"`
 	// Problems is the answer of a problems binding.
 	Problems *ProblemsPayload `json:"problems,omitempty"`
+	// Organization is the answer of an organization binding.
+	Organization *OrganizationPayload `json:"organization,omitempty"`
 	// State is the one state of the binding that the event is of (DataState).
 	State *DataState `json:"state,omitempty"`
 }

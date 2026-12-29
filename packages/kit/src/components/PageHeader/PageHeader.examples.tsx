@@ -1,5 +1,6 @@
 import {
   Button,
+  LinkProvider,
   PageHeader,
   Stack,
   type MenuItem,
@@ -7,6 +8,7 @@ import {
   type PageOperation,
 } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
+import styles from './PageHeader.examples.module.css';
 
 const noop = () => undefined;
 
@@ -512,3 +514,28 @@ export const StaleLive = () => {
     </Stack>
   );
 };
+
+/** Counts that lead to what they count, after the facts that only say: each is a link in the identity line, which stays one line, and those that do not fit are in its `+n` menu. */
+export const LinkedFacts = () => (
+  <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: noop }}>
+    <div className={styles.narrow}>
+      <PageHeader
+        title="Releases"
+        facts={[
+          { text: 'production', icon: 'server', copy: { label: 'cluster', onCopy: noop } },
+          { text: 'i-02048ad7d2f67a78c', mono: true, copy: { label: 'id', onCopy: noop } },
+          { text: 'Live' },
+          ...[
+            '10 missing',
+            '14 degraded',
+            '7 failed',
+            '5 stuck',
+            '2 running',
+            '1 unreadable',
+            '3 unknown',
+          ].map((text) => ({ text, to: { page: 'releases', params: { status: text } } })),
+        ]}
+      />
+    </div>
+  </LinkProvider>
+);

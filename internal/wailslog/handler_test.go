@@ -265,10 +265,12 @@ type boundMethod string
 func (m boundMethod) String() string { return string(m) }
 
 // Wails logs a bound method as a value with a String, and its arguments and result as JSON.
-func TestTheContentOfAnActivityCallIsNotLogged(t *testing.T) {
+func TestTheContentOfACallThatHoldsWhatIsTypedIsNotLogged(t *testing.T) {
 	for method, logged := range map[string]bool{
-		"github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ReadRun": false,
-		"github.com/omniviewdev/omniview/backend/pkg/other.Service.Read":               true,
+		"github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ReadRun":    false,
+		"github.com/omniviewdev/omniview/backend/pkg/organization/desktop.Service.Change": false,
+		"github.com/omniviewdev/omniview/backend/pkg/organization/desktop.Service.Card":   false,
+		"github.com/omniviewdev/omniview/backend/pkg/other.Service.Read":                  true,
 	} {
 		sent := slog.NewRecord(time.Unix(1, 0), slog.LevelDebug, "Binding call complete:", 0)
 		sent.Add("id", "7", "method", boundMethod(method), "args", `["hunter2"]`, "result", `{"log":["hunter2"]}`)

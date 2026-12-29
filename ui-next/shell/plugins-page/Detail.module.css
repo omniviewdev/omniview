@@ -127,6 +127,16 @@
     overflow-wrap: anywhere;
   }
 
+  /* Long code scrolls in its box and does not widen the notes. */
+  .entry > * {
+    inline-size: 100%;
+  }
+
+  /* It takes the focus from the button that asked for it, and is no control. */
+  .entry:focus {
+    outline: none;
+  }
+
   .entryHeading,
   .releaseTags {
     display: flex;

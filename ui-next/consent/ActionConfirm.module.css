@@ -167,6 +167,11 @@
     color: var(--ov-fg-muted);
   }
 
+  .row > dt > svg {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- on the middle of the first line, which grows with the text size */
+    margin-block-start: calc((1lh - 16px) / 2);
+  }
+
   /* The room of a glyph, where a row has none. */
   .noGlyph {
     flex: 0 0 var(--ov-spacing-16);
@@ -194,6 +199,44 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  /* The tile of a connection beside its name: on the first line of a name that has two. */
+  .tiled {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .tiled > [data-ov-part='avatar'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- on the middle of the first line, which grows with the text size */
+    margin-block-start: calc((1lh - 16px) / 2);
+  }
+
+  .tiled > :not([data-ov-part='avatar']) {
+    align-self: baseline;
+    min-inline-size: 0;
+  }
+
+  /* The plugin and the connection of an operation, on one line: each is cut, and neither goes. */
+  .source {
+    display: flex;
+    min-inline-size: 0;
+  }
+
+  .source > bdi {
+    flex: none;
+    max-inline-size: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .between {
+    flex: none;
+    white-space: pre;
   }
 
   .fact > * {

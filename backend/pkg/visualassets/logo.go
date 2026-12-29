@@ -36,7 +36,7 @@ var darkSurface, lightSurface = color.NRGBA{R: 0x1b, G: 0x1d, B: 0x21, A: 0xff},
 
 // logoOf is the stored PNG of a logo that somebody else published.
 func logoOf(ctx context.Context, data []byte) ([]byte, error) {
-	normal, err := Untrusted(ctx, "", data)
+	normal, err := Untrusted(ctx, "", data, Side)
 	if err != nil {
 		return nil, err
 	}

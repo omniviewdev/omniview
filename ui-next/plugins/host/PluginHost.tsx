@@ -14,7 +14,7 @@ import {
   useGraphBinding,
   WriteFileContent,
 } from '@omniviewdev/runtime/api';
-import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, type ResourceReference, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { ActivityBinding } from '../../shell/ActivityIndicator';
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import {
@@ -191,9 +191,12 @@ import { UpdatesContext } from '../../shell/updates/context';
 import { createUpdates, type Updates } from '../../shell/updates/store';
 import type { UpdateClient } from '../../shell/updates/types';
 import { UpdatesHost } from '../../shell/updates/UpdatesHost';
+import { WhatsNewHost } from '../../shell/whats-new/WhatsNewHost';
+import type { SeenSlot } from '../../shell/whats-new/seen';
+import { whatsNewPage } from './whatsNew/page';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
+import { isWorkspacePage, OPEN_WORKSPACE_PAGE_EVENT } from '../../shell/settings/workspacePages';
 import {
   createLeftOpen,
   type LeftOpen,
@@ -202,6 +205,7 @@ import {
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
+import { resourceVisualsPage } from './resource-visuals-page';
 import {
   liveProblems,
   openable,
@@ -260,16 +264,21 @@ import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './detail/DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
+import { CardPlace } from './organization/CardPlace';
+import { createCards } from './organization/cards';
+import { createRemoveFromHome } from './organization/removeFromHome';
+import { createOrganization } from './organization/store';
+import type { OrganizationState } from './organization/types';
 import {
   ConnectionQuestion,
   createConnectionActions,
   createConnectionsStore,
   createConnectionVerbs,
-  createRecents,
+  createIdentityEdits,
   createSignIns,
+  IdentityEditing,
   pickerOf,
   SignInPrompt,
-  usesOf,
   type ConnectionsApi,
   type ConnectionsState,
   type ConnectionsStore,
@@ -383,6 +392,8 @@ import {
 } from './hostPages';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
+import { deferredPart, PartBoundary } from './pages/deferredPart';
+import { lazyPart, readAhead } from './pages/lazyPart';
 import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
@@ -561,8 +572,10 @@ registerHostPage(extensionsPage);
 registerHostPage(graphPage);
 registerHostPage(credentialsPage);
 registerHostPage(dataSourcesPage);
+registerHostPage(resourceVisualsPage);
 registerHostPage(devPluginsPage);
 registerHostPage(operationsPage);
+registerHostPage(whatsNewPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -578,6 +591,8 @@ export type PluginHostProps = {
   readonly plugins: PluginSource;
   /** Whether the list of installed plugins itself was read. */
   readonly inventory: 'loading' | 'ready' | 'failed';
+  /** A plugin is installed, also where the window has none to show because each is turned off. Absent: the window has what is installed. */
+  readonly installed?: boolean | undefined;
   /**
    * What the page's address names (`#/<plugin>/<page>?connection=<id>`). The window never takes one (the native window loads `/`), so this is a request from outside: a deep link at
    * load and a hash a person or a check types later. It opens a tab through the model like any destination, and is never written back: where the window is, is the tabs'.
@@ -665,6 +680,12 @@ export type PluginHostProps = {
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** Whether an earlier Omniview left open tabs that this window does not open, answered one time (`takeEarlierTabs`): the same notice says so. */
   readonly earlierTabs?: (() => Promise<boolean>) | undefined;
+  /** The window was opened with its tabs by the person, and none of them comes from an earlier run: the one on screen is one that they opened. */
+  readonly supplied?: boolean | undefined;
+  /** Whether this window ran the interface before 0.37.0 (`ranOldInterface`): what is new is told against that. */
+  readonly ranOldInterface?: (() => Promise<boolean>) | undefined;
+  /** Where the host keeps what was told of updates (`newsSlot`). */
+  readonly newsSlot?: SeenSlot | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
   /** The host's services of page context (`context/PageSharing.tsx`): the window sends the record of the page on screen while the host wants it, and says so on the status bar. Absent in a browser tab, whose word the host refuses: nothing is computed or sent. */
@@ -790,8 +811,7 @@ type Host = {
 };
 
 /**
- * The window's connections: the store over the runtime's calls (kept current for as long as the window is on screen: `attach`), the connections used last (HM2: made from the tabs the window came back with, and kept current by the route of
- * the tab on screen, `connections/recents.ts`), and the actions that choose one. The store follows the connections of every plugin the window has, ready or not: the host tells their list whatever their page is doing.
+ * The window's connections: the store over the runtime's calls (kept current for as long as the window is on screen: `attach`), what the host says of them as the person organized them (`organization/store.ts`), and the actions that choose one. The store follows the connections of every plugin the window has, ready or not: the host tells their list whatever their page is doing.
  */
 function makeConnections(
   api: ConnectionsApi | undefined,
@@ -828,11 +848,13 @@ function makeConnections(
   });
   tabs.subscribe(store.relabel);
   panel.subscribe(store.relabel);
-  const recents = createRecents();
-  recents.seed(usesOf(tabs.getSnapshot()));
+  const organization = api.organization && createOrganization(api.organization);
+  const cards = organization && createCards({ organization, store, notify });
   return {
     store,
-    recents,
+    organization,
+    cards,
+    removeFromHome: organization && createRemoveFromHome(organization, notify),
     actions: createConnectionActions({
       tabs,
       plugins,
@@ -842,11 +864,12 @@ function makeConnections(
       notify,
     }),
     signIns: createSignIns(api),
+    ...(api.looks === undefined ? {} : { identity: createIdentityEdits(api.looks) }),
   };
 }
 
 /**
- * What a route of a plugin that names no connection is completed from (HM1; `contributions.ts`, `complete`): whether the window knows the connections, their keys for the plugin, and the one the plugin was last used in in this window.
+ * What a route of a plugin that names no connection is completed from (HM1; `contributions.ts`, `complete`): whether the window knows the connections, their keys for the plugin, and the one of the plugin that was opened last, which the host says.
  * Absent: the window has no connection data.
  */
 function choiceOf(
@@ -858,12 +881,7 @@ function choiceOf(
   }
 
   const choice = choiceOfList(connections.store.getSnapshot(), plugin);
-  return (
-    choice && {
-      ...choice,
-      last: connections.recents.getSnapshot().find((use) => use.plugin === plugin)?.key,
-    }
-  );
+  return choice && { ...choice, last: connections.organization?.last(plugin) };
 }
 
 /** Only the visible connection, and only its recording metadata. Detail and Graph pages already observe it themselves. */
@@ -1388,6 +1406,8 @@ function createHost(
   );
   known.current = connections;
   if (connections !== undefined) {
+    // From before the first page is drawn: what a page of a restored tab says at once is weighed against the list, and a rename describes every tab again.
+    names.follow(connections.store);
     nameTabs(
       tabs,
       plugins,
@@ -1673,7 +1693,11 @@ function createHost(
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,
-    findMoreThemes: () => openThemeRegistry(tabs).status === 'done',
+    openPage: (page) =>
+      (page === 'themes'
+        ? openThemeRegistry(tabs)
+        : openHostPage(tabs, resourceVisualsPage, 'settings', 'new')
+      ).status === 'done',
   });
   const slots = createSlotSwitch();
   const filterButton = (): HTMLButtonElement | undefined => {
@@ -2248,7 +2272,7 @@ function registrationOf({
 }
 
 type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
-  Pick<PluginHostProps, 'inventory' | 'onRetryInventory'> & {
+  Pick<PluginHostProps, 'inventory' | 'installed' | 'onRetryInventory'> & {
     readonly onOpen: (plugin: string) => void;
     /** The window's plugin store and what it knows of the connections of its plugins (HM1, HM2): the empty window is Home, which reads them itself, as the Home tab does. Absent connections: the window has no connection API, and Home lists none. */
     readonly plugins: PluginSource;
@@ -2265,11 +2289,27 @@ function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
   return { icon: loading ? (loading.categoryGlyph ?? 'box') : 'puzzle' } as const;
 }
 
+const NOTHING_SAID = {
+  subscribe: (): (() => void) => () => undefined,
+  getSnapshot: () => undefined,
+};
+
+/** Whether Home has something to show with no plugin to open: one that is installed, or a connection that the host knows. `undefined`: the host was not heard yet. */
+function useSomethingKept(
+  installed: boolean,
+  connections: HostConnections | undefined,
+): boolean | undefined {
+  const { subscribe, getSnapshot } = connections?.organization ?? NOTHING_SAID;
+  const said = useSyncExternalStore<OrganizationState | undefined>(subscribe, getSnapshot);
+  return installed || (said?.phase === 'asked' ? undefined : (said?.home?.apps.length ?? 0) > 0);
+}
+
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function EmptyWindow({
   entries,
   coming,
   inventory,
+  installed = false,
   onRetryInventory,
   onOpen,
   onBrowse,
@@ -2277,8 +2317,9 @@ function EmptyWindow({
   connections,
   findings,
 }: EmptyInputs): ReactNode {
+  const kept = useSomethingKept(installed, connections);
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
-  if (entries.length === 0) {
+  if (entries.length === 0 && (inventory !== 'ready' || kept !== true)) {
     if (inventory === 'failed') {
       return (
         <>
@@ -2295,7 +2336,7 @@ function EmptyWindow({
       );
     }
 
-    return inventory === 'loading' ? (
+    return inventory === 'loading' || kept === undefined ? (
       <>
         <PlaceholderPage title="Plugins" state={{ kind: 'loading' }} />
       </>
@@ -5006,8 +5047,9 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
 /** What sends the page on screen for agents, and says so: fetched by a window the host made. */
 const PageSharing = lazy(async () => import('./context/PageSharing'));
 
-/** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
-const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+/** The body of the Problems tool and the list it draws: fetched when the panel first opens, so that it is there when the tool's tab is pressed. */
+const loadProblemsTool = lazyPart(async () => import('./problems/ProblemsTool'));
+const ProblemsTool = deferredPart(loadProblemsTool, (part) => part.default);
 const NothingChosen = lazy(async () => import('./pages/NothingChosen'));
 
 /** The sheet of one finding, as the Operations tool and its page open it. */
@@ -5016,9 +5058,10 @@ const FindingSheet = lazy(async () => ({
 }));
 
 /** The same for the Operations tool. */
-const OperationsTool = lazy(async () => ({
-  default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody,
-}));
+const loadOperationsTool = lazyPart(
+  async () => import('../../shell/panel/operations/OperationsBody'),
+);
+const OperationsTool = deferredPart(loadOperationsTool, (part) => part.OperationsBody);
 
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
@@ -5469,6 +5512,7 @@ function WindowProviders({
 export function PluginHost({
   plugins,
   inventory,
+  installed,
   link,
   onRetry,
   onRetryInventory,
@@ -5497,6 +5541,9 @@ export function PluginHost({
   sourceChanges,
   unreadSetups,
   earlierTabs,
+  supplied,
+  ranOldInterface,
+  newsSlot,
   agentAccess,
   pageSharing,
   rail: arrangement,
@@ -5569,6 +5616,10 @@ export function PluginHost({
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, opened } = host;
+  // Where the session left the person: that is no place they went to.
+  const [restoredAt] = useState(() =>
+    supplied === true ? undefined : pressedAt(tabs.getSnapshot()),
+  );
   const {
     open: openView,
     selection,
@@ -5864,14 +5915,22 @@ export function PluginHost({
   // What a person is about to open is warmed while the window is on screen: the palette's highlighted row is followed, and a warm-up is let go when its page opens, its plugin changes or the window goes (`createWarmup`).
   useEffect(() => host.warmup.attach(host.palette.store), [host]);
 
+  // The tools whose bodies have code of their own are read when the panel opens, so that each is there when its tab is pressed.
+  useEffect(() => {
+    const { subscribeTo, getSnapshot, selectors } = host.panel;
+    const preload = (open: boolean): void => {
+      if (open) {
+        readAhead([loadProblemsTool, loadOperationsTool]);
+      }
+    };
+
+    preload(selectors.open(getSnapshot()));
+    return subscribeTo(selectors.open, preload);
+  }, [host]);
+
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);
-
-  // The window says its connections by the host's own list while it is on screen: a rename describes every tab again, with no reload.
-  useEffect(
-    () => (host.connections === undefined ? undefined : host.names.follow(host.connections.store)),
-    [host],
-  );
+  useEffect(() => host.connections?.organization?.attach(), [host]);
 
   // What the window's stores cached for a connection the same list drops is let go (SC1); the choice saved for it stays.
   useEffect(
@@ -5995,10 +6054,16 @@ export function PluginHost({
   // The connection the route of the page on screen names, as the window's facts of the page have it (`PageFacts.connection`). Read in the render the change of the tab on screen already causes: it adds no subscription and no commit.
   const namedOnScreen = host.pageContext.facts()?.connection.readIn;
   useLayoutEffect(() => {
-    if (route !== undefined && namedOnScreen !== undefined) {
-      host.connections?.recents.touch(route.plugin, namedOnScreen);
+    // What the session brought back is no opening: the person has gone nowhere yet.
+    if (
+      route !== undefined &&
+      namedOnScreen !== undefined &&
+      (restoredAt === undefined || movedOn(tabs.getSnapshot(), restoredAt))
+    ) {
+      // An opening that could not be noted costs the person nothing now.
+      host.connections?.organization?.opened(route.plugin, namedOnScreen).catch(() => undefined);
     }
-  }, [route, namedOnScreen, host]);
+  }, [route, namedOnScreen, host, tabs, restoredAt]);
   const ownHistory =
     route?.kind === 'extension-view' && activeId !== null
       ? tabs.getSnapshot().tabs[activeId]?.history
@@ -6164,7 +6229,13 @@ export function PluginHost({
     hostConnections?.actions.pending.subscribe ?? ABSENT.subscribe,
     () => (activeId === null ? undefined : hostConnections?.actions.pending.of(activeId)),
   );
+  // Who keeps what the person says of the connections of the plugin on screen, once the host has said it.
+  const cardsOf = useSyncExternalStore(
+    hostConnections?.organization?.subscribe ?? ABSENT.subscribe,
+    () => (route === undefined ? undefined : hostConnections?.cards?.where(route.plugin)),
+  );
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
+  const laneKey = namedOnScreen ?? readIn;
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
     hostConnections === undefined ||
@@ -6213,8 +6284,42 @@ export function PluginHost({
             onCancel: (key) => {
               void hostConnections.store.cancel(route.plugin, key);
             },
+            onEdit:
+              hostConnections.identity === undefined
+                ? undefined
+                : (key) => {
+                    hostConnections.identity?.open(route.plugin, key);
+                  },
+            edit:
+              cardsOf === undefined
+                ? undefined
+                : cardsOf === 'here'
+                  ? {
+                      label: 'Edit details…',
+                      run: (key) => {
+                        hostConnections.cards?.edit(route.plugin, key);
+                      },
+                    }
+                  : {
+                      label: `Edit in ${onScreen?.name ?? route.plugin}`,
+                      run: () => {
+                        const home = host.contributions.home?.(route.plugin);
+                        if (home !== undefined) {
+                          tabs.open({ route: home }, { how: 'smart', source: 'connection' });
+                        }
+                      },
+                    },
           }),
-    hostName,
+    route === undefined || laneKey === undefined
+      ? undefined
+      : {
+          name: hostName,
+          identity: connectionIdentity({
+            plugin: route.plugin,
+            key: laneKey,
+            name: hostName ?? '',
+          }),
+        },
     controls,
   );
   // The values of each dimension whose control the lane on screen draws are followed while it is drawn (SC1, S5b): the host says when the plugin's backend lists them otherwise, so a picker that is open, and what a chosen value that is gone says, follow it with no
@@ -6456,7 +6561,11 @@ export function PluginHost({
             host.notices.announcer.polite.announce(`The connections of ${name} could not be read.`);
           } else {
             // The rows of a Home that is kept but not on screen are drawn too, under a page that is not displayed: the first row of the page that is.
-            [...document.querySelectorAll<HTMLElement>('[data-home-part="connection"]')]
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                '[data-home-part="side"] [data-home-part="connection"]',
+              ),
+            ]
               .find(
                 (row) =>
                   row.dataset.homePlugin === plugin &&
@@ -6501,6 +6610,14 @@ export function PluginHost({
     }
   };
 
+  const cardUnloaded = useCallback((): void => {
+    host.notices.store.notify({
+      severity: 'error',
+      title: 'The details did not open',
+      detail: 'Open it again to retry.',
+      initiator: 'user',
+    });
+  }, [host]);
   // The panel. What each plugin that is ready brings to it is registered in a layout effect, in the commit the plugin turned ready in, so a tool does not arrive a frame after the interface it
   // belongs to; a plugin that goes away takes its tools and sessions with it in the same transaction (PO1).
   const { panel, logs, terminals, ports, panelHosts } = host;
@@ -6561,16 +6678,23 @@ export function PluginHost({
     }
 
     let listening = true;
-    const stop = windows.on(FIND_MORE_THEMES_EVENT, () => {
+    const stop = windows.on(OPEN_WORKSPACE_PAGE_EVENT, (page) => {
+      if (!isWorkspacePage(page)) {
+        return;
+      }
+
       void windows
         .name()
         .then((name) => {
           if (listening && name === MAIN_WINDOW) {
-            host.settings.findMoreThemes?.();
+            host.settings.openPage?.(page);
           }
         })
         .catch((error: unknown) => {
-          console.error('[plugins] could not identify the workspace for the theme registry', error);
+          console.error(
+            '[plugins] could not identify the workspace for a page that Settings asked for',
+            error,
+          );
         });
     });
     return () => {
@@ -6691,37 +6815,33 @@ export function PluginHost({
 
         if (toolId === PROBLEMS_TOOL_ID) {
           return (
-            <PlacementBoundary
+            <PartBoundary
               placement="problems tool"
               fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}
             >
-              <Suspense fallback={null}>
-                <ProblemsTool
-                  problems={host.problems}
-                  open={host.openers.problems}
-                  connections={host.connections}
-                />
-              </Suspense>
-            </PlacementBoundary>
+              <ProblemsTool
+                problems={host.problems}
+                open={host.openers.problems}
+                connections={host.connections}
+              />
+            </PartBoundary>
           );
         }
 
         return toolId === OPERATIONS_TOOL_ID ? (
-          <PlacementBoundary
+          <PartBoundary
             placement="operations tool"
             fallback={(retry) => (
               <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />
             )}
           >
-            <Suspense fallback={null}>
-              <OperationsTool
-                operations={host.operations}
-                open={host.openers.operations}
-                finding={host.operationsPage.finding}
-                leftOpen={host.operationsPage.leftOpen}
-              />
-            </Suspense>
-          </PlacementBoundary>
+            <OperationsTool
+              operations={host.operations}
+              open={host.openers.operations}
+              finding={host.operationsPage.finding}
+              leftOpen={host.operationsPage.leftOpen}
+            />
+          </PartBoundary>
         ) : undefined;
       },
       badges: host.toolBadges,
@@ -6845,6 +6965,10 @@ export function PluginHost({
         { how: 'smart', source: 'notification' },
       );
     },
+    [userTabs],
+  );
+  const openWhatsNew = useCallback(
+    () => openHostPage(userTabs, whatsNewPage, 'notification', 'new').status === 'done',
     [userTabs],
   );
   const draftPlaceOf = (tab: PageTab): DraftPlaceValue => ({
@@ -7019,6 +7143,7 @@ export function PluginHost({
                   entries={entries}
                   coming={coming}
                   inventory={inventory}
+                  installed={installed}
                   onRetryInventory={onRetryInventory}
                   onOpen={open}
                   onBrowse={browsePlugins}
@@ -7050,8 +7175,22 @@ export function PluginHost({
           {host.verbs === undefined ? null : (
             <ConnectionQuestion questions={host.verbs.questions} />
           )}
+          {host.verbs === undefined || host.connections?.identity === undefined ? null : (
+            <IdentityEditing
+              edits={host.connections.identity}
+              connections={host.connections.store}
+            />
+          )}
           {host.connections?.signIns === undefined ? null : (
             <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />
+          )}
+          {host.connections?.cards === undefined ||
+          host.connections.organization === undefined ? null : (
+            <CardPlace
+              cards={host.connections.cards}
+              organization={host.connections.organization}
+              onUnloaded={cardUnloaded}
+            />
           )}
           <PageStopQuestion stops={host.pageStops} operations={host.operations} />
           <WindowActionDialogs
@@ -7094,6 +7233,16 @@ export function PluginHost({
               isMain={isMainWindow}
               notices={host.notices.store}
               onReview={reviewPlugin}
+            />
+          )}
+          {updates === undefined ? null : (
+            <WhatsNewHost
+              updates={updates}
+              notices={host.notices.store}
+              hasRunBefore={session === undefined ? false : session.saved}
+              slot={newsSlot}
+              ranOldInterface={ranOldInterface}
+              open={openWhatsNew}
             />
           )}
         </WindowProviders>

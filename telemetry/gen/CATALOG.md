@@ -360,6 +360,7 @@ messages; never uploaded).
 | `resource.get_actions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.get_all_connection_states` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `omniview.probe.workload`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.get_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.get_connection_look` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.get_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.get_health` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.get_relationships` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
@@ -379,6 +380,7 @@ messages; never uploaded).
 | `resource.load_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.mutate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.native_query` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.offer_connection_tone` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.provider.request` | always_keep_errors | plugin | `attempt`, `error.type`, `http.request.method`, `http.response.status_code`, `omniview.error.code`, `omniview.op.name`, `omniview.outcome`, `omniview.resource.kind`, `plugin_id` | - | core | never |
 | `resource.query_once` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.refresh_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
@@ -392,6 +394,7 @@ messages; never uploaded).
 | `resource.retry_connection_sources` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.save_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.set_connection_identity` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.source_open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.source_snapshot` | always_keep_errors | host | `attempt`, `error.type`, `http.response.status_code`, `omniview.error.code`, `omniview.resource.kind`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id`, `stage` | - | core | never |
 | `resource.start_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
@@ -468,6 +471,7 @@ Metrics never carry install or session IDs.
 | `omniview.plugin.process.cpu_time` | counter | `s` | - | `plugin` | core | never |
 | `omniview.plugin.process.memory_rss` | gauge | `By` | - | `plugin` | core | never |
 | `omniview.plugin.quarantines` | counter | `{quarantine}` | - | `plugin` | core | never |
+| `omniview.plugin.sessions.unreferenced` | counter | `{session}` | - | `omniview.plugin.id` | core | never |
 | `omniview.plugin.stream.events` | counter | `{event}` | - | - | core | never |
 | `omniview.process.cpu.utilization` | histogram | `%` | exponential | `omniview.process.type`, `omniview.app.state` | core | never |
 | `omniview.process.cpu_time` | counter | `s` | - | - | core | never |

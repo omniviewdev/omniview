@@ -34,6 +34,9 @@ type Listed struct {
 type evidenceObservers struct {
 	listed func(pluginID string, listed []Listed)
 	seen   func(pluginID, connectionID string, keys []link.ConnectionKey)
+	// unread is told that a plugin could not list its connections, and renamed that a person gave one another name.
+	unread  func(pluginID string)
+	renamed func(pluginID string)
 	// telling keeps the two in the order in which the controller learns: what a sign-in read is of the system that was listed when it is told.
 	telling sync.Mutex
 }
@@ -42,6 +45,16 @@ type evidenceObservers struct {
 // a process that is not the plugin's current one is not told.
 func (c *controller) OnConnectionsListed(listed func(pluginID string, listed []Listed)) {
 	c.evidence.listed = listed
+}
+
+// OnConnectionsUnread has unread told of each listing that failed and left the host without the list of a plugin that still runs.
+func (c *controller) OnConnectionsUnread(unread func(pluginID string)) {
+	c.evidence.unread = unread
+}
+
+// OnConnectionRenamed has renamed told of a plugin of which a person renamed a connection, once the host says the new name.
+func (c *controller) OnConnectionRenamed(renamed func(pluginID string)) {
+	c.evidence.renamed = renamed
 }
 
 // OnSystemSeen has seen told of the keys that a catalog of a connected connection declares of it, of the kinds that one system alone has, each written as

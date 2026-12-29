@@ -20,6 +20,9 @@ export type { Lifecycle } from './lifecycle';
 export {
   hostKnowsPage,
   MOVES_SLOT,
+  newsSlot,
+  NEWS_SLOT,
+  ranOldInterface,
   resolveWindowName,
   SESSION_SLOT,
   SUPPLIED_SLOT,

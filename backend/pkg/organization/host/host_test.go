@@ -12,10 +12,14 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/organization"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 type toldSystems struct {
@@ -26,6 +30,8 @@ type toldSystems struct {
 
 func (s *toldSystems) OnConnectionsListed(listed func(string, []resource.Listed))   { s.listed = listed }
 func (s *toldSystems) OnSystemSeen(seen func(string, string, []link.ConnectionKey)) { s.seen = seen }
+func (s *toldSystems) OnConnectionsUnread(func(string))                             {}
+func (s *toldSystems) OnConnectionRenamed(func(string))                             {}
 func (s *toldSystems) OnConnectionRemoved(removed func(string, string) func() error) {
 	s.removed = removed
 }
@@ -35,7 +41,7 @@ func TestTheHostKeepsEvidenceFromTheFirstListingOn(t *testing.T) {
 	open := func() (*organization.Service, *settingsstore.Store) {
 		settings, err := settingsstore.Open(filepath.Join(root, "settings.db"))
 		require.NoError(t, err)
-		return Open(root, "stable", settings, logging.NewNop()), settings
+		return Open(root, "stable", settings, Names{}, logging.NewNop()), settings
 	}
 	service, settings := open()
 	require.NotNil(t, service)
@@ -50,7 +56,7 @@ func TestTheHostKeepsEvidenceFromTheFirstListingOn(t *testing.T) {
 	require.Equal(t, uint64(2), first, "one listing and one sign-in")
 	was := uint64(0)
 	_, err := service.Change(organization.As(context.Background(), "person"), organization.Change{Operation: "x", Seen: first, Steps: []organization.Step{{
-		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "colour", Value: jsontext.Value(`"red"`), Was: &was,
+		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "owner", Value: jsontext.Value(`"red"`), Was: &was,
 	}}})
 	require.NoError(t, err)
 	require.NoError(t, resources.removed("acme", "c")())
@@ -68,30 +74,30 @@ func TestTheHostKeepsEvidenceFromTheFirstListingOn(t *testing.T) {
 	thing, _ := service.Snapshot().Thing(id)
 	assert.False(t, thing.PutAway.IsZero())
 	marks, _ := service.Snapshot().Marks(id)
-	assert.Equal(t, "red", marks.Colour.Value, "a removal erases nothing")
+	assert.Equal(t, "red", marks.Owner.Value, "a removal erases nothing")
 }
 
 func TestARemovalDoesNotFailForItsCard(t *testing.T) {
-	service := Open(t.TempDir(), "stable", nil, logging.NewNop())
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
 	require.NotNil(t, service)
 	resources := &toldSystems{}
 	Follow(resources, service, logging.NewNop())
 	was := uint64(0)
 	_, err := service.Change(organization.As(context.Background(), "person"), organization.Change{Operation: "x", Seen: 0, Steps: []organization.Step{{
-		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "colour", Value: jsontext.Value(`"red"`), Was: &was,
+		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "owner", Value: jsontext.Value(`"red"`), Was: &was,
 	}}})
 	require.NoError(t, err)
 	service.Close()
 	assert.NoError(t, resources.removed("acme", "c")(), "the service has ended")
 }
 
-var _ plugin.FirstInstallObserver = NewPlugins(nil)
+var _ plugin.FirstInstallObserver = NewPlugins(nil, nil)
 
 func TestTheHostSaysWhichPluginsThereAre(t *testing.T) {
-	service := Open(t.TempDir(), "stable", nil, logging.NewNop())
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
 	require.NotNil(t, service)
 	defer service.Close()
-	plugins := NewPlugins(service)
+	plugins := NewPlugins(service, nil)
 	service.Listed("acme", []organization.Listed{{Connection: "c", Target: "t1"}})
 	before := service.Snapshot()
 	asked := ""
@@ -103,7 +109,7 @@ func TestTheHostSaysWhichPluginsThereAre(t *testing.T) {
 	require.NoError(t, plugins.OnPluginFirstInstall(t.Context(), "acme"))
 	assert.Equal(t, organization.ListUnread, service.InList("acme", "c"))
 
-	none := NewPlugins(nil)
+	none := NewPlugins(nil, nil)
 	require.NoError(t, none.OnPluginFirstInstall(t.Context(), "acme"))
 	none.Installed(func(string) bool { return true })
 	assert.NoError(t, none.OnPluginUninstalled(t.Context(), "acme"), "a host without the service")
@@ -112,7 +118,7 @@ func TestTheHostSaysWhichPluginsThereAre(t *testing.T) {
 func TestAHostRunsWithoutAFileThatItCannotOpen(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, organization.FileName), 0o700))
-	service := Open(root, "stable", nil, logging.NewNop())
+	service := Open(root, "stable", nil, Names{}, logging.NewNop())
 	assert.Nil(t, service)
 	resources := &toldSystems{}
 	Follow(resources, service, logging.NewNop())
@@ -120,4 +126,79 @@ func TestAHostRunsWithoutAFileThatItCannotOpen(t *testing.T) {
 	entries, err := os.ReadDir(root)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1)
+}
+
+type savedData struct {
+	values map[string]any
+	failed map[string]bool
+}
+
+func (s *savedData) GetSnapshot(_, key string) (data.Snapshot, error) {
+	if s.failed[key] {
+		return data.Snapshot{}, os.ErrPermission
+	}
+	if value, there := s.values[key]; there {
+		return data.Snapshot{Value: value, Revision: "r"}, nil
+	}
+	return data.Snapshot{}, nil
+}
+
+func TestHomeFollowsWhatTheKubernetesPluginSaves(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	service.Listed("kubernetes", []organization.Listed{{Connection: "a", Name: "a"}})
+	saved := &savedData{values: map[string]any{}, failed: map[string]bool{}}
+	kept := &Kept{service: service, data: saved, log: logging.NewNop()}
+	kept.read("kubernetes")
+	assert.Empty(t, service.Home().Folders)
+
+	saved.values["folders.v1"] = map[string]any{"version": 1.0, "folders": []any{map[string]any{"id": "f", "name": "Mine", "members": []any{"a"}}}}
+	kept.Changed(data.Changed{PluginID: "acme", Key: "folders.v1"})
+	kept.Changed(data.Changed{PluginID: "kubernetes", Key: "helm"})
+	assert.Empty(t, service.Home().Folders, "it is not of the plugin, or not one of the documents")
+	kept.Changed(data.Changed{PluginID: "kubernetes", Key: "folders.v1"})
+	require.Len(t, service.Home().Folders, 1)
+	assert.Equal(t, "Mine", service.Home().Folders[0].Name)
+
+	saved.failed["folders.v1"] = true
+	kept.Changed(data.Changed{PluginID: "kubernetes", Key: "folders.v1"})
+	assert.Empty(t, service.Home().Folders)
+	assert.Equal(t, []organization.Unread{{Plugin: "kubernetes", Kind: organization.KindFolders}}, service.Home().Unread)
+
+	(&Kept{}).read("kubernetes")
+	(*Kept)(nil).read("kubernetes")
+}
+
+type ranPlugins map[string]plugintypes.PluginInfo
+
+func (r ranPlugins) PluginEnabled(id string) (bool, bool) {
+	info, installed := r[id]
+	return info.Enabled, installed
+}
+
+func (r ranPlugins) GetPlugin(id string) (plugintypes.PluginInfo, error) { return r[id], nil }
+
+func TestHomeSaysHowThePluginOfAConnectionRuns(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	plugins := NewPlugins(service, nil)
+	service.Listed("acme", []organization.Listed{{Connection: "a", Name: "a"}})
+	for _, test := range []struct {
+		phase lifecycle.PluginPhase
+		place organization.Place
+	}{
+		{lifecycle.PhaseRunning, organization.PlaceListed}, {lifecycle.PhaseStarting, organization.PlaceStarting}, {lifecycle.PhaseRecovering, organization.PlaceStarting}, {lifecycle.PhaseFailed, organization.PlaceUnreadable},
+	} {
+		plugins.Stand(ranPlugins{"acme": {PluginInfo: sdktypes.PluginInfo{Enabled: true, Phase: string(test.phase)}}})
+		assert.Equal(t, test.place, service.Home().Rows[0].Place, test.phase)
+	}
+	plugins.Stand(ranPlugins{"acme": {PluginInfo: sdktypes.PluginInfo{Enabled: false, Phase: string(lifecycle.PhaseInstalled)}}})
+	assert.Equal(t, organization.PlaceTurnedOff, service.Home().Rows[0].Place)
+	plugins.Settled(ranPlugins{})
+	assert.Equal(t, organization.PlaceNotStarted, service.Home().Rows[0].Place, "a safe start holds no record of a plugin")
+	plugins.Stand(ranPlugins{"acme": {PluginInfo: sdktypes.PluginInfo{Enabled: true, Phase: string(lifecycle.PhaseInstalled)}}})
+	assert.Equal(t, organization.PlaceNotStarted, service.Home().Rows[0].Place, "turned on, and nobody started it")
+	NewPlugins(nil, nil).Settled(ranPlugins{})
 }

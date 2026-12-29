@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   EmptyState,
@@ -7,6 +8,7 @@ import {
   type KeyValueRow,
 } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
+import { ConnectionLabel } from '../ConnectionLabel';
 import type { BindMode, Target } from './BindSheet';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
@@ -48,7 +50,14 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
               </span>
             ),
           },
-          { label: SLOTS.facts.connection, value: row.name },
+          {
+            label: SLOTS.facts.connection,
+            value: (
+              <ConnectionLabel
+                connection={{ plugin: row.plugin, key: row.connection, name: row.name }}
+              />
+            ),
+          },
           ...(row.slot === ''
             ? []
             : [
@@ -90,6 +99,11 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
                       kind: 'change',
                       plugin: row.plugin,
                       meta: row.name,
+                      identity: connectionIdentity({
+                        plugin: row.plugin,
+                        key: row.connection,
+                        name: row.name,
+                      }),
                       use: targetOf(row),
                       current: row.bound,
                     });
@@ -107,6 +121,11 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
                       kind: 'clear',
                       plugin: row.plugin,
                       meta: row.name,
+                      identity: connectionIdentity({
+                        plugin: row.plugin,
+                        key: row.connection,
+                        name: row.name,
+                      }),
                       use: targetOf(row),
                       current: row.bound,
                     });

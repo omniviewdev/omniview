@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/systemdigest"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -316,6 +317,102 @@ func TestEachObserverOfRemovalsIsTold(t *testing.T) {
 		assert.Equal(t, []string{"route"}, gone)
 		assert.Equal(t, gone, saved)
 	}
+}
+
+// A window is told of the connections of every plugin, whatever one of them does.
+func TestAPluginThatFailsHidesNoConnectionOfAnother(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "fails", &readinessTestProvider{mockProvider: &mockProvider{}, statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{}, resourcev2.NewError("INTERNAL", "no")
+	}})
+	registerMockPlugin(ctrl, "answers", &readinessTestProvider{mockProvider: &mockProvider{}, statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+	}})
+	ctrl.connections["fails"] = []types.Connection{{ID: "c", Name: "c"}}
+	ctrl.connections["answers"] = []types.Connection{{ID: "d", Name: "d"}}
+
+	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+	require.NoError(t, err)
+	require.Len(t, states["fails"], 1)
+	assert.Equal(t, types.ConnectionStatusFailed, states["fails"][0].Readiness)
+	require.NotNil(t, states["fails"][0].ReadinessError)
+	assert.True(t, states["fails"][0].Unanswered, "no start failed")
+	require.Len(t, states["answers"], 1)
+	assert.Equal(t, types.ConnectionStatusConnected, states["answers"][0].Readiness)
+	assert.False(t, states["answers"][0].Unanswered)
+
+	found, err := ctrl.DiscoverConnectionStates(testInvocationContext(), "")
+	require.NoError(t, err)
+	assert.NotContains(t, found, "fails", "nothing is known to be ready there")
+	assert.Contains(t, found, "answers")
+}
+
+// A person can sign in whether the plugin answers for the state or not.
+func TestAPluginThatFailsHidesNoLoginThatIsRefused(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "fails", &readinessTestProvider{mockProvider: &mockProvider{}, statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{}, resourcev2.NewError("INTERNAL", "no")
+	}})
+	ctrl.connections["fails"] = []types.Connection{{ID: "start", Name: "a"}, {ID: "since", Name: "b"}}
+	refused := func() *apperror.AppError { return apperror.ForResource(resourcev2.NewError("UNAUTHORIZED", ""), "") }
+	start, since := refused(), refused()
+	ctrl.startFailures = map[string]map[string]*apperror.AppError{"fails": {"start": start}}
+	ctrl.health.entries = map[healthKey]*healthEntry{{"fails", "since"}: {lost: since}}
+
+	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+	require.NoError(t, err)
+	require.Len(t, states["fails"], 2)
+	assert.Same(t, start, states["fails"][0].ReadinessError)
+	assert.Same(t, since, states["fails"][1].ReadinessError, "its login is refused since it was started")
+}
+
+func TestAListingThatFailsAndARenameAreTold(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(types.Connection{ID: "c", Name: "c"})
+	registerMockPlugin(ctrl, "plugin", provider)
+	var unread, renamed []string
+	ctrl.OnConnectionsUnread(func(plugin string) { unread = append(unread, plugin) })
+	ctrl.OnConnectionRenamed(func(plugin string) {
+		assert.Equal(t, "mine", ctrl.displayedName(plugin, "c", "c"), "the host says the new name already")
+		renamed = append(renamed, plugin)
+	})
+	fails := false
+	native := provider.NativeConnectionsFunc
+	provider.NativeConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+		if fails {
+			return nil, errors.New("no")
+		}
+		return native(ctx)
+	}
+	_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	assert.Empty(t, unread)
+	require.Len(t, ctrl.getConnections("plugin"), 1)
+	require.NoError(t, ctrl.RenameConnection(testInvocationContext(), "plugin", "c", "mine"))
+	assert.Equal(t, []string{"plugin"}, renamed)
+	fails = true
+	_, err = ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.Error(t, err)
+	assert.Equal(t, []string{"plugin"}, unread)
+}
+
+// The host gave up waiting for a listing and goes on with the list that it has. Only a list that is emptied is told as not read.
+func TestAListThatIsKeptIsNotToldAsUnread(t *testing.T) {
+	ctrl := newTestController()
+	registerMockPlugin(ctrl, "plugin", connectionOverlayTestProvider())
+	generation := ctrl.plugins["plugin"]
+	stays, taken := types.Connection{ID: "stays"}, types.Connection{ID: "taken"}
+	unread := 0
+	ctrl.OnConnectionsUnread(func(string) { unread++ })
+
+	ctrl.connections["plugin"] = []types.Connection{stays}
+	ctrl.settleFailedList("plugin", generation, true, []types.Connection{stays, taken}, []types.Connection{stays, taken})
+	assert.Len(t, ctrl.getConnections("plugin"), 2, "what the failed change took out is back")
+	assert.Zero(t, unread)
+
+	ctrl.settleFailedList("plugin", generation, false, nil, nil)
+	assert.Empty(t, ctrl.getConnections("plugin"))
+	assert.Equal(t, 1, unread)
 }
 
 func TestALoginAloneHidesASystemAndARenameAloneDoesNot(t *testing.T) {

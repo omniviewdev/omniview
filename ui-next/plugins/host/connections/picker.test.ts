@@ -204,4 +204,27 @@ describe('the command that disconnects', () => {
       )?.pending,
     ).toBeUndefined();
   });
+
+  it('offers both editors of the chosen connection, the identity first', () => {
+    const onEdit = vi.fn();
+    const run = vi.fn();
+    const picker = pickerOf(input({ named: 'k2', onEdit, edit: { label: 'Edit details…', run } }));
+
+    expect(picker?.actions?.map(({ label }) => label).slice(0, 2)).toEqual([
+      'Edit identity…',
+      'Edit details…',
+    ]);
+    picker?.actions?.[0]?.onSelect();
+    expect(onEdit).toHaveBeenCalledWith('k2');
+  });
+
+  it('edits the card of the connection that the face says, in the words of who keeps it', () => {
+    const onEdit = vi.fn();
+    const picker = pickerOf(input({ named: 'k2', edit: { label: 'Edit details…', run: onEdit } }));
+    picker?.actions?.find(({ label }) => label === 'Edit details…')?.onSelect();
+    expect(onEdit).toHaveBeenCalledWith('k2');
+    expect(
+      pickerOf(input({ named: 'gone', edit: { label: 'Edit details…', run: onEdit } }))?.actions,
+    ).toBeUndefined();
+  });
 });

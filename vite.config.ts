@@ -20,6 +20,7 @@ import { themeBootAsset } from './ui-next/themeBootVite';
 import { tracedWailsCall } from './ui-next/telemetry/tracedWailsCall';
 import { editorPreloadDependencies } from './packages/kit/scripts/editorAssets';
 import { consentConfig } from './vite.consent';
+import { releases } from './packages/omniviewdev-vite-plugin/changes/vite.mjs';
 
 // if in ESM context
 const __filename = fileURLToPath(import.meta.url);
@@ -302,6 +303,7 @@ export default defineConfig({
       : managedViteFeedback(),
     cacheHostReact(compileReact(), managedKit ? ownedViteCacheDirectory : undefined),
     nativeConsentBuild(),
+    releases(__dirname),
     // ui-next only: the generated binding modules import ui-next/telemetry/wailsCall.ts in place of `@wailsio/runtime`, so every binding call is traced at `Call.ByID` (ui-next/telemetry/tracedWailsCall.ts).
     // The stable build never loads a ui-next module, and the tests check the plugin itself.
     uiNextRoot &&

@@ -104,9 +104,9 @@
 //      was started), each with the plugin's description as the second line of its row (and the host lists it); rule R4: the plugin's entry, with two connections and none used, opens a Home tab and no Overview tab, and on Home it moves the focus to the plugin's
 //      connections; Home starts north (the start is held on its way: Connecting… on the row and no tab) and opens it in a tab (Overview, the plugin's home since HM3; the chip is named Connection: north and the rows of its table are north's) and says Connected; the chip's picker lists north (current,
 //      Connected) and south (Disconnected) with the description under each name, type-to-filter says `No matches for "zz"`, Enter on south says Connecting… on its row and then the picker closes with the focus on the page it led to, the chip and the rows are south's, no tab
-//      opened and Back does not return to north (the history entry was replaced). RECENT (HM2): Home's Recent lists south and then north, the connections used last, most recent first, and draws no section of the others; the host holds the tabs, a reload of the
-//      page reads them again, and Recent still lists south first (it is made from the tabs' history: nothing new is saved, and north, which the replaced entry no longer says, is among the others). THE ROW MENU (HM2): Shift+F10 on a focused row opens the kit's menu
-//      (Open, Open in new tab, Copy name); Copy name makes Home's live region say Copied <name>; Open in new tab opens a NEW tab in the connection (one more, on screen, its chip named after it); a row whose start is held is connecting and its Open and Open in new
+//      opened and Back does not return to north (the history entry was replaced). RECENT: Home's Recent lists south and then north, the connections opened last, most recent first, and Connections lists every one; after a reload of the page Recent says the same (the host
+//      keeps it, and a tab that the session brought back is no opening). THE ROW MENU (HM2): Shift+F10 on a focused row opens the kit's menu
+//      (Open, Open in new tab, Edit identity, Copy name); Copy name makes Home's live region say Copied <name>; Open in new tab opens a NEW tab in the connection (one more, on screen, its chip named after it); a row whose start is held is connecting and its Open and Open in new
 //      tab are refused on the items with the reason, Copy name is not. B: a Logs session started from a row of the Items list (opened from the overview by the link of a row) through the host's panel handle (decision A21) is still in the panel after the tab's connection changed, its card says Streaming and its lines
 //      keep coming, and closing it frees the plugin's feed. O (HM3, the overview): a connection chosen from Home lands on the plugin's home, which is the overview, in ONE tab titled Overview and named after the connection; its one heading is the connection's NAME and
 //      never its key, its path (above the heading and in the status bar) is the plugin and the connection, the sidebar's entry of the overview is the current one, and the page draws a section of each of the three kinds the plugin gave it (a list, a table, key and
@@ -426,9 +426,9 @@ const CONNECTIONS_CONTROLS = {
   'recent-order':
     /Home lists the connections the window used last, most recent first: south, where the tab went, and then north, where it was/,
   'recent-restored':
-    /after a reload with the session kept Home still lists south first in Recent: the list is made from the tabs the window came back with/,
+    /after a reload with the session kept Home still lists south first in Recent, and north after it: the host keeps the list/,
   'menu-items':
-    /Shift\+F10 on a focused row opens the menu of that connection: Open, Open in new tab and Copy name/,
+    /Shift\+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name/,
   'menu-copy': /Copy name says what it did: the live region of Home says Copied north/,
   'menu-new-tab':
     /Open in new tab opens a NEW tab in that connection: one tab more, on screen, and the chip is named after the connection/,
@@ -436,7 +436,8 @@ const CONNECTIONS_CONTROLS = {
     /a row that is connecting has Open and Open in new tab disabled, with the reason, while its start is held/,
   'unread-press':
     /a press on the plugin's entry while the list of connections is unread opens no tab/,
-  'unread-reading': /while the list is unread Home says Reading connections… once/,
+  'unread-reading':
+    /while the list is unread Home lists the connections that the host knows, and says of each that it is being read/,
   'unread-retry':
     /Retry reads the connections again: the line that says they could not be read goes, and Home lists both/,
   'unread-home':
@@ -2886,8 +2887,10 @@ async function checkPalette(page, base, engine) {
       'Command: Extensions, Window', // #865
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
+      'Command: Resource Visuals, Window', // #2612
       'Command: Dev plugins, Window', // #1011
       'Command: Activity, Window', // #2045
+      'Command: What’s new, Window', // #2585
       'Command: Relationships: show as Graph, Layout',
       'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
@@ -7341,13 +7344,12 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         : (document.activeElement?.tagName ?? ''),
     );
   /**
-   * Every row Home draws, as a person reads it, in the order of the NAMES whatever section a row is in (Recent takes the connections used last, most recent first, and the connections section the rest: where a row is does not say which
-   * connection it is): the name, the word of the state at the end, the second line, and whether a start is under way. A row's second line is the plugin's description of the connection, or, when a start failed, the host's reason, which takes
+   * Every connection as Home lists it (the section Connections has them all; Recent and the other blocks name some of them again), as a person reads it, in the order of the NAMES: the name, the word of the state at the end, the second line, and whether a start is under way. A row's second line is the plugin's description of the connection, or, when a start failed, the host's reason, which takes
    * its place: the state word says which.
    */
   const homeLines = async (target) =>
     target
-      .locator('[data-home-part="connection"]')
+      .locator('section[aria-label="Connections"] [data-home-part="connection"]')
       .filter({ visible: true })
       .evaluateAll((rows) =>
         rows
@@ -7382,19 +7384,19 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         FAILED_WORDS.includes(state) ? '' : second,
       ]),
     );
-  /** The names of the rows of one of the side column's sections, in the order Home draws them: `Recent` (the connections used last, most recent first) or `Connections` (the others). Empty when the section is not drawn. */
+  /** The names of the rows of one of Home's sections, in the order Home draws them: `Recent` (the connections opened last, most recent first) or `Connections` (all of them). Empty when the section is not drawn. */
   const sectionNames = async (target, section) =>
     target
-      .locator(
-        `[data-home-part="side"] section[aria-label="${section}"] [data-home-part="connection"]`,
-      )
+      .locator(`section[aria-label="${section}"] [data-home-part="connection"]`)
       .filter({ visible: true })
       .evaluateAll((rows) =>
         rows.map((row) => row.querySelector('[data-ov-clip]')?.textContent ?? ''),
       );
   const homeRow = (target, name) =>
     target
-      .locator('[data-home-part="connection"]', { has: target.getByText(name, { exact: true }) })
+      .locator('section[aria-label="Connections"] [data-home-part="connection"]', {
+        has: target.getByText(name, { exact: true }),
+      })
       .filter({ visible: true });
   /** The rows of the table the page on screen draws, the name and the connection each says: the Items list's, or, on the overview (HM3: the page a connection lands on), the Items table of its own, which lists the same three. */
   const itemsShown = async (target) =>
@@ -7562,7 +7564,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
   const DECOY_ROW =
     '<button type="button" data-home-part="connection" data-decoy><span data-ov-clip>decoy</span><span data-ov-role="healthy">Connected</span></button>';
-  /** The first list of connection rows in Home's side column, wherever the rows are (Recent, or the connections: the first list drawn): where a control plants a row of its own. */
+  /** The first list of connection rows in Home's side column: where a control plants a row of its own. */
   const HOME_LIST = '[data-home-part="side"] [role="group"]';
   const DECOY_OPTION =
     '<div role="option" aria-selected="false" data-decoy><span></span><span data-ov-clip>decoy</span><span data-ov-scope-picker="state">Connected</span></div>';
@@ -7622,16 +7624,19 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
           );
         },
       );
-      // While the host has not answered, Home says so once, in the section the connections will be in.
+      // While the window has not read the list, Home has what the host knows of it, and says so on each row.
       await asserting(
         'unread-reading',
-        async () => plant(unread, 'body', '<p data-decoy>Reading connections…</p>'),
+        async () => plant(unread, HOME_LIST, DECOY_ROW),
         async () => unplant(unread),
         async () => {
-          assert.equal(
-            await unread.getByText('Reading connections…', { exact: true }).count(),
-            1,
-            `${engine}: while the list is unread Home says Reading connections… once`,
+          assert.deepEqual(
+            (await homeRows(unread)).map(({ name, state }) => [name, state]),
+            [
+              ['north', 'Reading'],
+              ['south', 'Reading'],
+            ],
+            `${engine}: while the list is unread Home lists the connections that the host knows, and says of each that it is being read`,
           );
         },
       );
@@ -8062,7 +8067,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     assert.deepEqual(
       await actionsOf(page),
-      ['Disconnect north'],
+      ['Edit identity…', 'Edit details…', 'Disconnect north'],
       `${engine}: the current connection is connected: the picker offers to disconnect it, by its name`,
     );
     assert.equal(
@@ -8204,7 +8209,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       `${engine}: and pressing Back leaves the tab on south`,
     );
 
-    // D2. RECENT (HM2): Home lists the connections the window used last, most recent first, each once and not again below. The tab went from north to south, so Recent says south and then north, and the section of the others, which holds what is not in Recent, is not drawn.
+    // D2. RECENT: Home lists the connections that the person opened last, most recent first, as the host keeps them, and every connection under Connections. The tab went from north to south, so Recent says south and then north.
     await strip(page).getByRole('tab', { name: 'Home', exact: true }).click();
     await waitUntil(
       'Home to list the connections used last',
@@ -8213,12 +8218,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'recent-order',
-      async () =>
-        plant(
-          page,
-          '[data-home-part="side"] section[aria-label="Recent"] [role="group"]',
-          DECOY_ROW,
-        ),
+      async () => plant(page, 'section[aria-label="Recent"] [role="group"]', DECOY_ROW),
       async () => unplant(page),
       async () => {
         assert.deepEqual(
@@ -8226,15 +8226,14 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
           ['south', 'north'],
           `${engine}: Home lists the connections the window used last, most recent first: south, where the tab went, and then north, where it was`,
         );
-        assert.equal(
-          await page.locator('[data-home-part="side"] section[aria-label="Connections"]').count(),
-          0,
-          `${engine}: Home lists the connections the window used last, most recent first: every connection is in Recent, so no section of the others is drawn`,
+        assert.deepEqual(
+          await sectionNames(page, 'Connections'),
+          ['north', 'south'],
+          `${engine}: Home lists the connections the window used last, most recent first, and every connection under Connections, by name`,
         );
       },
     );
-    // The window comes back as it was left: the host holds its tabs (each route carries its connection, and each tab a window of its history: the change of connection REPLACED north's entry, so no tab says north any more), a reload of the page reads
-    // them again, and Recent is made from them: nothing new is saved for it.
+    // The window comes back as it was left, after a reload of the page. Recent is the host's, so it says what it said, though no tab says north any more (the change of connection REPLACED north's entry), and the tab that comes back is no opening.
     await waitUntil(
       'the host to hold the tabs as they are now',
       async () => {
@@ -8262,28 +8261,18 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     navigating = false;
     await asserting(
       'recent-restored',
-      async () =>
-        plant(
-          page,
-          '[data-home-part="side"] section[aria-label="Recent"] [role="group"]',
-          DECOY_ROW,
-        ),
+      async () => plant(page, 'section[aria-label="Recent"] [role="group"]', DECOY_ROW),
       async () => unplant(page),
       async () => {
         assert.deepEqual(
           await sectionNames(page, 'Recent'),
-          ['south'],
-          `${engine}: after a reload with the session kept Home still lists south first in Recent: the list is made from the tabs the window came back with, and their history says south`,
-        );
-        assert.deepEqual(
-          await sectionNames(page, 'Connections'),
-          ['north'],
-          `${engine}: after a reload with the session kept Home still lists south first in Recent, and north, which no tab says any more, is among the others`,
+          ['south', 'north'],
+          `${engine}: after a reload with the session kept Home still lists south first in Recent, and north after it: the host keeps the list`,
         );
       },
     );
 
-    // D3. THE MENU OF A ROW (HM2): Shift+F10 on a focused connection opens the kit's menu of that connection with Open, Open in new tab and Copy name. Copy name says what it did, politely (the page's live region); Open in new tab opens a NEW tab in the
+    // D3. THE MENU OF A ROW (HM2): Shift+F10 on a focused connection opens the kit's menu of that connection with Open, Open in new tab, Edit identity, Edit details, Add to favorites and Copy name. Copy name says what it did, politely (the page's live region); Open in new tab opens a NEW tab in the
     // connection (one tab more, on screen, its chip named after the connection); and while a connection is connecting its Open and Open in new tab are refused, on the items and with the reason, and Copy name is not.
     await opensMenu(page, 'north');
     await asserting(
@@ -8295,16 +8284,19 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         assert.equal(
           await menuOf(page).getAttribute('aria-label'),
           'north actions',
-          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab and Copy name (it is named after the connection)`,
+          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name (it is named after the connection)`,
         );
         assert.deepEqual(
           await menuItems(page),
           [
             { name: 'Open', refused: false, why: '' },
             { name: 'Open in new tab', refused: false, why: '' },
+            { name: 'Edit identity…', refused: false, why: '' },
+            { name: 'Edit details…', refused: false, why: '' },
+            { name: 'Add to favorites', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
-          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab and Copy name`,
+          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name`,
         );
       },
     );
@@ -8401,6 +8393,9 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
           [
             { name: 'Open', refused: true, why: STILL_CONNECTING },
             { name: 'Open in new tab', refused: true, why: STILL_CONNECTING },
+            { name: 'Edit identity…', refused: false, why: '' },
+            { name: 'Edit details…', refused: false, why: '' },
+            { name: 'Add to favorites', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
           `${engine}: a row that is connecting has Open and Open in new tab disabled, with the reason, while its start is held`,
@@ -8858,7 +8853,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       palette(third)
         .locator('[data-palette-row*="|host:connections|"]')
         .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')));
-    // A connected connection has a second row, which disconnects it (#2085): the word "connection" finds it, "switch" does not. The order of the rows is the ranking's (what was used before ranks first), so they are compared as a set.
+    // A connected connection has a second row, which disconnects it (#2085), and each has one that edits its card: the word "connection" finds them, "switch" does not. The order of the rows is the ranking's (what was used before ranks first), so they are compared as a set.
     const goRows = [
       'Connection: north, Seam Connections · Connected',
       'Connection: south, Seam Connections · Disconnected',
@@ -8867,7 +8862,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       ['switch', goRows],
       [
         'connection',
-        [goRows[0], 'Connection: Disconnect north, Seam Connections · Connected', goRows[1]],
+        [
+          goRows[0],
+          'Connection: Disconnect north, Seam Connections · Connected',
+          goRows[1],
+          'Connection: Edit details of north, Seam Connections · Connected',
+          'Connection: Edit details of south, Seam Connections · Disconnected',
+        ],
       ],
     ]) {
       await palette(third).getByRole('combobox').fill('');
@@ -8880,7 +8881,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       assert.deepEqual(
         (await connectionRows()).sort(),
         [...wanted].sort(),
-        `${engine}: the word ${word} finds both connections${wanted.length === 2 ? '' : ', and the command that disconnects the connected one'}`,
+        `${engine}: the word ${word} finds both connections${wanted.length === 2 ? '' : ', the command that disconnects the connected one, and those that edit their cards'}`,
       );
     }
     await palette(third).getByRole('combobox').fill('');
@@ -9433,7 +9434,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await openPicker(fourth, 'south');
     assert.deepEqual(
       await actionsOf(fourth),
-      ['Disconnect south'],
+      ['Edit identity…', 'Edit details…', 'Disconnect south'],
       `${engine}: the picker offers to disconnect the connection the chip says, south here`,
     );
     await fourth.keyboard.type('nor', { delay: 20 });
@@ -9985,7 +9986,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   const homeRow = (name) =>
     page
-      .locator('[data-home-part="connection"]', { has: page.getByText(name, { exact: true }) })
+      .locator('section[aria-label="Connections"] [data-home-part="connection"]', {
+        has: page.getByText(name, { exact: true }),
+      })
       .filter({ visible: true });
   // The keys of a person: the control key is Alt+Tab in WebKit on a Mac (Tab alone skips buttons unless the person's setting says otherwise) and Tab elsewhere, as the other scenarios press it.
   const nextControl = engine === 'webkit' ? 'Alt+Tab' : 'Tab';
@@ -12828,6 +12831,8 @@ async function settingsWindow(c) {
     await show();
     await press();
     if (how === 'Escape') {
+      // The call of this Escape may still be on its way. The break goes in once the window is gone, or the call would land afterwards and hide the window that the broken Escape is to leave.
+      assert.ok(await shown(false), `${engine}: the window is gone before the break is put in`);
       await asserting(
         'settings-hide',
         async () => {
@@ -29599,7 +29604,7 @@ async function checkRename(browser, engine, binary, work) {
   /** The rows Home draws: the name and the line under it, in the order of the names. */
   const homeOf = async (target) =>
     target
-      .locator('[data-home-part="connection"]')
+      .locator('section[aria-label="Connections"] [data-home-part="connection"]')
       .filter({ visible: true })
       .evaluateAll((rows) =>
         rows
@@ -29933,7 +29938,7 @@ async function checkRename(browser, engine, binary, work) {
       ['rename: done.'],
       `${engine}: the page says that the host kept the name`,
     );
-    // 3b. THE THIRD WINDOW, whose plugin is still loading: the host told it of the rename while the plugin loaded, so its tabs say the name before the plugin has loaded, and its Home says it once the plugin has.
+    // 3b. THE THIRD WINDOW, whose plugin is still loading: the host told it of the rename while the plugin loaded, so its tabs and its Home say the name before the plugin has loaded.
     await waitUntil(
       'the third window to be told that north was renamed',
       async () =>
@@ -29942,10 +29947,22 @@ async function checkRename(browser, engine, binary, work) {
         ),
       30_000,
     );
-    assert.deepEqual(
-      await homeOf(third),
-      [],
-      `${engine}: the plugin of the third window is still loading when it is told of the rename, so its Home draws none of the plugin's connections`,
+    await until(
+      'Home of the third window to say the name while its plugin is still loading',
+      async () => homeOf(third),
+      [
+        [PERSON, NORTH_DESCRIPTION],
+        ['south', SOUTH_DESCRIPTION],
+      ],
+    );
+    assert.equal(
+      await third
+        .locator(
+          'section[aria-label="Connections"] [data-home-part="connection"]:not([aria-disabled="true"])',
+        )
+        .count(),
+      0,
+      `${engine}: the plugin of the third window is still loading, so none of its connections can be opened from Home`,
     );
     const loadingTab = marking(
       strip(third).getByRole('tab', { name: /^Overview, / }),
@@ -30017,11 +30034,12 @@ async function checkRename(browser, engine, binary, work) {
       said,
       [
         `Connection: Disconnect ${PERSON}, Seam Connections · Connected`,
+        `Connection: Edit details of ${PERSON}, Seam Connections · Connected`,
         `Connection: ${PERSON}, Seam Connections · Connected`,
         `Tab: Items, ${PERSON}`,
         `Tab: Overview, ${PERSON}`,
       ],
-      `${engine}: the palette's rows of the connection, of its disconnect and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`,
+      `${engine}: the palette's rows of the connection, of its disconnect, of its card and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`,
     );
     await closePalette(page);
     assert.deepEqual(
@@ -30113,7 +30131,7 @@ async function checkRename(browser, engine, binary, work) {
       (await picker.locator('[data-ov-scope-picker="action"]').allTextContents()).map((words) =>
         words.trim(),
       ),
-      [`Disconnect ${PERSON}`],
+      ['Edit identity…', 'Edit details…', `Disconnect ${PERSON}`],
       `${engine}: and its Disconnect row says the name`,
     );
     await page.keyboard.press('Escape');
@@ -30396,11 +30414,12 @@ async function checkRename(browser, engine, binary, work) {
     assert.deepEqual(
       (await paletteFor(page, 'prod')).filter((row) => !row.startsWith('Page: ')),
       [
+        `Connection: Edit details of ${PERSON}, Seam Connections · Disconnected`,
         `Connection: ${PERSON}, Seam Connections · Disconnected`,
         `Tab: Items, ${PERSON}`,
         `Tab: Overview, ${PERSON}`,
       ],
-      `${engine}: after the restart the palette's rows of the connection and of its two tabs say the name, and the connection is Disconnected`,
+      `${engine}: after the restart the palette's rows of the connection, of its card and of its two tabs say the name, and the connection is Disconnected`,
     );
     await closePalette(page);
     await tabNamed(page, 'Landing').click();

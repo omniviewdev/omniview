@@ -13,8 +13,10 @@ import {
   Text,
   Toggle,
   type FilterListGroup,
+  RichSelect,
+  type RichSelectOption,
 } from '@omniviewdev/kit';
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { resourceVisualKey, typeVisualKey, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
@@ -55,7 +57,7 @@ const choiceValue = (choice: Pick<Choice, 'plugin' | 'key'>): string =>
 /** The connections to choose from: those that record history and are connected, and the one the page is about whatever its state, so that a select is never blank for the connection it shows. */
 function optionsOf(state: GraphSnapshot): {
   readonly value: string;
-  readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  readonly options: readonly RichSelectOption[];
 } {
   if (state.connections.kind !== 'ready') {
     return { value: '', options: [] };
@@ -70,7 +72,11 @@ function optionsOf(state: GraphSnapshot): {
       : [current, ...open];
   return {
     value: current === undefined ? '' : choiceValue(current),
-    options: listed.map((choice) => ({ value: choiceValue(choice), label: choice.name })),
+    options: listed.map((choice) => ({
+      value: choiceValue(choice),
+      label: choice.name,
+      identity: connectionIdentity(choice),
+    })),
   };
 }
 
@@ -131,13 +137,12 @@ function Connection({ model, state }: PaneProps) {
   const { value, options } = optionsOf(state);
   return (
     <>
-      <Select
+      <RichSelect
         label={CONNECTION.label}
         data-page-entry={state.access.kind === 'choose' ? '' : undefined}
         value={value}
         options={options}
         placeholder={CONNECTION.placeholder}
-        width="fill"
         disabledReason={options.length === 0 ? CONNECTION.none : undefined}
         onValueChange={(chosen) => {
           const parsed: unknown = JSON.parse(chosen);

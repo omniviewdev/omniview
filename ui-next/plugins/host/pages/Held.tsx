@@ -1,5 +1,6 @@
 import { EmptyState, PageHeader, ViewFrame, type IconName } from '@omniviewdev/kit';
 import type { ContributionV1, PageV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect } from 'react';
 import type { PageSignIn } from '../../../page/signIn';
 import { useReportSettled, type Route, type TabsStore } from '../../../shell';
@@ -87,9 +88,16 @@ export default function Held({
       <SelectionCleared />
       {header === undefined ? null : <Header name={labelOf(entry)} header={header} />}
       {entry.state === 'connecting' ? (
-        <PlaceholderPage title={labelOf(entry)} state={{ kind: 'loading' }} />
+        <PlaceholderPage
+          title={labelOf(entry)}
+          identity={connectionIdentity(entry)}
+          state={{ kind: 'loading' }}
+        />
       ) : (
-        <ViewFrame label={labelOf(entry)} header={<PageHeader title={labelOf(entry)} />}>
+        <ViewFrame
+          label={labelOf(entry)}
+          header={<PageHeader title={labelOf(entry)} identity={connectionIdentity(entry)} />}
+        >
           <EmptyState
             busy={signIn?.title !== undefined}
             icon="unplug"

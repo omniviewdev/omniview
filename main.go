@@ -53,7 +53,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	leftopendesktop "github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
+	organizationdesktop "github.com/omniviewdev/omniview/backend/pkg/organization/desktop"
 	organizationhost "github.com/omniviewdev/omniview/backend/pkg/organization/host"
+	organizationviews "github.com/omniviewdev/omniview/backend/pkg/organization/views"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
@@ -123,6 +125,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/stall"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
+	feed "github.com/omniviewdev/omniview/internal/updater"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/omniview/internal/wailslog"
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
@@ -181,6 +184,8 @@ func newUICapabilityControllers(
 	metricController := pluginmetric.NewController(log, settingsProvider, resourceController)
 	execController.SetReferenceAdmitter(admitReference)
 	networkerController.SetReferenceAdmitter(admitReference, resourceController.ReferenceCurrent)
+	execController.SetWriteGate(resourceController.WriteGate())
+	networkerController.SetWriteGate(resourceController.WriteGate())
 	logsController.SetReferenceAdmitter(resourceController.AdmitReference)
 	logsController.SetUIReferenceAdmitter(admitReference)
 	logsV2Controller.SetReferenceAdmitter(resourceController.AdmitReference)
@@ -231,6 +236,7 @@ func boundServiceTypes() []any {
 		(*checksdesktop.Service)(nil),
 		(*problemsdesktop.Service)(nil),
 		(*leftopendesktop.Service)(nil),
+		(*organizationdesktop.Service)(nil),
 		(*views.Service)(nil),
 		(*problemshistory.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
@@ -556,7 +562,7 @@ func main() {
 	var pluginManager plugin.Manager
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
-	})
+	}, resource.ConnectionTiles(resourceController, visualAssets.Small))
 	presenter, openQuestions := quit.CountQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
@@ -566,6 +572,10 @@ func main() {
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
+	// Before a plugin starts: the image store collects nothing until it knows which pictures connections have.
+	if picturesErr := resource.KeepConnectionPictures(resourceController, stateDir.Plugins()); picturesErr != nil {
+		log.Warnw(context.Background(), "saved connection looks could not all be read; no stored image is collected until they can be, which is tried every hour", "errorClass", telemetryutil.ErrorClass(picturesErr))
+	}
 	windowLog := invocation.WithLogger(log.Named("window-realm"))
 	var resourceUIRealm *invocation.WindowRealm
 	if browserSockets == nil {
@@ -757,7 +767,15 @@ func main() {
 		return metricController.BeginConnectionChange(pluginID, connectionID)
 	})
 	// Evidence of which system is behind each connection is kept from the first listing on.
-	organized := organizationhost.Open(stateDir.Root(), profile.Descriptor.Channel, settingsStore, log.Named("organization"))
+	organized := organizationhost.Open(stateDir.Root(), profile.Descriptor.Channel, settingsStore, organizationhost.Names{
+		App: func(id string) string {
+			name, _ := pluginName(id) // One that is not loaded has the name that it had.
+			return name
+		},
+		Connection: func(pluginID, connectionID, source string) string {
+			return resource.DisplayedConnectionName(resourceController, pluginID, connectionID, source)
+		},
+	}, log.Named("organization"))
 	organizationhost.Follow(resourceController, organized, log.Named("organization"))
 	if organized != nil {
 		defer organized.Close()
@@ -981,12 +999,15 @@ func main() {
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 
+	kept := organizationhost.NewKept(organized, log.Named("organization"))
 	dataController := data.NewController(log, stateDir, func(change data.Changed) {
 		app.Event.Emit(data.ChangedEvent, change)
+		kept.Changed(change)
 		if change.Key == derived.FoldersDataKey {
 			visualEngine.ReloadFolders(change.PluginID)
 		}
 	})
+	kept.ReadFrom(dataController)
 	// Connection folders live in each plugin's data; folder rules read their names.
 	visualEngine.SetFolderSource(func(plugin string) []derived.NamedInput {
 		document, readErr := dataController.Get(plugin, derived.FoldersDataKey)
@@ -1057,7 +1078,10 @@ func main() {
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.Uninstalls)
-	pluginManager.AddUninstallObserver(organizationhost.NewPlugins(organized))
+	pluginManager.AddUninstallObserver(organizationhost.NewPlugins(organized, kept))
+	for _, changed := range []string{plugin.EventStateChange, plugin.EventUnloaded, "plugin/enablement_changed", plugin.EventInventoryChanged} {
+		app.Event.On(changed, func(*application.CustomEvent) { organizationhost.NewPlugins(organized, kept).Stand(pluginManager) })
+	}
 	// The hub lends and binds the sign-ins of datasources, and removes what an earlier run left of set-ups that did not finish, before any plugin starts.
 	signals.Hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
 	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
@@ -1234,8 +1258,9 @@ func main() {
 		Checks:               checkHost,
 		InstalledPlugins: func(ids []string) {
 			graphIngest.PluginsInstalled(ids)
-			organizationhost.NewPlugins(organized).Installed(pluginManager.Installed)
+			organizationhost.NewPlugins(organized, kept).Installed(pluginManager.Installed)
 		},
+		PluginsTried:   func() { organizationhost.NewPlugins(organized, kept).Settled(pluginManager) },
 		PluginsSettled: func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
 		Network:        networkController,
 		Keymap: func(selection keymap.Selection) {
@@ -1247,8 +1272,14 @@ func main() {
 
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
 	pluginAssetHandler := plugin.NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
+	served := visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets))
+	// A development build has the pictures of release notes in its tree, and its dev server answers for them.
+	if !version.IsDevelopment() {
+		mayFetch := func() bool { return update.MayFetchPictures(updateService) }
+		served = feed.NewPictures(filepath.Join(stateDir.Root(), "release-media"), mayFetch).Middleware(served)
+	}
 	// Held signal payloads come first: the plugin handler answers every other path under /_/.
-	pluginAssets = signals.Payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
+	pluginAssets = signals.Payloads(served)
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
@@ -1429,7 +1460,8 @@ func main() {
 		Registry: problemList, Host: checkHost, Checks: problemReads, FollowChecks: checkProblems.Follow, Boundary: resourceBoundary,
 		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 	}))
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews)
+	organizationViews := resourceController.OrganizationArm(organizationviews.New(organized, resourceBoundary))
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews, organizationViews)
 
 	// What a person gave a connection was given for the system it reached then.
 	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {
@@ -1526,6 +1558,7 @@ func main() {
 		application.NewService(checkService),
 		application.NewService(problemService),
 		application.NewService(leftOpenService),
+		application.NewService(organizationdesktop.New(organized, authenticatedWindows)),
 		application.NewService(views.NewService(viewStore, authenticatedWindows)),
 		application.NewService(problemshistory.New(problemList, authenticatedWindows, checkHost)),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
@@ -2103,6 +2136,7 @@ func loadCoreSettings(
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
+			coresettings.ResourceVisualsOverrides:     coresettings.GuardVisualOverrides(visualAssets),
 			coresettings.LayoutDocument:               coresettings.GuardLayout(),
 			coresettings.KeymapBindings:               coresettings.GuardKeymap,
 		},

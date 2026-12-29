@@ -380,6 +380,11 @@ export class VersionInfo {
      */
     "test_notes"?: string;
 
+    /**
+     * Release is the release as data (schema omniview.release/v1), as its publisher sent it: JSON that only its reader takes apart. Empty means none.
+     */
+    "release"?: string;
+
     /** Creates a new VersionInfo instance. */
     constructor($$source: Partial<VersionInfo> = {}) {
         if (!("version" in $$source)) {

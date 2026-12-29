@@ -1367,6 +1367,13 @@ metrics:
     owner: core
     expires: never
     attributes: [plugin]
+  omniview.plugin.sessions.unreferenced:
+    instrument: counter
+    unit: "{session}"
+    owner: core
+    expires: never
+    note: port forwards that were asked for without the reference of their resource
+    attributes: [omniview.plugin.id]
   omniview.plugin.stream.events:
     instrument: counter
     unit: "{event}"
@@ -3274,6 +3281,18 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.Catalog; the hub maps the name
+  resource.get_connection_look:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
+    note: started as resource.GetConnectionLook; the hub maps the name
+  resource.offer_connection_tone:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
+    note: started as resource.OfferConnectionTone; the hub maps the name
   resource.provider.request:
     owner: core
     expires: never
@@ -3585,6 +3604,12 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ScopeValues; the hub maps the name
+  resource.set_connection_identity:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
+    note: started as resource.SetConnectionIdentity; the hub maps the name
   resource.source_open:
     owner: core
     expires: never

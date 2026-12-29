@@ -358,6 +358,16 @@
       "rules": { "kit/closed-props": "error" }
     },
     {
+      "files": ["ui-next/**/*.{ts,tsx}", "packages/kit/src/**/*.{ts,tsx}"],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/testing.ts",
+        "packages/kit/src/**/*.examples.tsx"
+      ],
+      "rules": { "kit/no-hand-made-identity": "error" }
+    },
+    {
       "files": ["ui-next/**/*.{ts,tsx}"],
       "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {

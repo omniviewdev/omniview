@@ -31,7 +31,7 @@ const (
 	answerPath      = "/__omniview_consent/answer"
 	nativeWindowID  = "X-Wails-Window-ID"
 	jsonContentType = "application/json"
-	csp             = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; " +
+	csp             = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 		"connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; " +
 		"form-action 'none'; sandbox allow-scripts allow-same-origin"
 )

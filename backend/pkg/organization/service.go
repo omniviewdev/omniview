@@ -46,6 +46,12 @@ type Options struct {
 	// Settings is nil when the host has none: then a document that is gone is taken for one that never was.
 	Settings Settings
 	Logger   logging.Logger
+	// AppName is what a person reads for a plugin, empty when nobody knows: it is asked for once Installed was told. ConnectionName is what they read for a connection that
+	// the plugin calls source. Both answer from memory. Nil: the names are as they were listed.
+	AppName        func(plugin string) string
+	ConnectionName func(plugin, connection, source string) string
+	// Keepers are the plugins that keep what is said of their connections themselves: nothing is said of those here.
+	Keepers []string
 }
 
 // State is how the document was found at the start.
@@ -99,8 +105,12 @@ func (d *document) recovered(r Recovery, revision uint64, at time.Time) {
 	d.unproven(revision)
 }
 
-// Version is the version of what a client reads. An epoch of what is derived joins it when something is.
-type Version struct{ Revision uint64 }
+// Version is the version of what a client reads: the revision of what is stored, and the epoch of what is derived of it and of what the host knows besides. An epoch is of one
+// run.
+type Version struct {
+	Revision uint64 `json:"revision"`
+	Epoch    uint64 `json:"epoch"`
+}
 
 // Service is the one writer of the document. All of it is in memory.
 //
@@ -145,13 +155,33 @@ type Service struct {
 	limits map[limited]bool
 	untold []limited
 	told   map[int]func(Version)
-	nextID int
+	// toldEpoch is the epoch that the followers know of.
+	toldEpoch uint64
+	nextID    int
+
+	// fresh says that the cache does not hold what is known, foreignCache that a newer build wrote it, and cachedAt is when it was written.
+	fresh, foreignCache bool
+	// urgent says that the cache is written at once.
+	urgent   bool
+	cachedAt time.Time
 
 	current atomic.Pointer[Snapshot]
-	wake    chan struct{}
-	stop    chan struct{}
-	done    chan struct{}
-	close   sync.Once
+	// around is what Home needs beside the snapshot. It is replaced under mu.
+	around atomic.Pointer[known]
+	// asking is held while the host says how its plugins run, so that the last answer is of the last change. It is taken before mu.
+	asking sync.Mutex
+	// deriving is held while Home is made of homeOf and homeWith. It is taken before every other lock but writing.
+	deriving  sync.Mutex
+	home      *Home
+	homeOf    *Snapshot
+	homeWith  *known
+	epoch     uint64
+	startedAt time.Time
+
+	wake  chan struct{}
+	stop  chan struct{}
+	done  chan struct{}
+	close sync.Once
 	// flagged is the revision that the flag holds, and flaggedAt when it was written. Of the goroutine, and of Close after it.
 	flagged   uint64
 	flaggedAt time.Time
@@ -217,6 +247,13 @@ func open(options Options, in files, now func() time.Time) (*Service, error) {
 	}
 	s.copied = in.newestCopy()
 	s.current.Store(&Snapshot{doc: doc})
+	s.startedAt = s.now()
+	k, err := in.readCache()
+	if err != nil {
+		s.foreignCache = errors.Is(err, errNewerCache)
+		s.warn("what Home shows before a plugin runs could not be read", err)
+	}
+	s.around.Store(k)
 	s.logOpening()
 	s.stir() // The flag may be behind the file.
 	go s.run(s.Snapshot())
@@ -317,11 +354,15 @@ func (s *Service) Opening() Opening { return s.opening }
 // Snapshot is what is stored now.
 func (s *Service) Snapshot() *Snapshot { return s.current.Load() }
 
-// Subscribe has told called after each change of what Snapshot answers, one call after the other and with no lock held. Changes that follow one
+// Subscribe has told called after each change of what Snapshot or Home answers, one call after the other and with no lock held. Changes that follow one
 // another at once are told as one. The answer ends it.
 func (s *Service) Subscribe(told func(Version)) func() {
+	now := s.Home().Version.Epoch
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.told) == 0 {
+		s.toldEpoch = now // Who begins to follow reads what is there, or later.
+	}
 	id := s.nextID
 	s.nextID++
 	s.told[id] = told
@@ -340,6 +381,9 @@ func (s *Service) Change(ctx context.Context, c Change) (Result, error) {
 		return Result{}, RefusalError(fmt.Sprintf("A change has 1 to %d steps.", maxSteps))
 	}
 	return s.operate(ctx, c.Operation, c.Seen, c.Steps, func(d *draft) ([]Conflict, error) {
+		if err := s.keptElsewhere(d.base, c.Steps); err != nil {
+			return nil, err
+		}
 		if of := d.base.ofEarlier(c.Seen, c.Steps); len(of) != 0 {
 			return of, nil
 		}
@@ -349,7 +393,13 @@ func (s *Service) Change(ctx context.Context, c Change) (Result, error) {
 
 // Undo takes back the change that made a revision. It is a change of its own, with an id of its own.
 func (s *Service) Undo(ctx context.Context, operation string, revision uint64) (Result, error) {
-	return s.operate(ctx, operation, revision, map[string]uint64{"undo": revision}, func(d *draft) ([]Conflict, error) { return nil, d.undo(revision) })
+	return s.operate(ctx, operation, revision, map[string]uint64{"undo": revision}, func(d *draft) ([]Conflict, error) {
+		err := d.undo(revision)
+		if later, is := errors.AsType[laterError](err); is {
+			return nil, later.refusal(s.now())
+		}
+		return nil, err
+	})
 }
 
 func (s *Service) operate(ctx context.Context, id string, seen uint64, steps any, write func(*draft) ([]Conflict, error)) (Result, error) {
@@ -432,6 +482,12 @@ func (s *Service) commit(d *draft) error {
 	if err := overLimits(d.base, d.doc); err != nil {
 		return err
 	}
+	if err := d.overCardBytes(); err != nil {
+		return err
+	}
+	if err := d.keepWords(); err != nil {
+		return err
+	}
 	d.doc.Revision = d.by.Rev
 	written, err := s.write(d.doc)
 	if errors.Is(err, errDangling) || errors.Is(err, errRow) {
@@ -495,6 +551,7 @@ func (s *Service) Listed(plugin string, listed []Listed) {
 		s.versions[plugin] = listed[0].Version
 		delete(s.absent, plugin)
 	}
+	s.learnListed(plugin, listed)
 	last := s.listings[plugin]
 	if last.listed != nil && (last.skipped == 0 || last.tried == s.turn) && slices.EqualFunc(listed, last.listed, func(a, b Listed) bool { return a.same(&b) }) {
 		return
@@ -514,6 +571,7 @@ func (s *Service) Listed(plugin string, listed []Listed) {
 	}
 	s.listings[plugin] = lastListing{listed: listed, by: now, skipped: 0, tried: 0}
 	s.take(plugin, last)
+	s.noteWords(plugin)
 }
 
 // take takes what the listing of a plugin says that the one before did not, and what was not taken then. The caller holds mu.
@@ -638,6 +696,7 @@ func (s *Service) Removed(plugin, connection string) func() error {
 		s.turn++
 	}
 	key := AddressKey{Plugin: plugin, Connection: connection}
+	s.learnRemoved(key)
 	return func() error { return s.putAway(key) }
 }
 
@@ -679,13 +738,26 @@ func (s *Service) isGone(key AddressKey) bool {
 	return s.known && (s.absent[key.Plugin] || there && last.by[key.Connection] == nil)
 }
 
+// Settled notes that the host has started its plugins, or failed to: one that does not run then is not about to.
+func (s *Service) Settled() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.learn(func(k *known) { k.settled = true })
+}
+
 // Installed asks which plugins are installed. What is known of the connections of the others stays, and goes first when the store is full.
 func (s *Service) Installed(is func(plugin string) bool) {
 	absent := map[string]bool{}
-	for key := range s.Snapshot().doc.Addresses {
-		if _, asked := absent[key.Plugin]; !asked {
-			absent[key.Plugin] = !is(key.Plugin) // It may read the disk, so no lock is held.
+	ask := func(plugin string) {
+		if _, asked := absent[plugin]; !asked {
+			absent[plugin] = !is(plugin) // It may read the disk, so no lock is held.
 		}
+	}
+	for key := range s.Snapshot().doc.Addresses {
+		ask(key.Plugin)
+	}
+	for plugin := range s.around.Load().apps {
+		ask(plugin)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -693,6 +765,10 @@ func (s *Service) Installed(is func(plugin string) bool) {
 	for plugin := range s.listings {
 		delete(absent, plugin) // It started meanwhile.
 	}
+	for plugin, gone := range absent {
+		s.learnInstalled(plugin, !gone)
+	}
+	s.learn(func(*known) {}) // The plugins have names now.
 	s.takeSkipped()
 }
 
@@ -702,6 +778,12 @@ func (s *Service) Uninstalled(plugin string) {
 	defer s.mu.Unlock()
 	s.absent[plugin] = true
 	delete(s.listings, plugin)
+	s.learnInstalled(plugin, false)
+	if _, itself := s.around.Load().laid[plugin]; itself {
+		s.learn(func(k *known) {
+			k.laid[plugin] = laid{Rows: Rows{Words: nil, Marks: nil, Favourites: nil, Folders: nil, Opened: nil}, report: nil}
+		}) // What it kept went with it.
+	}
 	s.takeSkipped()
 }
 
@@ -710,6 +792,7 @@ func (s *Service) Installing(plugin string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.absent, plugin)
+	s.learnInstalled(plugin, true)
 	s.turn++
 }
 
@@ -729,17 +812,47 @@ func (s *Service) takeSkipped() {
 	}
 }
 
+// ErrListed refuses to take a connection off Home that its plugin lists.
+var ErrListed = errors.New("the connection is listed")
+
+// PutAway takes a connection that is not listed off Home, with all that is said of it, until it is listed again or it is brought back.
+func (s *Service) PutAway(ctx context.Context, plugin, connection string, away bool) error {
+	if _, err := actorOf(ctx); err != nil {
+		return err
+	}
+	if s.readOnly() {
+		return ErrNewer
+	}
+	key := AddressKey{Plugin: plugin, Connection: connection}
+	if away {
+		s.mu.Lock()
+		listed := s.isListed(key)
+		s.mu.Unlock()
+		if listed {
+			return ErrListed
+		}
+		return s.putAway(key)
+	}
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	id, there := s.Snapshot().doc.at[key]
+	if !there || s.Snapshot().doc.Things[id].PutAway.IsZero() {
+		return nil
+	}
+	return s.setPutAway(key, false)
+}
+
 func (s *Service) putAway(key AddressKey) error {
 	s.writing.Lock()
 	defer s.writing.Unlock()
 	s.mu.Lock()
 	listed := s.isListed(key)
 	s.mu.Unlock()
-	id, there := s.Snapshot().doc.at[key]
-	if !there || listed || s.readOnly() {
+	_, there := s.Snapshot().doc.at[key]
+	if !there && !s.around.Load().keeps(key) || listed || s.readOnly() {
 		return nil
 	}
-	if err := s.setPutAway(id, true); err != nil {
+	if err := s.setPutAway(key, true); err != nil {
 		return err
 	}
 	// It may have come back while that was written.
@@ -752,25 +865,36 @@ func (s *Service) putAway(key AddressKey) error {
 	return nil
 }
 
-func (s *Service) setPutAway(id ThingID, away bool) error {
-	return s.hostChange(func(d *draft) {
+// setPutAway makes the thing of a connection that has none: its plugin keeps itself what is said of it.
+func (s *Service) setPutAway(key AddressKey, away bool) error {
+	return s.hostChange(func(d *draft) error {
+		id, err := d.thing(Step{At: &key}) //nolint:exhaustruct // Only the address is asked for.
+		if err != nil {
+			return err
+		}
 		thing := d.doc.Things[id]
 		thing.PutAway = time.Time{}
 		if away {
 			thing.PutAway = d.by.At
 		}
 		d.doc.Things[id] = thing
+		return nil
 	})
 }
 
-// hostChange makes a change that is no person's: it has no id and is not undone. The caller holds writing.
-func (s *Service) hostChange(write func(*draft)) error {
-	d, err := s.begin("host")
+// hostActor is who makes the changes that no person asked for.
+const hostActor Actor = "host"
+
+// hostChange makes a change that has no id and is not undone. The caller holds writing.
+func (s *Service) hostChange(write func(*draft) error) error {
+	d, err := s.begin(hostActor)
 	if err != nil {
 		return err
 	}
 	defer s.end()
-	write(d)
+	if err = write(d); err != nil {
+		return err
+	}
 	return s.commit(d)
 }
 
@@ -785,7 +909,7 @@ func (s *Service) bringBack() error {
 		s.mu.Unlock()
 		doc := s.Snapshot().doc
 		if id, there := doc.at[key]; there && listed && !doc.Things[id].PutAway.IsZero() {
-			if err := s.setPutAway(id, false); err != nil {
+			if err := s.setPutAway(key, false); err != nil {
 				return err
 			}
 		}
@@ -810,7 +934,10 @@ func (s *Service) Confirm(ctx context.Context, noted uint64) error {
 	if len(left) == len(s.Snapshot().doc.Recoveries) {
 		return nil
 	}
-	return s.hostChange(func(d *draft) { d.doc.Recoveries = left })
+	return s.hostChange(func(d *draft) error {
+		d.doc.Recoveries = left
+		return nil
+	})
 }
 
 // stir has the goroutine look at what is new.
@@ -834,34 +961,42 @@ func (s *Service) run(seen *Snapshot) {
 		case <-s.wake:
 		case <-again.C:
 		}
-		if now := s.Snapshot(); now != seen {
-			seen = now
-			s.tell(Version{Revision: now.Revision()})
-		}
+		seen = s.tell(seen)
 		if wait := s.tidy(false); wait > 0 {
 			again.Reset(wait)
 		}
 	}
 }
 
-func (s *Service) tell(version Version) {
+// tell tells the followers of what is newer than seen, and answers what they know of now.
+func (s *Service) tell(seen *Snapshot) *Snapshot {
 	s.mu.Lock()
-	told := make([]func(Version), 0, len(s.told))
-	for _, one := range s.told {
-		told = append(told, one)
+	followed, now := len(s.told) != 0, s.Snapshot() // Together: who begins to follow after this is told of what comes after it.
+	s.mu.Unlock()
+	if !followed {
+		return now
 	}
+	version := Version{Revision: now.Revision(), Epoch: s.Home().Version.Epoch}
+	s.mu.Lock()
+	if now == seen && version.Epoch == s.toldEpoch {
+		s.mu.Unlock()
+		return now
+	}
+	s.toldEpoch = version.Epoch
+	told := slices.Collect(maps.Values(s.told))
 	s.mu.Unlock()
 	for _, one := range told {
 		one(version)
 	}
+	return now
 }
 
 // tidy saves evidence, the copy of the day and the flag, and says how long to wait before what is left is tried.
 func (s *Service) tidy(ending bool) time.Duration {
+	wait := s.tidyCache(ending)
 	if s.readOnly() {
-		return 0
+		return wait
 	}
-	wait := time.Duration(0)
 	s.tellLimits()
 	s.writing.Lock()
 	if err := s.bringBack(); err != nil && !ending {
@@ -886,7 +1021,7 @@ func (s *Service) tidy(ending bool) time.Duration {
 		return wait
 	}
 	if left := flagEvery - s.now().Sub(s.flaggedAt); left > 0 && left <= flagEvery && !ending {
-		return left
+		return left // It is sooner than all that waits.
 	}
 	err := s.options.Settings.SaveCategory(flagCategory, map[string]any{flagChannel: s.options.Channel, flagRevision: saved})
 	s.flaggedAt = s.now()

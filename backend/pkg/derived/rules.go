@@ -45,6 +45,11 @@ type Rules struct {
 	rules    []visuals.Rule
 	index    []int // each valid rule's index in the document
 	disabled []string
+	// overrides is the person's other document (With).
+	overrides Overrides
+	// unreadable and left are as those of Overrides, of the rules.
+	unreadable bool
+	left       []string
 }
 
 // Revision is the document's revision.
@@ -56,14 +61,23 @@ func (r Rules) List() []visuals.Rule { return r.rules }
 // DisabledPacks lists the pack ids the person turned off.
 func (r Rules) DisabledPacks() []string { return r.disabled }
 
-// AssetIDs lists, sorted and once each, the store assets valid rules reference,
-// enabled or not.
+// AssetIDs lists, sorted and once each, the store assets valid rules and type
+// styles reference, enabled or not, and those of entries that are left out.
 func (r Rules) AssetIDs() []string {
 	var ids []string
-	for i := range r.rules {
-		if asset := r.rules[i].Style.Asset; asset != "" && !slices.Contains(ids, asset) {
+	add := func(asset string) {
+		if asset != "" && !slices.Contains(ids, asset) {
 			ids = append(ids, asset)
 		}
+	}
+	for i := range r.rules {
+		add(r.rules[i].Style.Asset)
+	}
+	for i := range r.overrides.types {
+		add(r.overrides.types[i].Style.Asset)
+	}
+	for _, id := range slices.Concat(r.left, r.overrides.left) {
+		add(id)
 	}
 	slices.Sort(ids)
 	return ids
@@ -74,7 +88,7 @@ func (r Rules) AssetIDs() []string {
 //	{"version": 2, "revision": N, "rules": [Rule...], "packs": {"disabled": [packID...]}}
 //
 // It never fails the document: an invalid rule is skipped and reported by its
-// index, a document problem is reported at index -1. An empty document is empty.
+// index, a document problem at index -1. An empty document is empty.
 func ParseUserRules(doc []byte) (Rules, []Issue) {
 	var out Rules
 	if len(bytes.TrimSpace(doc)) == 0 {
@@ -82,13 +96,21 @@ func ParseUserRules(doc []byte) (Rules, []Issue) {
 	}
 	d := ruleDocument{members: nil, issues: nil}
 	if !d.read(doc) {
+		out.unreadable = true
 		return out, d.issues
 	}
 	out.revision = d.revision()
 	out.disabled = d.disabledPacks()
 	raws, ok := d.ruleList()
 	if !ok {
+		out.unreadable = true
 		return out, d.issues
+	}
+	if len(raws) > maxDocumentRules {
+		for _, raw := range raws[maxDocumentRules:] {
+			out.left = append(out.left, namedAsset(raw))
+		}
+		raws = raws[:maxDocumentRules]
 	}
 	for i, raw := range raws {
 		rule, err := visuals.DecodeRule(raw)
@@ -105,6 +127,7 @@ func ParseUserRules(doc []byte) (Rules, []Issue) {
 		}
 		if err != nil {
 			d.issues = append(d.issues, Issue{Rule: i, ID: id, Message: sentence(err)})
+			out.left = append(out.left, namedAsset(raw))
 			continue
 		}
 		out.rules = append(out.rules, rule)
@@ -188,7 +211,7 @@ func (d *ruleDocument) disabledPacks() []string {
 	return disabled
 }
 
-// ruleList is the document's rules, at most maxDocumentRules of them; false
+// ruleList is the document's rules, of which maxDocumentRules are read; false
 // when the rules member is not a list.
 func (d *ruleDocument) ruleList() ([]json.RawMessage, bool) {
 	var raws []json.RawMessage
@@ -200,7 +223,6 @@ func (d *ruleDocument) ruleList() ([]json.RawMessage, bool) {
 	}
 	if len(raws) > maxDocumentRules {
 		d.envelopef("Only the first %d rules of the document are read.", maxDocumentRules)
-		raws = raws[:maxDocumentRules]
 	}
 	return raws, true
 }

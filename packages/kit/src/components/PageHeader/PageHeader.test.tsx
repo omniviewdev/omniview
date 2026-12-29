@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import type { IconName } from '../Icon';
+import { LinkProvider } from '../Link';
 import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
@@ -313,6 +314,26 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
     expect(
       within(meta).getByText('Running').closest('[data-ov-role]')?.getAttribute('data-ov-role'),
     ).toBe('running');
+  });
+
+  it('draws the tile of the connection that a fact names in place of its glyph, also where the fact is a link', () => {
+    const identity = { visual: 'conn:acme/north', name: 'north' };
+    const { container } = render(
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({
+          facts: [
+            { text: 'north', icon: 'server', identity },
+            { text: '3 in north', identity, to: { page: 'items' } },
+          ],
+        })}
+      </LinkProvider>,
+    );
+    const facts = [...container.querySelectorAll('[data-ov-fact]')];
+    expect(facts).toHaveLength(2);
+    for (const fact of facts) {
+      expect(fact.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters')).toBe('N');
+      expect(fact.querySelector('svg')).toBeNull();
+    }
   });
 
   it('stops the progress glyph when a live page becomes a snapshot', () => {
@@ -1832,6 +1853,7 @@ describe('the examples of PageHeader', () => {
         'Detail',
         'DetailLong',
         'DisabledReason',
+        'LinkedFacts',
         'List',
         'ListWithCreate',
         'Note',
@@ -1941,7 +1963,8 @@ describe('the PageHeader stylesheet', () => {
       'grid-column': '1',
       'grid-row': '1',
       'align-self': 'start',
-      'margin-block-start': 'var(--ov-spacing-4)',
+      // 4 px at the text size 100, and the middle of the title's line at every other.
+      'margin-block-start': 'calc(var(--ov-spacing-4) + (var(--ov-lh-24) - 24px) / 2)',
     });
     expect(rule('.row[data-ov-tile] .title')['grid-column']).toBe('2');
   });
@@ -2088,8 +2111,10 @@ describe('the PageHeader stylesheet', () => {
       );
     });
 
-    it('takes the place of the facts and the reason below 1000 px of page width, while it shows, and fills the rest of the line', () => {
-      expect(inContainer('.meta[data-ov-op] > .facts', '(width < 1000px)').display).toBe('none');
+    it('takes the place of the facts that only say and of the reason below 1000 px of page width, while it shows, and fills the rest of the line', () => {
+      expect(
+        inContainer('.meta[data-ov-op] > .facts:not([data-ov-linked])', '(width < 1000px)').display,
+      ).toBe('none');
       expect(inContainer('.meta[data-ov-op] > .reason', '(width < 1000px)').display).toBe('none');
       expect(inContainer('.meta > .slot[data-ov-open]', '(width < 1000px)')).toMatchObject({
         flex: '1 1 0px',
@@ -2306,5 +2331,322 @@ describe('a reason that is the tip of its command', () => {
       }),
     );
     expect(document.querySelector('[data-ov-reason]')?.textContent).toBe('Not now.');
+  });
+});
+
+describe('PageHeader linked facts', () => {
+  it('draws a fact with a target as a link, and every such fact past the four that only say', () => {
+    render(
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({
+          facts: [
+            ...['a', 'b', 'c', 'd', 'e'].map((text) => ({ text })),
+            { text: '3 failed', to: { page: 'failed' } },
+          ],
+        })}
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('link', { name: '3 failed' }).getAttribute('href')).toBe('#failed');
+    expect(screen.getByText('d')).toBeTruthy();
+    expect(screen.queryByText('e')).toBeNull();
+  });
+});
+
+describe('PageHeader linked facts that change and that do not fit', () => {
+  const linked = (count: number, texts: readonly string[] = ['failed', 'stuck', 'running']) => (
+    <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+      {header({
+        facts: texts.map((text) => ({ text: `${String(count)} ${text}`, to: { page: text } })),
+      })}
+    </LinkProvider>
+  );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the link, and the focus on it, when its count changes', () => {
+    const { rerender } = render(linked(4));
+    const link = screen.getByRole('link', { name: '4 failed' });
+    link.focus();
+    rerender(linked(5));
+    expect(screen.getByRole('link', { name: '5 failed' })).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
+  /** Every fact is `fact` px wide and the line `room`. */
+  const widths = (fact: number, room: { value: number }) => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? fact : room.value);
+    });
+  };
+
+  it('folds the links past the line into one +n button, and leaves no Tab stop behind', () => {
+    widths(100, { value: 160 });
+    render(linked(2));
+    expect(screen.getByRole('button', { name: '2 more: 2 stuck, 2 running' })).toBeTruthy();
+    const out = ['2 stuck', '2 running'].map((name) => screen.getByText(name).closest('[inert]'));
+    expect(out).not.toContain(null);
+    expect(screen.getByText('2 failed').closest('[inert]')).toBeNull();
+  });
+
+  it('rounds a width up, so that a link a fraction too wide folds and is not cut', () => {
+    widths(53.4, { value: 160 });
+    render(linked(2));
+    expect(screen.getByRole('button', { name: /more:/ })).toBeTruthy();
+  });
+
+  it('keeps the +n menu open when a count in it changes', async () => {
+    widths(100, { value: 160 });
+    const { rerender } = render(linked(2));
+    fireEvent.click(screen.getByRole('button', { name: /2 more/ }));
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(2);
+    rerender(linked(3));
+    await act(async () => Promise.resolve());
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(2);
+  });
+
+  it('keeps the link of a fact with an id when its target changes', () => {
+    const fact = (state: string) => (
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({ facts: [{ id: 'stuck', text: '1 stuck', to: { page: state } }] })}
+      </LinkProvider>
+    );
+    const { rerender } = render(fact('a,b'));
+    const link = screen.getByRole('link', { name: '1 stuck' });
+    link.focus();
+    rerender(fact('b,a'));
+    expect(screen.getByRole('link', { name: '1 stuck' })).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('leaves nothing behind when one of two facts with the same id goes', () => {
+    const held = { id: 'same', text: '5 held', to: { page: 'held' } };
+    const unknown = { id: 'same', text: '6 unknown', to: { page: 'unknown' } };
+    const facts = (list: ReadonlyArray<typeof held>) => (
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({ facts: list })}
+      </LinkProvider>
+    );
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { rerender } = render(facts([held, unknown]));
+    rerender(facts([unknown]));
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['6 unknown']);
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
+  it('gives the focus of the +n button to the last link when all of them fit again', () => {
+    const room = { value: 160 };
+    widths(100, room);
+    const { rerender } = render(linked(2));
+    screen.getByRole('button', { name: /2 more/ }).focus();
+    room.value = 1000;
+    rerender(linked(3));
+    expect(screen.queryByRole('button', { name: /more:/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '3 running' }));
+  });
+
+  const provided = (
+    facts: PageHeaderProps['facts'],
+    onOpen: (page: string) => void = () => undefined,
+    resource?: string,
+  ) => (
+    <LinkProvider
+      handler={{
+        hrefOf: (to) => `#${to.page}`,
+        onOpen: (to) => {
+          onOpen(to.page);
+        },
+        resources: { hrefOf: () => resource, onOpen: () => undefined },
+      }}
+    >
+      {header({ facts })}
+    </LinkProvider>
+  );
+  const three = ['failed', 'stuck', 'running'].map((id) => ({ id, text: id, to: { page: id } }));
+  const openMore = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /more:/ }));
+    return screen.findAllByRole('menuitem');
+  };
+
+  it('keeps the focus in the line when an open +n menu goes with its button', async () => {
+    const room = { value: 160 };
+    widths(100, room);
+    const { rerender } = render(linked(2));
+    screen.getByRole('button', { name: /2 more/ }).focus();
+    await openMore();
+    room.value = 1000;
+    await act(async () => {
+      rerender(linked(3));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '3 running' }));
+  });
+
+  it('offers the copy of a folded fact in the menu', async () => {
+    widths(100, { value: 160 });
+    const onCopy = vi.fn();
+    render(provided([three[0]!, { ...three[1]!, copy: { label: 'name', onCopy } }, three[2]!]));
+    const items = await openMore();
+    fireEvent.click(items.find((item) => item.textContent === 'Copy name')!);
+    expect(onCopy).toHaveBeenCalledOnce();
+  });
+
+  it('dismisses an open menu when a folded link becomes one that opens', async () => {
+    widths(100, { value: 160 });
+    const facts = [three[0]!, { id: 'r', text: 'resource', to: { resource: undefined as never } }];
+    const { rerender } = render(provided(facts));
+    await openMore();
+    await act(async () => {
+      rerender(provided(facts, undefined, '#there'));
+    });
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+  });
+
+  it('opens what is chosen with the provider the page has now', async () => {
+    widths(100, { value: 160 });
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(provided(three, first));
+    const items = await openMore();
+    rerender(provided(three, second));
+    fireEvent.click(items[0]!);
+    expect([first.mock.calls, second.mock.calls]).toEqual([[], [['stuck']]]);
+  });
+
+  it('measures again when a fact gets an icon', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      const fact = this.querySelector('svg') === null ? 100 : 130;
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? fact : 310);
+    });
+    const { rerender } = render(provided(three));
+    expect(screen.queryByRole('button', { name: /more:/ })).toBeNull();
+    rerender(provided([three[0]!, three[1]!, { ...three[2]!, icon: 'clock' }]));
+    expect(screen.getByRole('button', { name: /more:/ })).toBeTruthy();
+  });
+
+  it('hands the focus of a link that a new order folds to the +n button', () => {
+    widths(100, { value: 260 });
+    const { rerender } = render(provided(three));
+    screen.getByRole('link', { name: 'failed' }).focus();
+    rerender(provided([three[1]!, three[2]!, three[0]!]));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /more:/ }));
+  });
+
+  it('lets the plain facts give way past their least where the +n button has no other room', () => {
+    const room = { value: 160 };
+    widths(100, room);
+    const plain = ['alpha', 'beta', 'gamma', 'delta'].map((text) => ({ text }));
+    const { rerender } = render(provided([...plain, ...three]));
+    const line = () => screen.getByText('alpha').closest('[data-ov-linked]')!;
+    expect(line().hasAttribute('data-ov-tight')).toBe(true);
+    room.value = 1000;
+    rerender(provided([...plain, ...three]));
+    expect(line().hasAttribute('data-ov-tight')).toBe(false);
+  });
+
+  it('keeps the tight mark where a plain fact measures less while it is squeezed', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      const squeezed = this.parentElement?.hasAttribute('data-ov-tight') === true;
+      const width = this.textContent === 'Live' ? (squeezed ? 37 : 42) : 100;
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? width : 87);
+    });
+    const facts = () => [{ text: 'Live' }, ...three];
+    const { rerender } = render(provided(facts()));
+    const line = screen.getByText('Live').closest('[data-ov-linked]')!;
+    expect(line.hasAttribute('data-ov-tight')).toBe(true);
+    rerender(provided(facts()));
+    expect(line.hasAttribute('data-ov-tight')).toBe(true);
+  });
+
+  it('moves the Copy of a plain fact into the +n menu where the line has no room to keep it whole', () => {
+    const onCopy = vi.fn();
+    const facts = [{ text: 'i-0a1b', copy: { label: 'id', onCopy } }, ...three];
+    const room = { value: 87 };
+    widths(100, room);
+    render(provided(facts));
+    fireEvent.click(screen.getByRole('button', { name: /more:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy id' }));
+    expect(onCopy).toHaveBeenCalledOnce();
+    expect(screen.getByText('i-0a1b').closest('[data-ov-tight]')).not.toBeNull();
+  });
+
+  it('keeps the Copy of a plain fact out of the menu where it stays in the line', () => {
+    widths(100, { value: 250 });
+    render(
+      provided([{ text: 'i-0a1b', copy: { label: 'id', onCopy: () => undefined } }, ...three]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /more:/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Copy id' })).toBeNull();
+  });
+
+  it('keeps a link, and the focus on it, when its target is written in another key order', () => {
+    const facts = (params: Record<string, string>) => [
+      { text: 'Failed', to: { page: 'list', params } },
+    ];
+    const { rerender } = render(provided(facts({ x: '1', y: '2' })));
+    const link = screen.getByRole('link', { name: 'Failed' });
+    link.focus();
+    rerender(provided(facts({ y: '2', x: '1' })));
+    expect(screen.getByRole('link', { name: 'Failed' })).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('keeps the focus on a link that the same update moves and makes room for', () => {
+    const fact = { value: 100 };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? fact.value : 260);
+    });
+    const facts = (names: string[]) => names.map((id) => ({ id, text: id, to: { page: id } }));
+    const { rerender } = render(provided(facts(['alpha', 'beta', 'gamma', 'delta'])));
+    const link = screen.getByRole('link', { name: 'alpha' });
+    link.focus();
+    fact.value = 30;
+    rerender(provided(facts(['beta', 'gamma', 'alpha', 'delta'])));
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('gives the focus of the last link to a Copy that stays in the line', () => {
+    const copy = { text: 'abc', copy: { label: 'id', onCopy: () => undefined } };
+    const { rerender } = render(provided([copy, { id: 'one', text: 'one', to: { page: 'one' } }]));
+    screen.getByRole('link', { name: 'one' }).focus();
+    rerender(provided([copy]));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy id' }));
+  });
+
+  it('gives no focus back to a line that was hidden as a whole', () => {
+    const facts = () => provided(three);
+    const { rerender } = render(facts());
+    const link = screen.getByRole('link', { name: 'failed' });
+    link.focus();
+    link.blur();
+    rerender(facts());
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('lets only a fact longer than the least it can be cut to give way', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, this.textContent === 'eu' ? 14 : 200);
+    });
+    render(
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({
+          facts: [{ text: 'eu' }, { text: 'production' }, { text: 'x', to: { page: 'x' } }],
+        })}
+      </LinkProvider>,
+    );
+    const long = (text: string) =>
+      screen.getByText(text).closest('[data-ov-fact]')?.hasAttribute('data-ov-long');
+    expect([long('eu'), long('production')]).toEqual([false, true]);
   });
 });

@@ -1007,6 +1007,11 @@ describe('which connection a problem is in', () => {
       read('c-1', 'c-2'),
     );
     expect(named(store)).toEqual([['web \u00b7 2 Widgets', 'staging']]);
+    // It goes nowhere, and its tile is of that connection all the same.
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      subject: undefined,
+      connectionOf: { plugin: 'alpha', key: 'c-2' },
+    });
   });
 });
 

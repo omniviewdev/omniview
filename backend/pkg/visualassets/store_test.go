@@ -59,9 +59,9 @@ func TestPutIsContentAddressedAndStripsPublisherBytes(t *testing.T) {
 	defer d.Close()
 	input := append(solidPNG(t, 4, 2), []byte("publisher trailer")...)
 
-	first, err := d.Put(t.Context(), "logo.png", input)
+	first, err := d.Put(t.Context(), "logo.png", input, Side)
 	require.NoError(t, err)
-	second, err := d.Put(t.Context(), "", input)
+	second, err := d.Put(t.Context(), "", input, Side)
 	require.NoError(t, err)
 	require.Equal(t, first, second)
 	require.Equal(t, URLPrefix+first.ID+".png", first.URL)
@@ -85,7 +85,7 @@ func TestPutScalesLargePNGsPreservingAspect(t *testing.T) {
 	d, err := Open(t.TempDir())
 	require.NoError(t, err)
 	defer d.Close()
-	asset, err := d.Put(t.Context(), "wide.png", solidPNG(t, 512, 128))
+	asset, err := d.Put(t.Context(), "wide.png", solidPNG(t, 512, 128), Side)
 	require.NoError(t, err)
 	picture, err := png.Decode(bytes.NewReader(stored(t, d, asset.ID)))
 	require.NoError(t, err)
@@ -100,15 +100,15 @@ func TestPutRefusesBombsOversizeAndOtherFormats(t *testing.T) {
 	// A few kilobytes that would inflate to 256 MB of pixels: refused from the header alone.
 	bomb := pngOf(t, image.NewGray(image.Rect(0, 0, 16384, 1024)))
 	require.Less(t, len(bomb), MaxInputBytes)
-	_, err = d.Put(t.Context(), "bomb.png", bomb)
+	_, err = d.Put(t.Context(), "bomb.png", bomb, Side)
 	require.ErrorIs(t, err, ErrTooLarge)
-	_, err = d.Put(t.Context(), "tall.png", pngOf(t, image.NewGray(image.Rect(0, 0, 1, maxBitmapSide+1))))
-	require.ErrorIs(t, err, ErrTooLarge)
-
-	_, err = d.Put(t.Context(), "big.png", append(solidPNG(t, 2, 2), make([]byte, maxBitmapBytes)...))
+	_, err = d.Put(t.Context(), "tall.png", pngOf(t, image.NewGray(image.Rect(0, 0, 1, maxBitmapSide+1))), Side)
 	require.ErrorIs(t, err, ErrTooLarge)
 
-	_, err = d.Put(t.Context(), "clear.png", pngOf(t, image.NewNRGBA(image.Rect(0, 0, 2, 2))))
+	_, err = d.Put(t.Context(), "big.png", append(solidPNG(t, 2, 2), make([]byte, maxBitmapBytes)...), Side)
+	require.ErrorIs(t, err, ErrTooLarge)
+
+	_, err = d.Put(t.Context(), "clear.png", pngOf(t, image.NewNRGBA(image.Rect(0, 0, 2, 2))), Side)
 	require.ErrorIs(t, err, ErrInvalidImage)
 
 	for name, data := range map[string][]byte{
@@ -118,11 +118,11 @@ func TestPutRefusesBombsOversizeAndOtherFormats(t *testing.T) {
 		"masked.svg": solidPNG(t, 2, 2), // the extension must agree with the content
 		"masked.png": []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`),
 	} {
-		_, err = d.Put(t.Context(), name, data)
+		_, err = d.Put(t.Context(), name, data, Side)
 		require.ErrorIs(t, err, ErrUnsupported, name)
 	}
 	truncated := solidPNG(t, 8, 8)
-	_, err = d.Put(t.Context(), "cut.png", truncated[:len(truncated)-20])
+	_, err = d.Put(t.Context(), "cut.png", truncated[:len(truncated)-20], Side)
 	require.ErrorIs(t, err, ErrInvalidImage)
 
 	entries, err := os.ReadDir(d.dir)
@@ -136,9 +136,9 @@ func TestRetainCollectsUnreferencedAssetsAfterGrace(t *testing.T) {
 	d, err := open(dir, time.Minute, c.Now)
 	require.NoError(t, err)
 	defer d.Close()
-	kept, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1))
+	kept, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1), Side)
 	require.NoError(t, err)
-	orphan, err := d.Put(t.Context(), "b.png", solidPNG(t, 2, 1))
+	orphan, err := d.Put(t.Context(), "b.png", solidPNG(t, 2, 1), Side)
 	require.NoError(t, err)
 
 	d.Retain("user", []string{kept.ID, "not-an-id"})
@@ -163,7 +163,7 @@ func TestRetainCollectsUnreferencedAssetsAfterGrace(t *testing.T) {
 	require.False(t, ok)
 
 	// Another root keeps a shared asset alive.
-	shared, err := d.Put(t.Context(), "c.png", solidPNG(t, 3, 1))
+	shared, err := d.Put(t.Context(), "c.png", solidPNG(t, 3, 1), Side)
 	require.NoError(t, err)
 	d.Retain("user", []string{shared.ID})
 	d.Retain("remote", []string{shared.ID})
@@ -178,7 +178,7 @@ func TestReopenKeepsAssetsAndDropsInterruptedWrites(t *testing.T) {
 	dir := t.TempDir()
 	d, err := Open(dir)
 	require.NoError(t, err)
-	asset, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1))
+	asset, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1), Side)
 	require.NoError(t, err)
 	d.Close()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".put-0011"), []byte("partial"), 0o600))
@@ -197,7 +197,7 @@ func TestMiddlewareServesImmutablePNGsOnly(t *testing.T) {
 	d, err := Open(dir)
 	require.NoError(t, err)
 	defer d.Close()
-	asset, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1))
+	asset, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1), Side)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "secret.png"), []byte("x"), 0o600))
 	handler := d.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
@@ -233,7 +233,7 @@ func TestSolidPixelsSurviveReencoding(t *testing.T) {
 	defer d.Close()
 	picture := image.NewNRGBA(image.Rect(0, 0, 2, 1))
 	picture.SetNRGBA(0, 0, color.NRGBA{R: 70, G: 120, B: 80, A: 255})
-	asset, err := d.Put(t.Context(), "a.png", pngOf(t, picture))
+	asset, err := d.Put(t.Context(), "a.png", pngOf(t, picture), Side)
 	require.NoError(t, err)
 	decoded, err := png.Decode(bytes.NewReader(stored(t, d, asset.ID)))
 	require.NoError(t, err)
@@ -245,7 +245,7 @@ func TestNothingIsCollectedUntilTheUserRootIsRetained(t *testing.T) {
 	d, err := open(t.TempDir(), time.Minute, c.Now, UserRoot)
 	require.NoError(t, err)
 	defer d.Close()
-	upload, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1))
+	upload, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1), Side)
 	require.NoError(t, err)
 
 	// Packs load before the rules apply: their roots must not sweep the person's images.
@@ -263,4 +263,22 @@ func TestNothingIsCollectedUntilTheUserRootIsRetained(t *testing.T) {
 	d.Retain(UserRoot, nil)
 	_, ok = d.Lookup(upload.ID)
 	require.False(t, ok, "collection runs once the rules in effect are known")
+}
+
+// A document that could not be read for long, and is then replaced: what it named has its grace from there.
+func TestWhatNothingUsesHasItsGraceFromTheFirstCollection(t *testing.T) {
+	c := &clock{now: time.Unix(1_700_000_000, 0)}
+	d, err := open(t.TempDir(), time.Minute, c.Now, UserRoot)
+	require.NoError(t, err)
+	defer d.Close()
+	old, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1), Side)
+	require.NoError(t, err)
+	c.Advance(time.Hour)
+	d.Retain(UserRoot, nil)
+	_, ok := d.Lookup(old.ID)
+	require.True(t, ok)
+	c.Advance(2 * time.Minute)
+	d.Retain("remote", nil)
+	_, ok = d.Lookup(old.ID)
+	require.False(t, ok)
 }

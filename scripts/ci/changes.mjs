@@ -32,8 +32,9 @@ export const CLASSES = ['docs', 'ui', 'go', 'all'];
 // `.sh`, `.zip`) stays out: a fixture, a recipe or a bench input can be read. Markdown outside docs/ stays out too: the API reports, the vocabulary guard's scan, changesets and skills read it.
 const DOCS_MARKDOWN = /^docs\/(?:[^/]+\/)*[^/]+\.md$/;
 const STATUS_EVIDENCE = /^docs\/ui-next\/status\//;
-// Read by scripts/changes.mjs alone, in the repository guard, which always runs. A change of the UI or of Go carries one of these files and must stay `ui` or `go`.
-const CHANGE_FILES = /^\.changes\/(?:[^/]+\/)?[^/]+\.(?:md|json)$/;
+// A change file is words that What's new shows, and the repository guard, which always runs, refuses one that the page could not draw. A change of the UI or of Go carries one and must stay `ui` or `go`.
+// The other JSON files under .changes/ stay out: the page's code and tests read the areas, the pages and the facts of a release.
+const CHANGE_FILES = /^\.changes\/(?:[^/]+\/[^/]+\.md|large-files\.json)$/;
 
 /** The new UI and its documentation. */
 const UI_ROOTS = ['ui-next/', 'packages/kit/', 'docs/ui-next/'];

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -55,6 +55,26 @@ describe('the Layout page', () => {
       'Reset all',
     ]);
     expectNoProse(container);
+  });
+
+  it('is not a failure, and no layout is chosen or can be, while the layout is being read', async () => {
+    const { host } = mount();
+    const row = screen.getByRole('radiogroup', { name: 'Relationships' });
+    expect(screen.queryByText('The layout could not be read.')).toBeNull();
+    expect(within(row).queryByRole('radio', { checked: true })).toBeNull();
+    const graph = within(row).getByRole('radio', { name: 'Graph' });
+    expect(graph).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(graph);
+    await within(row).findByRole('radio', { name: 'List', checked: true });
+    expect(graph).not.toHaveAttribute('aria-disabled');
+    expect(host.attempts()).toBe(0);
+  });
+
+  it('says so when the layout could not be read', async () => {
+    const host = memoryLayoutHost(ARRANGED);
+    host.fail(1);
+    render(<LayoutSettings document={createHostDocument(host.client(), LAYOUT_DOCUMENT)} />);
+    expect(await screen.findAllByText('The layout could not be read.')).not.toHaveLength(0);
   });
 
   it("keeps a layout chosen here, and gives the default back with the row's reset", async () => {

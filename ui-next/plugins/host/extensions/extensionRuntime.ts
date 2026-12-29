@@ -36,6 +36,7 @@ export type RuntimeScope = {
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
 type Passed =
   | 'addressKey'
+  | 'connectionIdentity'
   | 'connectionVisualKey'
   | 'coverageUnitsOf'
   | 'describedVisualKey'
@@ -337,6 +338,7 @@ export function contributorRuntime(
 
   const {
     addressKey,
+    connectionIdentity,
     connectionVisualKey,
     coverageUnitsOf,
     describedVisualKey,
@@ -364,6 +366,7 @@ export function contributorRuntime(
   return Object.freeze(
     Object.assign(Object.create(null) as Record<string, unknown>, bound, {
       addressKey,
+      connectionIdentity,
       connectionVisualKey,
       coverageUnitsOf,
       describedVisualKey,

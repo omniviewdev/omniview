@@ -1,19 +1,21 @@
 import type { IconName } from '@omniviewdev/kit';
 import { vi, type Mock } from 'vitest';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
-import {
-  createRecents,
-  type ActionResult,
-  type ConnectionActions,
-  type ConnectionsApi,
-  type ConnectionState,
-  type ConnectionsState,
-  type ConnectionsStore,
-  type HostConnection,
-  type HostConnections,
-  type RecentsStore,
+import type {
+  ActionResult,
+  ConnectionActions,
+  ConnectionsApi,
+  ConnectionState,
+  ConnectionsState,
+  ConnectionsStore,
+  HostConnection,
+  HostConnections,
 } from '../connections';
 import type { PluginSource } from '../context/contributions';
+import type { Cards } from '../organization/cards';
+import { cardCalls } from '../organization/cardTesting';
+import type { OrganizationStore } from '../organization/store';
+import type { OrganizationState, SaidFolder, SaidHome, SaidRow } from '../organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
 
 // Test support only: nothing in the host imports this file. The window's stores as the tests of Home (`homePage.test.tsx`, `NoTabs.test.tsx`) need them: the plugins and the connections it reads, and the actions it calls, with no runtime and no host.
@@ -126,19 +128,124 @@ export function connectionStore(
   };
 }
 
+type Named = readonly [plugin: string, key: string];
+type SaidFolderOf = Omit<SaidFolder, 'rows'> & { readonly of?: readonly Named[] };
+
+/** What the host says of these connections, all of them listed: the blocks by plugin and key, and what is said of a row. */
+export function saidOf(
+  connections: readonly HostConnection[],
+  blocks: Partial<Pick<SaidHome, 'asks' | 'unread'>> & {
+    readonly favourites?: readonly Named[];
+    readonly recents?: readonly Named[];
+    readonly folders?: readonly SaidFolderOf[];
+    readonly rows?: Readonly<Record<string, Partial<SaidRow>>>;
+  } = {},
+): SaidHome {
+  const rows = connections.map(({ plugin, key, name }): SaidRow => ({
+    plugin,
+    key,
+    name,
+    place: 'listed',
+    ...blocks.rows?.[`${plugin}/${key}`],
+  }));
+  const at = (named: readonly Named[] = []): number[] =>
+    named
+      .map(([plugin, key]) => rows.findIndex((row) => row.plugin === plugin && row.key === key))
+      .filter((index) => index >= 0);
+  const plugins = [...new Set(rows.map((row) => row.plugin))].sort();
+  return {
+    rows,
+    asks: blocks.asks ?? [],
+    favourites: { rows: at(blocks.favourites) },
+    folders: (blocks.folders ?? []).map(({ of, ...folder }) => ({ ...folder, rows: at(of) })),
+    recents: { rows: at(blocks.recents) },
+    apps: plugins.map((plugin) => ({
+      plugin,
+      name: plugin,
+      rows: rows.flatMap((row, index) => (row.plugin === plugin ? [index] : [])),
+      last: blocks.recents?.find(([of]) => of === plugin)?.[1],
+    })),
+    unread: blocks.unread ?? [],
+  };
+}
+
+export type FakeOrganization = OrganizationStore & {
+  readonly say: (home: SaidHome | undefined, phase?: OrganizationState['phase']) => void;
+  readonly opened: Mock<OrganizationStore['opened']>;
+  readonly confirm: Mock<OrganizationStore['confirm']>;
+  readonly putAway: Mock<OrganizationStore['putAway']>;
+  readonly retry: Mock<OrganizationStore['retry']>;
+} & ReturnType<typeof cardCalls>;
+
+/** A host that says what a test has it say. */
+export function organizationStore(
+  home?: SaidHome,
+  phase: OrganizationState['phase'] = 'ready',
+): FakeOrganization {
+  let state: OrganizationState = { phase, home };
+  const listeners = new Set<() => void>();
+  return {
+    ...cardCalls(),
+    getSnapshot: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    attach: () => () => undefined,
+    last: (plugin) => state.home?.apps.find((app) => app.plugin === plugin)?.last,
+    opened: vi.fn<OrganizationStore['opened']>(async () => Promise.resolve()),
+    confirm: vi.fn<OrganizationStore['confirm']>(async () => Promise.resolve()),
+    putAway: vi.fn<OrganizationStore['putAway']>(async () => Promise.resolve()),
+    retry: vi.fn<OrganizationStore['retry']>(),
+    say: (next, how = 'ready') => {
+      state = { phase: how, home: next };
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+  };
+}
+
 export type FakeHost = HostConnections & {
   readonly store: FakeStore;
-  readonly recents: RecentsStore;
+  readonly organization: FakeOrganization;
+  readonly cards: Cards & {
+    readonly where: Mock<Cards['where']>;
+    readonly edit: Mock<Cards['edit']>;
+    readonly favourite: Mock<Cards['favourite']>;
+  };
   readonly go: Mock<ConnectionActions['go']>;
+  readonly removeFromHome: Mock<NonNullable<HostConnections['removeFromHome']>>;
 };
 
-/** What a window that knows these connections hands Home: the store, the recents (the real ones, empty) and actions that record what they were asked and say they worked. */
+/** What a window that knows these connections hands Home: the store, a host that says nothing is organized and actions that record what they were asked and say they worked. */
 export function hostConnections(store: FakeStore): FakeHost {
   const worked = async (): Promise<ActionResult> => Promise.resolve({ ok: true });
   const go = vi.fn<ConnectionActions['go']>(worked);
+  const organization = organizationStore();
   return {
     store,
-    recents: createRecents(),
+    organization,
+    cards: {
+      getSnapshot: () => undefined,
+      subscribe: () => () => undefined,
+      where: vi.fn<Cards['where']>((plugin) => {
+        const { home } = organization.getSnapshot();
+        return home === undefined
+          ? undefined
+          : home.keepers?.includes(plugin) === true
+            ? 'app'
+            : 'here';
+      }),
+      edit: vi.fn<Cards['edit']>(),
+      close: vi.fn<Cards['close']>(),
+      saved: vi.fn<Cards['saved']>(),
+      unsaved: vi.fn(),
+      favourite: vi.fn<Cards['favourite']>(async () => Promise.resolve(true)),
+    },
+    removeFromHome: vi.fn<NonNullable<HostConnections['removeFromHome']>>(),
     actions: {
       switchTab: vi.fn<ConnectionActions['switchTab']>(worked),
       pending: { of: () => undefined, subscribe: () => () => undefined },

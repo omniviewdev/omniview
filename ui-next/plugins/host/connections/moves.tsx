@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { Button, Notice } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useState, type ReactElement } from 'react';
@@ -416,6 +417,7 @@ export function createMoves(
 
       const subject = {
         name: labelOf(entry),
+        identity: connectionIdentity(entry),
         kind: 'Connection',
         meta: entry.detail,
         status: { role: MOVED_FACE.role, label: MOVED_FACE.word },

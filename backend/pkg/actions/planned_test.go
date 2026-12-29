@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -107,7 +108,10 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 		Covered:        func(resourcev2.Value) ([][]string, error) { return s.secret, nil },
 		Recheck:        func(context.Context, resourcev2.MutationRequest) error { return nil },
 		Release:        func() {},
-		Dispatch: func(_ context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+		Dispatch: func(_ context.Context, pass writegate.Pass, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+			if err := pass.Take(owner, sent.Route.Connection); err != nil {
+				return resourcev2.Record{}, err
+			}
 			if s.sending != nil {
 				s.sending(id)
 			}
@@ -790,4 +794,19 @@ func TestAPlanThatSaysNothingOfAnObjectIsSaidAsSuch(t *testing.T) {
 	end := <-r.choose(t, "a")
 	require.NoError(t, end.err)
 	require.Contains(t, end.outcome.Message, "plans no change of Node a.")
+}
+
+// Omniview may stop while a plan is being made ready, when no grant is published any more. The press is then called off: it refused nobody.
+func TestAPlanThatTheStopFindsWithItsGrantIsNotRefused(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a")
+	r.hub.SetPlanDelegator(func(ctx context.Context, consumer string, d sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+		r.hub.grants.close()
+		return r.plans.begin(ctx, consumer, d, connection)
+	})
+
+	end := <-r.choose(t, "a")
+
+	require.ErrorIs(t, end.err, context.Canceled)
+	require.Empty(t, r.store.writes())
+	require.Equal(t, r.plans.begins.Load(), r.plans.releases.Load(), "the grant outlived the plan")
 }

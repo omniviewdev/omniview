@@ -873,7 +873,7 @@ describe('clearing the history of a connection from its row', () => {
       sharers,
       'by the name its plugin gives it, with no id and no mark of a connection that is gone',
     ).toHaveTextContent(/^Also clears forEast cluster$/);
-    expect(sharers.querySelector('[data-ov-glyph="server"]')).not.toBeNull();
+    expect(sharers.querySelector('[data-ov-part="avatar"]')).not.toBeNull();
     expect(sharers.querySelector('[data-ov-glyph="circle-dashed"]')).toBeNull();
     fireEvent.click(within(shared).getByRole('button', { name: 'Cancel' }));
 
@@ -902,8 +902,8 @@ describe('clearing the history of a connection from its row', () => {
       .getByText('East cluster (gone)')
       .closest('[data-ov-shape="static"]');
     expect(
-      live?.querySelector('[data-ov-glyph="server"]'),
-      'the one that is there keeps the glyph of a connection',
+      live?.querySelector('[data-ov-part="avatar"]'),
+      'the one that is there has its tile',
     ).not.toBeNull();
     expect(
       removed?.querySelector('[data-ov-glyph="circle-dashed"]'),

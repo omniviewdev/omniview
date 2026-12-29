@@ -6,6 +6,7 @@ import {
   type PointerEvent,
   type ReactElement,
 } from 'react';
+import { Avatar } from '../Avatar';
 import { fallbackOf } from '../../shared/visualRef';
 import { BrandMark } from '../BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
@@ -89,6 +90,10 @@ function MenuButton({
             tone={entry.mark.tone ?? 'inherit'}
             size={16}
           />
+        </span>
+      ) : entry.identity !== undefined ? (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <Avatar identity={entry.identity} size={16} connected={entry.connected} />
         </span>
       ) : isBrandMarkId(entry.brand) ? (
         <span className={styles.icon} data-ov-menu-icon="">

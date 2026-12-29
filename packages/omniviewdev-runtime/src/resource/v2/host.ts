@@ -1,5 +1,19 @@
-import type { AccessRoute, Count, EnumerateRequest, QueryScope, ReadTarget, Record as ResourceRecord, SourcePage, Value } from './domain';
-import type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../../types/source';
+import type {
+  AccessRoute,
+  Count,
+  EnumerateRequest,
+  QueryScope,
+  ReadTarget,
+  Record as ResourceRecord,
+  SourcePage,
+  Value,
+} from './domain';
+import type {
+  SourceContinuity,
+  SourceCoverage,
+  SourceMode,
+  SourceSessionState,
+} from '../../types/source';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import type { AppError } from '../../errors/types';
 import type { HostRecordVisuals } from '../../visuals/types';
@@ -9,7 +23,12 @@ import type { SchemaAnswer } from './schema';
 import type { PlainBody } from './value';
 
 /** One derived fact of a record, as the host tells it: the plain value a type can declare a fact as (a string, a list of strings, a map of strings, a boolean or a number). */
-export type HostFactValue = string | readonly string[] | Readonly<Record<string, string>> | boolean | number;
+export type HostFactValue =
+  | string
+  | readonly string[]
+  | Readonly<Record<string, string>>
+  | boolean
+  | number;
 
 /**
  * A record as the host tells it: the body is the JSON it is. JSON has one kind of number and no timestamps, so what it does not say of the body is in `bodyKinds`, which most records do not have: `exactBody`
@@ -44,7 +63,10 @@ export interface HostRecord {
  * ends a snapshot). The binding store gives each record the two before a page reads it, so a page never meets this shape.
  */
 export type ViewDataRecord = Omit<HostRecord, 'route' | 'targetId'> & { projectedFrom?: string };
-export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
+export interface HostSourcePage {
+  records: readonly HostRecord[];
+  sourcePage: Omit<SourcePage, 'records'>;
+}
 /** Client cache overlay; sourcePage remains immutable native acquisition metadata. */
 export interface ResourceView extends HostSourcePage {
   view?: {
@@ -84,7 +106,10 @@ export interface HostSourceStatus {
   /** The mark of the last refresh of the view's reader that this verdict (following, finished, failed) answers. A status told before the host took that refresh carries an earlier mark, or none. */
   answers?: number;
 }
-export interface HostRecordRemoval { key: string; addressKey: string }
+export interface HostRecordRemoval {
+  key: string;
+  addressKey: string;
+}
 export interface HostSourceViewReset {
   /** `reopen`: the view tells nothing more, and its binding is to be opened again. `revoked`: what the view lent is no longer lent; nothing of what it told is kept, and `state` says why. */
   reason: 'overflow' | 'sourceReset' | 'resync' | 'closed' | 'reopen' | 'revoked';
@@ -99,7 +124,18 @@ export interface ViewDataEvent {
   viewGeneration: string;
   sequence: string;
   /** A `snapshot` that carries a status holds rows of a source that is still read: some of the list, until the `snapshotEnd` of the same generation. */
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'counts' | 'problems' | 'answer' | 'delta';
+  kind:
+    | 'snapshot'
+    | 'snapshotEnd'
+    | 'changes'
+    | 'status'
+    | 'reset'
+    | 'schema'
+    | 'counts'
+    | 'problems'
+    | 'organization'
+    | 'answer'
+    | 'delta';
   records?: ViewDataRecord[];
   upserts?: ViewDataRecord[];
   /** The route and the target label that every record of the view shares, told once with the event that ends a snapshot. */
@@ -118,21 +154,35 @@ export interface ViewDataEvent {
   counts?: CountsAnswer;
   /** The answer of a `problems` binding, told whole with an event of the kind `problems` that has one. */
   problems?: ProblemsAnswer;
+  /** The answer of an `organization` binding. The host's own window alone reads it, and knows its shape. */
+  organization?: unknown;
   /** The answer of a `read` binding: the output of its action, told with a snapshot and with each later answer that differs from the one before. */
   read?: { value: Value };
   /** What the graph arm tells: the answer of the read in full (`answer`), or one delta of the watch of a feed (`delta`), as the hub writes it. */
   graph?: ViewDataGraphPayload;
 }
 /** What the graph arm tells a window. `answer` is the hub's answer, and for a feed its first page; `delta` one delta of the watch of a feed. The hub's cursors (the next page of an answer, where a watch goes on) are told to no page. */
-export interface ViewDataGraphPayload { read: string; answer?: unknown; delta?: unknown }
+export interface ViewDataGraphPayload {
+  read: string;
+  answer?: unknown;
+  delta?: unknown;
+}
 /**
  * What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. A page of a browser is
  * sent the topic with no events, which says that events are held for it; it pulls its own views' events, and the answer carries the next cursor of each view whose events it holds (`cursors`),
  * which the page presents with its next pull once it has told the events. An answer with no events says that none is held.
  */
-export interface ViewDataBatch { events?: ViewDataEvent[]; cursors?: Record<string, string> }
+export interface ViewDataBatch {
+  events?: ViewDataEvent[];
+  cursors?: Record<string, string>;
+}
 /** Native client readiness, not network health. UNKNOWN is not disconnected. */
-export type NativeConnectionReadiness = 'UNKNOWN' | 'DISCONNECTED' | 'PENDING' | 'CONNECTED' | 'FAILED';
+export type NativeConnectionReadiness =
+  | 'UNKNOWN'
+  | 'DISCONNECTED'
+  | 'PENDING'
+  | 'CONNECTED'
+  | 'FAILED';
 export interface HostConnectionState {
   connection: Connection;
   readiness: NativeConnectionReadiness;
@@ -145,8 +195,14 @@ export interface HostConnectionState {
   lastSyncTime?: string;
 }
 
-export interface HostEnumerateRequest { targetId: string; request: EnumerateRequest }
-export interface AuthorityDisclosure { continuity: string; limitations: readonly string[] }
+export interface HostEnumerateRequest {
+  targetId: string;
+  request: EnumerateRequest;
+}
+export interface AuthorityDisclosure {
+  continuity: string;
+  limitations: readonly string[];
+}
 export interface ResolveTargetRequest {
   route: AccessRoute;
   type: string;

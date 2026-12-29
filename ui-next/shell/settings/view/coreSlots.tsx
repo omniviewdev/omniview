@@ -1,6 +1,8 @@
-import { Button, Notice, Stack } from '@omniviewdev/kit';
-import { createContext, lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { Button, Notice, Pending } from '@omniviewdev/kit';
+import { createContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
+import { deferredPart, PartBoundary } from '../../../plugins/host/pages/deferredPart';
+import { lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
 import type { FormStore } from '../../core/fields';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
 import {
@@ -11,7 +13,7 @@ import {
 } from '../model/material';
 import type { ScopeSession } from '../model/session';
 import { CustomizeThemes } from '../themes/CustomizeThemes';
-import { useFindMoreThemes } from '../useFindMoreThemes';
+import { useWorkspacePages } from '../workspacePages';
 import { hostAgentAccess } from '../agentAccessService';
 import type { AgentAccessClient } from '../model/agentAccess';
 import type { AgentServerClient } from '../model/agentServer';
@@ -27,7 +29,6 @@ import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { LEVEL_FIELD, PrivacySummary, usePrivacyRules } from './PrivacySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import { createPluginSlotResolver } from '../plugins/pluginSlots';
-import { PluginSlotBoundary } from '../plugins/PluginSlotBoundary';
 import { pluginViews } from '../plugins/hostPluginViews';
 import type { PluginViews } from '../plugins/pluginViews';
 import { hostUpdateClient } from '../../updates/hostUpdateClient';
@@ -38,15 +39,64 @@ import { ThemePicker } from './ThemePicker';
 
 // The host's own slots, each registered here by the view that owns what it draws; Page and its sections know none of them by name. They answer to what the host declares: a `host:` editor, a field, a group.
 
-// The Keyboard page's rows need the workspace's catalogues when the window has them (`plugins/host/actions`), so its code is the workspace's, read when the page is first opened.
-const KeyboardSettings = lazy(async () => import('../../../plugins/host/actions/KeyboardSettings'));
-// Read when the Agent access page is first opened.
-const loadAgentServer = async () => import('./AgentServer');
-const AgentServer = lazy(loadAgentServer);
-// Read when the Checks page is first opened.
-const Checks = lazy(async () => import('../../checks-settings/page'));
+// Read once Settings is open (`preloadPages`), so that each page is there when it is pressed. The Keyboard page's rows need the workspace's catalogues when the window has them (`plugins/host/actions`), so its code is the workspace's.
+const loadKeyboard = lazyPart(async () => import('../../../plugins/host/actions/KeyboardSettings'));
+const loadAgentServer = lazyPart(async () => import('./AgentServer'));
+const loadChecks = lazyPart(async () => import('../../checks-settings/page'));
 
-/** The connections with the agent server around them. Where the server's code cannot be read, the connections are drawn under a line that says so, and Retry reads it again. */
+/** Reads the code of the pages that have one of their own. */
+export function preloadPages(): void {
+  readAhead([loadKeyboard, loadAgentServer, loadChecks]);
+}
+
+/** What stands for a page whose code is on its way. */
+const COMING = (
+  <p role="status">
+    <Pending>Loading</Pending>
+  </p>
+);
+const KeyboardSettings = deferredPart(loadKeyboard, (part) => part.default, COMING);
+const AgentServer = deferredPart(loadAgentServer, (part) => part.default, COMING);
+const Checks = deferredPart(loadChecks, (part) => part.default, COMING);
+
+/** A page whose code can fail to load, or throws while it draws: a line says so in its place, over what is left of the page, and Retry reads it again. The rest of Settings stands. */
+function PagePart({
+  name,
+  problem,
+  rest,
+  children,
+}: {
+  readonly name: string;
+  readonly problem: string;
+  readonly rest?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <PartBoundary
+      placement={`settings ${name}`}
+      fallback={(retry) => (
+        <div className={styles.lost}>
+          <Notice
+            tone="error"
+            live="alert"
+            actions={
+              <Button size="row" onClick={retry}>
+                Retry
+              </Button>
+            }
+          >
+            {problem}
+          </Notice>
+          {rest}
+        </div>
+      )}
+    >
+      {children}
+    </PartBoundary>
+  );
+}
+
+/** The connections with the agent server around them. Where the server's part is lost, the connections are drawn under the line that says so. */
 function AgentAccessPage({
   level,
   agents,
@@ -56,35 +106,17 @@ function AgentAccessPage({
   readonly agents: AgentAccessClient;
   readonly server: AgentServerClient | undefined;
 }) {
-  // A lazy component keeps its failure, so each try has one of its own.
-  const [tried, setTried] = useState(() => ({ count: 0, Server: AgentServer }));
   const connections = <AgentAccessSettings level={level} client={agents} />;
-  const retry = (
-    <Button
-      size="row"
-      onClick={() => {
-        setTried(({ count }) => ({ count: count + 1, Server: lazy(loadAgentServer) }));
-      }}
-    >
-      Retry
-    </Button>
-  );
-  const failed = (
-    <Stack gap={12}>
-      <Notice tone="error" live="alert" actions={retry}>
-        Couldn’t load the agent server’s settings.
-      </Notice>
-      {connections}
-    </Stack>
-  );
   return (
-    <PluginSlotBoundary key={tried.count} onCrash={() => undefined} fallback={failed}>
-      <Suspense fallback={<p role="status">Loading</p>}>
-        <tried.Server level={level} client={server}>
-          {connections}
-        </tried.Server>
-      </Suspense>
-    </PluginSlotBoundary>
+    <PagePart
+      name="agent access"
+      problem="Couldn’t show the agent server’s settings."
+      rest={connections}
+    >
+      <AgentServer level={level} client={server}>
+        {connections}
+      </AgentServer>
+    </PagePart>
   );
 }
 
@@ -117,12 +149,19 @@ function ResetMaterial({
 }
 
 function ThemeActions() {
-  const findMoreThemes = useFindMoreThemes();
+  const openPage = useWorkspacePages();
   return (
     <div className={styles.action}>
       <CustomizeThemes />
-      {findMoreThemes ? (
-        <Button size="row" variant="ghost" icon="search" onClick={findMoreThemes}>
+      {openPage ? (
+        <Button
+          size="row"
+          variant="ghost"
+          icon="search"
+          onClick={() => {
+            openPage('themes');
+          }}
+        >
           Find more themes
         </Button>
       ) : null}
@@ -165,9 +204,9 @@ export function createHostSlots(
     id: 'host:keymap',
     position: 'replace',
     render: () => (
-      <Suspense fallback={<p role="status">Loading</p>}>
+      <PagePart name="keymap" problem="Couldn’t show the keyboard shortcuts.">
         <KeyboardSettings />
-      </Suspense>
+      </PagePart>
     ),
   });
   slots.registerPage({
@@ -178,7 +217,7 @@ export function createHostSlots(
   slots.registerPage({
     id: 'host:resource-visuals',
     position: 'after-rows',
-    render: ({ level }) => <ResourceVisualSettings level={level} />,
+    render: () => <ResourceVisualSettings />,
   });
   slots.registerPage({
     id: 'host:extensions-disabled',
@@ -190,9 +229,9 @@ export function createHostSlots(
     on: ['checks.background'],
     position: 'after-rows',
     render: ({ level, form }) => (
-      <Suspense fallback={<p role="status">Loading</p>}>
+      <PagePart name="checks" problem="Couldn’t show the list of checks.">
         <Checks level={level} form={form} />
-      </Suspense>
+      </PagePart>
     ),
   });
   slots.registerPage({
