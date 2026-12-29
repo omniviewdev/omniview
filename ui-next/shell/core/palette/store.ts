@@ -502,8 +502,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let old: ReadonlyMap<string, Section> = new Map();
   let whole: ReadonlySet<string> = new Set();
   let onScreen: Shown | undefined;
-  // Keys pressed while the list of a new search was not shown yet.
-  let held: KeyInput[] = [];
+  // Keys pressed while the list of a new search was not shown yet, or had nothing to use yet (`awaitsRows`): those are `searched`, for an answer that is still to come.
+  let held: Array<KeyInput & { readonly searched?: boolean }> = [];
   let replay: () => void = () => undefined;
   const listeners = new Set<() => void>();
   const entries = new Map<string, Entry>();
@@ -1098,13 +1098,25 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
     // A kept key is for what was typed: where nothing answers it, the places offered instead are not what Enter was pressed on.
     if (held.length > 0 && state.frameCurrent) {
-      if (state.total > 0) {
+      if (awaitsRows()) {
+        // An Enter waits for the answer. One that followed an arrow has no row to be for.
+        held = held.every((input) => input.key === 'Enter')
+          ? held.map((input) => ({ ...input, searched: true }))
+          : [];
+      } else if (state.total > 0) {
         replay();
       } else {
         held = [];
       }
     }
   };
+
+  /** The list shows nothing of what was typed, at most rows of the query before, greyed, and a source is still asked: an Enter pressed now is for its answer. */
+  const awaitsRows = (): boolean =>
+    state.view === 'results' &&
+    state.frameCurrent &&
+    state.searching &&
+    state.rows.every((row) => row.stale === true);
 
   const rebuild = (): void => {
     if (disposed) {
@@ -1495,6 +1507,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
       detailChoice = selectionOf(undefined);
       detailsDirty = true;
+      held = [];
       reset({ view: 'sources' });
       cancelOpening();
       return true;
@@ -1604,6 +1617,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return false;
       }
 
+      held = [];
       core = { ...core, chip: index };
       return true;
     });
@@ -2072,15 +2086,20 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return { handled: true };
     }
 
+    const moves = Object.hasOwn(MOVES, input.key) && !mod && input.altKey !== true;
     if (
       input.target !== 'chip' &&
-      waiting !== undefined &&
-      !resultsCurrent &&
       core.view === 'results' &&
-      (input.key === 'Enter' || (Object.hasOwn(MOVES, input.key) && !mod && input.altKey !== true))
+      ((waiting !== undefined && !resultsCurrent && (input.key === 'Enter' || moves)) ||
+        (input.key === 'Enter' && awaitsRows()))
     ) {
-      held.push({ ...input, frameRevision: undefined });
+      held.push({ ...input, frameRevision: undefined, searched: awaitsRows() });
       return { handled: true };
+    }
+
+    // The person moves on: an Enter that waits for rows is no longer wanted.
+    if (moves) {
+      held = [];
     }
 
     if (input.target === 'chip') {
@@ -2194,9 +2213,9 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   /**
    * Whether an Enter that was kept may be done on the row that is active now, which nobody had seen when it was pressed. A row that opens something may be; a command only where the text begins its name, and never one on the object that is
-   * open; and nothing that does more than the plain Enter.
+   * open; and nothing that does more than the plain Enter. One that waited for a searched answer (`searched`) only opens: it may be seconds old, and a command acts.
    */
-  const keptEnterMay = (input: KeyInput): boolean => {
+  const keptEnterMay = (input: KeyInput & { readonly searched?: boolean }): boolean => {
     const row = state.rows[state.activeIndex];
     if (
       row === undefined ||
@@ -2207,7 +2226,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
     return (
       row.action.type !== 'run' ||
-      (!guardsCommand(row) &&
+      (input.searched !== true &&
+        !guardsCommand(row) &&
         row.title.text.toLowerCase().startsWith(core.applied.trim().toLowerCase()))
     );
   };
