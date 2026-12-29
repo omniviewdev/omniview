@@ -287,8 +287,9 @@ function DetailPane({
           },
         };
 
+  // Said whatever the plugin is doing, so switching it off or on moves nothing under the lane.
   const notes =
-    update === undefined || actionBlocked !== undefined
+    update === undefined
       ? undefined
       : {
           label: shared
