@@ -281,7 +281,7 @@ type exited struct{ plugintypes.PluginBackend }
 func (exited) Exited() bool { return true }
 
 // A plugin that is stopped, retired or dead while it is read answers with whatever its end makes of the call. That is no
-// failure of the read of the other plugins, and a plugin that is gone when the read ends is left out of it.
+// failure of the read of the other plugins, and a plugin whose stop has begun when the read ends is left out of it.
 func TestAPluginThatEndsWhileItIsReadCostsNoOtherPlugin(t *testing.T) {
 	for name, tc := range map[string]struct {
 		// end ends the plugin, from within the call that asks for a state.
@@ -317,8 +317,12 @@ func TestAPluginThatEndsWhileItIsReadCostsNoOtherPlugin(t *testing.T) {
 					ctrl.connections[plugin] = []types.Connection{{ID: "one", Name: "one"}, {ID: "two", Name: "two"}}
 					takenToRun(ctrl, plugin, "one", "two")
 				}
+				// A stop is held where it has ended the process and not yet let go of the plugin, until the read is over.
+				answered := make(chan struct{})
+				require.NoError(t, OnConnectionsChange(ctrl, func() { <-answered }))
 
 				states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+				close(answered)
 				require.NoError(t, err)
 				require.Len(t, states["other"], 2)
 				for _, state := range states["other"] {
