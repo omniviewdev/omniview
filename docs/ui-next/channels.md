@@ -11,7 +11,7 @@ How the `feature-ui-next` channel is built from `main`, how it is installed, how
 - **State root.** `~/.omniview` for stable, `~/.omniview-<channel>` otherwise: `~/.omniview-feature-ui-next` [internal/releasechannel/channel.go:43–48]. A feature root may not overlap the stable, nightly or `.omniview-dev/profiles` roots [internal/instance/profile.go:137–171,206–231].
 - **Two channels can run at once**: the single-instance id is `com.omniview.<channel>` [main.go:319–322]. **UNVERIFIED** natively: no channel app has been launched beside stable.
 - **Version.** `X.Y.Z-feature-<slug>.<N>.<M>` [internal/releasechannel/channel.go:34–39; US api/internal/channels.go:16–18]. The update client treats a higher semver as newer [internal/updater/provider.go:243].
-- **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.37.0`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
+- **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.37.1`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
 - **Frontend.** Every channel builds the UI in `ui-next/`. A feature build takes no Base UI override [.github/workflows/feature-channel.yaml; .github/workflows/desktop-build.yml].
 
 ## 2. From a branch to a channel build
