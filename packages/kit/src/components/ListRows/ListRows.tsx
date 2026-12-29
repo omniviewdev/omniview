@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { uniqueKeys } from '../../shared/uniqueKeys';
+import { Avatar } from '../Avatar';
 import { Link, useShut, type LinkedRowLinkTarget, type LinkTarget } from '../Link/Link';
 import { PopoverPanel } from '../Popover/Popover';
 import { RovingGroup } from '../RovingGroup';
@@ -17,6 +19,8 @@ type ListRowCells = {
   readonly meta?: ReactNode;
   /** A glyph before the text (a `Status` symbol, an `Icon`). */
   readonly icon?: ReactNode;
+  /** The connection the row names: its tile stands in place of `icon`. */
+  readonly identity?: IdentityRef | undefined;
   /**
    * Controls after the row: up to two `IconButton`s or `Button`s of size `row`. Each is its own Tab stop and a sibling of the row's own
    * control, never inside it: using one never activates the row. A row without `aside` leaves the column empty.
@@ -72,6 +76,10 @@ export type ListRowsProps = {
 const drawn = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== '';
 
+/** What stands before a row's text. */
+const iconOf = (row: ListRow): ReactNode =>
+  row.identity === undefined ? row.icon : <Avatar identity={row.identity} size={16} />;
+
 /**
  * A list of rows that are text (the mock's `H.listrows` of `H.listrow`, as the Recent warnings card draws them): an optional glyph, a title
  * over an optional muted detail line, each clipped to one line with an ellipsis, and an optional trailing muted value. The rows share their
@@ -95,7 +103,7 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
       role="list"
       aria-label={label}
       data-ov-part="list-rows"
-      data-ov-icon={rows.some((row) => drawn(row.icon)) ? 'true' : undefined}
+      data-ov-icon={rows.some((row) => drawn(iconOf(row))) ? 'true' : undefined}
       data-ov-meta={rows.some((row) => drawn(row.meta)) ? 'true' : undefined}
       data-ov-aside={rows.some((row) => drawn(row.aside)) ? 'true' : undefined}
     >
@@ -138,11 +146,12 @@ function Item({ row }: { readonly row: ListRow }) {
       {worded ? detail : null}
     </>
   );
+  const icon = iconOf(row);
   const cells = (
     <>
-      {drawn(row.icon) ? (
+      {drawn(icon) ? (
         <span className={styles.icon} data-ov-part="icon">
-          {row.icon}
+          {icon}
         </span>
       ) : null}
       <div className={styles.text} data-ov-part="text" data-ov-room={room ? '' : undefined}>

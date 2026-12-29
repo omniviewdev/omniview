@@ -53,6 +53,26 @@ describe('useVisual', () => {
   });
 });
 
+describe('the default of a connection', () => {
+  it('is no visual: a page that reads the key draws what it drew before the host made one, and follows it once somebody chose', async () => {
+    const seen = vi.fn();
+    function Probe() {
+      seen(useVisual('conn:a/b')?.tone);
+      return null;
+    }
+
+    const get = vi
+      .spyOn(visualStore, 'get')
+      .mockReturnValue({ id: 9, letters: 'AB', tone: 'pink', auto: true });
+    const { rerender } = render(<Probe />);
+    expect(seen).toHaveBeenLastCalledWith(undefined);
+    get.mockReturnValue({ id: 10, letters: 'AB', tone: 'red' });
+    rerender(<Probe />);
+    expect(seen).toHaveBeenLastCalledWith('red');
+    get.mockRestore();
+  });
+});
+
 describe('useWatchedVisual', () => {
   it('watches a key while mounted, once for every reader of it, and releases it on unmount', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

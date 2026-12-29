@@ -1,5 +1,5 @@
 import { isPlainObject } from './json';
-import type { VisualSubject } from './types';
+import type { ContextIdentity, VisualSubject } from './types';
 
 // What a tab or a session is about, as far as its glyph is concerned (the visual engine's surfaces): the keys the window's visual store knows the resource by, and the glyph to draw while the store has nothing for either.
 // The model keeps the keys as text and never reads them: how they are built, and what they map to, is the host's (the store is fed by the backend, the UI never evaluates a rule). Data from outside (a plugin's description,
@@ -52,8 +52,24 @@ export function member(value: unknown, fits: (text: string) => boolean): string 
 export const keyFits = (text: string): boolean => withinBytes(text, SUBJECT_LIMITS.key);
 const nameFits = (text: string): boolean => text.length <= SUBJECT_LIMITS.fallback;
 
+/** The identity of a connection as the model keeps it, frozen: its key and its name, each a line. The key is the host's to read. */
+export function normaliseIdentity(input: unknown): ContextIdentity | undefined {
+  if (!isPlainObject(input)) {
+    return undefined;
+  }
+
+  const visual = member(input.visual, keyFits);
+  const name = member(input.name, keyFits);
+  return visual === undefined || name === undefined ? undefined : Object.freeze({ visual, name });
+}
+
+export const sameIdentity = (
+  a: ContextIdentity | undefined,
+  b: ContextIdentity | undefined,
+): boolean => a === b || (a?.visual === b?.visual && a?.name === b?.name);
+
 /**
- * A subject as the model keeps it: only `visual`, `type` and `fallback`, each a non-empty line within its bound (a member that is not one is dropped alone), and `marked` when it is true, frozen, in that order. `undefined` for what is not an object and for
+ * A subject as the model keeps it: `identity`, and only `visual`, `type` and `fallback`, each a non-empty line within its bound (a member that is not one is dropped alone), and `marked` when it is true, frozen, in that order. `undefined` for what is not an object and for
  * a subject that holds nothing.
  */
 export function normaliseSubject(input: unknown): VisualSubject | undefined {
@@ -64,11 +80,18 @@ export function normaliseSubject(input: unknown): VisualSubject | undefined {
   const visual = member(input.visual, keyFits);
   const type = member(input.type, keyFits);
   const fallback = member(input.fallback, nameFits);
-  if (visual === undefined && type === undefined && fallback === undefined) {
+  const identity = normaliseIdentity(input.identity);
+  if (
+    identity === undefined &&
+    visual === undefined &&
+    type === undefined &&
+    fallback === undefined
+  ) {
     return undefined;
   }
 
   return Object.freeze({
+    ...(identity === undefined ? {} : { identity }),
     ...(visual === undefined ? {} : { visual }),
     ...(type === undefined ? {} : { type }),
     ...(fallback === undefined ? {} : { fallback }),
@@ -82,4 +105,5 @@ export const sameSubject = (a: VisualSubject | undefined, b: VisualSubject | und
   (a?.visual === b?.visual &&
     a?.type === b?.type &&
     a?.fallback === b?.fallback &&
-    a?.marked === b?.marked);
+    a?.marked === b?.marked &&
+    sameIdentity(a?.identity, b?.identity));

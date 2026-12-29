@@ -1,5 +1,4 @@
-import type { IconName, KindTileTone } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { failureWords } from '../../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, loginActOf, type HostConnection, type RecentConnection } from '../connections';
@@ -28,14 +27,9 @@ export const homeIdOf = (plugin: string, key: string): string => JSON.stringify(
 /** The row each connection made, and the glyph and colour it wears: the same connection in the same plugin's glyph and colour is the same row. */
 const made = new WeakMap<HostConnection, HomeConnectionRow>();
 
-function rowOf(
-  connection: HostConnection,
-  icon: IconName,
-  tone: KindTileTone,
-  brand: string | undefined,
-): HomeConnectionRow {
+function rowOf(connection: HostConnection): HomeConnectionRow {
   const known = made.get(connection);
-  if (known?.icon === icon && known.tone === tone && known.brand === brand) {
+  if (known !== undefined) {
     return known;
   }
 
@@ -47,10 +41,7 @@ function rowOf(
     name: labelOf(connection),
     ...(connection.label === undefined ? {} : { given: connection.name }),
     detail: connection.detail,
-    icon,
-    tone,
-    ...(brand === undefined ? {} : { brand }),
-    visual: connectionVisualKey(connection.plugin, connection.key),
+    identity: connectionIdentity(connection),
     role,
     word,
     reason: connection.reason,
@@ -103,8 +94,7 @@ export function homeConnectionsOf(
       continue;
     }
 
-    const tone = entry.accent ?? 'neutral';
-    const drawn = own.map((connection) => rowOf(connection, entry.icon, tone, entry.brand));
+    const drawn = own.map(rowOf);
     for (const row of drawn) {
       rows.set(row.id, row);
     }

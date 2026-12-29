@@ -78,8 +78,9 @@ function kitNode(node: ShellTreeNode): KitNode {
   const kit: KitNode = {
     id: node.id,
     label: node.label,
-    visual: { visual: node.visual, fallback: node.icon },
-    tone: node.tone,
+    ...(node.identity === undefined
+      ? { visual: { visual: node.visual, fallback: node.icon }, tone: node.tone }
+      : { identity: node.identity, connected: node.connected }),
     status: node.status,
     ...(node.children === undefined ? {} : { children: node.children.map(kitNode) }),
     ...(node.count === undefined ? {} : countValue(node.count)),

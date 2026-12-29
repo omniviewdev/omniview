@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type NamedConnection } from '@omniviewdev/runtime/ui/v2';
 import type {
   ApplyAnswer,
   Explanation,
@@ -60,7 +60,7 @@ export type FindingSnapshot = {
   readonly suppression: Suppression | undefined;
   /** What the window calls the plugin and the connection; the connection's id where it has no name. */
   readonly pluginName: string;
-  readonly connectionName: string;
+  readonly connection: NamedConnection;
   /** Of a finding that a relist left unconfirmed: why its type is not fully read now, or nothing where it is. */
   readonly typeUnread: string | undefined;
   /** The last read failed: what is shown may be old. */
@@ -217,7 +217,11 @@ export function createFindingView(
   const listeners = new Set<() => void>();
   const names = () => ({
     pluginName: host.nameOfPlugin(finding.plugin),
-    connectionName: host.nameOfConnection(finding.plugin, finding.connection) ?? finding.connection,
+    connection: {
+      plugin: finding.plugin,
+      key: finding.connection,
+      name: host.nameOfConnection(finding.plugin, finding.connection) ?? finding.connection,
+    },
   });
   let row = opened;
   /** Stops the press that fixes several findings, while one is out. */

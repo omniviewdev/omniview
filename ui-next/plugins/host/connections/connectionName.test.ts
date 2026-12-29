@@ -1178,6 +1178,8 @@ describe('the lane the shell draws', () => {
     expect(laneFor(undefined, () => picker)).toBeUndefined();
   });
 
+  const NAMED = { visual: 'conn:acme/north', name: 'North prod' };
+
   it("says the name the host's list gives in the face that says the connection, and in no other face, and makes the picker from it: a lane that was published before a rename says the new name at once", () => {
     const seen: string[] = [];
     const lane = laneFor(
@@ -1186,16 +1188,21 @@ describe('the lane the shell draws', () => {
         seen.push(made.text);
         return picker;
       },
-      'North prod',
+      { name: 'North prod', identity: NAMED },
     );
+    expect(lane?.map((each) => each.identity)).toEqual([undefined, NAMED]);
 
     expect(lane?.map((each) => each.text)).toEqual(['All zones', 'North prod']);
     expect(seen).toEqual(['North prod']);
     expect(
-      laneFor([face('Connection', NAME)], undefined, 'North prod')?.map((each) => each.text),
+      laneFor([face('Connection', NAME)], undefined, { name: 'North prod' })?.map(
+        (each) => each.text,
+      ),
     ).toEqual(['North prod']);
     expect(
-      laneFor([face('Zone', 'All zones')], undefined, 'North prod')?.map((each) => each.text),
+      laneFor([face('Zone', 'All zones')], undefined, { name: 'North prod' })?.map(
+        (each) => each.text,
+      ),
     ).toEqual(['All zones']);
     expect(
       laneFor([face('Cluster', NAME, 'connection')], undefined, undefined)?.map(

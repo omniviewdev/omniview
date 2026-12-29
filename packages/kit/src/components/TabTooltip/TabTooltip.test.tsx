@@ -32,7 +32,7 @@ describe('TabTooltip', () => {
         status={[{ role: 'healthy', label: 'Connected' }]}
         path={['Workers', 'orders-api']}
         rows={[{ label: 'Group', value: 'checkout' }]}
-        connection={{ name: 'north-yard' }}
+        connection={{ name: 'north-yard', visual: 'conn:acme/north' }}
         statusLabel="State"
       />,
     );
@@ -92,16 +92,24 @@ describe('TabTooltip', () => {
 
   it('draws a connection by its name and says no row for one that has none: a key is never drawn', () => {
     const { container, rerender } = render(
-      <TabTooltip title="x" connection={{ name: 'north-yard' }} />,
+      <TabTooltip title="x" connection={{ name: 'north-yard', visual: 'conn:acme/north' }} />,
     );
     expect(rowsOf(container)).toEqual([['Connection', 'north-yard']]);
-    rerender(<TabTooltip title="x" connection={{ name: '' }} />);
+    rerender(<TabTooltip title="x" connection={{ name: '', visual: 'conn:acme/north' }} />);
     expect(container.querySelector('dl')).toBeNull();
   });
 
-  it("draws the connection with what the window's visual store has for its key, and the server glyph until it has something", () => {
+  it('draws the server glyph for a connection that is given no key', () => {
+    const { container } = render(<TabTooltip title="x" connection={{ name: 'north-yard' }} />);
+    expect(container.querySelector('dd [data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(
+      'server',
+    );
+    expect(container.querySelector('[data-ov-part="avatar"]')).toBeNull();
+  });
+
+  it("draws the connection's tile as the window's visual store has it", () => {
     const visuals: Readonly<Record<string, TileVisual | undefined>> = {
-      'conn:acme/n': { icon: 'database', tone: 'teal' },
+      'conn:acme/n': { letters: 'NY', tone: 'teal' },
     };
     const source: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
     const { container, rerender } = render(
@@ -109,15 +117,15 @@ describe('TabTooltip', () => {
         <TabTooltip title="x" connection={{ name: 'north-yard', visual: 'conn:acme/n' }} />
       </VisualSourceProvider>,
     );
-    const glyph = () =>
-      container.querySelector('dd [data-ov-glyph]')?.getAttribute('data-ov-glyph');
-    expect(glyph()).toBe('database');
+    const letters = () =>
+      container.querySelector('dd [data-ov-letters]')?.getAttribute('data-ov-letters');
+    expect(letters()).toBe('NY');
     rerender(
       <VisualSourceProvider source={source}>
         <TabTooltip title="x" connection={{ name: 'north-yard', visual: 'conn:acme/other' }} />
       </VisualSourceProvider>,
     );
-    expect(glyph()).toBe('server');
+    expect(letters()).toBe('N');
   });
 
   it('draws the path as an ordered list of its crumbs and nothing else: the chevrons are paint', () => {
@@ -180,7 +188,7 @@ describe('TabTooltip', () => {
       <TabTooltip
         title="x"
         plugin={{ name: 'Acme' }}
-        connection={{ name: 'north' }}
+        connection={{ name: 'north', visual: 'conn:acme/north' }}
         path={['A', 'B']}
         status={[{ role: 'info', label: 'Pinned' }]}
       />,
@@ -240,7 +248,9 @@ describe('TabTooltip', () => {
     const root = document.documentElement;
     const before = root.getAttribute('style');
     const writes = rootWrites(() => {
-      const { rerender } = render(<TabTooltip title="x" connection={{ name: 'north' }} />);
+      const { rerender } = render(
+        <TabTooltip title="x" connection={{ name: 'north', visual: 'conn:acme/north' }} />,
+      );
       rerender(<TabTooltip title="y" plugin={{ name: 'Acme' }} path={['A']} />);
     });
     expect(writes).toEqual([]);

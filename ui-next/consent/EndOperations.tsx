@@ -5,6 +5,7 @@ import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import { useSafeFocus } from '../../consent-ui/safeFocus';
 import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
+import { Tiled } from './Tile';
 import { useContentHeight } from './contentHeight';
 
 type Props = Omit<ActionConfirmProps, 'request'> & {
@@ -80,7 +81,22 @@ export function EndOperations({
               return {
                 id: String(index),
                 title: <bdi>{name}</bdi>,
-                detail: <bdi>{source}</bdi>,
+                detail:
+                  operation.tile === undefined ? (
+                    <bdi>{source}</bdi>
+                  ) : (
+                    <span className={styles.source}>
+                      {operation.plugin === '' ? null : (
+                        <>
+                          <bdi>{visibleText(operation.plugin)}</bdi>
+                          <span className={styles.between}> · </span>
+                        </>
+                      )}
+                      <Tiled tile={operation.tile} name={operation.where ?? ''}>
+                        <bdi className={styles.line}>{visibleText(operation.where ?? '')}</bdi>
+                      </Tiled>
+                    </span>
+                  ),
                 tip: `${name}, ${source}`,
                 meta: <Status role="progress">{operation.state}</Status>,
               };

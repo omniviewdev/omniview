@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 67,
+      "revision": 68,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:1488d56fc02a821bdfb898ab56812eeeba6033991c2f764a13b4bb1bdf9db3db",
+      "digest": "sha256:c78f5c0f684b1a02c746afa4d9e4edc3395aa373b475ce173fe410e103c80ed2",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -865,6 +865,10 @@
           "since": 59
         },
         {
+          "key": "export:NamedConnection",
+          "since": 68
+        },
+        {
           "key": "export:NamedResource",
           "since": 0
         },
@@ -1409,6 +1413,10 @@
           "since": 0
         },
         {
+          "key": "export:connectionIdentity",
+          "since": 68
+        },
+        {
           "key": "export:connectionVisualKey",
           "since": 0
         },
@@ -1725,12 +1733,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 28,
+      "revision": 29,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:fb9dd8a1d27fcdf39a763709e790c57f594394f9bba3fb8ecdf218ce349e4f94",
+      "digest": "sha256:0afc74b0ef2818819d40a601558b4f8594102e53070a6b23fbe2d18d80f33020",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2628,7 +2636,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:5310e27e779db16094c5cdcfba33fe8f051933bfbd799c5e9675e32352f6ece9",
+      "digest": "sha256:af05708217ed5a4a3728ac52d481e11f396d35d80a260d18c94b8af7b6ebe433",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4083,6 +4091,10 @@
           "since": 0
         },
         {
+          "key": "export:IdentityRef",
+          "since": 78
+        },
+        {
           "key": "export:IdentityScope",
           "since": 0
         },
@@ -4439,44 +4451,8 @@
           "since": 0
         },
         {
-          "key": "export:MarkdownAlertKind",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownBlocks",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownCode",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownFences",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownHeading",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownImage",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownOutline",
-          "since": 78
-        },
-        {
           "key": "export:MarkdownProps",
           "since": 0
-        },
-        {
-          "key": "export:MarkdownRenderer",
-          "since": 78
-        },
-        {
-          "key": "export:MarkdownRenderers",
-          "since": 78
         },
         {
           "key": "export:MatchMode",
@@ -6567,14 +6543,6 @@
           "since": 0
         },
         {
-          "key": "export:useMarkdownHeadings",
-          "since": 78
-        },
-        {
-          "key": "export:useMarkdownOutline",
-          "since": 78
-        },
-        {
           "key": "export:useMenu",
           "since": 0
         },
@@ -7964,12 +7932,12 @@
     {
       "id": "host/css-tokens@1",
       "native": "--ov-* custom properties",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "css"
       ],
       "direction": "provided",
-      "digest": "sha256:58b1d2f8c8f370bcadaae93dd6f0143ebb567735fbb14230238b942a661cbfe1",
+      "digest": "sha256:3c4f86ef863208b77f384abe750cd9e5fffd2d26a77f48b21b6630ad61bfd9b3",
       "items": [
         {
           "key": "layer:ov.plugin",
@@ -8374,6 +8342,42 @@
         {
           "key": "token:--ov-icon-warning-mark",
           "since": 0
+        },
+        {
+          "key": "token:--ov-identity-blue",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-green",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-ink",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-neutral",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-orange",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-pink",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-purple",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-red",
+          "since": 1
+        },
+        {
+          "key": "token:--ov-identity-teal",
+          "since": 1
         },
         {
           "key": "token:--ov-indent-gap",

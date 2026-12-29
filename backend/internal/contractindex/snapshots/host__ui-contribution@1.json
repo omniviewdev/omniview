@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 28,
+  "revision": 29,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:fb9dd8a1d27fcdf39a763709e790c57f594394f9bba3fb8ecdf218ce349e4f94",
+  "digest": "sha256:0afc74b0ef2818819d40a601558b4f8594102e53070a6b23fbe2d18d80f33020",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -817,6 +817,10 @@
       "since": 0
     },
     {
+      "key": "member:ConnectionV1.identity",
+      "since": 29
+    },
+    {
       "key": "member:ConnectionV1.key",
       "since": 0
     },
@@ -893,8 +897,16 @@
       "since": 0
     },
     {
+      "key": "member:ConnectionsHostV1.editIdentity",
+      "since": 29
+    },
+    {
       "key": "member:ConnectionsHostV1.getSnapshot",
       "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.offerTone",
+      "since": 29
     },
     {
       "key": "member:ConnectionsHostV1.open",
@@ -3249,6 +3261,10 @@
       "since": 0
     },
     {
+      "key": "member:InspectRecordV1.identity",
+      "since": 29
+    },
+    {
       "key": "member:InspectRecordV1.menu",
       "since": 0
     },
@@ -3441,6 +3457,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].connected",
+      "since": 29
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].count",
       "since": 0
     },
@@ -3463,6 +3483,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].id",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].identity",
+      "since": 29
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].kind",
@@ -3509,6 +3533,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].connected",
+      "since": 29
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].count",
       "since": 0
     },
@@ -3531,6 +3559,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].id",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].identity",
+      "since": 29
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].kind",
@@ -3621,6 +3653,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].connected",
+      "since": 29
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].count",
       "since": 0
     },
@@ -3643,6 +3679,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].id",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].identity",
+      "since": 29
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].items",
@@ -5877,6 +5917,10 @@
       "since": 0
     },
     {
+      "key": "member:ShellScopeFace.identity",
+      "since": 29
+    },
+    {
       "key": "member:ShellScopeFace.label",
       "since": 0
     },
@@ -5893,6 +5937,10 @@
       "since": 0
     },
     {
+      "key": "member:ShellTreeNode.connected",
+      "since": 29
+    },
+    {
       "key": "member:ShellTreeNode.count",
       "since": 0
     },
@@ -5907,6 +5955,10 @@
     {
       "key": "member:ShellTreeNode.id",
       "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.identity",
+      "since": 29
     },
     {
       "key": "member:ShellTreeNode.label",
@@ -5969,6 +6021,10 @@
       "since": 0
     },
     {
+      "key": "member:SidebarNodeV1.connected",
+      "since": 29
+    },
+    {
       "key": "member:SidebarNodeV1.connection",
       "since": 0
     },
@@ -5987,6 +6043,10 @@
     {
       "key": "member:SidebarNodeV1.id",
       "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.identity",
+      "since": 29
     },
     {
       "key": "member:SidebarNodeV1.keywords",

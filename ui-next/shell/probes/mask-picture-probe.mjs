@@ -7,6 +7,7 @@
 //   drawn   a tile, and one drawn after the graph has used the picture, has its picture in the first screenshot: no request of its own is answered
 //   once    the picture was asked for once, by everything that uses it
 //   page    no error on the page
+//   names   in the approval window, at the width of the native one, a tile leaves the name of its connection to be read, however long the name is
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -44,10 +45,70 @@ await build(
     build: {
       outDir: dist,
       emptyOutDir: true,
-      rollupOptions: { input: [path.join(here, 'mask-picture-fixture.html')] },
+      rollupOptions: {
+        input: ['mask-picture-fixture.html', 'long-names-fixture.html'].map((name) =>
+          path.join(here, name),
+        ),
+      },
     },
   }),
 );
+
+const NAME =
+  'arn:aws:eks:eu-central-1:123456789012:cluster/payments-production-with-a-name-that-goes-on-and-on';
+const TILE = { letters: 'PP', tone: 'teal' };
+const asks = (more) => ({
+  id: 'r',
+  title: 'Delete the order?',
+  message: '',
+  effect: 'write',
+  sessionID: 's',
+  credentialID: '',
+  mcpName: '',
+  pluginName: 'Alpha Metrics',
+  connectionName: '',
+  argumentsJSON: '{}',
+  incarnation: '',
+  kind: 'window',
+  providerDeclared: false,
+  target: {
+    Provider: 'alpha',
+    Connection: 'c',
+    ResourceType: '',
+    Object: 'orders',
+    Action: 'delete',
+    Scope: null,
+  },
+  ...more,
+});
+const QUESTIONS = {
+  'an operation that ends': asks({
+    stage: 'end-operations',
+    label: 'End',
+    operations: [
+      { title: 'Upgrade', state: 'Running', plugin: 'Alpha Metrics', where: NAME, tile: TILE },
+      {
+        title: 'Upgrade',
+        state: 'Running',
+        plugin: 'A plugin whose name is as long as that of its connection',
+        where: NAME,
+        tile: TILE,
+      },
+    ],
+  }),
+  'an action': asks({
+    stage: 'exact',
+    connectionName: NAME,
+    connectionTile: TILE,
+    facts: [{ label: 'Its connection', values: [{ text: NAME, tile: TILE }] }],
+  }),
+  'the connection itself': asks({
+    stage: 'exact',
+    connectionTile: TILE,
+    subject: { name: NAME, kind: 'Connection', meta: '' },
+  }),
+};
+let question;
 
 let asked = 0;
 const server = http.createServer((request, response) => {
@@ -62,6 +123,14 @@ const server = http.createServer((request, response) => {
           'cache-control': 'public, max-age=31536000, immutable',
         })
         .end(PICTURE);
+    return;
+  }
+
+  // The approval window's own calls: its question, and what it says of itself.
+  if (pathname.endsWith('/request')) {
+    response
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ request: question, challenge: 'c' }));
     return;
   }
 
@@ -152,6 +221,41 @@ for (const engine of engines) {
   );
   await draw(2, 'a tile drawn after the graph');
   if (asked !== 1) failures.push(`${engine} once: the picture was asked for ${asked} times`);
+
+  await page.setViewportSize({ width: 460, height: 420 });
+  for (const [what, each] of Object.entries(QUESTIONS)) {
+    question = each;
+    await page.goto(
+      `http://127.0.0.1:${server.address().port}/shell/probes/long-names-fixture.html`,
+    );
+    await page.getByRole('alertdialog').waitFor({ timeout: 10_000 });
+    if (process.env.SHOTS)
+      await page.screenshot({
+        path: path.join(process.env.SHOTS, `${engine}-${what.replaceAll(' ', '-')}.png`),
+      });
+    // How much of each name is drawn: the part of its text's box that no box around it cuts.
+    const drawn = await page.locator('[data-ov-part="avatar"]').evaluateAll((tiles) =>
+      tiles.map((tile) => {
+        const name = tile.nextElementSibling;
+        if (name === null) return 0;
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        let { left, right } = range.getBoundingClientRect();
+        for (let box = name; box !== null; box = box.parentElement) {
+          if (box === name || getComputedStyle(box).overflowX !== 'visible') {
+            const edge = box.getBoundingClientRect();
+            left = Math.max(left, edge.left);
+            right = Math.min(right, edge.right);
+          }
+        }
+
+        return left >= tile.getBoundingClientRect().right ? right - left : 0;
+      }),
+    );
+    if (drawn.length === 0 || drawn.some((width) => width < 120))
+      failures.push(`${engine} names: ${what}: ${drawn.map(Math.round).join(', ')} px of the name`);
+  }
+
   await browser.close();
 }
 
@@ -160,7 +264,7 @@ server.close();
 rmSync(dist, { recursive: true, force: true });
 console.log(
   failures.length === 0
-    ? `mask-picture: ${engines.join(' and ')}: drawn, once, page`
+    ? `mask-picture: ${engines.join(' and ')}: drawn, once, page, names`
     : failures.join('\n'),
 );
 process.exitCode = failures.length === 0 ? 0 : 1;

@@ -1428,6 +1428,16 @@ function countOf(count: unknown): unknown {
       : null;
 }
 
+/** What stands for the connection a node is, as plain data: its key in the visual store and its name, or neither. */
+function identityOf(identity: unknown): Draft | undefined {
+  if (!isRecord(identity)) {
+    return undefined;
+  }
+
+  const { visual, name } = identity;
+  return isVisualKey(visual) && typeof name === 'string' ? { visual, name } : undefined;
+}
+
 /** The members of a copy that are there, in the contract's own order: `undefined` is no member. */
 type Draft = Record<string, unknown>;
 
@@ -1443,6 +1453,11 @@ function isSame(given: Raw, was: Raw): boolean {
     given.visual === was.visual &&
     given.tone === was.tone &&
     given.expanded === was.expanded &&
+    given.connected === was.connected &&
+    (given.identity === was.identity ||
+      (isRecord(given.identity) &&
+        isRecord(was.identity) &&
+        sameMembers(given.identity, was.identity))) &&
     given.status === undefined &&
     was.status === undefined &&
     given.keywords === undefined &&
@@ -1484,6 +1499,8 @@ function plainNode(given: Raw, was: Raw | undefined): ReadNode {
   };
 
   put('visual', visual === was?.visual || isVisualKey(visual) ? visual : undefined);
+  put('identity', identityOf(given.identity));
+  put('connected', given.connected === true ? true : undefined);
   put('count', countOf(given.count));
   put('tone', tone === was?.tone || validTone(tone) ? tone : undefined);
   put('status', status !== undefined && validStatus(status) ? { ...status } : undefined);

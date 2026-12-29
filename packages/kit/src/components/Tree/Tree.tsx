@@ -26,8 +26,10 @@ import {
   type TreeRow,
 } from '../../tree';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
+import { Avatar } from '../Avatar';
 import { countText } from '../Count/Count';
 import type { FacetVisual } from '../FacetLabel';
 import { Highlight, type Matcher } from '../Highlight';
@@ -57,6 +59,10 @@ export type TreeNode = {
   readonly expanded?: boolean | undefined;
   /** The glyph of what the row stands for, as the window's visual store has it, with the registry glyph to draw until it has one. When any node in the tree has one, every row reserves the glyph slot, so labels of one level line up. */
   readonly visual?: VisualRef | undefined;
+  /** The connection the row is: its tile stands in the glyph's slot, in place of `visual`. */
+  readonly identity?: IdentityRef | undefined;
+  /** The connection of `identity` is connected: a dot in the tile's corner, and the word in the row's name. */
+  readonly connected?: boolean | undefined;
   /** Whose the row is, where it is another's than the tree's: that owner's mark in the glyph's slot, in place of `visual`. Decoration: the label says what the row is. */
   readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
   /** What the row's name does not say of it (whose it is): its tip, and its description for assistive technology. */
@@ -175,6 +181,7 @@ function nameOf(node: TreeNode): string {
     node.label,
     node.detail,
     count,
+    node.connected === true ? 'Connected' : undefined,
     node.status?.label,
     node.modified === true ? 'Modified' : undefined,
     node.spoken,
@@ -241,6 +248,8 @@ const Row = memo(function Row({
               tone={node.mark.tone ?? 'inherit'}
               size={16}
             />
+          ) : node.identity !== undefined ? (
+            <Avatar identity={node.identity} connected={node.connected} size={16} />
           ) : node.visual === undefined ? null : (
             <ResourceGlyph
               visual={node.visual.visual}
@@ -295,6 +304,7 @@ const hasVisual = (nodes: readonly TreeNode[]): boolean =>
   nodes.some(
     (node) =>
       node.visual !== undefined ||
+      node.identity !== undefined ||
       node.mark !== undefined ||
       (node.children !== undefined && hasVisual(node.children)),
   );

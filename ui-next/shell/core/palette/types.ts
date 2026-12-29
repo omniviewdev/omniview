@@ -1,5 +1,6 @@
 import type { TextMatchFields, TextMatchPart, TextMatchRange } from '@omniviewdev/kit';
 import type {
+  ContextIdentity,
   Availability,
   Description,
   Destination,
@@ -159,6 +160,8 @@ export type Chip = {
   readonly icon: string;
   /** The brand mark the chip draws in place of `icon` (the plugin's, when it is the product of a brand the kit has a mark for). */
   readonly brand?: string | undefined;
+  /** The connection the chip is: its tile is drawn in place of either. */
+  readonly identity?: ContextIdentity | undefined;
 };
 
 /** What a provider is asked in: the plugin the palette is narrowed to, the chips under it, and the kind filter. */

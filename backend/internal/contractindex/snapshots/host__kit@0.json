@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:5310e27e779db16094c5cdcfba33fe8f051933bfbd799c5e9675e32352f6ece9",
+  "digest": "sha256:af05708217ed5a4a3728ac52d481e11f396d35d80a260d18c94b8af7b6ebe433",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1462,6 +1462,10 @@
       "since": 0
     },
     {
+      "key": "export:IdentityRef",
+      "since": 78
+    },
+    {
       "key": "export:IdentityScope",
       "since": 0
     },
@@ -1818,44 +1822,8 @@
       "since": 0
     },
     {
-      "key": "export:MarkdownAlertKind",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownBlocks",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownCode",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownFences",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownHeading",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownImage",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownOutline",
-      "since": 78
-    },
-    {
       "key": "export:MarkdownProps",
       "since": 0
-    },
-    {
-      "key": "export:MarkdownRenderer",
-      "since": 78
-    },
-    {
-      "key": "export:MarkdownRenderers",
-      "since": 78
     },
     {
       "key": "export:MatchMode",
@@ -3946,14 +3914,6 @@
       "since": 0
     },
     {
-      "key": "export:useMarkdownHeadings",
-      "since": 78
-    },
-    {
-      "key": "export:useMarkdownOutline",
-      "since": 78
-    },
-    {
       "key": "export:useMenu",
       "since": 0
     },
@@ -5066,6 +5026,10 @@
       "since": 0
     },
     {
+      "key": "member:CheckboxProps.identity",
+      "since": 78
+    },
+    {
       "key": "member:CheckboxProps.label",
       "since": 0
     },
@@ -5764,6 +5728,10 @@
     {
       "key": "member:ConfirmDialogProps.tier",
       "since": 0
+    },
+    {
+      "key": "member:ConfirmSubject.identity",
+      "since": 78
     },
     {
       "key": "member:ConfirmSubject.kind",
@@ -7126,6 +7094,10 @@
       "since": 0
     },
     {
+      "key": "member:FacetLabelProps.identity",
+      "since": 78
+    },
+    {
       "key": "member:FacetLabelProps.visual",
       "since": 0
     },
@@ -7224,6 +7196,10 @@
     {
       "key": "member:FieldProps.help",
       "since": 0
+    },
+    {
+      "key": "member:FieldProps.identity",
+      "since": 78
     },
     {
       "key": "member:FieldProps.info",
@@ -7544,6 +7520,10 @@
     {
       "key": "member:GlyphPickerProps.choices",
       "since": 73
+    },
+    {
+      "key": "member:GlyphPickerProps.disabledReason",
+      "since": 78
     },
     {
       "key": "member:GlyphPickerProps.glyphs",
@@ -9798,6 +9778,14 @@
       "since": 0
     },
     {
+      "key": "member:IdentityRef.name",
+      "since": 78
+    },
+    {
+      "key": "member:IdentityRef.visual",
+      "since": 78
+    },
+    {
       "key": "member:InspectorPanelMenu.id",
       "since": 0
     },
@@ -10982,150 +10970,6 @@
       "since": 0
     },
     {
-      "key": "member:MarkdownBlocks.alert",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.alert.content",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.alert.kind",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.code",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.heading",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.heading.content",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.heading.elementId",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.heading.id",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.heading.level",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.heading.text",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.list",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.list.content",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.list.ordered",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.paragraph",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.paragraph.content",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.quote",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.quote.content",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.table",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.table.head",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownBlocks.table.rows",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownCode.complete",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownCode.language",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownCode.meta",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownCode.text",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownHeading.id",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownHeading.level",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownHeading.text",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownImage.alt",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownImage.src",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownImage.url",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownOutline.current",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownOutline.headings",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownOutline.scrollTo",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownOutline.subscribe",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownProps.baseUrl",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownProps.fences",
-      "since": 78
-    },
-    {
       "key": "member:MarkdownProps.label",
       "since": 0
     },
@@ -11134,60 +10978,8 @@
       "since": 0
     },
     {
-      "key": "member:MarkdownProps.outline",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownProps.renderers",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownProps.resolveImage",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownProps.resolveLink",
-      "since": 78
-    },
-    {
       "key": "member:MarkdownProps.source",
       "since": 0
-    },
-    {
-      "key": "member:MarkdownProps.streaming",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderer.standard",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.alert",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.code",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.heading",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.list",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.paragraph",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.quote",
-      "since": 78
-    },
-    {
-      "key": "member:MarkdownRenderers.table",
-      "since": 78
     },
     {
       "key": "member:MatchMode.caseSensitive",
@@ -11438,6 +11230,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuAction.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuAction.count",
       "since": 0
     },
@@ -11460,6 +11256,10 @@
     {
       "key": "member:MenuAction.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuAction.identity",
+      "since": 78
     },
     {
       "key": "member:MenuAction.kind",
@@ -11506,6 +11306,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuCheckbox.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuCheckbox.count",
       "since": 0
     },
@@ -11528,6 +11332,10 @@
     {
       "key": "member:MenuCheckbox.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuCheckbox.identity",
+      "since": 78
     },
     {
       "key": "member:MenuCheckbox.kind",
@@ -11570,6 +11378,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuEntry.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuEntry.count",
       "since": 0
     },
@@ -11592,6 +11404,10 @@
     {
       "key": "member:MenuEntry.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuEntry.identity",
+      "since": 78
     },
     {
       "key": "member:MenuEntry.label",
@@ -11690,6 +11506,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuItem.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuItem.count",
       "since": 0
     },
@@ -11712,6 +11532,10 @@
     {
       "key": "member:MenuItem.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuItem.identity",
+      "since": 78
     },
     {
       "key": "member:MenuItem.items",
@@ -11818,6 +11642,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuRadioOption.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuRadioOption.count",
       "since": 0
     },
@@ -11840,6 +11668,10 @@
     {
       "key": "member:MenuRadioOption.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuRadioOption.identity",
+      "since": 78
     },
     {
       "key": "member:MenuRadioOption.label",
@@ -11890,6 +11722,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuSubmenu.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuSubmenu.count",
       "since": 0
     },
@@ -11912,6 +11748,10 @@
     {
       "key": "member:MenuSubmenu.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuSubmenu.identity",
+      "since": 78
     },
     {
       "key": "member:MenuSubmenu.items",
@@ -12546,6 +12386,10 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderCrumb.identity",
+      "since": 78
+    },
+    {
       "key": "member:PageHeaderCrumb.label",
       "since": 0
     },
@@ -12572,6 +12416,10 @@
     {
       "key": "member:PageHeaderFact.id",
       "since": 77
+    },
+    {
+      "key": "member:PageHeaderFact.identity",
+      "since": 78
     },
     {
       "key": "member:PageHeaderFact.mono",
@@ -12604,6 +12452,10 @@
     {
       "key": "member:PageHeaderProps.facts",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.identity",
+      "since": 78
     },
     {
       "key": "member:PageHeaderProps.label",
@@ -13886,12 +13738,20 @@
       "since": 0
     },
     {
+      "key": "member:RailItemProps.connected",
+      "since": 78
+    },
+    {
       "key": "member:RailItemProps.current",
       "since": 0
     },
     {
       "key": "member:RailItemProps.icon",
       "since": 0
+    },
+    {
+      "key": "member:RailItemProps.identity",
+      "since": 78
     },
     {
       "key": "member:RailItemProps.image",
@@ -14248,6 +14108,10 @@
     {
       "key": "member:RichSelectOption.disabledReason",
       "since": 0
+    },
+    {
+      "key": "member:RichSelectOption.identity",
+      "since": 78
     },
     {
       "key": "member:RichSelectOption.label",
@@ -15098,6 +14962,10 @@
       "since": 0
     },
     {
+      "key": "member:ScopePickerOption.identity",
+      "since": 78
+    },
+    {
       "key": "member:ScopePickerOption.label",
       "since": 0
     },
@@ -15116,6 +14984,10 @@
     {
       "key": "member:ScopePickerProps.id",
       "since": 0
+    },
+    {
+      "key": "member:ScopePickerProps.menu",
+      "since": 78
     },
     {
       "key": "member:ScopePickerProps.onClose",
@@ -15306,6 +15178,10 @@
       "since": 64
     },
     {
+      "key": "member:SegmentedControlProps.disabledReason",
+      "since": 78
+    },
+    {
       "key": "member:SegmentedControlProps.label",
       "since": 0
     },
@@ -15436,6 +15312,10 @@
     {
       "key": "member:SettingsRowProps.help",
       "since": 0
+    },
+    {
+      "key": "member:SettingsRowProps.identity",
+      "since": 78
     },
     {
       "key": "member:SettingsRowProps.info",
@@ -16240,6 +16120,10 @@
     {
       "key": "member:SwatchPickerProps.auto.onSelect",
       "since": 73
+    },
+    {
+      "key": "member:SwatchPickerProps.disabledReason",
+      "since": 78
     },
     {
       "key": "member:SwatchPickerProps.label",
@@ -17054,6 +16938,10 @@
       "since": 0
     },
     {
+      "key": "member:TileBadge.auto",
+      "since": 78
+    },
+    {
       "key": "member:TileBadge.fallback",
       "since": 0
     },
@@ -17064,6 +16952,10 @@
     {
       "key": "member:TileBadge.identity",
       "since": 0
+    },
+    {
+      "key": "member:TileBadge.letters",
+      "since": 78
     },
     {
       "key": "member:TileBadge.mode",
@@ -17082,12 +16974,20 @@
       "since": 0
     },
     {
+      "key": "member:TileVisual.auto",
+      "since": 78
+    },
+    {
       "key": "member:TileVisual.icon",
       "since": 0
     },
     {
       "key": "member:TileVisual.identity",
       "since": 0
+    },
+    {
+      "key": "member:TileVisual.letters",
+      "since": 78
     },
     {
       "key": "member:TileVisual.mode",
@@ -17790,6 +17690,10 @@
       "since": 0
     },
     {
+      "key": "member:TreeNode.connected",
+      "since": 78
+    },
+    {
       "key": "member:TreeNode.count",
       "since": 0
     },
@@ -17816,6 +17720,10 @@
     {
       "key": "member:TreeNode.id",
       "since": 0
+    },
+    {
+      "key": "member:TreeNode.identity",
+      "since": 78
     },
     {
       "key": "member:TreeNode.label",
@@ -18118,6 +18026,10 @@
       "since": 0
     },
     {
+      "key": "member:ValuePickerOption.identity",
+      "since": 78
+    },
+    {
       "key": "member:ValuePickerOption.label",
       "since": 0
     },
@@ -18384,14 +18296,6 @@
     {
       "key": "member:usageScale.().parts",
       "since": 19
-    },
-    {
-      "key": "member:useMarkdownHeadings.().current",
-      "since": 78
-    },
-    {
-      "key": "member:useMarkdownHeadings.().headings",
-      "since": 78
     }
   ]
 }

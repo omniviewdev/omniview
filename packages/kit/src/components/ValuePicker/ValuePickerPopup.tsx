@@ -55,7 +55,7 @@ type Selection =
 
 export type PickerPopupOption = ValuePickerOption & {
   readonly countLabel?: string | undefined;
-  /** What stands before the label: a registered glyph in a hue, or the identity's own image (`FacetLabel`). */
+  /** What stands before the label, where the option is no connection (`identity`): a registered glyph in a hue, or the identity's own image (`FacetLabel`). */
   readonly visual?: FacetVisual | undefined;
 };
 export type PickerDismissal = 'escape' | 'tab' | 'outside' | 'anchor-moved';
@@ -614,6 +614,7 @@ export function ValuePickerPopup({
         label={label}
         description={option?.description}
         visual={option?.visual}
+        identity={option?.identity}
         reason={reasonOf(option)}
         countLabel={
           key === ALL && selection.kind === 'multiple' ? selection.allCount : option?.countLabel

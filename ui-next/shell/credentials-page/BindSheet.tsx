@@ -1,8 +1,10 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Field,
   FormActions,
   KeyValue,
   Notice,
+  RichSelect,
   SectionCard,
   SegmentedControl,
   Select,
@@ -10,6 +12,7 @@ import {
   type KeyValueRow,
 } from '@omniviewdev/kit';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ConnectionLabel } from '../ConnectionLabel';
 import { boundTo, credentialsFor, replacesWords, slotsFor } from './core/bindings';
 import type { Declared } from './core/entry';
 import type { ApplyMode, ConnectionChoice, Row } from './core/types';
@@ -261,7 +264,10 @@ export function BindSheet({
     use === undefined
       ? []
       : [
-          { label: BIND.field.connection, value: use.name },
+          {
+            label: BIND.field.connection,
+            value: <ConnectionLabel connection={{ plugin, key: use.connection, name: use.name }} />,
+          },
           ...(use.slot === ''
             ? []
             : [{ label: BIND.field.slot, value: use.slotTitle, mono: use.slotTitle === use.slot }]),
@@ -341,7 +347,7 @@ export function BindSheet({
           {mode.kind === 'bind' && ready !== undefined ? (
             <>
               <Field label={BIND.field.connection} required>
-                <Select
+                <RichSelect
                   value={index < 0 ? '' : String(index)}
                   onValueChange={(next) => {
                     setConnection(choices[Number(next)]?.key ?? '');
@@ -351,6 +357,7 @@ export function BindSheet({
                   options={choices.map((choice, position) => ({
                     value: String(position),
                     label: choice.name,
+                    identity: connectionIdentity({ plugin, key: choice.key, name: choice.name }),
                   }))}
                   placeholder={BIND.pick.connection}
                 />

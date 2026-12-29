@@ -344,6 +344,13 @@ describe('a page of a plugin whose connection the host lists no more', () => {
     },
   );
 
+  it('draws no tile where the connection of the tab is not listed: nothing is chosen', async () => {
+    await reopen([connected('north')], 'board', { connection: 'south' }, plugin());
+    expect(await screen.findByText('Choose a connection')).toBeVisible();
+    const lane = screen.getByRole('button', { name: /^Connection: Choose connection/ });
+    expect(lane.querySelector('[data-ov-part="avatar"]')).toBeNull();
+  });
+
   it('never calls a hook for a saved tab once the list is read', async () => {
     await reopen([connected('north')], 'board', { connection: 'south' }, plugin());
     calls.length = 0;

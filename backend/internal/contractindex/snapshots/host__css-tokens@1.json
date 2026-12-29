@@ -1,12 +1,12 @@
 {
   "id": "host/css-tokens@1",
   "native": "--ov-* custom properties",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "css"
   ],
   "direction": "provided",
-  "digest": "sha256:58b1d2f8c8f370bcadaae93dd6f0143ebb567735fbb14230238b942a661cbfe1",
+  "digest": "sha256:3c4f86ef863208b77f384abe750cd9e5fffd2d26a77f48b21b6630ad61bfd9b3",
   "items": [
     {
       "key": "layer:ov.plugin",
@@ -411,6 +411,42 @@
     {
       "key": "token:--ov-icon-warning-mark",
       "since": 0
+    },
+    {
+      "key": "token:--ov-identity-blue",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-green",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-ink",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-neutral",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-orange",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-pink",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-purple",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-red",
+      "since": 1
+    },
+    {
+      "key": "token:--ov-identity-teal",
+      "since": 1
     },
     {
       "key": "token:--ov-indent-gap",

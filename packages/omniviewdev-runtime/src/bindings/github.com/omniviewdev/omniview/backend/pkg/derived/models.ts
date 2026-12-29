@@ -373,6 +373,32 @@ export class CatalogType {
 }
 
 /**
+ * ConnectionLook is what a person chose for how one connection is drawn: letters, a glyph or an image (one of them at most), and a color.
+ * What is empty was not chosen. Mask says the image is drawn as a mask, in the color of a glyph.
+ */
+export class ConnectionLook {
+    "letters"?: string;
+    "icon"?: string;
+    "asset"?: string;
+    "mask"?: boolean;
+    "tone"?: visuals$0.Tone;
+
+    /** Creates a new ConnectionLook instance. */
+    constructor($$source: Partial<ConnectionLook> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionLook instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionLook {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConnectionLook($$parsedSource as Partial<ConnectionLook>);
+    }
+}
+
+/**
  * Issue reports a skipped rule (or, at index -1, a document problem) without
  * failing the rest of the document.
  */
@@ -855,6 +881,16 @@ export class VisualStyle {
     "mode"?: visuals$0.Mode;
     "tone"?: visuals$0.Tone;
     "identity"?: string;
+
+    /**
+     * Letters are those of a connection, drawn where it has no icon and no image, and where the image does not load.
+     */
+    "letters"?: string;
+
+    /**
+     * Auto says that the host made the letters and the color of a connection of which nobody chose anything, and no rule says anything.
+     */
+    "auto"?: boolean;
     "graph"?: visuals$0.GraphHints | null;
 
     /** Creates a new VisualStyle instance. */
@@ -870,10 +906,10 @@ export class VisualStyle {
      * Creates a new VisualStyle instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualStyle {
-        const $$createField6_0 = $$createType37;
+        const $$createField8_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("graph" in $$parsedSource) {
-            $$parsedSource["graph"] = $$createField6_0($$parsedSource["graph"]);
+            $$parsedSource["graph"] = $$createField8_0($$parsedSource["graph"]);
         }
         return new VisualStyle($$parsedSource as Partial<VisualStyle>);
     }

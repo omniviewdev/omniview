@@ -39,6 +39,8 @@ export type SegmentedControlProps<Value extends string = string> = {
   readonly value: Value;
   /** Called with the option's value when the user chooses another option, by the pointer or by the arrows. */
   readonly onValueChange: (value: Value) => void;
+  /** Why nothing of it can be chosen. It stays reachable, `aria-disabled`, with this as its description. */
+  readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 const available = (option: SegmentedOption) =>
@@ -57,6 +59,7 @@ export function SegmentedControl<Value extends string>({
   options,
   value,
   onValueChange,
+  disabledReason,
   ...rest
 }: SegmentedControlProps<Value>) {
   const base = useId();
@@ -64,7 +67,7 @@ export function SegmentedControl<Value extends string>({
     label,
     invalid: undefined,
     readOnly: undefined,
-    disabledReason: undefined,
+    disabledReason,
   });
   const chosen = options.findIndex((option) => option.value === value && available(option));
   const stop = chosen >= 0 ? chosen : options.findIndex(available);

@@ -263,6 +263,7 @@ resource.Get
 resource.GetActions
 resource.GetAllConnectionStates
 resource.GetConnection
+resource.GetConnectionLook
 resource.GetConnectionMetadata
 resource.GetHealth
 resource.GetRelationships
@@ -281,6 +282,7 @@ resource.ListPlugins
 resource.LoadConnections
 resource.Mutate
 resource.NativeQuery
+resource.OfferConnectionTone
 resource.QueryOnce
 resource.RefreshConnectionMetadata
 resource.RemoveConnection
@@ -293,6 +295,7 @@ resource.ResolveTarget
 resource.RetryConnectionSources
 resource.SaveConnectionProfile
 resource.ScopeValues
+resource.SetConnectionIdentity
 resource.SourceOpen
 resource.StartConnection
 resource.StopConnection

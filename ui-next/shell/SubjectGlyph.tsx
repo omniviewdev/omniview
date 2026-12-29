@@ -1,4 +1,5 @@
 import {
+  Avatar,
   Icon,
   ResourceGlyph,
   isIconName,
@@ -37,6 +38,10 @@ type SubjectGlyphProps = {
 /** The resource itself: its own visual, else its type's, else its glyph. A page's tab and a row of the palette draw it, in the place their own glyph had. */
 export function SubjectGlyph({ icon, subject, tone, size = 16 }: SubjectGlyphProps) {
   useWatchedVisual(watchable(subject?.visual));
+  if (subject?.identity !== undefined) {
+    return <Avatar identity={subject.identity} size={size} />;
+  }
+
   return (
     <ResourceGlyph
       visual={subject?.visual}

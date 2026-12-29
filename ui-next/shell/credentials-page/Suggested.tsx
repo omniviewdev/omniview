@@ -8,13 +8,15 @@ import {
   Select,
   Sheet,
   TextInput,
+  type KeyValueRow,
 } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
+import { ConnectionLabel } from '../ConnectionLabel';
 import { boundTo } from './core/bindings';
 import { bindingsOf } from './core/read';
 import { labelProblem, leaseProblem, secondsOf } from './core/issuers';
 import type { SlotRow } from './core/slots';
-import { offeredOf, slotWaysOf, SUGGESTED, type Offered } from './core/suggestions';
+import { offeredOf, slotWaysOf, SUGGESTED, type Fact, type Offered } from './core/suggestions';
 import { BIND, ISSUED } from './core/words';
 import styles from './CredentialsPage.module.css';
 import type { CredentialsSnapshot, CredentialsStore, Making } from './store';
@@ -25,6 +27,17 @@ import type { CredentialsSnapshot, CredentialsStore, Making } from './store';
 
 /** The longest name, in bytes, the host keeps of a credential's label. */
 const LABEL_BYTES = 256;
+
+/** A fact of a way as a row: the connection it names has its tile. */
+const factRow = ({ label, value, connection }: Fact): KeyValueRow => ({
+  label,
+  value:
+    connection === undefined ? (
+      value
+    ) : (
+      <ConnectionLabel connection={{ ...connection, name: value }} />
+    ),
+});
 
 /** A way a person chose, for the slot they chose it for. */
 type Accepted = { readonly row: SlotRow; readonly offered: Offered };
@@ -140,7 +153,7 @@ function SuggestedBlock({ row, snapshot, store, onAccept }: BlockProps) {
       {offered.map((item, position) => (
         <div key={position} role="group" aria-label={item.title} className={styles.suggestion}>
           <strong>{item.title}</strong>
-          <KeyValue rows={item.facts.map((fact) => ({ ...fact }))} />
+          <KeyValue rows={item.facts.map(factRow)} />
           {item.why === '' ? null : <p>{item.why}</p>}
           <Button
             size="compact"
@@ -278,8 +291,16 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
       <SectionCard title={SUGGESTED.title} level={3} pad>
         <KeyValue
           rows={[
-            { label: SUGGESTED.facts.target, value: `${row.name}, ${row.slotTitle}` },
-            ...offered.facts,
+            {
+              label: SUGGESTED.facts.target,
+              value: (
+                <ConnectionLabel
+                  connection={{ plugin: row.plugin, key: row.connection, name: row.name }}
+                  more={`, ${row.slotTitle}`}
+                />
+              ),
+            },
+            ...offered.facts.map(factRow),
           ]}
         />
         {offered.why === '' ? null : <p>{offered.why}</p>}

@@ -1,4 +1,12 @@
-import { Icon, ScopePicker, StatusMark, tip, useScopePicker } from '@omniviewdev/kit';
+import {
+  Avatar,
+  Icon,
+  ScopePicker,
+  StatusMark,
+  tip,
+  useMenu,
+  useScopePicker,
+} from '@omniviewdev/kit';
 import { useEffect, useId, useRef } from 'react';
 import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import { CutName } from './CutName';
@@ -22,7 +30,11 @@ function Inside({
   return (
     <>
       <span className={styles.glyph}>
-        <Icon name={face.icon} />
+        {face.identity === undefined ? (
+          <Icon name={face.icon} />
+        ) : (
+          <Avatar identity={face.identity} size={16} />
+        )}
       </span>
       <span className={styles.value}>
         <span className={styles.what}>{`${face.label}: `}</span>
@@ -66,7 +78,25 @@ function PickerFace({
 }) {
   const { triggerProps, popupProps, show } = useScopePicker(picker, picker.onOpen);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { asked } = picker;
+  const { asked, itemsOf } = picker;
+  const close = popupProps?.onClose;
+  const menu = useMenu((id) =>
+    id === undefined
+      ? undefined
+      : itemsOf?.(id).map((item) =>
+          item.kind === 'action'
+            ? {
+                ...item,
+                onSelect: () => {
+                  // What the item opens, in this commit or later, gives the focus back to what has it then: not to a field that goes with the picker.
+                  trigger.current?.focus({ preventScroll: true });
+                  close?.();
+                  item.onSelect();
+                },
+              }
+            : item,
+        ),
+  );
   useEffect(
     () =>
       asked?.(() => {
@@ -88,6 +118,7 @@ function PickerFace({
   // A choice the page waits for is said before the state: the page is still where it was, and is about to change.
   const { pending, current, onChoose } = picker;
   const waits = pending === undefined ? undefined : `Connecting to ${pending.label}`;
+  const next = picker.options.find((option) => option.id === pending?.id);
   const state =
     pending === undefined
       ? shown?.state
@@ -129,7 +160,10 @@ function PickerFace({
           withCue(state === undefined ? face.text : `${face.text}: ${state.word}${reason}`, cue),
         )}
       >
-        <Inside face={face} text={waits} />
+        <Inside
+          face={pending === undefined ? face : { ...face, identity: next?.identity }}
+          text={waits}
+        />
         {/* Mounted before the state changes, so that a change is announced: a region that appears with its text is not reliably read. */}
         <span className={styles.what} aria-live="polite" data-shell-part="scopeFaceLive">
           {waits ?? (state === undefined ? '' : `${face.text}: ${state.word}`)}
@@ -146,7 +180,12 @@ function PickerFace({
         </span>
       </button>
       {popupProps === null ? null : (
-        <ScopePicker {...popupProps} picker={list} onFocusLost={focusAfterPicker} />
+        <ScopePicker
+          {...popupProps}
+          picker={list}
+          menu={itemsOf === undefined ? undefined : menu}
+          onFocusLost={focusAfterPicker}
+        />
       )}
     </>
   );

@@ -29,7 +29,7 @@ export const Page = () => (
       title="orders-api · Worker"
       glyph={<Icon name="box" />}
       plugin={{ name: 'Acme', icon: 'blocks', tone: 'orange' }}
-      connection={{ name: 'north-yard' }}
+      connection={{ name: 'north-yard', visual: 'conn:acme/north' }}
       path={['Workers', 'orders-api']}
       status={[
         { role: 'healthy', label: 'Connected' },
@@ -69,7 +69,10 @@ export const LongNames = () => (
       title="orders-api-6f7c9d8b5-x2k4q-with-a-very-long-generated-suffix · Worker"
       glyph={<Icon name="box" />}
       plugin={{ name: 'A plugin with a long name', icon: 'blocks' }}
-      connection={{ name: 'north-yard-production-cluster-in-the-european-region' }}
+      connection={{
+        name: 'north-yard-production-cluster-in-the-european-region',
+        visual: 'conn:acme/north',
+      }}
       path={[
         'A plugin with a long name',
         'north-yard-production-cluster-in-the-european-region',
@@ -94,7 +97,7 @@ export const Session = () => (
           </>
         }
         plugin={{ name: 'Acme', icon: 'blocks', tone: 'orange' }}
-        connection={{ name: 'north-yard' }}
+        connection={{ name: 'north-yard', visual: 'conn:acme/north' }}
         rows={[{ label: 'Group', value: 'checkout' }]}
         status={[{ role: 'running', label: 'Streaming' }]}
         statusLabel="State"

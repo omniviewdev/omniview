@@ -82,6 +82,10 @@ export type VisualStyle = {
   readonly tone?: VisualTone | undefined;
   /** What the visual says the object is ("Grafana"), when a rule names it. */
   readonly identity?: string | undefined;
+  /** The one or two letters of a connection, for where it has no glyph and no picture. */
+  readonly letters?: string | undefined;
+  /** The host made it for a connection of which nobody chose anything: `useVisual` answers none for it, and the kit's `Avatar` alone draws it. */
+  readonly auto?: boolean | undefined;
   /** Present only on a type default, never on a record or connection. */
   readonly graph?: GraphHints | undefined;
 };

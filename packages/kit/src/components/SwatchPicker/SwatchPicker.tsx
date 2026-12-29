@@ -30,8 +30,10 @@ export type SwatchPickerProps<Color extends DataColor | KindTileTone = DataColor
   readonly auto?:
     | { readonly color: Color; readonly label: string; readonly onSelect: () => void }
     | undefined;
-  /** `data` (default) is the data palette; `tone` the eight tones of a visual (`KindTileTone`). */
-  readonly palette?: 'data' | 'tone' | undefined;
+  /** `data` (default) is the data palette; `tone` the eight tones of a visual (`KindTileTone`), `identity` the same eight as the fills of an `Avatar`. */
+  readonly palette?: 'data' | 'tone' | 'identity' | undefined;
+  /** Why nothing of it can be chosen. It stays reachable, `aria-disabled`, with this as its description. */
+  readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 /**
@@ -50,13 +52,14 @@ export function SwatchPicker<Color extends DataColor | KindTileTone = DataColor>
   onValueChange,
   auto,
   palette,
+  disabledReason,
   ...rest
 }: SwatchPickerProps<Color>) {
   const control = useFieldControl({
     label,
     invalid: undefined,
     readOnly: undefined,
-    disabledReason: undefined,
+    disabledReason,
   });
   const base = useId();
   // The swatch the focus last was on is the Tab stop while the focus stays in the group; once it leaves, the chosen swatch is the stop again.
@@ -194,6 +197,11 @@ export function SwatchPicker<Color extends DataColor | KindTileTone = DataColor>
           </button>
         );
       })}
+      {control.reasonId === undefined ? null : (
+        <span id={control.reasonId} hidden>
+          {control.reason}
+        </span>
+      )}
     </div>
   );
 }

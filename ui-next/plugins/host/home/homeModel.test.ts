@@ -26,11 +26,11 @@ describe('the rows', () => {
     );
 
     const [first, second] = groups;
-    expect(first?.rows[0]).toMatchObject({ plugin: 'acme', key: 'k1', name: 'staging', detail: 'managed · north-1', icon: 'layers', tone: 'green', role: 'healthy', word: 'Connected', busy: false });
+    expect(first?.rows[0]).toMatchObject({ plugin: 'acme', key: 'k1', name: 'staging', detail: 'managed · north-1', identity: { visual: 'conn:acme/k1', name: 'staging' }, role: 'healthy', word: 'Connected', busy: false });
     expect(first?.rows[1]).toMatchObject({ key: 'k2', role: 'error', word: 'Not responding', reason: 'The server did not answer', busy: false });
     expect(first?.rows[2]).toMatchObject({ key: 'k3', role: 'progress', word: 'Connecting…', busy: true });
     // A plugin that declares no colour gets the neutral tile.
-    expect(second?.rows[0]).toMatchObject({ plugin: 'beta', icon: 'box', tone: 'neutral', word: 'Disconnected' });
+    expect(second?.rows[0]).toMatchObject({ plugin: 'beta', word: 'Disconnected' });
   });
 
   it('are the connections of the plugins that contribute, in a group for each plugin in the order of the rail; a plugin with none has no group, and one that is not ready draws none', () => {
@@ -163,23 +163,13 @@ describe('what a change keeps', () => {
     expect(after.groups[0]?.rows[0]).toBe(rowsOf(before)[1]);
   });
 
-  it('wears the brand of its plugin, and is made again when the plugin\'s brand changed', () => {
+  it('keeps the rows when the plugin\'s glyph, colour or brand changed: a row wears its connection\'s own tile', () => {
     const staging = connection('acme', 'a1', 'staging');
     const before = homeConnectionsOf([acme], [staging], []);
-    const after = homeConnectionsOf([{ ...acme, brand: 'postgresql' }], [staging], []);
+    const after = homeConnectionsOf([{ ...readyEntry('acme', 'Acme', { order: 1, icon: 'box', accent: 'blue' }), brand: 'postgresql' }], [staging], []);
 
-    expect(before.groups[0]?.rows[0]).not.toHaveProperty('brand');
-    expect(after.groups[0]?.rows[0]).not.toBe(before.groups[0]?.rows[0]);
-    expect(after.groups[0]?.rows[0]).toMatchObject({ brand: 'postgresql' });
-  });
-
-  it('makes the rows again when the plugin\'s glyph or colour changed: the row wears them', () => {
-    const staging = connection('acme', 'a1', 'staging');
-    const before = homeConnectionsOf([acme], [staging], []);
-    const after = homeConnectionsOf([readyEntry('acme', 'Acme', { order: 1, icon: 'box', accent: 'blue' })], [staging], []);
-
-    expect(after.groups[0]?.rows[0]).not.toBe(before.groups[0]?.rows[0]);
-    expect(after.groups[0]?.rows[0]).toMatchObject({ icon: 'box', tone: 'blue' });
+    expect(after.groups[0]?.rows[0]).toBe(before.groups[0]?.rows[0]);
+    expect(after.groups[0]?.rows[0]).toMatchObject({ identity: { visual: 'conn:acme/a1', name: 'staging' } });
   });
 });
 

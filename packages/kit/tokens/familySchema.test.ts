@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ThemeFamilyInput, ThemeFamilyVariantInput } from './family.ts';
-import { COLOR_ROLES } from './manifest.ts';
+import { isThemeColorRole, THEME_COLOR_ROLES, type ColorRole } from './manifest.ts';
 import { THEME_DEFINITIONS } from './themes.ts';
 
 const schema = JSON.parse(
@@ -73,7 +73,9 @@ const completeExample = {
       id: highContrast ? base : theme.scheme,
       name: `Polar ${theme.name}`,
       scheme: theme.scheme,
-      colors: theme.colors,
+      colors: Object.fromEntries(
+        Object.entries(theme.colors).filter(([role]) => isThemeColorRole(role as ColorRole)),
+      ),
       contrast: highContrast ? 'high' : 'normal',
       material: highContrast ? 'opaque-only' : 'any',
       presets: { shape: highContrast ? 'sharp' : 'round' },
@@ -164,7 +166,7 @@ const completeRoot = {
   id: 'night',
   name: 'Night',
   scheme: 'dark',
-  colors: Object.fromEntries(COLOR_ROLES.map((role) => [role, '#81A1C1' as const])),
+  colors: Object.fromEntries(THEME_COLOR_ROLES.map((role) => [role, '#81A1C1' as const])),
 } as const satisfies ThemeFamilyVariantInput;
 
 const variantWith = (overrides: Record<string, unknown>) => ({

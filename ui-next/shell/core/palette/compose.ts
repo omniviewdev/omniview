@@ -44,6 +44,7 @@ function aboutNow(
   return said === undefined || saved === undefined
     ? (said ?? saved)
     : normaliseSubject({
+        identity: said.identity ?? saved.identity,
         visual: said.visual ?? saved.visual,
         type: said.type ?? saved.type,
         fallback: said.fallback ?? saved.fallback,

@@ -5,9 +5,10 @@ import {
   COLOR_DERIVATIONS,
   COLOR_ROLE_DEFAULTS,
   COLOR_ROLE_GROUPS,
-  COLOR_ROLES,
+  THEME_COLOR_ROLES,
   CONTRACT_VERSION,
   type ColorRole,
+  isThemeColorRole,
 } from '../tokens/manifest.ts';
 import { ROLE_REFERENCE } from '../tokens/roleReference.ts';
 import { writeIfChanged } from './writeIfChanged.ts';
@@ -26,6 +27,7 @@ const derivations = new Map(
 );
 const defaults: Partial<Record<ColorRole, string>> = COLOR_ROLE_DEFAULTS;
 const groups = Object.entries(COLOR_ROLE_GROUPS)
+  .filter(([, roles]) => roles.every(isThemeColorRole))
   .map(([group, roles]) =>
     [
       `## ${group.charAt(0).toUpperCase()}${group.slice(1)}`,
@@ -51,7 +53,7 @@ const tintExceptions = Object.entries(builtinTints)
 const expected = `<!-- Generated from the kit role manifest. See the theme authoring guide to regenerate. -->
 # Theme color roles
 
-Use these ${COLOR_ROLES.length} canonical roles as keys in a theme variant's \`colors\` map (contract ${CONTRACT_VERSION}). See the [theme authoring guide](themes.md) for examples and lint instructions. The consumers below are representative; a role can affect more than one screen or component.
+Use these ${THEME_COLOR_ROLES.length} canonical roles as keys in a theme variant's \`colors\` map (contract ${CONTRACT_VERSION}). See the [theme authoring guide](themes.md) for examples and lint instructions. The consumers below are representative; a role can affect more than one screen or component.
 
 If a variant extends a base, the listed derivation applies when neither the variant nor an ancestor variant set the role explicitly. Built-in palettes include calibrated swatches that a variant inherits until a derivation input changes. For a role with no derivation, the variant inherits its base value. Tint mixes use sRGB, with ${defaultTint}% of the named hue by default (${tintExceptions}). A variant with no base must set all roles without a listed default, including derived roles.
 
