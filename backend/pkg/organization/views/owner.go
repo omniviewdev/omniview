@@ -38,13 +38,13 @@ func (o *Owner) Admit(ctx context.Context, _ viewdata.OrganizationBinding) (cont
 	return o.boundary.Admit(ctx, viewdata.OperationOpen, invocation.Target{Provider: ident.HostPlugin, Connection: "", ResourceType: "", Object: "", Action: "", Scope: nil})
 }
 
-// Reader makes what reads one page or one card. It is the person's: the names of all their connections are in it.
+// Reader makes what reads one page, one card or one folder. It is the person's: the names of all their connections are in it.
 func (o *Owner) Reader(_ context.Context, audience access.Audience, b viewdata.OrganizationBinding) (viewdata.OrganizationReader, error) {
 	if audience.Class() != access.ClassPerson {
 		return nil, resourcev2.NewError("FORBIDDEN", "What a person organized is read by the windows of the host alone.")
 	}
 	interval := homeInterval
-	if b.Read == viewdata.ReadCard {
+	if b.Read != viewdata.ReadHome {
 		interval = cardInterval
 	}
 	return &reader{service: o.service, binding: b, interval: interval, mu: sync.Mutex{}, changed: nil, owed: false, stop: nil}, nil
@@ -67,9 +67,12 @@ func (r *reader) Read(context.Context, bool) (viewdata.OrganizationPayload, erro
 	if r.service == nil {
 		return out, resourcev2.NewError("UNAVAILABLE", "What you organized cannot be read.")
 	}
-	if r.binding.Read == viewdata.ReadCard {
+	switch r.binding.Read {
+	case viewdata.ReadCard:
 		out.Card = new(r.service.Card(r.binding.Plugin, r.binding.Connection))
-	} else {
+	case viewdata.ReadFolder:
+		out.Folder = new(r.service.Folder(r.binding.Folder))
+	default:
 		out.HomePage = new(r.service.Home().Page(r.binding.Page))
 	}
 	return out, nil

@@ -387,13 +387,18 @@ func (s *Service) Change(ctx context.Context, c Change) (Result, error) {
 		if of := d.base.ofEarlier(c.Seen, c.Steps); len(of) != 0 {
 			return of, nil
 		}
-		return d.steps(c.Steps)
+		conflicts, err := d.steps(c.Steps)
+		if err == nil {
+			d.did = d.noted()
+		}
+		return conflicts, err
 	})
 }
 
 // Undo takes back the change that made a revision. It is a change of its own, with an id of its own.
 func (s *Service) Undo(ctx context.Context, operation string, revision uint64) (Result, error) {
 	return s.operate(ctx, operation, revision, map[string]uint64{"undo": revision}, func(d *draft) ([]Conflict, error) {
+		d.undoes = revision
 		err := d.undo(revision)
 		if later, is := errors.AsType[laterError](err); is {
 			return nil, later.refusal(s.now())
@@ -422,7 +427,7 @@ func (s *Service) operate(ctx context.Context, id string, seen uint64, steps any
 	}
 	base := s.Snapshot().doc
 	if i := slices.IndexFunc(base.Operations, func(o operation) bool { return o.ID == id }); i >= 0 {
-		return s.answered(&base.Operations[i], digest)
+		return s.answered(base, &base.Operations[i], digest)
 	}
 	if seen < base.Forgotten {
 		return none, ErrReadAgain
@@ -437,17 +442,17 @@ func (s *Service) operate(ctx context.Context, id string, seen uint64, steps any
 	defer s.end()
 	conflicts, err := write(d)
 	if err != nil || len(conflicts) != 0 {
-		return Result{Revision: 0, Conflicts: conflicts, Again: false, Made: nil, Final: false}, err
+		return Result{Conflicts: conflicts}, err //nolint:exhaustruct // Nothing was made.
 	}
 	kept := d.record(id, digest)
 	if err = s.commit(d); err != nil {
 		return none, err
 	}
-	return Result{Revision: d.by.Rev, Conflicts: nil, Again: false, Made: d.made, Final: !kept}, nil
+	return Result{Revision: d.by.Rev, Conflicts: nil, Again: false, Made: d.made, Final: !kept, Nothing: len(d.cells) == 0, Count: d.did.moved()}, nil
 }
 
 // answered is the first answer to a change that was made. Where the disk may still forget it, it is written again first.
-func (s *Service) answered(was *operation, digest string) (Result, error) {
+func (s *Service) answered(base *document, was *operation, digest string) (Result, error) {
 	if was.Steps != digest {
 		return Result{}, ErrOtherSteps
 	}
@@ -456,7 +461,11 @@ func (s *Service) answered(was *operation, digest string) (Result, error) {
 			return Result{}, err
 		}
 	}
-	return Result{Revision: was.Revision, Conflicts: nil, Again: true, Made: was.Made, Final: !was.Kept}, nil
+	count := 0
+	if i := slices.IndexFunc(base.Undo, func(u undoable) bool { return u.Revision == was.Revision }); i >= 0 {
+		count = base.Undo[i].Did.moved()
+	}
+	return Result{Revision: was.Revision, Conflicts: nil, Again: true, Made: was.Made, Final: !was.Kept, Nothing: was.Nothing, Count: count}, nil
 }
 
 // begin gives a change its revision, over the document of now. The caller holds writing, and ends it.

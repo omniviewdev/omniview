@@ -264,6 +264,7 @@ import { useOwnerOutlets } from './detail/DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from '../../shell/connections/connectionName';
 import { CardPlace } from './organization/CardPlace';
 import { createCards } from './organization/cards';
+import { createFolders } from './organization/folders';
 import { createRemoveFromHome } from './organization/removeFromHome';
 import { createOrganization } from './organization/store';
 import type { OrganizationState } from '../../shell/organization/types';
@@ -858,6 +859,7 @@ function makeConnections(
     store,
     organization,
     cards,
+    folders: organization && createFolders({ organization, notify }),
     removeFromHome: organization && createRemoveFromHome(organization, notify),
     actions: createConnectionActions({
       tabs,

@@ -34,7 +34,8 @@ func fullRig(t *testing.T) *rig {
 		Step{Do: AddTag, At: at("a"), Value: raw("Team Red")},
 		Step{Do: PutLink, At: at("a"), Field: "wiki", Value: raw(map[string]string{"title": "Wiki", "address": "https://wiki.example.com"})})
 	r.must("ann", Step{Do: CreateGroup, Group: "eu", Value: raw(map[string]any{"name": "Europe", "folder": true})},
-		Step{Do: AddMember, Group: "eu", At: at("a")}, Step{Do: KeepOut, Group: "eu", At: at("b")})
+		Step{Do: AddMember, Group: "eu", At: at("a")})
+	r.must("ann", Step{Do: KeepOut, Group: "eu", At: at("b")})
 	r.must("ann", Step{Do: PutView, View: "v", Was: new(uint64(0)), Value: raw(ViewValue{
 		Name: "Mine", Tests: []Test{{Key: "tag", Op: "is", Values: []string{"red"}}}, Words: []string{"x"}, Group: "eu",
 	})})

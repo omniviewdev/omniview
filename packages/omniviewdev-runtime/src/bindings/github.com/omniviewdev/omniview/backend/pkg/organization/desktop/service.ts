@@ -40,6 +40,15 @@ export function Confirm(noted: number): $CancellablePromise<void> {
 }
 
 /**
+ * Folder is what the person said of a folder, with who said each of it and when.
+ */
+export function Folder(id: string): $CancellablePromise<organization$0.FolderCard> {
+    return $Call.ByID(1127134, id).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
+/**
  * Opened notes that the person opened a connection, or went to a tab of it.
  */
 export function Opened(plugin: string, connection: string): $CancellablePromise<void> {
@@ -65,3 +74,4 @@ export function Undo(operation: string, revision: number): $CancellablePromise<o
 // Private type creation functions
 const $$createType0 = organization$0.Card.createFrom;
 const $$createType1 = organization$0.Result.createFrom;
+const $$createType2 = organization$0.FolderCard.createFrom;

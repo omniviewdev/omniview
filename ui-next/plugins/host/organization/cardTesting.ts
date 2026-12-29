@@ -1,6 +1,11 @@
 import { vi } from 'vitest';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
-import type { CardResult, SaidCard, SaidField } from '../../../shell/organization/types';
+import type {
+  CardResult,
+  SaidCard,
+  SaidField,
+  SaidFolderCard,
+} from '../../../shell/organization/types';
 
 // Test support only: nothing in the host imports this file. A card as the host says it, and a host that keeps one.
 
@@ -64,7 +69,11 @@ export function cardHost(first: SaidCard = card()) {
 /** The calls of a card alone, for a host whose card a test does not speak for. */
 export function cardCalls() {
   const { followCard, card: one, change, undo } = cardHost();
-  return { followCard, card: one, change, undo };
+  const folder = vi.fn<OrganizationStore['folder']>(async (): Promise<SaidFolderCard> =>
+    Promise.resolve({ revision: 5, name: set('Folder'), colour: NOT_SET, icon: NOT_SET }),
+  );
+  const followFolder = vi.fn<OrganizationStore['followFolder']>(() => () => undefined);
+  return { followCard, card: one, change, undo, folder, followFolder };
 }
 
 /** What the host rejects a call with. */

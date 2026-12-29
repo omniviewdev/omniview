@@ -2,7 +2,6 @@ import {
   Avatar,
   Button,
   Chip,
-  ConfirmDialog,
   Field,
   FormActions,
   IconButton,
@@ -63,6 +62,7 @@ import {
   mineWords,
   saidBy,
 } from './cardWords';
+import { CloseQuestion } from './CloseQuestion';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type {
@@ -194,7 +194,14 @@ export function CardSheet({
   /** Tells what was saved, and closes a sheet that is still open. */
   const finish = (result: CardResult | undefined): void => {
     if (result !== undefined) {
-      onSaved({ plugin, key, name, revision: result.revision, final: result.final });
+      onSaved({
+        plugin,
+        key,
+        name,
+        // What was so before has nothing to undo.
+        revision: result.nothing === true ? undefined : result.revision,
+        final: result.final,
+      });
     }
 
     if (!isGone.current) {
@@ -459,16 +466,10 @@ export function CardSheet({
         </Stack>
       </Sheet>
       {asking ? (
-        <ConfirmDialog
-          // A change that has no answer may be made all the same.
-          {...(busy || unanswered !== undefined
-            ? {
-                title: 'Close without an answer',
-                message: 'The host has not answered. The details may still be saved.',
-                confirmLabel: 'Close anyway',
-              }
-            : { title: 'Discard changes', message: '', confirmLabel: 'Discard' })}
-          tone="danger"
+        <CloseQuestion
+          unanswered={
+            busy || unanswered !== undefined ? 'The details may still be saved.' : undefined
+          }
           onConfirm={onClose}
           onCancel={() => {
             setAsking(false);

@@ -209,14 +209,20 @@ func (c *Card) fill(marks Marks, address Address) {
 		tag := marks.Tags[key]
 		c.Tags = append(c.Tags, CardTag{Text: tag.Text, Revision: tag.Stamp.Rev, By: tag.Stamp.By, At: tag.Stamp.At, Doubt: address.doubtSince(tag.Stamp.Said)})
 	}
-	for id, link := range marks.Links {
-		c.Links = append(c.Links, CardLink{
+	c.Links = cardLinks(marks.Links, address)
+}
+
+func cardLinks(links map[string]Link, address Address) []CardLink {
+	out := make([]CardLink, 0, len(links))
+	for id, link := range links {
+		out = append(out, CardLink{
 			ID: id, Title: link.Title, Address: link.Address, Revision: link.Stamp.Rev, By: link.Stamp.By, At: link.Stamp.At, Doubt: address.doubtSince(link.Stamp.Said),
 		})
 	}
-	slices.SortFunc(c.Links, func(a, b CardLink) int {
+	slices.SortFunc(out, func(a, b CardLink) int {
 		return cmp.Or(cmp.Compare(textfold.Fold(a.Title), textfold.Fold(b.Title)), cmp.Compare(a.Address, b.Address), cmp.Compare(a.ID, b.ID))
 	})
+	return out
 }
 
 func cardField[T ~string](field Field[T]) CardField {
@@ -239,6 +245,11 @@ func (d *draft) overCardBytes() error {
 		return len(raw)
 	}
 	for at := range d.touched {
+		if at.Table == tableGroups {
+			if err := d.overFolderBytes(rowOf[string](at)); err != nil {
+				return err
+			}
+		}
 		if at.Table != tableMarks {
 			continue
 		}
@@ -253,9 +264,17 @@ func (d *draft) overCardBytes() error {
 // keeps says that a plugin keeps the cards of its connections itself.
 func (s *Service) keeps(plugin string) bool { return slices.Contains(s.options.Keepers, plugin) }
 
+// ofFolder is whether a step is of the place of a connection in a folder, which is the person's here whoever keeps the card of the connection.
+func (s *Step) ofFolder() bool {
+	return s.Do == AddMember || s.Do == KeepOut || s.Do == DropMember || s.Do == Move && s.Group != ""
+}
+
 // keptElsewhere refuses steps that say something of a connection whose plugin keeps the cards itself: two would say different things of it.
 func (s *Service) keptElsewhere(doc *document, steps []Step) error {
 	for i := range steps {
+		if steps[i].ofFolder() {
+			continue
+		}
 		plugin := doc.Things[steps[i].Thing].Plugin
 		if steps[i].At != nil {
 			plugin = steps[i].At.Plugin

@@ -233,19 +233,24 @@ func TestTheCountOfFoldersIsBoundedForAnUndoToo(t *testing.T) {
 
 func TestCardsOfListedConnectionsAreBounded(t *testing.T) {
 	r := newRig(t)
-	listed := make([]Listed, maxPluginThings+1)
-	steps := make([]Step, maxPluginThings)
+	listed := make([]Listed, maxCards+1)
 	for i := range listed {
 		listed[i] = Listed{Connection: fmt.Sprint("c", i)}
 	}
-	for i := range steps {
-		steps[i] = Step{Do: AddTag, At: at(fmt.Sprint("c", i)), Value: raw("x")}
+	tags := func(from, to int) []Step {
+		steps := make([]Step, 0, to-from)
+		for i := from; i < to; i++ {
+			steps = append(steps, Step{Do: AddTag, At: at(fmt.Sprint("c", i)), Value: raw("x")})
+		}
+		return steps
 	}
-	r.must("ann", steps...)
+	for from := 0; from < maxCards; from += maxSteps {
+		r.must("ann", tags(from, min(from+maxSteps, maxCards))...)
+	}
 	r.must("ann", Step{Do: AddTag, At: at("never-listed"), Value: raw("x")})
 	r.Listed("acme", listed)
-	_, err := r.change("ann", Step{Do: AddTag, At: at(listed[maxPluginThings].Connection), Value: raw("x")})
-	require.EqualError(t, err, "One app can have at most 1024 cards.")
+	_, err := r.change("ann", tags(maxCards, maxCards+1)...)
+	require.EqualError(t, err, "You can have at most 4096 cards.")
 	r.must("ann", Step{Do: AddTag, At: at("not-listed-either"), Value: raw("x")})
 }
 

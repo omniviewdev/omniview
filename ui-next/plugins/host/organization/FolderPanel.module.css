@@ -1,0 +1,53 @@
+/* The lines of the panel that puts a connection into a folder. Host composition: every rule sits in ov.shell, above the kit's parts. */
+@layer ov.shell {
+  .list {
+    max-block-size: 320px;
+    overflow-y: auto;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--ov-row-height);
+    margin: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  /* The line that Enter in the field takes. */
+  .line[data-marked],
+  .line:not([aria-disabled='true']):hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .line:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .name {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .why {
+    flex: none;
+    max-inline-size: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

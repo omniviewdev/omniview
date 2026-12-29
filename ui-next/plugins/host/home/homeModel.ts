@@ -1,6 +1,8 @@
 import { DATA_COLORS, isIconName, type DataColor, type StatusRole } from '@omniviewdev/kit';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { failureWords } from '../../loader/failure';
+import { clip } from '../../../shell';
+import { CODE, codeOf } from '../../../shell/core/title';
 import { asOfWords } from './asOf';
 import { nameText } from '../../../shell/connections/connectionName';
 import type {
@@ -18,6 +20,7 @@ import type {
   HomePlace,
   SaidAsk,
   SaidHome,
+  SaidLast,
   SaidRow,
   SaidShelf,
   SaidUnread,
@@ -98,6 +101,9 @@ const DOUBTS = {
   unconfirmed: 'not confirmed since this connection changed',
 } as const;
 
+/** A connection of which nobody knows the name: the code that labels have tells it from another, and says nothing of its key. */
+const unnamed = (key: string): string => `Unnamed connection (${codeOf(key).slice(0, CODE)})`;
+
 function rowOf(
   face: Face,
   key: string,
@@ -110,7 +116,7 @@ function rowOf(
     said?.doubt === undefined || said.word === undefined
       ? undefined
       : `${said.word}: ${DOUBTS[said.doubt]}`;
-  const lastName = nameText(said?.name) ?? 'Unnamed connection';
+  const lastName = nameText(said?.name) ?? unnamed(key);
   const own = {
     id: homeIdOf(face.id, key),
     plugin: face.id,
@@ -184,6 +190,10 @@ export type HomeModel = {
   readonly groups: readonly HomeConnectionGroup[];
   /** What could not be read of what a plugin keeps, a sentence each. */
   readonly notes: readonly string[];
+  /** What the next undo takes back, in words. Absent: there is nothing. `of` is what it was made to. */
+  readonly undo?:
+    | { readonly revision: number; readonly label: string; readonly of?: string | undefined }
+    | undefined;
   /** The host lists a connection that the window does not hold: the window missed a listing. */
   readonly missed: boolean;
   /** Every row, by its id, wherever the page draws it: what the menu of a row resolves its record against. */
@@ -207,6 +217,47 @@ const KEPT: Readonly<Record<SaidUnread['kind'], readonly [string, string]>> = {
   cards: ["connection's tags and environment", "connections' tags and environments"],
   favourites: ['favorite', 'favorites'],
 };
+
+/** How much of a name an item of the menu says. */
+const UNDO_NAME = 36;
+
+type Verb = NonNullable<SaidLast['verb']>;
+/** The change in words: one of a folder, by its name and what was put in or taken out, and one of connections alone. */
+const DONE_TO_FOLDER: Partial<Record<Verb, (folder: string, some: string) => string>> = {
+  added: (folder, some) => `Added ${some} to ${folder}`,
+  removed: (folder, some) => `Removed ${some} from ${folder}`,
+  created: (folder) => `Created ${folder}`,
+  renamed: (folder) => `Renamed ${folder}`,
+  changed: (folder) => `Changed ${folder}`,
+  moved: (folder) => `Moved ${folder}`,
+  deleted: (folder) => `Deleted ${folder}`,
+};
+const DONE_TO_CONNECTIONS: Partial<Record<Verb, (some: string) => string>> = {
+  details: (some) => `Changed details of ${some}`,
+  favourite: (some) => `Added ${some} to favorites`,
+  unfavourite: (some) => `Removed ${some} from favorites`,
+};
+
+/** What the next undo takes back. `calledHere` is what the window calls the connection, which tells it from another of its name. */
+function undoOf(last: SaidLast, calledHere: string | undefined): NonNullable<HomeModel['undo']> {
+  const { revision, verb, count = 0 } = last;
+  const name = last.name === undefined ? undefined : clip(last.name, UNDO_NAME);
+  const known = calledHere ?? nameText(last.called);
+  const called = known === undefined ? undefined : clip(known, UNDO_NAME);
+  // One connection of which nobody knows the name is not said.
+  const some = called ?? (count > 1 ? `${String(count)} connections` : undefined);
+  const said =
+    verb === undefined
+      ? undefined
+      : name !== undefined
+        ? DONE_TO_FOLDER[verb]?.(name, called ?? String(count))
+        : some && DONE_TO_CONNECTIONS[verb]?.(some);
+  return {
+    revision,
+    label: said === undefined ? 'Undo last change' : `Undo "${said}"`,
+    of: name ?? called,
+  };
+}
 
 /**
  * The blocks of the host with the rows of the window. `faces` that are not of a plugin the window lists are of one that it has not heard of yet, or that is not installed: the host says its name.
@@ -265,7 +316,7 @@ export function homeModelOf(
     .map(({ row }): Labelled => ({
       plugin: row.plugin,
       key: row.key,
-      name: nameText(row.name) ?? 'Unnamed connection',
+      name: nameText(row.name) ?? unnamed(row.key),
     }));
   const away = new Set(absent.map(({ plugin, key }) => homeIdOf(plugin, key)));
   const others = [...live.connections, ...(live.gone ?? [])].filter(
@@ -329,6 +380,10 @@ export function homeModelOf(
       ...shelf(folder),
       key: folder.key,
       name: folder.name,
+      ...(folder.parent === undefined ? {} : { parent: folder.parent }),
+      ...(folder.keeper === undefined
+        ? {}
+        : { keeper: { plugin: folder.keeper, name: faceIn(folder.keeper).label } }),
       ...(isDataColor(folder.colour) ? { colour: folder.colour } : {}),
       icon: folder.icon !== undefined && isIconName(folder.icon) ? folder.icon : 'folder',
       ...(folder.ruled === true && folder.keeper !== undefined
@@ -343,6 +398,14 @@ export function homeModelOf(
         count === undefined ? `The ${several}` : `${String(count)} ${count === 1 ? one : several}`;
       return `${faceIn(plugin).label}: ${what} can\'t be read here.`;
     }),
+    undo:
+      said.last &&
+      undoOf(
+        said.last,
+        said.last.plugin === undefined || said.last.key === undefined
+          ? undefined
+          : rows.get(homeIdOf(said.last.plugin, said.last.key))?.name,
+      ),
     missed:
       current &&
       placed.some(({ held }, index) => held === undefined && said.rows[index].place === 'listed'),

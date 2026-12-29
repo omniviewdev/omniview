@@ -6944,6 +6944,7 @@ export type ValuePickerOption = {
     readonly value: string;
     readonly label: string;
     readonly description?: string | undefined;
+    readonly mono?: boolean | undefined;
     readonly disabledReason?: string | undefined;
     readonly identity?: IdentityRef | undefined;
 };

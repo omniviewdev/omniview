@@ -63,6 +63,7 @@ type operation struct {
 	Steps    string   `json:"steps"` // their digest
 	Made     []string `json:"made,omitempty"`
 	Kept     bool     `json:"kept"` // whether it could be undone when it was made
+	Nothing  bool     `json:"nothing,omitzero"`
 	Unknown  Unknown  `json:",embed"`
 }
 
@@ -72,7 +73,19 @@ type undoable struct {
 	At       time.Time `json:"at"`
 	By       Actor     `json:"by"`
 	Cells    []cell    `json:"cells"`
-	Unknown  Unknown   `json:",embed"`
+	// Did is what the person did, and Undoes the revision of the change that this one took back.
+	Did     did     `json:"did,omitzero"`
+	Undoes  uint64  `json:"undoes,omitzero"`
+	Unknown Unknown `json:",embed"`
+}
+
+// did is what a change did, in a word of the code: it holds nothing that a person typed.
+type did struct {
+	Verb  string `json:"verb"`
+	Count int    `json:"count,omitzero"`
+	// Group is the id of the folder that it was done to.
+	Group   string  `json:"group,omitzero"`
+	Unknown Unknown `json:",embed"`
 }
 
 func emptyDocument() *document {

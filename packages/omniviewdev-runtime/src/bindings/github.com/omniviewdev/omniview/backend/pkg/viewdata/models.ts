@@ -716,7 +716,7 @@ export class Opened {
 }
 
 /**
- * OrganizationPayload is what the organization arm tells a window: a page of Home, or a card.
+ * OrganizationPayload is what the organization arm tells a window: a page of Home, or the card of a connection or of a folder.
  */
 export class OrganizationPayload {
     "version": organization$0.Version;
@@ -733,7 +733,9 @@ export class OrganizationPayload {
     "apps": organization$0.App[];
     "unread": organization$0.Unread[];
     "keepers"?: string[];
+    "last"?: organization$0.Last | null;
     "card"?: organization$0.Card | null;
+    "folder"?: organization$0.FolderCard | null;
 
     /** Creates a new OrganizationPayload instance. */
     constructor($$source: Partial<OrganizationPayload> = {}) {
@@ -782,6 +784,8 @@ export class OrganizationPayload {
         const $$createField8_0 = $$createType50;
         const $$createField9_0 = $$createType18;
         const $$createField10_0 = $$createType52;
+        const $$createField11_0 = $$createType54;
+        const $$createField12_0 = $$createType56;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("version" in $$parsedSource) {
             $$parsedSource["version"] = $$createField0_0($$parsedSource["version"]);
@@ -810,8 +814,14 @@ export class OrganizationPayload {
         if ("keepers" in $$parsedSource) {
             $$parsedSource["keepers"] = $$createField9_0($$parsedSource["keepers"]);
         }
+        if ("last" in $$parsedSource) {
+            $$parsedSource["last"] = $$createField10_0($$parsedSource["last"]);
+        }
         if ("card" in $$parsedSource) {
-            $$parsedSource["card"] = $$createField10_0($$parsedSource["card"]);
+            $$parsedSource["card"] = $$createField11_0($$parsedSource["card"]);
+        }
+        if ("folder" in $$parsedSource) {
+            $$parsedSource["folder"] = $$createField12_0($$parsedSource["folder"]);
         }
         return new OrganizationPayload($$parsedSource as Partial<OrganizationPayload>);
     }
@@ -912,8 +922,8 @@ export class PlainRecord {
      * Creates a new PlainRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): PlainRecord {
-        const $$createField0_0 = $$createType53;
-        const $$createField3_0 = $$createType54;
+        const $$createField0_0 = $$createType57;
+        const $$createField3_0 = $$createType58;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -992,7 +1002,7 @@ export class ProblemRow {
      * Creates a new ProblemRow instance from a string or object.
      */
     static createFrom($$source: any = {}): ProblemRow {
-        const $$createField10_0 = $$createType55;
+        const $$createField10_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField10_0($$parsedSource["subject"]);
@@ -1023,8 +1033,8 @@ export class ProblemSubject {
      * Creates a new ProblemSubject instance from a string or object.
      */
     static createFrom($$source: any = {}): ProblemSubject {
-        const $$createField4_0 = $$createType56;
-        const $$createField6_0 = $$createType58;
+        const $$createField4_0 = $$createType60;
+        const $$createField6_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -1078,7 +1088,7 @@ export class ProblemsPayload {
      * Creates a new ProblemsPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): ProblemsPayload {
-        const $$createField0_0 = $$createType60;
+        const $$createField0_0 = $$createType64;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -1163,9 +1173,9 @@ export class ReadRecord {
      * Creates a new ReadRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadRecord {
-        const $$createField2_0 = $$createType61;
-        const $$createField3_0 = $$createType63;
-        const $$createField5_0 = $$createType64;
+        const $$createField2_0 = $$createType65;
+        const $$createField3_0 = $$createType67;
+        const $$createField5_0 = $$createType68;
         const $$createField7_0 = $$createType18;
         const $$createField9_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -1316,10 +1326,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType66;
-        const $$createField9_0 = $$createType68;
-        const $$createField10_0 = $$createType69;
-        const $$createField11_0 = $$createType71;
+        const $$createField8_0 = $$createType70;
+        const $$createField9_0 = $$createType72;
+        const $$createField10_0 = $$createType73;
+        const $$createField11_0 = $$createType75;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -1576,9 +1586,9 @@ export class ViewRecord {
      * Creates a new ViewRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ViewRecord {
-        const $$createField2_0 = $$createType61;
-        const $$createField3_0 = $$createType63;
-        const $$createField5_0 = $$createType64;
+        const $$createField2_0 = $$createType65;
+        const $$createField3_0 = $$createType67;
+        const $$createField5_0 = $$createType68;
         const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
@@ -1649,24 +1659,28 @@ const $$createType47 = organization$0.App.createFrom;
 const $$createType48 = $Create.Array($$createType47);
 const $$createType49 = organization$0.Unread.createFrom;
 const $$createType50 = $Create.Array($$createType49);
-const $$createType51 = organization$0.Card.createFrom;
+const $$createType51 = organization$0.Last.createFrom;
 const $$createType52 = $Create.Nullable($$createType51);
-const $$createType53 = resourcev2$0.ResourceReference.createFrom;
-const $$createType54 = resourcev2$0.Representation.createFrom;
-const $$createType55 = ProblemSubject.createFrom;
-const $$createType56 = $Create.Nullable($$createType53);
-const $$createType57 = resourcev2$0.Part.createFrom;
-const $$createType58 = $Create.Nullable($$createType57);
-const $$createType59 = ProblemRow.createFrom;
-const $$createType60 = $Create.Array($$createType59);
-const $$createType61 = PlainRecord.createFrom;
-const $$createType62 = derived$0.Visuals.createFrom;
-const $$createType63 = $Create.Nullable($$createType62);
-const $$createType64 = $Create.Map($Create.Any, $Create.Any);
-const $$createType65 = SchemaDocument.createFrom;
-const $$createType66 = $Create.Nullable($$createType65);
-const $$createType67 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType68 = $Create.Nullable($$createType67);
-const $$createType69 = $Create.Array($$createType67);
-const $$createType70 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType71 = $Create.Nullable($$createType70);
+const $$createType53 = organization$0.Card.createFrom;
+const $$createType54 = $Create.Nullable($$createType53);
+const $$createType55 = organization$0.FolderCard.createFrom;
+const $$createType56 = $Create.Nullable($$createType55);
+const $$createType57 = resourcev2$0.ResourceReference.createFrom;
+const $$createType58 = resourcev2$0.Representation.createFrom;
+const $$createType59 = ProblemSubject.createFrom;
+const $$createType60 = $Create.Nullable($$createType57);
+const $$createType61 = resourcev2$0.Part.createFrom;
+const $$createType62 = $Create.Nullable($$createType61);
+const $$createType63 = ProblemRow.createFrom;
+const $$createType64 = $Create.Array($$createType63);
+const $$createType65 = PlainRecord.createFrom;
+const $$createType66 = derived$0.Visuals.createFrom;
+const $$createType67 = $Create.Nullable($$createType66);
+const $$createType68 = $Create.Map($Create.Any, $Create.Any);
+const $$createType69 = SchemaDocument.createFrom;
+const $$createType70 = $Create.Nullable($$createType69);
+const $$createType71 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType72 = $Create.Nullable($$createType71);
+const $$createType73 = $Create.Array($$createType71);
+const $$createType74 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType75 = $Create.Nullable($$createType74);
