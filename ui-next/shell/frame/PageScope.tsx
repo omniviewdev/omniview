@@ -1,8 +1,12 @@
 import { PageLineProvider } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { addListener } from '../../listen';
+import type { PlacesSource } from './types';
 import type { ShellLaneFace } from '../registration';
 import { ScopeLane } from '../ScopeLane';
+
+/** What the header cell says where no place is on screen. */
+export const HOME = 'Home';
 
 /** Whether a page on screen has what it is read in (its namespace) in its own line. */
 export type ScopeSeat = {
@@ -64,11 +68,13 @@ function InLine({ seat, label, faces }: PageScopeProps) {
 
 /** Around the pages of the window: each has one line, with what it is read in first. */
 export function LinedPages({
+  places,
   seat,
   label,
   scope,
   children,
 }: Omit<PageScopeProps, 'faces'> & {
+  readonly places: Pick<PlacesSource, 'getSnapshot' | 'subscribe'>;
   readonly scope: readonly ShellLaneFace[] | undefined;
   readonly children: ReactNode;
 }) {
@@ -76,7 +82,12 @@ export function LinedPages({
     const { others } = partsOf(scope);
     return others.length === 0 ? undefined : <InLine seat={seat} label={label} faces={others} />;
   }, [seat, label, scope]);
-  return <PageLineProvider before={before}>{children}</PageLineProvider>;
+  const { chosen } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  return (
+    <PageLineProvider before={before} said={chosen?.name ?? HOME}>
+      {children}
+    </PageLineProvider>
+  );
 }
 
 /** What the page is read in, in the row of the tabs: for a page that has no line. */

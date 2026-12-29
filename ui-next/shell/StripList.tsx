@@ -261,10 +261,10 @@ export function StripRows({
       />
       {rows.length === 0 ? <Text tone="muted">{none}</Text> : null}
       <div className={styles.allList}>
-        {groupsOf(rows).map(({ heading, rows: held }) => (
+        {groupsOf(rows).map(({ heading, rows: held }, at) => (
           <Fragment key={heading?.key ?? ''}>
             {heading === undefined ? null : (
-              <div id={`${prefix}${heading.key}`} className={styles.allHeading} aria-hidden="true">
+              <div id={`${prefix}${String(at)}`} className={styles.allHeading} aria-hidden="true">
                 {heading.glyph}
                 <Text variant="caption" tone="muted">
                   {heading.name}
@@ -275,7 +275,7 @@ export function StripRows({
             <ul
               className={styles.allRows}
               aria-label={heading === undefined ? label : undefined}
-              aria-labelledby={heading === undefined ? undefined : `${prefix}${heading.key}`}
+              aria-labelledby={heading === undefined ? undefined : `${prefix}${String(at)}`}
             >
               {held.map(({ id, name, note, glyph, title, where, whose, unsaved }) => (
                 <li key={id} className={styles.allRow}>

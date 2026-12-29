@@ -314,7 +314,7 @@ export function Shell({
             />
           ) : null}
           {NEW_FRAME && placed ? (
-            <LinedPages seat={scopeSeat} label={scopeLabel} scope={scope}>
+            <LinedPages places={placed} seat={scopeSeat} label={scopeLabel} scope={scope}>
               {pages}
             </LinedPages>
           ) : (

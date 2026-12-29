@@ -7,6 +7,9 @@ import { createScopeSeat, LinedPages, RowScope } from './PageScope';
 
 afterEach(cleanup);
 
+const HERE = { units: [] };
+const NOWHERE = { getSnapshot: () => HERE, subscribe: () => () => undefined };
+
 const scope: readonly ShellLaneFace[] = [
   { icon: 'box', label: 'Cluster', text: 'prod-eu', role: 'connection' },
   {
@@ -49,7 +52,7 @@ function mount() {
         <RowScope seat={seat} label="scope" faces={scope.slice(1, 2)} />
       </div>
       <div data-testid="pages">
-        <LinedPages seat={seat} label="scope" scope={scope}>
+        <LinedPages places={NOWHERE} seat={seat} label="scope" scope={scope}>
           <Activity mode={page === 'list' ? 'visible' : 'hidden'}>
             <List title="Pods" />
           </Activity>

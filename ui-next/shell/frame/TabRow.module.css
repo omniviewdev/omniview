@@ -16,6 +16,11 @@
     padding-block-start: var(--ov-spacing-2);
   }
 
+  /* A list of names is text, not a page of links: the underline comes with the pointer. */
+  [data-shell-part='window']:has(> .top) [data-ov-collection-body] a {
+    color: var(--ov-fg);
+  }
+
   /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited. */
   /* stylelint-disable property-disallowed-list */
   .row {

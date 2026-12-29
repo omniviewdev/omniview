@@ -3,6 +3,7 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 import { CutName } from '../CutName';
 import { Plate } from '../Plate';
 import type { ShellLaneFace } from '../registration';
+import { HOME } from './PageScope';
 import { PlaceTile } from './Places';
 import { Switcher } from './Switcher';
 import styles from './TabRow.module.css';
@@ -68,7 +69,7 @@ export function HeaderCell({
       }
     : undefined;
   const state = stateOf(face);
-  const name = waits ? (face?.text ?? '') : (chosen?.name ?? 'Home');
+  const name = waits ? (face?.text ?? '') : (chosen?.name ?? HOME);
   // Its environment is what a person must not miss: production has a plate, which stays beside a state; any other word stands in the line.
   const { environment } = chosen ?? {};
   const plate =
