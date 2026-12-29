@@ -1,0 +1,28 @@
+/* The boxes the examples stand in. This is a consumer's own CSS Module, which is how a consumer lays a part out. */
+@layer ov.plugin {
+  .frame {
+    width: 100%;
+    max-width: 320px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ov-spacing-12);
+    width: 100%;
+    max-width: 420px;
+  }
+
+  .marker {
+    position: absolute;
+    inset-block-start: var(--ov-spacing-8);
+    inset-inline-end: var(--ov-spacing-8);
+    display: flex;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-popup);
+  }
+
+  [data-example^='Picture/'] {
+    grid-column: span 2;
+  }
+}

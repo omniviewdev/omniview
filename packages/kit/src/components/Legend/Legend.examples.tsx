@@ -1,4 +1,5 @@
 import { Legend } from '@omniviewdev/kit';
+import { useState } from 'react';
 import styles from './Legend.examples.module.css';
 
 /** The key of a chart: a square swatch in each series' hue and its words, on lines that wrap. */
@@ -54,3 +55,39 @@ export const Marks = () => (
     />
   </div>
 );
+
+/** One line, whatever it holds: in a narrow box the words give way and the figures stay, so nothing under the key moves. */
+export const OneLine = () => (
+  <div className={styles.frame}>
+    <Legend
+      layout="line"
+      items={[
+        { label: 'New', tone: 'blue', value: 26 },
+        { label: 'Improved', tone: 'cyan', value: 3 },
+        { label: 'Changed', tone: 'amber', value: 8 },
+        { label: 'Fixed', tone: 'green', value: 5 },
+        { label: 'Removed', tone: 'red', value: 7 },
+        { label: 'Known issues', tone: 'gray', value: 2 },
+      ]}
+    />
+  </div>
+);
+
+/** A key that also filters what it explains: each item is a toggle, and the marks of the others stand back. */
+export const Selectable = () => {
+  const [selected, setSelected] = useState<string | null>('fixed');
+  return (
+    <Legend
+      label="Changes by kind"
+      items={[
+        { id: 'new', label: 'New', tone: 'blue', value: 26 },
+        { id: 'fixed', label: 'Fixed', tone: 'green', value: 5 },
+        { id: 'removed', label: 'Removed', tone: 'red', value: 7 },
+      ]}
+      selected={selected}
+      onSelect={(id) => {
+        setSelected(id === selected ? null : id);
+      }}
+    />
+  );
+};
