@@ -504,3 +504,19 @@ describe('what the resource hands down', () => {
     expect(handing(item, { ...draft, conditions: [{ ...first, values: ['x'] }] })).toBe(false);
   });
 });
+
+describe('a rule that the engine refuses', () => {
+  it('has no force, nor has what was changed of the pack for it, and is an entry by itself', () => {
+    const item = find('rover');
+    const made = written(item, { ...draftOf(item), style: { tone: 'red' }, parts: ['', 'wheel'] });
+    const items = itemsOf(
+      { ...CATALOG, userIssues: [{ index: 0, message: 'Not this one.' }] },
+      made,
+    ).filter((each) => each.kind === 'rule' && each.id === 'model/rover');
+    expect(items.map((each) => [each.name, isOn(each), each.shown?.tone])).toEqual([
+      ['rover', false, 'orange'],
+      ['rover, Wheel', true, 'red'],
+      ['rover, Door', true, 'orange'],
+    ]);
+  });
+});

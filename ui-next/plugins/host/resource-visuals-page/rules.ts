@@ -730,23 +730,56 @@ export type VisualDocumentStore = {
 /** How long the host may take over a call: as long as the kit waits for a read before it says that nothing is known. */
 export const PATIENCE_MS = 5_000;
 
-/** `call`, or a failure in these words once it took too long. What comes of it later is not waited for. */
-export async function within<T>(call: Promise<T>, words: string, limit = PATIENCE_MS): Promise<T> {
+/** `call`, or `late` as a failure once it took too long. What comes of it later is not waited for. */
+export async function within<T>(
+  call: Promise<T>,
+  late: string | Error,
+  limit = PATIENCE_MS,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, fail) => {
+  const over = new Promise<never>((_, fail) => {
     timer = setTimeout(() => {
-      fail(new Error(words));
+      fail(typeof late === 'string' ? new Error(late) : late);
     }, limit);
   });
   try {
-    return await Promise.race([call, late]);
+    return await Promise.race([call, over]);
   } finally {
     clearTimeout(timer);
   }
 }
 
 const SILENT = 'The host did not answer. Nothing was saved.';
-export const NOT_KNOWN = 'The host did not answer. It is not known whether this was saved.';
+
+/** A change that the host did not answer in time. `answered` settles with the answer, if one comes. */
+class Unanswered extends Error {
+  constructor(readonly answered: Promise<unknown>) {
+    super('The host did not answer. It is not known whether this was saved.');
+  }
+}
+
+/** Says why a change failed, and, where only the answer was late, what the answer is once it comes: nothing for one that was saved. What was said since stays. */
+export function tellProblem(
+  error: unknown,
+  fallback: string,
+  say: (next: (held: string | undefined) => string | undefined) => void,
+): void {
+  const message = visualProblem(error, fallback);
+  say(() => message);
+  if (error instanceof Unanswered) {
+    const instead = (next: string | undefined): void => {
+      say((held) => (held === message ? next : held));
+    };
+    error.answered.then(
+      () => {
+        instead(undefined);
+      },
+      (later: unknown) => {
+        instead(visualProblem(later, fallback));
+      },
+    );
+  }
+}
 
 /** The stored document, read while something listens, and written one change at a time over what the host holds then. */
 export function createVisualDocumentStore(client: VisualSettingsClient): VisualDocumentStore {
@@ -872,7 +905,7 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
           }
         });
         try {
-          await within(taken, NOT_KNOWN);
+          await within(taken, new Unanswered(taken));
         } finally {
           waited = false;
         }

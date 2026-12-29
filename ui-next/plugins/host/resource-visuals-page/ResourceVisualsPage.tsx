@@ -58,6 +58,7 @@ import {
   EMPTY_VISUAL_DOCUMENT,
   moved,
   skippedRules,
+  tellProblem,
   UNSEEN,
   visualProblem,
   within,
@@ -250,10 +251,18 @@ export function ResourceVisualsPage({
   const standing = current === undefined ? 'same' : standingOf(current, byKey.get(item?.key ?? ''));
 
   const change = async (update: (held: VisualDocument) => VisualDocument): Promise<void> => {
+    let answered: ((inTime: boolean) => void) | undefined;
     try {
       // The drafts of this window stand on what it writes itself.
-      await store.change(update, drafts.follow);
+      await store.change((held) => {
+        const next = update(held);
+        answered =
+          catalog === undefined || next === held ? undefined : drafts.wrote(catalog, held, next);
+        return next;
+      }, drafts.follow);
+      answered?.(true);
     } catch (error) {
+      answered?.(false);
       // What is there now says why, where another window wrote.
       void store.refresh();
       throw error;
@@ -309,7 +318,13 @@ export function ResourceVisualsPage({
       }
 
       const upload = ++uploads;
-      drafts.update(of.key, (held) => ({ ...held, busy: 'uploading', upload, problem: undefined }));
+      drafts.update(of.key, (held) => ({
+        ...held,
+        busy: 'uploading',
+        upload,
+        problem: undefined,
+        sent: held.sent && { ...held.sent, edited: true },
+      }));
       const answered = (more: Partial<Drafting>, style?: Draft['style']): void => {
         // A draft that was cancelled meanwhile, and one begun since, is not the one that asked. One that went to another entry is.
         const key = [...drafts.getSnapshot()].find(([, held]) => held.upload === upload)?.[0];
@@ -385,11 +400,13 @@ export function ResourceVisualsPage({
           drafts.end(of.key);
         },
         (error: unknown) => {
-          drafts.update(of.key, (held) => ({
-            ...held,
-            busy: undefined,
-            problem: visualProblem(error, 'The visual rules could not be saved.'),
-          }));
+          drafts.update(of.key, (held) => ({ ...held, busy: undefined }));
+          tellProblem(error, 'The visual rules could not be saved.', (next) => {
+            drafts.update(of.key, (held) => {
+              const problem = next(held.problem);
+              return problem === held.problem ? held : { ...held, problem };
+            });
+          });
         },
       );
     },
@@ -458,7 +475,7 @@ export function ResourceVisualsPage({
                 onCheckedChange: (enabled: boolean) => {
                   setProblem(undefined);
                   change((held) => withPack(held, pack.id, enabled)).catch((error: unknown) => {
-                    setProblem(visualProblem(error, 'The pack could not be changed.'));
+                    tellProblem(error, 'The pack could not be changed.', setProblem);
                   });
                 },
               },
@@ -466,10 +483,15 @@ export function ResourceVisualsPage({
       })),
     })),
   ];
-  const issues =
-    place === ALL || place === YOURS
-      ? (catalog?.overrideIssues.filter(({ index }) => index < 0) ?? [])
-      : (catalog?.packs.find((pack) => pack.id === place)?.issues ?? []);
+  const issues = [
+    ...(document.damaged === true
+      ? (catalog?.overrideIssues.filter(({ index }) => index < 0) ?? []).map(
+          ({ message }) => `${message} Your next change of a type or pack replaces them.`,
+        )
+      : []),
+    ...(catalog?.packs.find((pack) => pack.id === place)?.issues.map(({ message }) => message) ??
+      []),
+  ];
   const start = (): void => {
     const of = freshItem(newId());
     const draft: Draft = {
@@ -565,7 +587,7 @@ export function ResourceVisualsPage({
             id="visuals-panel"
             aria-labelledby={`visuals-tab-${place}`}
           >
-            {[failed, problem, ...issues.map((issue) => issue.message)].map((message) =>
+            {[failed, problem, ...issues].map((message) =>
               message === undefined ? null : (
                 <div key={message} className={styles.notice}>
                   <Notice tone={message === failed || message === problem ? 'error' : 'warning'}>
@@ -671,9 +693,9 @@ export function ResourceVisualsPage({
                 setResetting(undefined);
               },
               (error: unknown) => {
-                setResetting({
-                  busy: false,
-                  problem: visualProblem(error, 'The visual rules could not be reset.'),
+                setResetting({ busy: false });
+                tellProblem(error, 'The visual rules could not be reset.', (next) => {
+                  setResetting((held) => held && { ...held, problem: next(held.problem) });
                 });
               },
             );

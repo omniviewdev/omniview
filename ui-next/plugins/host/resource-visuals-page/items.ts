@@ -56,7 +56,9 @@ export type RuleItem = Common & {
   readonly changes: readonly StoredChange[];
   /** Changes made for a rule of the person's that is no longer there: they do nothing, and go with the next thing that is written. */
   readonly idle: readonly StoredChange[];
-  /** `false`: the person has something over it that is off. */
+  /** Why the engine leaves the person's rules out: the pack's draw then. */
+  readonly issue: string | undefined;
+  /** `false`: the person has something over it that is off, or that the engine leaves out. */
   readonly enabled: boolean;
 };
 
@@ -280,6 +282,7 @@ type Held = {
   readonly rule: VisualPackRule;
   readonly mine: StoredRule | undefined;
   readonly change: StoredChange | undefined;
+  readonly issue: string | undefined;
 };
 
 /** The rules of a group by what the person has of them, the resource's first: what differs is told apart. A rule that is only off goes with what the person changed, because an entry for fewer parts is written so. */
@@ -289,10 +292,10 @@ function apart(group: readonly Held[]): ReadonlyArray<readonly Held[]> {
   const parts = [
     ...groupBy(
       group.filter((held) => !isOff(held)),
-      ({ mine, change }) =>
+      ({ mine, change, issue }) =>
         mine?.rule === undefined
           ? ''
-          : `${String(change?.rule?.off === true)} ${sayingOf(mine.rule)}`,
+          : `${String(change?.rule?.off === true)} ${issue ?? ''} ${sayingOf(mine.rule)}`,
     ).values(),
   ];
   const joined =
@@ -401,7 +404,12 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
       issue === undefined ? [[stored.rule?.rule, stored]] : [],
     ),
   );
-  const written = new Set(document.rules.map(({ rule }) => rule?.id));
+  const issues = new Map(
+    catalog.userIssues.map((issue) => [document.rules[issue.index], issue.message] as const),
+  );
+  const written = new Set(
+    document.rules.flatMap((stored) => (issues.has(stored) ? [] : [stored.rule?.id])),
+  );
   const isIdle = (stored: StoredChange | undefined): boolean =>
     stored?.rule?.by !== undefined && !written.has(stored.rule.by);
   const placed = new Set<StoredChange>();
@@ -446,16 +454,23 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
           placed.add(change);
         }
 
-        return { rule, mine: claim(rule), change: isIdle(change) ? undefined : change };
+        const mine = claim(rule);
+        return {
+          rule,
+          mine,
+          change: isIdle(change) ? undefined : change,
+          issue: mine === undefined ? undefined : issues.get(mine),
+        };
       });
       for (const some of apart(all)) {
         const lead = some[0].rule;
         const first = lead === rules[0];
         const mine = some.flatMap((held) => held.mine ?? []);
         const changedBy = some.flatMap((held) => held.change ?? []);
+        const issue = some.find((held) => held.issue !== undefined)?.issue;
         const enabled =
           mine.length > 0
-            ? mine[0]?.rule?.enabled !== false
+            ? issue === undefined && mine[0]?.rule?.enabled !== false
             : changedBy.every(({ rule }) => rule?.enabled !== false);
         const base = lead.style ?? plainStyle;
         const own = enabled ? mine[0]?.rule : undefined;
@@ -481,6 +496,7 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
             const change = changes.get(rule.id);
             return change !== undefined && isIdle(change) ? [change] : [];
           }),
+          issue,
           enabled,
           text: lowered(id, lead.label, ...what),
         });
@@ -499,10 +515,9 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
     }
   }
 
-  const issues = new Map(catalog.userIssues.map((issue) => [issue.index, issue.message]));
   const own = new Map<string, OwnItem>();
   const ids = entriesOf(document.rules.filter((stored) => !taken.has(stored)));
-  document.rules.forEach((stored, at) => {
+  document.rules.forEach((stored) => {
     const id = ids.get(stored);
     if (id === undefined) {
       return;
@@ -513,7 +528,7 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
       own.set(id, {
         ...held,
         stored: [...held.stored, stored],
-        issue: held.issue ?? issues.get(at),
+        issue: held.issue ?? issues.get(stored),
       });
       return;
     }
@@ -537,7 +552,7 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
       changes: [],
       type: undefined,
       enabled: rule?.enabled !== false,
-      issue: issues.get(at),
+      issue: issues.get(stored),
       text: lowered(name, ...what),
     });
   });

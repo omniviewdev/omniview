@@ -35,8 +35,8 @@ const own = (id: string, label: string, icon = 'box'): VisualRule => ({
 
 const OTHER = 'This rule was changed in another window.';
 
-async function open(initial = documentText(1), catalog = CATALOG) {
-  const host = hostWith(initial);
+async function open(initial = documentText(1), catalog = CATALOG, overrides?: string) {
+  const host = hostWith(initial, overrides);
   const preview = vi.fn(async (_draft: VisualPreviewDraft) => ({
     matches: 0,
     items: [],
@@ -531,5 +531,158 @@ describe('the Resource Visuals page', () => {
     expect(within(dialog).getAllByRole('listitem', { hidden: true }).at(-1)?.textContent).toBe(
       'Also discards your unsaved changes in 1 rule',
     );
+  });
+
+  /** Presses, and waits until the page gives up on the answer. Answers what lets the host take it. */
+  const unanswered = async (host: Awaited<ReturnType<typeof open>>, start: () => void) => {
+    let answer: (value?: unknown) => void = () => undefined;
+    host.holding.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+    vi.useFakeTimers();
+    try {
+      start();
+      await act(async () => vi.advanceTimersByTimeAsync(PATIENCE_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    return answer;
+  };
+  const speak = (value: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Spoken as' }), { target: { value } });
+  };
+
+  it('knows its own late save under a draft that was begun since', async () => {
+    const host = await open();
+    choose('rover');
+    press('Override');
+    speak('First');
+    const answer = await unanswered(host, () => {
+      press('Save');
+    });
+    press('Cancel');
+    press('Override');
+    speak('Second');
+    answer();
+    await waitFor(() => {
+      expect(within(row('rover')).getByLabelText('Not saved')).toBeTruthy();
+      expect(host.commits).toHaveLength(1);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByText(OTHER)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Spoken as' })).toHaveValue('Second');
+    await save();
+    expect(host.commits[1]).toContain('Second');
+  });
+
+  it('shows what a late save made in a form that nothing was typed in', async () => {
+    const host = await open();
+    choose('rover');
+    press('Override');
+    speak('First');
+    const answer = await unanswered(host, () => {
+      press('Save');
+    });
+    press('Cancel');
+    press('Override');
+    answer();
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: 'Spoken as' })).toHaveValue('First');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says that an earlier save came first when the next one is refused for it', async () => {
+    const host = await open();
+    choose('rover');
+    press('Override');
+    speak('First');
+    const answer = await unanswered(host, () => {
+      press('Save');
+    });
+    speak('Second');
+    press('Save');
+    answer();
+    expect(await screen.findByText('Your earlier save came first. Save again.')).toBeTruthy();
+    expect(screen.queryByText(OTHER)).toBeNull();
+    host.holding.wait = undefined;
+    await save();
+    expect(host.commits).toHaveLength(2);
+    expect(host.commits[1]).toContain('Second');
+  });
+
+  it('keeps the form of a late save while an image is on its way to it', async () => {
+    const host = await open();
+    let arrive: (asset: { id: string; src: string }) => void = () => undefined;
+    vi.mocked(host.engine.putAsset).mockReturnValue(
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    choose('rover');
+    press('Override');
+    speak('First');
+    const answer = await unanswered(host, () => {
+      press('Save');
+    });
+    fireEvent.change(screen.getByLabelText('Image'), {
+      target: { files: [new File(['x'], 'own.png')] },
+    });
+    answer();
+    await waitFor(() => {
+      expect(host.commits).toHaveLength(1);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    arrive({ id: 'e'.repeat(64), src: '' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled');
+    });
+    await save();
+    expect(host.commits[1]).toContain('e'.repeat(64));
+  });
+
+  it('takes back that nothing is known of a pack once the answer comes', async () => {
+    const host = await open();
+    const answer = await unanswered(host, () => {
+      fireEvent.click(screen.getByRole('switch', { name: 'Use Charts' }));
+    });
+    expect(screen.getByText(/not known whether this was saved/u)).toBeTruthy();
+    answer();
+    await waitFor(() => {
+      expect(screen.queryByText(/not known whether this was saved/u)).toBeNull();
+    });
+    expect(screen.getByRole('switch', { name: 'Use Charts' })).not.toBeChecked();
+  });
+
+  it('says wherever it is that changes which cannot be read go with the next one', async () => {
+    await open(
+      undefined,
+      { ...CATALOG, overrideIssues: [{ index: -1, message: 'They cannot be read.' }] },
+      '{',
+    );
+    const said = 'They cannot be read. Your next change of a type or pack replaces them.';
+    expect(screen.getByText(said)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Charts/u }));
+    expect(screen.getByText(said)).toBeTruthy();
+  });
+
+  it('shows an override that the engine refuses as one in no force', async () => {
+    const [lead] = CATALOG.packs[0].rules;
+    const refused = {
+      id: `user/${lead.id}`,
+      target: lead.target,
+      when: lead.when,
+      style: { tone: 'red' as const },
+    };
+    await open(documentText(1, refused), {
+      ...CATALOG,
+      userIssues: [{ index: 0, rule: refused.id, message: 'Not this one.' }],
+    });
+    choose('rover');
+    expect(screen.getByText('Not this one.')).toBeTruthy();
+    const standings = screen.getByRole('region', { name: 'Precedence' });
+    expect(within(standings).getByText('Yours').closest('li')).not.toHaveAttribute('aria-current');
+    expect(within(standings).getByText('Charts').closest('li')).toHaveAttribute('aria-current');
   });
 });

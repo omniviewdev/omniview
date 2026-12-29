@@ -18,7 +18,7 @@ import { EditForm, Facts, Precedence } from './Editor';
 import { useFocusPlace } from './focus';
 import { isBare, isOn, isOverridden, seenOf, type Item } from './items';
 import styles from './ResourceVisualsPage.module.css';
-import { visualProblem, type VisualCatalog, type VisualPreview } from './rules';
+import { tellProblem, type VisualCatalog, type VisualPreview } from './rules';
 
 // The entry beside the list: what it is called and what can be done to it, its fields, and whose word stands.
 
@@ -157,7 +157,7 @@ export function Detail({
     try {
       await call();
     } catch (error) {
-      setProblem(visualProblem(error, 'The visual rules could not be saved.'));
+      tellProblem(error, 'The visual rules could not be saved.', setProblem);
     } finally {
       setBusy(false);
     }
@@ -194,6 +194,8 @@ export function Detail({
   const turn = action('enable', isOn(item) ? 'Turn off' : 'Turn on', async () =>
     actions.enable(item, !isOn(item)),
   );
+  // What the engine leaves out is not turned on by a switch.
+  const canTurn = item.kind === 'rule' && item.issue === undefined;
   const end = { kind: 'separator', id: 'end' } as const;
   const saving = drafting?.busy === 'saving';
   const more: MenuItem[] =
@@ -212,11 +214,11 @@ export function Detail({
             { ...action('delete', 'Delete', async () => actions.remove(item)), destructive: true },
           ]
         : [
-            ...(item.kind === 'rule' ? [turn] : []),
+            ...(canTurn ? [turn] : []),
             // While it is changed, each field goes back by itself.
             ...(draft === undefined
               ? [
-                  ...(item.kind === 'rule' ? [end] : []),
+                  ...(canTurn ? [end] : []),
                   { ...action('reset', 'Reset…', reset), destructive: true },
                 ]
               : []),
@@ -338,7 +340,7 @@ export function Detail({
           </Notice>
         ),
       )}
-      {item.kind === 'own' && item.issue !== undefined ? (
+      {item.kind !== 'type' && item.issue !== undefined ? (
         <Notice tone="warning">{item.issue}</Notice>
       ) : null}
       {drafting === undefined ? (

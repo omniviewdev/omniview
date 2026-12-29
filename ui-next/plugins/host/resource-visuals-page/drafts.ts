@@ -1,8 +1,8 @@
 import type { TileVisual } from '@omniviewdev/kit';
 import { createContext } from 'react';
-import { joined, type Draft } from './draft';
-import { seenOf, type Item, type RuleItem } from './items';
-import { followed, UNSEEN, type Seen, type VisualDocument } from './rules';
+import { draftOf, joined, type Draft } from './draft';
+import { itemsOf, seenOf, type Item, type RuleItem } from './items';
+import { followed, UNSEEN, type Seen, type VisualCatalog, type VisualDocument } from './rules';
 
 // What the person is changing, by entry: each entry keeps its own draft while another is shown. A draft is of the entry as the person saw it when they began (`Draft.seen`), and lives until they save it or cancel it, whatever becomes of the
 // entry. The list reads what a draft would draw from here, a cell at a time, so that a key typed in the form draws no row.
@@ -73,6 +73,12 @@ export type Drafts = {
   readonly follow: (before: VisualDocument, after: VisualDocument) => void;
   /** Brings the drafts to the entries as they are: one whose save is there ends, and one whose parts are of another entry now goes there. Answers the keys that ended. */
   readonly settle: (known: ReadonlyMap<string, Item>) => readonly string[];
+  /** Remembers what a change of this window's makes of the entries, until it is told that the change was answered in time. One that was not may be stored later, and is this window's own then. */
+  readonly wrote: (
+    catalog: VisualCatalog,
+    before: VisualDocument,
+    after: VisualDocument,
+  ) => (inTime: boolean) => void;
 };
 
 /** The draft on the entry as it is now: what the person saw is that, and their word stands over it. */
@@ -84,6 +90,28 @@ export const kept = (drafting: Drafting, now: Item | undefined): Drafting => ({
   joined: undefined,
   touched: true,
 });
+
+const EARLIER = 'Your earlier save came first. Save again.';
+
+/** What a change made of the entries that it changed, as text, by their keys. */
+type Written = { readonly made: () => ReadonlyMap<string, string>; late: boolean };
+
+const textNow = (now: Item | undefined): string => textOf(now === undefined ? UNSEEN : seenOf(now));
+
+function madeBy(
+  catalog: VisualCatalog,
+  before: VisualDocument,
+  after: VisualDocument,
+): ReadonlyMap<string, string> {
+  const were = new Map(itemsOf(catalog, before).map((item) => [item.key, item]));
+  const are = new Map(itemsOf(catalog, after).map((item) => [item.key, item]));
+  return new Map(
+    [...new Set([...were.keys(), ...are.keys()])].flatMap((key) => {
+      const text = textNow(are.get(key));
+      return text === textNow(were.get(key)) ? [] : [[key, text] as const];
+    }),
+  );
+}
 
 /** The entry that has the parts of a rule now. */
 const homeOf = (item: RuleItem, known: ReadonlyMap<string, Item>): RuleItem | undefined => {
@@ -103,6 +131,7 @@ function settled(
   drafting: Drafting,
   known: ReadonlyMap<string, Item>,
   taken: ReadonlyMap<string, Drafting>,
+  isOurs: (key: string, text: string) => boolean,
 ): readonly [string, Drafting] | undefined {
   const { item, sent, busy } = drafting;
   if (busy === 'saving') {
@@ -110,22 +139,31 @@ function settled(
   }
 
   const now = known.get(key);
-  if (now !== undefined) {
-    const seen = sent === undefined ? undefined : seenOf(now);
-    return seen === undefined || textOf(seen) !== sent?.text
-      ? [key, drafting]
-      : sent.edited
-        ? [
-            key,
-            {
-              ...drafting,
-              item: now,
-              draft: { ...drafting.draft, seen },
-              sent: undefined,
-              problem: undefined,
-            },
-          ]
-        : undefined;
+  if (now !== undefined || item.kind === 'own') {
+    const text = textNow(now);
+    const isSent = text === sent?.text;
+    if (now !== undefined && isSent && !sent.edited && busy === undefined) {
+      return undefined;
+    }
+
+    if (text === textOf(drafting.draft.seen) || !(isSent || isOurs(key, text))) {
+      return [key, drafting];
+    }
+
+    // It is what this window wrote: the draft stands on it, and one that nothing was typed in shows it.
+    const seen = now === undefined ? UNSEEN : seenOf(now);
+    const isFresh = now !== undefined && !drafting.touched && busy === undefined;
+    return [
+      key,
+      {
+        ...drafting,
+        item: now ?? item,
+        draft: isFresh ? draftOf(now) : { ...drafting.draft, seen },
+        tile: (isFresh ? now.shown : undefined) ?? drafting.tile,
+        sent: isSent ? undefined : sent,
+        problem: sent === undefined || isSent || sent.edited ? undefined : EARLIER,
+      },
+    ];
   }
 
   const home = item.kind === 'rule' ? homeOf(item, known) : undefined;
@@ -153,6 +191,7 @@ function settled(
 export function createDrafts(): Drafts {
   const listeners = new Set<() => void>();
   let held: ReadonlyMap<string, Drafting> = new Map();
+  let writes: readonly Written[] = [];
   const publish = (next: ReadonlyMap<string, Drafting>): void => {
     held = next;
     for (const listener of listeners) {
@@ -203,11 +242,13 @@ export function createDrafts(): Drafts {
       publish(new Map());
     },
     settle: (known) => {
+      const isOurs = (key: string, text: string): boolean =>
+        writes.some(({ made }) => made().get(key) === text);
       const next = new Map(held);
       const ended: string[] = [];
       let changed = false;
       for (const [key, drafting] of held) {
-        const now = settled(key, drafting, known, next);
+        const now = settled(key, drafting, known, next, isOurs);
         if (now === undefined) {
           next.delete(key);
           ended.push(key);
@@ -219,11 +260,30 @@ export function createDrafts(): Drafts {
         changed ||= now?.[1] !== drafting;
       }
 
+      // One that is there now is told to every draft, and what another window writes after it is that window's. A draft that is being written is told later.
+      if (![...held.values()].some(({ busy }) => busy === 'saving')) {
+        writes = writes.filter(
+          ({ late, made }) =>
+            !late || [...made()].some(([key, text]) => textNow(known.get(key)) !== text),
+        );
+      }
+
       if (changed) {
         publish(next);
       }
 
       return ended;
+    },
+    wrote: (catalog, before, after) => {
+      let made: ReadonlyMap<string, string> | undefined;
+      const write: Written = { made: () => (made ??= madeBy(catalog, before, after)), late: false };
+      writes = [...writes, write];
+      return (inTime) => {
+        write.late = true;
+        if (inTime) {
+          writes = writes.filter((each) => each !== write);
+        }
+      };
     },
     follow: (before, after) => {
       if (held.size > 0) {

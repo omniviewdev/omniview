@@ -107,6 +107,11 @@ export function hostWith(initial: string, others = '{"version":1}') {
       await held.wait;
       const [text, changes] = [values[VISUAL_SETTING], values[OVERRIDES_SETTING]];
       if (typeof text === 'string') {
+        const of = (document: string) => (JSON.parse(document) as { revision: number }).revision;
+        if (of(text) !== of(stored) + 1) {
+          throw new Error('Visual rules changed in another window. Review them and try again.');
+        }
+
         commits.push(text);
         stored = text;
       }
