@@ -7388,7 +7388,7 @@ export function PluginHost({
             activity={host.activity}
             tabLabels={tabLabels}
             places={places}
-            homeMenu={homeMenu}
+            homeMenu={NEW_FRAME ? homeMenu : undefined}
           />
           {navigationDialog}
           {terminals.prompt}
