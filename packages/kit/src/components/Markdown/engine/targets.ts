@@ -14,7 +14,7 @@ const TAG_END = /\s*\/?>/y;
 const LINK_GOES_ON = /\s*(?:\)|["'(])/y;
 const DEFINITION_GOES_ON = /[ \t]*(?:$|\n|["'(])/y;
 /** What is read again behind a tag or an address that is never closed, in lengths of the text. */
-const MOST_AGAIN = 8;
+const MOST_AGAIN = 4;
 /** The characters that are left of a value that is no address. What draws one cuts it there too. */
 const LONGEST_VALUE = 300;
 /** Code that is no span: a fence in a list or a quote, and the tags for code. */
@@ -112,13 +112,13 @@ function readTarget(text: string, start: number, isLink: boolean, isOpen: boolea
   const isAngled = text[start] === '<';
   const from = start + (isAngled ? 1 : 0);
   const end = isAngled
-    ? find(/[>\n]/, text, from)
+    ? find(/[<>\n]/, text, from)
     : isLink
       ? targetEnd(text, from)
       : find(/\s/, text, from);
-  const isWhole = isAngled
-    ? text[end] === '>'
-    : goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, end);
+  const isWhole =
+    (!isAngled || text[end] === '>') &&
+    goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, isAngled ? end + 1 : end);
   const cuts = end - from > LONGEST_ADDRESS ? [{ start: from, end, value: NOTHING }] : [];
   return { cuts, at: end, isClosed: isWhole || (isOpen && end === text.length) };
 }
@@ -155,7 +155,8 @@ export function withoutLongTargets(text: string, isOpen = false): string {
 
       before.lastIndex = at;
     } else {
-      again += at - start;
+      // The space behind it was read as well.
+      again += find(/\S/, text, at) - start;
       if (again > MOST_AGAIN * text.length) {
         break;
       }
@@ -169,6 +170,6 @@ export function withoutLongTargets(text: string, isOpen = false): string {
 export const rowsWithoutLongTargets = (rows: string, isOpen = false): string =>
   rows.length <= LONGEST_ADDRESS
     ? rows
-    : rows.replaceAll(/.*(?:\n|$)/g, (row) =>
+    : rows.replaceAll(/[^\n]*\n|[^\n]+/g, (row) =>
         withoutLongTargets(row, isOpen && !row.endsWith('\n')),
       );

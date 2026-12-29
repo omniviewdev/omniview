@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { MarkdownDocument } from './document';
 import type { DocumentNode } from './html';
-import { withoutLongTargets } from './targets';
+import { rowsWithoutLongTargets, withoutLongTargets } from './targets';
 
 const DATA = `data:image/png;base64,${'iVBORw0KGgo'.repeat(3000)}`;
 
@@ -138,6 +138,14 @@ it.each([
   ['a tag with an address', `See <a href="${'word '.repeat(4000)} last`],
   ['a tag without its end', `See <a title="${'word '.repeat(4000)}" last`],
   ['an address in angle brackets', `See [a](<${'word '.repeat(4000)} last`],
+  [
+    'an address in angle brackets, with a tag behind it',
+    `See [a](<${'word '.repeat(4000)} <b>bold</b> last`,
+  ],
+  [
+    'an address in angle brackets, without the end of the link',
+    `See [a](<${'word '.repeat(4000)}> last`,
+  ],
   ['a link', `See [a](${'word'.repeat(4000)} and last`],
 ])('keeps all words behind %s that is never closed', (_, source) => {
   expect(withoutLongTargets(source)).toBe(source);
@@ -173,4 +181,12 @@ it('draws the later parts of a long table of pictures', () => {
   );
   expect(types).not.toContain('written');
   expect(types.filter((type) => type === 'image')).toHaveLength(6);
+});
+
+it('ends a row where the parser does', () => {
+  // It would take minutes if a row was looked for from each of its characters.
+  for (const separator of ['\u2028', '\u2029', '\r']) {
+    const rows = `|${'x'.repeat(1_000_000)}${separator}|y|\n|z|`;
+    expect(rowsWithoutLongTargets(rows)).toBe(rows);
+  }
 });
