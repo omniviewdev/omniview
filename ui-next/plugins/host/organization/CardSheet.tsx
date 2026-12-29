@@ -186,7 +186,12 @@ export function CardSheet({
     unanswered !== undefined;
   useHeldDraft(dirty ? `Details of ${clip(name, TITLE)}` : undefined);
 
+  // While a change is saved nothing is taken in: it would be lost with the sheet.
   const edit = (next: CardDraft): void => {
+    if (busy) {
+      return;
+    }
+
     setFailure(undefined);
     setDraft(next);
   };
@@ -451,11 +456,14 @@ export function CardSheet({
               draft={draft}
               typed={typed}
               fixed={isFixed}
+              held={isFixed || busy}
               now={now()}
               onDraft={edit}
               onTyped={(text) => {
-                setFailure(undefined);
-                setTyped(text);
+                if (!busy) {
+                  setFailure(undefined);
+                  setTyped(text);
+                }
               }}
               linkId={() => {
                 newLinks.current += 1;
@@ -487,13 +495,15 @@ type FieldsProps = {
   readonly typed: string;
   /** Nothing can be changed now: the sheet says why. */
   readonly fixed: boolean;
+  /** The fields keep what they have: nothing can be changed, or a change is being saved. */
+  readonly held: boolean;
   readonly now: Date;
   readonly onDraft: (draft: CardDraft) => void;
   readonly onTyped: (text: string) => void;
   readonly linkId: () => string;
 };
 
-function Fields({ card, draft, typed, fixed, now, onDraft, onTyped, linkId }: FieldsProps) {
+function Fields({ card, draft, typed, fixed, held, now, onDraft, onTyped, linkId }: FieldsProps) {
   const value = (field: CardField): string => valueIn(card, draft, field);
   const change =
     (field: CardField) =>
@@ -525,8 +535,8 @@ function Fields({ card, draft, typed, fixed, now, onDraft, onTyped, linkId }: Fi
               }
             />
           )}
-          <Environment card={card} draft={draft} fixed={fixed} onDraft={onDraft} now={now} />
-          <Field label="Importance" readOnly={fixed} {...said('criticality')}>
+          <Environment card={card} draft={draft} held={held} onDraft={onDraft} now={now} />
+          <Field label="Importance" readOnly={held} {...said('criticality')}>
             <SegmentedControl
               label="Importance"
               value={value('criticality')}
@@ -540,7 +550,7 @@ function Fields({ card, draft, typed, fixed, now, onDraft, onTyped, linkId }: Fi
               ]}
             />
           </Field>
-          <Field label="Owner" readOnly={fixed} {...said('owner')}>
+          <Field label="Owner" readOnly={held} {...said('owner')}>
             <TextInput
               value={value('owner')}
               onValueChange={change('owner')}
@@ -552,6 +562,7 @@ function Fields({ card, draft, typed, fixed, now, onDraft, onTyped, linkId }: Fi
             draft={draft}
             typed={typed}
             fixed={fixed}
+            held={held}
             now={now}
             onDraft={onDraft}
             onTyped={onTyped}
@@ -559,7 +570,7 @@ function Fields({ card, draft, typed, fixed, now, onDraft, onTyped, linkId }: Fi
           <Field
             label="Note"
             help="Plugins can read this. No passwords or tokens."
-            readOnly={fixed}
+            readOnly={held}
             {...said('note')}
           >
             <TextArea
@@ -571,12 +582,20 @@ function Fields({ card, draft, typed, fixed, now, onDraft, onTyped, linkId }: Fi
           </Field>
         </Stack>
       </SectionCard>
-      <Links card={card} draft={draft} fixed={fixed} now={now} onDraft={onDraft} linkId={linkId} />
+      <Links
+        card={card}
+        draft={draft}
+        fixed={fixed}
+        held={held}
+        now={now}
+        onDraft={onDraft}
+        linkId={linkId}
+      />
     </>
   );
 }
 
-type PartProps = Pick<FieldsProps, 'card' | 'draft' | 'fixed' | 'onDraft'>;
+type PartProps = Pick<FieldsProps, 'card' | 'draft' | 'fixed' | 'held' | 'onDraft'>;
 
 /** What was said of the system that was there before: it is said again of this one, or taken off. */
 function Earlier({
@@ -621,7 +640,13 @@ function Earlier({
   );
 }
 
-function Environment({ card, draft, fixed, onDraft, now }: PartProps & Pick<FieldsProps, 'now'>) {
+function Environment({
+  card,
+  draft,
+  held,
+  onDraft,
+  now,
+}: Omit<PartProps, 'fixed'> & Pick<FieldsProps, 'now'>) {
   const { word } = draft;
   const chosen = word === undefined ? valueIn(card, draft, 'environment') : NEW_WORD;
   const isMissing =
@@ -631,7 +656,7 @@ function Environment({ card, draft, fixed, onDraft, now }: PartProps & Pick<Fiel
       <Field
         label="Environment"
         help={LABEL_ONLY}
-        readOnly={fixed}
+        readOnly={held}
         {...tip(saidBy(card.environment, now))}
       >
         <Select
@@ -656,7 +681,7 @@ function Environment({ card, draft, fixed, onDraft, now }: PartProps & Pick<Fiel
       </Field>
       {word === undefined ? null : (
         <>
-          <Field label="New environment" required readOnly={fixed}>
+          <Field label="New environment" required readOnly={held}>
             <TextInput
               autoFocus
               value={word.label}
@@ -666,7 +691,7 @@ function Environment({ card, draft, fixed, onDraft, now }: PartProps & Pick<Fiel
               }}
             />
           </Field>
-          <Field label="Counts as production" required readOnly={fixed}>
+          <Field label="Counts as production" required readOnly={held}>
             <Select
               value={word.production === undefined ? '' : word.production ? 'yes' : 'no'}
               placeholder="Yes or no"
@@ -690,6 +715,7 @@ function Tags({
   draft,
   typed,
   fixed,
+  held,
   now,
   onDraft,
   onTyped,
@@ -712,7 +738,7 @@ function Tags({
   };
 
   return (
-    <Field label="Tags" readOnly={fixed}>
+    <Field label="Tags" readOnly={held}>
       {/* The keys of the field reach this element as they bubble. */}
       <div role="presentation" onKeyDown={onKeyDown}>
         <TextInput
@@ -758,6 +784,7 @@ function Links({
   card,
   draft,
   fixed,
+  held,
   now,
   onDraft,
   linkId,
@@ -782,7 +809,7 @@ function Links({
                   placeholder="Title"
                   width="normal"
                   value={link.title}
-                  readOnly={fixed}
+                  readOnly={held}
                   autoFocus={stored === undefined}
                   onValueChange={(title) => {
                     onDraft(withLink(card, draft, { ...link, title }));
@@ -793,7 +820,7 @@ function Links({
                   placeholder="https://"
                   width="fill"
                   value={link.address}
-                  readOnly={fixed}
+                  readOnly={held}
                   onValueChange={(address) => {
                     onDraft(withLink(card, draft, { ...link, address }));
                   }}
