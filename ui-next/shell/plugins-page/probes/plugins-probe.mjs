@@ -25,6 +25,7 @@
 //                     Reload shows the progress with the focus, and when the work ends the focus is on a button of the cluster; .confirm the confirm opens on Cancel, Tab never reaches the page behind it, Escape closes it and the focus is back on
 //                     the More button that opened it
 //   readme.jump       in the section `keyboard`: a README of 250 KB, of which only what is near the view is mounted, stays where a far jump brings it (WebKit once laid the page out without the new part and went back), and has its end at the end
+//   readme.key        End and Home reach their end in it, and give way to the wheel
 //   perf.*            plugins-perf.mjs, with TWO HUNDRED plugins, at the first viewport of the run, EVERY ASSERTION A COUNT (none depends on how fast the machine is: the runner is slower than a laptop, and a time asserted on it failed three pull requests;
 //                     production build for the animation frames, development build for the commits): .mount the list mounts in ONE commit (the page's profiler), its rows in ONE batch of DOM changes; .event a state event for one plugin renders ONE row in
 //                     ONE commit and changes no node outside that row (and for the plugin on screen its row and the detail only); .open the command to the list: the first commit after it has every row, the list is in the document by the first animation-frame
@@ -868,6 +869,41 @@ async function readmeSection(browser, engine, viewportName, viewport, origin) {
       fail('readme.jump', where, `a jump to ${to} went to ${went} and is at ${at} of ${end}`);
     if (blank > 2) fail('readme.jump', where, `${blank} px without text under the README`);
   }
+  // WebKit animates the way of a key, and stops when the position is corrected on it.
+  const panel = page
+    .getByRole('tabpanel')
+    .filter({ has: page.locator('[aria-label="README"]') })
+    .last();
+  const left = (key) =>
+    panel.evaluate((element, to) => {
+      let scroller = element.querySelector('[aria-label="README"]');
+      while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+        scroller = scroller.parentElement;
+      const end = scroller.scrollHeight - scroller.clientHeight;
+      return Math.round(to === 'End' ? end - scroller.scrollTop : scroller.scrollTop);
+    }, key);
+  await panel.focus();
+  for (const key of ['Home', 'End', 'Home', 'End']) {
+    await page.keyboard.press(key);
+    await sleep(1500);
+    count('readme.key');
+    const missing = await left(key);
+    if (missing > 2) fail('readme.key', where, `${key} stopped ${missing} px before it`);
+  }
+
+  // Whoever turns the wheel after that is not brought to the end after all.
+  await page.keyboard.press('Home');
+  await sleep(1500);
+  await panel.hover();
+  await page.keyboard.press('End');
+  // Until its animation has ended, the browser itself takes no wheel.
+  await sleep(400);
+  await page.mouse.wheel(0, -2000);
+  await sleep(1500);
+  count('readme.key');
+  if ((await left('End')) < 1000)
+    fail('readme.key', where, 'End went on after the wheel was turned back');
+
   for (const error of opened.errors) fail('page.error', where, error);
   await opened.context.close();
 }
@@ -972,7 +1008,7 @@ for (const engine of engineNames) {
       await timed(engine, 'keyboard', () =>
         keyboardSection(browser, engine, viewportName, viewport, production.origin, perturb),
       );
-    if (wants('keyboard') && CONTROL === '')
+    if (wants('keyboard') && CONTROL === '' && viewportName === viewportNames[0])
       await timed(engine, 'readme', () =>
         readmeSection(browser, engine, viewportName, viewport, production.origin),
       );

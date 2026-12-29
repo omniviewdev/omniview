@@ -152,6 +152,25 @@ export function useArrival(
 
 type Engine = Virtualizer<Element, Element>;
 
+type Goal = 'start' | 'end';
+
+/** The end of the page that a key goes to, if it goes to one. In a field it moves in the text. */
+function goalOf({ key, metaKey, target, defaultPrevented }: KeyboardEvent): Goal | undefined {
+  if (
+    defaultPrevented ||
+    (target instanceof HTMLElement &&
+      (target.isContentEditable || target.matches('input, select, textarea')))
+  ) {
+    return undefined;
+  }
+
+  if (key === 'Home' || (metaKey && key === 'ArrowUp')) {
+    return 'start';
+  }
+
+  return key === 'End' || (metaKey && key === 'ArrowDown') ? 'end' : undefined;
+}
+
 /** The engine of one document, and what it is asked beside the window itself. */
 class Controls {
   /** The group that has the focus. */
@@ -169,6 +188,8 @@ class Controls {
   #engine: Engine | undefined;
   #scroller: Element | null = null;
   #look: (() => void) | undefined;
+  /** Where the last key goes to. WebKit animates that, and stops when the position is corrected on the way. */
+  #goal: Goal | undefined;
 
   constructor(root: RefObject<HTMLElement | null>) {
     this.#root = root;
@@ -256,6 +277,15 @@ class Controls {
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const page = root.ownerDocument;
+    const pressed = (event: KeyboardEvent) => {
+      this.#goal = goalOf(event);
+    };
+
+    const taken = () => {
+      this.#goal = undefined;
+    };
+
     const tell = (isScrolling: boolean) => {
       this.#believed = offsetIn(scroller, root);
       report(this.#believed, isScrolling);
@@ -271,17 +301,26 @@ class Controls {
       this.#ends.add(endOf(scroller));
       tell(true);
       clearTimeout(timer);
-      timer = setTimeout(look, SETTLED);
+      timer = setTimeout(() => {
+        this.#reachGoal(scroller);
+        look();
+      }, SETTLED);
     };
 
     const target = scrollTarget(scroller);
     this.#look = look;
     look();
     target.addEventListener('scroll', scrolled, { passive: true });
+    page.addEventListener('keydown', pressed);
+    page.addEventListener('wheel', taken, { capture: true, passive: true });
+    page.addEventListener('pointerdown', taken, true);
     return () => {
       clearTimeout(timer);
       this.#look = undefined;
       target.removeEventListener('scroll', scrolled);
+      page.removeEventListener('keydown', pressed);
+      page.removeEventListener('wheel', taken, true);
+      page.removeEventListener('pointerdown', taken, true);
     };
   };
 
@@ -430,6 +469,21 @@ class Controls {
 
     return false;
   };
+
+  /** Goes the rest of the way after a scroll that ended before its goal. What is mounted there can have another height, so that the next look goes on. */
+  #reachGoal(scroller: Element) {
+    const goal = this.#goal;
+    if (goal === undefined) {
+      return;
+    }
+
+    const end = goal === 'end' ? endOf(scroller) : 0;
+    if (Math.abs(scroller.scrollTop - end) <= 1) {
+      this.#goal = undefined;
+    } else {
+      scroller.scrollTop = end;
+    }
+  }
 }
 
 export function useWindow(
