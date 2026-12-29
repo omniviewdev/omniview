@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -181,6 +182,7 @@ func newShellTest(t *testing.T) *shellTest {
 		ctx: context.WithValue(t.Context(), application.WindowKey, page), r: r, p: p, permitted: true, id: uuid.NewString()}
 	f.install(fixturePlugin, p)
 	f.ctrl.resourceClient = r
+	f.ctrl.SetWriteGate(writegate.New())
 	f.ctrl.startTerminals(t.Context())
 	f.ctrl.handlerMap[fixturePlugin] = map[string]sdkexec.Handler{"thing": {
 		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkaction.TargetBuilder{Selectors: map[string]string{"target": "$.name"}, LabelSelector: "target"},

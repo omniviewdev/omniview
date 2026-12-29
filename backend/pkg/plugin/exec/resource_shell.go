@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
@@ -215,10 +216,8 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		return nil, err
 	}
 	// Asked after closes was read, so that a move that is found after this question is seen by reserveShell.
-	if c.moved != nil {
-		if words := c.moved(plugin, route.Connection); words != "" {
-			return nil, resourcev2.NewError("CONFLICT", words)
-		}
+	if err = c.notMoved(plugin, route.Connection); err != nil {
+		return nil, err
 	}
 	pc := c.getConnectedCtx(admitted, plugin, route.Connection)
 	if pc == nil {
@@ -243,6 +242,10 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	}
 	s, err := c.reserveShell(owner, starting, r.ID, pc.Connection.Name, closes, routeCurrent, &opts)
 	if err != nil {
+		// A move that was found meanwhile says so itself.
+		if moved := c.notMoved(plugin, route.Connection); moved != nil {
+			return nil, moved
+		}
 		return nil, err
 	}
 	context.AfterFunc(s.lifetime, c.tellChanged) // Every end cancels it, also that of a launch that failed.
@@ -281,8 +284,26 @@ func (c *controller) launchReservedResourceShell(
 	if err := s.revalidateLaunch(launch, rootCurrent); err != nil {
 		return nil, err
 	}
+	pass, err := c.gate.Ask(launch, s.plugin, s.route.Connection, writegate.Session)
+	// A move ends the shell's lifetime, which cancels what was asked: the move is why, whatever the gate answered.
+	c.mu.RLock()
+	moved := s.moved
+	c.mu.RUnlock()
+	if moved != "" {
+		return nil, resourcev2.NewError("CONFLICT", moved)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The gate can take a while to answer: the row, the route or the connection may be gone by now.
+	if s.lifetime.Err() != nil {
+		return nil, c.launchFailure(caller, s, shellUnavailable())
+	}
+	if err = s.revalidateLaunch(launch, rootCurrent); err != nil {
+		return nil, c.launchFailure(caller, s, err)
+	}
 	attempted = true
-	session, err := s.provider.CreateSession(pc, *opts)
+	session, err := createProviderSession(pc, pass, s.provider, s.plugin, *opts)
 	if err != nil {
 		return nil, c.launchFailure(caller, s, err)
 	}
@@ -426,7 +447,7 @@ func (c *controller) reserveShell(
 	}
 	if c.closes[[2]string{plugin, opts.Route.Connection}] != closes {
 		// The shells of the connection were ended since this one was admitted. From here on, that end finds it.
-		return nil, shellUnavailable()
+		return nil, resourcev2.NewError("CONFLICT", shellMovedWords)
 	}
 	if len(c.resourceShells) >= resourceShellLimit {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many resource shell attachments.")
@@ -703,4 +724,12 @@ func sessionGone(err error) bool {
 		return false
 	}
 	return status.Code(err) == codes.NotFound || errors.Is(err, sdkexec.ErrSessionNotFound) || resourcev2.ErrorCode(err) == "NOT_FOUND"
+}
+
+// createProviderSession makes the call that opens a shell in a plugin.
+func createProviderSession(pctx *sdktypes.PluginContext, pass writegate.Pass, client Provider, plugin string, opts sdkexec.SessionOptions) (*sdkexec.Session, error) {
+	if err := pass.Take(plugin, pctx.Connection.ID); err != nil {
+		return nil, err
+	}
+	return client.CreateSession(pctx, opts)
 }

@@ -934,7 +934,7 @@ func (h *Hub) runNativeDeleteChild(
 		return left(ErrNoAnswer())
 	}
 	outcome, snapshot := deleteChildOutcome(request, reference, requestID, sent, err)
-	if reason := refusalReason(err); sent && reason != "" {
+	if reason := refusalReason(err); sent && reason != "" && !apperror.IsNotSent(err) {
 		// A denial is worded by the host alone, so the plugin's sentence stands there only as its own.
 		if code := outcome.Error.Code; code == actionForbiddenCode || code == actionUnauthorizedCode {
 			reason = h.speaker(caller.Target().Provider) + " says: " + reason

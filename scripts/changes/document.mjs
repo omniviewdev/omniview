@@ -1,6 +1,6 @@
 // A release as data: what the change files of one version say, compiled into one document. The window, the update service, the plugins and the notes on GitHub are all drawn from it, so nothing is written twice.
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { ancestry, compareVersions, load, MEDIA } from './notes.mjs';
 
@@ -33,15 +33,22 @@ function compile({ id, body, media, callouts, metric, keys, ...rest }) {
 }
 
 /** The documents of every release under `dir`, the oldest first. What waits is `next`, the last one. */
-export function documents(dir) {
+export function documents(dir, { leftOut } = {}) {
   const { areas, releases, problems } = load(dir);
-  if (problems.length > 0)
-    throw new Error(problems.map(({ where, text }) => `${where}: ${text}`).join('\n'));
+  // Given `leftOut`, a wrong file that waits is left out and handed to it: it is of one change, and must not stop every build. A release that is out is never read in part.
+  const next = join(dir, 'next');
+  const skipped = leftOut ? problems.filter(({ where }) => dirname(where) === next) : [];
+  const fatal = problems.filter((problem) => !skipped.includes(problem));
+  if (fatal.length > 0)
+    throw new Error(fatal.map(({ where, text }) => `${where}: ${text}`).join('\n'));
+  for (const problem of skipped) leftOut(problem);
+  const without = new Set(skipped.map(({ where }) => where));
   const shown = Object.fromEntries(
     Object.entries(areas).map(([id, { label, icon }]) => [id, { label, icon }]),
   );
   return releases
-    .map(({ version, changes }) => {
+    .map(({ version, changes: all }) => {
+      const changes = all.filter(({ id }) => !without.has(join(dir, version, `${id}.md`)));
       const file = join(dir, version, 'release.json');
       const release = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
       const used = new Set(changes.map(({ area }) => area));

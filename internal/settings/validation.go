@@ -138,6 +138,17 @@ func validateLiveMetrics(value any) settings.ValidationResult {
 	}
 }
 
+// validateWhatsNew accepts only the three choices of when the What's new page opens.
+func validateWhatsNew(value any) settings.ValidationResult {
+	switch value {
+	case WhatsNewLarge, WhatsNewAlways, WhatsNewNever:
+		return settings.ValidationResult{Valid: true, Code: "valid_whats_new", Message: "What’s new is valid."}
+	}
+	return settings.ValidationResult{
+		Valid: false, Code: "unknown_whats_new", Message: "Choose After large updates, After every update, or Never.",
+	}
+}
+
 // validateCheckInterval accepts a whole number of hours from one to a week.
 func validateCheckInterval(value any) settings.ValidationResult {
 	hours, ok := wholeNumber(value)

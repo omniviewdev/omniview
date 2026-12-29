@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -122,7 +123,7 @@ type told struct{ event, id, state string }
 func watched(t *testing.T) (*controller, *tunnels, func() []told) {
 	t.Helper()
 	provider := &tunnels{states: map[string]networker.SessionState{}}
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
 	var mu sync.Mutex
 	var heard []told
 	c.told = func(event string, session *networker.PortForwardSession) {
