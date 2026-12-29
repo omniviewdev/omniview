@@ -84,7 +84,12 @@ func (p PageContext) Owners(connection string) []string {
 // listPendingLocked says whether the plugin runs, can have connections and has listed none successfully in this
 // generation: an empty list is a list. pluginsMu is held.
 func (s *pluginState) listPendingLocked() bool {
-	return s.ctx.Err() == nil && !s.listed.Load() && (!s.featuresReady ||
+	return s.ctx.Err() == nil && s.unlistedLocked()
+}
+
+// unlistedLocked is listPendingLocked, also of a generation that ends: one that failed to start has listed nothing.
+func (s *pluginState) unlistedLocked() bool {
+	return !s.listed.Load() && (!s.featuresReady ||
 		s.features.Has(resourcev2.FeatureConnections) || s.features.Has(resourcev2.FeatureConnectionBrowser))
 }
 

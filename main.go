@@ -53,6 +53,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	leftopendesktop "github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
+	organizationhost "github.com/omniviewdev/omniview/backend/pkg/organization/host"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
@@ -755,6 +756,12 @@ func main() {
 		closed.Closed(pluginID, connectionID)
 		return metricController.BeginConnectionChange(pluginID, connectionID)
 	})
+	// Evidence of which system is behind each connection is kept from the first listing on.
+	organized := organizationhost.Open(stateDir.Root(), profile.Descriptor.Channel, settingsStore, log.Named("organization"))
+	organizationhost.Follow(resourceController, organized, log.Named("organization"))
+	if organized != nil {
+		defer organized.Close()
+	}
 	app.OnShutdown(signals.Close)
 	app.OnShutdown(visualArtwork.Close)
 	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
@@ -1050,6 +1057,7 @@ func main() {
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.Uninstalls)
+	pluginManager.AddUninstallObserver(organizationhost.NewPlugins(organized))
 	// The hub lends and binds the sign-ins of datasources, and removes what an earlier run left of set-ups that did not finish, before any plugin starts.
 	signals.Hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
 	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
@@ -1224,9 +1232,12 @@ func main() {
 		ArtworkHold:          artworkHold,
 		GraphHistory:         graphIngest,
 		Checks:               checkHost,
-		InstalledPlugins:     graphIngest.PluginsInstalled,
-		PluginsSettled:       func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
-		Network:              networkController,
+		InstalledPlugins: func(ids []string) {
+			graphIngest.PluginsInstalled(ids)
+			organizationhost.NewPlugins(organized).Installed(pluginManager.Installed)
+		},
+		PluginsSettled: func() { startupJoin.Observe(startup.PluginsReady, time.Now()) },
+		Network:        networkController,
 		Keymap: func(selection keymap.Selection) {
 			if rebuild := rebuildMenu.Load(); rebuild != nil {
 				(*rebuild)(selection)
@@ -1663,6 +1674,10 @@ func main() {
 		mainWindow.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) { appState.SetFocused(false) })
 	}
 	app.OnShutdown(ipcHeartbeat.Close)
+	if organized != nil {
+		// Once more besides the end of main, to which AppKit may not return.
+		app.OnShutdown(organized.Close)
+	}
 	if perf != nil {
 		wkperf.StartStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
@@ -1847,7 +1862,7 @@ func resolveProfile(perf *wkperf.Recorder) (instance.Profile, func() error, erro
 			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
 			os.Exit(1)
 		}
-		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot)
+		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot, organizationhost.Stage)
 	}
 	// Finder does not inherit a terminal's login PATH. Resolve it before any
 	// plugin or executable starts, while preserving host isolation authority.

@@ -22,48 +22,95 @@ import { createScopeSelection } from '../scopes';
 
 const Body: CustomPageV1['Body'] = () => null;
 // The host's pages these tests open, as the window registers them: a page of the host is one the host has registered, never a route whose plugin is the host's id.
-for (const [id, title] of [['graph', 'Graph'], ['plugins', 'Plugins']] as const) {
+for (const [id, title] of [
+  ['graph', 'Graph'],
+  ['plugins', 'Plugins'],
+] as const) {
   registerHostPage({ id, title, icon: 'box', Page: () => null });
 }
 
-const stub = (kind: PageV1['kind'], extra: Record<string, unknown> = {}): PageV1 => ({ kind, ...extra }) as unknown as PageV1;
-const zone = { dimension: 'zone', label: 'Zone', icon: 'globe', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } } as const;
+const stub = (kind: PageV1['kind'], extra: Record<string, unknown> = {}): PageV1 =>
+  ({ kind, ...extra }) as unknown as PageV1;
+const zone = {
+  dimension: 'zone',
+  label: 'Zone',
+  icon: 'globe',
+  words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' },
+} as const;
 
 const base = acme();
 const contribution = acme({
   pages: {
-    widgets: widgetPage('Widgets', base.pages.widgets && (() => ({ frame: { tab: { title: 'Widgets', icon: 'box' }, path: [], scope: [] }, source: { state: { kind: 'ready' }, rows: WIDGETS, complete: true, refreshing: false, refresh: async () => undefined } }))),
+    widgets: widgetPage(
+      'Widgets',
+      base.pages.widgets &&
+        (() => ({
+          frame: { tab: { title: 'Widgets', icon: 'box' }, path: [], scope: [] },
+          source: {
+            state: { kind: 'ready' },
+            rows: WIDGETS,
+            complete: true,
+            refreshing: false,
+            refresh: async () => undefined,
+          },
+        })),
+    ),
     filtered: stub('filter-list'),
-    sprocket: stub('detail', { definition: { kind: 'Sprocket', identity: { name: 'name', facets: ['zone'] } } }),
+    sprocket: stub('detail', {
+      definition: { kind: 'Sprocket', identity: { name: 'name', facets: ['zone'] } },
+    }),
     summary: stub('overview'),
     board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body },
     landing: { kind: 'custom', scope: 'plugin', title: 'Landing', icon: 'box', Body },
   },
   scopes: [zone],
 });
-const owner: PluginEntry = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution };
+const owner: PluginEntry = {
+  id: 'acme',
+  name: 'Acme',
+  phase: 'ready',
+  generation: 'first',
+  contribution,
+};
 const north = connection('acme', 'north', 'North');
 const south = connection('acme', 'south', 'South');
 
-const address = (type: string, id: string, scope: ResourceAddress['scope'] = []): ResourceAddress => ({ provider: 'acme', authority: 'native', type, scope, id });
+const address = (
+  type: string,
+  id: string,
+  scope: ResourceAddress['scope'] = [],
+): ResourceAddress => ({ provider: 'acme', authority: 'native', type, scope, id });
 const keyOf = (value: ResourceAddress): string => addressKey(value) ?? '';
 
 type Scene = ReturnType<typeof scene>;
 
-function scene(options: { readonly entries?: readonly PluginEntry[]; readonly known?: ReturnType<typeof connectionStore> | null } = {}) {
+function scene(
+  options: {
+    readonly entries?: readonly PluginEntry[];
+    readonly known?: ReturnType<typeof connectionStore> | null;
+  } = {},
+) {
   const plugins = pluginSource(options.entries ?? [owner]);
-  const connections = options.known === null ? undefined : (options.known ?? connectionStore([north, south]));
+  const connections =
+    options.known === null ? undefined : (options.known ?? connectionStore([north, south]));
   const described = new Map<string, Description>();
   const tabs = createTabsStore({
     contributions: {
-      describe: (route: Route) => described.get(routeKey(route)) ?? { title: route.contribution, path: [route.plugin, route.contribution] },
+      describe: (route: Route) =>
+        described.get(routeKey(route)) ?? {
+          title: route.contribution,
+          path: [route.plugin, route.contribution],
+        },
       describeView: (route) => ({ title: `${route.point} view`, path: [route.plugin] }),
       availability: () => ({ state: 'available' }),
     },
   });
   const parts = createTabContextStore();
   const stopParts = parts.attach(tabs);
-  const harness = boot({ hostTools: [tool('logs', 'Logs', 20), tool('terminal', 'Terminal', 30)], plugins: { acme: [] } });
+  const harness = boot({
+    hostTools: [tool('logs', 'Logs', 20), tool('terminal', 'Terminal', 30)],
+    plugins: { acme: [] },
+  });
   const scopes = createScopeSelection();
   let evidence: ActionEvidence | undefined;
   let version = 0;
@@ -78,8 +125,15 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
       };
     },
   };
-  const frames = new Published<PageFrame>();
-  const source: PageContextSource = createPageContext({ tabs, plugins, connections, scopes, parts, panel: harness.store, frames, actions: () => actions });
+  const source: PageContextSource = createPageContext({
+    tabs,
+    plugins,
+    connections,
+    scopes,
+    parts,
+    panel: harness.store,
+    actions: () => actions,
+  });
   const open = (route: TabRoute, description?: Description) => {
     if (description !== undefined) {
       described.set(routeKey(route), description);
@@ -91,11 +145,20 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
   };
 
   return {
-    tabs, plugins, connections, parts, scopes, panel: harness.store, frames, source, open, stopParts,
+    tabs,
+    plugins,
+    connections,
+    parts,
+    scopes,
+    panel: harness.store,
+    source,
+    open,
+    stopParts,
     /** What the action host would project for the tab on screen now. */
     publish: (next: { readonly type?: SubjectV1; readonly instance?: SubjectV1 } | undefined) => {
       const { active, activeVisit } = tabs.getSnapshot();
-      evidence = next === undefined ? undefined : { tabId: active ?? '', visit: activeVisit, ...next };
+      evidence =
+        next === undefined ? undefined : { tabId: active ?? '', visit: activeVisit, ...next };
       version += 1;
       for (const listener of [...listeners]) {
         listener();
@@ -104,16 +167,34 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
   };
 }
 
-const route = (page: string, params: Record<string, string> = { connection: 'north' }): Route => ({ plugin: 'acme', contribution: page, params });
+const route = (page: string, params: Record<string, string> = { connection: 'north' }): Route => ({
+  plugin: 'acme',
+  contribution: page,
+  params,
+});
 // What the action host projects of the page's targets (`ActionHost.evidence()`): subjects, already bounded and admitted.
-const typeTarget = (type = 'widgets'): SubjectV1 => ({ kind: 'type', route: { connection: 'north' }, plugin: 'acme', provider: 'acme', type });
+const typeTarget = (type = 'widgets'): SubjectV1 => ({
+  kind: 'type',
+  route: { connection: 'north' },
+  plugin: 'acme',
+  provider: 'acme',
+  type,
+});
 const instanceTarget = (id: string, incarnation?: string, displayName?: string): SubjectV1 => ({
   kind: 'resource',
   route: { connection: 'north' },
-  reference: { address: address('widgets', id), ...(incarnation === undefined ? {} : { incarnation }) },
+  reference: {
+    address: address('widgets', id),
+    ...(incarnation === undefined ? {} : { incarnation }),
+  },
   ...(displayName === undefined ? {} : { label: displayName }),
 });
-const resource = (id: string, type = 'widgets', over: Record<string, unknown> = {}): SubjectV1 => ({ kind: 'resource', route: { connection: 'north' }, reference: { address: address(type, id) }, ...over });
+const resource = (id: string, type = 'widgets', over: Record<string, unknown> = {}): SubjectV1 => ({
+  kind: 'resource',
+  route: { connection: 'north' },
+  reference: { address: address(type, id) },
+  ...over,
+});
 
 const record = (s: Scene): PageContextV1 => {
   const held = s.source.get();
@@ -140,10 +221,27 @@ describe('the record of each kind of page', () => {
     expect(record(s)).toEqual({
       v: 1,
       visit: s.tabs.getSnapshot().activeVisit,
-      page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title: 'Widgets', crumbs: ['Acme', 'north', 'Widgets'] },
+      page: {
+        plugin: 'acme',
+        contribution: 'widgets',
+        kind: 'list',
+        title: 'Widgets',
+        crumbs: ['Acme', 'north', 'Widgets'],
+      },
       connection: 'north',
-      subject: { kind: 'type', route: { connection: 'north' }, plugin: 'acme', provider: 'acme', type: 'widgets' },
-      focus: { kind: 'resource', route: { connection: 'north' }, reference: { address: address('widgets', 'a'), incarnation: 'one' }, label: 'alpha' },
+      subject: {
+        kind: 'type',
+        route: { connection: 'north' },
+        plugin: 'acme',
+        provider: 'acme',
+        type: 'widgets',
+      },
+      focus: {
+        kind: 'resource',
+        route: { connection: 'north' },
+        reference: { address: address('widgets', 'a'), incarnation: 'one' },
+        label: 'alpha',
+      },
       selection,
       unsaved: false,
     });
@@ -155,7 +253,9 @@ describe('the record of each kind of page', () => {
     s.publish({ type: typeTarget(), instance: instanceTarget('a') });
     expect(record(s).page.kind).toBe('filter-list');
     expect(record(s).focus).toMatchObject({ reference: { address: { id: 'a' } } });
-    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { focus: resource('z') });
+    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, {
+      focus: resource('z'),
+    });
     expect(record(s).focus).toMatchObject({ reference: { address: { id: 'z' } } });
   });
 
@@ -164,7 +264,10 @@ describe('the record of each kind of page', () => {
     s.open(route('widgets'));
     s.publish(undefined);
     expect(record(s).subject).toBeUndefined();
-    s.publish({ type: typeTarget(), instance: { ...instanceTarget('a'), route: { connection: 'south' } } });
+    s.publish({
+      type: typeTarget(),
+      instance: { ...instanceTarget('a'), route: { connection: 'south' } },
+    });
     expect(record(s).subject).toBeDefined();
     expect(record(s).focus).toBeUndefined();
   });
@@ -175,16 +278,46 @@ describe('the record of each kind of page', () => {
     s.open(route('sprocket', { connection: 'north', name: 's1', zone: 'east' }), {
       title: 's1 · Sprocket',
       path: ['Acme', 'north', 'Widgets', 's1'],
-      context: { plugin: { id: 'acme', name: 'Acme' }, connection: { id: 'north', name: 'North', visual: 'conn:acme/north' }, resource: { kind: 'Sprocket', name: 's1' }, resourceKey: keyOf(about) },
+      context: {
+        plugin: { id: 'acme', name: 'Acme' },
+        connection: { id: 'north', name: 'North', visual: 'conn:acme/north' },
+        resource: { kind: 'Sprocket', name: 's1' },
+        resourceKey: keyOf(about),
+      },
     });
-    expect(record(s).page).toMatchObject({ plugin: 'acme', contribution: 'sprocket', kind: 'detail' });
-    expect(record(s).subject).toEqual({ kind: 'resource', route: { connection: 'north' }, reference: { address: about }, label: 's1' });
+    expect(record(s).page).toMatchObject({
+      plugin: 'acme',
+      contribution: 'sprocket',
+      kind: 'detail',
+    });
+    expect(record(s).subject).toEqual({
+      kind: 'resource',
+      route: { connection: 'north' },
+      reference: { address: about },
+      label: 's1',
+    });
     // The action host's instance is the same resource: it carries the incarnation the page displays.
-    s.publish({ instance: { kind: 'resource', route: { connection: 'north' }, reference: { address: about, incarnation: 'rev-7' } } });
-    expect(record(s).subject).toEqual({ kind: 'resource', route: { connection: 'north' }, reference: { address: about, incarnation: 'rev-7' }, label: 's1' });
+    s.publish({
+      instance: {
+        kind: 'resource',
+        route: { connection: 'north' },
+        reference: { address: about, incarnation: 'rev-7' },
+      },
+    });
+    expect(record(s).subject).toEqual({
+      kind: 'resource',
+      route: { connection: 'north' },
+      reference: { address: about, incarnation: 'rev-7' },
+      label: 's1',
+    });
     // An instance of another resource is not the page's subject.
     s.publish({ instance: instanceTarget('other', 'rev-1') });
-    expect(record(s).subject).toEqual({ kind: 'resource', route: { connection: 'north' }, reference: { address: about }, label: 's1' });
+    expect(record(s).subject).toEqual({
+      kind: 'resource',
+      route: { connection: 'north' },
+      reference: { address: about },
+      label: 's1',
+    });
   });
 
   it('has no subject for a detail page that has not read its resource yet', () => {
@@ -196,11 +329,17 @@ describe('the record of each kind of page', () => {
   it('says an overview is about its connection, a custom page about none, and holds the focus of both', () => {
     const s = scene();
     const tab = s.open(route('summary'));
-    expect(record(s)).toMatchObject({ page: { kind: 'overview' }, connection: 'north', subject: { kind: 'connection', route: { connection: 'north' } } });
+    expect(record(s)).toMatchObject({
+      page: { kind: 'overview' },
+      connection: 'north',
+      subject: { kind: 'connection', route: { connection: 'north' } },
+    });
     const board = s.open(route('board'));
     expect(record(s).page.kind).toBe('custom');
     expect(record(s).subject).toBeUndefined();
-    s.parts.set(s.parts.instance(board, s.tabs.getSnapshot().tabs[board].location)!, { focus: resource('w') });
+    s.parts.set(s.parts.instance(board, s.tabs.getSnapshot().tabs[board].location)!, {
+      focus: resource('w'),
+    });
     expect(record(s).focus).toMatchObject({ reference: { address: { id: 'w' } } });
     expect(tab).not.toBe(board);
   });
@@ -216,7 +355,14 @@ describe('the record of each kind of page', () => {
   it('says the Graph page is about the plugin, the connection and the resource of its request, and about none without one', () => {
     const s = scene();
     const about = address('widgets', 'a');
-    s.open({ plugin: 'host', contribution: 'graph', params: { plugin: 'acme', connection: 'north', resource: keyOf(about) } }, { title: 'Graph', path: [] });
+    s.open(
+      {
+        plugin: 'host',
+        contribution: 'graph',
+        params: { plugin: 'acme', connection: 'north', resource: keyOf(about) },
+      },
+      { title: 'Graph', path: [] },
+    );
     expect(record(s)).toMatchObject({
       page: { plugin: 'acme', contribution: 'graph', kind: 'graph' },
       connection: 'north',
@@ -228,25 +374,50 @@ describe('the record of each kind of page', () => {
     expect(bare.connection).toBeUndefined();
     expect(bare.subject).toBeUndefined();
     // A connection with no plugin names nothing: a key means nothing without its plugin.
-    s.open({ plugin: 'host', contribution: 'graph', params: { connection: 'north' } }, { title: 'Graph', path: [] });
+    s.open(
+      { plugin: 'host', contribution: 'graph', params: { connection: 'north' } },
+      { title: 'Graph', path: [] },
+    );
     expect(record(s).connection).toBeUndefined();
   });
 
   it('lets the Graph page focus a resource of another connection, and no other page', () => {
     const s = scene();
-    const tab = s.open({ plugin: 'host', contribution: 'graph', params: { plugin: 'acme', connection: 'north' } });
-    const linked: SubjectV1 = { kind: 'resource', route: { connection: 'south' }, reference: { address: address('widgets', 'x') } };
+    const tab = s.open({
+      plugin: 'host',
+      contribution: 'graph',
+      params: { plugin: 'acme', connection: 'north' },
+    });
+    const linked: SubjectV1 = {
+      kind: 'resource',
+      route: { connection: 'south' },
+      reference: { address: address('widgets', 'x') },
+    };
     s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { focus: linked });
     expect(record(s).focus).toMatchObject({ route: { connection: 'south' } });
   });
 
   it('says an extension view is about the connection the window verified, and has no focus', () => {
     const s = scene();
-    const tab = s.open({ kind: 'extension-view', plugin: 'acme', point: 'sidebar', offer: 'peer/manager', connection: 'north' });
-    expect(record(s)).toMatchObject({ page: { plugin: 'acme', contribution: 'sidebar', kind: 'extension-view' }, connection: 'north', subject: { kind: 'connection', route: { connection: 'north' } } });
-    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { focus: resource('w') });
+    const tab = s.open({
+      kind: 'extension-view',
+      plugin: 'acme',
+      point: 'sidebar',
+      offer: 'peer/manager',
+      connection: 'north',
+    });
+    expect(record(s)).toMatchObject({
+      page: { plugin: 'acme', contribution: 'sidebar', kind: 'extension-view' },
+      connection: 'north',
+      subject: { kind: 'connection', route: { connection: 'north' } },
+    });
+    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, {
+      focus: resource('w'),
+    });
     expect(record(s).focus).toBeUndefined();
-    s.connections?.set({ connections: [connection('acme', 'north', 'North', 'disconnected'), south] });
+    s.connections?.set({
+      connections: [connection('acme', 'north', 'North', 'disconnected'), south],
+    });
     expect(record(s).subject).toBeUndefined();
     expect(record(s).connection).toBe('north');
   });
@@ -254,23 +425,27 @@ describe('the record of each kind of page', () => {
   it('says a page of the host is a page of the host with nothing about it', () => {
     const s = scene();
     s.open({ plugin: 'host', contribution: 'plugins', params: {} }, { title: 'Plugins', path: [] });
-    expect(record(s)).toEqual({ v: 1, visit: s.tabs.getSnapshot().activeVisit, page: { plugin: 'host', contribution: 'plugins', kind: 'host', title: 'Plugins', crumbs: [] }, unsaved: false });
+    expect(record(s)).toEqual({
+      v: 1,
+      visit: s.tabs.getSnapshot().activeVisit,
+      page: { plugin: 'host', contribution: 'plugins', kind: 'host', title: 'Plugins', crumbs: [] },
+      unsaved: false,
+    });
   });
 
   it('says a page of a plugin that is not ready is a page of the host, with the plugin it was for', () => {
     const s = scene({ entries: [{ id: 'acme', name: 'Acme', phase: 'loading' }] });
     s.open(route('widgets'));
-    expect(record(s)).toMatchObject({ page: { plugin: 'acme', contribution: 'widgets', kind: 'host' } });
+    expect(record(s)).toMatchObject({
+      page: { plugin: 'acme', contribution: 'widgets', kind: 'host' },
+    });
     expect(record(s).connection).toBeUndefined();
   });
 
-  it('says the connection a page is read in when the route names none and the plugin has one', () => {
+  it('says no connection for a page whose route names none, also where the plugin has one', () => {
     const s = scene({ known: connectionStore([north]) });
     s.open({ plugin: 'acme', contribution: 'widgets', params: {} });
-    expect(record(s).connection).toBe('north');
-    const two = scene();
-    two.open({ plugin: 'acme', contribution: 'widgets', params: {} });
-    expect(record(two).connection).toBeUndefined();
+    expect(record(s).connection).toBeUndefined();
   });
 
   it('says the scope: the facet a detail page names, else the oneOf choices of the window, and nothing for every value', () => {
@@ -286,13 +461,32 @@ describe('the record of each kind of page', () => {
     expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
   });
 
-  it('says the scope of a detail page whose identity names two dimensions as both, never the window\'s choice', () => {
+  it("says the scope of a detail page whose identity names two dimensions as both, never the window's choice", () => {
     const rack = { ...zone, dimension: 'rack', label: 'Rack' } as const;
-    const pair = stub('detail', { definition: { kind: 'Pair', identity: { name: 'name', facets: ['zone', 'rack'] } } });
-    const s = scene({ entries: [{ id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: { ...contribution, scopes: [zone, rack], pages: { ...contribution.pages, pair } } }] });
+    const pair = stub('detail', {
+      definition: { kind: 'Pair', identity: { name: 'name', facets: ['zone', 'rack'] } },
+    });
+    const s = scene({
+      entries: [
+        {
+          id: 'acme',
+          name: 'Acme',
+          phase: 'ready',
+          generation: 'first',
+          contribution: {
+            ...contribution,
+            scopes: [zone, rack],
+            pages: { ...contribution.pages, pair },
+          },
+        },
+      ],
+    });
     s.scopes.set('acme', 'north', zone, ['west']);
     s.open(route('pair', { connection: 'north', name: 'p1', zone: 'east', rack: 'r1' }));
-    expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }, { dimension: 'rack', values: ['r1'] }]);
+    expect(record(s).scope).toEqual([
+      { dimension: 'zone', values: ['east'] },
+      { dimension: 'rack', values: ['r1'] },
+    ]);
     s.open(route('pair', { connection: 'north', name: 'p1', zone: 'east' }));
     expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
   });
@@ -308,25 +502,6 @@ describe('the record of each kind of page', () => {
     expect(held.scope).toBeUndefined();
   });
 
-  const frameOf = (about: PageFrame['about']): PageFrame => ({ tab: { title: 's1 · Sprocket', icon: 'box' }, path: [], scope: [], about });
-
-  it('takes the resource of a detail route that names no connection from the frame, bound to the connection it was read in', () => {
-    const s = scene({ known: connectionStore([north]) });
-    const unnamed: Route = { plugin: 'acme', contribution: 'sprocket', params: { name: 's1' } };
-    s.open(unnamed, { title: 's1 · Sprocket', path: [], context: { plugin: { id: 'acme', name: 'Acme' }, resource: { kind: 'Sprocket', name: 's1' } } });
-    expect(record(s).connection).toBe('north');
-    expect(record(s).subject).toBeUndefined();
-    const about = address('sprockets', 's1');
-    s.frames.publish(routeKey(unnamed), frameOf({ resourceKey: keyOf(about), connection: 'north' }));
-    expect(record(s).subject).toMatchObject({ kind: 'resource', route: { connection: 'north' }, reference: { address: about }, label: 's1' });
-    // The plugin's only connection becomes another while the frame is the one the page published in the first: the resource is not recast as the other's.
-    s.connections?.set({ connections: [south] });
-    expect(record(s).connection).toBe('south');
-    expect(record(s).subject).toBeUndefined();
-    s.frames.publish(routeKey(unnamed), frameOf({ resourceKey: keyOf(about), connection: 'south' }));
-    expect(record(s).subject).toMatchObject({ route: { connection: 'south' }, reference: { address: about } });
-  });
-
   it('says the unsaved flag of the tab', () => {
     const s = scene();
     const tab = s.open(route('board'));
@@ -337,18 +512,27 @@ describe('the record of each kind of page', () => {
 });
 
 describe('the bottom panel in the record', () => {
-  const sessionContext = { plugin: { id: 'acme', name: 'Acme' }, connection: { id: 'north', name: 'North', visual: 'conn:acme/north' }, resource: { kind: 'Worker', name: 'orders-api' } };
+  const sessionContext = {
+    plugin: { id: 'acme', name: 'Acme' },
+    connection: { id: 'north', name: 'North', visual: 'conn:acme/north' },
+    resource: { kind: 'Worker', name: 'orders-api' },
+  };
 
-  it('says the tool on screen and its session\'s connection, never the session\'s title', () => {
+  it("says the tool on screen and its session's connection, never the session's title", () => {
     const s = scene();
     s.open(route('widgets'));
     expect(record(s).panel).toBeUndefined();
-    const opened = s.panel.openSession(session('logs', 'acme', 'orders-api', { context: sessionContext }));
+    const opened = s.panel.openSession(
+      session('logs', 'acme', 'orders-api', { context: sessionContext }),
+    );
     expect(opened.status).toBe('done');
     const id = opened.status === 'done' ? opened.id : '';
     s.panel.revealSession(id);
     const before = record(s);
-    expect(before.panel).toEqual({ tool: 'logs', subject: { kind: 'connection', route: { connection: 'north' } } });
+    expect(before.panel).toEqual({
+      tool: 'logs',
+      subject: { kind: 'connection', route: { connection: 'north' } },
+    });
     // A terminal program sets its own title: the record does not change at all.
     s.panel.retitleSession(id, 'SECRET-TITLE set by a program');
     expect(s.source.get()).toBe(before);
@@ -378,7 +562,12 @@ describe('a record that does not change', () => {
     const stop = s.source.subscribe(() => {
       told += 1;
     });
-    for (const state of [{ scroll: { top: 40 } }, { sort: 'name', filter: 'al' }, { sort: 'name', filter: 'alp', tab: 'notes' }, { filter: 'alph' }]) {
+    for (const state of [
+      { scroll: { top: 40 } },
+      { sort: 'name', filter: 'al' },
+      { sort: 'name', filter: 'alp', tab: 'notes' },
+      { filter: 'alph' },
+    ]) {
       s.tabs.setPageState(tab, state);
       seen.add(s.source.get());
       seen.add(s.source.get());
@@ -455,7 +644,9 @@ describe('what a page may write', () => {
     const shown = record(s);
     s.source.setFocus(firstPage!, resource('background'));
     expect(s.source.get()).toBe(shown);
-    expect(s.parts.get(first)?.focus).toMatchObject({ reference: { address: { id: 'background' } } });
+    expect(s.parts.get(first)?.focus).toMatchObject({
+      reference: { address: { id: 'background' } },
+    });
     s.tabs.activate(first);
     expect(record(s).focus).toMatchObject({ reference: { address: { id: 'background' } } });
   });
@@ -486,7 +677,11 @@ describe('what a page may write', () => {
     s.source.setSelection(page, selection, readIn());
     expect(record(s).selection).toEqual(selection);
     // And one read in another connection is not this page's.
-    s.source.setSelection(page, selection, readInOf('south', s.scopes.get('acme', 'north', [zone])));
+    s.source.setSelection(
+      page,
+      selection,
+      readInOf('south', s.scopes.get('acme', 'north', [zone])),
+    );
     expect(record(s).selection).toBeUndefined();
   });
 
@@ -506,7 +701,10 @@ describe('what a page may write', () => {
     const selection = { count: 1, subjects: [resource('a')] };
     s.parts.set(page, { selection });
     s.source.setFocus(page, resource('b'));
-    expect(s.parts.get(tab)).toMatchObject({ focus: { reference: { address: { id: 'b' } } }, selection: { count: 1 } });
+    expect(s.parts.get(tab)).toMatchObject({
+      focus: { reference: { address: { id: 'b' } } },
+      selection: { count: 1 },
+    });
     s.source.setFocus(page, undefined);
     expect(s.parts.get(tab)).toMatchObject({ selection: { count: 1 } });
     expect(s.parts.get(tab)?.focus).toBeUndefined();
@@ -525,7 +723,10 @@ describe('what a page may write', () => {
   it('drops the parts of a tab that closes', () => {
     const s = scene();
     const tab = s.open(route('board'));
-    s.source.setFocus(s.source.instanceOf(tab, s.tabs.getSnapshot().tabs[tab].location)!, resource('w'));
+    s.source.setFocus(
+      s.source.instanceOf(tab, s.tabs.getSnapshot().tabs[tab].location)!,
+      resource('w'),
+    );
     expect(s.parts.get(tab)).toBeDefined();
     s.tabs.close(tab);
     expect(s.parts.get(tab)).toBeUndefined();
@@ -537,9 +738,18 @@ describe('what the record holds', () => {
     const s = scene();
     const tab = s.open(route('widgets'), { title: 'Widgets', path: ['Acme', 'Widgets'] });
     s.publish({ type: typeTarget(), instance: instanceTarget('a', 'one', 'alpha') });
-    const opened = s.panel.openSession(session('logs', 'acme', 'SECRET-LOG line one', { context: { plugin: { id: 'acme', name: 'Acme' }, connection: { id: 'north', name: 'North', visual: 'conn:acme/north' } } }));
+    const opened = s.panel.openSession(
+      session('logs', 'acme', 'SECRET-LOG line one', {
+        context: {
+          plugin: { id: 'acme', name: 'Acme' },
+          connection: { id: 'north', name: 'North', visual: 'conn:acme/north' },
+        },
+      }),
+    );
     s.panel.revealSession(opened.status === 'done' ? opened.id : '');
-    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { selection: { count: 1, subjects: [resource('a', 'widgets', { label: 'alpha' })] } });
+    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, {
+      selection: { count: 1, subjects: [resource('a', 'widgets', { label: 'alpha' })] },
+    });
     const text = JSON.stringify(record(s));
     expect(text).not.toContain('SECRET');
     expect(text).toContain('alpha');
@@ -561,8 +771,12 @@ describe('what the record holds', () => {
     const s = scene();
     const tab = s.open(route('widgets'), { title: 'Widgets', path: ['Acme', 'north', 'Widgets'] });
     s.publish({ type: typeTarget() });
-    const subjects = Array.from({ length: 20 }, (_, at) => resource(`row-${String(at)}`, 'widgets', { label: `Widget ${String(at)}` }));
-    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, { selection: { count: 25, subjects } });
+    const subjects = Array.from({ length: 20 }, (_, at) =>
+      resource(`row-${String(at)}`, 'widgets', { label: `Widget ${String(at)}` }),
+    );
+    s.parts.set(s.parts.instance(tab, s.tabs.getSnapshot().tabs[tab].location)!, {
+      selection: { count: 25, subjects },
+    });
     const held = record(s);
     expect(held.selection?.count).toBe(25);
     expect(held.selection?.subjects).toHaveLength(20);

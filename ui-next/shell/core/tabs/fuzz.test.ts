@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, LIMITS, restoreTabs, type CloseScope, type Destination, type OpenHow } from './index';
+import {
+  checkInvariants,
+  LIMITS,
+  restoreTabs,
+  type CloseScope,
+  type Destination,
+  type OpenHow,
+} from './index';
 import { boot, cloudPage, dest, hostPage, stackPage, type Harness } from './testing';
 
 // Random operations keep every invariant (the harness's 4000-operation fuzz and its CO-20 fuzz of 3000 over singletons): after each one the strip is sound, one
@@ -70,7 +77,12 @@ describe('4000 random operations', () => {
     const ids = () => h.ids();
     const any = () => pick(ids().length === 0 ? ['none'] : ids());
     const operations: ReadonlyArray<() => unknown> = [
-      () => h.store.open(pick(destinations), { how: pick(hows), source: next(2) === 0 ? undefined : 'search', confirmed: next(3) === 0 }),
+      () =>
+        h.store.open(pick(destinations), {
+          how: pick(hows),
+          source: next(2) === 0 ? undefined : 'search',
+          confirmed: next(3) === 0,
+        }),
       () => h.store.close(any(), { confirmed: next(2) === 0 }),
       () => h.store.activate(any()),
       () => h.store.reopen(),
@@ -86,17 +98,31 @@ describe('4000 random operations', () => {
       () => h.store.back(any(), { confirmed: next(2) === 0 }),
       () => h.store.forward(any(), { confirmed: true }),
       () => h.store.keep(any()),
-      () => h.store.navigate(any(), pick(destinations), { history: next(4) === 0 ? 'replace' : 'push', confirmed: next(2) === 0 }),
+      () =>
+        h.store.navigate(any(), pick(destinations), {
+          history: next(4) === 0 ? 'replace' : 'push',
+          confirmed: next(2) === 0,
+        }),
       () => h.store.replace(any(), pick(destinations).route),
       () => h.store.reload(any(), { confirmed: true }),
       () => h.store.setUnsaved(any(), next(3) === 0),
       // What a page keeps (a small state, one with where it was scrolled, one that is only that, none, one that is over the limit and is refused): the saved states of the history stay in step with its entries whatever comes.
-      () => h.store.setPageState(any(), pick<unknown>([{ n: next(5) }, { n: next(5), scroll: { top: next(900), left: 0 } }, { scroll: { top: next(900) } }, null, { pad: 'x'.repeat(LIMITS.pageStateBytes) }])),
+      () =>
+        h.store.setPageState(
+          any(),
+          pick<unknown>([
+            { n: next(5) },
+            { n: next(5), scroll: { top: next(900), left: 0 } },
+            { scroll: { top: next(900) } },
+            null,
+            { pad: 'x'.repeat(LIMITS.pageStateBytes) },
+          ]),
+        ),
       () => h.store.markAttention(any(), pick(['warning', 'error', false] as const)),
       () => h.store.consumeReveal(any(), next(40)),
       () => h.store.setKeepAlive({ cap: pick([1, 2, 3, 5, null]) }),
       () => {
-        h.world.changed(); 
+        h.world.changed();
       },
     ];
 
@@ -111,7 +137,9 @@ describe('4000 random operations', () => {
 
       const bad = problems(h);
       if (bad.length > 0) {
-        throw new Error(`step ${i}, operation ${k}: ${bad.join('; ')}\n${JSON.stringify(h.state().order)}`);
+        throw new Error(
+          `step ${i}, operation ${k}: ${bad.join('; ')}\n${JSON.stringify(h.state().order)}`,
+        );
       }
 
       expect(h.state().active === null).toBe(h.ids().length === 0);
@@ -120,7 +148,10 @@ describe('4000 random operations', () => {
       }
 
       if (i % 50 === 0) {
-        const again = restoreTabs(JSON.parse(JSON.stringify(h.store.serialise())), { contributions: h.world.contributions, onError: () => undefined });
+        const again = restoreTabs(JSON.parse(JSON.stringify(h.store.serialise())), {
+          contributions: h.world.contributions,
+          onError: () => undefined,
+        });
         if (h.ids().length === 0) {
           // A strip the user emptied is saved as nothing, and a window restored from nothing starts as a new one.
           expect(again).toMatchObject({ ok: false, reason: 'empty' });
@@ -161,7 +192,10 @@ describe('3000 random operations over singletons and ordinary pages (CO-20)', ()
       const any = () => pick(ids);
       const op = next(11);
       if (op < 5) {
-        h.store.open(pick(destinations), { how: pick(hows), source: pick(['link', 'menu', 'search', 'api']) });
+        h.store.open(pick(destinations), {
+          how: pick(hows),
+          source: pick(['link', 'menu', 'search', 'api']),
+        });
       } else if (op === 5 && ids.length > 1) {
         h.store.close(any(), { confirmed: true });
       } else if (op === 6) {
@@ -183,5 +217,63 @@ describe('3000 random operations over singletons and ordinary pages (CO-20)', ()
 
       expect(h.active() === null).toBe(h.ids().length === 0);
     }
+  });
+});
+
+describe('an answer that comes late', () => {
+  // Invariant: what was asked for at one place and ends at another never changes the tab on screen, whatever happened in between. A press remembers its place; a change of connection remembers its tab.
+  it('never changes the tab on screen unless the person is still where they asked', () => {
+    const { next, pick } = generator(777);
+    const h = boot();
+    const places: readonly Destination[] = [
+      cloudPage('instances'),
+      cloudPage('buckets'),
+      hostPage('settings'),
+      hostPage('plugins'),
+      ...['one', 'two', 'three'].map((connection) => stackPage('services', { connection })),
+    ];
+    const waiting: Array<{
+      readonly tab: string;
+      readonly moves: number;
+      readonly visit: number;
+      readonly to: Destination;
+    }> = [];
+    let left = 0;
+    let stayed = 0;
+    for (let step = 0; step < 2000; step += 1) {
+      const { active, activeVisit, order, tabs } = h.state();
+      const asked = next(3) === 0 ? (next(2) === 0 ? waiting.shift() : waiting.pop()) : undefined;
+      if (asked !== undefined) {
+        const here =
+          active === asked.tab &&
+          tabs[active]?.moves === asked.moves &&
+          activeVisit === asked.visit;
+        h.store.open(asked.to, { how: pick(['smart', 'new', 'background']), follow: asked });
+        if (active !== asked.tab || activeVisit !== asked.visit) {
+          expect(h.active(), `step ${String(step)}`).toBe(active);
+          left += 1;
+        } else if (here) {
+          stayed += 1;
+        }
+      } else if (active !== null && next(3) === 0) {
+        waiting.push({
+          tab: active,
+          moves: tabs[active]?.moves ?? 0,
+          visit: activeVisit,
+          to: pick(places),
+        });
+      } else {
+        pick([
+          () => h.store.open(pick(places), { how: pick(['smart', 'new', 'background']) }),
+          () => h.store.activate(pick(order)),
+          () => (order.length > 2 ? h.store.close(pick(order)) : undefined),
+        ])();
+      }
+
+      expect(problems(h), `step ${String(step)}`).toEqual([]);
+    }
+
+    expect(left).toBeGreaterThan(100);
+    expect(stayed).toBeGreaterThan(20);
   });
 });

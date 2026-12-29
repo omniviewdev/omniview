@@ -31,6 +31,8 @@ export type HostConnection = {
   readonly labels?: Readonly<Record<string, string>> | undefined;
   /** What a person reads. Never empty and never the key. */
   readonly name: string;
+  /** What a person reads where another connection has its name (`labels.ts`, `labelOf`). Absent: the name. */
+  readonly label?: string | undefined;
   /** The host gave it no name: `name` is then a placeholder a person reads, and says nothing of what a page calls the connection. Absent when it has one. */
   readonly unnamed?: true | undefined;
   /** The name the source gave it, when a person's own name is `name`'s (LH8): what the window offers to give back. Cut as a name is. Absent when nobody named the connection. */

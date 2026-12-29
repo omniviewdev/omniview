@@ -21,6 +21,8 @@ export type StaticPage = {
   readonly path: readonly string[];
   /** The connection the page is read in, which a tab that reads like another is told apart by. */
   readonly scope?: string | undefined;
+  /** The group it is in, which tells it apart before the connection does. */
+  readonly group?: string | undefined;
   /** What the page is about, by the keys the window's visual store knows it by: the tab draws it in place of the page's glyph. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, as the host's registration would say it (`TabContext`): the plugin, the connection and the resource. */
@@ -48,12 +50,28 @@ export function staticTabs(pages: readonly StaticPage[], active = 0): TabsStore 
         const page = pages[Number(route.contribution.slice(1))];
         return page === undefined
           ? undefined
-          : { title: page.title, icon: page.icon, path: page.path, pluginName: 'Acme', scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope }, facets: page.scope === undefined ? [] : [page.scope], subject: page.subject, context: page.context };
+          : {
+              title: page.title,
+              icon: page.icon,
+              path: page.path,
+              pluginName: 'Acme',
+              scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope },
+              facets: [page.group, page.scope].filter((facet) => facet !== undefined),
+              subject: page.subject,
+              context: page.context,
+            };
       },
       home: () => ({ plugin: PLUGIN, contribution: 'p0' }),
     },
   });
-  pages.slice(1).forEach((_page, index) => store.open({ route: { plugin: PLUGIN, contribution: `p${String(index + 1)}` } }, { how: 'new' }));
+  pages
+    .slice(1)
+    .forEach((_page, index) =>
+      store.open(
+        { route: { plugin: PLUGIN, contribution: `p${String(index + 1)}` } },
+        { how: 'new' },
+      ),
+    );
   store.goto(active + 1);
   return store;
 }
@@ -85,7 +103,38 @@ type StaticShellProps = {
 };
 
 /** The shell with the same page in every tab. */
-export function StaticShell({ registration, tabs, onNewTab, onSelectRail, onCloseWindow, panel, palette, notices, settings, tabLabels, activity, children }: StaticShellProps) {
-  const [store] = useState(() => tabs ?? staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]));
-  return <Shell registration={registration} tabs={store} renderPage={() => <>{children}</>} empty={null} onNewTab={onNewTab} onSelectRail={onSelectRail} onCloseWindow={onCloseWindow} panel={panel} palette={palette} notices={notices} settings={settings} tabLabels={tabLabels} activity={activity} />;
+export function StaticShell({
+  registration,
+  tabs,
+  onNewTab,
+  onSelectRail,
+  onCloseWindow,
+  panel,
+  palette,
+  notices,
+  settings,
+  tabLabels,
+  activity,
+  children,
+}: StaticShellProps) {
+  const [store] = useState(
+    () => tabs ?? staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]),
+  );
+  return (
+    <Shell
+      registration={registration}
+      tabs={store}
+      renderPage={() => <>{children}</>}
+      empty={null}
+      onNewTab={onNewTab}
+      onSelectRail={onSelectRail}
+      onCloseWindow={onCloseWindow}
+      panel={panel}
+      palette={palette}
+      notices={notices}
+      settings={settings}
+      tabLabels={tabLabels}
+      activity={activity}
+    />
+  );
 }

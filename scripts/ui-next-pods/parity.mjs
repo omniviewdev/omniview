@@ -6,15 +6,73 @@ import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { converge } from './agreement.mjs';
 import { compareCounts, countLines } from './counts.mjs';
-import { compareDeployment, compareDetail, compareGone, DETAIL_DEPLOYMENT, DETAIL_POD, deploymentHref, detailHref, expectedDeployment, expectedDetail, goneDeployment, linkTo } from './detail.mjs';
+import {
+  compareDeployment,
+  compareDetail,
+  compareGone,
+  DETAIL_DEPLOYMENT,
+  DETAIL_POD,
+  deploymentHref,
+  detailHref,
+  expectedDeployment,
+  expectedDetail,
+  goneDeployment,
+  linkTo,
+} from './detail.mjs';
 import { openState, stateTrigger } from './filter-picker.mjs';
-import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
-import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
+import {
+  compareLanding,
+  LANDING_TAB,
+  LANDING_TABLE,
+  listedProblems,
+  readLanding,
+} from './landing.mjs';
+import {
+  busyPod,
+  busyRate,
+  busyReplayed,
+  compareEnded,
+  compareLogs,
+  compareRate,
+  compareRepress,
+  compareTabName,
+  expectedLogs,
+  LOGS_BUSY,
+  LOGS_JOB,
+  LOGS_RUNNING,
+  readStrip,
+  READY_SECONDS,
+  TELLING_SAMPLES,
+  waitProcessMs,
+  withOwnedPod,
+} from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
-import { compareAttention, compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
+import {
+  compareAttention,
+  compareOverview,
+  expectedOverview,
+  frameProblems,
+  isSettled,
+  loadingFrames,
+  readOverview,
+  shortVersion,
+} from './overview.mjs';
 import { compareProblems, LONGEST_WAIT_MS, readProblemsDom } from './problems.mjs';
-import { compareSorted, deploymentsByAge, directionOf, opposite, podsByRestarts, sortCanBeTold } from './sort.mjs';
-import { APISERVICE, AVAILABLE_JSONPATH, compareAvailability, compareFacts, refusedRequests } from './unavailable.mjs';
+import {
+  compareSorted,
+  deploymentsByAge,
+  directionOf,
+  opposite,
+  podsByRestarts,
+  sortCanBeTold,
+} from './sort.mjs';
+import {
+  APISERVICE,
+  AVAILABLE_JSONPATH,
+  compareAvailability,
+  compareFacts,
+  refusedRequests,
+} from './unavailable.mjs';
 
 const run = promisify(execFile);
 
@@ -39,11 +97,18 @@ export async function readPage(page) {
     const state = root?.getAttribute('data-ov-state') ?? null;
     const body = root?.querySelector('[data-ov-part=body]') ?? null;
     const status = body?.querySelector('[role=status]') ?? null;
-    const message = state === null || state === 'ready' ? '' : read(body?.querySelector('[role=alert]')) || status?.getAttribute('aria-label') || read(status);
+    const message =
+      state === null || state === 'ready'
+        ? ''
+        : read(body?.querySelector('[role=alert]')) ||
+          status?.getAttribute('aria-label') ||
+          read(status);
     const count = text(root?.querySelector('[data-ov-part=footer] [data-ov-cluster=lead]')) || null;
     // The shell's scope lane: one face for each scope, drawn `<what>: <value>`: the glyph, then an element that holds two spans, the word and the text. A face the host made a control (HM1) is a button with a chevron after that element, so it
     // is the second child, which is the last of a face that is only text.
-    const faces = [...document.querySelectorAll('[data-shell-part=lane] [data-shell-part=scopeFace]')].map((face) => ({
+    const faces = [
+      ...document.querySelectorAll('[data-shell-part=lane] [data-shell-part=scopeFace]'),
+    ].map((face) => ({
       what: text(face.children[1]?.firstElementChild).replace(/:$/, ''),
       value: text(face.children[1]?.lastElementChild),
     }));
@@ -56,13 +121,16 @@ export async function readPage(page) {
         return namespace === '' ? name : `${namespace}/${name}`;
       })
       .sort();
-    const options = document.querySelector('[role="group"][aria-label="Status values"]')?.querySelectorAll('[data-ov-part="filter-option"]');
-    const filters = options === undefined
-      ? [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map(text)
-      : [...options].map((option) => {
-          const label = text(option.querySelector('[data-ov-part="option-label"]'));
-          return `${label === 'Any status' ? 'All' : label} ${text(option.querySelector('[data-ov-part="option-count"]'))}`;
-        });
+    const options = document
+      .querySelector('[role="group"][aria-label="Status values"]')
+      ?.querySelectorAll('[data-ov-part="filter-option"]');
+    const filters =
+      options === undefined
+        ? [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map(text)
+        : [...options].map((option) => {
+            const label = text(option.querySelector('[data-ov-part="option-label"]'));
+            return `${label === 'Any status' ? 'All' : label} ${text(option.querySelector('[data-ov-part="option-count"]'))}`;
+          });
     return {
       state,
       message,
@@ -78,7 +146,10 @@ export async function readPage(page) {
 
 // `timeoutMs` is how long the process may run: kubectl's calls are short, and the one that waits for a Pod to be Ready is given more than the wait it carries (logs.mjs, `waitProcessMs`).
 export async function kubectl(kubeconfig, args, { timeoutMs = 60_000 } = {}) {
-  const { stdout } = await run('kubectl', ['--kubeconfig', kubeconfig, ...args], { encoding: 'utf8', timeout: timeoutMs });
+  const { stdout } = await run('kubectl', ['--kubeconfig', kubeconfig, ...args], {
+    encoding: 'utf8',
+    timeout: timeoutMs,
+  });
   return stdout;
 }
 
@@ -101,7 +172,7 @@ const WINDOW = { width: 1440, height: 4000 };
 
 const WINDOW_SERVICE = 'github.com/omniviewdev/omniview/backend/window.Service';
 
-// Nothing saved for the host's main window: what a first run of the app finds. Since S3a the host keeps the window's session (its tabs, the rail's choice, the panel) in its window service, and every page
+// Nothing saved for the host's main window: what a first run of the app finds. Since S3a the host keeps the window's session (its tabs, the panel) in its window service, and every page
 // the check opens is that one window: a page that a case left behind would be restored by the next, so each case starts from a first run. A page that was just closed may still have a write on its way
 // (the saver's quiet time, then the call): it lands first, or it would replace what is forgotten here. (The slot holds JSON, and JSON `null` is no session.)
 async function forgetSession(baseURL) {
@@ -109,10 +180,20 @@ async function forgetSession(baseURL) {
   const response = await fetch(new URL('/wails/runtime', baseURL), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-wails-client-id': 'pods-check' },
-    body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-forget-${String(Date.now())}`, methodName: `${WINDOW_SERVICE}.SaveState`, args: ['main', 'session', 'null'] } }),
+    body: JSON.stringify({
+      object: 0,
+      method: 0,
+      args: {
+        'call-id': `pods-forget-${String(Date.now())}`,
+        methodName: `${WINDOW_SERVICE}.SaveState`,
+        args: ['main', 'session', 'null'],
+      },
+    }),
   });
   if (!response.ok) {
-    throw new Error(`the window's saved session could not be forgotten: ${String(response.status)} ${await response.text()}`);
+    throw new Error(
+      `the window's saved session could not be forgotten: ${String(response.status)} ${await response.text()}`,
+    );
   }
 }
 
@@ -160,7 +241,9 @@ export async function openPods(browser, baseURL, kubeconfig, options = {}) {
 // The press on the plugin's row, on a window that is open. A check that has to hear the page from its first request opens the window (`openWindow`), attaches what it listens with, and then presses the row (`checkUnavailableGroup`).
 // Returns whether there was a row to press.
 export async function openPluginPage(page) {
-  const row = page.getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: /^Kubernetes/ });
+  const row = page
+    .getByRole('region', { name: 'Plugins you can open' })
+    .getByRole('button', { name: /^Kubernetes/ });
   try {
     await row.click({ timeout: 20_000 });
     return true;
@@ -171,7 +254,10 @@ export async function openPluginPage(page) {
 }
 
 // The sidebar has a pane named as the landing's table is, so the table is the one inside the plugin's page.
-const landingTable = (page) => page.getByRole('region', { name: LANDING_TAB, exact: true }).getByRole('region', { name: LANDING_TABLE, exact: true });
+const landingTable = (page) =>
+  page
+    .getByRole('region', { name: LANDING_TAB, exact: true })
+    .getByRole('region', { name: LANDING_TABLE, exact: true });
 
 // The plugin's landing, once its row is pressed: the table of its connections is drawn (a region named for it, landing.mjs), where the plugin's row opened another page, the host's own page of a plugin that did not load (an alert, "Couldn't load Kubernetes": what
 // a plugin installed without its bundle opens). Whichever is drawn first settles it; a page that draws neither within `timeoutMs` is not the landing. Returns whether the landing is on screen.
@@ -192,7 +278,12 @@ export async function landingIsUp(page, timeoutMs = 20_000) {
 export async function readLandingDom(page) {
   return page.evaluate((label) => {
     const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
-    const region = [...document.querySelectorAll('[role=region]')].find((candidate) => candidate.getAttribute('aria-label') === label && candidate.getClientRects().length > 0 && candidate.querySelector('table') !== null);
+    const region = [...document.querySelectorAll('[role=region]')].find(
+      (candidate) =>
+        candidate.getAttribute('aria-label') === label &&
+        candidate.getClientRects().length > 0 &&
+        candidate.querySelector('table') !== null,
+    );
     const table = region?.querySelector('table') ?? null;
     if (table === null) {
       return null;
@@ -200,7 +291,10 @@ export async function readLandingDom(page) {
 
     return {
       heads: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)),
-      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({ name: norm(row.querySelector('td a')?.textContent), cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)) })),
+      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({
+        name: norm(row.querySelector('td a')?.textContent),
+        cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)),
+      })),
     };
   }, LANDING_TABLE);
 }
@@ -237,7 +331,11 @@ async function readOpenedLanding(page, { context, version, timeoutMs }) {
   } while (problems.length > 0 && Date.now() < deadline);
 
   if (problems.length > 0) {
-    throw new ParityError('LANDING_MISMATCH', `${problems.join('; ')}; the landing's table said ${JSON.stringify(read)}, read for ${String(timeoutMs / 1000)} s`, { problems, landing: read });
+    throw new ParityError(
+      'LANDING_MISMATCH',
+      `${problems.join('; ')}; the landing's table said ${JSON.stringify(read)}, read for ${String(timeoutMs / 1000)} s`,
+      { problems, landing: read },
+    );
   }
 
   return read.find((candidate) => candidate.name === context);
@@ -284,7 +382,10 @@ export async function checkParity({ browser, baseURL, kubeconfig, timeoutMs = 30
   const oracle = (await oracleRows(kubeconfig)).map((row) => row.name);
   const gaps = fixtureGaps(oracle);
   if (gaps.length > 0) {
-    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps, oracle });
+    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, {
+      gaps,
+      oracle,
+    });
   }
 
   const page = await openPods(browser, baseURL, kubeconfig);
@@ -301,22 +402,38 @@ async function agreeWithKubectl(page, kubeconfig, timeoutMs) {
   const result = await converge({
     kubectl: () => oracleRows(kubeconfig),
     readPage: async () => {
-      if (await trigger.isVisible() && await trigger.isEnabled()) await openState(page);
+      if ((await trigger.isVisible()) && (await trigger.isEnabled())) await openState(page);
       return readPage(page);
     },
     timeoutMs,
   });
-  if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+  if ((await trigger.isVisible()) && (await trigger.getAttribute('aria-expanded')) === 'true')
+    await page.keyboard.press('Escape');
   if (!result.agreed) {
     const names = result.after.map((row) => row.name);
-    const changed = result.changing.length > 0 ? `; kubectl changed ${result.changing.join(', ')} between its two reads of the last comparison, so that Pod may read either way` : '';
+    const changed =
+      result.changing.length > 0
+        ? `; kubectl changed ${result.changing.join(', ')} between its two reads of the last comparison, so that Pod may read either way`
+        : '';
     throw new ParityError(
       'PAGE_MISMATCH',
       `${result.problems.join('; ')}; page status ${JSON.stringify(result.read.status)}; ${String(result.attempt)} comparisons in ${String(timeoutMs / 1000)} s, each with kubectl read before and after the page${changed}`,
-      { diff: diffNames(result.read.names, names), status: result.read.status, pageNames: result.read.names, oracle: names, read: result.read, attempts: result.attempt },
+      {
+        diff: diffNames(result.read.names, names),
+        status: result.read.status,
+        pageNames: result.read.names,
+        oracle: names,
+        read: result.read,
+        attempts: result.attempt,
+      },
     );
   }
-  return { oracle: result.matched.names, status: result.read.status, read: result.read, expected: { count: result.matched.count, filters: result.matched.filters } };
+  return {
+    oracle: result.matched.names,
+    status: result.read.status,
+    read: result.read,
+    expected: { count: result.matched.count, filters: result.matched.filters },
+  };
 }
 
 // The Overview, the page a connection opens on (HM3c; plugin PR #287). The window is opened as the native app opens it, the plugin's row is pressed and the connection is pressed in the plugin's landing; the page is read the way a person reads it, in the page's own
@@ -330,29 +447,64 @@ function installOverviewRecorder(intervalMs) {
   const rowsOf = (card) => {
     const table = card.querySelector('table');
     if (table !== null) {
-      return { kind: 'table', head: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)), rows: [...table.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent))) };
+      return {
+        kind: 'table',
+        head: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)),
+        rows: [...table.querySelectorAll('tbody tr')].map((row) =>
+          [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)),
+        ),
+      };
     }
 
     const list = card.querySelector('[data-ov-part=list-rows]');
     if (list !== null) {
-      return { kind: 'list', rows: [...list.querySelectorAll('[data-ov-part=list-row]')].map((row) => [norm(row.querySelector('[data-ov-part=title]')?.textContent), norm(row.querySelector('[data-ov-part=detail]')?.textContent)]) };
+      return {
+        kind: 'list',
+        rows: [...list.querySelectorAll('[data-ov-part=list-row]')].map((row) => [
+          norm(row.querySelector('[data-ov-part=title]')?.textContent),
+          norm(row.querySelector('[data-ov-part=detail]')?.textContent),
+        ]),
+      };
     }
 
     const pairs = card.querySelector('[data-ov-part=key-value]');
     return pairs === null
       ? { kind: 'none', rows: [] }
-      : { kind: 'kv', rows: [...pairs.querySelectorAll('[data-ov-part=row]')].map((row) => [norm(row.querySelector('[data-ov-part=label]')?.textContent), norm(row.querySelector('[data-ov-part=value]')?.textContent)]) };
+      : {
+          kind: 'kv',
+          rows: [...pairs.querySelectorAll('[data-ov-part=row]')].map((row) => [
+            norm(row.querySelector('[data-ov-part=label]')?.textContent),
+            norm(row.querySelector('[data-ov-part=value]')?.textContent),
+          ]),
+        };
   };
   const read = () => {
-    const slot = [...document.querySelectorAll('[data-page-slot]')].find((candidate) => candidate.getClientRects().length > 0) ?? null;
+    const slot =
+      [...document.querySelectorAll('[data-page-slot]')].find(
+        (candidate) => candidate.getClientRects().length > 0,
+      ) ?? null;
     return {
-      tabs: [...document.querySelectorAll('[role=tablist][aria-label="Open tabs"] [role=tab]')].map((tab) => ({ title: norm(tab.textContent), name: tab.getAttribute('aria-label') ?? '', selected: tab.getAttribute('aria-selected') === 'true' })),
-      headings: [...(slot?.querySelectorAll('h1') ?? [])].map((heading) => norm(heading.textContent)),
-      current: [...document.querySelectorAll('[role=tree] [role=treeitem][aria-selected=true]')].map((item) => norm(item.querySelector('[data-ov-clip]')?.textContent ?? item.textContent)),
+      tabs: [...document.querySelectorAll('[role=tablist][aria-label="Open tabs"] [role=tab]')].map(
+        (tab) => ({
+          title: norm(tab.textContent),
+          name: tab.getAttribute('aria-label') ?? '',
+          selected: tab.getAttribute('aria-selected') === 'true',
+        }),
+      ),
+      headings: [...(slot?.querySelectorAll('h1') ?? [])].map((heading) =>
+        norm(heading.textContent),
+      ),
+      current: [
+        ...document.querySelectorAll('[role=tree] [role=treeitem][aria-selected=true]'),
+      ].map((item) => norm(item.querySelector('[data-ov-clip]')?.textContent ?? item.textContent)),
       sections: [...(slot?.querySelectorAll('[data-detail-section]') ?? [])].map((card) => ({
         id: card.getAttribute('data-detail-section') ?? '',
         title: norm(card.querySelector('[data-ov-part=heading]')?.textContent),
-        countText: norm(card.querySelector(':scope > [data-ov-part=lane] > [data-ov-part=group] > [data-ov-part=count-box]')?.textContent),
+        countText: norm(
+          card.querySelector(
+            ':scope > [data-ov-part=lane] > [data-ov-part=group] > [data-ov-part=count-box]',
+          )?.textContent,
+        ),
         ...rowsOf(card),
       })),
     };
@@ -392,10 +544,21 @@ const OVERVIEW_SAMPLE_MS = 10;
 
 // What does not change while the check runs, asked of the cluster once: the server's version (`kubectl version`) and the address of the API server in the kubeconfig for the current context.
 async function oracleFacts(kubeconfig) {
-  const version = JSON.parse(await kubectl(kubeconfig, ['version', '-o', 'json'])).serverVersion?.gitVersion;
-  const server = (await kubectl(kubeconfig, ['config', 'view', '--minify', '-o', 'jsonpath={.clusters[0].cluster.server}'])).trim();
+  const version = JSON.parse(await kubectl(kubeconfig, ['version', '-o', 'json'])).serverVersion
+    ?.gitVersion;
+  const server = (
+    await kubectl(kubeconfig, [
+      'config',
+      'view',
+      '--minify',
+      '-o',
+      'jsonpath={.clusters[0].cluster.server}',
+    ])
+  ).trim();
   if (typeof version !== 'string' || version === '') {
-    throw new Error('kubectl says nothing of the server\'s version: the check cannot compare the Cluster section');
+    throw new Error(
+      "kubectl says nothing of the server's version: the check cannot compare the Cluster section",
+    );
   }
 
   return { version, server };
@@ -405,7 +568,13 @@ async function oracleFacts(kubeconfig) {
 async function oracleOverview(kubeconfig) {
   const [pods, workloads, cluster] = await Promise.all([
     oracleRows(kubeconfig),
-    kubectl(kubeconfig, ['get', 'deployments,statefulsets,daemonsets,jobs,cronjobs', '-A', '-o', 'json']),
+    kubectl(kubeconfig, [
+      'get',
+      'deployments,statefulsets,daemonsets,jobs,cronjobs',
+      '-A',
+      '-o',
+      'json',
+    ]),
     kubectl(kubeconfig, ['get', 'nodes,namespaces', '-o', 'json']),
   ]);
   return { pods, objects: [...JSON.parse(workloads).items, ...JSON.parse(cluster).items] };
@@ -416,22 +585,49 @@ async function connectionIdentity({ baseURL, kubeconfig }) {
   try {
     return await expectedLane({ baseURL, kubeconfig });
   } catch {
-    return { context: (await kubectl(kubeconfig, ['config', 'current-context'])).trim(), id: undefined };
+    return {
+      context: (await kubectl(kubeconfig, ['config', 'current-context'])).trim(),
+      id: undefined,
+    };
   }
 }
 
 // What the Problems tool and the Overview's Needs attention say of the cluster (C6): `expected`, the faults written in problems.mjs, each once, and nothing else; none on a new cluster. With faults expected the cluster must hold the fixture,
 // and it is read only once the longest wait of the checks has passed since its Pods were made, so that a fault too many has had its time to show. Both are read twice, a moment apart, and both readings have to agree with the list.
 // Throws ParityError('FIXTURE_MISSING') as the Overview check does, and ParityError('PROBLEMS_MISMATCH') with what `compareProblems` and `compareAttention` found.
-export async function checkProblems({ browser, baseURL, kubeconfig, expected, timeoutMs = 90_000 }) {
+export async function checkProblems({
+  browser,
+  baseURL,
+  kubeconfig,
+  expected,
+  timeoutMs = 90_000,
+}) {
   if (expected.length > 0) {
     const gaps = fixtureGaps((await oracleRows(kubeconfig)).map((row) => row.name));
     if (gaps.length > 0) {
-      throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps });
+      throw new ParityError(
+        'FIXTURE_MISSING',
+        `the cluster lacks the fixture: ${gaps.join('; ')}`,
+        { gaps },
+      );
     }
 
-    const made = Date.parse((await kubectl(kubeconfig, ['get', 'pod', 'unschedulable', '-n', 'checkout', '-o', 'jsonpath={.metadata.creationTimestamp}'])).trim());
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, made + LONGEST_WAIT_MS - Date.now())));
+    const made = Date.parse(
+      (
+        await kubectl(kubeconfig, [
+          'get',
+          'pod',
+          'unschedulable',
+          '-n',
+          'checkout',
+          '-o',
+          'jsonpath={.metadata.creationTimestamp}',
+        ])
+      ).trim(),
+    );
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(0, made + LONGEST_WAIT_MS - Date.now())),
+    );
   }
 
   const page = await openWindow(browser, baseURL);
@@ -448,7 +644,17 @@ export async function checkProblems({ browser, baseURL, kubeconfig, expected, ti
     const look = async () => {
       const read = await page.evaluate(readProblemsDom);
       const overview = readOverview(await page.evaluate(() => window.__overview.read()));
-      return { read, overview, problems: read === null ? ['problems: the tool is not drawn'] : [...compareProblems(read, expected), ...compareAttention(overview.attention, expected)] };
+      return {
+        read,
+        overview,
+        problems:
+          read === null
+            ? ['problems: the tool is not drawn']
+            : [
+                ...compareProblems(read, expected),
+                ...compareAttention(overview.attention, expected),
+              ],
+      };
     };
     const deadline = Date.now() + timeoutMs;
     let agreed = 0;
@@ -482,11 +688,20 @@ export async function checkProblems({ browser, baseURL, kubeconfig, expected, ti
 // when the landing does not list the connection or does not say what kubectl says of it.
 // Returns the settled reading, the page kubectl says, the connection's identity, what the sampling saw (`frames`: samples, distinct readings, the frames and samples with a row that was Loading, the time the page settled) and the landing's row for the connection
 // (`landing`: its name, its state and its version; undefined when the plugin's row did not open a landing).
-export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 30_000, intervalMs = OVERVIEW_SAMPLE_MS }) {
+export async function checkOverview({
+  browser,
+  baseURL,
+  kubeconfig,
+  timeoutMs = 30_000,
+  intervalMs = OVERVIEW_SAMPLE_MS,
+}) {
   const listed = (await oracleRows(kubeconfig)).map((row) => row.name);
   const gaps = fixtureGaps(listed);
   if (gaps.length > 0) {
-    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps, oracle: listed });
+    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, {
+      gaps,
+      oracle: listed,
+    });
   }
 
   const facts = await oracleFacts(kubeconfig);
@@ -510,7 +725,14 @@ export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 
       const before = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts });
       const reading = readOverview(await readDom());
       const after = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts });
-      return { read: reading, expected: after, problems: JSON.stringify(before) === JSON.stringify(after) ? compareOverview(reading, after, identity) : ['the cluster changed while the page was read'] };
+      return {
+        read: reading,
+        expected: after,
+        problems:
+          JSON.stringify(before) === JSON.stringify(after)
+            ? compareOverview(reading, after, identity)
+            : ['the cluster changed while the page was read'],
+      };
     };
     let attempts = 0;
     let result;
@@ -518,7 +740,9 @@ export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 
       attempts += 1;
       // A page that is still checking is polled without kubectl: it is compared once it has settled, and at the deadline whatever it says.
       const look = readOverview(await readDom());
-      result = isSettled(look) ? await compared() : { read: look, expected: undefined, problems: ['the page has not settled'] };
+      result = isSettled(look)
+        ? await compared()
+        : { read: look, expected: undefined, problems: ['the page has not settled'] };
       if (result.problems.length > 0 && Date.now() < deadline) {
         await page.waitForTimeout(result.expected === undefined ? 50 : 150);
       }
@@ -534,10 +758,23 @@ export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 
       window.__overview.stop();
       return { frames: window.__overview.frames, samples: window.__overview.samples() };
     });
-    const frames = recorded.frames.map(({ at, count, dom }) => ({ at, count, read: readOverview(dom) }));
+    const frames = recorded.frames.map(({ at, count, dom }) => ({
+      at,
+      count,
+      read: readOverview(dom),
+    }));
     const settledAt = frames.find((frame) => isSettled(frame.read))?.at;
-    const seen = { samples: recorded.samples, distinct: frames.length, loading: loadingFrames(frames), settledAt };
-    const broken = frames.flatMap((frame) => frameProblems(frame.read).map((problem) => `${problem} (${String(frame.at)} ms after the press)`));
+    const seen = {
+      samples: recorded.samples,
+      distinct: frames.length,
+      loading: loadingFrames(frames),
+      settledAt,
+    };
+    const broken = frames.flatMap((frame) =>
+      frameProblems(frame.read).map(
+        (problem) => `${problem} (${String(frame.at)} ms after the press)`,
+      ),
+    );
     if (problems.length > 0) {
       const list = await readPage(page);
       const loaded = broken.length > 0 ? `; while it loaded: ${broken.join('; ')}` : '';
@@ -549,10 +786,21 @@ export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 
     }
 
     if (broken.length > 0) {
-      throw new ParityError('OVERVIEW_LOADING', broken.join('; '), { problems: broken, overview: read, expected, frames: seen });
+      throw new ParityError('OVERVIEW_LOADING', broken.join('; '), {
+        problems: broken,
+        overview: read,
+        expected,
+        frames: seen,
+      });
     }
 
-    const opened = landed ? await readOpenedLanding(page, { context: identity.context, version: shortVersion(facts.version), timeoutMs }) : undefined;
+    const opened = landed
+      ? await readOpenedLanding(page, {
+          context: identity.context,
+          version: shortVersion(facts.version),
+          timeoutMs,
+        })
+      : undefined;
     return { read, expected, identity, frames: seen, landing: opened };
   } finally {
     await page.close();
@@ -577,19 +825,28 @@ const COUNTED = [
 ];
 
 async function oracleCounts(kubeconfig) {
-  const counts = await Promise.all(COUNTED.map(async ({ resource, namespaced }) => countLines(await kubectl(kubeconfig, ['get', resource, ...(namespaced ? ['-A'] : []), '--no-headers']))));
+  const counts = await Promise.all(
+    COUNTED.map(async ({ resource, namespaced }) =>
+      countLines(
+        await kubectl(kubeconfig, ['get', resource, ...(namespaced ? ['-A'] : []), '--no-headers']),
+      ),
+    ),
+  );
   return Object.fromEntries(COUNTED.map(({ label }, index) => [label, counts[index]]));
 }
 
 // The sidebar's rows as a screen reader names them: the label, then what the count says (an estimate is drawn `~11` and named `about 11`: the row's name says the word, the count is drawn).
 async function sidebarRows(page) {
-  return page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem').evaluateAll((rows) =>
-    rows.map((row) => {
-      const drawn = row.querySelector('[data-ov-part="count"]')?.textContent?.trim() ?? '';
-      const said = drawn.startsWith('~') ? `about ${drawn.slice(1)}` : drawn;
-      return `${row.querySelector('[data-ov-part="label"]')?.textContent?.trim() ?? ''} ${said}`.trim();
-    }),
-  );
+  return page
+    .getByRole('navigation', { name: 'Kubernetes resources' })
+    .getByRole('treeitem')
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const drawn = row.querySelector('[data-ov-part="count"]')?.textContent?.trim() ?? '';
+        const said = drawn.startsWith('~') ? `about ${drawn.slice(1)}` : drawn;
+        return `${row.querySelector('[data-ov-part="label"]')?.textContent?.trim() ?? ''} ${said}`.trim();
+      }),
+    );
 }
 
 // Throws ParityError('COUNT_MISMATCH') when the sidebar does not agree with kubectl before the deadline.
@@ -605,7 +862,10 @@ export async function checkCounts({ browser, baseURL, kubeconfig, timeoutMs = 45
       const before = await oracleCounts(kubeconfig);
       rows = await sidebarRows(page);
       expected = await oracleCounts(kubeconfig);
-      problems = JSON.stringify(before) !== JSON.stringify(expected) ? ['the cluster changed while the sidebar was read'] : compareCounts({ rows, expected, open: 'Pods' });
+      problems =
+        JSON.stringify(before) !== JSON.stringify(expected)
+          ? ['the cluster changed while the sidebar was read']
+          : compareCounts({ rows, expected, open: 'Pods' });
     } while (problems.length > 0 && Date.now() < deadline);
     if (problems.length > 0) {
       throw new ParityError('COUNT_MISMATCH', problems.join('; '), { problems, rows, expected });
@@ -618,18 +878,35 @@ export async function checkCounts({ browser, baseURL, kubeconfig, timeoutMs = 45
 
 // Opens a detail page from its kind's list (the click on the object's name link) and polls until the page agrees with `oracle` or the deadline, then throws ParityError('DETAIL_MISMATCH') with the last problems.
 // `listEntry` is the sidebar entry that opens the list when the Pods list is not the page on screen (a name or `undefined`); `what` names the object in a failure.
-async function checkDetailOf({ browser, baseURL, kubeconfig, href, listEntry, oracle, compare, what, timeoutMs }) {
+async function checkDetailOf({
+  browser,
+  baseURL,
+  kubeconfig,
+  href,
+  listEntry,
+  oracle,
+  compare,
+  what,
+  timeoutMs,
+}) {
   const page = await openPods(browser, baseURL, kubeconfig);
   try {
     if (listEntry !== undefined) {
-      await page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem', { name: new RegExp(`^${listEntry}`) }).click({ timeout: timeoutMs });
+      await page
+        .getByRole('navigation', { name: 'Kubernetes resources' })
+        .getByRole('treeitem', { name: new RegExp(`^${listEntry}`) })
+        .click({ timeout: timeoutMs });
     }
 
     const link = page.locator(linkTo(href)).first();
     try {
       await link.waitFor({ timeout: timeoutMs });
     } catch {
-      throw new ParityError('DETAIL_MISMATCH', `${what}: the ${listEntry ?? 'Pods'} list does not link it to its page (${href})`, { problems: ['no link'], href });
+      throw new ParityError(
+        'DETAIL_MISMATCH',
+        `${what}: the ${listEntry ?? 'Pods'} list does not link it to its page (${href})`,
+        { problems: ['no link'], href },
+      );
     }
 
     await link.click();
@@ -646,11 +923,16 @@ async function checkDetailOf({ browser, baseURL, kubeconfig, href, listEntry, or
       if (JSON.stringify(before) !== JSON.stringify(expected)) {
         problems = ['the object changed while the page was read'];
       } else {
-        problems = read.h1 === null ? ['the detail page is not on screen'] : compare(read, expected);
+        problems =
+          read.h1 === null ? ['the detail page is not on screen'] : compare(read, expected);
       }
     } while (problems.length > 0 && Date.now() < deadline);
     if (problems.length > 0) {
-      throw new ParityError('DETAIL_MISMATCH', `${what}: ${problems.join('; ')}`, { problems, read, expected });
+      throw new ParityError('DETAIL_MISMATCH', `${what}: ${problems.join('; ')}`, {
+        problems,
+        read,
+        expected,
+      });
     }
     return { read, expected };
   } finally {
@@ -658,14 +940,25 @@ async function checkDetailOf({ browser, baseURL, kubeconfig, href, listEntry, or
   }
 }
 
-export async function checkDetail({ browser, baseURL, kubeconfig, pod = DETAIL_POD, timeoutMs = 30_000 }) {
+export async function checkDetail({
+  browser,
+  baseURL,
+  kubeconfig,
+  pod = DETAIL_POD,
+  timeoutMs = 30_000,
+}) {
   return checkDetailOf({
     browser,
     baseURL,
     kubeconfig,
     href: detailHref(pod),
     listEntry: undefined,
-    oracle: async () => expectedDetail(JSON.parse(await kubectl(kubeconfig, ['get', 'pod', pod.name, '-n', pod.namespace, '-o', 'json']))),
+    oracle: async () =>
+      expectedDetail(
+        JSON.parse(
+          await kubectl(kubeconfig, ['get', 'pod', pod.name, '-n', pod.namespace, '-o', 'json']),
+        ),
+      ),
     compare: compareDetail,
     what: `${pod.namespace}/${pod.name}`,
     timeoutMs,
@@ -674,14 +967,33 @@ export async function checkDetail({ browser, baseURL, kubeconfig, pod = DETAIL_P
 
 // The generic detail page (K2c-2), opened from the Deployments list: the sidebar's Deployments entry, then the click on the Deployment's name. The page's Details rows (Strategy, Revision, Revision history)
 // and its title must print what `kubectl get deployment -o json` says. A plugin without the generic page has no link to click: the check reports it.
-export async function checkDeploymentDetail({ browser, baseURL, kubeconfig, deployment = DETAIL_DEPLOYMENT, timeoutMs = 30_000 }) {
+export async function checkDeploymentDetail({
+  browser,
+  baseURL,
+  kubeconfig,
+  deployment = DETAIL_DEPLOYMENT,
+  timeoutMs = 30_000,
+}) {
   return checkDetailOf({
     browser,
     baseURL,
     kubeconfig,
     href: deploymentHref(deployment),
     listEntry: 'Deployments',
-    oracle: async () => expectedDeployment(JSON.parse(await kubectl(kubeconfig, ['get', 'deployment', deployment.name, '-n', deployment.namespace, '-o', 'json']))),
+    oracle: async () =>
+      expectedDeployment(
+        JSON.parse(
+          await kubectl(kubeconfig, [
+            'get',
+            'deployment',
+            deployment.name,
+            '-n',
+            deployment.namespace,
+            '-o',
+            'json',
+          ]),
+        ),
+      ),
     compare: compareDeployment,
     what: `${deployment.namespace}/${deployment.name}`,
     timeoutMs,
@@ -691,20 +1003,49 @@ export async function checkDeploymentDetail({ browser, baseURL, kubeconfig, depl
 // A Deployment deleted while its page is open (K2c-2): the check makes its own Deployment (no replicas, so no Pod), opens its page from the Deployments list, deletes it with kubectl and reads the state the page
 // shows: the title `<name> was deleted` over `It no longer exists in namespace <namespace>.` (compareGone). The earlier plugin said `<name> was not found` over a body that said it was deleted. The Deployment is
 // removed whatever happens, and nothing else is touched.
-export async function checkDeploymentGone({ browser, baseURL, kubeconfig, deployment = goneDeployment, timeoutMs = 30_000 }) {
+export async function checkDeploymentGone({
+  browser,
+  baseURL,
+  kubeconfig,
+  deployment = goneDeployment,
+  timeoutMs = 30_000,
+}) {
   const { namespace, name } = deployment;
-  const gone = ['delete', 'deployment', name, '-n', namespace, '--ignore-not-found', '--wait=false'];
+  const gone = [
+    'delete',
+    'deployment',
+    name,
+    '-n',
+    namespace,
+    '--ignore-not-found',
+    '--wait=false',
+  ];
   await kubectl(kubeconfig, gone);
-  await kubectl(kubeconfig, ['create', 'deployment', name, '-n', namespace, '--image=busybox:1.37.0', '--replicas=0']);
+  await kubectl(kubeconfig, [
+    'create',
+    'deployment',
+    name,
+    '-n',
+    namespace,
+    '--image=busybox:1.37.0',
+    '--replicas=0',
+  ]);
   let page;
   try {
     page = await openPods(browser, baseURL, kubeconfig);
-    await page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem', { name: /^Deployments/ }).click({ timeout: timeoutMs });
+    await page
+      .getByRole('navigation', { name: 'Kubernetes resources' })
+      .getByRole('treeitem', { name: /^Deployments/ })
+      .click({ timeout: timeoutMs });
     const link = page.locator(linkTo(deploymentHref(deployment))).first();
     try {
       await link.waitFor({ timeout: timeoutMs });
     } catch {
-      throw new ParityError('GONE_MISMATCH', `${namespace}/${name}: the Deployments list does not link it to its page`, { problems: ['no link'] });
+      throw new ParityError(
+        'GONE_MISMATCH',
+        `${namespace}/${name}: the Deployments list does not link it to its page`,
+        { problems: ['no link'] },
+      );
     }
 
     await link.click();
@@ -716,10 +1057,16 @@ export async function checkDeploymentGone({ browser, baseURL, kubeconfig, deploy
     do {
       await page.waitForTimeout(100);
       read = await readGone(page);
-      problems = read.title === null ? ['the page does not say the Deployment is gone'] : compareGone(read, deployment);
+      problems =
+        read.title === null
+          ? ['the page does not say the Deployment is gone']
+          : compareGone(read, deployment);
     } while (problems.length > 0 && Date.now() < deadline);
     if (problems.length > 0) {
-      throw new ParityError('GONE_MISMATCH', `${namespace}/${name}: ${problems.join('; ')}`, { problems, read });
+      throw new ParityError('GONE_MISMATCH', `${namespace}/${name}: ${problems.join('; ')}`, {
+        problems,
+        read,
+      });
     }
     return { read };
   } finally {
@@ -732,7 +1079,10 @@ export async function checkDeploymentGone({ browser, baseURL, kubeconfig, deploy
 async function readGone(page) {
   return page.evaluate(() => {
     const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
-    const slot = [...document.querySelectorAll('[data-page-slot]')].find((candidate) => candidate.getClientRects().length > 0) ?? document.querySelector('[data-shell-part=page]');
+    const slot =
+      [...document.querySelectorAll('[data-page-slot]')].find(
+        (candidate) => candidate.getClientRects().length > 0,
+      ) ?? document.querySelector('[data-shell-part=page]');
     const state = slot?.querySelector('[role=status]:has(> b)') ?? null;
     return {
       h1: norm(slot?.querySelector('[data-detail-part=header] h1')?.textContent) || null,
@@ -746,12 +1096,19 @@ async function readGone(page) {
 async function readDetail(page) {
   return page.evaluate(() => {
     const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
-    const slot = [...document.querySelectorAll('[data-page-slot]')].find((candidate) => candidate.getClientRects().length > 0) ?? document.querySelector('[data-shell-part=page]');
+    const slot =
+      [...document.querySelectorAll('[data-page-slot]')].find(
+        (candidate) => candidate.getClientRects().length > 0,
+      ) ?? document.querySelector('[data-shell-part=page]');
     const header = slot?.querySelector('[data-detail-part=header]') ?? null;
-    const details = slot?.querySelector('[data-detail-section=details] [data-ov-part=key-value]') ?? null;
+    const details =
+      slot?.querySelector('[data-detail-section=details] [data-ov-part=key-value]') ?? null;
     return {
       h1: header === null ? null : norm(header.querySelector('h1')?.textContent),
-      kv: [...(details?.querySelectorAll('[data-ov-part=row]') ?? [])].map((row) => [norm(row.querySelector('[data-ov-part=label]')?.textContent), norm(row.querySelector('[data-ov-part=value]')?.textContent)]),
+      kv: [...(details?.querySelectorAll('[data-ov-part=row]') ?? [])].map((row) => [
+        norm(row.querySelector('[data-ov-part=label]')?.textContent),
+        norm(row.querySelector('[data-ov-part=value]')?.textContent),
+      ]),
     };
   });
 }
@@ -766,13 +1123,17 @@ export const SORT_CASES = {
     listEntry: undefined,
     header: 'Restarts',
     what: 'the Pods list sorted by Restarts',
-    read: async (kubeconfig) => podsByRestarts(JSON.parse(await kubectl(kubeconfig, ['get', 'pods', '-A', '-o', 'json']))),
+    read: async (kubeconfig) =>
+      podsByRestarts(JSON.parse(await kubectl(kubeconfig, ['get', 'pods', '-A', '-o', 'json']))),
   },
   deployments: {
     listEntry: 'Deployments',
     header: 'Age',
     what: 'the Deployments list sorted by Age',
-    read: async (kubeconfig) => deploymentsByAge(JSON.parse(await kubectl(kubeconfig, ['get', 'deployments', '-A', '-o', 'json']))),
+    read: async (kubeconfig) =>
+      deploymentsByAge(
+        JSON.parse(await kubectl(kubeconfig, ['get', 'deployments', '-A', '-o', 'json'])),
+      ),
   },
 };
 
@@ -781,23 +1142,38 @@ export const SORT_CASES = {
 async function readSortedList(page, header) {
   return page.evaluate((wanted) => {
     const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
-    const slot = [...document.querySelectorAll('[data-page-slot]')].find((candidate) => candidate.getClientRects().length > 0);
+    const slot = [...document.querySelectorAll('[data-page-slot]')].find(
+      (candidate) => candidate.getClientRects().length > 0,
+    );
     const table = slot?.querySelector('table') ?? null;
-    const th = [...(table?.querySelectorAll('thead th') ?? [])].find((candidate) => norm(candidate.textContent) === wanted) ?? null;
+    const th =
+      [...(table?.querySelectorAll('thead th') ?? [])].find(
+        (candidate) => norm(candidate.textContent) === wanted,
+      ) ?? null;
     const rows = [...(table?.querySelectorAll('tbody tr') ?? [])]
       .map((row) => {
         const href = row.querySelector('a[href^="#/kubernetes/"]')?.getAttribute('href') ?? '';
         const query = new URLSearchParams(href.split('?')[1] ?? '');
         const namespace = query.get('namespace');
         const name = query.get('name');
-        return { at: Number(row.getAttribute('aria-rowindex')), id: name === null ? null : namespace === null || namespace === '' ? name : `${namespace}/${name}` };
+        return {
+          at: Number(row.getAttribute('aria-rowindex')),
+          id:
+            name === null
+              ? null
+              : namespace === null || namespace === ''
+                ? name
+                : `${namespace}/${name}`,
+        };
       })
       .filter((row) => row.id !== null)
       .sort((a, b) => a.at - b.at);
     return {
       header: th !== null,
       // The cell may end in a resize handle (a button named "Resize <header> column"): the sort control is the button that holds the header's own word.
-      button: [...(th?.querySelectorAll('button') ?? [])].some((candidate) => norm(candidate.textContent) === wanted),
+      button: [...(th?.querySelectorAll('button') ?? [])].some(
+        (candidate) => norm(candidate.textContent) === wanted,
+      ),
       ariaSort: th?.getAttribute('aria-sort') ?? null,
       ids: rows.map((row) => row.id),
       rowCount: table === null ? 0 : Number(table.getAttribute('aria-rowcount')) - 1,
@@ -814,7 +1190,10 @@ async function settleSorted(page, spec, kubeconfig, wanted, timeoutMs) {
     const before = await spec.read(kubeconfig);
     read = await readSortedList(page, spec.header);
     const after = await spec.read(kubeconfig);
-    problems = read.rowCount < 1 || read.ids.length !== read.rowCount ? ['the list is not fully on screen'] : compareSorted({ ariaSort: read.ariaSort, ids: read.ids, before, after, wanted });
+    problems =
+      read.rowCount < 1 || read.ids.length !== read.rowCount
+        ? ['the list is not fully on screen']
+        : compareSorted({ ariaSort: read.ariaSort, ids: read.ids, before, after, wanted });
   } while (problems.length > 0 && Date.now() < deadline);
   return { read, problems };
 }
@@ -834,32 +1213,52 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
   }
 
   if (!sortCanBeTold(items)) {
-    throw new ParityError('SORT_FIXTURE', `${spec.what}: the cluster's objects have one value in the column (or none): a press cannot be told from no press`, { items });
+    throw new ParityError(
+      'SORT_FIXTURE',
+      `${spec.what}: the cluster's objects have one value in the column (or none): a press cannot be told from no press`,
+      { items },
+    );
   }
 
   const page = await openPods(browser, baseURL, kubeconfig);
   try {
     if (spec.listEntry !== undefined) {
-      await page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem', { name: new RegExp(`^${spec.listEntry}`) }).click({ timeout: timeoutMs });
+      await page
+        .getByRole('navigation', { name: 'Kubernetes resources' })
+        .getByRole('treeitem', { name: new RegExp(`^${spec.listEntry}`) })
+        .click({ timeout: timeoutMs });
     }
 
-    const header = page.locator('[data-page-slot]:visible').first().getByRole('columnheader', { name: new RegExp(`^${spec.header}`) });
-    const fail = (message, detail) => new ParityError('SORT_MISMATCH', `${spec.what}: ${message}`, detail);
+    const header = page
+      .locator('[data-page-slot]:visible')
+      .first()
+      .getByRole('columnheader', { name: new RegExp(`^${spec.header}`) });
+    const fail = (message, detail) =>
+      new ParityError('SORT_MISMATCH', `${spec.what}: ${message}`, detail);
 
     // Before any press: the list is on screen and the column has a button and is not the sort in force (the list opens on Name).
     const deadline = Date.now() + timeoutMs;
     let initial = await readSortedList(page, spec.header);
-    while ((initial.rowCount < 1 || initial.ids.length !== initial.rowCount) && Date.now() < deadline) {
+    while (
+      (initial.rowCount < 1 || initial.ids.length !== initial.rowCount) &&
+      Date.now() < deadline
+    ) {
       await page.waitForTimeout(100);
       initial = await readSortedList(page, spec.header);
     }
 
     if (!initial.header || !initial.button) {
-      throw fail(`the ${spec.header} header has no sort button (header ${String(initial.header)}, button ${String(initial.button)}, ${String(initial.ids.length)} rows)`, { initial });
+      throw fail(
+        `the ${spec.header} header has no sort button (header ${String(initial.header)}, button ${String(initial.button)}, ${String(initial.ids.length)} rows)`,
+        { initial },
+      );
     }
 
     if (initial.ariaSort !== 'none') {
-      throw fail(`before any press the ${spec.header} column says aria-sort ${JSON.stringify(initial.ariaSort)}, wanted "none"`, { initial });
+      throw fail(
+        `before any press the ${spec.header} column says aria-sort ${JSON.stringify(initial.ariaSort)}, wanted "none"`,
+        { initial },
+      );
     }
 
     const sortButton = header.getByRole('button', { name: spec.header, exact: true });
@@ -873,10 +1272,19 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
     await sortButton.click({ timeout: timeoutMs });
     const second = await settleSorted(page, spec, kubeconfig, opposite(direction), timeoutMs);
     if (second.problems.length > 0) {
-      throw fail(`second press (after ${direction}): ${second.problems.join('; ')}`, { initial, first: first.read, second: second.read });
+      throw fail(`second press (after ${direction}): ${second.problems.join('; ')}`, {
+        initial,
+        first: first.read,
+        second: second.read,
+      });
     }
 
-    return { initial, first: { direction, ids: first.read.ids }, second: { direction: directionOf(second.read.ariaSort), ids: second.read.ids }, header: spec.header };
+    return {
+      initial,
+      first: { direction, ids: first.read.ids },
+      second: { direction: directionOf(second.read.ariaSort), ids: second.read.ids },
+      header: spec.header,
+    };
   } finally {
     await page.close();
   }
@@ -893,15 +1301,28 @@ export async function listLogSessions(page, connectionID) {
     async ({ service, plugin, connection }) => {
       const response = await fetch('/wails/runtime', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId },
-        body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-logs-${String(Date.now())}`, methodName: `${service}.ListSessions`, args: [plugin, connection] } }),
+        headers: {
+          'content-type': 'application/json',
+          'x-wails-client-id': window._wails.clientId,
+        },
+        body: JSON.stringify({
+          object: 0,
+          method: 0,
+          args: {
+            'call-id': `pods-logs-${String(Date.now())}`,
+            methodName: `${service}.ListSessions`,
+            args: [plugin, connection],
+          },
+        }),
       });
       return { ok: response.ok, status: response.status, text: await response.text() };
     },
     { service: LOGS_SERVICE, plugin: KUBERNETES_PLUGIN_ID, connection: connectionID },
   );
   if (!answer.ok) {
-    throw new Error(`the host's log sessions could not be listed: ${String(answer.status)} ${answer.text}`);
+    throw new Error(
+      `the host's log sessions could not be listed: ${String(answer.status)} ${answer.text}`,
+    );
   }
 
   const sessions = JSON.parse(answer.text);
@@ -916,7 +1337,9 @@ export async function listLogSessions(page, connectionID) {
 async function connectionIdOf(baseURL, kubeconfig) {
   const { id } = await expectedLane({ baseURL, kubeconfig });
   if (id === undefined) {
-    throw new Error('the host lists no connection for the current context, so its log sessions cannot be asked for');
+    throw new Error(
+      'the host lists no connection for the current context, so its log sessions cannot be asked for',
+    );
   }
 
   return id;
@@ -927,8 +1350,11 @@ async function readLogs(page) {
   return page.evaluate(() => {
     const view = document.querySelector('[data-log-session]');
     return {
-      tabs: [...document.querySelectorAll('[role=tablist][aria-label="Logs sessions"] [role=tab]')].map((tab) => tab.getAttribute('aria-label') ?? ''),
-      status: document.querySelector('[role=group][aria-label="Session status"]')?.textContent ?? '',
+      tabs: [
+        ...document.querySelectorAll('[role=tablist][aria-label="Logs sessions"] [role=tab]'),
+      ].map((tab) => tab.getAttribute('aria-label') ?? ''),
+      status:
+        document.querySelector('[role=group][aria-label="Session status"]')?.textContent ?? '',
       rows: [...(view?.querySelectorAll('[role=grid] [role=row][data-n]') ?? [])].map((row) => {
         const cells = row.querySelectorAll('[role=gridcell]');
         return { time: cells[0]?.textContent ?? '', text: cells[2]?.textContent ?? '' };
@@ -946,7 +1372,10 @@ async function closeLogsTab(page) {
   }
 
   await tab.hover();
-  await page.locator('[data-shell-part=sessionTab] [data-shell-part=sessionClose]').first().click({ force: true, timeout: 5_000 });
+  await page
+    .locator('[data-shell-part=sessionTab] [data-shell-part=sessionClose]')
+    .first()
+    .click({ force: true, timeout: 5_000 });
   await page.waitForTimeout(300);
 }
 
@@ -955,17 +1384,34 @@ async function closeLogsTab(page) {
 // and the host holds one more log session while the tab is open and the same number as before once the tab is closed. This is the first real log stream of the new stack (docs/ui-next/status/P1b-3b.md).
 // Throws ParityError('FIXTURE_MISSING') when the Job has no Pod, ParityError('LOGS_MISMATCH') when the session does not agree before the deadline or the host's sessions do not follow the tab.
 export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_000 }) {
-  const names = (await kubectl(kubeconfig, ['get', 'pods', '-n', LOGS_JOB.namespace, '-l', `job-name=${LOGS_JOB.name}`, '-o', 'name']))
+  const names = (
+    await kubectl(kubeconfig, [
+      'get',
+      'pods',
+      '-n',
+      LOGS_JOB.namespace,
+      '-l',
+      `job-name=${LOGS_JOB.name}`,
+      '-o',
+      'name',
+    ])
+  )
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => line.replace(/^pod\//, ''))
     .sort();
   if (names.length === 0) {
-    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the Pods of the Job ${LOGS_JOB.namespace}/${LOGS_JOB.name}`, { names });
+    throw new ParityError(
+      'FIXTURE_MISSING',
+      `the cluster lacks the Pods of the Job ${LOGS_JOB.namespace}/${LOGS_JOB.name}`,
+      { names },
+    );
   }
 
   const pod = { namespace: LOGS_JOB.namespace, name: names[0] };
-  const expected = expectedLogs(await kubectl(kubeconfig, ['logs', '-n', pod.namespace, pod.name, '--timestamps']));
+  const expected = expectedLogs(
+    await kubectl(kubeconfig, ['logs', '-n', pod.namespace, pod.name, '--timestamps']),
+  );
   const connectionID = await connectionIdOf(baseURL, kubeconfig);
   const page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
   const count = async () => (await listLogSessions(page, connectionID)).length;
@@ -975,16 +1421,24 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
     // Playwright waits for the command to be enabled: the page enables it once the record of the Pod shows a container that ran.
-    await page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
+    await page
+      .getByRole('button', { name: 'Logs', exact: true })
+      .first()
+      .click({ timeout: timeoutMs });
     const deadline = Date.now() + timeoutMs;
     // What a reading says is wrong with the session: it is the only one, named for the Pod (LOGS-MS: the session of a Completed Pod stays open, so the name carries no state, logs.mjs `compareEnded`), its rows are kubectl's
     // lines, and every source of it has ENDED (the log of a Completed Pod is read to its end).
     const problemsOf = (reading) => {
       if (reading.tabs.length !== 1) {
-        return [`the Logs tool holds ${String(reading.tabs.length)} sessions, not the one just opened`];
+        return [
+          `the Logs tool holds ${String(reading.tabs.length)} sessions, not the one just opened`,
+        ];
       }
 
-      const found = [...compareTabName(reading.tabs[0], pod.name, 'running'), ...compareLogs(reading.rows, expected)];
+      const found = [
+        ...compareTabName(reading.tabs[0], pod.name, 'running'),
+        ...compareLogs(reading.rows, expected),
+      ];
       return found.length === 0 ? compareEnded(reading.status) : found;
     };
     let read;
@@ -1002,7 +1456,11 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
     }
 
     if (problems.length > 0) {
-      throw new ParityError('LOGS_MISMATCH', `${pod.namespace}/${pod.name}: ${problems.join('; ')}`, { problems, read, expected });
+      throw new ParityError(
+        'LOGS_MISMATCH',
+        `${pod.namespace}/${pod.name}: ${problems.join('; ')}`,
+        { problems, read, expected },
+      );
     }
 
     const open = await count();
@@ -1040,9 +1498,41 @@ export async function checkLogsTwice(options) {
   const at = ['-n', pod.namespace];
   return withOwnedPod(
     {
-      exists: async () => (await kubectl(kubeconfig, ['get', 'pod', pod.name, ...at, '--ignore-not-found', '-o', 'name'])).trim() !== '',
-      create: () => kubectl(kubeconfig, ['run', pod.name, ...at, '--image=busybox:1.37.0', '--restart=Never', '--', 'sh', '-c', 'i=0; while true; do i=$((i + 1)); echo "line $i"; sleep 1; done']),
-      remove: () => kubectl(kubeconfig, ['delete', 'pod', pod.name, ...at, '--ignore-not-found', '--grace-period=0', '--force', '--wait=false']),
+      exists: async () =>
+        (
+          await kubectl(kubeconfig, [
+            'get',
+            'pod',
+            pod.name,
+            ...at,
+            '--ignore-not-found',
+            '-o',
+            'name',
+          ])
+        ).trim() !== '',
+      create: () =>
+        kubectl(kubeconfig, [
+          'run',
+          pod.name,
+          ...at,
+          '--image=busybox:1.37.0',
+          '--restart=Never',
+          '--',
+          'sh',
+          '-c',
+          'i=0; while true; do i=$((i + 1)); echo "line $i"; sleep 1; done',
+        ]),
+      remove: () =>
+        kubectl(kubeconfig, [
+          'delete',
+          'pod',
+          pod.name,
+          ...at,
+          '--ignore-not-found',
+          '--grace-period=0',
+          '--force',
+          '--wait=false',
+        ]),
     },
     () => pressTwice(options),
   );
@@ -1051,7 +1541,18 @@ export async function checkLogsTwice(options) {
 // The part of the press-twice case that needs the Pod to be there: wait for it, then press the Logs command of its page twice and read the tool and the host's sessions.
 async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) {
   const pod = LOGS_RUNNING;
-  await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, '-n', pod.namespace, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
+  await kubectl(
+    kubeconfig,
+    [
+      'wait',
+      '--for=condition=Ready',
+      `pod/${pod.name}`,
+      '-n',
+      pod.namespace,
+      `--timeout=${String(READY_SECONDS)}s`,
+    ],
+    { timeoutMs: waitProcessMs(READY_SECONDS) },
+  );
   let page;
   try {
     const connectionID = await connectionIdOf(baseURL, kubeconfig);
@@ -1061,7 +1562,8 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
-    const press = () => page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
+    const press = () =>
+      page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
     await press();
     // The session is streaming once its tab is there and holds a line: its name is then the Pod's alone (a session that is starting has its state in its name).
     const deadline = Date.now() + timeoutMs;
@@ -1087,7 +1589,11 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
     const found = { before, first, second, closed: { sessions: closed } };
     const problems = compareRepress(found, pod.name);
     if (problems.length > 0) {
-      throw new ParityError('LOGS_MISMATCH', `${pod.namespace}/${pod.name}: ${problems.join('; ')}`, { problems, found });
+      throw new ParityError(
+        'LOGS_MISMATCH',
+        `${pod.namespace}/${pod.name}: ${problems.join('; ')}`,
+        { problems, found },
+      );
     }
 
     return { found, pod };
@@ -1112,7 +1618,18 @@ export async function checkLogsRate(options) {
   return withOwnedPod(
     {
       pod,
-      exists: async () => (await kubectl(kubeconfig, ['get', 'pod', pod.name, ...at, '--ignore-not-found', '-o', 'name'])).trim() !== '',
+      exists: async () =>
+        (
+          await kubectl(kubeconfig, [
+            'get',
+            'pod',
+            pod.name,
+            ...at,
+            '--ignore-not-found',
+            '-o',
+            'name',
+          ])
+        ).trim() !== '',
       create: async () => {
         // A Pod of two containers cannot be made by `kubectl run`: its manifest goes through a file of the check's own, which is removed whatever happens.
         const directory = await mkdtemp(path.join(os.tmpdir(), 'logs-busy-'));
@@ -1124,7 +1641,17 @@ export async function checkLogsRate(options) {
           await rm(directory, { recursive: true, force: true });
         }
       },
-      remove: () => kubectl(kubeconfig, ['delete', 'pod', pod.name, ...at, '--ignore-not-found', '--grace-period=0', '--force', '--wait=false']),
+      remove: () =>
+        kubectl(kubeconfig, [
+          'delete',
+          'pod',
+          pod.name,
+          ...at,
+          '--ignore-not-found',
+          '--grace-period=0',
+          '--force',
+          '--wait=false',
+        ]),
     },
     () => readRate(options),
   );
@@ -1134,7 +1661,18 @@ export async function checkLogsRate(options) {
 // and read the recorder until the strip has told a rate in TELLING_SAMPLES samples. A time is only a deadline here: the verdict is on the samples.
 async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
   const pod = LOGS_BUSY;
-  await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, '-n', pod.namespace, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
+  await kubectl(
+    kubeconfig,
+    [
+      'wait',
+      '--for=condition=Ready',
+      `pod/${pod.name}`,
+      '-n',
+      pod.namespace,
+      `--timeout=${String(READY_SECONDS)}s`,
+    ],
+    { timeoutMs: waitProcessMs(READY_SECONDS) },
+  );
   let page;
   try {
     page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
@@ -1145,7 +1683,9 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
     await logs.waitFor({ timeout: timeoutMs });
     await page.evaluate(() => {
       window.__strip = [];
-      const read = () => document.querySelector('[role=group][aria-label="Session status"] > span[aria-live]')?.textContent ?? '';
+      const read = () =>
+        document.querySelector('[role=group][aria-label="Session status"] > span[aria-live]')
+          ?.textContent ?? '';
       document.addEventListener(
         'click',
         () => {
@@ -1165,13 +1705,22 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
     do {
       await page.waitForTimeout(500);
       texts = await page.evaluate(() => window.__strip);
-    } while (texts.filter((text) => typeof readStrip(text).rate === 'number').length < TELLING_SAMPLES && Date.now() < deadline);
+    } while (
+      texts.filter((text) => typeof readStrip(text).rate === 'number').length < TELLING_SAMPLES &&
+      Date.now() < deadline
+    );
     await page.evaluate(() => clearInterval(window.__timer));
     // The samples before the strip is on screen are '' and say nothing: the series starts with the strip.
     const samples = texts.filter((text) => text !== '');
-    const problems = compareRate(samples, { perSecond: busyRate(pod), replayed: busyReplayed(pod) });
+    const problems = compareRate(samples, {
+      perSecond: busyRate(pod),
+      replayed: busyReplayed(pod),
+    });
     if (problems.length > 0) {
-      throw new ParityError('LOGS_RATE', `${pod.namespace}/${pod.name}: ${problems.join('; ')}`, { problems, samples });
+      throw new ParityError('LOGS_RATE', `${pod.namespace}/${pod.name}: ${problems.join('; ')}`, {
+        problems,
+        samples,
+      });
     }
 
     return { samples, pod };
@@ -1195,36 +1744,98 @@ export async function checkForward({ browser, baseURL, kubeconfig, timeoutMs = 6
   const at = ['-n', pod.namespace];
   return withOwnedPod(
     {
-      exists: async () => (await kubectl(kubeconfig, ['get', 'pod', pod.name, ...at, '--ignore-not-found', '-o', 'name'])).trim() !== '',
-      create: () => kubectl(kubeconfig, ['run', pod.name, ...at, '--image=busybox:1.37.0', '--restart=Never', '--port=8080', '--', 'sleep', '3600']),
-      remove: () => kubectl(kubeconfig, ['delete', 'pod', pod.name, ...at, '--ignore-not-found', '--grace-period=0', '--force', '--wait=false']),
+      exists: async () =>
+        (
+          await kubectl(kubeconfig, [
+            'get',
+            'pod',
+            pod.name,
+            ...at,
+            '--ignore-not-found',
+            '-o',
+            'name',
+          ])
+        ).trim() !== '',
+      create: () =>
+        kubectl(kubeconfig, [
+          'run',
+          pod.name,
+          ...at,
+          '--image=busybox:1.37.0',
+          '--restart=Never',
+          '--port=8080',
+          '--',
+          'sleep',
+          '3600',
+        ]),
+      remove: () =>
+        kubectl(kubeconfig, [
+          'delete',
+          'pod',
+          pod.name,
+          ...at,
+          '--ignore-not-found',
+          '--grace-period=0',
+          '--force',
+          '--wait=false',
+        ]),
     },
     async () => {
-      await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, ...at, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
+      await kubectl(
+        kubeconfig,
+        [
+          'wait',
+          '--for=condition=Ready',
+          `pod/${pod.name}`,
+          ...at,
+          `--timeout=${String(READY_SECONDS)}s`,
+        ],
+        { timeoutMs: waitProcessMs(READY_SECONDS) },
+      );
       const page = await openPods(browser, baseURL, kubeconfig);
       const mapping = page.locator('[data-ports-part="mapping"]');
       try {
         const link = page.locator(linkTo(detailHref(pod))).first();
         await link.waitFor({ timeout: timeoutMs });
         await link.click();
-        await page.getByRole('button', { name: `More actions for ${pod.name}`, exact: true }).click({ timeout: timeoutMs });
+        await page
+          .getByRole('button', { name: `More actions for ${pod.name}`, exact: true })
+          .click({ timeout: timeoutMs });
         const entry = page.getByRole('menuitem', { name: 'Forward port 8080…', exact: true });
         await entry.waitFor({ timeout: 10_000 }).catch(() => {
-          throw new ParityError('FORWARD_MISMATCH', `${pod.namespace}/${pod.name}: the Pod page's menu has no Forward port 8080 entry`, { pod });
+          throw new ParityError(
+            'FORWARD_MISMATCH',
+            `${pod.namespace}/${pod.name}: the Pod page's menu has no Forward port 8080 entry`,
+            { pod },
+          );
         });
         await entry.click();
         // The entry asks for the local port first; left empty, the host picks one.
-        await page.getByRole('dialog').getByRole('button', { name: 'Start forward', exact: true }).click({ timeout: timeoutMs });
-        const running = page.locator('[data-ports-part="row"][data-ports-state="running"] [data-ports-part="mapping"]');
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: 'Start forward', exact: true })
+          .click({ timeout: timeoutMs });
+        const running = page.locator(
+          '[data-ports-part="row"][data-ports-state="running"] [data-ports-part="mapping"]',
+        );
         await running.waitFor({ timeout: timeoutMs });
         const read = (await running.textContent()) ?? '';
         if (!FORWARD_MAPPING.test(read)) {
-          throw new ParityError('FORWARD_MISMATCH', `${pod.namespace}/${pod.name}: the Ports tool lists ${JSON.stringify(read)}, not localhost:<port> → :8080/TCP`, { read });
+          throw new ParityError(
+            'FORWARD_MISMATCH',
+            `${pod.namespace}/${pod.name}: the Ports tool lists ${JSON.stringify(read)}, not localhost:<port> → :8080/TCP`,
+            { read },
+          );
         }
 
         return { read, pod };
       } finally {
-        await page.locator('[data-ports-action="stop"]').first().click({ timeout: 2_000 }).then(() => mapping.waitFor({ state: 'detached', timeout: 15_000 })).catch(() => undefined);
+        await page
+          .locator('[data-ports-action="stop"]')
+          .first()
+          .click({ timeout: 2_000 })
+          .then(() => mapping.waitFor({ state: 'detached', timeout: 15_000 }))
+          .catch(() => undefined);
         await page.close().catch(() => undefined);
       }
     },
@@ -1233,22 +1844,35 @@ export async function checkForward({ browser, baseURL, kubeconfig, timeoutMs = 6
 
 // The host's own list of the plugin's connections, asked as the page asks (`ServiceWrapper.ListConnections` of the resource service). Since plugin PR #272 a connection's ID is derived from the path of its kubeconfig and
 // the name of its context (`<slug>-<10 hex>`), and the check's kubeconfig lives in a temporary directory: the ID is another one on every run, so it is read here and never written into the check.
-const RESOURCE_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
+const RESOURCE_SERVICE =
+  'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 const KUBERNETES_PLUGIN_ID = 'kubernetes';
 
 export async function listConnections(baseURL, pluginID = KUBERNETES_PLUGIN_ID) {
   const response = await fetch(new URL('/wails/runtime', baseURL), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-wails-client-id': 'pods-check' },
-    body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-connections-${String(Date.now())}`, methodName: `${RESOURCE_SERVICE}.ListConnections`, args: [pluginID] } }),
+    body: JSON.stringify({
+      object: 0,
+      method: 0,
+      args: {
+        'call-id': `pods-connections-${String(Date.now())}`,
+        methodName: `${RESOURCE_SERVICE}.ListConnections`,
+        args: [pluginID],
+      },
+    }),
   });
   if (!response.ok) {
-    throw new Error(`the connections of ${pluginID} could not be listed: ${String(response.status)} ${await response.text()}`);
+    throw new Error(
+      `the connections of ${pluginID} could not be listed: ${String(response.status)} ${await response.text()}`,
+    );
   }
 
   const connections = await response.json();
   if (!Array.isArray(connections)) {
-    throw new Error(`the connections of ${pluginID} were not a list: ${JSON.stringify(connections).slice(0, 200)}`);
+    throw new Error(
+      `the connections of ${pluginID} were not a list: ${JSON.stringify(connections).slice(0, 200)}`,
+    );
   }
 
   return connections;
@@ -1258,20 +1882,36 @@ export async function listConnections(baseURL, pluginID = KUBERNETES_PLUGIN_ID) 
 // puts in every connection it lists). The ID is what the lane must not say; it is `undefined` when the host lists no such connection.
 export async function expectedLane({ baseURL, kubeconfig }) {
   const context = (await kubectl(kubeconfig, ['config', 'current-context'])).trim();
-  const connection = (await listConnections(baseURL)).find((candidate) => candidate?.data?.context === context);
+  const connection = (await listConnections(baseURL)).find(
+    (candidate) => candidate?.data?.context === context,
+  );
   return { context, id: connection?.id };
 }
 
 // INV4 (plugin omniview-plugin-kubernetes#281, the demo's finding O2). The host's account of one connection's facts, asked as the page asks (`ServiceWrapper.GetConnectionMetadata` of the resource service): the envelope the runtime's
 // `useConnectionMetadata` reads, `{ supported, transportAvailable, snapshot: { entries: { <fact>: { state, value } } } }` (backend/pkg/plugin/resource/connection_metadata.go).
-export async function readConnectionMetadata(baseURL, connectionID, pluginID = KUBERNETES_PLUGIN_ID) {
+export async function readConnectionMetadata(
+  baseURL,
+  connectionID,
+  pluginID = KUBERNETES_PLUGIN_ID,
+) {
   const response = await fetch(new URL('/wails/runtime', baseURL), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-wails-client-id': 'pods-check' },
-    body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-metadata-${String(Date.now())}`, methodName: `${RESOURCE_SERVICE}.GetConnectionMetadata`, args: [pluginID, connectionID] } }),
+    body: JSON.stringify({
+      object: 0,
+      method: 0,
+      args: {
+        'call-id': `pods-metadata-${String(Date.now())}`,
+        methodName: `${RESOURCE_SERVICE}.GetConnectionMetadata`,
+        args: [pluginID, connectionID],
+      },
+    }),
   });
   if (!response.ok) {
-    throw new Error(`the facts of the connection ${connectionID} of ${pluginID} could not be read: ${String(response.status)} ${await response.text()}`);
+    throw new Error(
+      `the facts of the connection ${connectionID} of ${pluginID} could not be read: ${String(response.status)} ${await response.text()}`,
+    );
   }
 
   return response.json();
@@ -1287,7 +1927,13 @@ function recordRequests(page) {
       return;
     }
     const request = response.request();
-    const failure = { status: response.status(), method: request.method(), path: new URL(response.url()).pathname, asked: String(request.postData() ?? '').slice(0, 400), answered: '' };
+    const failure = {
+      status: response.status(),
+      method: request.method(),
+      path: new URL(response.url()).pathname,
+      asked: String(request.postData() ?? '').slice(0, 400),
+      answered: '',
+    };
     failures.push(failure);
     bodies.push(
       response.text().then(
@@ -1304,7 +1950,13 @@ function recordRequests(page) {
 // The cluster's own account of the API group that cannot answer: what `kubectl get apiservice` prints of its Available condition (unavailable.mjs), or `undefined` when the cluster has no such APIService.
 async function readAvailability(kubeconfig) {
   try {
-    return await kubectl(kubeconfig, ['get', 'apiservice', APISERVICE, '-o', `jsonpath=${AVAILABLE_JSONPATH}`]);
+    return await kubectl(kubeconfig, [
+      'get',
+      'apiservice',
+      APISERVICE,
+      '-o',
+      `jsonpath=${AVAILABLE_JSONPATH}`,
+    ]);
   } catch (error) {
     // kubectl says NotFound on its stderr and exits 1 when there is no such APIService. Anything else (no cluster, a refused credential) is a failure of the check itself and is not hidden as an absent group.
     if (/\(NotFound\)/.test(String(error?.stderr ?? ''))) {
@@ -1320,15 +1972,28 @@ async function readAvailability(kubeconfig) {
 //   no request the page made was refused by the host                                                                                     ParityError REQUEST_REFUSED
 //   the host's facts for the connection name the group: `kubernetes.unavailable_api_groups` (read as the page's hook reads it)          ParityError FACT_MISMATCH
 // and before any of it, the cluster must hold the group (GROUP_MISSING: the control that runs on a cluster without it) and the fixture (FIXTURE_MISSING). When the page fails to agree, the requests the host refused are in its message.
-export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, timeoutMs = 45_000, factsMs = 15_000 }) {
+export async function checkUnavailableGroup({
+  browser,
+  baseURL,
+  kubeconfig,
+  timeoutMs = 45_000,
+  factsMs = 15_000,
+}) {
   const absent = compareAvailability(await readAvailability(kubeconfig));
   if (absent.length > 0) {
-    throw new ParityError('GROUP_MISSING', `the cluster lacks the API group that cannot answer: ${absent.join('; ')}`, { absent });
+    throw new ParityError(
+      'GROUP_MISSING',
+      `the cluster lacks the API group that cannot answer: ${absent.join('; ')}`,
+      { absent },
+    );
   }
   const oracle = (await oracleRows(kubeconfig)).map((row) => row.name);
   const gaps = fixtureGaps(oracle);
   if (gaps.length > 0) {
-    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps, oracle });
+    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, {
+      gaps,
+      oracle,
+    });
   }
 
   const page = await openWindow(browser, baseURL);
@@ -1347,17 +2012,29 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
       if (!(error instanceof ParityError) || refused.length === 0) {
         throw error;
       }
-      throw new ParityError(error.code, `${error.message.slice(error.code.length + 2)}; requests the host refused: ${refused.join(' | ')}`, { ...error.detail, refused });
+      throw new ParityError(
+        error.code,
+        `${error.message.slice(error.code.length + 2)}; requests the host refused: ${refused.join(' | ')}`,
+        { ...error.detail, refused },
+      );
     }
     await requests.settled();
     const refused = refusedRequests(requests.failures);
     if (refused.length > 0) {
-      throw new ParityError('REQUEST_REFUSED', `the page's first load made requests the host refused: ${refused.join(' | ')}`, { refused });
+      throw new ParityError(
+        'REQUEST_REFUSED',
+        `the page's first load made requests the host refused: ${refused.join(' | ')}`,
+        { refused },
+      );
     }
 
     const { context, id } = await expectedLane({ baseURL, kubeconfig });
     if (id === undefined || id === '') {
-      throw new ParityError('FACT_MISMATCH', `the host lists no connection for the context ${JSON.stringify(context)}, so its facts cannot be read`, { context });
+      throw new ParityError(
+        'FACT_MISMATCH',
+        `the host lists no connection for the context ${JSON.stringify(context)}, so its facts cannot be read`,
+        { context },
+      );
     }
     const deadline = Date.now() + factsMs;
     for (;;) {
@@ -1367,7 +2044,11 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
         return { ...agreed, facts, connectionID: id };
       }
       if (Date.now() >= deadline) {
-        throw new ParityError('FACT_MISMATCH', problems.join('; '), { problems, facts, connectionID: id });
+        throw new ParityError('FACT_MISMATCH', problems.join('; '), {
+          problems,
+          facts,
+          connectionID: id,
+        });
       }
       await page.waitForTimeout(500);
     }

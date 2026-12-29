@@ -4,9 +4,14 @@ import { createRecents, RECENTS_MAX, usesOf } from './recents';
 
 // The connections used last (recents.ts): most recent first, each once, kept current by the window and made, when the window comes back, from the tabs the session restored. Nothing here reads a host or a clock.
 
-const route = (plugin: string, connection?: string): Route => ({ plugin, contribution: 'items', params: connection === undefined ? {} : { connection } });
+const route = (plugin: string, connection?: string): Route => ({
+  plugin,
+  contribution: 'items',
+  params: connection === undefined ? {} : { connection },
+});
 const tab = (...entries: readonly Route[]) => ({ history: { entries } });
-const ids = (recents: ReturnType<typeof createRecents>): string[] => recents.getSnapshot().map((use) => `${use.plugin}/${use.key}`);
+const ids = (recents: ReturnType<typeof createRecents>): string[] =>
+  recents.getSnapshot().map((use) => `${use.plugin}/${use.key}`);
 
 describe('touch', () => {
   it('puts the connection first and keeps each connection once, the others in the order they were used', () => {
@@ -20,7 +25,7 @@ describe('touch', () => {
     expect(ids(recents)).toEqual(['acme/a', 'other/a', 'acme/b']);
   });
 
-  it('tells a plugin\'s key from another plugin\'s with the same key', () => {
+  it("tells a plugin's key from another plugin's with the same key", () => {
     const recents = createRecents();
 
     recents.touch('acme', 'north');
@@ -110,7 +115,12 @@ describe('seed', () => {
   it('keeps no more than RECENTS_MAX', () => {
     const recents = createRecents();
 
-    recents.seed(Array.from({ length: RECENTS_MAX + 5 }, (_unused, at) => ({ plugin: 'acme', key: `k${String(at)}` })));
+    recents.seed(
+      Array.from({ length: RECENTS_MAX + 5 }, (_unused, at) => ({
+        plugin: 'acme',
+        key: `k${String(at)}`,
+      })),
+    );
 
     expect(recents.getSnapshot()).toHaveLength(RECENTS_MAX);
     expect(ids(recents)[0]).toBe(`acme/k${String(RECENTS_MAX + 4)}`);
@@ -118,22 +128,37 @@ describe('seed', () => {
 });
 
 describe('usesOf', () => {
-  it('reads the tabs in strip order, each one\'s history from its oldest entry to its newest, and the tab on screen last', () => {
+  it("reads the tabs that were shown, in the order of their use, each one's history from its oldest entry to its newest, with the tab on screen last", () => {
     const uses = usesOf({
-      order: ['t1', 't2', 't3'],
-      active: 't1',
+      recent: ['t1', 't3', 't2'],
       tabs: {
         t1: tab(route('acme', 'a1'), route('acme', 'a2')),
         t2: tab(route('acme', 'b1')),
         t3: tab(route('other', 'c1'), route('other', 'c2')),
+        t4: tab(route('acme', 'd1')),
       },
     });
 
-    expect(uses.map((use) => `${use.plugin}/${use.key}`)).toEqual(['acme/b1', 'other/c1', 'other/c2', 'acme/a1', 'acme/a2']);
+    expect(uses.map((use) => `${use.plugin}/${use.key}`)).toEqual([
+      'acme/b1',
+      'other/c1',
+      'other/c2',
+      'acme/a1',
+      'acme/a2',
+    ]);
   });
 
   it('ignores the pages that name no connection, and a tab that is not in the model', () => {
-    const uses = usesOf({ order: ['t1', 'gone'], active: null, tabs: { t1: tab({ plugin: 'host', contribution: 'home', params: {} }, route('acme'), route('acme', 'a')) } });
+    const uses = usesOf({
+      recent: ['gone', 't1'],
+      tabs: {
+        t1: tab(
+          { plugin: 'host', contribution: 'home', params: {} },
+          route('acme'),
+          route('acme', 'a'),
+        ),
+      },
+    });
 
     expect(uses).toEqual([{ plugin: 'acme', key: 'a' }]);
   });
@@ -141,7 +166,15 @@ describe('usesOf', () => {
   it('makes the most recent connection first once the list is seeded with it', () => {
     const recents = createRecents();
 
-    recents.seed(usesOf({ order: ['t1', 't2'], active: 't1', tabs: { t1: tab(route('acme', 'north'), route('acme', 'south')), t2: tab(route('acme', 'east')) } }));
+    recents.seed(
+      usesOf({
+        recent: ['t1', 't2'],
+        tabs: {
+          t1: tab(route('acme', 'north'), route('acme', 'south')),
+          t2: tab(route('acme', 'east')),
+        },
+      }),
+    );
 
     expect(ids(recents)).toEqual(['acme/south', 'acme/north', 'acme/east']);
   });

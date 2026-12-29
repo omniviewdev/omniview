@@ -79,26 +79,56 @@ export type ConnectionOpenOptionsV1 = {
 };
 
 // @public
-export type ConnectionOpenResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type ConnectionOpenResultV1 =
+| { readonly ok: true }
+| { readonly ok: false; readonly reason: string };
 
 // @public (undocumented)
-export type ConnectionSettingsResetV1 = { readonly ok: true } | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed' };
+export type ConnectionSettingsResetV1 =
+| { readonly ok: true }
+| {
+    readonly ok: false;
+    readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed';
+};
 
 // @public
 export type ConnectionSettingsResultV1 =
-| { readonly ok: true; readonly settings: readonly ConnectionSettingV1[]; readonly running: boolean; readonly inSync: boolean; readonly withheld: number }
-| { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed'; readonly fields?: Readonly<Partial<Record<string, string>>> | undefined };
+| {
+    readonly ok: true;
+    readonly settings: readonly ConnectionSettingV1[];
+    readonly running: boolean;
+    readonly inSync: boolean;
+    readonly withheld: number;
+}
+| {
+    readonly ok: false;
+    readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed';
+    readonly fields?: Readonly<Partial<Record<string, string>>> | undefined;
+};
 
 // @public
 export type ConnectionSettingsV1 = {
     readonly read: (key: string) => Promise<ConnectionSettingsResultV1>;
-    readonly write: (key: string, change: { readonly set?: Readonly<Record<string, ConnectionSettingValueV1>> | undefined; readonly clear?: readonly string[] | undefined; readonly clearAll?: boolean | undefined }) => Promise<ConnectionSettingsResultV1>;
+    readonly write: (
+    key: string,
+    change: {
+        readonly set?: Readonly<Record<string, ConnectionSettingValueV1>> | undefined;
+        readonly clear?: readonly string[] | undefined;
+        readonly clearAll?: boolean | undefined;
+    },
+    ) => Promise<ConnectionSettingsResultV1>;
     readonly resetAll: () => Promise<ConnectionSettingsResetV1>;
     readonly subscribe: (listener: () => void) => () => void;
 };
 
 // @public
-export type ConnectionSettingV1 = { readonly id: string; readonly label: string; readonly type: string; readonly inherited: ConnectionSettingValueV1; readonly value?: ConnectionSettingValueV1 | undefined };
+export type ConnectionSettingV1 = {
+    readonly id: string;
+    readonly label: string;
+    readonly type: string;
+    readonly inherited: ConnectionSettingValueV1;
+    readonly value?: ConnectionSettingValueV1 | undefined;
+};
 
 // @public
 export type ConnectionSettingValueV1 = string | boolean | ReadonlyArray<string | number>;
@@ -107,7 +137,10 @@ export type ConnectionSettingValueV1 = string | boolean | ReadonlyArray<string |
 export type ConnectionsHostV1 = {
     readonly subscribe: (listener: () => void) => () => void;
     readonly getSnapshot: () => ConnectionsViewV1;
-    readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
+    readonly open: (
+    key: string,
+    options?: ConnectionOpenOptionsV1,
+    ) => Promise<ConnectionOpenResultV1>;
     readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly cancel?: ((key: string) => Promise<void>) | undefined;
     readonly check: (key: string) => Promise<ConnectionVerbResultV1>;
@@ -119,7 +152,15 @@ export type ConnectionsHostV1 = {
 };
 
 // @public
-export type ConnectionStateV1 = 'connected' | 'connecting' | 'disconnected' | 'unauthorized' | 'forbidden' | 'certificate' | 'unreachable' | 'failed';
+export type ConnectionStateV1 =
+| 'connected'
+| 'connecting'
+| 'disconnected'
+| 'unauthorized'
+| 'forbidden'
+| 'certificate'
+| 'unreachable'
+| 'failed';
 
 // @public
 export type ConnectionsViewV1 = {
@@ -144,7 +185,9 @@ export type ConnectionV1 = {
 };
 
 // @public
-export type ConnectionVerbResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly cancelled?: true | undefined };
+export type ConnectionVerbResultV1 =
+| { readonly ok: true }
+| { readonly ok: false; readonly reason: string; readonly cancelled?: true | undefined };
 
 // @public
 export type ContextV1 = {
@@ -176,17 +219,34 @@ export type ContributionV1 = {
 export type CustomPageContextV1 = ContextV1 & {
     readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
     readonly connections: ConnectionsHostV1;
-    readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
+    readonly setParams: (
+    next: Readonly<Record<string, string>>,
+    options?: SetParamsOptionsV1,
+    ) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
     readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
-    readonly settings?: {
+    readonly settings?:
+    | {
         readonly open: () => void;
         readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
-    } | undefined;
-    readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
-    readonly extensions?: {
-        readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
-    } | undefined;
+    }
+    | undefined;
+    readonly inspector?:
+    | {
+        readonly show: (record: InspectRecordV1 | null) => void;
+        readonly hasRoom?: (() => boolean) | undefined;
+    }
+    | undefined;
+    readonly extensions?:
+    | {
+        readonly menu: (
+        outlet: MenuOutlet,
+        scopeKey: string,
+        own: readonly MenuItem[],
+        about?: string,
+        ) => readonly MenuItem[] | MenuSource;
+    }
+    | undefined;
     readonly columns?: ColumnLayoutsHostV1 | undefined;
 };
 
@@ -198,7 +258,9 @@ export type CustomPageV1 = {
     readonly icon: IconName;
     readonly layout?: 'document' | 'pane' | 'frame' | undefined;
     readonly subject?: string | undefined;
-    readonly definition?: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined;
+    readonly definition?:
+    | Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'>
+    | undefined;
     readonly dimensions?: readonly string[] | undefined;
     readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
@@ -502,7 +564,11 @@ export type FilterListPageV1<TRow> = {
 
 // @public
 export type FrameV1 = {
-    readonly tab: { readonly title: string; readonly icon: IconName; readonly visual?: string | undefined };
+    readonly tab: {
+        readonly title: string;
+        readonly icon: IconName;
+        readonly visual?: string | undefined;
+    };
     readonly path: readonly string[];
     readonly scope?: readonly ShellScopeFace[];
 };
@@ -514,8 +580,21 @@ export type InspectRecordV1 = {
     readonly meta?: string | undefined;
     readonly status?: PageHeaderState | undefined;
     readonly rows?: readonly InspectRowV1[] | undefined;
-    readonly notice?: { readonly tone?: NoticeTone | undefined; readonly title?: string | undefined; readonly message: string } | undefined;
-    readonly primary?: { readonly label: string; readonly onSelect: () => void; readonly disabled?: string | undefined; readonly busy?: boolean | undefined } | undefined;
+    readonly notice?:
+    | {
+        readonly tone?: NoticeTone | undefined;
+        readonly title?: string | undefined;
+        readonly message: string;
+    }
+    | undefined;
+    readonly primary?:
+    | {
+        readonly label: string;
+        readonly onSelect: () => void;
+        readonly disabled?: string | undefined;
+        readonly busy?: boolean | undefined;
+    }
+    | undefined;
     readonly menu?: { readonly id: string; readonly key: string } | undefined;
     readonly onClose?: (() => void) | undefined;
 };
@@ -643,7 +722,10 @@ export type ListPageViewV1<TRow> = {
 };
 
 // @public
-export type ListSelectionActionV1<TRow> = Pick<PageHeaderCommand, 'id' | 'label' | 'icon' | 'disabledReason' | 'busy'> & {
+export type ListSelectionActionV1<TRow> = Pick<
+PageHeaderCommand,
+'id' | 'label' | 'icon' | 'disabledReason' | 'busy'
+> & {
     readonly onSelect: (rows: readonly TRow[]) => void;
 };
 
@@ -704,10 +786,7 @@ export type LogFacetValuePageV1 = {
 };
 
 // @public
-export type LogFacetValueV1 = {
-    readonly value: string;
-    readonly count?: number | undefined;
-};
+export type LogFacetValueV1 = { readonly value: string; readonly count?: number | undefined };
 
 // @public
 export type LogFeedDimensionV1 = {
@@ -742,9 +821,21 @@ export type LogFeedSnapshotV1 = LogFeedSnapshot & {
 
 // @public
 export type LogFeedSourcesV1 = {
-    readonly list: (query: LogSourceQueryV1, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePageV1>;
-    readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePageV1>;
-    readonly select: (selection: LogSourceSelectionV1, limit?: number) => Promise<LogSelectionResultV1>;
+    readonly list: (
+    query: LogSourceQueryV1,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+    ) => Promise<LogSourcePageV1>;
+    readonly facetValues: (
+    key: string,
+    text: string,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+    ) => Promise<LogFacetValuePageV1>;
+    readonly select: (
+    selection: LogSourceSelectionV1,
+    limit?: number,
+    ) => Promise<LogSelectionResultV1>;
 };
 
 // @public
@@ -801,10 +892,7 @@ export type LogOpenOptionsV1 = {
 };
 
 // @public
-export type LogSelectionResultV1 = {
-    readonly revision: number;
-    readonly limit: number;
-};
+export type LogSelectionResultV1 = { readonly revision: number; readonly limit: number };
 
 // @public
 export type LogSessionV1 = {
@@ -871,14 +959,16 @@ export type LogTargetV1 = {
     readonly id: string;
     readonly title: string;
     readonly scope?: string | undefined;
-    readonly resource?: {
+    readonly resource?:
+    | {
         readonly label: string;
         readonly kind?: string | undefined;
         readonly icon?: IconName | undefined;
         readonly route?: RouteV1 | undefined;
         readonly addressKey?: string | undefined;
         readonly type?: { readonly provider: string; readonly type: string } | undefined;
-    } | undefined;
+    }
+    | undefined;
     readonly open: (options?: LogOpenOptionsV1) => LogFeedV1;
 };
 
@@ -913,7 +1003,9 @@ export type OpenExternalRefusalV1 =
 | 'failed';
 
 // @public
-export type OpenExternalResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
+export type OpenExternalResultV1 =
+| { readonly ok: true }
+| { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
 
 // @public
 export type OpenPageOptionsV1 = {
@@ -947,7 +1039,12 @@ export type OverviewPageV1 = {
 };
 
 // @public
-export type PageV1 = ListPageV1<any> | FilterListPageV1<any> | DetailPageV1 | OverviewPageV1 | CustomPageV1;
+export type PageV1 =
+| ListPageV1<any>
+| FilterListPageV1<any>
+| DetailPageV1
+| OverviewPageV1
+| CustomPageV1;
 
 // @public
 export type PaletteAnswerV1 = {
@@ -971,15 +1068,27 @@ export type PaletteCommandContextV1 = {
 };
 
 // @public
-export type PaletteCommandResultV1 = { readonly ok?: boolean | undefined; readonly reason?: string | undefined };
-
-// @public
-export type PaletteCommandV1 = {
-    readonly run: (arg: PaletteJsonV1 | undefined, context: PaletteCommandContextV1) => void | boolean | PaletteCommandResultV1 | Promise<void | boolean | PaletteCommandResultV1>;
+export type PaletteCommandResultV1 = {
+    readonly ok?: boolean | undefined;
+    readonly reason?: string | undefined;
 };
 
 // @public
-export type PaletteJsonV1 = string | number | boolean | null | readonly PaletteJsonV1[] | { readonly [key: string]: PaletteJsonV1 };
+export type PaletteCommandV1 = {
+    readonly run: (
+    arg: PaletteJsonV1 | undefined,
+    context: PaletteCommandContextV1,
+    ) => void | boolean | PaletteCommandResultV1 | Promise<void | boolean | PaletteCommandResultV1>;
+};
+
+// @public
+export type PaletteJsonV1 =
+| string
+| number
+| boolean
+| null
+| readonly PaletteJsonV1[]
+| { readonly [key: string]: PaletteJsonV1 };
 
 // @public
 export type PaletteMatchProviderV1 = PaletteProviderBaseV1 & {
@@ -998,9 +1107,10 @@ export type PaletteProviderBaseV1 = {
 export type PaletteProviderV1 = PaletteMatchProviderV1 | PaletteSearchProviderV1;
 
 // @public
-export type PaletteResourceAddressV1 = Pick<Readonly<ResourceReference['address']>, 'provider' | 'type' | 'id'> & {
-    readonly scope: ReadonlyArray<Readonly<ScopeEntry>>;
-};
+export type PaletteResourceAddressV1 = Pick<
+Readonly<ResourceReference['address']>,
+'provider' | 'type' | 'id'
+> & { readonly scope: ReadonlyArray<Readonly<ScopeEntry>> };
 
 // @public
 export type PaletteRowV1 = {
@@ -1024,7 +1134,11 @@ export type PaletteScopeV1 = {
 // @public
 export type PaletteSearchProviderV1 = PaletteProviderBaseV1 & {
     readonly kind: 'search';
-    readonly search: (query: string, scope: PaletteScopeV1, signal: AbortSignal) => Promise<readonly PaletteRowV1[] | PaletteAnswerV1>;
+    readonly search: (
+    query: string,
+    scope: PaletteScopeV1,
+    signal: AbortSignal,
+    ) => Promise<readonly PaletteRowV1[] | PaletteAnswerV1>;
 };
 
 // @public
@@ -1032,7 +1146,9 @@ export type PaletteV1 = {
     readonly providers?: Readonly<Record<string, PaletteProviderV1>> | undefined;
     readonly commands?: Readonly<Record<string, PaletteCommandV1>> | undefined;
     readonly resourcePriorities?: Readonly<Record<VisualKey, 'low' | 'normal' | 'high'>> | undefined;
-    readonly resourceTarget?: ((address: PaletteResourceAddressV1) => PageLinkTarget | undefined) | undefined;
+    readonly resourceTarget?:
+    | ((address: PaletteResourceAddressV1) => PageLinkTarget | undefined)
+    | undefined;
 };
 
 // @public
@@ -1056,17 +1172,30 @@ export type PanelCardActionV1 = {
 export type PanelCardV1 = {
     readonly kind?: string | undefined;
     readonly icon?: IconName | undefined;
-    readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: IconName | undefined; readonly route?: RouteV1 | undefined } | undefined;
+    readonly resource?:
+    | {
+        readonly label: string;
+        readonly kind?: string | undefined;
+        readonly icon?: IconName | undefined;
+        readonly route?: RouteV1 | undefined;
+    }
+    | undefined;
     readonly facts?: ReadonlyArray<readonly [label: string, text: string]> | undefined;
-    readonly state?: { readonly label?: string | undefined; readonly reason?: string | undefined } | undefined;
+    readonly state?:
+    | { readonly label?: string | undefined; readonly reason?: string | undefined }
+    | undefined;
     readonly actions?: readonly PanelCardActionV1[] | undefined;
 };
 
 // @public
 export type PanelHostV1 = {
     readonly logs: { readonly open: (target: LogTargetV1) => LogSessionV1 | undefined };
-    readonly terminal?: { readonly open: (request: ResourceShellRequestV1) => Promise<void> } | undefined;
-    readonly ports?: { readonly forward: (request: PortForwardRequestV1) => Promise<PortForwardSessionV1> } | undefined;
+    readonly terminal?:
+    | { readonly open: (request: ResourceShellRequestV1) => Promise<void> }
+    | undefined;
+    readonly ports?:
+    | { readonly forward: (request: PortForwardRequestV1) => Promise<PortForwardSessionV1> }
+    | undefined;
 };
 
 // @public
@@ -1105,20 +1234,31 @@ export type PanelToolV1 = {
     readonly order?: number | undefined;
     readonly Body: (props: PanelBodyPropsV1) => ReactNode;
     readonly card?: ((session: PanelSessionV1) => PanelCardV1 | undefined) | undefined;
-    readonly newSession?: { readonly label: string; readonly open: () => PanelSessionOpenV1 | undefined } | undefined;
+    readonly newSession?:
+    | { readonly label: string; readonly open: () => PanelSessionOpenV1 | undefined }
+    | undefined;
 };
 
 // @public
 export type PanelV1 = {
     readonly tools?: Readonly<Record<string, PanelToolV1>> | undefined;
-    readonly sessions?: (Readonly<Record<string, PanelSessionsV1 | TerminalSessionsV1>> & {
+    readonly sessions?:
+    | (Readonly<Record<string, PanelSessionsV1 | TerminalSessionsV1>> & {
         readonly terminal?: TerminalSessionsV1;
         readonly logs?: PanelSessionsV1 & { readonly useMenuOutlet?: never };
-    }) | undefined;
+    })
+    | undefined;
 };
 
 // @public
-export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
+export type PickFolderResultV1 =
+| 'added'
+| 'saved'
+| 'there'
+| 'cancelled'
+| 'failed'
+| 'busy'
+| 'unavailable';
 
 // @public
 export type PortForwardEndReasonV1 =
@@ -1315,7 +1455,14 @@ export type SidebarPaneActionV1 = {
     readonly disabledReason?: string | undefined;
     readonly busy?: boolean | undefined;
 } & (
-| { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; /** As an entry's: the connection the page is opened in. */ readonly connection?: string | undefined; readonly onSelect?: undefined }
+| {
+    readonly page: string;
+    readonly params?: Readonly<Record<string, string>> | undefined;
+    readonly connection?:
+    | string
+    | undefined;
+    readonly onSelect?: undefined;
+}
 | { readonly onSelect: () => void; readonly page?: undefined }
 );
 
@@ -1351,19 +1498,43 @@ export type SidebarV1 = {
     readonly pluginScope?: SidebarPluginScopeV1 | undefined;
     readonly outlet?: string | undefined;
     readonly nodes: readonly SidebarNodeV1[];
-    readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
+    readonly useNodes?:
+    | ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined)
+    | undefined;
     readonly panes?: readonly SidebarPaneV1[] | undefined;
-    readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
-    readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
+    readonly usePanes?:
+    | ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined)
+    | undefined;
+    readonly useOutletContext?:
+    | ((
+    context: SidebarContextV1,
+    ) => Readonly<Record<string, string | number | readonly string[]>> | undefined)
+    | undefined;
 };
 
 // @public
-export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+export type StopRunResultV1 =
+| 'reached'
+| 'asked'
+| 'ended'
+| 'unfollowed'
+| 'cancelled'
+| 'several'
+| 'none'
+| 'failed';
 
 // @public
 export type StopRunTargetV1 =
-| { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
-| { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
+| {
+    readonly reference: ResourceReference;
+    readonly activityId?: string | undefined;
+    readonly typeTarget?: undefined;
+}
+| {
+    readonly typeTarget: TypeActionTarget;
+    readonly activityId: string;
+    readonly reference?: undefined;
+};
 
 // @public
 export type TerminalMenuOriginV1 = {
@@ -1377,12 +1548,17 @@ export type TerminalMenuOriginV1 = {
 export type TerminalMenuOutletV1 = {
     readonly extensionScopeKey: string;
     readonly extensionRoot: ExtensionRootV1;
-    readonly outlet: { readonly point: string; readonly context: Readonly<Record<string, string | number | readonly string[]>> };
+    readonly outlet: {
+        readonly point: string;
+        readonly context: Readonly<Record<string, string | number | readonly string[]>>;
+    };
 };
 
 // @public
 export type TerminalSessionsV1 = PanelSessionsV1 & {
-    readonly useMenuOutlet?: ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined) | undefined;
+    readonly useMenuOutlet?:
+    | ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined)
+    | undefined;
 };
 
 // @public
@@ -1393,7 +1569,10 @@ export type TreeV1 =
     readonly nodes: readonly SidebarNodeV1[];
     readonly actions?: readonly SidebarPaneActionV1[] | undefined;
 }
-| { readonly state: 'unavailable'; readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed' };
+| {
+    readonly state: 'unavailable';
+    readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed';
+};
 
 // (No @packageDocumentation comment for this package)
 

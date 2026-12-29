@@ -56,8 +56,10 @@ export type HomeConnectionRow = {
   readonly plugin: string;
   /** The plugin's id for the connection: what `onOpenConnection` hands back. Never drawn. */
   readonly key: string;
-  /** What a person reads. */
+  /** What a person reads: its label. */
   readonly name: string;
+  /** The name it was given, which is what Copy name copies. Absent: `name`. */
+  readonly given?: string | undefined;
   /** The plugin's own secondary text for the connection (a provider, a region), one line. Absent: none. */
   readonly detail?: string | undefined;
   /** The plugin's glyph and colour: the tile the row wears until the window's visual store has a visual for the connection (`visual`). */

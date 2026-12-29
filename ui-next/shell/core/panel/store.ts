@@ -1,11 +1,62 @@
-import { activateSession, activateTool, fitHeight, fitSidebar, hide, reorderSession, resetSidebar, resize, resizeSidebar, revealSession, setHeight, setPanes, show, toggleMaximized, toggleSidebar, type ShowOptions } from './arrange';
-import { equalisePanes, fitPanes, focusPane, leavePane, moveSash, splitPane, type SplitOptions } from './panes';
+import {
+  activateSession,
+  activateTool,
+  fitHeight,
+  fitSidebar,
+  hide,
+  reorderSession,
+  resetSidebar,
+  resize,
+  resizeSidebar,
+  revealSession,
+  setHeight,
+  setPanes,
+  show,
+  toggleMaximized,
+  toggleSidebar,
+  type ShowOptions,
+} from './arrange';
+import {
+  equalisePanes,
+  fitPanes,
+  focusPane,
+  leavePane,
+  moveSash,
+  splitPane,
+  type SplitOptions,
+} from './panes';
 import { serialise } from './persist';
 import { createSelectors } from './selectors';
-import { closeSession, openSession, renameSession, retitleSession, sayMoved, setSessionState, type OpenOptions, type StateChange } from './sessions';
+import {
+  closeSession,
+  nameConnections,
+  openSession,
+  renameSession,
+  retitleSession,
+  sayMoved,
+  setSessionState,
+  type OpenOptions,
+  type StateChange,
+} from './sessions';
 import { emptyPanel, type Context, type Step } from './state';
 import { registerTool, syncPlugins, unregisterTool, type PluginTools } from './tools';
-import type { CloseResult, OpenResult, PaneId, PanelResult, PanelState, PersistedPanel, Resize, Selectors, SessionId, SessionInput, SidebarPaneDefault, SidebarPaneLayout, SplitResult, ToolId, ToolInput } from './types';
+import type {
+  CloseResult,
+  OpenResult,
+  PaneId,
+  PanelResult,
+  PanelState,
+  PersistedPanel,
+  Resize,
+  Selectors,
+  SessionId,
+  SessionInput,
+  SidebarPaneDefault,
+  SidebarPaneLayout,
+  SplitResult,
+  ToolId,
+  ToolInput,
+} from './types';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. A selector
 // from `selectors` applied to the snapshot gives each consumer its own slice. The tab model's store (../tabs/store.ts) is the pattern.
@@ -24,7 +75,11 @@ export type PanelStore = {
   /** Called after every change of the snapshot, and never for an operation that changed nothing. Returns the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Called with the new value when what `select` reads changed by `equals` (default `Object.is`). */
-  readonly subscribeTo: <T>(select: (state: PanelState) => T, listener: (value: T, previous: T) => void, equals?: (a: T, b: T) => boolean) => () => void;
+  readonly subscribeTo: <T>(
+    select: (state: PanelState) => T,
+    listener: (value: T, previous: T) => void,
+    equals?: (a: T, b: T) => boolean,
+  ) => () => void;
   readonly selectors: Selectors;
 
   /** Opens the panel, on a tool when one is named. */
@@ -43,7 +98,11 @@ export type PanelStore = {
   /** Collapses an expanded sidebar, or expands a collapsed one at the width it had. */
   readonly toggleSidebar: () => PanelResult;
   /** The panes of a plugin's sidebar as their stack says they are now, by id; `defaults` is how the plugin starts them. */
-  readonly setPanes: (owner: string, defaults: readonly SidebarPaneDefault[], next: Readonly<Record<string, SidebarPaneLayout>>) => PanelResult;
+  readonly setPanes: (
+    owner: string,
+    defaults: readonly SidebarPaneDefault[],
+    next: Readonly<Record<string, SidebarPaneLayout>>,
+  ) => PanelResult;
   /** The sidebar at its default width, expanded. */
   readonly resetSidebar: () => PanelResult;
   /** The window is this wide: a remembered sidebar width that does not fit is brought within its limits, and stays so (as `fitHeight`). */
@@ -71,6 +130,10 @@ export type PanelStore = {
    * nothing; a held session is refused, and so is a session the person named (`renameSession`): their name stands.
    */
   readonly retitleSession: (id: SessionId, title: string) => PanelResult;
+  /** Says the connections of the sessions as they are called now: `named` answers nothing for one that keeps the name it has. */
+  readonly nameConnections: (
+    named: (plugin: string, connection: string) => string | undefined,
+  ) => void;
   /** The sessions of a connection that moved keep why they are over (`Session.moved`). */
   readonly sayMoved: (plugin: string, key: string, sentence: string) => PanelResult;
   /**
@@ -86,11 +149,20 @@ export type PanelStore = {
    * Splits a tool: a NEW session (never a copy of one) opens in a new pane beside the active pane, the ratios of the group become equal and the new pane is the active one. A tool that has no session
    * opens one, with no group. Refused when the panes could not each have their minimum along `extent` (`full`), when the tool is not there, and when `input.id` is a session that exists (`taken`).
    */
-  readonly splitPane: (tool: ToolId, input: Omit<SessionInput, 'tool'>, options: SplitOptions) => SplitResult;
+  readonly splitPane: (
+    tool: ToolId,
+    input: Omit<SessionInput, 'tool'>,
+    options: SplitOptions,
+  ) => SplitResult;
   /** Makes a pane the tool's active one; its session is the tool's `active` session. */
   readonly focusPane: (tool: ToolId, pane: PaneId) => PanelResult;
   /** The sash between pane `boundary` and the next is dragged to `position`, a share of the whole in 0..1. The ratios end within the minimum for `extent`. */
-  readonly moveSash: (tool: ToolId, boundary: number, position: number, extent: number) => PanelResult;
+  readonly moveSash: (
+    tool: ToolId,
+    boundary: number,
+    position: number,
+    extent: number,
+  ) => PanelResult;
   /** A session leaves its pane and stays a tab: its share goes to the others in proportion, the focus passes as when a pane closes, and a group left with one pane is dissolved. For a terminal that is not there any more after a reload. */
   readonly leavePane: (session: SessionId) => PanelResult;
   /** Every pane the same share again (a double click on a sash). */
@@ -189,6 +261,9 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
 
     openSession: (input, openOptions) => run(openSession(state, input, ctx, openOptions)),
     setSessionState: (id, change) => run(setSessionState(state, id, change, ctx.now())),
+    nameConnections: (named) => {
+      run(nameConnections(state, named));
+    },
     retitleSession: (id, title) => run(retitleSession(state, id, title)),
     sayMoved: (plugin, key, sentence) => run(sayMoved(state, plugin, key, sentence)),
     renameSession: (id, title) => run(renameSession(state, id, title)),
@@ -196,7 +271,8 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     reorderSession: (id, to) => run(reorderSession(state, id, to)),
     splitPane: (tool, input, splitOptions) => run(splitPane(state, tool, input, ctx, splitOptions)),
     focusPane: (tool, pane) => run(focusPane(state, tool, pane)),
-    moveSash: (tool, boundary, position, extent) => run(moveSash(state, tool, boundary, position, extent)),
+    moveSash: (tool, boundary, position, extent) =>
+      run(moveSash(state, tool, boundary, position, extent)),
     leavePane: (session) => run(leavePane(state, session)),
     equalisePanes: (tool, extent) => run(equalisePanes(state, tool, extent)),
     fitPanes: (tool, extent) => run(fitPanes(state, tool, extent)),
