@@ -729,9 +729,7 @@ describe('what is in memory first, what is searched below', () => {
           rowsOf: (query) =>
             query === 'car' ? [resource('car', 'car')] : [command('del', 'Cart: delete all')],
         });
-      const f = await greyed(
-        indexed ? [(one) => index(one, 5, () => []), searched] : [searched],
-      );
+      const f = await greyed(indexed ? [(one) => index(one, 5, () => []), searched] : [searched]);
       f.palette.key({ key: 'Enter', ctrlKey });
       await f.clock.advance(1000);
       expect(f.ran).toEqual([]);
