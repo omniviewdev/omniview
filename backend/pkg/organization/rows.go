@@ -1,6 +1,7 @@
 package organization
 
 import (
+	"maps"
 	"slices"
 	"time"
 )
@@ -10,7 +11,9 @@ import (
 type Rows struct {
 	Words []Word
 	// Marks are by the plugin's id of the connection. The favourites are apart: a plugin keeps them as one list in order.
-	Marks      map[string]Marks
+	Marks map[string]Marks
+	// Unreadable are the connections whose cards are there and cannot be read.
+	Unreadable []string
 	Favourites []string
 	// Folders are in the order in which they are shown.
 	Folders []KeptFolder
@@ -61,11 +64,11 @@ func (s *Service) Lay(plugin string, rows Rows, report Report) {
 	defer s.mu.Unlock()
 	s.learn(func(k *known) {
 		next := laid{Rows: rows, report: report, stale: slices.ContainsFunc(report, func(of Kind) bool { return of.Name == KindCards && of.Refused != "" })}
-		if next.stale {
-			// What cannot be read is not gone: a mark of production goes with a read that has none, and with nothing else.
-			if was, there := k.laid[plugin]; there {
-				next.Marks, next.Words = was.Marks, was.Words
-			}
+		// What cannot be read is not gone: a mark of production goes with a read that has none, and with nothing else.
+		if was, there := k.laid[plugin]; there && next.stale {
+			next.Marks, next.Words = was.Marks, was.Words
+		} else if there {
+			next.keepUnreadable(&was)
 		}
 		k.laid[plugin] = next
 	})
@@ -79,10 +82,30 @@ type laid struct {
 	stale bool
 }
 
+// keepUnreadable keeps what was read last of the cards that cannot be read now, with their words.
+func (l *laid) keepUnreadable(was *laid) {
+	marks, words := maps.Clone(l.Marks), slices.Clone(l.Words)
+	for _, key := range l.Unreadable {
+		last, there := was.Marks[key]
+		if !there {
+			continue
+		}
+		if marks == nil {
+			marks = map[string]Marks{}
+		}
+		marks[key] = last
+		same := func(one Word) bool { return one.ID == last.Environment.Value }
+		if at := slices.IndexFunc(was.Words, same); at >= 0 && !slices.ContainsFunc(words, same) {
+			words = append(words, was.Words[at])
+		}
+	}
+	l.Marks, l.Words = marks, words
+}
+
 // says is what a plugin that keeps the cards of its connections says of the environment of one.
 func (k *known) says(key AddressKey, address Address) *KeptWord {
 	of, read := k.laid[key.Plugin]
-	out := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: !read || of.stale}
+	out := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: !read || of.stale || slices.Contains(of.Unreadable, key.Connection)}
 	environment := of.Marks[key.Connection].Environment
 	if !environment.Set {
 		return out

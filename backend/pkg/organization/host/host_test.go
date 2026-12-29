@@ -197,6 +197,32 @@ func TestAReadThatFailedIsMadeAgainAndLosesNoMark(t *testing.T) {
 	assert.Equal(t, "Production", says().Word)
 }
 
+func TestACardThatCannotBeReadIsNotShownAsUnmarked(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	saved := &savedData{values: map[string]any{}, failed: map[string]bool{}}
+	kept := &Kept{service: service, data: saved, log: logging.NewNop()}
+	says := func(cards map[string]any, key string) organization.KeptWord {
+		saved.values["identities.v1"] = map[string]any{"version": 1.0, "entries": cards}
+		kept.read("kubernetes")
+		return *service.Card("kubernetes", key).Says
+	}
+	broken := map[string]any{"environment": 7.0}
+	assert.Equal(t, organization.KeptWord{Unread: true}, says(map[string]any{"a": broken}, "a"), "nobody knows")
+	assert.Equal(t, organization.KeptWord{}, says(map[string]any{"a": broken}, "b"), "the others are read")
+
+	says(map[string]any{"a": map[string]any{"environment": "production"}, "b": map[string]any{"environment": "edge"}}, "a")
+	both := map[string]any{"a": broken, "b": "text"}
+	for range 2 {
+		was := says(both, "a")
+		assert.Equal(t, "Production", was.Word, "the last that was read of it stays")
+		assert.True(t, was.Unread)
+		assert.Equal(t, organization.KeptWord{Word: "edge", Unread: true}, says(both, "b"), "with a word that no card has any more")
+	}
+	assert.Equal(t, organization.KeptWord{}, says(map[string]any{"a": map[string]any{}}, "a"), "a good read that has none takes it away")
+}
+
 func (s *savedData) fail(key string, failed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
