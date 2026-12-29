@@ -4000,6 +4000,10 @@ try {
         continue;
       }
 
+      // The keyboard walk opens a page of its own, and goes first: two pages of every part at once take a runner longer to show than the wait for one lasts.
+      if (ONLY !== 'glyphs' && ONLY !== 'rail' && ONLY !== 'container') {
+        await keyboard(browser, partsUrl, viewport, engineName, where);
+      }
       const { page, context, errors } = await open(browser, partsUrl, viewport);
       if (ONLY === 'glyphs' || ONLY === 'rail' || ONLY === 'container') {
         if (ONLY === 'container') {
@@ -4017,7 +4021,6 @@ try {
 
       report.glyphs[where] = await glyphGeometry(page, where);
       await countsAndRootWrites(page, where);
-      await keyboard(browser, partsUrl, viewport, engineName, where);
       await a11y(page, engineName, where);
       await ellipsisName(page, where);
       await railGeometry(page, where);
