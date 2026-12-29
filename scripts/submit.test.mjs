@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -323,7 +324,6 @@ test('which commands push a branch, and from where', () => {
     ['A=1 /usr/bin/git push --force-with-lease', '/w'],
     ['bash -lc "cd /y && git push"', '/y'],
     ['git status\ngit push', '/w'],
-    ['gh pr create --fill', '/w'],
     ['git push origin HEAD:refs/heads/feat/x', '/w'],
   ])
     assert.equal(from(command), at, command);
@@ -356,28 +356,66 @@ test('what a shell writes around a push does not hide it', () => {
     '{ git push; }',
     'if git push; then echo ok; fi',
     'for i in 1 2; do git push && break; done',
-    'gh pr new',
-    'gh -R omniviewdev/omniview pr create --fill',
   ])
     assert.deepEqual(pushedFrom(command, '/r')?.refs, [], command);
 });
 
-test('what only speaks of a push, or opens a pull request elsewhere, is none', () => {
+test('what only speaks of a push is none', () => {
   for (const command of [
-    'git status && gh issue create --title "It stops gh pr create when offline"',
-    'gh pr create --help',
-    'gh pr create --repo other/thing --title x',
-    'gh pr list -R a/omniview --search "pr create"',
+    'git status && gh issue create --title "It stops git push when offline"',
+    'gh pr create --fill',
     "git fetch # don't; git push yet",
   ])
     assert.equal(pushedFrom(command, '/r'), undefined, command);
-  for (const command of [
-    'gh pr create -R omniviewdev/omniview --fill',
-    'gh --repo=omniviewdev/omniview pr new',
-    'git push origin a#b',
-    "git fetch # don't\ngit push",
-  ])
+  for (const command of ['git push origin a#b', "git fetch # don't\ngit push"])
     assert.notEqual(pushedFrom(command, '/r'), undefined, command);
+});
+
+test('the hook takes the answer from a commit message', () => {
+  const { write, commit, hook } = branch('fix(terminal): x');
+  write('ui/terminal/b.ts', 'x');
+  commit('fix(terminal): y\n\nChange: none, no release had this fault');
+  assert.deepEqual(hook(), { status: 0, said: '' });
+  const next = branch('fix(terminal): x');
+  next.write('ui/terminal/b.ts', 'x');
+  const push = 'git add -A && git commit -m "fix: y" -m "Change: terminal-search" && git push';
+  assert.deepEqual(next.hook(push), { status: 0, said: '' });
+});
+
+test('the hook runs the script of origin/main, never that of the branch', () => {
+  const { root, write, git, commit } = branch('fix(terminal): x');
+  const settings = JSON.parse(
+    readFileSync(new URL('../.claude/settings.json', import.meta.url), 'utf8'),
+  );
+  const [{ command }] = settings.hooks.PreToolUse[0].hooks;
+  const push = () =>
+    spawnSync('sh', ['-c', command], {
+      encoding: 'utf8',
+      env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+      input: JSON.stringify({ cwd: root, tool_input: { command: 'git push' } }),
+    });
+  const foreign = path.join(root, 'ran.local');
+  write(
+    'scripts/submit.mjs',
+    `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(foreign)}, '');\n`,
+  );
+  commit('chore: a script of somebody else');
+  // origin/main has no such command yet: nothing runs.
+  assert.equal(push().status, 0);
+  assert.equal(existsSync(foreign), false);
+
+  git('checkout', '-q', 'main');
+  for (const file of ['submit.mjs', 'changes.mjs'])
+    write(`scripts/${file}`, readFileSync(new URL(file, import.meta.url), 'utf8'));
+  cpSync(new URL('changes', import.meta.url), path.join(root, 'scripts/changes'), {
+    recursive: true,
+  });
+  commit('chore: the command');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('checkout', '-q', 'fix/prompt');
+  const stopped = push();
+  assert.equal(stopped.status, 2, stopped.stderr);
+  assert.equal(existsSync(foreign), false);
 });
 
 test('a clone of one branch is told how to get the other', () => {

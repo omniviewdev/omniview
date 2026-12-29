@@ -6,16 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(git *)",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/scripts/submit.mjs", "--hook"],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "if": "Bash(gh pr create*)",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/scripts/submit.mjs", "--hook"],
+            "if": "Bash(git *push*)",
+            "command": "d=$(mktemp -d) || exit 0; trap 'rm -rf \"$d\"' EXIT; git -C \"$CLAUDE_PROJECT_DIR\" archive origin/main scripts/submit.mjs scripts/changes.mjs scripts/changes 2>/dev/null | tar -x -C \"$d\" 2>/dev/null; [ -f \"$d/scripts/submit.mjs\" ] || exit 0; node \"$d/scripts/submit.mjs\" --hook",
             "timeout": 10
           }
         ]

@@ -290,6 +290,7 @@ test('text has only what the window and GitHub both draw', () => {
     ['alt: <img src=x>', /alt has "<"/],
     ['metric: [a](https://b) | 4 | 1 | s', /metric has a link/],
     ['keys: ⌘F](https://a.b), Ctrl+F', /keys are keys/],
+    ['keys: ⌘F @someone', /keys are keys/],
   ])
     assert.match(told(`${FRONT}\nbreaking: true\n${field}`).join(), problem, field);
   assert.doesNotMatch(told(`${FRONT}\nkeys: ⌘[, Ctrl+\``).join(), /keys/);

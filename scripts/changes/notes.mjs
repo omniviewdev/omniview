@@ -193,7 +193,7 @@ export function lint(entry, areas) {
   for (const key of ['title', 'body', 'action', 'instead', 'alt', 'metric'])
     if (entry[key]) out.push(...prose(key === 'body' ? 'the text' : key, entry[key]));
   // A key can be a backtick or a bracket.
-  if (/\]\(|<[a-z!/]|\bhttps?:|\bwww\./i.test(entry.keys ?? ''))
+  if (/\]\(|<[a-z!/]|\bhttps?:|\bwww\.|@[a-z\d]/i.test(entry.keys ?? ''))
     out.push('keys are keys, such as "⌘⇧F / Ctrl+Shift+F"');
   if (/[*`]/.test(title)) out.push('title is plain words, with no ** and no `');
   if (/#\d{2,}\b/.test(words))

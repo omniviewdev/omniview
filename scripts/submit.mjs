@@ -7,6 +7,7 @@
 //
 //   node scripts/submit.mjs --hook     before an agent's `git push` (.claude/settings.json): silent if the change says what people notice,
 //                                      else it stops the push once and names this command. It never stops the same branch twice.
+// The hook runs these scripts as origin/main has them, never as the branch that is checked out has them.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -429,20 +430,6 @@ function bare(words) {
   return words.slice(i);
 }
 
-/** Whether `gh` opens a pull request in this repository. */
-function opensHere(args) {
-  const at = args.findIndex((arg) => /^(?:--repo|-R)(?:=|$)/.test(arg));
-  const inOne = args[at]?.split('=')[1];
-  const repository = inOne ?? args[at + 1];
-  const verbs = at < 0 ? args : args.toSpliced(at, inOne === undefined ? 2 : 1);
-  return (
-    verbs[0] === 'pr' &&
-    ['create', 'new'].includes(verbs[1]) &&
-    !verbs.some((arg) => ['--help', '-h'].includes(arg)) &&
-    (at < 0 || /(?:^|\/)omniview$/.test(repository ?? ''))
-  );
-}
-
 /** The first line of the message a commit is given, or nothing where only the shell or a file knows it. */
 function titleOf(args) {
   for (let i = 0; i < args.length; i += 1) {
@@ -455,7 +442,7 @@ function titleOf(args) {
 
 /**
  * What a command pushes for review, or nothing: `{ from, refs, pending }`. `from` is the directory: agents work in worktrees, `cd ../worktrees/x && git push` or `git -C`. `refs` are the branches it names.
- * `pending` is what it commits before: `{ title, branch }`.
+ * `pending` is what it commits before: `{ title, message, branch }`, where `message` holds what the command says to Git about the commit.
  */
 export function pushedFrom(command, cwd) {
   let at = cwd;
@@ -471,8 +458,6 @@ export function pushedFrom(command, cwd) {
     } else if (['bash', 'sh', 'zsh'].includes(program) && args.some((arg) => /^-\w*c$/.test(arg))) {
       const inner = pushedFrom(args[args.findIndex((arg) => /^-\w*c$/.test(arg)) + 1] ?? '', at);
       if (inner !== undefined) return inner;
-    } else if (program === 'gh') {
-      if (opensHere(args)) return { from: at, refs: [], pending };
     } else if (program === 'git') {
       let i = 0;
       let from = at;
@@ -484,7 +469,7 @@ export function pushedFrom(command, cwd) {
       const after = (...flags) => rest[rest.findIndex((arg) => flags.includes(arg)) + 1];
       if (['checkout', 'switch'].includes(verb) && rest.some((arg) => /^-[bBcC]$/.test(arg)))
         branch = after('-b', '-B', '-c', '-C');
-      if (verb === 'commit') pending = { title: titleOf(rest), branch };
+      if (verb === 'commit') pending = { title: titleOf(rest), message: rest.join('\n'), branch };
       if (verb !== 'push' || rest.some((arg) => NOT_FOR_REVIEW.includes(arg))) continue;
       const [, ...refs] = rest.filter((arg) => !arg.startsWith('-'));
       const forReview = refs.filter(
@@ -512,9 +497,14 @@ export function hook(input) {
   if (push.refs.length > 0 && !push.refs.some(isHere)) return 0;
   const pending = push.pending && { ...push.pending, branch: here };
   const main = mainOf(root);
-  const { paths, verdict } = read(root, below(root, here, main) ?? main, pending);
+  const { paths, verdict, from, known } = read(root, below(root, here, main) ?? main, pending);
   // No title that is known, or nothing changed: there is nothing to ask about.
   if (paths.length === 0 || (verdict?.ok ?? true)) return 0;
+  // The answer can stand in a commit message, such as "Change: none, <why>".
+  const messages = records(git(root, ['log', '-z', '--format=%B', `${from}..HEAD`]));
+  const names = known.waiting.map(({ id }) => id);
+  if ([...messages, pending?.message ?? ''].some((body) => answer({ body, known: names }).ok))
+    return 0;
   const seen = resolve(root, git(root, ['rev-parse', '--git-path', 'submit-asked']).trim());
   const asked = existsSync(seen) ? lines(readFileSync(seen, 'utf8')) : [];
   if (asked.includes(here)) return 0;
