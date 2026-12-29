@@ -91,6 +91,8 @@ export type TimelineRow = {
   readonly marks?: readonly TimelineMark[] | undefined;
   /** The value at the end of the row, in the caller's words and unit. The column is drawn only when some row has a value or a status. */
   readonly value?: string | undefined;
+  /** What the value means, where its words are short ("No trace"): its tip, and a part of the row's name. Ignored without `value`. */
+  readonly valueTip?: string | undefined;
   /** A named, tinted state glyph at the end of the row, after the value if present. */
   readonly status?: StatusRole | undefined;
   /** Progress waiting to start: a clock instead of a loader. */
@@ -249,6 +251,9 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
 
   if (row.value !== undefined) {
     words.push(row.value);
+    if (row.valueTip !== undefined) {
+      words.push(row.valueTip);
+    }
   }
 
   if (status !== undefined && !words.includes(status)) {
@@ -657,7 +662,12 @@ const Lane = memo(function Lane({
       {hasValue ? (
         <span className={styles.valueCell} aria-hidden={items || undefined}>
           {row.value === undefined ? null : (
-            <span className={styles.value} data-ov-part="value" data-ov-clip="">
+            <span
+              {...dataAttributes(tip(row.valueTip))}
+              className={styles.value}
+              data-ov-part="value"
+              data-ov-clip=""
+            >
               {row.value}
             </span>
           )}

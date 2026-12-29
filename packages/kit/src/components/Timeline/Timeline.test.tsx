@@ -1441,3 +1441,21 @@ describe('the stems of a Timeline', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('the tip of a row value', () => {
+  it('is the tip of the value and a part of the row’s spoken name', () => {
+    const { container } = render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[{ id: 'a', label: 'api', value: 'No trace', valueTip: 'Upgrades erase traces' }]}
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'api: No trace; Upgrades erase traces' })).toBeDefined();
+    expect(container.querySelector('[data-ov-part="value"]')?.getAttribute('data-ov-tip')).toBe(
+      'Upgrades erase traces',
+    );
+  });
+});
+
