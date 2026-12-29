@@ -685,14 +685,8 @@ export function ResourceVisualsPage({
           }}
           onConfirm={() => {
             setResetting({ busy: true });
-            change((held) =>
-              held.damaged !== true &&
-              [held.rules, held.types, held.changes, held.disabledPacks].every(
-                (list) => list.length === 0,
-              )
-                ? held
-                : EMPTY_VISUAL_DOCUMENT,
-            ).then(
+            // Also where the page shows none: the host stands in with an empty document for a saved one that it cannot read, and that one is still saved.
+            change(() => EMPTY_VISUAL_DOCUMENT).then(
               () => {
                 drafts.clear();
                 setResetting(undefined);
