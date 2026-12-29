@@ -118,7 +118,7 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 		}
 		return nil, err
 	}
-	go s.server.Serve(listener)
+	go s.serve(listener)
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -127,6 +127,13 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 		}
 	}()
 	return s, nil
+}
+
+// serve answers on listener until the server is closed. An endpoint that fails on its own is closed, which withdraws its advertisement.
+func (s *HTTPServer) serve(listener net.Listener) {
+	if err := s.server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		_ = s.Close()
+	}
 }
 
 // Address is where the endpoint listens, as host:port; empty for no server (a nil one is the endpoint that could not start).
