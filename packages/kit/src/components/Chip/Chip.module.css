@@ -58,7 +58,10 @@
   }
 
   /* The glyph has no words: it is centred on the chip's line. */
-  .root[data-ov-shape='static'] > svg {
+  .root[data-ov-shape='static'] > svg,
+  .root[data-ov-shape='static'] > img,
+  .root[data-ov-shape='static'] > span[data-ov-size='12'] {
+    flex: none;
     align-self: center;
   }
 

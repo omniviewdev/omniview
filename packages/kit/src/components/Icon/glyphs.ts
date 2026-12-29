@@ -109,6 +109,7 @@ export type IconName =
   | 'history'
   | 'hourglass'
   | 'house'
+  | 'image'
   | 'inbox'
   | 'info'
   | 'key-round'
@@ -1164,6 +1165,17 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     ],
   },
   /* Lucide inbox (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuInbox. */
+  image: {
+    box: 24,
+    layers: [
+      {
+        d: 'M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3ZM7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9ZM21 15L17.914 11.914a2 2 0 0 0-2.828 0L6 21',
+        stroke: 'ink',
+        cap: 'round',
+        join: 'round',
+      },
+    ],
+  },
   inbox: {
     box: 24,
     layers: [

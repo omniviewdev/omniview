@@ -387,12 +387,12 @@
      a span in the code face) has an ascent and a descent of its own, which at the cell's 16 px line put its line a pixel past the cell's in
      an engine that rounds them to whole pixels (Chromium): it stands on the cell's baseline and adds no line height of its own. A span is
      guarded by the weakest rule there is (no specificity at all), so that the line height a part or a consumer sets on its own span wins,
-     and a span that cuts its own text (`data-ov-clip`: a name cut in the middle) keeps the line it was given, which its clip box is. A glyph
+     and a span that cuts its own text (`data-ov-clip`: a name cut in the middle; `data-ov-stem`: a name with a shared stem) keeps the line it was given, which its clip box is. A glyph
      placed straight in a cell is centred on the capitals of the words beside it (Icon), which in Chromium puts a 16 px glyph a quarter of a
      pixel below the 16 px line and grows the row by as much: in a cell it fills its line instead, which is the same place within that
      quarter of a pixel. */
   .cell code,
-  :where(.cell) > :where(span:not([data-ov-clip])) {
+  :where(.cell) > :where(span:not([data-ov-clip], [data-ov-stem])) {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the run adds no height to the cell's line: the line is the cell's */
     line-height: 1;
   }

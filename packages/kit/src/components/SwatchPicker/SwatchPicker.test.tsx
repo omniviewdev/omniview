@@ -158,4 +158,27 @@ describe('SwatchPicker', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Green' }));
     expect(onValueChange).not.toHaveBeenCalled();
   });
+
+  it('checks the default choice for no value, keeps it in the one Tab stop and reports it apart from the colours', () => {
+    const chosen = vi.fn();
+    const auto = vi.fn();
+    const picker = (value: 'blue' | null) => (
+      <SwatchPicker
+        label="Color"
+        palette="tone"
+        options={[{ color: 'blue', label: 'Blue' }]}
+        value={value}
+        onValueChange={chosen}
+        auto={{ color: 'blue', label: 'Auto', onSelect: auto }}
+      />
+    );
+    const { rerender } = render(picker(null));
+    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(tabStops()).toEqual([screen.getByRole('radio', { name: 'Auto' })]);
+
+    rerender(picker('blue'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Auto' }));
+    expect(auto).toHaveBeenCalledOnce();
+    expect(chosen).not.toHaveBeenCalled();
+  });
 });

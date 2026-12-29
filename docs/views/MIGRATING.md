@@ -406,7 +406,7 @@ Removed:
 
 Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is given `undefined` for it by the loader and fails with "is not a function" when its page first renders: the host does not read a bundle's text for removed names. A contribution that names it does not build (the published types no longer have it).
 
-The main entry kept its own `useResources` for the old app until host v0.37.1, which removed it with that app (`docs/contract/MIGRATING.md`).
+The main entry kept its own `useResources` for the old app until host v0.38.0, which removed it with that app (`docs/contract/MIGRATING.md`).
 
 | Removed | Replacement |
 | --- | --- |
@@ -661,7 +661,7 @@ Changed:
 
 Added: `coverage.fields` (`@omniviewdev/runtime/ui/v2`), on a record that the view cut: the fields that its reader named. One that the body lacks is one that the object lacks, unless the source did not read it, which `coverage.projectedFrom` and `coverage.paths` say as for a whole record. The conditions of an action are judged by it, so an action that needs `spec.paused` to be absent is offered on a row of a list that names `/spec/paused`.
 
-What a plugin changes: nothing, as long as it uses no `*`. A plugin that does sets `min_ide_version` to 0.37.1, the first release that knows it: Omniview 0.37.0 takes the `*` for the name of a member, finds none, and leaves the whole list out of the body without an error, so a Pod would look as if it had no containers. The contract check cannot see this, because the `*` is text inside a pointer. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
+What a plugin changes: nothing, as long as it uses no `*`. A plugin that does sets `min_ide_version` to 0.38.0, the first release that knows it: Omniview 0.37.0 takes the `*` for the name of a member, finds none, and leaves the whole list out of the body without an error, so a Pod would look as if it had no containers. The contract check cannot see this, because the `*` is text inside a pointer. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
 
 Why: 300 Pods are 1.7 MiB whole, and 0.5 MiB as the fields that their list shows, filters and searches.
 

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -203,7 +204,7 @@ func TestInstallPluginFromPath_ManifestErrorIsNotCorruption(t *testing.T) {
 		name, archive, title, detail, suggestion string
 	}{
 		{
-			name: "manifest uses a retired key", archive: retiredKey, title: "No version for Omniview 0.37 yet",
+			name: "manifest uses a retired key", archive: retiredKey, title: registry.NoVersionYet,
 			detail: `plugin manifest key "theme" has been renamed to "accent"`, suggestion: "built for this Omniview release",
 		},
 		{

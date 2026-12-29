@@ -114,7 +114,7 @@ const (
 
 // earlierOutput is a tracked output that a build writes beside its dist in a
 // checkout that still holds its generator: the Vite plugin's shims (before
-// 0.37.1) and the host's YAML worker (before 0.37). Built without a stage it
+// 0.38.0) and the host's YAML worker (before 0.37). Built without a stage it
 // would be a change of the person's.
 type earlierOutput struct {
 	producer    devoutputs.Producer

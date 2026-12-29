@@ -12,6 +12,7 @@ import {
   type IconName,
   type LinkHandler,
   type PageLinkTarget,
+  VisualSourceProvider,
 } from '@omniviewdev/kit';
 import styles from './ResourceChip.examples.module.css';
 
@@ -202,4 +203,16 @@ export const InTable = () => (
       rowsAreImmutable
     />
   </LinkProvider>
+);
+
+const IMAGE_VISUAL = { src: '/favicon.svg' };
+const IMAGE = { get: () => IMAGE_VISUAL, subscribe: () => () => undefined };
+
+/** A visual that is an image (a product's mark) is drawn as one, in the glyph's box; the glyph stands in if it fails. */
+export const WithImage = () => (
+  <VisualSourceProvider source={IMAGE}>
+    <ResourceChip kind="Deployment" icon="box" visual="res:grafana">
+      omniview-metrics-grafana
+    </ResourceChip>
+  </VisualSourceProvider>
 );

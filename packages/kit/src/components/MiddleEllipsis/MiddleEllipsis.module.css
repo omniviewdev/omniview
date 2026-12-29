@@ -52,12 +52,67 @@
   }
 
   .head::before,
+  .stem::before,
   .tail::before {
     content: attr(data-ov-text);
   }
 
+  /* A name with a stem its siblings share: the stem is quiet and gives way first, whole, to one ellipsis; what differs then has the room.
+     The hidden copy of the whole name lies in flow under the painted pieces, so the box asks for the whole name's width whichever is drawn. */
+  .root[data-ov-shape='stem'] {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .root[data-ov-shape='stem']::after {
+    content: attr(data-ov-full);
+    grid-area: 1 / 1;
+    visibility: hidden;
+    white-space: pre;
+    pointer-events: none;
+  }
+
+  .painted {
+    grid-area: 1 / 1;
+    display: flex;
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  .stem {
+    flex: none;
+    white-space: pre;
+    color: var(--ov-fg-muted);
+  }
+
+  a .stem {
+    color: inherit;
+  }
+
+  :global([aria-selected='true']) .stem {
+    color: inherit;
+  }
+
+  :global([data-ov-selected]) .stem {
+    color: inherit;
+  }
+
+  .root[data-ov-shape='stem'][data-ov-cut] .stem::before {
+    content: '…';
+  }
+
+  .root[data-ov-shape='stem'] > .name {
+    position: absolute;
+    inset: 0;
+    color: transparent;
+  }
+
   /* A name that fits is its own text, on one line, and the halves are not there. */
-  .root:not([data-ov-cut]) > [aria-hidden] {
+  .root[data-ov-shape='split']:not([data-ov-cut]) > [aria-hidden] {
     display: none;
   }
 
