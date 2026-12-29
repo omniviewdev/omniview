@@ -41,6 +41,12 @@
     font-size: var(--ov-fs-12);
   }
 
+  /* Every fact is seen: with little room each gives way, none leaves. */
+  .facts [data-ov-fact]:not([data-ov-link]) {
+    flex: 0 1 auto;
+    min-width: 3ch;
+  }
+
   .end {
     flex: none;
     margin-inline-start: auto;
