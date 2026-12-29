@@ -7,4 +7,9 @@
     inline-size: 100%;
     min-inline-size: 0;
   }
+
+  /* The key's line while the parts are read, and where there are none. */
+  .room {
+    block-size: var(--ov-lh-16);
+  }
 }
