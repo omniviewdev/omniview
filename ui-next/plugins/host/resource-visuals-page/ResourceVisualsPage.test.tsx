@@ -364,12 +364,13 @@ describe('the Resource Visuals page', () => {
   it('calls the connections of the matches what the window calls them', async () => {
     const row = (key: string, label?: string) =>
       ({ plugin: 'acme', key, name: 'East', label }) as unknown as HostConnection;
-    const listed = {
+    let listed = {
       loaded: true,
       read: new Set<string>(),
       failed: false,
       connections: [row('a', 'East (1f)'), row('b', 'East (2e)')],
     };
+    const told = new Set<() => void>();
     const engine: VisualEngineClient = {
       catalog: async () => CATALOG,
       preview: async () => ({
@@ -393,12 +394,27 @@ describe('the Resource Visuals page', () => {
         <ResourceVisualsPage
           engine={engine}
           settings={() => hostWith(documentText(1)).client}
-          connections={{ subscribe: () => () => undefined, getSnapshot: () => listed }}
+          connections={{
+            subscribe: (listener) => {
+              told.add(listener);
+              return () => told.delete(listener);
+            },
+            getSnapshot: () => listed,
+          }}
         />
       </MenuHost>,
     );
     expect(await screen.findByText('East (1f)')).toBeTruthy();
     expect(screen.getByText('East (2e)')).toBeTruthy();
+    // Another name is told while the page is open.
+    act(() => {
+      listed = { ...listed, connections: [row('a', 'West'), row('b')] };
+      told.forEach((listener) => {
+        listener();
+      });
+    });
+    expect(screen.getByText('West')).toBeTruthy();
+    expect(screen.queryByText('East (2e)')).toBeNull();
   });
 
   it('asks the engine for the matches of what is chosen once it rests', async () => {
@@ -705,6 +721,27 @@ describe('the Resource Visuals page', () => {
       expect(screen.queryByText(/not known whether this was saved/u)).toBeNull();
     });
     expect(screen.getByRole('switch', { name: 'Use Charts' })).not.toBeChecked();
+  });
+
+  it('still knows nothing of a save whose call breaks after the page gave up on it', async () => {
+    const host = await open();
+    let fail: (error: Error) => void = () => undefined;
+    host.holding.wait = new Promise((_, reject) => {
+      fail = reject;
+    });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('switch', { name: 'Use Charts' }));
+      await act(async () => vi.advanceTimersByTimeAsync(PATIENCE_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await act(async () => {
+      fail(new TypeError('Failed to fetch'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByText(/not known whether this was saved/u)).toBeTruthy();
   });
 
   it('says wherever it is that changes which cannot be read go with the next one', async () => {

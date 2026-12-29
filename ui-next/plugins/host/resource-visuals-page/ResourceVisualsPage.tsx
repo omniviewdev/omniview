@@ -90,6 +90,7 @@ const focusIsFree = (): boolean => {
 };
 
 const NO_ITEMS: readonly Item[] = [];
+const NONE = { subscribe: () => () => undefined, getSnapshot: () => undefined } as const;
 
 let uploads = 0;
 
@@ -172,6 +173,10 @@ export function ResourceVisualsPage({
 }: ResourceVisualsPageProps) {
   const [store] = useState(() => createVisualDocumentStore(settings()));
   const { phase, document } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const connected = useSyncExternalStore(
+    connections?.subscribe ?? NONE.subscribe,
+    connections?.getSnapshot ?? NONE.getSnapshot,
+  );
   const { catalog, problem: unread, again } = useCatalog(engine, document);
   const [place, setPlace] = useState(ALL);
   const [query, setQuery] = useState('');
@@ -443,7 +448,7 @@ export function ResourceVisualsPage({
   };
 
   const connectionName = (plugin: string, key: string): string =>
-    labelIn(connections?.getSnapshot().connections ?? [], plugin, key) ??
+    labelIn(connected?.connections ?? [], plugin, key) ??
     catalog?.connections.find((each) => each.plugin === plugin && each.id === key)?.name ??
     key;
   const names = catalog === undefined ? [] : packNames(catalog, document);
