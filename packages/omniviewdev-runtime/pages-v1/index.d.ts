@@ -415,6 +415,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it draws the main tree alone, and what a plugin has in a pane cannot be reached from its sidebar there. A
 // plugin that moves entries to a pane raises the least host version it installs on. The host that ships it refuses malformed panes by name.
 //
+// The parameters that name a page are minor, on the terms of the object of a custom page: `CustomPageV1` gains ONE NEW optional member, `pageParams`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one).
+// (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it goes to the tab that shows the target for every press, as it did. The host that ships it refuses a malformed one by name.
+//
 // Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -1013,7 +1016,7 @@ export type CustomPageContextV1 = ContextV1 & {
   /**
    * Opens another page of THIS plugin (LH1), as a link to it would, for a person's action (a press, a menu item) where the kit's `Link` cannot be put. `target.page` is a key of the plugin's `pages` and `target.params` the route parameters it opens with, text only and never `connection` (the connection a page is read in is the host's;
    * a page of a connection opens in the one this page is read in, and where this page is read in none the window completes the route as it completes any that names none). The plugin is not in the target: the host binds the call to the plugin whose page makes it, so no other plugin's page can be named. It lands where a link
-   * does: by default as the open model's smart open (a tab that shows the place is shown, else this tab goes there, else a tab opens), and `options.newTab` always opens a new tab, at most 8 from one page in any second. A page the plugin does not have, parameters that are not text, more than 16 of them or a name or a value of more than 1,024 characters (a contributed command's `openPage` is bounded the same), and a ninth new tab in a second, are a developer's error, CONTAINED: the call is ignored with one line in the
+   * does: by default as the open model's smart open (other parameters of this page alone are a step of this tab, else a tab that shows the place is shown, else this tab goes there, else a tab opens), and `options.newTab` always opens a new tab, at most 8 from one page in any second. A page the plugin does not have, parameters that are not text, more than 16 of them or a name or a value of more than 1,024 characters (a contributed command's `openPage` is bounded the same), and a ninth new tab in a second, are a developer's error, CONTAINED: the call is ignored with one line in the
    * console (`[plugins] <plugin> page <page>: openPage was ignored: <why>`; a burst of refused tabs says it once) and throws nothing. A call is held to the page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen. Absent on a host that predates it: a plugin tests for it.
    */
   readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
@@ -1204,6 +1207,11 @@ export type CustomPageV1 = {
   readonly layout?: 'document' | 'pane' | 'frame' | undefined;
   /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
   readonly subject?: string | undefined;
+  /**
+   * The names of the route parameters that say which page this is, beside its id: a page with several lists names the one that says which list it shows. A press on a link to another value of one goes to the tab that shows it, as for another page. The other parameters are filters:
+   * a press that changes them alone stays in its tab, as a step that Back leaves. Absent: every parameter of a page with `layout: 'pane'` is a filter, and of another page nothing is known, so such a press goes to the tab that shows the target. `definition` and `subject` say it for the page of one object and of one connection.
+   */
+  readonly pageParams?: readonly string[] | undefined;
   /**
    * For the page of ONE object: the words a detail page's definition names its object with. The host then gives the tab what it gives a detail page's, from the route and this alone, before the Body has run:
    * the title `{name} · {Kind}` with the shortest qualifier, the type's visual, the path with a link to the list, and the list's entry current in the sidebar. `list.page` may be a custom page of the same scope, and for a page of scope `plugin` it is one; its tab and its path then name no connection. A host that predates that refuses a page of scope `plugin` with a definition. Absent, or a host that predates it: the page is called by its `title`.

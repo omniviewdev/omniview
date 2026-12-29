@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 29,
+  "revision": 30,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:0afc74b0ef2818819d40a601558b4f8594102e53070a6b23fbe2d18d80f33020",
+  "digest": "sha256:561d8b2428008678190118a4339b35e479bfecd2b5ef0f80a80e859f7edd1ebc",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -1017,6 +1017,10 @@
       "since": 0
     },
     {
+      "key": "member:ContributionV1.pages[kind=custom].pageParams",
+      "since": 30
+    },
+    {
       "key": "member:ContributionV1.pages[kind=custom].scope",
       "since": 0
     },
@@ -1291,6 +1295,10 @@
     {
       "key": "member:CustomPageV1.layout",
       "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.pageParams",
+      "since": 30
     },
     {
       "key": "member:CustomPageV1.scope",
@@ -4905,6 +4913,10 @@
       "since": 0
     },
     {
+      "key": "member:PageV1.pageParams",
+      "since": 30
+    },
+    {
       "key": "member:PageV1.resourceType",
       "since": 0
     },
@@ -4951,6 +4963,10 @@
     {
       "key": "member:PageV1[kind=custom].layout",
       "since": 0
+    },
+    {
+      "key": "member:PageV1[kind=custom].pageParams",
+      "since": 30
     },
     {
       "key": "member:PageV1[kind=custom].scope",

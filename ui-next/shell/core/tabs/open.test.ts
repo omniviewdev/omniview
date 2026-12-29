@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, dispositionOf, restoreTabs, type Json, pressedAt } from './index';
+import {
+  checkInvariants,
+  dispositionOf,
+  restoreTabs,
+  type Json,
+  pressedAt,
+  type TabRoute,
+} from './index';
 import {
   boot,
   cloudPage,
@@ -245,6 +252,126 @@ describe('smart open (ch16 S64: Enter)', () => {
     const d = h.open(cloudPage('volumes'), { how: 'new', after: a });
     expect(h.ids().indexOf(d)).toBe(h.ids().indexOf(a) + 1);
     sound(h);
+  });
+});
+
+describe('another filter of the page on screen (smart open)', () => {
+  // As the host says it: the parameter `name` says what a page is about, and `group` is a filter.
+  const samePage = (a: TabRoute, b: TabRoute) =>
+    a.kind === undefined &&
+    b.kind === undefined &&
+    a.plugin === b.plugin &&
+    a.contribution === b.contribution &&
+    a.params.connection === b.params.connection &&
+    a.params.name === b.params.name;
+  /** Two tabs of one page: `other` shows one group, and `here`, on screen, shows all of them. */
+  const twoTabs = (options: Parameters<typeof boot>[0] = {}) => {
+    const h = boot({ home: false, samePage, ...options });
+    const other = h.open(stackPage('services', { connection: 'one', group: 'core' }));
+    const here = h.open(stackPage('services', { connection: 'one' }), { how: 'new' });
+    return { h, other, here };
+  };
+
+  it('is a step of the tab on screen although another tab shows just that, and Back and Forward go through the steps', () => {
+    const { h, other, here } = twoTabs();
+    const before = tab(h, other);
+    expect(h.store.open(stackPage('services', { connection: 'one', group: 'core' }))).toMatchObject(
+      { status: 'done', id: here, change: 'navigated' },
+    );
+    expect(h.active()).toBe(here);
+    expect(tab(h, here).location.route.params).toEqual({ connection: 'one', group: 'core' });
+    expect(tab(h, other)).toBe(before);
+    expect(h.ids()).toEqual([other, here]);
+
+    h.store.open(stackPage('services', { connection: 'one' }));
+    h.store.back();
+    expect([h.active(), tab(h, here).location.route.params]).toEqual([
+      here,
+      { connection: 'one', group: 'core' },
+    ]);
+    h.store.back();
+    expect([h.active(), tab(h, here).location.route.params]).toEqual([here, { connection: 'one' }]);
+    h.store.forward();
+    expect([h.active(), tab(h, here).location.route.params]).toEqual([
+      here,
+      { connection: 'one', group: 'core' },
+    ]);
+    sound(h);
+  });
+
+  it('adds no step for the filter that the tab on screen has', () => {
+    const { h, here } = twoTabs();
+    expect(h.store.open(stackPage('services', { connection: 'one' }))).toMatchObject({
+      id: here,
+      change: 'activated',
+    });
+    expect(tab(h, here).history.entries).toHaveLength(1);
+  });
+
+  it('shows the open tab for another object, another page and another connection', () => {
+    const { h, here } = twoTabs();
+    const object = h.open(stackPage('services', { connection: 'one', name: 'api' }), {
+      how: 'new',
+    });
+    const routes = h.open(stackPage('routes', { connection: 'one' }), { how: 'new' });
+    const second = h.open(stackPage('services', { connection: 'two' }), { how: 'new' });
+    for (const [id, destination] of [
+      [object, stackPage('services', { connection: 'one', name: 'api' })],
+      [routes, stackPage('routes', { connection: 'one' })],
+      [second, stackPage('services', { connection: 'two' })],
+    ] as const) {
+      h.store.activate(here);
+      expect(h.store.open(destination)).toMatchObject({ id, change: 'activated' });
+    }
+    expect(tab(h, here).history.entries).toHaveLength(1);
+  });
+
+  it('shows the open tab where nobody says that the pages are the same', () => {
+    const h = boot({ home: false });
+    const other = h.open(stackPage('services', { connection: 'one', group: 'core' }));
+    h.open(stackPage('services', { connection: 'one' }), { how: 'new' });
+    expect(h.store.open(stackPage('services', { connection: 'one', group: 'core' }))).toMatchObject(
+      { id: other, change: 'activated' },
+    );
+  });
+
+  it('opens a tab for New and Background, and a pinned tab takes the step and stays pinned', () => {
+    const { h, other, here } = twoTabs();
+    const core = stackPage('services', { connection: 'one', group: 'core' });
+    const behind = h.open(core, { how: 'background' });
+    expect([other, here]).not.toContain(behind);
+    expect(h.active()).toBe(here);
+
+    h.store.pin(here);
+    expect(h.store.open(core)).toMatchObject({ id: here, change: 'navigated' });
+    expect(tab(h, here).flags.pinned).toBe(true);
+    const made = h.open(stackPage('services', { connection: 'one' }), { how: 'new' });
+    expect(made).not.toBe(here);
+    sound(h);
+  });
+
+  it('opens behind, or shows nothing else, once the person is elsewhere', () => {
+    const { h, other, here } = twoTabs();
+    const pressed = pressedAt(h.state());
+    const away = h.open(cloudPage('instances'));
+    expect(
+      h.store.open(stackPage('services', { connection: 'one', group: 'core' }), {
+        follow: pressed,
+      }),
+    ).toMatchObject({ id: other, focused: false });
+    expect(h.active()).toBe(away);
+    expect(tab(h, here).history.entries).toHaveLength(1);
+  });
+
+  it('asks about unsaved changes of the tab that it moves', () => {
+    const { h, here } = twoTabs();
+    h.store.setUnsaved(here, true);
+    const core = stackPage('services', { connection: 'one', group: 'core' });
+    expect(h.store.open(core)).toEqual({ status: 'confirm', action: 'navigate', tabs: [here] });
+    expect(h.store.open(core, { confirmed: true })).toMatchObject({
+      id: here,
+      change: 'navigated',
+    });
   });
 });
 

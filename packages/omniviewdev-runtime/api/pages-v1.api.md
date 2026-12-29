@@ -264,6 +264,7 @@ export type CustomPageV1 = {
     readonly icon: IconName;
     readonly layout?: 'document' | 'pane' | 'frame' | undefined;
     readonly subject?: string | undefined;
+    readonly pageParams?: readonly string[] | undefined;
     readonly definition?:
     | Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'>
     | undefined;

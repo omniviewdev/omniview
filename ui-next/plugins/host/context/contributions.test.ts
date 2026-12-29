@@ -12,6 +12,7 @@ import {
   inOnlyConnection,
   readsNoConnection,
   routeKey,
+  samePage,
   type PluginChoice,
 } from './contributions';
 import { HOME_PAGE } from '../../../shell/hostPages';
@@ -1430,5 +1431,115 @@ describe("what a page's lane teaches the window of a connection's name", () => {
     });
     frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
     expect(names.get('acme', 'north-1')).toBe('after');
+  });
+});
+
+describe('whether two routes are one page, with other filters at most', () => {
+  const custom = (patch: Partial<CustomPageV1>): CustomPageV1 =>
+    Object.assign<CustomPageV1, Partial<CustomPageV1>>(
+      { kind: 'custom', scope: 'connection', title: 'T', icon: 'box', Body: () => null },
+      patch,
+    );
+  const { pages } = acme();
+  const plugins: PluginSource = {
+    getSnapshot: () => [
+      ready('acme', 'Acme plugin', {
+        pages: {
+          ...pages,
+          all: custom({ scope: 'plugin', layout: 'pane' }),
+          unsaid: custom({ scope: 'plugin', layout: 'frame' }),
+          about: custom({ scope: 'plugin', subject: 'id' }),
+          several: custom({ layout: 'pane', pageParams: ['kind'] }),
+          object: custom({
+            definition: {
+              kind: 'Cog',
+              tile: { icon: 'box', tone: 'blue' },
+              identity: { name: 'name', facets: ['group'] },
+            },
+          }),
+        },
+      }),
+      loading(),
+    ],
+    subscribe: () => () => undefined,
+  };
+  const north = { connection: 'north' };
+  it.each([
+    ['a list and a filter of it', ['widgets', north], ['widgets', { ...north, state: 'a' }], true],
+    ['a list in two connections', ['widgets', north], ['widgets', { connection: 'south' }], false],
+    ['two pages', ['widgets', north], ['all', {}], false],
+    ['a page of no connection', ['all', { q: 'a' }], ['all', { q: 'b' }], true],
+    [
+      'a page that is no list and does not say what it is about',
+      ['unsaid', { a: '1' }],
+      ['unsaid', { a: '2' }],
+      false,
+    ],
+    [
+      'two lists of a page that has several',
+      ['several', { ...north, kind: 'a' }],
+      ['several', { ...north, kind: 'b' }],
+      false,
+    ],
+    [
+      'the first list of a page that has several, which its address need not name, and another',
+      ['several', north],
+      ['several', { ...north, kind: 'b' }],
+      false,
+    ],
+    [
+      'one of its lists and a filter of it',
+      ['several', { ...north, kind: 'a' }],
+      ['several', { ...north, kind: 'a', q: 'x' }],
+      true,
+    ],
+    ['two connections that a page is about', ['about', { id: 'a' }], ['about', { id: 'b' }], false],
+    ['one of them', ['about', { id: 'a' }], ['about', { id: 'a', tab: 'x' }], true],
+    [
+      'two objects',
+      ['object', { ...north, name: 'a', group: 'g' }],
+      ['object', { ...north, name: 'a', group: 'h' }],
+      false,
+    ],
+    [
+      'two parts of an object',
+      ['object', { ...north, name: 'a', tab: 'x' }],
+      ['object', { ...north, name: 'a', tab: 'y' }],
+      true,
+    ],
+    [
+      'two objects of a schema page with one name in two bays',
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=shop' }],
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay' }],
+      false,
+    ],
+    [
+      'an object of a schema page that has one dimension more',
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a' }],
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay' }],
+      false,
+    ],
+    [
+      'two parts of an object of a schema page',
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay' }],
+      [
+        'omniview.schema-object',
+        { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay', tab: 'yaml' },
+      ],
+      true,
+    ],
+    [
+      'two types of a schema page',
+      ['omniview.schema-object', { ...north, type: 'cogs' }],
+      ['omniview.schema-object', { ...north, type: 'pins' }],
+      false,
+    ],
+  ] as const)('%s', (_, [a, had], [b, has], same) => {
+    expect(samePage(plugins, route('acme', a, had), route('acme', b, has))).toBe(same);
+  });
+
+  it('says so of no page of the host, and of none whose plugin has not loaded', () => {
+    expect(samePage(plugins, HOME_ROUTE, { ...HOME_ROUTE, params: { q: 'a' } })).toBe(false);
+    expect(samePage(plugins, route('slow', 'list'), route('slow', 'list', { q: 'a' }))).toBe(false);
   });
 });

@@ -23,6 +23,8 @@ export type Context = {
   readonly preferences: () => Preferences;
   /** Whether the page that is drawn in the tab `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
   readonly keepsPage?: ((from: Tab, to: Resolved) => boolean) | undefined;
+  /** Whether two routes are the same page in the same connection, about the same thing, so that only its filters (or the part of it that is shown) differ. Without it no two routes are. */
+  readonly samePage?: ((from: TabRoute, to: TabRoute) => boolean) | undefined;
   /** Whether a form in the tab's page holds typed text now. The mark (`Flags.holding`) follows the forms a moment later, so a form that is sent and leads away in one step is not asked about. Without it the mark is taken. */
   readonly holds?: ((id: TabId) => boolean) | undefined;
 };

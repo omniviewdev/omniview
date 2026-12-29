@@ -66,7 +66,14 @@ const HOST_PAGE_PREFIX = 'omniview.';
 
 /** The members that routes are made from, of the contribution and of what it holds: the host's copy has each as its own. */
 const ROUTED = ['pages', 'home', 'landing'] as const;
-const ROUTED_OF_PAGE = ['kind', 'scope', 'subject', 'resourceType', 'definition'] as const;
+const ROUTED_OF_PAGE = [
+  'kind',
+  'scope',
+  'subject',
+  'pageParams',
+  'resourceType',
+  'definition',
+] as const;
 const ROUTED_OF_DEFINITION = ['identity', 'list'] as const;
 const ROUTED_OF_HELD = { identity: ['name', 'facets'], list: ['page', 'label'] } as const;
 
@@ -155,6 +162,10 @@ function itemsOf(list: readonly unknown[]): readonly unknown[] {
 /** The host's copy of a page, of its definition, and of the definition's identity and list, which routes are made from. `undefined` when one of them is not plain data. */
 function pageCopy(page: object): Members | undefined {
   const copy = copyOf(page, ROUTED_OF_PAGE);
+  if (copy !== undefined && Array.isArray(copy.pageParams)) {
+    copy.pageParams = itemsOf(copy.pageParams);
+  }
+
   if (copy === undefined || !isRecord(copy.definition)) {
     return copy && Object.freeze(copy);
   }
@@ -630,6 +641,18 @@ function checkCustomPage(
 
   if (page.subject !== undefined && !isText(page.subject)) {
     problems.push(`${at}.subject is not a non-empty string`);
+  }
+
+  const { pageParams } = page;
+  if (
+    pageParams !== undefined &&
+    !(
+      Array.isArray(pageParams) &&
+      pageParams.length > 0 &&
+      pageParams.every((name) => isText(name) && name !== 'connection')
+    )
+  ) {
+    problems.push(`${at}.pageParams is not a list of names of route parameters`);
   }
 
   if (page.definition !== undefined) {

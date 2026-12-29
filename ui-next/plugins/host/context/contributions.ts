@@ -36,7 +36,7 @@ import type { PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOME_PAGE } from '../../../shell/hostPages';
 import type { Published } from './published';
-import { isSchemaPage } from '../schemaPages/routes';
+import { isSchemaPage, sameSchemaSubject } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
 import { entryOf } from '../../loader/pluginSource';
 
@@ -299,6 +299,55 @@ export function placeOf(plugins: PluginSource, route: Route): string | undefined
       ...(connection === undefined ? {} : { connection }),
     },
   });
+}
+
+/**
+ * Whether two routes are one page of a plugin in one connection, about one thing, so that only its filters or the part of it that is shown differ (`Context.samePage` of the tab model). A page says what it is about with its `definition`, its `subject` or its `pageParams`; the host's schema pages are
+ * about the type and the object that their route names. Of a page that says none of them, the parameters are filters where it is a list: a custom page is one where it fills its pane as a data view does (`layout: 'pane'`). Of any other nobody knows what its parameters name, so it is never said to be the same. A page of the host, and one of a plugin that has not loaded, is never said to be the same.
+ */
+export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boolean {
+  if (
+    a.kind !== undefined ||
+    b.kind !== undefined ||
+    a.plugin !== b.plugin ||
+    a.contribution !== b.contribution ||
+    connectionOf(a) !== connectionOf(b)
+  ) {
+    return false;
+  }
+
+  const entry = plugins.getSnapshot().find((each) => each.id === a.plugin);
+  if (entry?.phase !== 'ready') {
+    return false;
+  }
+
+  if (isSchemaPage(a.contribution)) {
+    return sameSchemaSubject(a.params, b.params);
+  }
+
+  const page = entry.contribution.pages[a.contribution];
+  if (page === undefined) {
+    return false;
+  }
+
+  const about = page.kind === 'custom' && page.scope === 'plugin' ? page.subject : undefined;
+  if (
+    page.kind === 'custom' &&
+    page.definition === undefined &&
+    about === undefined &&
+    page.pageParams === undefined &&
+    page.layout !== 'pane'
+  ) {
+    return false;
+  }
+
+  return (
+    placeOf(plugins, a) === placeOf(plugins, b) &&
+    (about === undefined || a.params[about] === b.params[about]) &&
+    (page.kind !== 'custom' ||
+      page.pageParams === undefined ||
+      page.pageParams.every((name) => a.params[name] === b.params[name]))
+  );
 }
 
 /** Whether a page is read in no connection (KL2): a custom page of scope `plugin`, such as a plugin's landing. No connection is carried to it, no lane says one for it, and the panel handle it is given has none. */
