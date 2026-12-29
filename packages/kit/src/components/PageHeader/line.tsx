@@ -34,7 +34,7 @@ type Seats = {
 };
 
 /** What the host puts into the line of each page; `null` where a header is whole. */
-type Line = { readonly before: ReactNode };
+type Line = { readonly before: ReactNode; readonly said: string | undefined };
 
 const Lined = createContext<Line | null>(null);
 const FrameSeats = createContext<Seats | null>(null);
@@ -45,13 +45,16 @@ const FrameSeats = createContext<Seats | null>(null);
  */
 export function PageLineProvider({
   before,
+  said,
   children,
 }: {
   /** What a list is read in (a choice of namespace): first in the line of a `DataView`, and in another line before the commands. */
   readonly before?: ReactNode;
+  /** What the window says above the page already (the name of the place). A page whose title is this name is not named again: its heading is read and not drawn. */
+  readonly said?: string | undefined;
   readonly children?: ReactNode;
 }) {
-  const line = useMemo(() => ({ before }), [before]);
+  const line = useMemo(() => ({ before, said }), [before, said]);
   return (
     <Lined value={line}>
       <FrameSeats value={null}>{children}</FrameSeats>
@@ -272,8 +275,9 @@ export function HeaderLine({
   ) : (
     commands
   );
+  const shown = useContext(Lined)?.said !== title && named;
   const heading = (
-    <h1 className={named ? styles.title : styles.unseen} tabIndex={-1} aria-label={title}>
+    <h1 className={shown ? styles.title : styles.unseen} tabIndex={-1} aria-label={title}>
       <Name title={title} />
     </h1>
   );

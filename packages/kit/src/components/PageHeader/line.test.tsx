@@ -402,6 +402,19 @@ describe('the seats of a frame', () => {
     expect(stops()).toEqual(['Overview', 'Events', 'All namespaces', 'Refresh']);
   });
 
+  it('do not say the name that the window says above the page, and still have its heading', () => {
+    const page = (said: string) => (
+      <MenuHost>
+        <PageLineProvider said={said}>{object()}</PageLineProvider>
+      </MenuHost>
+    );
+    const { rerender } = render(page('orders-api'));
+    const heading = () => screen.getByRole('heading', { level: 1, name: 'orders-api' }).className;
+    const unseen = heading();
+    rerender(page('prod-eu'));
+    expect(heading()).not.toBe(unseen);
+  });
+
   it('are not for a header of another level, nor for one in a sheet', () => {
     render(
       under(
