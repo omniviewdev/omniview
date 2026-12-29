@@ -12,15 +12,29 @@ export type LogSinceChoice = {
   readonly ms: number;
   readonly label: string;
   readonly words: string;
+  /** The length alone, beside another word. */
+  readonly short: string;
 };
 
 /** The ranges, shortest first. The default, which is no range, is the feed's own tail and is `SINCE_DEFAULT`. */
 export const SINCE_CHOICES: readonly LogSinceChoice[] = [
-  { id: '5m', ms: 5 * 60_000, label: 'Last 5 minutes', words: 'last 5 minutes' },
-  { id: '15m', ms: 15 * 60_000, label: 'Last 15 minutes', words: 'last 15 minutes' },
-  { id: '1h', ms: 60 * 60_000, label: 'Last hour', words: 'last hour' },
-  { id: '6h', ms: 6 * 60 * 60_000, label: 'Last 6 hours', words: 'last 6 hours' },
-  { id: '24h', ms: 24 * 60 * 60_000, label: 'Last 24 hours', words: 'last 24 hours' },
+  { id: '5m', ms: 5 * 60_000, label: 'Last 5 minutes', words: 'last 5 minutes', short: '5 min' },
+  {
+    id: '15m',
+    ms: 15 * 60_000,
+    label: 'Last 15 minutes',
+    words: 'last 15 minutes',
+    short: '15 min',
+  },
+  { id: '1h', ms: 60 * 60_000, label: 'Last hour', words: 'last hour', short: '1 h' },
+  { id: '6h', ms: 6 * 60 * 60_000, label: 'Last 6 hours', words: 'last 6 hours', short: '6 h' },
+  {
+    id: '24h',
+    ms: 24 * 60 * 60_000,
+    label: 'Last 24 hours',
+    words: 'last 24 hours',
+    short: '24 h',
+  },
 ];
 
 /** The choice of no range: the lines the feed starts with. */
@@ -47,9 +61,17 @@ export function sinceChoice(id: LogSinceId | undefined): Pick<LogSinceChoice, 'l
   return SINCE_CHOICES.find((choice) => choice.id === id) ?? SINCE_DEFAULT;
 }
 
-/** What the Since control says: the plugin's word for it and the choice in force ("Since: last 15 minutes"). */
-export function sinceFace(label: string, id: LogSinceId | undefined): string {
-  return `${label}: ${sinceChoice(id).words}`;
+/** What the control says of how the log is read: the range, or the plugin's word for the previous reading first, as its lines are not of what runs now, with the length of the range after it. */
+export function readsFace(
+  { since, previous }: LogReadWords,
+  previousLabel: string | undefined,
+): string {
+  if (!previous || previousLabel === undefined) {
+    return sinceChoice(since).label;
+  }
+
+  const range = SINCE_CHOICES.find((choice) => choice.id === since);
+  return range === undefined ? previousLabel : `${previousLabel} · ${range.short}`;
 }
 
 /**

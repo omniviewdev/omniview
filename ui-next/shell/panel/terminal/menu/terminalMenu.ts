@@ -1,4 +1,4 @@
-import type { MenuItem } from '@omniviewdev/kit';
+import type { IconName, MenuItem } from '@omniviewdev/kit';
 import type { ResolvedFile } from '../engine';
 import { copiedText, linkLabel } from '../links/links';
 import { NO_COMMANDS, NO_OUTPUT } from '../gutter/words';
@@ -29,9 +29,17 @@ export type TerminalMenuActions = {
   readonly openFile?: ((file: ResolvedFile) => void) | undefined;
   /** Opens a new terminal in the directory of this one, as the host says it is. Absent: the menu has no such item (a window that cannot open a terminal). */
   readonly newHere?: (() => void) | undefined;
+  /** What the row's buttons of the session do, for a pane that has no room for them. Absent: the menu has no such item. */
+  readonly rename?: TerminalMenuTool | undefined;
+  readonly split?: TerminalMenuTool | undefined;
+  /** A log beside the terminal, or the terminal alone again. */
+  readonly beside?: (TerminalMenuTool & { readonly label: string }) | undefined;
   /** What the commands of the shell's marks offer (issue #694 step 5): go to the previous and the next command, select and copy a command's output, type a command again. Absent: the menu has no such items. */
   readonly commands?: TerminalMenuCommandActions | undefined;
 };
+
+/** What an entry does, or why it does nothing now. */
+export type TerminalMenuTool = { readonly run: () => void } | { readonly reason: string };
 
 export type TerminalMenuCommandActions = {
   readonly previous: () => void;
@@ -172,20 +180,45 @@ export function terminalMenu(
     );
   }
 
-  const { newHere } = actions;
+  const tool = (id: string, label: string, icon: IconName, of: TerminalMenuTool): MenuItem => ({
+    kind: 'action',
+    id,
+    label,
+    icon,
+    disabled: 'reason' in of ? of.reason : undefined,
+    onSelect: () => {
+      if ('run' in of) {
+        of.run();
+      }
+    },
+  });
+  const { newHere, rename, split, beside } = actions;
+  if ([newHere, rename, split, beside].some((one) => one !== undefined)) {
+    items.push({ kind: 'separator', id: 'terminals' });
+  }
+
+  if (rename !== undefined) {
+    items.push(tool('rename', 'Rename session…', 'pencil', rename));
+  }
+
+  if (split !== undefined) {
+    items.push(tool('split', 'Split terminal', 'columns', split));
+  }
+
+  if (beside !== undefined) {
+    items.push(tool('beside', beside.label, 'columns', beside));
+  }
+
   if (newHere !== undefined) {
     // It does not depend on the input: a terminal that ended is still a place to open a new one from (the directory it started in).
-    items.push(
-      { kind: 'separator', id: 'terminals' },
-      {
-        kind: 'action',
-        id: 'new-here',
-        label: 'New terminal here',
-        icon: 'plus',
-        disabled: here === true ? undefined : NO_DIRECTORY,
-        onSelect: newHere,
-      },
-    );
+    items.push({
+      kind: 'action',
+      id: 'new-here',
+      label: 'New terminal here',
+      icon: 'plus',
+      disabled: here === true ? undefined : NO_DIRECTORY,
+      onSelect: newHere,
+    });
   }
 
   return items;

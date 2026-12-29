@@ -7,7 +7,8 @@ import { createNoticesAnnouncer, type NoticesBindings } from './notices/host';
 import { staticPanel } from './panel/testing';
 import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
-import { staticTabs } from './testing';
+import userEvent from '@testing-library/user-event';
+import { StaticShell, staticTabs } from './testing';
 
 // What the status bar draws, in the order it draws it: the panel's toggle, the active tab's path, the items the host seats, and the notification bell. These are the parts and their order, which the bar's geometry is made of; the rectangles are the probes'.
 
@@ -54,16 +55,17 @@ const partsOf = (bar: HTMLElement): readonly string[] =>
   [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the status bar', () => {
-  it('draws the panel toggle, the path, the items the host seats and the bell, in that order', () => {
+  it('draws the panel toggle, the place of the session, the path, the items the host seats and the bell, in that order', () => {
     const bar = mount();
 
-    expect(partsOf(bar)).toEqual(['toolbar', 'nav', 'span', 'button']);
-    const [toolbar, path, item, bell] = [...bar.children];
+    expect(partsOf(bar)).toEqual(['div', 'div', 'nav', 'span', 'button']);
+    const [toolbar, session, path, item, bell] = [...bar.children];
     expect(
       within(toolbar as HTMLElement)
         .getAllByRole('button')
         .map((button) => button.getAttribute('data-shell-part')),
     ).toEqual(['panelToggle']);
+    expect(session).toBeEmptyDOMElement();
     expect(path).toBe(screen.getByRole('navigation', { name: 'Current resource' }));
     expect(item).toBe(screen.getByTestId('host-item'));
     expect(bell).toBe(bar.querySelector('[data-notices-part="bell"]'));
@@ -75,7 +77,30 @@ describe('the status bar', () => {
     const toggle = within(bar).getByRole('button', { name: 'Panel' });
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(toggle).toHaveAttribute('data-shell-part', 'panelToggle');
-    expect(toggle.closest('[role="toolbar"]')).toBe(bar.firstElementChild);
+    expect(bar.firstElementChild).toContainElement(toggle);
+  });
+
+  it('has the tools of a closed panel, each a way in, and one way out in the place of the first while it is open', async () => {
+    const user = userEvent.setup();
+    const tools = [
+      { id: 'terminal', label: 'Terminal', icon: 'square-terminal', order: 10 },
+      { id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 },
+    ];
+    const panel = staticPanel({ tools, sessions: [{ tool: 'logs', title: 'orders' }] });
+    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} />);
+    const bar = screen.getByRole('contentinfo', { name: 'Status bar' });
+    const words = () => within(bar).queryByRole('toolbar', { name: 'Panel' });
+    expect(
+      within(words() ?? bar)
+        .getAllByRole('button')
+        .map((one) => one.getAttribute('aria-label')),
+    ).toEqual(['Terminal', 'Logs']);
+    await user.click(within(bar).getByRole('button', { name: 'Logs' }));
+    expect(panel.store.getSnapshot()).toMatchObject({ open: true, tool: 'logs' });
+    expect(words()).toBeNull();
+    await user.click(within(bar).getByRole('button', { name: 'Panel' }));
+    expect(panel.store.getSnapshot().open).toBe(false);
+    expect(words()).not.toBeNull();
   });
 
   it('draws the path as the model gives it: the last crumb is the page, the others are text here as they have no route', () => {

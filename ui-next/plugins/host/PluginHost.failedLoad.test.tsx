@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import {
   act,
   cleanup,
@@ -654,7 +655,7 @@ describe('what a plugin that did not start contributed to the window', () => {
   it("takes its panel tool with it and brings it back with the plugin; the host's own Logs tool is not the plugin's and stays", async () => {
     const world = await mount();
     const { unloaded, user, store } = world;
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     expect(toolNames()).toEqual(['Logs', 'Streams']);
 
     unloaded('acme', 'reloaded');

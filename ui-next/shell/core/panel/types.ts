@@ -122,6 +122,19 @@ export type PaneGroup = {
   readonly active: PaneId;
   /** The number the next slot is made from. */
   readonly seq: number;
+  /** The least a pane of it may be along the axis, in pixels, where that is not `PANE_MIN_PX`. */
+  readonly min?: number | undefined;
+};
+
+/**
+ * Two tools on screen at once: a log beside a shell. Each has its own strip and shows the session it is on, so a session that is chosen fills only the pane of its own tool. The tool on screen (`PanelState.tool`) is the
+ * one whose strip is drawn; `active` is the one the keyboard was last in.
+ */
+export type PanelPair = {
+  readonly tools: readonly [ToolId, ToolId];
+  /** What the first has of the room. */
+  readonly share: number;
+  readonly active: ToolId;
 };
 
 /**
@@ -178,6 +191,8 @@ export type PanelState = {
   readonly mounted: readonly SessionId[];
   /** Per tool that shows more than one session at once, its panes (`PaneGroup`). A tool that is not here shows the one session `active` names. */
   readonly panes: Readonly<Record<ToolId, PaneGroup>>;
+  /** The two tools that show side by side, while each has a session and neither has panes of its own. */
+  readonly pair: PanelPair | null;
   /**
    * The plugins whose tools and sessions show (`host` always does), in the order the caller listed them (`syncPlugins`): a plugin's place in this list is the place its tools take among the tools that tie in
    * `order`. The host lists them in the order of the rail, so the place does not depend on the order the plugins arrived in.
@@ -254,6 +269,8 @@ export type SessionItem = {
   readonly short?: readonly string[] | undefined;
   /** The muted qualifier the tab draws after its name: the connection, the plugin's scope, both (`north · blue`), or empty. */
   readonly scope: string;
+  /** The part of `scope` that is the plugin's own word, for a tab that draws the connection as its tile. */
+  readonly qualifier: string;
   /** `scope` in the parts of `cutNames`, where it is too long to be drawn whole beside the others of the strip. */
   readonly cut?: readonly string[] | undefined;
   /** The whole name, before any cut: title, ordinal and the scope the tab draws. No two tabs of a tool have one name. The tab's accessible name adds the state. */
@@ -278,6 +295,8 @@ export type PaneLayout = {
   readonly panes: readonly Pane[];
   readonly ratios: readonly number[];
   readonly active: PaneId;
+  /** The least a pane may be along the axis, in pixels, where that is not `PANE_MIN_PX`. */
+  readonly min?: number | undefined;
 };
 
 /** What each part of the panel subscribes to. All are functions of the snapshot; the memoised ones return the same object while their slice is the same. */
@@ -356,6 +375,8 @@ export type PersistedPanel = {
   readonly sessions: readonly PersistedSession[];
   /** Only a panel that has a tool with more than one pane writes it: every other panel saves exactly what it saved before panes. */
   readonly layout?: PersistedLayout | undefined;
+  /** Only a panel with two tools side by side writes it. */
+  readonly pair?: Pick<PanelPair, 'tools' | 'share'> | undefined;
   /** Only a window whose sidebar is not the default (a width chosen, collapsed, or a pane changed) writes it. */
   readonly sidebar?: SidebarLayout | undefined;
 };

@@ -101,11 +101,10 @@ const note = (log: HTMLElement) =>
 
 /** Presses Export and chooses a format in its menu. */
 async function exportAs(user: UserEvent, format: string) {
-  await user.click(screen.getByRole('button', { name: 'Export' }));
+  await user.click(screen.getByRole('button', { name: 'More actions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Export' }));
   await user.click(
-    within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', {
-      name: format,
-    }),
+    within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', { name: format }),
   );
 }
 
@@ -190,7 +189,9 @@ describe('the export of a log in the native window', () => {
       expect(world.dialog).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Export' }).getAttribute('aria-busy')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'More actions' }).getAttribute('aria-busy'),
+      ).toBeNull();
     });
     expect(note(log).textContent).toBe('');
     expect(world.write).not.toHaveBeenCalled();

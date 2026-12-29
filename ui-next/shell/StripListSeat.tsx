@@ -83,7 +83,9 @@ export function StripListSeat<P extends Record<string, unknown>>({
     }
 
     onward.current = false;
-    const strip = scroller.current?.parentElement;
+    const strip =
+      scroller.current?.closest('[data-shell-part="panelHeader"]') ??
+      scroller.current?.parentElement;
     // The list draws its button once it has measured the strip, after this commit.
     queueMicrotask(() => {
       (

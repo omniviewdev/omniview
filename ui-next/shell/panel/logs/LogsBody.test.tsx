@@ -1,4 +1,5 @@
 import { ThemeProvider } from '@omniviewdev/kit';
+import { BodyFrame, statusBarText } from '../testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -144,20 +145,22 @@ function mount(
     options.linkOf === undefined ? null : staticPanel({ store, linkOf: options.linkOf });
   const body = (visible: boolean): ReactElement => (
     <ThemeProvider>
-      <PanelProvider panel={panel}>
-        <Profiler
-          id="body"
-          onRender={() => {
-            commits += 1;
-          }}
-        >
-          <LogsBody
-            streams={streams}
-            session={store.getSnapshot().sessions[id] ?? session}
-            visible={visible}
-          />
-        </Profiler>
-      </PanelProvider>
+      <BodyFrame>
+        <PanelProvider panel={panel}>
+          <Profiler
+            id="body"
+            onRender={() => {
+              commits += 1;
+            }}
+          >
+            <LogsBody
+              streams={streams}
+              session={store.getSnapshot().sessions[id] ?? session}
+              visible={visible}
+            />
+          </Profiler>
+        </PanelProvider>
+      </BodyFrame>
     </ThemeProvider>
   );
   const view = render(body(options.visible ?? true));
@@ -262,7 +265,9 @@ describe('a log that was open when the window loaded again', () => {
     streams.attach();
     render(
       <ThemeProvider>
-        <LogsBody streams={streams} session={store.getSnapshot().sessions.a} visible />
+        <BodyFrame>
+          <LogsBody streams={streams} session={store.getSnapshot().sessions.a} visible />
+        </BodyFrame>
       </ThemeProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(/^Window reloadedFollow again$/);
@@ -276,6 +281,21 @@ describe('a log that was open when the window loaded again', () => {
 });
 
 describe('a body that is not on screen', () => {
+  it('takes its numbers out of the status bar, where another session says its own', () => {
+    const { feed, show } = mount();
+    act(() => {
+      feed.push(3);
+      vi.advanceTimersByTime(600);
+    });
+    const numbers = () =>
+      document.querySelector<HTMLElement>('[data-shell-part="sessionStatus"] > *');
+    expect(numbers()).toHaveTextContent('3 lines');
+    show(false);
+    expect(numbers()).not.toBeVisible();
+    show(true);
+    expect(numbers()).toBeVisible();
+  });
+
   it('lets go of its listener and reads nothing while its stream goes on: a hidden session does no work', () => {
     const { feed, show, commits } = mount();
     act(() => {
@@ -308,7 +328,7 @@ describe('a body that is not on screen', () => {
     // What the body puts in the box and the view itself, taken before it is hidden: the same nodes must come back, drawn.
     const children = [...(box?.children ?? [])] as HTMLElement[];
     const view = document.querySelector<HTMLElement>('[data-log-session]');
-    expect(children.length).toBeGreaterThan(1);
+    expect(children.length).toBeGreaterThan(0);
     expect(view).not.toBeNull();
     show(false);
     expect(children.every((child) => child.style.display === 'none')).toBe(true);
@@ -555,7 +575,7 @@ describe('the source of a line (L2)', () => {
 // S1-host: the strip's rate is what the feed counts live, and a feed whose producer says nothing of which lines are live has no rate to show. The words are the mock's for a rate that is absent, and the strip is the
 // kit's own: what the host adds is that it hands the feed over as it is, with no adapter that would give a count the producer did not.
 describe('the strip of a Logs session and the rate its feed says it has (S1)', () => {
-  const strip = (): string => screen.getByRole('group', { name: 'Session status' }).textContent;
+  const strip = (): string => statusBarText();
 
   it('shows the rate of a feed whose producer says which lines are live', () => {
     const { feed } = mount();
@@ -563,7 +583,7 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
       feed.push(20);
       vi.advanceTimersByTime(16);
     });
-    expect(strip()).toMatch(/^20 lines · \d+\.\d lines\/s · Following$/);
+    expect(strip()).toMatch(/^Following · 20 lines · \d+\.\d\/s$/);
   });
 
   it("says no rate for a feed whose producer says nothing, and still draws every line: the lines are not the rate's to hold back", () => {
@@ -572,7 +592,7 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
       feed.push(20);
       vi.advanceTimersByTime(16);
     });
-    expect(strip()).toBe('20 lines · No rate · Following');
+    expect(strip()).toBe('Following · 20 lines · No rate');
     expect(rows()).toBeGreaterThan(0);
   });
 });

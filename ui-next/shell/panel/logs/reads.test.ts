@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CONNECTING,
   readNote,
+  readsFace,
   readsReason,
   reopenFailure,
   SINCE_CHOICES,
   SINCE_DEFAULT,
   sinceChoice,
-  sinceFace,
   SOURCES_BUSY,
 } from './reads';
 
@@ -32,11 +32,18 @@ describe('the choices of Since', () => {
   });
 });
 
-describe('the face of the Since control', () => {
-  it("is the plugin's label and the choice in force, in words: the default says the latest lines, a range says how far back", () => {
-    expect(sinceFace('Since', undefined)).toBe('Since: latest lines');
-    expect(sinceFace('Since', '15m')).toBe('Since: last 15 minutes');
-    expect(sinceFace('From', '1h')).toBe('From: last hour');
+describe('the face of the control', () => {
+  it('is the range, and the word of the plugin for the previous reading before it, with the length of the range alone', () => {
+    expect(readsFace({ since: undefined, previous: false }, 'Previous container')).toBe(
+      'Latest lines',
+    );
+    expect(readsFace({ since: '15m', previous: false }, undefined)).toBe('Last 15 minutes');
+    expect(readsFace({ since: undefined, previous: true }, 'Previous container')).toBe(
+      'Previous container',
+    );
+    expect(readsFace({ since: '1h', previous: true }, 'Previous container')).toBe(
+      'Previous container · 1 h',
+    );
   });
 });
 

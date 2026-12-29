@@ -130,13 +130,17 @@ it('maximizes from hidden and restores the chosen height without replacing the p
   );
 });
 
+/** A tool of the closed panel, in the status bar. */
+const word = (name: string) =>
+  within(screen.getByRole('toolbar', { name: 'Panel' })).getByRole('button', { name });
+
 describe('the toggle and the focus (ch16 S105, S116)', () => {
   it('is pressed while the panel is open: the region is hidden, and there is no separator, until it is opened', async () => {
     const { user } = mount();
-    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: 'Panel' })).toBeNull();
     expect(region()).toHaveAttribute('hidden');
     expect(screen.queryByRole('separator')).not.toBeInTheDocument();
-    await user.click(toggle());
+    await user.click(word('Terminal'));
     expect(toggle()).toHaveAttribute('aria-pressed', 'true');
     expect(region()).not.toHaveAttribute('hidden');
     expect(screen.getByRole('separator', { name: 'Resize panel' })).toBeInTheDocument();
@@ -144,12 +148,25 @@ describe('the toggle and the focus (ch16 S105, S116)', () => {
 
   it('puts the focus on the tool on screen when it opens, and back on the page when it closes from inside', async () => {
     const { user } = mount();
-    await user.click(toggle());
+    await user.click(word('Terminal'));
     await waitFor(() => {
       expect(tab('Terminal')).toHaveFocus();
     });
     await user.click(screen.getByRole('button', { name: 'Hide panel' }));
     expect(region()).toHaveAttribute('hidden');
+    await waitFor(() => {
+      expect(island()).toHaveFocus();
+    });
+  });
+
+  it('hides the panel at a press on the word of what it shows, and leaves the second press of a double click alone', async () => {
+    const { user, store } = mount();
+    await user.dblClick(word('Terminal'));
+    expect(store.getSnapshot().open).toBe(true);
+    fireEvent.click(tab('Terminal'), { detail: 2 });
+    expect(store.getSnapshot().open).toBe(true);
+    await user.click(tab('Terminal'));
+    expect(store.getSnapshot().open).toBe(false);
     await waitFor(() => {
       expect(island()).toHaveFocus();
     });
@@ -268,10 +285,12 @@ describe('the session strip', () => {
         renderBody: () => (
           <LogToolbar
             tools={[
+              { id: 'follow', label: 'Follow', icon: 'arrow-down-to-line' },
               { id: 'pause', label: 'Pause log updates', icon: 'pause', pressed: false },
+              { id: 'wrap', label: 'Wrap lines', icon: 'wrap-text' },
               { id: 'clear', label: 'Clear', icon: 'eraser' },
+              { id: 'copy', label: 'Copy', icon: 'copy' },
             ]}
-            slots={1}
             onPress={vi.fn()}
           />
         ),
@@ -280,7 +299,7 @@ describe('the session strip', () => {
         wrapper: MenuHost,
       });
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }), { detail: 0 });
-      const item = screen.getByRole('menuitem', { name: 'Pause log updates' });
+      const item = screen.getByRole('menuitem', { name: 'Copy' });
       expect(region()).toContainElement(item);
       expect(item).toHaveFocus();
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { MenuHost } from '@omniviewdev/kit';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   createPanelStore,
   HOST,
@@ -8,7 +9,10 @@ import {
   type ToolId,
   type ToolInput,
 } from '../core/panel';
+import { createTabsStore, type TabsStore } from '../core/tabs';
+import { TabsProvider } from '../tabs/context';
 import type { PanelBindings, PanelNewSessionMenu } from './host';
+import { StatusSeat, StatusSeatProvider } from './status';
 
 // Test and probe support: a panel whose tools and sessions are invented, so a test or a probe can draw the bottom panel without a plugin host. Nothing in the product imports this file; the
 // panel's tests, the shell probe's fixture and the panel probe's fixture do. The model is the real one (core/panel): only what a tool's body says, what a card says and what a `+` opens
@@ -128,4 +132,47 @@ export function staticPanel(options: StaticPanelOptions = {}): PanelBindings {
       options.linkOf ??
       ((route) => ({ href: `#/${route.plugin}/${route.contribution}`, open: () => undefined })),
   };
+}
+
+/** What a window has around the body of a session: the tabs, the menus and the place in the status bar where the session says how it stands. */
+export function BodyFrame({
+  tabs,
+  children,
+}: {
+  readonly tabs?: TabsStore | undefined;
+  readonly children?: ReactNode;
+}) {
+  const [own] = useState(() =>
+    createTabsStore({
+      contributions: {
+        describe: () => ({ title: 'Page' }),
+        home: () => ({ plugin: 'acme', contribution: 'page' }),
+      },
+    }),
+  );
+  return (
+    <TabsProvider store={tabs ?? own}>
+      <StatusSeatProvider>
+        <MenuHost>{children}</MenuHost>
+        <StatusSeat />
+      </StatusSeatProvider>
+    </TabsProvider>
+  );
+}
+
+/** What a session says of itself in the status bar. */
+export const statusBarText = (): string =>
+  [...document.querySelectorAll('[data-shell-part="sessionStatus"] span > span')]
+    .map((one) => one.textContent)
+    .filter((one) => one !== '')
+    .join(' · ');
+
+/** What opens a closed panel on the tool it was last on, or hides one that is open: the control of the status bar that has the chord. */
+export function panelSwitch(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-shell-part="panelToggle"]');
+  if (found === null) {
+    throw new Error('the status bar has nothing of a panel');
+  }
+
+  return found;
 }

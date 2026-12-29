@@ -7,7 +7,12 @@ import type { TabsStore, TabId } from '..';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { PanelStore } from '../core/panel';
 import type { IconName, ButtonTone, ConfirmSubject } from '@omniviewdev/kit';
-import type { OrganizationStore, Cards, Folders } from '../organization/contracts';
+import type {
+  OrganizationStore,
+  EnvironmentSource,
+  Cards,
+  Folders,
+} from '../organization/contracts';
 
 export type ConnectionsStore = {
   /** The state. The same object until something in it changes. */
@@ -306,6 +311,8 @@ export type HostConnections = {
   readonly store: ConnectionsStore;
   /** Absent: the host has none (a test of another part). */
   readonly organization?: OrganizationStore | undefined;
+  /** What the environment of each connection is, for whoever draws one. */
+  readonly environments?: EnvironmentSource | undefined;
   /** Takes a connection that is not listed off Home, and tells the person, who can undo it. */
   readonly removeFromHome?: ((plugin: string, key: string, name: string) => void) | undefined;
   /** What the person says of each connection, and where it is edited. Absent: nothing can be said. */

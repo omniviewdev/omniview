@@ -13,6 +13,7 @@ import {
   PANEL_VERSION,
   type PaneAxis,
   type PaneGroup,
+  type PanelPair,
   type PanelState,
   type PersistedLayout,
   type PersistedPanel,
@@ -83,6 +84,7 @@ export function serialise(state: PanelState): PersistedPanel {
     active: Object.fromEntries(chosen),
     sessions,
     ...(layout === undefined ? {} : { layout }),
+    ...(state.pair === null ? {} : { pair: { tools: state.pair.tools, share: state.pair.share } }),
     ...(sidebar === DEFAULT_SIDEBAR ? {} : { sidebar }),
   };
 }
@@ -289,9 +291,38 @@ export function restorePanel(raw: unknown, options: RestoreOptions): RestoreResu
       sessions: Object.freeze(Object.fromEntries(sessions)),
       order: Object.freeze(order),
       panes: Object.freeze(Object.fromEntries(groups)),
+      pair: readPair(saved.pair, tool, problems),
     }),
   );
   return { ok: true, state, repaired: problems.length > 0, problems };
+}
+
+/** The two tools that were side by side. Anything else is none, and said so. */
+function readPair(saved: unknown, tool: ToolId | null, problems: string[]): PanelPair | null {
+  if (saved === undefined) {
+    return null;
+  }
+
+  const { tools, share } = isPlainObject(saved) ? saved : {};
+  const [first, second]: readonly unknown[] = Array.isArray(tools) ? tools : [];
+  if (
+    typeof first !== 'string' ||
+    typeof second !== 'string' ||
+    first === '' ||
+    second === '' ||
+    first === second ||
+    typeof share !== 'number' ||
+    !(share > 0 && share < 1)
+  ) {
+    problems.push('the pair is not two tools and a share');
+    return null;
+  }
+
+  return Object.freeze({
+    tools: Object.freeze([first, second] as const),
+    share,
+    active: tool === second ? second : first,
+  });
 }
 
 function readSession(

@@ -1,6 +1,7 @@
 import {
   fitRatios,
   minRatio,
+  paneGroupOf,
   moveBoundary,
   type PaneAxis,
   type PanelStore,
@@ -41,8 +42,9 @@ export function sharesAfter(
   boundary: number,
   position: number,
   extent: number,
+  least?: number,
 ): readonly number[] {
-  const min = minRatio(extent, ratios.length);
+  const min = minRatio(extent, ratios.length, least);
   return moveBoundary(fitRatios(ratios, min), boundary, position, min);
 }
 
@@ -107,14 +109,14 @@ type Drag = Place & {
   readonly pointerId: number;
   geometry: Geometry;
   readonly ratios: readonly number[];
+  readonly least: number | undefined;
   raw: number;
   applied: readonly number[] | undefined;
   dirty: boolean;
   frame: number;
 };
 
-const groupOf = (store: PanelStore, tool: ToolId) =>
-  Object.hasOwn(store.getSnapshot().panes, tool) ? store.getSnapshot().panes[tool] : undefined;
+const groupOf = (store: PanelStore, tool: ToolId) => paneGroupOf(store.getSnapshot(), tool);
 
 export function createSash({ store, place, geometry, panes, marked }: SashOptions): Sash {
   let drag: Drag | null = null;
@@ -136,6 +138,7 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
       boundary,
       positionOf(session.raw, session.geometry, boundary),
       session.geometry.extent,
+      session.least,
     );
     if (session.applied?.[boundary] === shares[boundary]) {
       return;
@@ -213,6 +216,7 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
         pointerId: event.pointerId,
         geometry: measured,
         ratios: group.ratios,
+        least: group.min,
         raw: coordinate(event, axis),
         applied: undefined,
         dirty: false,

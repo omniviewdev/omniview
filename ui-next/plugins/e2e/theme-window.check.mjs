@@ -161,7 +161,7 @@ export async function checkLinkedThemeDiagnostics({ state, proofs, family, accep
       ]);
   const surfaces = await Promise.all(
     proofs.map(async ({ name, page }) => {
-      const panel = page.getByRole('button', { name: 'Panel', exact: true });
+      const panel = page.locator('[data-shell-part="panelToggle"]');
       const tools = page.getByRole('tablist', { name: 'Panel tools' });
       const wasOpen = await tools.isVisible();
       if (!wasOpen) await panel.click();

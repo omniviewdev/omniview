@@ -1,5 +1,8 @@
 import type { KeyboardEvent } from 'react';
 import { LEVEL_RANK } from '../../log/level';
+import { Button } from '../Button';
+import { IconButton } from '../IconButton';
+import { menuTrigger, useMenu } from '../Menu';
 import styles from './LogView.module.css';
 
 /**
@@ -61,5 +64,46 @@ export function LevelFilter({ rank, onChange }: LevelFilterProps) {
         </button>
       ))}
     </div>
+  );
+}
+
+/** The same choices as a menu, for a row that has no room for all of them side by side: the choice in force is on its face. */
+export function LevelMenu({
+  rank,
+  onChange,
+  iconOnly,
+}: LevelFilterProps & { readonly iconOnly: boolean }) {
+  const label = CHOICES.find((choice) => choice.rank === rank)?.label ?? '';
+  const menu = useMenu(
+    () => [
+      {
+        kind: 'radio',
+        id: 'level',
+        value: String(rank),
+        options: CHOICES.map((choice) => ({ id: String(choice.rank), label: choice.label })),
+        onChange: (value) => {
+          onChange(Number(value));
+        },
+      },
+    ],
+    rank,
+  );
+  return (
+    <span className={styles.levelMenu} data-ov-set={iconOnly && rank !== 0 ? '' : undefined}>
+      {iconOnly ? (
+        <IconButton
+          icon="list-filter"
+          label={`Minimum level: ${rank === 0 ? 'All levels' : label}`}
+          variant="ghost"
+          data-ov-tip={`Minimum level: ${rank === 0 ? 'All levels' : label}`}
+          data-ov-menu-label="Minimum level"
+          {...menuTrigger(menu)}
+        />
+      ) : (
+        <Button size="compact" chevron data-ov-menu-label="Minimum level" {...menuTrigger(menu)}>
+          {rank === 0 ? 'All levels' : label}
+        </Button>
+      )}
+    </span>
   );
 }

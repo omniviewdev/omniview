@@ -230,3 +230,10 @@ export type CardResult = {
   readonly again?: boolean | undefined;
   readonly final?: boolean | undefined;
 };
+
+/** What the environment of a connection is called, and whether it is production. `production` is absent where the plugin of the connection keeps the word and does not say it. */
+export type Environment = {
+  readonly word: string;
+  readonly production?: boolean | undefined;
+  readonly doubt?: SaidRow['doubt'];
+};

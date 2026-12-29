@@ -351,6 +351,21 @@ export const Excerpt = () => (
   </Stage>
 );
 
+/** `oneRow`: everything the view says besides its lines in one row, and the numbers in an element of the host's. */
+export const OneRow = () => {
+  const [status, setStatus] = useState<Element | null>(null);
+  return (
+    <Stage>
+      <Session make={makeExcerpt}>
+        {(feed) => (
+          <LogView label="worker-0 · app" feed={feed} oneRow={{ start: 'worker-0', status }} />
+        )}
+      </Session>
+      <div ref={setStatus} />
+    </Stage>
+  );
+};
+
 // A payload of some 12,000 characters: more than 50 rows at the width of any stage, so the line is cut. It is made, not drawn at random, so that the example is the same on every visit.
 const PAYLOAD = JSON.stringify(
   Array.from({ length: 600 }, (_, index) => ({ id: index, ok: index % 7 !== 0 })),

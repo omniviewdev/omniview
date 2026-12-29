@@ -2133,7 +2133,7 @@ async function late(browser, engine, viewportName, viewport, origin) {
         `${where} closed`,
         `layout shift ${result.layoutShift} from ${result.shiftSources.join(', ')}`,
       );
-    await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    await page.locator('[data-shell-part="panelToggle"]').click();
     await sleep(300);
     const tools = await page.evaluate(TOOLS);
     if (tools.join() !== 'Terminal*,Logs,Ports,Problems,Activity,Alpha streams,Beta streams')

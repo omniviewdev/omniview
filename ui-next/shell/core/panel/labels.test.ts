@@ -3,6 +3,7 @@ import { restorePanel } from './persist';
 import type { TabContext } from '../tabs/types';
 import { codeOf, drawnText } from '../title';
 import { boot, session, tabProblems, tool, type Harness } from './testing';
+import { TITLE_MAX } from './selectors';
 import type { SessionItem } from './types';
 
 // What a session tab says of itself, of the plugin's words (the connection the host knows is the last suite's) (SCT1, TI1; the mock's `labelParts`, shell-panel.js:207-221): its title, an ordinal for the second and later session of one title and one scope, and its scope ONLY
@@ -396,15 +397,13 @@ describe('what a tab draws of long names', () => {
         const [name, place] = drawnOf(item);
         cut += item.short === undefined ? 0 : 1;
         expect(place.replace(/\([\da-f]{4,8}\)/, '').length).toBeLessThanOrEqual(31);
-        // One that is longer is alone with its name, and says no place.
-        if (item.short === undefined && item.title.length > 18) {
+        // One that is longer and is not cut here is left to the layout, which keeps its first letters and its end: no other of the strip has both.
+        if (item.short === undefined && item.title.length > TITLE_MAX) {
+          const ends = (one: SessionItem) => `${one.head.slice(0, 5)}…${one.tail}`;
           expect(
-            [
-              item.scope,
-              new Set(items.filter((one) => one.title.length > 18).map((one) => one.title)).size,
-            ],
+            new Set(items.filter((one) => ends(one) === ends(item)).map((one) => one.title)).size,
             name,
-          ).toEqual(['', 1]);
+          ).toBe(1);
         }
       }
     }
@@ -417,7 +416,7 @@ describe("what a tab's item holds while the strip changes (MNR-T16: a tab render
   it('stays the same object while nothing the tab says changed, and is a new one when a twin of another scope arrives or leaves', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('logs', 'host', 'orders-api/app', { scope: 'north-yard' }));
-    h.store.openSession(session('logs', 'host', 'orders-api/migrate', { scope: 'north-yard' }));
+    h.store.openSession(session('logs', 'host', 'orders-api/move', { scope: 'north-yard' }));
     const alone = h.store.selectors.sessionItem(h.snapshot(), 's1');
     // A session of another title changes nothing of this tab.
     h.store.openSession(session('logs', 'host', 'ledger-sync/app', { scope: 'south-yard' }));
@@ -649,8 +648,8 @@ describe('the connection a session tab names', () => {
     const page = context('acme', 'n-1', 'north');
     expect(at(h, 'terminal', page)).toEqual([
       'orders · north',
-      'orders · south',
       'billing · north',
+      'orders · south',
     ]);
     expect(tabProblems(h.snapshot(), h.store.selectors, page)).toEqual([]);
     h.store.closeSession('s2');

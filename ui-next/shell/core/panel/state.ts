@@ -1,3 +1,4 @@
+import { connectionGroup } from '../tabs/context';
 import { RATIO_EPSILON } from './ratios';
 import {
   HOST,
@@ -65,6 +66,7 @@ export function emptyPanel(): PanelState {
     order: Object.freeze([]),
     mounted: Object.freeze([]),
     panes: Object.freeze({}),
+    pair: null,
     live: Object.freeze([]),
     registered: 0,
   });
@@ -108,17 +110,30 @@ export function sessionVisible(state: PanelState, session: Session): boolean {
   );
 }
 
-/** The visible sessions of a tool, in the strip's order. */
+/** The connection a session stands with in its strip; none for one of no connection (a shell of this computer). */
+export const groupOf = (session: Session): string =>
+  session.context === undefined ? '' : (connectionGroup(session.context) ?? '');
+
+/**
+ * The visible sessions of a tool, in the strip's order: those of no connection, then those of each connection together, in the order in which each connection first came, and in a connection in the order of `order`. The order that is kept is one list for
+ * all: what stands together is read from it here.
+ */
 export function visibleSessions(state: PanelState, tool: ToolId): Session[] {
-  const out: Session[] = [];
+  const groups = new Map<string, Session[]>([['', []]]);
   for (const id of state.order) {
     const session = own(state.sessions, id);
     if (session?.tool === tool && sessionVisible(state, session)) {
-      out.push(session);
+      const group = groupOf(session);
+      const beside = groups.get(group);
+      if (beside === undefined) {
+        groups.set(group, [session]);
+      } else {
+        beside.push(session);
+      }
     }
   }
 
-  return out;
+  return [...groups.values()].flat();
 }
 
 /** The tool on screen: the one the user chose while it is visible, else the first visible one. */
@@ -138,13 +153,70 @@ export function effectiveSession(state: PanelState, tool: ToolId): SessionId | n
   return sessions.find((session) => session.id === chosen)?.id ?? sessions[0]?.id ?? null;
 }
 
-/** What is on screen now, or `null` while the panel is hidden or has no tool to show. */
+/** The least a log or a shell beside another needs, in pixels: what its row of tools is wide. */
+const PAIR_MIN_PX = 360;
+const pairs = new WeakMap<PanelState, PaneGroup | null>();
+
+/** The pair as a group of panes, one for each of its tools and named for it, or null while it is not drawn: one of the two has no session to show, or has panes of its own. */
+function drawnPair(state: PanelState): PaneGroup | null {
+  const { pair } = state;
+  if (pair === null) {
+    return null;
+  }
+
+  const known = pairs.get(state);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const panes = pair.tools.flatMap((tool) => {
+    const registered = own(state.tools, tool);
+    const session =
+      registered === undefined || !toolVisible(state, registered) || own(state.panes, tool)
+        ? null
+        : effectiveSession(state, tool);
+    return session === null ? [] : [Object.freeze({ id: tool, session })];
+  });
+  const group =
+    panes.length < 2
+      ? null
+      : Object.freeze({
+          axis: 'row' as const,
+          panes: Object.freeze(panes),
+          ratios: Object.freeze([pair.share, 1 - pair.share]),
+          active: pair.active,
+          seq: 0,
+          min: PAIR_MIN_PX,
+        });
+  pairs.set(state, group);
+  return group;
+}
+
+/** The panes a tool shows: its own, or those of the pair it is in. */
+export const paneGroupOf = (state: PanelState, tool: ToolId): PaneGroup | undefined =>
+  own(state.panes, tool) ??
+  (state.pair?.tools.includes(tool) === true ? (drawnPair(state) ?? undefined) : undefined);
+
+/** What makes `tool` the one on screen: in a pair the keyboard is then in its pane. */
+export const onTool = (state: PanelState, tool: ToolId): Pick<PanelState, 'tool' | 'pair'> => ({
+  tool,
+  pair:
+    state.pair?.tools.includes(tool) === true && state.pair.active !== tool
+      ? Object.freeze({ ...state.pair, active: tool })
+      : state.pair,
+});
+
+/** What is on screen now, or `null` while the panel is hidden or has no tool to show. In a pair it is the pane the keyboard was last in. */
 export function shownOf(state: PanelState): Shown | null {
   if (!state.open) {
     return null;
   }
 
-  const tool = effectiveTool(state);
+  const chosen = effectiveTool(state);
+  const tool =
+    chosen !== null && state.pair?.tools.includes(chosen) === true && drawnPair(state) !== null
+      ? state.pair.active
+      : chosen;
   return tool === null ? null : { tool, session: effectiveSession(state, tool) };
 }
 
@@ -163,7 +235,7 @@ export function settle(state: PanelState): PanelState {
   });
   const shown = shownOf(reconciled);
   // What is on screen is mounted: the tool's session, and every visible pane of its group.
-  const group = shown === null ? undefined : own(reconciled.panes, shown.tool);
+  const group = shown === null ? undefined : paneGroupOf(reconciled, shown.tool);
   const onScreen: SessionId[] =
     shown?.session === null || shown?.session === undefined ? [] : [shown.session];
   for (const pane of group?.panes ?? []) {
@@ -378,6 +450,17 @@ export function checkInvariants(state: PanelState): string[] {
   }
 
   problems.push(...paneProblems(state));
+
+  const { pair } = state;
+  if (pair !== null) {
+    if (pair.tools[0] === pair.tools[1] || !pair.tools.includes(pair.active)) {
+      problems.push('the pair is not two tools with the keyboard in one of them');
+    }
+
+    if (!(pair.share > 0 && pair.share < 1)) {
+      problems.push(`the first of the pair has ${String(pair.share)} of the room`);
+    }
+  }
 
   return problems;
 }

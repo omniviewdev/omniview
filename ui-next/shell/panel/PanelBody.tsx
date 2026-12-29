@@ -90,7 +90,7 @@ function BodySlot({ id, prefix }: SlotProps) {
         value={
           seat === ''
             ? null
-            : { index: Number(seat.split('/')[0]) - 1, count: Number(seat.split('/')[1]) }
+            : { index: Number(seat.split('/')[0]) - 1, count: Number(seat.split('/')[1]), active }
         }
       >
         {renderBody(session, shown)}

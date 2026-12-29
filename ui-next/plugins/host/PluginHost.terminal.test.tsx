@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,7 +96,7 @@ function mount(session?: LoadedSession) {
 
 /** Opens the panel, which shows the Terminal tool, and starts a terminal from the button of its empty state. */
 async function openTerminal(user: UserEvent): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
   await user.click(screen.getAllByRole('button', { name: 'New terminal' })[0]);
 }
 
