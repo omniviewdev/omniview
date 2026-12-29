@@ -164,12 +164,14 @@ function wayTo(scroller: Element, goal: Goal): number {
 
 /** The end of the page that a key goes to, if it goes to one. In a field it moves in the text, and elsewhere it is another page's. */
 function goalOf(
-  { key, metaKey, target, defaultPrevented }: KeyboardEvent,
+  { key, altKey, metaKey, shiftKey, target, defaultPrevented }: KeyboardEvent,
   scroller: Element,
 ): Goal | undefined {
-  // The key scrolls what it was pressed in, or the only thing there is when nothing has the focus.
+  // The key scrolls what it was pressed in, or the only thing there is when nothing has the focus. With Shift it selects.
   if (
     defaultPrevented ||
+    altKey ||
+    shiftKey ||
     !(target instanceof HTMLElement) ||
     !(target.contains(scroller) || scroller.contains(target)) ||
     target.isContentEditable ||
@@ -344,6 +346,7 @@ class Controls {
       page.removeEventListener('keydown', pressed);
       page.removeEventListener('wheel', taken, true);
       page.removeEventListener('pointerdown', taken, true);
+      taken();
     };
   };
 
@@ -410,6 +413,12 @@ class Controls {
     if (this.#scroller !== null) {
       this.#ends.add(endOf(this.#scroller));
     }
+  };
+
+  /** Text was added, which is no reason to follow it. */
+  readonly grow = () => {
+    this.#goal = undefined;
+    this.restart();
   };
 
   /** Goes on to the end when what stands before it turned out to be taller than was expected. */
@@ -500,11 +509,10 @@ class Controls {
       return;
     }
 
-    const way = wayTo(scroller, goal);
-    if (way === 0) {
+    const before = scroller.scrollTop;
+    scroller.scrollTop += wayTo(scroller, goal);
+    if (scroller.scrollTop === before) {
       this.#goal = undefined;
-    } else {
-      scroller.scrollTop += way;
     }
   }
 }
@@ -560,7 +568,7 @@ export function useWindow(
     if (enabled && drawn.current === groups) {
       controls.keepEnd();
     } else if (enabled) {
-      controls.restart();
+      controls.grow();
     }
 
     drawn.current = groups;
