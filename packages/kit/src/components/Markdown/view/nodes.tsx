@@ -15,7 +15,7 @@ import { useReady } from './useReady';
 import { CodeBlock, Written } from './Code';
 import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
-import { CellWords, labelOf, nameOf } from './words';
+import { CellWords, longIn, labelOf, nameOf } from './words';
 
 /** The ids that were given to nodes of the block beforehand, in reading order. */
 export type Ids = ReadonlyMap<DocumentNode, string>;
@@ -527,7 +527,11 @@ const Row = memo(function Row({
   return (
     <tr>
       {row.children.map((cell, at) => (
-        <Cell key={at} data-ov-align={align?.[at] ?? undefined}>
+        <Cell
+          key={at}
+          data-ov-align={align?.[at] ?? undefined}
+          data-ov-long={longIn(cell.children)}
+        >
           {drawAll(cell.children, drawing)}
         </Cell>
       ))}
@@ -740,7 +744,14 @@ function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNod
     const Cell = tag;
     const { colSpan, rowSpan } = attributes;
     return (
-      <Cell key={key} id={id} colSpan={colSpan} rowSpan={rowSpan} data-ov-align={align}>
+      <Cell
+        key={key}
+        id={id}
+        colSpan={colSpan}
+        rowSpan={rowSpan}
+        data-ov-align={align}
+        data-ov-long={longIn(node.children)}
+      >
         {content}
       </Cell>
     );

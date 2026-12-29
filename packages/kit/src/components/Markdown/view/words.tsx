@@ -2,6 +2,8 @@
 // The words of a text are laid out as they are. `words.test.tsx` holds this for every field there is.
 import { Fragment, type ReactNode } from 'react';
 import { LONGEST_NAME, LONGEST_WHOLE } from '../engine/limits';
+import type { DocumentNode } from '../engine/html';
+import { textOf, walk } from '../engine/parse';
 import { cutAt, piecesOf } from '../engine/text';
 import styles from '../Markdown.module.css';
 
@@ -29,6 +31,19 @@ export const nameOf = (name: string | undefined) =>
   name === undefined || name.length > LONGEST_NAME ? undefined : name;
 
 const LONG_WORDS = new RegExp(`\\S{${LONGEST_WHOLE + 1},}`, 'g');
+const LONG_WORD = new RegExp(LONG_WORDS, '');
+
+/** Whether a cell has a word that breaks: `whole` in one piece, or in `pieces`, where a part of it is code or bold. */
+export function longIn(nodes: readonly DocumentNode[]): 'whole' | 'pieces' | undefined {
+  if (!LONG_WORD.test(textOf(nodes))) {
+    return undefined;
+  }
+
+  return [...walk(nodes)].some((node) => 'value' in node && LONG_WORD.test(node.value))
+    ? 'whole'
+    : 'pieces';
+}
+
 /** The characters between two places where a long word is best broken, so that they are few however it is written. */
 const APART = 8;
 /** Behind a mark that divides a key or an address, and before a capital. */

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { LinkProvider, type LinkHandler } from '../Link';
 import { MenuHost } from '../Menu';
+import { Columns } from './engine/columns';
 import { MarkdownDocument } from './engine/document';
 import type { DocumentNode, HtmlAttributes } from './engine/html';
 import { createAddresses } from './view/addresses';
@@ -352,7 +353,7 @@ it('gives the parts of a long table the same widths, by the words of all of them
     expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
   });
   for (const table of container.querySelectorAll('table')) {
-    expect(widthsOf(table)).toEqual(['30', '7', '']);
+    expect(widthsOf(table)).toEqual(['31', '8', '']);
   }
 });
 
@@ -366,6 +367,35 @@ it('gives a part of a table the columns of its heading, however long a row is, a
   for (const table of container.querySelectorAll('table')) {
     expect(
       [...table.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_characters')),
-    ).toEqual(['3', '0', '']);
+    ).toEqual(['5', '1', '']);
   }
+});
+
+it('counts code, bold words and capitals as wider than small letters', () => {
+  const widthOf = (cell: string) => {
+    const columns = new Columns(1);
+    columns.add('| a |\n|--|');
+    columns.add(`| ${cell} |`);
+    return columns.widths()[0]!;
+  };
+  const plain = widthOf('server.replicas');
+  expect(plain).toBe(16);
+  expect(widthOf('`server.replicas`')).toBeGreaterThan(plain * 1.2);
+  expect(widthOf('**server.replicas**')).toBeGreaterThan(plain);
+  expect(widthOf('SERVER_REPLICAS')).toBeGreaterThan(plain * 1.2);
+});
+
+it('says of a cell whether its long word stands in one piece', async () => {
+  const half = 'a'.repeat(30);
+  const { container } = render(
+    <Markdown
+      source={`| A | B | C |\n|--|--|--|\n| ${half} | \`${half}${half}\` | **${half}**.${half} |`}
+    />,
+  );
+  await vi.waitFor(() => {
+    expect(container.querySelector('td')).not.toBeNull();
+  });
+  expect(
+    [...container.querySelectorAll('td')].map((cell) => cell.getAttribute('data-ov-long')),
+  ).toEqual([null, 'whole', 'pieces']);
 });

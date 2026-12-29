@@ -122,6 +122,17 @@ export function WideTable() {
   );
 }
 
+/** A long table is drawn in parts, whose columns meet. */
+export function LongTable() {
+  return <Markdown label="Reference" source={REFERENCE} />;
+}
+
+const REFERENCE = `| Key | Type | Description |\n| --- | --- | --- |\n${Array.from(
+  { length: 260 },
+  (_, at) =>
+    `| \`server.workers.replicas.${at}\` | \`integer\` | How many of them **REQUEST_WORKER_POOL** has |`,
+).join('\n')}`;
+
 /** Relative links are read against the address of the document, and a caller chooses which pictures are loaded. */
 export function AddressesAndImages() {
   return (

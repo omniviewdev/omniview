@@ -32,7 +32,7 @@
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
 //   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
-//   cells       Markdown/WideTable at 480 and 320 wide: no word of up to 40 characters in a cell is broken, and a table that is wider than its pane scrolls in it
+//   cells       Markdown/WideTable, and Markdown/LongTable, which is drawn in parts, at 900, 480 and 320 wide: no word of up to 40 characters in a cell is broken, and a table that is wider than its pane scrolls in it
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -1014,10 +1014,12 @@ async function tableWords(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.goto(`${url}&part=Markdown`, { waitUntil: 'load' });
-  const example = '[data-example="Markdown/WideTable"]';
-  await page.waitForSelector(`${example} td`);
+  await page.waitForSelector('[data-example="Markdown/LongTable"] col');
   await awaitFonts(page);
-  for (const width of [480, 320]) {
+  for (const [name, width] of ['WideTable', 'LongTable'].flatMap((example) =>
+    [900, 480, 320].map((inline) => [example, inline]),
+  )) {
+    const at = `cells: ${name} at ${width} px`;
     const { words, broken, out } = await page.evaluate(
       ([selector, inline]) => {
         const box = document.querySelector(selector);
@@ -1042,11 +1044,11 @@ async function tableWords(browser, url, where) {
           out: box.scrollWidth - box.clientWidth,
         };
       },
-      [example, width],
+      [`[data-example="Markdown/${name}"]`, width],
     );
-    if (words < 25) fail(where, `cells: ${words} words in the table, not all of them`);
-    if (broken.length > 0) fail(where, `cells: at ${width} px broken: ${broken.join(', ')}`);
-    if (out > 0) fail(where, `cells: at ${width} px the table is ${out} px over its pane`);
+    if (words < 25) fail(where, `${at}: ${words} words, not all of them`);
+    if (broken.length > 0) fail(where, `${at} broken: ${broken.slice(0, 5).join(', ')}`);
+    if (out > 0) fail(where, `${at} is ${out} px over its pane`);
   }
   await context.close();
 }

@@ -281,6 +281,13 @@
   .root .longWord {
     overflow-wrap: anywhere;
   }
+  /* What breaks anywhere asks for no width, and would stand in a column of a few letters. */
+  .root [data-ov-long] {
+    min-inline-size: 12ch;
+  }
+  .root [data-ov-long='pieces'] {
+    overflow-wrap: anywhere;
+  }
   .root [data-ov-align='left'] {
     text-align: left;
   }
