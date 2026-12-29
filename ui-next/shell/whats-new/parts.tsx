@@ -170,7 +170,7 @@ function Row({
       <div className={styles.what}>
         <Name className={styles.name}>
           {title}
-          {area === undefined ? null : <span className={styles.area}>{area}</span>}
+          {area === undefined ? null : <span className={styles.area}>{` ${area}`}</span>}
           {severity === undefined ? null : <Chip size="small">{capital(severity)}</Chip>}
           {breaking === true ? (
             <Chip size="small" tone="warning">
