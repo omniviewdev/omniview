@@ -355,3 +355,17 @@ it('gives the parts of a long table the same widths, by the words of all of them
     expect(widthsOf(table)).toEqual(['30', '7', '']);
   }
 });
+
+it('gives a part of a table the columns of its heading, however long a row is, and one without words its place', async () => {
+  const rows = Array.from({ length: 400 }, (_, at) => `| ${at} | | ${'word '.repeat(30)} |`);
+  const source = `| Key | | Text |\n|--|--|--|\n${rows.join('\n')}\n${'|a'.repeat(50_000)}\n${rows.join('\n')}`;
+  const { container } = render(<Markdown source={source} />);
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
+  });
+  for (const table of container.querySelectorAll('table')) {
+    expect(
+      [...table.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_characters')),
+    ).toEqual(['3', '0', '']);
+  }
+});

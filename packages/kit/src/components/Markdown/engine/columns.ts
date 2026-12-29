@@ -13,9 +13,15 @@ const MARKS = /\]\([^\s()\]]*\)|<[a-z/][^<>]*>|[*`[\]\\]/gi;
 
 export class Columns {
   /** The longest word and the longest text in each. A word that is broken anyway counts as one that is not. */
-  readonly #words: number[] = [];
-  readonly #cells: number[] = [];
+  readonly #words: number[];
+  readonly #cells: number[];
   #widths: readonly number[] | undefined;
+
+  /** `count`: those of the heading. What a row has beyond them asks for no room. */
+  constructor(count: number) {
+    this.#words = Array.from({ length: count }, () => 0);
+    this.#cells = Array.from({ length: count }, () => 0);
+  }
 
   /**
    * The characters that each column has room for. One of short cells has room for all of them, and one of text for its longest word: what is left goes to the one with the longest text. The same array while nothing changes.
@@ -37,7 +43,7 @@ export class Columns {
   add(text: string) {
     for (const row of text.split('\n')) {
       if (!NO_WORDS.test(row)) {
-        const cells = row.trim().replace(/^\|/, '').split(BETWEEN);
+        const cells = row.trim().replace(/^\|/, '').split(BETWEEN, this.#words.length);
         for (const [at, cell] of cells.entries()) {
           this.#addCell(at, cell.replaceAll(MARKS, '').trim());
         }

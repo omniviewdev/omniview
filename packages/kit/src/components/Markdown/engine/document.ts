@@ -735,9 +735,9 @@ export class MarkdownDocument {
     };
   }
 
-  #columnsOf(table: number): Columns {
-    const columns = this.#columns.get(table) ?? new Columns();
-    this.#columns.set(table, columns);
+  #columnsOf({ start, columns: count }: NonNullable<Cut['table']>): Columns {
+    const columns = this.#columns.get(start) ?? new Columns(count);
+    this.#columns.set(start, columns);
     return columns;
   }
 
@@ -767,8 +767,11 @@ export class MarkdownDocument {
 
     const former = this.#tailBlocks.find((block) => block.id === id);
     const columns =
-      table !== undefined && (cut.continues || follows) ? this.#columnsOf(table.start) : undefined;
-    columns?.add(text);
+      table !== undefined && (cut.continues || follows) ? this.#columnsOf(table) : undefined;
+    if (!plain) {
+      columns?.add(text);
+    }
+
     if (
       former?.text === text &&
       former.head === head &&
