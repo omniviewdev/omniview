@@ -3,6 +3,7 @@ import bars from '../../shared/placeholder.module.css';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import { CellColumn } from './columnWidth';
+import { NameStem } from '../MiddleEllipsis/MiddleEllipsis';
 import styles from './DataTable.module.css';
 import type { DataTableColumn, DataTableRowButton } from './types';
 
@@ -177,11 +178,17 @@ function RowImpl<TRow>({
       )}
       {columns.map((column, position) => {
         const slot = position + shift;
-        const own = column.head ? (
+        const cell = column.head ? (
           <CellColumn.Provider value={[column.id, rowKey]}>{column.cell(row)}</CellColumn.Provider>
         ) : (
           column.cell(row)
         );
+        const own =
+          column.stem === undefined ? (
+            cell
+          ) : (
+            <NameStem.Provider value={column.stem}>{cell}</NameStem.Provider>
+          );
         const drawn =
           position === identity && level !== undefined ? (
             <Nested level={level} expandable={expanded !== undefined}>

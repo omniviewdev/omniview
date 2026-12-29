@@ -40,6 +40,7 @@ type BodyProps<TRow> = {
   readonly span: number;
   /** Draw placeholder rows in place of rows (`DataTableProps.pending`). */
   readonly placeholder: boolean;
+  readonly placeholderRows: number | undefined;
   /** The lines of a nested table, those of `rows`, with what each says of its place. */
   readonly nest: ReadonlyArray<NestEntry<TRow>> | undefined;
   /** The column that draws a nested table's chevron and indent; -1 in a flat one. */
@@ -69,6 +70,7 @@ export function TableBody<TRow>({
   groupStart,
   span,
   placeholder,
+  placeholderRows = PLACEHOLDER_ROWS,
   nest,
   identity,
   onClick,
@@ -80,7 +82,7 @@ export function TableBody<TRow>({
   if (placeholder) {
     return (
       <tbody className={reveal.reveal} aria-hidden="true">
-        {Array.from({ length: PLACEHOLDER_ROWS }, (_, index) => (
+        {Array.from({ length: placeholderRows }, (_, index) => (
           <tr key={index} className={styles.row} data-ov-placeholder="">
             {selection === undefined ? null : <td className={styles.cell} data-ov-kind="select" />}
             {columns.map((column, position) => (

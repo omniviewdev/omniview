@@ -254,3 +254,21 @@ describe('the examples', () => {
     unmount();
   });
 });
+
+describe('a visual with an image', () => {
+  it('draws the image in place of the glyph, and the glyph when the image fails', () => {
+    const visual = { src: '/_visuals/a.png' };
+    const { container } = render(
+      <VisualSourceProvider source={{ get: () => visual, subscribe: () => () => undefined }}>
+        <ResourceChip kind="Prometheus" icon="activity" visual="res:a">
+          metrics
+        </ResourceChip>
+      </VisualSourceProvider>,
+    );
+    const image = container.querySelector('img');
+    expect(image?.getAttribute('src')).toBe('/_visuals/a.png');
+    expect(container.querySelector('[data-ov-glyph]')).toBeNull();
+    fireEvent.error(image!);
+    expect(container.querySelector('[data-ov-glyph="activity"]')).not.toBeNull();
+  });
+});

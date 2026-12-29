@@ -60,6 +60,13 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Before anything is built: the notes are written, and are those of the change files.
+      - name: Check the release notes
+        run: node scripts/changes.mjs ready "${GITHUB_REF_NAME#v}"
 
   # Tells the update service that the build started. No job needs a report job, and none can fail the run.
   report-building:

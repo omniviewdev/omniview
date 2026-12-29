@@ -183,6 +183,14 @@ export const entries = {
       'Under 620 px of its nearest size container only the glyphs are drawn, with the same names: give the page, or the row the switch stands in, container-type: inline-size. Place it at the end of the page’s tab row, or before the page’s commands.',
     ],
   },
+  FieldPath: {
+    summary: 'A dotted object path as code, which keeps its last part when room is short.',
+    guidance: [
+      'Give the path with keys in brackets. Give more the other paths the same thing names: they are counted and listed in the tooltip.',
+      'Short of room, the containers give way first, then the domain of a key, then the end of a long key; the fit never cuts the last part.',
+      'It is one line high and fits a table cell or a sentence. For a file path or a name use MiddleEllipsis.',
+    ],
+  },
   SwatchPicker: {
     summary: 'Choose one color from a short row of data-palette swatches.',
     guidance: [
@@ -190,6 +198,15 @@ export const entries = {
       'Own value; null means the default color and checks nothing. onValueChange is not called for the color that is already chosen.',
       'The chosen swatch shows a ring and a check mark, so color is never the only cue. The group is one Tab stop; arrows only move focus, and Enter or Space chooses.',
       'A swatch with disabledReason stays reachable and explains itself in its tooltip and description. Offer the command that returns to the default color beside the picker.',
+    ],
+  },
+  GlyphPicker: {
+    summary: 'Choose one glyph from a searchable grid, with pictures of your own beside them.',
+    guidance: [
+      'Offer the glyphs that make sense in glyphs; without it the whole registry is offered. Add a picture as a choice before them or trailing after them, each with an id that is no glyph’s name and a label.',
+      'Own value; null checks nothing. onValueChange is not called for the value already chosen. Give tone to draw the glyphs in the color chosen for them.',
+      'Name the group with label, or put it in a Field, which also describes and locks it. The grid is one Tab stop; arrows only move focus, and Enter or Space chooses.',
+      'A choice with disabledReason stays reachable and explains itself. Give search the name of the search field, and actions for commands beside it.',
     ],
   },
   ChoiceCards: {

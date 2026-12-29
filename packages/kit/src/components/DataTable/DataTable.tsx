@@ -242,6 +242,7 @@ export function DataTable<TRow>({
   rowMenuLabel,
   rowButtons,
   pending = false,
+  pendingRows,
   rowGlyph,
   groupStart,
   nest,
@@ -609,6 +610,7 @@ export function DataTable<TRow>({
         groupStart={sort === undefined ? groupStart : undefined}
         span={fitted.length}
         placeholder={placeholder}
+        placeholderRows={pendingRows}
         nest={nested}
         identity={identity}
         onClick={onBodyClick}
@@ -634,6 +636,7 @@ export function DataTable<TRow>({
       groupStart,
       fitted.length,
       placeholder,
+      pendingRows,
       onBodyClick,
     ],
   );
@@ -773,6 +776,7 @@ export function DataTable<TRow>({
         data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
         data-ov-loading={placeholder ? '' : undefined}
+        data-ov-stem-group={visible.some((column) => column.stem !== undefined) ? '' : undefined}
       >
         <colgroup>
           {plan.widths.map((columnWidth, slot) => (

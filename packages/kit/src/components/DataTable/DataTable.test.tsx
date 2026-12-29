@@ -1,12 +1,16 @@
 // The table as a person meets it: a named region holding a native table, a header whose sort is a native button with aria-sort, rows that are
+import { MiddleEllipsis } from '../MiddleEllipsis';
 // not Tab stops, a selection column of named checkboxes, one click handler for activation. jsdom has no layout, so the region's size is
 // stubbed; what is asserted is structure, state and calls, not pixels (the probes read pixels against the mock in WebKit and Chromium).
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, type MenuAction } from '../Menu';
 import { CellView } from '../CellView';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { DataTable } from './DataTable';
 import { rowCells } from './rowCells';
 import type { DataTableColumn, DataTableSort } from './types';
@@ -1432,5 +1436,58 @@ describe('the row menu button', () => {
       header: columns[0]!.header,
       text: cellOf(bodyRow(1), 0).textContent,
     });
+  });
+});
+
+describe('DataTable, stem and pending rows', () => {
+  const columns = [
+    {
+      id: 'name',
+      header: 'Name',
+      fit: 'flex' as const,
+      stem: 'omni-',
+      cell: (row: string) => <MiddleEllipsis>{row}</MiddleEllipsis>,
+    },
+  ];
+
+  it('draws as many placeholder rows as it is told', () => {
+    const { container } = render(
+      <DataTable
+        label="T"
+        rows={[]}
+        getRowKey={(row) => row}
+        columns={columns}
+        pending
+        pendingRows={3}
+      />,
+    );
+    expect(container.querySelectorAll('[data-ov-placeholder]')).toHaveLength(3);
+  });
+
+  it('parts a stemmed name into stem and rest, and leaves a name without the stem alone', () => {
+    const { container } = render(
+      <DataTable
+        label="T"
+        rows={['omni-grafana', 'other']}
+        getRowKey={(row) => row}
+        columns={columns}
+      />,
+    );
+    const stems = [...container.querySelectorAll('[data-ov-shape="stem"]')];
+    expect(stems.map((node) => node.textContent)).toEqual(['omni-grafana']);
+    expect(stems[0]?.querySelector('[data-ov-text="omni-"]')).not.toBeNull();
+  });
+});
+
+describe('DataTable, a stem name in a cell', () => {
+  it('keeps the line it was given, which is its clip box: the cell rule for a span passes it over', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'DataTable.module.css'), 'utf8');
+    const guarded = cssRules(css).filter(
+      (rule) => rule.declarations['line-height'] === '1' && rule.selector.includes('span'),
+    );
+    expect(guarded).not.toHaveLength(0);
+    for (const rule of guarded) {
+      expect(rule.selector).toContain('[data-ov-stem]');
+    }
   });
 });
