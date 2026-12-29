@@ -55,6 +55,14 @@ export function serve(dist) {
   const root = path.resolve(dist);
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://x');
+    // The picture of the kit's `ResourceChip/WithImage` example. A chip draws a path on its own origin and nothing else, and the built page holds no such file.
+    if (url.pathname === '/favicon.svg') {
+      response.setHeader('content-type', 'image/svg+xml');
+      response.end(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#f46800"/></svg>',
+      );
+      return;
+    }
     const file = path.join(root, url.pathname === '/' ? 'index.html' : url.pathname);
     try {
       if (!file.startsWith(root + path.sep)) throw new Error('outside');

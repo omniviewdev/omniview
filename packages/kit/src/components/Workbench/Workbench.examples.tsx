@@ -47,11 +47,12 @@ function Bench({ width }: { readonly width: 'wide' | 'narrow' }) {
             />
           </TabPanel>
         }
-        detail={
+        // Alone where the columns do not fit: the list is not mounted then, so no tab of it names this panel.
+        detail={(alone) =>
           item === undefined ? (
             <Text variant="heading">Lamp</Text>
           ) : (
-            <TabPanel id="items" selected={item}>
+            <TabPanel id="items" selected={item} alone={alone}>
               <Text variant="heading">{item}</Text>
             </TabPanel>
           )

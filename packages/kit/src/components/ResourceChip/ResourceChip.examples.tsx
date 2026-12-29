@@ -205,10 +205,7 @@ export const InTable = () => (
   </LinkProvider>
 );
 
-// The image travels with the example: a page that shows it serves no file of its own.
-const IMAGE_VISUAL = {
-  src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#f46800"/><path d="M4 10.5 7 7l2 2 3-3.5" fill="none" stroke="#fff" stroke-width="1.6"/></svg>')}`,
-};
+const IMAGE_VISUAL = { src: '/favicon.svg' };
 const IMAGE = { get: () => IMAGE_VISUAL, subscribe: () => () => undefined };
 
 /** A visual that is an image (a product's mark) is drawn as one, in the glyph's box; the glyph stands in if it fails. */
