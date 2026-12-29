@@ -9,6 +9,7 @@ import {
   readyEntry,
   saidOf,
 } from '../home/homeTesting';
+import { staticPanel } from '../../../shell/panel/testing';
 import { createPlaces } from './store';
 
 const pods = (cluster: string) => dest('stack', 'services', { connection: cluster });
@@ -30,19 +31,22 @@ function world(phase: 'asked' | 'ready' = 'ready') {
   });
   const organization = organizationStore(phase === 'ready' ? said : undefined, phase);
   const plugins = pluginSource([]);
+  const connections = connectionStore(eight);
+  const panel = staticPanel();
   const open = vi.fn<(plugin: string, key: string) => void>();
   const places = createPlaces({
     tabs,
     plugins,
-    connections: connectionStore(eight),
+    connections,
     organization,
+    panel: panel.store,
     open,
     home: () => undefined,
   });
   const told = vi.fn<() => void>();
   places.subscribe(told);
   const row = () => places.getSnapshot().units.map(({ places: of }) => of.map(({ name }) => name));
-  return { tabs, said, organization, plugins, open, places, told, row };
+  return { connections, tabs, said, organization, plugins, open, places, told, row };
 }
 
 describe('the places of the window', () => {
@@ -87,11 +91,25 @@ describe('the places of the window', () => {
     expect(unread.row()).toEqual([['a']]);
   });
 
+  it('say what their tabs hold unsaved, under what is worse of the connection', () => {
+    const { tabs, places, connections } = world();
+    const id = doneId(tabs.open(pods('g'), { how: 'new' }));
+    const mark = () => places.getSnapshot().chosen?.mark?.kind;
+    expect(mark()).toBeUndefined();
+    tabs.setUnsaved(id, true);
+    expect(mark()).toBe('unsaved');
+    connections.set({
+      connections: eight.map((one) => (one.key === 'g' ? { ...one, state: 'unreachable' } : one)),
+    });
+    expect(mark()).toBe('failed');
+    expect(places.getSnapshot().chosen?.mark?.word).toBe('Not responding');
+  });
+
   it('say nothing again for a tab that only has another title', () => {
     const { tabs, told } = world();
     const id = doneId(tabs.open(pods('a'), { how: 'new' }));
     told.mockClear();
-    tabs.setUnsaved(id, true);
+    tabs.markAttention(id, 'warning');
     expect(told).not.toHaveBeenCalled();
   });
 });

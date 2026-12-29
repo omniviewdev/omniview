@@ -101,7 +101,10 @@
 
   /* The place of what a connection says of itself. It is always there, so that nothing moves when something is said. */
   .mark {
+    display: grid;
     flex: none;
+    place-items: center;
+    color: var(--ov-icon);
     inline-size: 16px;
     block-size: 16px;
   }

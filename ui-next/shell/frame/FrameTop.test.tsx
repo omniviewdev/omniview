@@ -109,6 +109,27 @@ describe('the rows at the top of the window', () => {
     expect(choose).toHaveBeenCalledWith('us');
   });
 
+  it('say in words what needs a look, also from a folder that is folded', async () => {
+    const user = userEvent.setup();
+    const store = folder('Store', 'eu', 'us');
+    const { nav } = mount({
+      units: [
+        {
+          ...store,
+          places: [
+            { ...place('eu'), mark: { kind: 'shell', word: 'A terminal is open' } },
+            { ...place('us'), mark: { kind: 'failed', word: 'Not responding' } },
+          ],
+        },
+      ],
+    });
+    expect(within(nav).getByRole('button', { name: 'us, Cloud, Not responding' })).toBeVisible();
+    await user.click(within(nav).getByRole('button', { name: 'Store' }));
+    expect(
+      within(nav).getByRole('button', { name: 'Store, 2 places, us: Not responding' }),
+    ).toBeVisible();
+  });
+
   it('hold sixty connections at 1000 px, with the one on screen at the end whichever it is', () => {
     const units = Array.from({ length: 10 }, (_, at) =>
       folder(
@@ -123,7 +144,7 @@ describe('the rows at the top of the window', () => {
         .slice(0, -1)
         .map((unit) => unit.getAttribute('aria-label') ?? unit.textContent);
     const before = others();
-    expect(before.at(-1)).toMatch(/^\d+ more$/);
+    expect(before.at(-1)).toMatch(/^\d+ more places$/);
     say({ units, chosen: place('c0-0') });
     expect(drawn()).toEqual(['c0-0, Cloud']);
     expect(others()).toEqual(before);

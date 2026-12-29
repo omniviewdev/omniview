@@ -9,7 +9,7 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { createRoot } from 'react-dom/client';
 import { Shell, type ShellRegistration } from '..';
 import { addListener, tellAll } from '../../listen';
-import type { Place, PlacesSource, PlaceUnit, ShellPlaces } from '../frame/types';
+import type { Place, PlaceMark, PlacesSource, PlaceUnit, ShellPlaces } from '../frame/types';
 import { createAnnouncer } from '../palette/host';
 import { makePalette } from '../core/palette/testing';
 import { createSettingsControl } from '../settings/host';
@@ -20,12 +20,20 @@ const params = new URLSearchParams(window.location.search);
 const CASE = params.get('case') ?? 'three';
 const HERE = params.get('here') ?? (CASE === 'home' ? undefined : 'prod-eu');
 
+const MARKS: Readonly<Record<string, PlaceMark>> = {
+  payments: { kind: 'signIn', word: 'Needs sign-in' },
+  'rack-b': { kind: 'shell', word: 'A terminal is open' },
+  'talos-lab': { kind: 'failed', word: 'Not responding' },
+  'stores-b': { kind: 'moved', word: 'Moved' },
+  'prod-us': { kind: 'unsaved', word: 'Unsaved changes' },
+};
 const place = (name: string): Place => ({
   id: name,
   name,
   app: 'Kubernetes',
   identity: connectionIdentity({ plugin: 'kubernetes', key: name, name }),
   kept: false,
+  mark: MARKS[name],
 });
 const folder = (name: string, ...of: readonly string[]): PlaceUnit => ({
   id: `folder:${name}`,

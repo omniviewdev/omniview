@@ -3,6 +3,12 @@ import type { AreaKey, TabId } from '../core/tabs';
 
 // What the host says of the places of the window: the connections a person works in, in the order that Home has them. The shell draws them and knows nothing of what a connection is.
 
+/** What a place says of itself: its connection does not answer, reaches another system than before, waits for a login; a tab of it has unsaved changes; a terminal of it runs. */
+export type PlaceMark = {
+  readonly kind: 'failed' | 'moved' | 'signIn' | 'unsaved' | 'shell';
+  readonly word: string;
+};
+
 /** One place: a connection, or the pages of an app that are read in none of its connections. */
 export type Place = {
   /** The area of its tabs (`AreaKey`): what a press says. */
@@ -18,6 +24,8 @@ export type Place = {
   readonly brand?: string | undefined;
   /** The person keeps it in the row: it gives way last. */
   readonly kept: boolean;
+  /** The worst of what it says. */
+  readonly mark?: PlaceMark | undefined;
 };
 
 /** What stands in the row as one: a folder with its places, or a place in no folder. */

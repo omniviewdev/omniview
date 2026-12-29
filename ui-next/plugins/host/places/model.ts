@@ -2,7 +2,7 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { labelIn } from '../../../shell/connections/labels';
 import type { HostConnection } from '../../../shell/connections/types';
 import { connectionArea, type AreaKey } from '../../../shell/core/tabs';
-import type { Place, PlaceUnit, ShellPlaces } from '../../../shell/frame/types';
+import type { Place, PlaceMark, PlaceUnit, ShellPlaces } from '../../../shell/frame/types';
 import type { SaidHome, SaidRow } from '../../../shell/organization/types';
 
 // The places of the row at the top of the window, in the order that Home has them: its folders, what is in none, and the apps. Pure: what the host says of the connections, what the window knows of them, and which places have a page open.
@@ -30,11 +30,12 @@ export type PlacesInput = {
   /** The place on screen. */
   readonly here: AreaKey;
   readonly app: (plugin: string) => AppFace;
+  readonly markOf: (area: AreaKey) => PlaceMark | undefined;
 };
 
 const AWAY = new Set<SaidRow['place']>(['notListed', 'turnedOff', 'appMissing']);
 
-export function placesOf({ home, connections, open, here, app }: PlacesInput): ShellPlaces {
+export function placesOf({ home, connections, open, here, app, markOf }: PlacesInput): ShellPlaces {
   const rows = home?.rows ?? [];
   const areaOf = (row: Pick<SaidRow, 'plugin' | 'key'>): AreaKey =>
     connectionArea(row.plugin, row.key);
@@ -68,6 +69,7 @@ export function placesOf({ home, connections, open, here, app }: PlacesInput): S
       app: app(one.plugin).name,
       identity: connectionIdentity({ plugin: one.plugin, key: one.key, name }),
       kept: kept.has(id),
+      mark: markOf(id),
     };
     drawn.set(id, place);
     return [place];
@@ -101,7 +103,7 @@ export function placesOf({ home, connections, open, here, app }: PlacesInput): S
     );
   for (const { area, plugin } of apps) {
     const { name, ...mark } = app(plugin);
-    const place: Place = { id: area, name, app: name, ...mark, kept: false };
+    const place: Place = { id: area, name, app: name, ...mark, kept: false, mark: markOf(area) };
     drawn.set(area, place);
     units.push({ id: area, places: [place] });
   }

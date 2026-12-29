@@ -1,12 +1,16 @@
 import { addListener, tellAll } from '../../../listen';
 import { connectionArea, type AreaKey, type TabId, type TabsStore } from '../../../shell/core/tabs';
-import type { Place, PlacesSource, ShellPlaces } from '../../../shell/frame/types';
+import { worseMark } from '../../../shell/frame/marks';
+import type { Place, PlaceMark, PlacesSource, ShellPlaces } from '../../../shell/frame/types';
 import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
+import type { PanelStore } from '../../../shell/core/panel';
+import { TERMINAL_TOOL_ID } from '../../../shell/panel/terminal/tool';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type { ConnectionsRead } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { appArea, HOME_AREA, shownConnectionOf } from '../context/contributions';
+import { connectionMark, SHELL, UNSAVED } from './marks';
 import { placesOf, type AppFace, type OpenPlace } from './model';
 
 export type PlacesDeps = {
@@ -14,6 +18,8 @@ export type PlacesDeps = {
   readonly plugins: PluginSource;
   readonly connections: ConnectionsRead | undefined;
   readonly organization: Pick<OrganizationStore, 'getSnapshot' | 'subscribe'> | undefined;
+  /** The sessions of the bottom panel: which place has a terminal. */
+  readonly panel: Pick<PanelStore, 'getSnapshot' | 'subscribe'>;
   /** Opens a connection that has no tab, as Home does. */
   readonly open: (plugin: string, key: string) => void;
   readonly home: () => void;
@@ -23,7 +29,7 @@ const NONE: ShellPlaces = { units: [] };
 
 /** The window's places, for the row at its top: it follows the tabs, the connections and what the host says of them, and holds nothing of its own but the last answer. */
 export function createPlaces(deps: PlacesDeps): PlacesSource {
-  const { tabs, plugins, connections, organization, open, home } = deps;
+  const { tabs, plugins, connections, organization, panel, open, home } = deps;
   const listeners = new Set<() => void>();
   let said = NONE;
   let keys = new Map<AreaKey, { readonly plugin: string; readonly key: string }>();
@@ -88,6 +94,42 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     return [...found.values()];
   };
 
+  const marksOf = (
+    listed: ReturnType<ConnectionsRead['getSnapshot']>['connections'],
+  ): ReadonlyMap<AreaKey, PlaceMark> => {
+    const marks = new Map<AreaKey, PlaceMark>();
+    const mark = (area: AreaKey, one: PlaceMark | undefined): void => {
+      const worse = worseMark(marks.get(area), one);
+      if (worse !== undefined) {
+        marks.set(area, worse);
+      }
+    };
+
+    for (const connection of listed) {
+      mark(connectionArea(connection.plugin, connection.key), connectionMark(connection));
+    }
+
+    const state = tabs.getSnapshot();
+    for (const id of state.order) {
+      if (state.tabs[id].flags.unsaved) {
+        mark(of(id), UNSAVED);
+      }
+    }
+
+    for (const { tool, state: now, context } of Object.values(panel.getSnapshot().sessions)) {
+      if (
+        tool === TERMINAL_TOOL_ID &&
+        now === 'running' &&
+        context?.plugin !== undefined &&
+        context.connection !== undefined
+      ) {
+        mark(connectionArea(context.plugin.id, context.connection.id), SHELL);
+      }
+    }
+
+    return marks;
+  };
+
   const make = (): ShellPlaces => {
     const state = organization?.getSnapshot();
     const entries = plugins.getSnapshot();
@@ -99,12 +141,14 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
         { plugin, key },
       ]),
     );
+    const marks = marksOf(listed);
     const next = placesOf({
       home: state?.home,
       connections: listed,
       open: openPlaces(),
       here: here(),
       app,
+      markOf: (area) => marks.get(area),
     });
     // The order is on its way: what stood here before it came would move when it does. The place on screen is named by the row below meanwhile.
     return state?.phase === 'asked' && !settled ? { ...next, units: NONE.units } : next;
@@ -119,6 +163,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       organization?.getSnapshot(),
       connections?.getSnapshot(),
       plugins.getSnapshot(),
+      panel.getSnapshot().sessions,
     ];
     if (inputs.every((one, at) => one === read[at]) && read.length > 0) {
       return;
@@ -147,7 +192,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     subscribe: (listener) => {
       const stop = addListener(listeners, listener);
       if (stops.length === 0) {
-        stops = [tabs, plugins, connections, organization].flatMap((one) =>
+        stops = [tabs, plugins, connections, organization, panel].flatMap((one) =>
           one === undefined ? [] : [one.subscribe(update)],
         );
         update();

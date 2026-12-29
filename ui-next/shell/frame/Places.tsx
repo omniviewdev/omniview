@@ -3,6 +3,7 @@ import {
   Icon,
   menuTrigger,
   PluginIcon,
+  StatusMark,
   tip,
   useMenu,
   type MenuItem,
@@ -17,7 +18,8 @@ import { useMaybeSettings } from '../settings/context';
 import { Gear } from '../settings/Gear';
 import { fitUnits } from './fit';
 import styles from './Places.module.css';
-import type { Place, PlacesSource, PlaceUnit } from './types';
+import { worstOf } from './marks';
+import type { Place, PlaceMark, PlacesSource, PlaceUnit } from './types';
 import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
 
 // The metrics of the row, which the stylesheet draws and the fit counts with.
@@ -51,6 +53,27 @@ export function PlaceTile({
     <Avatar identity={place.identity} size={size} />
   );
 }
+
+const GLYPHS = { moved: 'replace', unsaved: 'pencil', shell: 'square-terminal' } as const;
+
+function Mark({ mark }: { readonly mark: PlaceMark | undefined }) {
+  return (
+    <span className={styles.mark} data-place-mark={mark?.kind}>
+      {mark === undefined ? null : mark.kind === 'failed' || mark.kind === 'signIn' ? (
+        <StatusMark role={mark.kind === 'failed' ? 'error' : 'attention'} />
+      ) : (
+        <Icon name={GLYPHS[mark.kind]} size={12} />
+      )}
+    </span>
+  );
+}
+
+/** What is read of a place: its name, its app where that is another word, and what it says of itself. */
+const saidOf = ({ name, app, mark }: Place): readonly string[] => [
+  name,
+  ...(name === app ? [] : [app]),
+  ...(mark === undefined ? [] : [mark.word]),
+];
 
 /** A press of the main button of a mouse acts at once, as on a tab; a touch and the keyboard act on the click. */
 function usePress(act: () => void) {
@@ -99,17 +122,17 @@ function Chip({
       tabIndex={0}
       className={styles.chip}
       aria-current={chosen ? 'true' : undefined}
-      aria-label={place.name === place.app ? place.name : `${place.name}, ${place.app}`}
+      aria-label={saidOf(place).join(', ')}
       data-shell-part="place"
       data-shell-focus={chosen ? '' : undefined}
-      {...tip(place.name === place.app ? place.name : `${place.name}\n${place.app}`)}
+      {...tip(saidOf(place).join('\n'))}
       {...press}
     >
       <PlaceTile place={place} />
       <span className={styles.name} style={{ '--_name': `${String(text)}px` }}>
         {cut ? <CutName text={place.name} /> : place.name}
       </span>
-      <span className={styles.mark} />
+      <Mark mark={place.mark} />
     </button>
   );
 }
@@ -121,7 +144,7 @@ const itemOf = (place: Place, choose: (id: string) => void): MenuItem => ({
   identity: place.identity,
   icon: place.icon,
   brand: place.brand,
-  metadata: place.name === place.app ? undefined : place.app,
+  metadata: saidOf(place).slice(1).join(' · ') || undefined,
   onSelect: () => {
     choose(place.id);
   },
@@ -213,6 +236,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
       />
     );
   };
+  const lost = worstOf(gone.flatMap(({ places: held }) => held));
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
     <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
@@ -258,6 +282,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
           }
 
           const folded = fit.folded.has(id);
+          const worst = folded ? worstOf(held) : undefined;
           const holds = folded && held.some((place) => place.id === chosen?.id);
           return (
             <div
@@ -288,16 +313,23 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                   type="button"
                   tabIndex={0}
                   className={styles.block}
-                  aria-label={`${folder.name}, ${String(held.length)} ${held.length === 1 ? 'place' : 'places'}`}
+                  aria-label={`${folder.name}, ${String(held.length)} ${held.length === 1 ? 'place' : 'places'}${worst === undefined ? '' : `, ${worst.name}: ${worst.mark.word}`}`}
                   {...menuTrigger(members, id)}
-                  {...tip(`${folder.name}\n${held.map(({ name }) => name).join(', ')}`)}
+                  {...tip(
+                    `${folder.name}: ${held.map(({ name }) => name).join(', ')}${worst === undefined ? '' : `\n${worst.name}: ${worst.mark.word}`}`,
+                  )}
                 >
                   <span className={styles.folder}>{folder.name}</span>
                   <span className={styles.count}>{held.length}</span>
                   <span className={styles.tiles}>
-                    {held.slice(0, 2).map((place) => (
-                      <PlaceTile key={place.id} place={place} />
-                    ))}
+                    {worst === undefined ? (
+                      held.slice(0, 2).map((place) => <PlaceTile key={place.id} place={place} />)
+                    ) : (
+                      <>
+                        <PlaceTile place={worst} />
+                        <Mark mark={worst.mark} />
+                      </>
+                    )}
                   </span>
                 </button>
               ) : (
@@ -312,8 +344,10 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
             tabIndex={0}
             className={styles.more}
             data-shell-part="morePlaces"
+            aria-label={`${String(count)} more places${lost === undefined ? '' : `, ${lost.name}: ${lost.mark.word}`}`}
             {...menuTrigger(more)}
           >
+            <Mark mark={lost?.mark} />
             {count} more
             <Icon name="chevron-down" size={12} />
           </button>

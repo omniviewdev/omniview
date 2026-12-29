@@ -40,6 +40,7 @@ const said = (over: Partial<PlacesInput>) => {
     open: [],
     here: 'home',
     app: () => ({ name: 'Cloud', icon: 'cloud' }),
+    markOf: () => undefined,
     ...over,
   });
   return {

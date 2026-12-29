@@ -6733,6 +6733,7 @@ export function PluginHost({
           plugins,
           connections: hostConnections?.store,
           organization: hostConnections?.organization,
+          panel: host.panel,
           open: (plugin, connection) => {
             host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
           },
