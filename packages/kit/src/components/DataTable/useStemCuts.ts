@@ -32,7 +32,7 @@ type Chrome = {
 type Estimate = { readonly name: string; readonly ui: number; readonly code: number };
 
 /** The estimate of a row's name, by the row: a patch of a long list works out the names that changed and no other. */
-type Estimates = Map<string, WeakMap<object, Estimate>>;
+type Estimates = Map<string, WeakMap<WeakKey, Estimate>>;
 
 /** The widest name of each column that says its texts, in one pass over all its rows. */
 function widestOf<TRow>(
@@ -60,7 +60,7 @@ function widestOf<TRow>(
       const row = rows[index]!.original;
       const said = read(row);
       const name = typeof said === 'string' ? said : said.map((run) => run.text).join(' ');
-      const keyed = typeof row === 'object' && row !== null ? row : undefined;
+      const keyed = typeof row === 'object' && row !== null ? (row as WeakKey) : undefined;
       let estimate = keyed === undefined ? undefined : known.get(keyed);
       if (estimate?.name !== name) {
         estimate = { name, ui: nameEms(name), code: nameEms(name, true) };
@@ -201,43 +201,46 @@ export function useStemCuts<TRow>(
   const widths = useRef(new Map<string, number>());
   const judge = useRef((_resized: boolean): StemCuts | undefined => undefined);
 
-  judge.current = (resized) => {
-    const region = regionRef.current;
-    if (region === null) {
-      return undefined;
-    }
-
-    const next = new Map<string, boolean>();
-    for (const { id, slot, ems, declared } of latest.current) {
-      let width = resized ? undefined : widths.current.get(id);
-      if (width === undefined) {
-        width = region.querySelector(`thead th:nth-child(${slot + 1})`)?.clientWidth ?? 0;
-        widths.current.set(id, width);
+  // Declared first, so that the effects below judge by this render's columns.
+  useLayoutEffect(() => {
+    judge.current = (resized) => {
+      const region = regionRef.current;
+      if (region === null) {
+        return undefined;
       }
 
-      let read = chrome.current.get(id);
-      if (read === undefined) {
-        read = chromeOf(region, slot);
-        if (read !== undefined) {
-          chrome.current.set(id, read);
+      const next = new Map<string, boolean>();
+      for (const { id, slot, ems, declared } of latest.current) {
+        let width = resized ? undefined : widths.current.get(id);
+        if (width === undefined) {
+          width = region.querySelector(`thead th:nth-child(${slot + 1})`)?.clientWidth ?? 0;
+          widths.current.set(id, width);
         }
+
+        let read = chrome.current.get(id);
+        if (read === undefined) {
+          read = chromeOf(region, slot);
+          if (read !== undefined) {
+            chrome.current.set(id, read);
+          }
+        }
+
+        if (width === 0 || read === undefined) {
+          continue;
+        }
+
+        const room = width - read.inset - Math.max(read.mark, declared);
+        next.set(
+          id,
+          ems.some(
+            ([ui, code], under) => (read.code ? code : ui) * read.size + under * read.step > room,
+          ),
+        );
       }
 
-      if (width === 0 || read === undefined) {
-        continue;
-      }
-
-      const room = width - read.inset - Math.max(read.mark, declared);
-      next.set(
-        id,
-        ems.some(
-          ([ui, code], under) => (read.code ? code : ui) * read.size + under * read.step > room,
-        ),
-      );
-    }
-
-    return next;
-  };
+      return next;
+    };
+  });
 
   const apply = (resized: boolean) => {
     const next = judge.current(resized);
