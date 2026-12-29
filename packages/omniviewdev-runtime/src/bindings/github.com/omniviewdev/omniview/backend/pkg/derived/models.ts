@@ -122,6 +122,12 @@ export class CatalogResult {
     "userMatches": { [_ in string]?: number | null };
     "userIssues": Issue[];
 
+    /**
+     * OverrideIssues are the problems of the person's overrides, numbered as
+     * ParseOverrides numbers them.
+     */
+    "overrideIssues": Issue[];
+
     /** Creates a new CatalogResult instance. */
     constructor($$source: Partial<CatalogResult> = {}) {
         if (!("targets" in $$source)) {
@@ -142,6 +148,9 @@ export class CatalogResult {
         if (!("userIssues" in $$source)) {
             this["userIssues"] = [];
         }
+        if (!("overrideIssues" in $$source)) {
+            this["overrideIssues"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -156,6 +165,7 @@ export class CatalogResult {
         const $$createField3_0 = $$createType11;
         const $$createField4_0 = $$createType12;
         const $$createField5_0 = $$createType5;
+        const $$createField6_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("targets" in $$parsedSource) {
             $$parsedSource["targets"] = $$createField0_0($$parsedSource["targets"]);
@@ -174,6 +184,9 @@ export class CatalogResult {
         }
         if ("userIssues" in $$parsedSource) {
             $$parsedSource["userIssues"] = $$createField5_0($$parsedSource["userIssues"]);
+        }
+        if ("overrideIssues" in $$parsedSource) {
+            $$parsedSource["overrideIssues"] = $$createField6_0($$parsedSource["overrideIssues"]);
         }
         return new CatalogResult($$parsedSource as Partial<CatalogResult>);
     }
@@ -506,6 +519,13 @@ export class PackChange {
      * Enabled false: the change is kept and does nothing.
      */
     "enabled"?: boolean | null;
+
+    /**
+     * By is the person's rule that the change was made for. Without that rule, or
+     * with it off, the change does nothing: a release that knows only the rules can
+     * take one away, and the pack's rule is then the one that draws.
+     */
+    "by"?: string;
 
     /** Creates a new PackChange instance. */
     constructor($$source: Partial<PackChange> = {}) {

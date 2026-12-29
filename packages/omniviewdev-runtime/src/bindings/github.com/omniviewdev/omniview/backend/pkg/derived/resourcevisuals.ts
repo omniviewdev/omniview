@@ -58,6 +58,16 @@ export function PutAsset(name: string, data: string): $CancellablePromise<visual
 }
 
 /**
+ * PutPicture is PutAsset for a picture that no rule names, of a connection or a type: it is kept at 32, 64 and 128 pixels, and under a
+ * name that a release which does not know of it leaves alone.
+ */
+export function PutPicture(name: string, data: string): $CancellablePromise<visualassets$0.Asset> {
+    return $Call.ByID(1622781112, name, data).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
  * Types answers the window's type, connection and folder bindings and starts
  * its topic. Changes after the answer arrive on EventVisuals.
  */
