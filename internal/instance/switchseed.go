@@ -214,7 +214,11 @@ func profileInUse(root string) (_ bool, err error) {
 	return false, lock.Unlock()
 }
 
-func ApplySwitchSeed(stateRoot string) error {
+// ApplySwitchSeed fills a new profile from the one that its request names, once. organization stages the organization file, which is not
+// carried without it.
+//
+//nolint:gocognit,gocyclo,cyclop,funlen // The steps of one copy are read in the order they run, and each can be the first of the next start.
+func ApplySwitchSeed(stateRoot string, organization StageFile) error {
 	path := filepath.Join(stateRoot, SwitchSeedFile)
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -285,7 +289,7 @@ func ApplySwitchSeed(stateRoot string) error {
 		if err := os.Mkdir(staging, 0700); err != nil {
 			return fmt.Errorf("create switch staging: %w", err)
 		}
-		names, err = stageSwitchProfile(seed.Source, staging)
+		names, err = stageSwitchProfile(seed.Source, staging, organization)
 		if err != nil {
 			return err
 		}

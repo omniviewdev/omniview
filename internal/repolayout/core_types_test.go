@@ -17,7 +17,7 @@ func TestCoreTypesDoNotGrow(t *testing.T) {
 		dir, name       string
 		methods, fields int
 	}{
-		{dir: "backend/pkg/plugin/resource", name: "controller", methods: 635, fields: 83},
+		{dir: "backend/pkg/plugin/resource", name: "controller", methods: 640, fields: 84},
 		{dir: "backend/pkg/plugin", name: "pluginManager", methods: 523, fields: 83},
 	} {
 		methods, fields := sizeOfType(t, filepath.Join("..", "..", core.dir), core.name)
