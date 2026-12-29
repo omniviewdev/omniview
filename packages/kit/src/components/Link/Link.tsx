@@ -205,7 +205,7 @@ type Opening = { readonly href: string; readonly open: (activation: LinkActivati
  * Where the host takes a target. A page target always goes somewhere. `undefined` for a resource that it has no page for (or no way to open: a host without `resources`), and for a row under a host that handed none out; a row that
  * the host opens nothing for has the reason.
  */
-function openingOf(
+export function openingOf(
   handler: LinkHandler,
   to: LinkTarget | LinkedRowLinkTarget,
 ): Opening | string | undefined {

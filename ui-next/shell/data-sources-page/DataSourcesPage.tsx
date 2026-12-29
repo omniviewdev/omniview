@@ -769,31 +769,6 @@ function DataSourcesView({
                   }
             }
           />
-          {/* The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. */}
-          {/* The count's box is there before the count, so that the next tab does not move when it arrives. */}
-          <div
-            className={styles.tabRow}
-            data-uncounted={snapshot.phase === 'ready' || waited ? undefined : ''}
-          >
-            <Tabs
-              id="data-sources"
-              label="Data sources"
-              selected={state.tab}
-              onSelect={showTab}
-              tabs={[
-                { id: 'sources', label: 'Sources', count: sources.length },
-                { id: 'coverage', label: 'Coverage' },
-              ]}
-            />
-            {covering || sources.length === 0 ? null : (
-              <LayoutSwitch
-                page="Data sources"
-                layouts={LAYOUT_OPTIONS}
-                value={layout ?? ''}
-                onValueChange={choose}
-              />
-            )}
-          </div>
           {/* It lies over the header, so that nothing moves when it comes and goes; its region stays, so that it is read out. */}
           <div role="status" className={styles.waiting}>
             {waiting ? (
@@ -803,6 +778,32 @@ function DataSourcesView({
               </>
             ) : null}
           </div>
+        </div>
+        // The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. The count's box is there before the count, so that the next tab does not move when it arrives.
+      }
+      tabs={
+        <div
+          className={styles.tabRow}
+          data-uncounted={snapshot.phase === 'ready' || waited ? undefined : ''}
+        >
+          <Tabs
+            id="data-sources"
+            label="Data sources"
+            selected={state.tab}
+            onSelect={showTab}
+            tabs={[
+              { id: 'sources', label: 'Sources', count: sources.length },
+              { id: 'coverage', label: 'Coverage' },
+            ]}
+          />
+          {covering || sources.length === 0 ? null : (
+            <LayoutSwitch
+              page="Data sources"
+              layouts={LAYOUT_OPTIONS}
+              value={layout ?? ''}
+              onValueChange={choose}
+            />
+          )}
         </div>
       }
     >

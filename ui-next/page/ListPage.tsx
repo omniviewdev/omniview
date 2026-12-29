@@ -754,8 +754,9 @@ function FilterList<TRow>({
       ? match.rows
       : undefined;
   const actionRows = readable ? shown : undefined;
+  // Said only while the filters narrow the list: the footer has the total.
   const resultSummary =
-    shown === undefined
+    shown === undefined || shown.length === rows.length
       ? undefined
       : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
