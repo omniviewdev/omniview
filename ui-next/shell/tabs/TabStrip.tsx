@@ -1,5 +1,7 @@
 import { Icon, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { lazy, Suspense, useContext, useEffect } from 'react';
+import { useContext, useEffect, type RefObject } from 'react';
+import { PlacementBoundary } from '../../page/PlacementBoundary';
+import { reloadable } from '../../page/reloadable';
 import { platformOf } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { TabId } from '../core/tabs';
@@ -14,7 +16,12 @@ import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
 
 // The list of all tabs and its button, loaded once there are tabs that could be out of view.
-const AllTabs = lazy(async () => import('./AllTabs'));
+const AllTabs = reloadable<{ readonly scroller: RefObject<HTMLElement | null> }>(
+  async () => (await import('./AllTabs')).default,
+  null,
+);
+
+const ALL_TABS_UNREAD = 'Couldn’t load the list of all tabs. Retry';
 
 type TabStripProps = {
   readonly prefix: string;
@@ -189,9 +196,23 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
         </button>
       )}
       {ids.length > 1 ? (
-        <Suspense fallback={null}>
+        <PlacementBoundary
+          placement="list of all tabs"
+          fallback={(retry) => (
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.new}
+              aria-label={ALL_TABS_UNREAD}
+              {...tip(ALL_TABS_UNREAD)}
+              onClick={retry}
+            >
+              <Icon name="triangle-alert" />
+            </button>
+          )}
+        >
           <AllTabs scroller={ref} />
-        </Suspense>
+        </PlacementBoundary>
       ) : null}
     </div>
   );
