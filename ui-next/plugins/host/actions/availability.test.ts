@@ -218,8 +218,10 @@ describe('action availability evidence', () => {
         record: { ...record, ...tellBody({ kind: 'map', value: { spec: { kind: 'null' } } }) },
         covered: ['/spec'],
       });
+    // The host covers only what is there.
+    expect(covered('present', 'spec')).toBeUndefined();
+    expect(covered('absent', 'spec')).toBe(attributed);
     for (const op of ['present', 'absent'] as const) {
-      expect(covered(op, 'spec')).toMatch(/unavailable/i);
       expect(covered(op, 'spec', 'token')).toMatch(/unavailable/i);
     }
 

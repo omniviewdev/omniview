@@ -1,5 +1,5 @@
 import { LoadingRegion } from '@omniviewdev/kit';
-import { reloadable } from '../../../page/reloadable';
+import { reloadable } from '../detail/reloadable';
 
 // The host's page of one object is loaded when a route names one.
 export const SchemaObjectGate = reloadable(

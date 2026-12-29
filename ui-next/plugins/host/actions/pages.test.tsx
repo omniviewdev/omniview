@@ -676,7 +676,7 @@ it('keeps the object of a detail page for the record while its window is covered
 });
 
 it.each([
-  ['covered', ['/token'], 'The resource data needed for this action is unavailable.'],
+  ['covered', ['/token'], 'acme says: “It has a token.”'],
   ['absent', undefined, undefined],
 ])('judges a field of a row that is %s', async (_name, covered, disabled) => {
   const { actions, options, stop } = windowHost(undefined, {

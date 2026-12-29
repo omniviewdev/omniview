@@ -32,7 +32,7 @@ import { awayOf } from './serverAway';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { useActionHost } from '../actions/context';
 import { DetailFocus } from './DetailFocus';
-import { reloadable } from '../../../page/reloadable';
+import { reloadable } from './reloadable';
 import { ExtensionView, Restarting } from '../extensions/ExtensionView';
 import { ViewStays } from '../extensions/ViewStays';
 import { Still } from '../extensions/Still';

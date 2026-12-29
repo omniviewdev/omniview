@@ -208,9 +208,15 @@ function conditionReason(
   for (const condition of availability.when ?? []) {
     const value = exactAt(record, condition.field);
     const pointer = pointerOf(condition.field);
-    // The host put `null` in place of a value it covered: the field, and one inside it, is not absent for that.
-    if (target.covered?.some((left) => isWithin(pointer, left))) {
-      incomplete = true;
+    // The host put `null` in place of a value it covered. It covers only what is there, so the field itself is known to be present; what it is, and what is inside it, is not known.
+    const left = target.covered?.find((covered) => isWithin(pointer, covered));
+    if (left !== undefined) {
+      if (left !== pointer || (condition.op !== 'present' && condition.op !== 'absent')) {
+        incomplete = true;
+      } else if (condition.op === 'absent') {
+        return declared;
+      }
+
       continue;
     }
 
