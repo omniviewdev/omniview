@@ -149,11 +149,12 @@ const naturalWidth = (fact: HTMLElement): number => {
 
 /** Reads the widths of the line, marks the plain facts that may be cut, and answers how many of the linked ones show and whether the line is tight. */
 function measure(element: HTMLElement, plain: number): { shown: number; tight: boolean } {
-  // Read with the mark off: a squeezed fact measures less than a free one, and the mark would take itself off and on again.
+  // Read with the marks off: a squeezed fact measures less than a free one, and a mark would take itself off and on again.
   element.removeAttribute('data-ov-tight');
   const facts = [...element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]')];
   for (const fact of facts) {
     fact.style.minWidth = '';
+    fact.removeAttribute('data-ov-long');
   }
 
   const least: number[] = [];
