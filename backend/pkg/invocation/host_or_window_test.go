@@ -16,7 +16,10 @@ func TestOnlyTheHostAndItsWindowsAreHostOrWindow(t *testing.T) {
 	for name, kind := range declaredKinds(t) {
 		require.Contains(t, want, kind, name)
 	}
-	for _, kind := range []Kind{"", "other", KindHost, KindWindow, KindPluginUI, KindPlugin, KindAgent, KindAutomation} {
-		require.Equal(t, want[kind], kind.HostOrWindow(), "%q", kind)
+	for kind, side := range want {
+		require.Equal(t, side, kind.HostOrWindow(), "%q", kind)
+	}
+	for _, unknown := range []Kind{"", "other"} {
+		require.False(t, unknown.HostOrWindow(), "%q", unknown)
 	}
 }

@@ -43,6 +43,8 @@ func (k Kind) Valid() bool {
 
 // HostOrWindow reports whether k is the host or a window of the host: the two kinds on the host's side of the boundary that a plugin, an
 // agent and an automation are outside of. The switch names every kind, so that one added without a case here is outside it too.
+// It says nothing of which window: a browser page, an audit session and a plugin's own view can be KindWindow too. Ask HostWindow before
+// giving what only the host's own windows may have.
 func (k Kind) HostOrWindow() bool {
 	switch k {
 	case KindHost, KindWindow:
