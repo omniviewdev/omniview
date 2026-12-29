@@ -625,6 +625,151 @@
     text-overflow: ellipsis;
   }
 
+  /* A heading (`nest.heading`): one cell over all columns, whose content stays in view while the columns scroll sideways. Its box stands in the selection column, its chevron where the rows of its level have theirs
+     (the first column, when that is the identity), and its last button over theirs. */
+  .cell[data-ov-kind='heading'] {
+    padding: 0;
+  }
+
+  .across {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    width: var(--_heading-width, 100%);
+    height: var(--_row-height);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge inset of the first and last cell (design 13) */
+    padding-inline: 12px;
+  }
+
+  .table:not([data-ov-fits]) .across {
+    position: sticky;
+    inset-inline-start: 0;
+  }
+
+  .across > .commands {
+    margin-inline-start: var(--ov-spacing-8);
+  }
+
+  .across[data-ov-selects] {
+    padding-inline-start: 0;
+  }
+
+  /* As wide as the selection column, with its insets, and the inset of the identity cell after it. */
+  .boxPlace {
+    display: flex;
+    box-sizing: content-box;
+    flex: none;
+    align-items: center;
+    align-self: stretch;
+    width: var(--ov-row-target);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge and 10 px cell insets are outside the spacing scale (design 13) */
+    padding-inline: 12px 10px;
+  }
+
+  .boxPlace + .nest {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is outside the spacing scale (design 13) */
+    padding-inline-start: 10px;
+  }
+
+  .across > .nest {
+    flex: 1 1 auto;
+  }
+
+  .said {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    /* The ring of a link that is the name has 4 px beside it, here and in the name, which both clip; the words do not move. */
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  /* Where not even the start of the name has room, what stands after it is cut, and never runs under the commands. The words of a refused name leave the row. */
+  .said:not([data-ov-field]) {
+    overflow-x: clip;
+  }
+
+  .headingName {
+    flex: 0 1 auto;
+    min-width: 2ch;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  /* The number, and what is said for it: the hidden words are placed by this box, and widen nothing. */
+  .count {
+    position: relative;
+    flex: none;
+  }
+
+  .headingText {
+    flex: 0 9999 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+  }
+
+  .open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .open:hover {
+    text-decoration: underline;
+  }
+
+  .field {
+    position: relative;
+    flex: 0 1 var(--ov-field-width-normal);
+    min-width: 12ch;
+  }
+
+  /* The field and its ring stand inside the row, whose neighbors would paint over them. */
+  .field > input {
+    min-height: 0;
+    height: calc(var(--_row-height) - var(--ov-spacing-4));
+    padding-block: 0;
+  }
+
+  /* Over the next row, and over its pinned cells. */
+  .fieldError {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: var(--ov-field-width-normal);
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-error-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-sheet-raised);
+    color: var(--ov-error-fg);
+    white-space: normal;
+  }
+
+  /* The chevron's target in a table with headings is 24 px both ways: the glyph stays where it is. */
+  .region[data-ov-headings] .disclosure[data-ov-toggle] {
+    box-sizing: border-box;
+    align-self: center;
+    width: calc(var(--ov-disclosure-size) + 2 * var(--ov-spacing-4));
+    min-height: 24px;
+    height: 100%;
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+  }
+
   /* The bar of the line that stands for children on their way. */
   .content > [data-ov-bar] {
     --_w: 40%;
@@ -654,6 +799,10 @@
       inset -2px 0 0 var(--ov-focus-ring),
       inset 0 2px 0 var(--ov-focus-ring),
       inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-heading]:focus-visible > .cell {
+    box-shadow: inset 0 0 0 2px var(--ov-focus-ring);
   }
 
   /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
@@ -703,6 +852,35 @@
 
   .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  /* A press on a heading folds it, whatever a press on a row does; one with nothing below it does nothing. */
+  .row[data-ov-heading][aria-expanded]:not([data-ov-selected]):hover > .cell {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  .table[data-ov-activatable]
+    .row[data-ov-heading]:not([aria-expanded], [data-ov-selected]):hover
+    > .cell {
+    background-image: none;
+  }
+
+  /* Boxes and buttons that are drawn when they are needed. The control stays: only its paint goes, so that it keeps its place, its name and its press. Without a pointer that hovers all are drawn. A property the row
+     hands down would restyle all of a row that passes under the pointer while the table scrolls. */
+  @media (hover: hover) {
+    .region[data-ov-boxes='near'] .row .check::before,
+    .region[data-ov-menus='near'] .row .menu > svg {
+      visibility: hidden;
+    }
+  }
+
+  .region[data-ov-boxes='near'] .row:is(:hover, :focus-within) .check::before,
+  .region[data-ov-menus='near']
+    .row:is(:hover, :focus-within, [data-ov-selected], [data-ov-heading])
+    .menu
+    > svg,
+  .region[data-ov-menus='near'] .row .menu[aria-expanded='true'] > svg {
+    visibility: visible;
   }
 
   .row[data-ov-selected] > .cell {

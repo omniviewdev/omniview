@@ -14,6 +14,24 @@ export function focusAcross(region: Element, element: HTMLElement): void {
   }
 }
 
+/** The mounted row in a place among the rows, or null. */
+export const rowAt = (region: Element, index: number): HTMLTableRowElement | null =>
+  region.querySelector<HTMLTableRowElement>(
+    `:scope > table > tbody > tr[data-ov-index="${index}"]`,
+  );
+
+/** Scrolls the region no further than brings the row in a place into view, mounted or not. */
+export function bringIntoView(region: Element, index: number, rowHeight: number): void {
+  const top = index * rowHeight;
+  const head = region.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+  const bottom = top + rowHeight + head - region.clientHeight;
+  if (top < region.scrollTop) {
+    region.scrollTop = top;
+  } else if (bottom > region.scrollTop) {
+    region.scrollTop = bottom;
+  }
+}
+
 export const controlsOf = (row: Element | null): HTMLElement[] =>
   row === null ? [] : [...row.querySelectorAll<HTMLElement>(CONTROL)];
 
@@ -66,7 +84,16 @@ export function useRowArrows(
           to = beside(to);
         }
 
-        const there = controlsOf(to);
+        const heading = [row, to].some((one) => one?.hasAttribute('data-ov-heading'));
+        if (heading) {
+          // A heading is one cell: a box goes to the box of the next row, and any other control to the row itself.
+          const box = target.hasAttribute('data-ov-select')
+            ? to?.querySelector<HTMLElement>('[data-ov-select]')
+            : undefined;
+          to = box ?? to;
+        }
+
+        const there = heading ? [] : controlsOf(to);
         const same = there.filter(
           (control) =>
             control.closest('td')!.cellIndex === (cell as HTMLTableCellElement).cellIndex,

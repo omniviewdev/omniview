@@ -17,6 +17,7 @@ import { toggled } from '../../tree/tree';
 import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
+import type { Below } from './rowsBelow';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type {
@@ -38,6 +39,7 @@ import { useRowFocusKept } from './useRowFocusKept';
 import { StemDecisions } from '../MiddleEllipsis/stemCuts';
 import { useStemCuts } from './useStemCuts';
 import { useRowTabStop } from './useRowTabStop';
+import { useReveal } from './useReveal';
 import { useVisibleColumns } from './useVisibleColumns';
 
 /** Rows mounted beyond the viewport on each side. Measured, not assumed (plan 3.3 item 3). */
@@ -111,6 +113,11 @@ const SELECTION_WIDTH = 46;
 /** What the identity column makes room for in a nested table: the chevron, its gap and two levels of indent. A deeper name is cut sooner. */
 const NEST_ROOM = 52;
 const NO_ROWS: never[] = [];
+/** What holds text of its own to select in. */
+const TEXT_FIELD =
+  'input:not([type="checkbox"]), textarea, [contenteditable]:not([contenteditable="false"])';
+/** The place of a row's box, or of a heading's: all of it is the box where the table says so. */
+const BOX_PLACE = 'td[data-ov-kind="select"], [data-ov-box-place]';
 /** What `count` row buttons add to the column of the menu button: 24 px and a gap of 4 for each. */
 const buttonsRoom = (count: number) => count * 28;
 
@@ -241,7 +248,9 @@ export function DataTable<TRow>({
   rowsAreImmutable = false,
   maxHeight,
   rowMenu,
+  rowMenuKey,
   rowMenuLabel,
+  rowMenuShown,
   rowButtons,
   pending = false,
   pendingRows,
@@ -250,6 +259,7 @@ export function DataTable<TRow>({
   groupStart,
   nest,
   onDrawnRows,
+  handle,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
@@ -309,7 +319,9 @@ export function DataTable<TRow>({
     order: `${sort?.column ?? ''} ${sort?.direction ?? ''}`,
     nest,
     activatable: onRowActivate !== undefined,
+    ticks: selection?.keys === 'space',
   });
+  useReveal(handle, regionRef, probeRef, sorted, rowHeight, keysRef);
   useRowArrows(regionRef, keysRef);
   // A nested table keeps the place of its focus itself (`useNestView`).
   useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
@@ -486,7 +498,12 @@ export function DataTable<TRow>({
     const focused = fallback ? undefined : row;
     pressedElementRef.current = pressed && focused !== undefined ? element : null;
     pressedRowRef.current = pressed ? focused : undefined;
-    onRowFocus(focused?.original, focused?.id);
+    if (nested === undefined || focused === undefined) {
+      onRowFocus(focused?.original, focused?.id);
+    } else {
+      const place = nested[Number(element!.getAttribute('data-ov-index'))];
+      onRowFocus(focused.original, focused.id, place?.up?.original);
+    }
   };
 
   const onRegionBlur = (event: FocusEvent<HTMLDivElement>) => {
@@ -512,7 +529,11 @@ export function DataTable<TRow>({
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
   const onPress = (event: MouseEvent<HTMLDivElement>) => {
     // A Shift press takes rows, not the text between the two presses.
-    if (event.shiftKey && (event.target as Element).closest('td[data-ov-kind="select"]') !== null) {
+    if (
+      event.shiftKey &&
+      (event.target as Element).closest(pressTicks ? 'tbody' : BOX_PLACE) !== null &&
+      (event.target as Element).closest(TEXT_FIELD) === null
+    ) {
       event.preventDefault();
     }
 
@@ -548,9 +569,32 @@ export function DataTable<TRow>({
         : Math.min(box.left - left - coverStart, 0);
   };
 
-  const range = useRowRange(regionRef, sorted, selection, selectReason === undefined, sort);
+  const headingOf = nest?.heading;
+  const childrenOf = nest?.children;
+  const selectable = selection?.selectable;
+  const below = useMemo<Below<TRow> | undefined>(
+    () =>
+      headingOf === undefined || childrenOf === undefined
+        ? undefined
+        : { getRowKey, children: childrenOf, heading: headingOf, selectable },
+    [getRowKey, childrenOf, headingOf, selectable],
+  );
+  // The heading that holds a name field.
+  const [editing, setEditing] = useState<string | undefined>(undefined);
+  const range = useRowRange(
+    regionRef,
+    sorted,
+    selection,
+    selectReason === undefined,
+    sort,
+    below,
+    keysRef,
+  );
   const pick = range.pick;
 
+  const boxes = selection?.boxes;
+  // Something is selected, and a press on a row then ticks it.
+  const pressTicks = selection?.press === 'row' && selection.selected.size > 0;
   const open = nest?.open;
   const onOpenChange = nest?.onOpenChange;
   const onBodyClick = useCallback(
@@ -580,7 +624,7 @@ export function DataTable<TRow>({
       // The row's own checkbox is the one control the table handles: one handler for every row's. With Shift its cell is the box too, and opens nothing.
       if (
         control?.hasAttribute('data-ov-select') === true ||
-        (event.shiftKey && target.closest('td[data-ov-kind="select"]') !== null)
+        ((event.shiftKey || boxes === 'near') && target.closest(BOX_PLACE) !== null)
       ) {
         pick(index, event.shiftKey);
         return;
@@ -601,9 +645,27 @@ export function DataTable<TRow>({
         return;
       }
 
+      if (below?.heading(original) !== undefined) {
+        // Only a row that has rows below it says whether it is open. The words of a refused name are no part of what folds it.
+        if (
+          target.closest('[data-ov-part="heading-field"]') === null &&
+          open !== undefined &&
+          element.hasAttribute('aria-expanded')
+        ) {
+          onOpenChange?.(toggled(open, line!.id));
+        }
+
+        return;
+      }
+
+      if (pressTicks && keysRef.current?.entering !== true) {
+        pick(index, event.shiftKey);
+        return;
+      }
+
       onRowActivate?.(original, event);
     },
-    [sorted, pick, onRowActivate, buttons, open, onOpenChange],
+    [sorted, pick, onRowActivate, buttons, open, onOpenChange, boxes, pressTicks, below, keysRef],
   );
 
   const { totalSize } = windowed;
@@ -621,6 +683,7 @@ export function DataTable<TRow>({
         pins={pins}
         menu={rowMenu}
         menuLabel={menuLabel}
+        menuKey={rowMenuKey}
         sharesMenu={sharesMenu}
         buttons={buttons}
         groupStart={sort === undefined ? groupStart : undefined}
@@ -630,6 +693,9 @@ export function DataTable<TRow>({
         current={current}
         nest={nested}
         identity={identity}
+        below={below}
+        editing={editing}
+        onEditing={setEditing}
         onClick={onBodyClick}
       />
     ),
@@ -647,6 +713,7 @@ export function DataTable<TRow>({
       pins,
       rowMenu,
       menuLabel,
+      rowMenuKey,
       sharesMenu,
       buttons,
       sort,
@@ -655,6 +722,9 @@ export function DataTable<TRow>({
       placeholder,
       pendingRows,
       current,
+      below,
+      editing,
+      setEditing,
       onBodyClick,
     ],
   );
@@ -708,10 +778,14 @@ export function DataTable<TRow>({
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}
       data-ov-nest={nest === undefined ? undefined : ''}
+      data-ov-headings={below === undefined ? undefined : ''}
+      data-ov-boxes={boxes === 'near' ? (selection!.selected.size > 0 ? 'all' : 'near') : undefined}
+      data-ov-menus={rowMenuShown === 'near' ? 'near' : undefined}
       style={{
         '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`,
         '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`,
         '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px`,
+        '--_heading-width': below !== undefined && plan.scroll ? `${width}px` : undefined,
       }}
       data-ov-scrolled={SCROLLED_AXES[scrolled & 3]}
       onScroll={(event) => {

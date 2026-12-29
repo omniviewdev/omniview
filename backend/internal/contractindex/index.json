@@ -2636,7 +2636,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:94039a4896f82a125716c15a2cad6ae78feece88a4eb8824e3934650d3d8a080",
+      "digest": "sha256:55e26d9cfdb73216bd58268fc46ba0bd023909f11ea0ee0d5d5f9b9e0187ddb2",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3145,6 +3145,18 @@
         {
           "key": "export:DataTableFit",
           "since": 0
+        },
+        {
+          "key": "export:DataTableHandle",
+          "since": 83
+        },
+        {
+          "key": "export:DataTableHeading",
+          "since": 83
+        },
+        {
+          "key": "export:DataTableHeadingField",
+          "since": 83
         },
         {
           "key": "export:DataTableLayout",
@@ -4423,16 +4435,8 @@
           "since": 0
         },
         {
-          "key": "export:LogViewOneRow",
-          "since": 83
-        },
-        {
           "key": "export:LogViewProps",
           "since": 0
-        },
-        {
-          "key": "export:LogViewRoom",
-          "since": 83
         },
         {
           "key": "export:LogViewRow",

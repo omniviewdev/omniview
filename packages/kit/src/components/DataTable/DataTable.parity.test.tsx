@@ -238,7 +238,10 @@ describe('the selection mark (base.css 1138-1139)', () => {
     });
     expect(
       cssRules(css).filter(
-        (entry) => entry.selector.includes(':hover') && entry.selector.includes('.check'),
+        (entry) =>
+          entry.selector.includes(':hover') &&
+          entry.selector.includes('.check') &&
+          'background-color' in entry.declarations,
       ),
     ).toHaveLength(1);
     for (const state of ['', ':checked', ':indeterminate']) {

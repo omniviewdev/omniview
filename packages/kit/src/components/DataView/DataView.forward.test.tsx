@@ -65,6 +65,8 @@ const table = {
   maxHeight: 300,
   rowMenu: 'row-menu',
   rowMenuLabel: (row) => `Actions for ${row.name}`,
+  rowMenuKey: (row) => row.key,
+  rowMenuShown: 'near',
   rowButtons: {
     items: [{ id: 'logs', label: 'Logs' }],
     rowName: (row) => row.name,
@@ -75,6 +77,7 @@ const table = {
   current: 'a',
   groupStart: (row: Item) => row.key === 'b',
   onDrawnRows: () => undefined,
+  handle: { current: null },
   layout,
   onLayoutChange: () => undefined,
 } as const satisfies Required<Pick<DataTableProps<Item>, Forwarded>>;
