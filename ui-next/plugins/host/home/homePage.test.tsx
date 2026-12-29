@@ -9,6 +9,7 @@ import {
   hostConnections,
   pluginSource,
   readyEntry,
+  saidOf,
   type FakeHost,
   type FakePlugins,
 } from './homeTesting';
@@ -138,7 +139,7 @@ describe('one component for the tab and for the empty window', () => {
     const drawnWith = (surface: Surface, state: Options): string[] => {
       const { host } = mount(surface, { ...state, menu: false });
       act(() => {
-        host.recents.touch('beta', 'b1');
+        host.organization.say(saidOf(STARTING, { recents: [['beta', 'b1']] }));
       });
       const columns = drawn();
       cleanup();
@@ -168,6 +169,63 @@ describe('one component for the tab and for the empty window', () => {
 });
 
 describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
+  it('has the window read again when the host lists what the window does not hold, and once for each thing that the host says', () => {
+    const { host } = mount(surface, { connections: [STARTING[0]] });
+    act(() => {
+      host.organization.say(saidOf([STARTING[0]]));
+    });
+    expect(host.store.changed).not.toHaveBeenCalled();
+    act(() => {
+      host.organization.say(saidOf(STARTING.slice(0, 2)));
+    });
+    expect(host.store.changed).toHaveBeenCalledTimes(1);
+    act(() => {
+      host.store.set({ connections: STARTING.slice(0, 2) });
+    });
+    expect(host.store.changed).toHaveBeenCalledTimes(1);
+    expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production']);
+  });
+
+  it('reads again while an app does not answer, and stops when it does', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = mount(surface, {
+        connections: [{ ...STARTING[0], state: 'unreachable', unanswered: true }],
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(host.store.changed).toHaveBeenCalledTimes(1);
+      act(() => {
+        host.store.set({ connections: [STARTING[0]] });
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(600_000));
+      expect(host.store.changed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers, of a connection that is not listed, its name and to take it off Home, and of one that is not there for now its name alone', async () => {
+    const { host } = mount(surface, { connections: [STARTING[0]] });
+    act(() => {
+      host.organization.say(
+        saidOf(STARTING, {
+          rows: { 'acme/a2': { place: 'notListed' }, 'beta/b1': { place: 'turnedOff' } },
+        }),
+      );
+    });
+
+    rightClick(row('sandbox'));
+    expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual(['Copy name']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    rightClick(row('production'));
+    expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
+      'Copy name',
+      'Remove from Home',
+    ]);
+    fireEvent.click(item('Remove from Home'));
+    expect(host.removeFromHome).toHaveBeenCalledWith('acme', 'a2', 'production');
+  });
+
   it("lists the connections of every plugin that contributes, by name, with the plugin's own text under it and the state each is in, and follows the store", () => {
     const { host } = mount(surface);
 
@@ -268,65 +326,66 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(openPlugin.mock.calls[0]?.[0]).toBe('beta');
   });
 
-  describe('Recent', () => {
-    it("lists the connections the window used last, most recent first, above the others and not among them, and follows the window's uses", () => {
+  describe('what the host says is organized', () => {
+    it('is drawn as it is said, and follows the host', () => {
       const { host } = mount(surface);
       expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull();
 
       act(() => {
-        host.recents.touch('acme', 'a2');
-      });
-      expect(rowsOf(recent()).map(nameOf)).toEqual(['production']);
-      expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'sandbox']);
-
-      act(() => {
-        host.recents.touch('beta', 'b1');
+        host.organization.say(
+          saidOf(STARTING, {
+            recents: [
+              ['beta', 'b1'],
+              ['acme', 'a2'],
+            ],
+            favourites: [['acme', 'a2']],
+            rows: { 'acme/a2': { word: 'Production' } },
+          }),
+        );
       });
       expect(rowsOf(recent()).map(nameOf)).toEqual(['sandbox', 'production']);
-      expect(rowsOf(connections()).map(nameOf)).toEqual(['staging']);
-      // The plugin's name stands over the list as before: the person has the connections of two plugins, whatever Recent took.
       expect(
-        within(connections())
-          .getAllByRole('heading', { level: 3 })
-          .map((heading) => heading.textContent),
-      ).toEqual(['Acme']);
+        rowsOf(screen.getByRole('region', { name: 'Favorites' })).map((each) => each.textContent),
+      ).toEqual(['production Production Acme Connected']);
+      expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'sandbox']);
     });
 
-    it('skips a use of a connection that is not listed any more, and shows it again when it is', () => {
+    it('is waited for once, and its absence hides no connection', () => {
       const { host } = mount(surface);
+      act(() => {
+        host.organization.say(undefined, 'asked');
+      });
+      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
 
       act(() => {
-        host.recents.touch('acme', 'gone');
+        host.organization.say(undefined, 'unread');
       });
-      expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull();
       expect(rowsOf(connections())).toHaveLength(3);
-
-      act(() => {
-        host.store.set({ connections: [...STARTING, connection('acme', 'gone', 'returned')] });
-      });
-      expect(rowsOf(recent()).map(nameOf)).toEqual(['returned']);
+      fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+      expect(host.organization.retry).toHaveBeenCalledTimes(1);
     });
 
-    it('shows five connections at the most', () => {
-      const six = Array.from({ length: 6 }, (_, at) =>
-        connection('acme', `k${String(at)}`, `connection ${String(at)}`),
-      );
-      const { host } = mount(surface, { connections: six });
-
+    it('is drawn before the window has read a connection, and one that cannot be opened now offers its name alone', () => {
+      const { host } = mount(surface, { connections: [], loaded: false });
       act(() => {
-        for (const each of six) {
-          host.recents.touch('acme', each.key);
-        }
+        host.store.set({ read: new Set() });
+        host.organization.say(saidOf(STARTING, { rows: { 'acme/a1': { place: 'starting' } } }));
       });
+      expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'sandbox']);
+      fireEvent.click(row('staging'));
+      expect(host.go).not.toHaveBeenCalled();
 
-      expect(rowsOf(recent()).map(nameOf)).toEqual([
-        'connection 5',
-        'connection 4',
-        'connection 3',
-        'connection 2',
-        'connection 1',
-      ]);
-      expect(rowsOf(connections()).map(nameOf)).toEqual(['connection 0']);
+      rightClick(row('staging'));
+      expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual(['Copy name']);
+    });
+
+    it('tells the host that the person knows of a loss', () => {
+      const { host } = mount(surface);
+      act(() => {
+        host.organization.say(saidOf(STARTING, { asks: [{ state: 'lost', noted: 3 }] }));
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(host.organization.confirm).toHaveBeenCalledExactlyOnceWith(3);
     });
   });
 
@@ -356,8 +415,8 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
 
   describe('a plugin that is still reading its connections', () => {
     it('is said to be read beside the rows of the others, until its list comes', () => {
-      const { host } = mount(surface, { connections: STARTING, reading: ['globex'] });
-      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      const { host } = mount(surface, { connections: STARTING, reading: ['beta'] });
+      expect(within(connections()).getByText('Reading connections of Beta…')).toBeInTheDocument();
       expect(rowsOf(connections())).toHaveLength(3);
       // One plugin that does not answer keeps nobody waiting for the page: it is not busy, and its keyboard entry is not held.
       expect(connections()).not.toHaveAttribute('aria-busy');
@@ -367,12 +426,12 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         host.store.set({ reading: undefined });
       });
 
-      expect(screen.queryByText('Reading connections…')).toBeNull();
+      expect(screen.queryByText('Reading connections of Beta…')).toBeNull();
     });
 
     it('is said to be read also where there is no row yet, without holding the page', () => {
-      mount(surface, { connections: [], reading: ['globex'] });
-      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      mount(surface, { connections: [], reading: ['beta'] });
+      expect(within(connections()).getByText('Reading connections of Beta…')).toBeInTheDocument();
       expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
     });
   });
@@ -407,7 +466,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     it('opens on a row of Recent as on any other', () => {
       const { host } = mount(surface);
       act(() => {
-        host.recents.touch('beta', 'b1');
+        host.organization.say(saidOf(STARTING, { recents: [['beta', 'b1']] }));
       });
 
       rightClick(row('sandbox', recent()));

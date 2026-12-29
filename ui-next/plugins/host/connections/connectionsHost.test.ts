@@ -257,7 +257,7 @@ describe('open and the verbs', () => {
     const { handle, verbs } = mount();
     verbs.remove.mockResolvedValueOnce({
       ok: false,
-      reason: 'This connection is not in the list.',
+      reason: 'This connection is not in the list any more.',
     });
     verbs.rename.mockResolvedValueOnce({
       ok: false,
@@ -269,7 +269,7 @@ describe('open and the verbs', () => {
     await handle.disconnect('south-2');
     await expect(handle.remove('east-3')).resolves.toEqual({
       ok: false,
-      reason: 'This connection is not in the list.',
+      reason: 'This connection is not in the list any more.',
     });
     expect(handle.rename).toBeTypeOf('function');
     await expect(handle.rename?.('east-3', 'East end')).resolves.toEqual({

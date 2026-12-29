@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 )
@@ -751,4 +753,58 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		require.Equal(t, auditgate.Allow, decision, name)
 		require.True(t, matched, name)
 	}
+}
+
+// TestWhatAPersonOrganizedStaysInTheHost follows a call through the gateway to what the host would read of it. A binding of the organization source opens in a window, so the one way in that a remote browser has must
+// refuse it, however it is written; and the other sources still open.
+func TestWhatAPersonOrganizedStaysInTheHost(t *testing.T) {
+	policy := auditPolicy(t)
+	const open = "github.com/omniviewdev/omniview/backend/pkg/viewdata.Service.Open"
+	// arrives is what the host decodes of a call that the gateway lets through, as Wails decodes the arguments.
+	arrives := func(argument string) (viewdata.Binding, auditgate.Verdict) {
+		verdict := policy.EvaluateRuntime(runtimeRequest(`{"object":0,"method":0,"args":{"call-id":"c1","methodName":` + strconv.Quote(open) + `,"args":[` + argument + `]}}`))
+		if !verdict.Allowed {
+			return nil, verdict
+		}
+		var call struct {
+			Args struct {
+				Args []viewdata.OpenRequest `json:"args"`
+			} `json:"args"`
+		}
+		require.NoError(t, json.Unmarshal(verdict.Forward, &call))
+		binding, err := viewdata.Decode([]byte(call.Args.Args[0].Binding))
+		require.NoError(t, err, argument)
+		return binding, verdict
+	}
+	text := func(binding viewdata.Binding) string {
+		raw, err := binding.MarshalJSON()
+		require.NoError(t, err)
+		return string(raw)
+	}
+	home := text(viewdata.OrganizationBinding{Read: viewdata.ReadHome})
+	_, err := viewdata.Decode([]byte(home))
+	require.NoError(t, err, "the host reads this binding")
+
+	for name, argument := range map[string]string{
+		"as a window writes it":                       `{"binding":` + strconv.Quote(home) + `}`,
+		"with a key that the host takes for the same": `{"BINDING":` + strconv.Quote(home) + `}`,
+		"with a source that is escaped":               `{"binding":` + strconv.Quote(strings.Replace(home, "organization", `\u006frganization`, 1)) + `}`,
+		"with white space before it":                  `{"binding":` + strconv.Quote("  "+home) + `}`,
+	} {
+		_, verdict := arrives(argument)
+		require.False(t, verdict.Allowed, name)
+		require.Equal(t, auditgate.ReasonSourceDenied, verdict.Reason, name)
+		require.Empty(t, verdict.Forward, name)
+	}
+	for name, argument := range map[string]string{
+		"no binding": `{}`, "no text": `{"binding":1}`, "no source": `{"binding":"{}"}`, "two sources": `{"binding":"{\"source\":\"graph\",\"Source\":\"organization\"}"}`, "two arguments": `{},{}`,
+	} {
+		_, verdict := arrives(argument)
+		require.Equal(t, auditgate.ReasonCallArgs, verdict.Reason, name)
+	}
+
+	resources := viewdata.ResourcesBinding{Plugin: "acme", Connection: "organization", Type: "t", Updates: viewdata.UpdatesNone}
+	binding, verdict := arrives(`{"binding":` + strconv.Quote(text(resources)) + `}`)
+	require.True(t, verdict.Allowed, verdict.Reason)
+	require.Equal(t, viewdata.SourceResources, binding.Source())
 }

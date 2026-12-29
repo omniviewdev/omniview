@@ -88,7 +88,11 @@ export default function Held({
       <SelectionCleared />
       {header === undefined ? null : <Header name={labelOf(entry)} header={header} />}
       {entry.state === 'connecting' ? (
-        <PlaceholderPage title={labelOf(entry)} state={{ kind: 'loading' }} />
+        <PlaceholderPage
+          title={labelOf(entry)}
+          identity={connectionIdentity(entry)}
+          state={{ kind: 'loading' }}
+        />
       ) : (
         <ViewFrame
           label={labelOf(entry)}

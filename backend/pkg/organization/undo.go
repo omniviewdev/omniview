@@ -207,6 +207,12 @@ func (g *Group) notOf(revision uint64) Stamp {
 	return stamp
 }
 
+// said is whether a person reads something of the connection in them.
+func (m *Marks) said() bool {
+	return m.Owner.Set || m.Note.Set || m.Environment.Set || m.Criticality.Set || m.Favourite.Set ||
+		len(m.Tags)+len(m.Links) != 0
+}
+
 // newest is the newest stamp of what a card says.
 func (m *Marks) newest() Stamp {
 	var stamp Stamp
@@ -262,6 +268,11 @@ func (d *draft) undo(revision uint64) error {
 	if err := d.orphans(cells); err != nil {
 		return err
 	}
+	return d.allThere(cells, revision)
+}
+
+// allThere says that what the places of an undo need was not taken away after the change.
+func (d *draft) allThere(cells []cell, revision uint64) error {
 	for j := range cells {
 		if table, id := d.missing(&cells[j]); table != "" {
 			return laterThan(d.base.tookAway(table, id, revision))

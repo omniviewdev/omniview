@@ -486,8 +486,14 @@ func TestConnectionStateAggregateFailsClosedThroughTransport(t *testing.T) {
 			}))
 			ctrl.connections["cloud"] = []types.Connection{{ID: "conn"}}
 			states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-			if states != nil || requireAppError(t, err).Code != code {
-				t.Fatalf("aggregate swallowed %s: %v", code, err)
+			if err != nil || len(states["cloud"]) != 1 {
+				t.Fatalf("one connection without a state hid the others: %v, %v", states, err)
+			}
+			state := states["cloud"][0]
+			// What a plugin says of a partial result is for a person to read (apperror.ForResource).
+			told := code != "PARTIAL_RESULT" && state.ReadinessError != nil && strings.Contains(state.ReadinessError.Error(), "private")
+			if state.Readiness != types.ConnectionStatusFailed || state.ReadinessError == nil || state.ReadinessError.Code != code || told {
+				t.Fatalf("the connection does not say %s: %+v", code, state)
 			}
 		})
 	}

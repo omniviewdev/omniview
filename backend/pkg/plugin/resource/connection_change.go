@@ -456,6 +456,9 @@ func (c *controller) settleFailedList(pluginID string, generation *pluginState, 
 	}
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
+	if !keep && c.evidence.unread != nil {
+		c.evidence.unread(pluginID)
+	}
 	c.connectionListChanged(pluginID)
 }
 

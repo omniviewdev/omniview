@@ -138,7 +138,9 @@ type Engine struct {
 	known      map[typeKey]*typeInfo
 	typeKeys   map[string]*typeInfo
 	named      map[string]*namedEntity
-	art        map[string]*assetRef
+	// saved are the looks that the host has on file of connections, by key: those of a connection that is not in named are told.
+	saved map[string]*namedEntity
+	art   map[string]*assetRef
 	// borrowed counts the described things that name a logo, by its address.
 	borrowed map[string]int
 	catalogs map[catalogRoute]string
@@ -183,7 +185,7 @@ func NewEngine(opts Options) *Engine {
 		changes:   nil, rulePictures: heldPictures{named: nil, read: false}, typePictures: heldPictures{named: nil, read: false}, settingsUnread: false, userRead: nil, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
-		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
+		named: map[string]*namedEntity{}, saved: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
 		folderSource: nil, folderReads: map[string]uint64{}, document: "", overrides: "", remoteArtwork: false, reading: map[typeKey]int{},
 		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
 		local: nil, queue: nil, head: 0, graph: nil, path: nil, watches: nil, told: nil,

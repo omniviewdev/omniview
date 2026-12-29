@@ -3,6 +3,7 @@
 package organization
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -76,9 +77,6 @@ type Field[T any] struct {
 
 // Marks is what one source says of one thing.
 type Marks struct {
-	Name        Field[string]      `json:"name,omitzero"`
-	Colour      Field[string]      `json:"colour,omitzero"`
-	Icon        Field[string]      `json:"icon,omitzero"`
 	Owner       Field[string]      `json:"owner,omitzero"`
 	Note        Field[string]      `json:"note,omitzero"`
 	Environment Field[WordID]      `json:"environment,omitzero"`
@@ -175,9 +173,11 @@ type Address struct {
 	Seen []Sighting `json:"seen,omitempty"`
 	// Dropped counts how often something of it, or of what had something in common with it, went over a limit or was lost with a file, and DroppedAt is the
 	// revision of the last time. With DroppedAt alone nobody knows whether something did: it did before of the store.
-	Dropped   uint64  `json:"dropped,omitzero"`
-	DroppedAt uint64  `json:"droppedAt,omitzero"`
-	Unknown   Unknown `json:",embed"`
+	Dropped   uint64 `json:"dropped,omitzero"`
+	DroppedAt uint64 `json:"droppedAt,omitzero"`
+	// Word is the word for its environment that the plugin keeps itself.
+	Word    saidWord `json:"word,omitzero"`
+	Unknown Unknown  `json:",embed"`
 }
 
 // Sighting is one system as evidence, for one stretch of time. It is a value: what differs is another one, and so is the same system that comes back,
@@ -300,4 +300,8 @@ func cutKey(text string, first, rest *string) error {
 	}
 	*first, *rest = before, after
 	return nil
+}
+
+func (k AddressKey) compare(other AddressKey) int {
+	return cmp.Or(strings.Compare(k.Plugin, other.Plugin), strings.Compare(k.Connection, other.Connection))
 }

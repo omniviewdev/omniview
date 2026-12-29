@@ -57,10 +57,11 @@ export const Colors = () => (
   </VisualSourceProvider>
 );
 
-/** 16 in a row, 20 in a list, 24 on a rail, 28 beside two lines, 40 in a page's header. */
+/** 14 in a small chip, 16 in a row, 20 in a list, 24 on a rail, 28 beside two lines, 40 in a page's header. */
 export const Sizes = () => (
   <VisualSourceProvider source={source}>
     <Stack direction="row" gap={8} align="center">
+      <Avatar identity={PROD} size={14} />
       <Avatar identity={PROD} size={16} />
       <Avatar identity={PROD} size={20} />
       <Avatar identity={PROD} size={24} />

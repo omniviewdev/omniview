@@ -17,6 +17,9 @@ import { besideApp, labelOf } from './labels';
 // It is one place so that no surface can read the key by accident: the host makes the FACE of every tab from a route (`contributions.describe`), with the name where it has one, and every surface of the shell reads the
 // face. `connectionName.test.ts` holds the list of the files that read a route's connection parameter at all.
 
+/** What the face of the connection says where none is chosen. */
+export const NOTHING_CHOSEN = 'Choose connection';
+
 /** The glyph of a face whose glyph the kit does not have, as the rail's `DEFAULT_RAIL_ICON` is for an entry: the kit draws its own glyphs and throws for a name it does not have, and a plugin's data is not trusted. */
 export const DEFAULT_FACE_ICON: IconName = 'package';
 
@@ -153,16 +156,18 @@ export function laneFor(
       };
     }
 
+    const text =
+      face === legacy
+        ? (whose?.name ?? (face.text.trim() === '' ? NOTHING_CHOSEN : face.text))
+        : face.text;
     const copy: ShellScopeFace = {
       label: face.label,
       icon: glyph,
-      text: clip(
-        face === legacy
-          ? (whose?.name ?? (face.text.trim() === '' ? 'Choose connection' : face.text))
-          : face.text,
-        NAME_MAX,
-      ),
-      ...(face === legacy && whose?.identity !== undefined ? { identity: whose.identity } : {}),
+      text: clip(text, NAME_MAX),
+      // With nothing chosen, or chosen what is gone, the face names no connection and has the tile of none.
+      ...(face === legacy && text !== NOTHING_CHOSEN && whose?.identity !== undefined
+        ? { identity: whose.identity }
+        : {}),
       ...(face.role === 'connection' ? { role: 'connection' as const } : {}),
     };
     const picker = face === legacy ? pick?.(copy) : undefined;

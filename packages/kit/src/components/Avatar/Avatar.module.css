@@ -23,6 +23,8 @@
   .box {
     display: grid;
     box-sizing: border-box;
+    /* Also where the line of the letters is higher than the tile: it grows with the text size and the tile does not. */
+    place-content: center;
     place-items: center;
     width: 100%;
     height: 100%;
@@ -32,7 +34,7 @@
     color: var(--ov-identity-ink);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters are fitted to a box of a fixed size, below the type scale at 16 and 20 (approved with the design) */
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters are fitted to a box of a fixed size, below the type scale from 14 to 20 (approved with the design) */
     font-size: var(--_letters);
     font-synthesis: none;
     font-weight: 600;
@@ -49,6 +51,22 @@
   img.box {
     display: block;
     object-fit: cover;
+  }
+
+  .root[data-ov-size='14'] {
+    --_size: 14px;
+    --_glyph: 10px;
+    --_letters: 8px;
+    --_dot: 5px;
+    --_inset: 0.5px;
+  }
+
+  .root[data-ov-size='14'] > .box[data-ov-wide='1'] {
+    --_letters: 7.5px;
+  }
+
+  .root[data-ov-size='14'] > .box[data-ov-wide='2'] {
+    --_letters: 6.5px;
   }
 
   .root[data-ov-size='16'] {

@@ -192,6 +192,11 @@ function describe(error: AppError): Failure {
     return { state: 'failed', reason: refusal };
   }
 
+  // The host's own sentence names it by its ids.
+  if (error.type === ErrorTypes.CONNECTION_NOT_FOUND) {
+    return { state: 'failed', reason: NOT_LISTED };
+  }
+
   const state = classOf(error);
   return { state, reason: safeReason(error.detail, REASONS[state]) };
 }
@@ -304,7 +309,12 @@ export function unhealthyReason(status: {
 
 /** The one line a person may be shown about a verb that threw: the host's own line from its envelope when that is one to show, else `fallback` (the verb's own sentence: what did not happen). */
 export function verbFailure(error: unknown, fallback: string): string {
-  const { detail } = parseAppError(error);
+  const { detail, type } = parseAppError(error);
+  // The host's own sentence names it by its ids.
+  if (type === ErrorTypes.CONNECTION_NOT_FOUND) {
+    return NOT_LISTED;
+  }
+
   // What the host says of any operation says less than what did not happen.
   return connectionSentence(detail) === detail ? safeReason(detail, fallback) : fallback;
 }
@@ -373,8 +383,8 @@ export function sameLabels(
 /** What a start says that goes on although a person cancelled it. */
 export const NOT_CANCELLED = 'Not cancelled';
 
-/** What a verb is told when the connection it names is not in the window's list (it was removed, or never was one of the plugin's). */
-export const NOT_LISTED = 'This connection is not in the list.';
+/** What is said where the connection was removed, or its plugin does not list it now: by every verb, whoever finds it out, the window or the host. */
+export const NOT_LISTED = 'This connection is not in the list any more.';
 
 /** What a connection is doing, as a verb that is refused says it. */
 const BUSY_WORDS: Readonly<Record<ConnectionBusy, string>> = {

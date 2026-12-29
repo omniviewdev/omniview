@@ -1,3 +1,4 @@
+import { ErrorTypes } from '@omniviewdev/runtime/ui/v2';
 import { ThemeProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -420,6 +421,27 @@ describe('the editor of an identity', () => {
       'aria-disabled',
       'true',
     );
+  });
+
+  it('says that the connection is not listed any more where it was removed meanwhile, and keeps what was chosen', async () => {
+    const gone = {
+      type: ErrorTypes.CONNECTION_NOT_FOUND,
+      title: 'Connection not found',
+      status: 404,
+      detail: "Connection 'north-1' not found for plugin 'acme'.",
+    };
+    const { user, onClose } = mount(
+      {},
+      { save: async () => Promise.reject(new Error(JSON.stringify(gone))) },
+    );
+    await sheet();
+    await user.click(screen.getByRole('radio', { name: 'Pink' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This connection is not in the list any more.');
+    expect(alert).not.toHaveTextContent('north-1');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'Pink' })).toBeChecked();
   });
 
   it('stores a glyph, and nothing at all after a reset', async () => {

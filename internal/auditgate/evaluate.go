@@ -100,6 +100,7 @@ const (
 	ReasonUnknownMethod   Reason = "unknown_method"
 	ReasonUnknownMethodID Reason = "unknown_method_id"
 	ReasonMethodDenied    Reason = "method_denied"
+	ReasonSourceDenied    Reason = "source_denied"
 )
 
 // RuntimeRequest is the part of an inbound HTTP request the evaluator needs,
@@ -469,11 +470,50 @@ func (p *Policy) evaluateCall(verdict Verdict, rawArgs json.RawMessage, prefix s
 	if !ok {
 		return rejected(verdict, ReasonCallArgs)
 	}
+	if len(rule.DeniedSources) != 0 {
+		if reason = checkSource(elements, rule.DeniedSources); reason != "" {
+			return rejected(verdict, reason)
+		}
+	}
 	forward, ok := rebuildCall(prefix+callID, rule.FQN, elements)
 	if !ok {
 		return rejected(verdict, ReasonCallArgs)
 	}
 	return accepted(verdict, forward)
+}
+
+// checkSource refuses a call whose binding is of one of the denied sources, and one of which nobody can say the source. Keys are matched as the host's decoder matches them, whatever their case;
+// the text of the arguments has no two keys that differ in nothing else.
+func checkSource(elements []json.RawMessage, denied []string) Reason {
+	if len(elements) != 1 {
+		return ReasonCallArgs
+	}
+	text, ok := stringValue(member(elements[0], "binding"))
+	if !ok || checkStrictJSON([]byte(text)) != "" {
+		return ReasonCallArgs
+	}
+	source, ok := stringValue(member([]byte(strings.TrimSpace(text)), "source"))
+	switch {
+	case !ok:
+		return ReasonCallArgs
+	case slices.ContainsFunc(denied, func(one string) bool { return strings.EqualFold(one, strings.TrimSpace(source)) }):
+		return ReasonSourceDenied
+	default:
+		return ""
+	}
+}
+
+func member(raw json.RawMessage, name string) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if firstByte(raw) != '{' || json.Unmarshal(raw, &fields) != nil {
+		return nil
+	}
+	for key, value := range fields {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return nil
 }
 
 // resolveMethod maps the method selector of a call to one table row. Wails

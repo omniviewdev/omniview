@@ -38,6 +38,8 @@ type MethodRule struct {
 	FQN      string   `json:"fqn"`
 	Decision Decision `json:"decision"`
 	Reason   string   `json:"reason"`
+	// DeniedSources are the sources of the bindings that an allowed method must not be called with. The first argument of such a method has a binding, as the text of a JSON object.
+	DeniedSources []string `json:"deniedSources,omitempty"`
 }
 
 // RuntimeMethodRule classifies one method of a Wails runtime object other than

@@ -35,7 +35,7 @@ type connectionIdentities struct {
 func newConnectionIdentities(c *controller, logger logging.Logger) *connectionIdentities {
 	storeFn := func(pluginID string) (*appstate.ScopedRoot, error) { return c.pluginStoreFn(pluginID) }
 	i := &connectionIdentities{c: c, names: newConnectionNames(logger, storeFn), looks: nil, saves: sync.Map{}}
-	i.looks = newConnectionLooks(logger, storeFn, i.holdPictures)
+	i.looks = newConnectionLooks(logger, storeFn, i.keep)
 	return i
 }
 
@@ -91,7 +91,11 @@ func (i *connectionIdentities) flush(pluginID string) {
 }
 
 func (i *connectionIdentities) erase(pluginID string) error {
-	return errors.Join(i.names.erase(pluginID), i.looks.erase(pluginID))
+	err := errors.Join(i.names.erase(pluginID), i.looks.erase(pluginID))
+	if err == nil {
+		i.restyle(pluginID) // It lists none, and none is on file.
+	}
+	return err
 }
 
 // listed says, when it is asked, whether the plugin lists the connection.
@@ -201,7 +205,7 @@ func (i *connectionIdentities) setIdentity(ctx context.Context, pluginID, connec
 	}
 	// A name that was put back is told too: a list that was sent in between has the other.
 	if renamed {
-		i.c.emitConnectionSync(pluginID)
+		i.tellRenamed(pluginID)
 	} else if restyled {
 		i.restyle(pluginID)
 	}

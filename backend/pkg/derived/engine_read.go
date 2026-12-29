@@ -53,7 +53,7 @@ func (e *Engine) bindingLocked(key string) *VisualStyle {
 	if info := e.typeKeys[key]; info != nil {
 		return info.style
 	}
-	return nil
+	return e.savedStyle(key)
 }
 
 // EntityFacts is what backend consumers (MCP, other plugins) read of an entity:
@@ -228,11 +228,17 @@ func (b Binding) MarshalJSON() ([]byte, error) {
 	return json.Marshal([2]any{b.Key, b.Style})
 }
 
-// TypeStyles is every non-default type, connection and folder binding.
+// TypeStyles is every non-default type, connection and folder binding, those
+// of connections that no plugin lists now by what the host has on file.
 func (e *Engine) TypeStyles() map[string]*VisualStyle {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	out := make(map[string]*VisualStyle, len(e.known)+len(e.named))
+	out := make(map[string]*VisualStyle, len(e.known)+len(e.named)+len(e.saved))
+	for key, saved := range e.saved {
+		if saved.style != nil {
+			out[key] = saved.style
+		}
+	}
 	for _, info := range e.known {
 		if info.style != nil {
 			out[info.visualKey] = info.style

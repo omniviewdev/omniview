@@ -1,3 +1,4 @@
+import type { IdentityRef } from '../../shared/identityRef';
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { focusSearch, requestFocus, tryFocus } from '../../shared/entry';
@@ -31,6 +32,8 @@ export type SheetProps = {
   readonly icon?: IconName | undefined;
   /** A muted line under the title: what the dialog is about, in a few words. */
   readonly meta?: string | undefined;
+  /** The connection that `meta` names: its tile stands before it. */
+  readonly identity?: IdentityRef | undefined;
   /** Controls for the sheet as a whole (how its content is shown), at the end of the head, before Close. */
   readonly actions?: ReactNode;
   /** The actions of the dialog, a `FormActions`: under the body and outside it, so that they stay where they are while the body scrolls. */
@@ -69,6 +72,7 @@ export function Sheet({
   size = 'standard',
   icon,
   meta,
+  identity,
   actions,
   footer,
   describedBy,
@@ -237,6 +241,7 @@ export function Sheet({
         size={size}
         icon={icon}
         meta={meta}
+        identity={identity}
         actions={actions}
         footer={footer}
         onClose={onClose}

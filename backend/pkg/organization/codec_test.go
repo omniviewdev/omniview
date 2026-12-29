@@ -29,7 +29,7 @@ func fullRig(t *testing.T) *rig {
 	})
 	r.SystemSeen("acme", "a", []link.ConnectionKey{{Kind: link.KindK8sCluster, Value: "uid-a"}})
 	r.must("ann", word("prod", "Production", true))
-	r.must("ann", r.sets("a", "name", "prod-eu"), r.sets("a", "colour", "red"), r.sets("a", "icon", "server"), r.sets("a", "owner", "Ann"),
+	r.must("ann", r.sets("a", "owner", "Ann"),
 		r.sets("a", "note", "call Ann"), r.sets("a", "environment", "prod"), r.sets("a", "criticality", "critical"), r.sets("a", "favourite", true),
 		Step{Do: AddTag, At: at("a"), Value: raw("Team Red")},
 		Step{Do: PutLink, At: at("a"), Field: "wiki", Value: raw(map[string]string{"title": "Wiki", "address": "https://wiki.example.com"})})
@@ -38,6 +38,8 @@ func fullRig(t *testing.T) *rig {
 	r.must("ann", Step{Do: PutView, View: "v", Was: new(uint64(0)), Value: raw(ViewValue{
 		Name: "Mine", Tests: []Test{{Key: "tag", Op: "is", Values: []string{"red"}}}, Words: []string{"x"}, Group: "eu",
 	})})
+	r.Listed("kept", listOf("k"))
+	r.Lay("kept", Rows{Marks: map[string]Marks{"id-k": {Environment: Field[WordID]{Set: true, Value: "w"}}}}, nil)
 	return r
 }
 
@@ -63,7 +65,7 @@ func TestADocumentIsReadAsItWasWritten(t *testing.T) {
 	assert.Equal(t, before, asRead(t, r.doc()))
 	marks := r.marks("a")
 	assert.Equal(t, "Team Red", marks.Tags["team red"].Text)
-	assert.Equal(t, Actor("ann"), marks.Name.Stamp.By)
+	assert.Equal(t, Actor("ann"), marks.Owner.Stamp.By)
 	assert.Equal(t, r.thing("a"), r.doc().Things[r.thing("a")].ID)
 }
 
@@ -91,7 +93,7 @@ func TestUnknownMembersSurviveEveryEdit(t *testing.T) {
 	}
 
 	group := r.doc().Groups[rowKey[string]{ID: "eu", Source: Person}]
-	r.must("bob", r.sets("a", "name", "n"), r.sets("a", "colour", "c"), r.sets("a", "icon", "i"), r.sets("a", "owner", "o"), r.sets("a", "note", "t"),
+	r.must("bob", r.sets("a", "owner", "o"), r.sets("a", "note", "t"),
 		r.sets("a", "environment", "prod"), r.sets("a", "criticality", "critical"), r.sets("a", "favourite", true),
 		Step{Do: AddTag, At: at("a"), Value: raw("TEAM red")},
 		Step{Do: PutLink, At: at("a"), Field: "wiki", Was: new(r.marks("a").Links["wiki"].Stamp.Rev), Value: raw(map[string]string{"title": "W", "address": "https://w.example.com"})},
@@ -99,7 +101,7 @@ func TestUnknownMembersSurviveEveryEdit(t *testing.T) {
 		Step{Do: AddMember, Group: "eu", At: at("b")},
 		Step{Do: PutWord, Field: "prod", Value: raw(map[string]any{"label": "PROD", "production": true}), Was: new(r.doc().Words[rowKey[WordID]{ID: "prod", Source: Person}].Stamp.Rev)},
 	)
-	edited := r.must("bob", Step{Do: Clear, At: at("a"), Field: "colour", Was: r.was("a", "colour")})
+	edited := r.must("bob", Step{Do: Clear, At: at("a"), Field: "owner", Was: r.was("a", "owner")})
 	require.NoError(t, r.undoes("bob", edited.Revision))
 	require.NoError(t, r.Removed("acme", "a")())
 	r.Listed("acme", []Listed{{Connection: "a", Name: "other", Target: "t-2"}, {Connection: "b", Target: "t-b"}})

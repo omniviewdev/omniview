@@ -432,6 +432,7 @@ export function PluginHostScreen() {
         readonly scopes: WindowScopes;
         readonly terminals: TerminalsOptions;
         readonly earlierTabs: () => Promise<boolean>;
+        readonly supplied: boolean;
         readonly ranOldInterface: () => Promise<boolean>;
         readonly newsSlot: ReturnType<typeof newsSlot>;
       }
@@ -499,6 +500,7 @@ export function PluginHostScreen() {
         setLoaded({
           earlierTabs: async () =>
             (await import('./notices/unreadSetupNotice')).takeEarlierTabs(storage),
+          supplied,
           ranOldInterface: async () => ranOldInterface(storage),
           newsSlot: newsSlot(WindowClient, async () =>
             isNativeWindow() ? MAIN_WINDOW : Window.Name(),
@@ -557,6 +559,7 @@ export function PluginHostScreen() {
                 <PluginHost
                   plugins={store}
                   inventory={inventory.state}
+                  installed={inventory.some}
                   link={link}
                   onRetry={(id) => {
                     const plugin = plugins.find((candidate) => candidate.id === id);
@@ -588,6 +591,7 @@ export function PluginHostScreen() {
                   leftOpen={leftOpenHost}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
+                  supplied={loaded.supplied}
                   ranOldInterface={loaded.ranOldInterface}
                   newsSlot={loaded.newsSlot}
                   agentAccess={hostAgentAccess}

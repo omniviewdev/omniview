@@ -15,15 +15,15 @@ import (
 
 func TestTwoCallersAndTwoFieldsBothStay(t *testing.T) {
 	r := newRig(t)
-	r.must("ann", r.sets("c", "colour", "red"))
+	r.must("ann", r.sets("c", "owner", "red"))
 	seen := r.Snapshot().Revision()
-	ann, bob := r.sets("c", "colour", "blue"), r.sets("c", "note", "call Ann")
+	ann, bob := r.sets("c", "owner", "blue"), r.sets("c", "note", "call Ann")
 	for i, step := range []Step{ann, bob} {
 		result, err := r.Change(as("x"), Change{Operation: fmt.Sprint("two-", i), Seen: seen, Steps: []Step{step}})
 		require.NoError(t, err)
 		require.Empty(t, result.Conflicts)
 	}
-	assert.Equal(t, "blue", r.marks("c").Colour.Value)
+	assert.Equal(t, "blue", r.marks("c").Owner.Value)
 	assert.Equal(t, "call Ann", r.marks("c").Note.Value)
 }
 
@@ -152,14 +152,14 @@ func TestWhatIsRefusedIsNotWritten(t *testing.T) {
 		"an address of nothing":         {{Do: AddTag, At: &AddressKey{Plugin: "", Connection: "x"}, Value: raw("x")}},
 		"a plugin with a slash":         {{Do: AddTag, At: &AddressKey{Plugin: "a/b", Connection: "x"}, Value: raw("x")}},
 		"an id of no text":              {{Do: AddTag, At: &AddressKey{Plugin: "a", Connection: "\xff"}, Value: raw("x")}},
-		"a blank name":                  {r.sets("a", "name", "  ")},
-		"a name that is too long":       {r.sets("a", "name", long)},
+		"a blank name":                  {r.sets("a", "owner", "  ")},
+		"a name that is too long":       {r.sets("a", "owner", long)},
 		"a note that is too long":       {r.sets("a", "note", strings.Repeat("x", maxNoteBytes+1))},
 		"a word that nobody made":       {r.sets("a", "environment", "nowhere")},
 		"a criticality that is none":    {r.sets("a", "criticality", "high")},
 		"a favourite in a place":        {r.sets("a", "favourite", "V0000")},
-		"a value of another type":       {r.sets("a", "name", 7)},
-		"no value":                      {{Do: Set, At: at("a"), Field: "name", Was: r.was("a", "name")}},
+		"a value of another type":       {r.sets("a", "owner", 7)},
+		"no value":                      {{Do: Set, At: at("a"), Field: "owner", Was: r.was("a", "owner")}},
 		"a tag that is too long":        {{Do: AddTag, At: at("a"), Value: raw(strings.Repeat("é", maxTagRunes+1))}},
 		"a tag too many":                tags,
 		"a link too many":               links,
@@ -209,7 +209,7 @@ func TestALimitBindsTheWriteOnly(t *testing.T) {
 	r.must("ann", Step{Do: DropTag, At: at("c"), Value: raw("t1")})
 	_, err = r.change("ann", Step{Do: AddTag, At: at("c"), Value: raw("new")})
 	require.Error(t, err)
-	r.must("ann", r.sets("c", "colour", "red"))
+	r.must("ann", r.sets("c", "owner", "red"))
 	r.must("ann", r.sets("c", "note", strings.Repeat("x", 2*maxNoteBytes-1)))
 	_, err = r.change("ann", r.sets("c", "note", strings.Repeat("x", 2*maxNoteBytes)))
 	require.Error(t, err)

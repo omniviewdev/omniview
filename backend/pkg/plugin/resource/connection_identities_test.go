@@ -6,9 +6,11 @@ import (
 	"image/png"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -27,6 +29,20 @@ func identityOf(t *testing.T, h *looksHost, id string) (string, derived.Connecti
 	state, err := h.ctrl.identities.Look(testInvocationContext(), namesPlugin, id, "")
 	require.NoError(t, err)
 	return h.ctrl.displayedName(namesPlugin, id, id), state.Look
+}
+
+// Who keeps the names that the host says (organization.json) learns of a name from either way of giving one.
+func TestANameGivenInTheEditorOfAnIdentityIsTold(t *testing.T) {
+	h := startLooksHost(t, appstate.NewTestService(t), t.TempDir(), callable("prod")...)
+	var told []string
+	h.ctrl.OnConnectionRenamed(func(plugin string) {
+		told = append(told, h.ctrl.displayedName(plugin, "prod", "prod"))
+	})
+
+	name := "Payments"
+	_, err := h.ctrl.identities.SetIdentity(testInvocationContext(), namesPlugin, "prod", ConnectionIdentityChange{Name: &name})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Payments"}, told)
 }
 
 // Two windows have the editor of one connection open: one saves a color, the other then only a name.
@@ -131,10 +147,13 @@ func TestAStopDoesNotPartANameFromItsLook(t *testing.T) {
 	h, ctx := startLooksHost(t, svc, images, callable("prod")...), testInvocationContext()
 	h.settled(t)
 	named, stopped := make(chan struct{}), make(chan struct{})
+	var first sync.Once
 	write := h.ctrl.identities.looks.write
 	h.ctrl.identities.looks.write = func(root *appstate.ScopedRoot, name string, data []byte, cancelled func() bool) (bool, error) {
-		close(named)
-		require.Never(t, func() bool { return cancelled() }, 50*time.Millisecond, time.Millisecond)
+		first.Do(func() { // The next one is of the letters of the new name.
+			close(named)
+			require.Never(t, func() bool { return cancelled() }, 50*time.Millisecond, time.Millisecond)
+		})
 		return write(root, name, data, cancelled)
 	}
 	go func() {

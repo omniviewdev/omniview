@@ -1,3 +1,4 @@
+import type { IdentityRef } from '@omniviewdev/kit';
 import { useMemo } from 'react';
 import type {
   ListPageDefinition,
@@ -28,12 +29,14 @@ function stub(title: string): ListPageDefinition<never> {
 export type PlaceholderPageProps = {
   /** The plural name the state is worded with: "Couldn't load <title>". */
   readonly title: string;
+  /** The connection that the title names. */
+  readonly identity?: IdentityRef | undefined;
   readonly state: ListSourceState;
   /** An empty set rather than a state: nothing to show and nothing wrong. */
   readonly empty?: boolean;
 };
 
-export function PlaceholderPage({ title, state, empty = false }: PlaceholderPageProps) {
+export function PlaceholderPage({ title, identity, state, empty = false }: PlaceholderPageProps) {
   const definition = useMemo(() => stub(title), [title]);
   // The page's Refresh asks again for what failed; with nothing failed there is nothing to ask for.
   const refresh = async (): Promise<void> => {
@@ -49,5 +52,7 @@ export function PlaceholderPage({ title, state, empty = false }: PlaceholderPage
     refreshing: false,
     refresh,
   };
-  return <ListPage definition={definition} source={source} searchable={false} />;
+  return (
+    <ListPage definition={definition} source={source} searchable={false} identity={identity} />
+  );
 }

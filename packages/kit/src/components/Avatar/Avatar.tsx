@@ -25,7 +25,8 @@ export type IdentityAvatarProps = {
   readonly person?: undefined;
   /** Whose tile it is. */
   readonly identity: IdentityRef;
-  readonly size?: AvatarSize | undefined;
+  /** 14 is the tile of a chip one line of text high. */
+  readonly size?: 14 | AvatarSize | undefined;
   /** A dot in the corner says that the connection is connected. For a place where no word beside the tile says its state; that place also says it to assistive technology. */
   readonly connected?: boolean | undefined;
   /** Gives it a name for assistive technology: it is then an image. Without it the tile is decoration, hidden, because the name is beside it. */
@@ -102,7 +103,7 @@ function Picture({
   name,
 }: {
   readonly src: string;
-  readonly size: AvatarSize;
+  readonly size: 14 | AvatarSize;
   readonly visual: TileVisual | undefined;
   readonly name: string;
 }) {

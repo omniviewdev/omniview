@@ -35,8 +35,8 @@ type ConnectionState struct {
 	// for it, unless the provider reports it CONNECTED.
 	Readiness types.ConnectionStatusCode `json:"readiness"`
 
-	// Unanswered: the failure says that the plugin did not say the state in time, which is no word of the connection: a start that
-	// answered connected stands beside it.
+	// Unanswered: the plugin did not say the state now (it was silent, or answered an error), and ReadinessError says why. No start
+	// failed, the next read may have an answer, and a start that answered connected stands beside it.
 	Unanswered bool `json:"unanswered,omitempty"`
 
 	// Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).

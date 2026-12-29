@@ -929,6 +929,13 @@ describe('with no plugin to show', () => {
     );
   });
 
+  it('keeps Home when a plugin is installed and none can be shown: each is turned off', () => {
+    mount([], { inventory: 'ready', installed: true });
+
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a plugin')).toBeNull();
+  });
+
   it('says the list could not be read, with a Retry that asks for it again', async () => {
     const { onRetryInventory, user } = mount([], { inventory: 'failed' });
 

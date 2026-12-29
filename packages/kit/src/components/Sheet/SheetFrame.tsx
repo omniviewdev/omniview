@@ -1,3 +1,5 @@
+import { Avatar } from '../Avatar';
+import type { IdentityRef } from '../../shared/identityRef';
 import type { ReactNode } from 'react';
 import type { IconName } from '../Icon';
 import { IconButton } from '../IconButton';
@@ -17,6 +19,7 @@ type SheetFrameProps = {
   readonly size: SheetSize;
   readonly icon: IconName | undefined;
   readonly meta: string | undefined;
+  readonly identity?: IdentityRef | undefined;
   readonly actions?: ReactNode;
   readonly footer: ReactNode;
   /** The user asks to close: the Close control. */
@@ -36,6 +39,7 @@ export function SheetFrame({
   size,
   icon,
   meta,
+  identity,
   actions,
   footer,
   onClose,
@@ -61,6 +65,11 @@ export function SheetFrame({
           <div className={styles.identity} data-ov-part="identity">
             {heading}
             <p className={styles.meta} data-ov-part="meta">
+              {identity === undefined ? null : (
+                <>
+                  <Avatar identity={identity} size={16} />{' '}
+                </>
+              )}
               {meta}
             </p>
           </div>

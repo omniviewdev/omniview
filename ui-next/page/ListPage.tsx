@@ -19,6 +19,7 @@ import {
   type DataTableSort,
   type DataViewProps,
   type DataViewState,
+  type IdentityRef,
   type MenuItem,
   type MenuSource,
   type PageHeaderCommands,
@@ -161,6 +162,8 @@ type ListMenus<TRow> = {
 };
 
 type ListShellProps<TRow> = ListMenus<TRow> & {
+  /** The connection that the title names: its tile stands in place of the definition's. */
+  readonly identity?: IdentityRef | undefined;
   /** The tab's applied view, sort and scroll. Drafts and results are never written to it. */
   readonly memory?: PageMemory | undefined;
   /**
@@ -847,6 +850,7 @@ function FilterList<TRow>({
 }
 
 type CollectionProps<TRow> = ListMenus<TRow> & {
+  readonly identity?: IdentityRef | undefined;
   readonly definition: ListPageDefinition<TRow>;
   readonly state: DataViewState;
   readonly rows: readonly TRow[];
@@ -1205,6 +1209,7 @@ function ListCollection<TRow>({
   rowIncarnation,
   rowMenusWait,
   onDrawnRows,
+  identity,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -1769,6 +1774,7 @@ function ListCollection<TRow>({
     <PageHeader
       title={definition.title}
       tile={definition.tile}
+      identity={identity}
       commands={commands}
       extendMenu={actionRows === undefined ? undefined : extendMenu}
       menuRevision={headerMenuRevision}

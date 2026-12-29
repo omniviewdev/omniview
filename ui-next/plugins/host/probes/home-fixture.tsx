@@ -4,15 +4,14 @@ import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import {
-  createRecents,
-  type ActionResult,
-  type ConnectionActions,
-  type ConnectionState,
-  type ConnectionsState,
-  type ConnectionsStore,
-  type HostConnection,
-  type HostConnections,
+import type {
+  ActionResult,
+  ConnectionActions,
+  ConnectionState,
+  ConnectionsState,
+  ConnectionsStore,
+  HostConnection,
+  HostConnections,
 } from '../connections';
 import type { PluginSource } from '../context/contributions';
 import { HomeContent } from '../home/homePage';
@@ -106,11 +105,7 @@ const actions: ConnectionActions = {
   },
   goOrSwitch: worked,
 };
-const connections: HostConnections = { store, recents: createRecents(), actions };
-if (resolved !== null) {
-  // With a connection used last, so that the picture has Recent over what resolved.
-  connections.recents.touch(PLUGIN.id, store.getSnapshot().connections[0].key);
-}
+const connections: HostConnections = { store, actions };
 
 const entries: readonly PluginEntry[] = [
   {

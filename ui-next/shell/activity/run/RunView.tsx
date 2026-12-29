@@ -1,3 +1,5 @@
+import { ConnectionLabel } from '../../ConnectionLabel';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   ActivityTrack,
   Button,
@@ -415,8 +417,13 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
     row.asks === true || (run !== undefined && row.batch?.kind !== 'parent')
       ? undefined
       : trackOf(row);
+  const place = placeOf(row);
+  const whose =
+    row.subject?.kind === 'connection'
+      ? { plugin: row.subject.plugin, key: row.subject.connection, name: place }
+      : undefined;
   const facts = [
-    placeOf(row),
+    place,
     row.actorLabel ?? '',
     row.note ?? '',
     row.told !== undefined && row.told.times > 1
@@ -458,7 +465,11 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
             ...(row.source.name === ''
               ? []
               : [{ text: row.source.name, icon: markOf(row.source) }]),
-            ...facts.map((text) => ({ text })),
+            ...facts.map((text) => ({
+              text,
+              identity:
+                text === place && whose !== undefined ? connectionIdentity(whose) : undefined,
+            })),
           ]}
           commands={{
             secondary: [
@@ -570,11 +581,14 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
               {row.active ? elapsed : ended}
             </span>
             {row.source.name === '' ? null : <SourceName source={row.source} />}
-            {facts.map((fact) => (
-              <span key={fact} data-ov-clip="">
-                {fact}
-              </span>
-            ))}
+            {whose === undefined ? null : <ConnectionLabel connection={whose} />}
+            {facts
+              .filter((fact) => whose === undefined || fact !== place)
+              .map((fact) => (
+                <span key={fact} data-ov-clip="">
+                  {fact}
+                </span>
+              ))}
           </p>
         </header>
       )}

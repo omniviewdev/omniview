@@ -27,6 +27,8 @@ export type Condition = {
   readonly target: string | undefined;
   /** The name of the connection the row is of, while there is another to mistake it for. */
   readonly connection?: string | undefined;
+  /** Which connection `connection` names: a row that goes nowhere has one too. */
+  readonly connectionOf?: { readonly plugin: string; readonly key: string } | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
   readonly subject: Subject | undefined;
   /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */

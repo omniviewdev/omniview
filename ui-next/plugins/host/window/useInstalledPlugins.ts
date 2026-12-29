@@ -23,6 +23,8 @@ export type Inventory = {
   readonly roleOwners: readonly PluginRoleOwner[];
   /** What each installed plugin is called, by its id. */
   readonly names?: ReadonlyMap<string, string>;
+  /** A plugin that a person installed is there, also one that is turned off. */
+  readonly some?: boolean;
   readonly state: 'loading' | 'ready' | 'failed';
   readonly retry: () => void;
 };
@@ -34,16 +36,20 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
       // The first list may still be in flight when the events socket opens. Do not
       // coalesce a subscribed read with that earlier, ordinary-pages-only request.
       const filter = { queryKey: INVENTORY_KEY, exact: true };
-      void queryClient.cancelQueries(filter).then(async () => queryClient.invalidateQueries(filter));
+      void queryClient
+        .cancelQueries(filter)
+        .then(async () => queryClient.invalidateQueries(filter));
     };
 
-    return window.listen(Events, invalidate, notify => {
+    return window.listen(Events, invalidate, (notify) => {
       if (!isNativeWindow()) {
         return observeEventsTransport(notify);
       }
 
       notify(true);
-      return () => { /* The native bridge has no reconnect listener to remove. */ };
+      return () => {
+        /* The native bridge has no reconnect listener to remove. */
+      };
     });
   }, [window, queryClient]);
 
@@ -71,11 +77,20 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
 
   const names = useMemo(() => pluginNames(query.data ?? []), [query.data]);
 
+  const some = query.data?.some(({ origin }) => origin !== 'builtin') === true;
   const { refetch } = query;
   const retry = () => {
     void refetch();
   };
 
   // A read that failed is retried by the poll; "failed" is what the page says meanwhile, with the same retry in hand.
-  return { plugins, withoutPage, roleOwners, names, state: query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading', retry };
+  return {
+    plugins,
+    withoutPage,
+    roleOwners,
+    names,
+    some,
+    state: query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading',
+    retry,
+  };
 }
