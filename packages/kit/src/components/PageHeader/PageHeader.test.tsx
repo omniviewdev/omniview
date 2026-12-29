@@ -2528,6 +2528,22 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(line().hasAttribute('data-ov-tight')).toBe(false);
   });
 
+  it('keeps the tight mark where a plain fact measures less while it is squeezed', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      const squeezed = this.parentElement?.hasAttribute('data-ov-tight') === true;
+      const width = this.textContent === 'Live' ? (squeezed ? 37 : 42) : 100;
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? width : 87);
+    });
+    const facts = () => [{ text: 'Live' }, ...three];
+    const { rerender } = render(provided(facts()));
+    const line = screen.getByText('Live').closest('[data-ov-linked]')!;
+    expect(line.hasAttribute('data-ov-tight')).toBe(true);
+    rerender(provided(facts()));
+    expect(line.hasAttribute('data-ov-tight')).toBe(true);
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,
