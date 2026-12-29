@@ -319,3 +319,90 @@ describe("the stems of a column in the kit's face", () => {
     expect(asked()).toBe(once);
   });
 });
+
+type Held = { readonly id: string; readonly name: string; readonly beside: number | undefined };
+const held = (rows: ReadonlyArray<readonly [name: string, beside?: number]>): readonly Held[] =>
+  rows.map(([name, beside], id) => ({ id: String(id), name, beside }));
+/** The name, and a mark of the row's own width beside it, which the column says as the run's `extra`. */
+const marked: ReadonlyArray<DataTableColumn<Held>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'fixed',
+    width: 200,
+    stem: 'omni-',
+    text: (row) => [{ text: row.name, extra: row.beside }],
+    cell: (row) => (
+      <>
+        <MiddleEllipsis>{row.name}</MiddleEllipsis>
+        <span data-beside={row.beside ?? 90}>kind</span>
+      </>
+    ),
+  },
+];
+const markedTable = (rows: readonly Held[]) => (
+  <DataTable label="T" rows={rows} getRowKey={(row) => row.id} columns={marked} maxHeight={240} />
+);
+// 'omni-a' is under 50 px and the long name 186 px by the cautious estimate (jsdom has no canvas).
+const LONG = `omni-${'n'.repeat(18)}`;
+
+describe('the stems of a column whose rows say what stands beside their names', () => {
+  const marks = () =>
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return Number(this.dataset.beside ?? 0);
+    });
+
+  it('judge each row by its own, not the widest name with the widest mark', () => {
+    laid();
+    marks();
+    const { container } = render(
+      markedTable(
+        held([
+          ['omni-a', 140],
+          [LONG, 0],
+        ]),
+      ),
+    );
+    expect(stems(container)).toEqual([false, false]);
+  });
+
+  it('give way when one row with its own mark does not fit', () => {
+    laid();
+    marks();
+    const { container } = render(
+      markedTable(
+        held([
+          ['omni-a', 180],
+          ['omni-b', 0],
+        ]),
+      ),
+    );
+    expect(stems(container)).toEqual([true, true]);
+  });
+
+  it('do not change with the rows that are drawn', () => {
+    const { room, resized } = laid();
+    marks();
+    const rows: ReadonlyArray<readonly [string, number]> = [
+      ['omni-a', 140],
+      [LONG, 0],
+    ];
+    const { container, rerender } = render(markedTable(held(rows)));
+    // Another size of text has the drawn cells read again, now in another order.
+    rerender(markedTable(held([...rows].reverse().slice(0, 1))));
+    room.size = '12px';
+    resized();
+    expect(stems(container)).toEqual([false]);
+  });
+
+  it('keep the widest drawn mark for a row that says none', () => {
+    laid();
+    marks();
+    const { container } = render(markedTable(held([['omni-a']])));
+    expect(stems(container)).toEqual([false]);
+    const wide = render(markedTable(held([[LONG]])));
+    expect(stems(wide.container)).toEqual([true]);
+  });
+});

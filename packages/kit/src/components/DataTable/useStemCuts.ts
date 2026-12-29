@@ -16,12 +16,18 @@ type Reckoning = {
   readonly advances: Advances | undefined;
 };
 
+/**
+ * The widest rows of one level: of those that say what stands beside their name, the widest name with its own; of the others, the
+ * widest name alone. A row's name is never added to what stands beside another's.
+ */
+type Level = { said: number; bare: number };
+
 type Widest = {
   readonly id: string;
   /** The cell's place in its row. */
   readonly slot: number;
-  /** By levels of indent: the widest name in px. Worked out once for a reckoning, in one pass over the rows. */
-  readonly widths: (by: Reckoning) => readonly number[];
+  /** By levels of indent: the widest row in px. Worked out once for a reckoning, in one pass over the rows. */
+  readonly widths: (by: Reckoning) => readonly Level[];
   readonly declared: number;
 };
 
@@ -67,7 +73,7 @@ function widestOf<TRow>(
       names.set(column.id, (known = new WeakMap()));
     }
 
-    let last: readonly [Reckoning, readonly number[]] | undefined;
+    let last: readonly [Reckoning, readonly Level[]] | undefined;
     widest.push({
       id: column.id,
       slot: position + lead,
@@ -77,17 +83,21 @@ function widestOf<TRow>(
           return last[1];
         }
 
-        const widths: number[] = [];
+        const widths: Level[] = [];
         for (let index = 0; index < rows.length; index += 1) {
           const row = rows[index]!.original;
           const said = read(row);
-          // Runs may have faces of their own, which no sum of one face holds for.
-          const runs = typeof said !== 'string';
-          const name = runs ? said.map((run) => run.text).join(' ') : said;
+          // Of several runs the first is the name; the others are lines of their own.
+          const run = typeof said === 'string' ? undefined : said[0];
+          const name = typeof said === 'string' ? said : (run?.text ?? '');
           const keyed = typeof row === 'object' && row !== null ? (row as WeakKey) : undefined;
           let found = keyed === undefined ? undefined : known.get(keyed);
           if (found?.name !== name || found.by !== by) {
-            const width = runs ? nameEms(name, by.code) * by.size : widthOf(name, by);
+            // A run in another face is not summed from the name's.
+            const width =
+              run?.font === undefined || run.font === 'text'
+                ? widthOf(name, by)
+                : nameEms(name, run.font === 'mono') * by.size;
             found = { name, by, width };
             if (keyed !== undefined) {
               known.set(keyed, found);
@@ -96,7 +106,12 @@ function widestOf<TRow>(
 
           const level = position === identity ? (nest?.[index]?.level ?? 1) : 1;
           const under = Math.min(level - 1, INDENTS);
-          widths[under] = Math.max(widths[under] ?? 0, found.width);
+          const held = (widths[under] ??= { said: 0, bare: 0 });
+          if (run?.extra === undefined) {
+            held.bare = Math.max(held.bare, found.width);
+          } else {
+            held.said = Math.max(held.said, found.width + run.extra);
+          }
         }
 
         last = [by, widths];
@@ -260,7 +275,8 @@ export function useStemCuts<TRow>(
           continue;
         }
 
-        const room = width - read.inset - Math.max(read.mark, declared);
+        const room = width - read.inset;
+        const drawn = Math.max(read.mark, declared);
         const { size, step, code, face } = read;
         let advances = face === undefined ? undefined : advancesOf(face);
         if (face !== undefined) {
@@ -281,7 +297,10 @@ export function useStemCuts<TRow>(
 
         next.set(
           id,
-          column.widths(by).some((name, under) => name + under * step > room),
+          column.widths(by).some(({ said, bare }, under) => {
+            const left = room - under * step;
+            return (said > 0 && said + declared > left) || (bare > 0 && bare + drawn > left);
+          }),
         );
       }
 
