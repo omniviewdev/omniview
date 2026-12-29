@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TabsProvider } from '../tabs/context';
 import { staticTabs } from '../testing';
+import { createScopeSeat } from './PageScope';
 import { FrameTop } from './FrameTop';
 import type { Place, PlacesSource, PlaceUnit, ShellPlaces } from './types';
 
@@ -64,6 +65,7 @@ function mount(said: ShellPlaces, width = 1440) {
           onNewTab={undefined}
           scope={undefined}
           scopeLabel="scope"
+          scopeSeat={createScopeSeat()}
         />
       </TabsProvider>
     </MenuHost>,

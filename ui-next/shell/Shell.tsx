@@ -8,6 +8,7 @@ import type { MenuItem } from '@omniviewdev/kit';
 import { createTreeMemory } from '@omniviewdev/kit/tree';
 import { areaTabs } from './frame/areaTabs';
 import { FrameTop } from './frame/FrameTop';
+import { createScopeSeat, LinedPages } from './frame/PageScope';
 import type { PlacesSource } from './frame/types';
 import { InspectorSlot } from './Inspector';
 import { DEFAULT_TAB_LABELS, TabLabelsContext, type TabLabels } from './labels';
@@ -241,11 +242,25 @@ export function Shell({
     () => (NEW_FRAME && placed ? areaTabs(tabs, placed.of, placed.here) : tabs),
     [placed, tabs],
   );
+  const [scopeSeat] = useState(createScopeSeat);
   useTabChords(row, panel?.store, onNewTab);
 
   const hasRail =
     placed === undefined && ((rail !== undefined && rail.entries.length > 0) || pending || held);
   const hasSidebar = sidebar !== undefined || pending;
+  const scopeLabel = `${plugin.name} scope`;
+  const pages = (
+    <PageIsland
+      registration={registration}
+      tabs={tabs}
+      renderPage={renderPage}
+      around={around}
+      pageKey={pageKey}
+      empty={empty}
+      prefix={prefix}
+      panelId={panelId}
+    />
+  );
   const content = (
     <TabsProvider store={tabs}>
       <div ref={root} className={styles.window} data-shell-part="window">
@@ -258,7 +273,8 @@ export function Shell({
             panelId={panelId}
             onNewTab={onNewTab}
             scope={scope}
-            scopeLabel={`${plugin.name} scope`}
+            scopeLabel={scopeLabel}
+            scopeSeat={scopeSeat}
             chrome={chrome?.topBar}
           />
         ) : (
@@ -266,7 +282,7 @@ export function Shell({
             prefix={prefix}
             panelId={panelId}
             onNewTab={onNewTab}
-            scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />}
+            scope={<ScopeLane label={scopeLabel} faces={scope} />}
             chrome={chrome?.topBar}
           />
         )}
@@ -297,16 +313,13 @@ export function Shell({
               platform={platform}
             />
           ) : null}
-          <PageIsland
-            registration={registration}
-            tabs={tabs}
-            renderPage={renderPage}
-            around={around}
-            pageKey={pageKey}
-            empty={empty}
-            prefix={prefix}
-            panelId={panelId}
-          />
+          {NEW_FRAME && placed ? (
+            <LinedPages seat={scopeSeat} label={scopeLabel} scope={scope}>
+              {pages}
+            </LinedPages>
+          ) : (
+            pages
+          )}
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}

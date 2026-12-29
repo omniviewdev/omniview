@@ -2,12 +2,12 @@ import { useRef, useState } from 'react';
 import type { ChromeSeat } from '../chrome/types';
 import type { TabId, TabsStore } from '../core/tabs';
 import type { ShellLaneFace } from '../registration';
-import { ScopeLane } from '../ScopeLane';
 import { TabsProvider } from '../tabs/context';
 import { useTabIds } from '../tabs/hooks';
 import { NavButtons } from '../tabs/NavButtons';
 import { TabStrip } from '../tabs/TabStrip';
 import { HeaderCell } from './HeaderCell';
+import { partsOf, RowScope, type ScopeSeat } from './PageScope';
 import { Places, type PlacesProps } from './Places';
 import styles from './TabRow.module.css';
 import type { PlacesSource } from './types';
@@ -24,6 +24,7 @@ type FrameTopProps = {
   /** What the page on screen is read in. */
   readonly scope: readonly ShellLaneFace[] | undefined;
   readonly scopeLabel: string;
+  readonly scopeSeat: ScopeSeat;
   readonly chrome?: ChromeSeat | undefined;
 };
 
@@ -76,13 +77,10 @@ export function FrameTop({
   onNewTab,
   scope,
   scopeLabel,
+  scopeSeat,
   chrome,
 }: FrameTopProps) {
-  // The face of the connection is the one whose choice is no dimension's.
-  const connection = scope?.find(
-    (face) =>
-      face.role === 'connection' || (face.picker !== undefined && face.dimension === undefined),
-  );
+  const { connection, others } = partsOf(scope);
   return (
     <div className={styles.top}>
       <Places places={places} homeMenu={homeMenu} chrome={chrome} />
@@ -90,7 +88,7 @@ export function FrameTop({
         <HeaderCell places={places} face={connection} />
         <NavButtons />
         <Strip places={places} row={row} prefix={prefix} panelId={panelId} onNewTab={onNewTab} />
-        <ScopeLane label={scopeLabel} faces={scope?.filter((face) => face !== connection)} />
+        <RowScope seat={scopeSeat} label={scopeLabel} faces={others} />
       </div>
     </div>
   );
