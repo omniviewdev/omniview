@@ -5,7 +5,14 @@ import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { openExternal } from '../../../shell/openExternal';
 import { clearOffered } from './history';
-import { SIGN_IN_EVENTS, signInNoticeOf, signInThrough, type SignInNotice, type SignInResult, type SignInSource } from './signIn';
+import {
+  SIGN_IN_EVENTS,
+  signInNoticeOf,
+  signInThrough,
+  type SignInNotice,
+  type SignInResult,
+  type SignInSource,
+} from './signIn';
 import { failureOf } from './words';
 
 // What the connection store (`store.ts`) and the verbs (`verbs.ts`) ask of the host, as far as they ask it: the state of every plugin's connections, a start, a check, a stop, a removal, a load of a plugin's connections, and the two events that say a state may have changed. The store is written over this
@@ -13,7 +20,12 @@ import { failureOf } from './words';
 
 /** One connection as the host lists it: the plugin's id for it, its name, and where its client stands. Not a probe of the network: the host says what it holds. */
 export type StateRecord = {
-  readonly connection: { readonly id: string; readonly name?: string | undefined; readonly description?: string | undefined; readonly labels?: unknown };
+  readonly connection: {
+    readonly id: string;
+    readonly name?: string | undefined;
+    readonly description?: string | undefined;
+    readonly labels?: unknown;
+  };
   /** The name the connection's source gave it, present only while a person's name is `connection.name` (`ConnectionState.sourceName`). */
   readonly sourceName?: string | undefined;
   /** `UNKNOWN`, `DISCONNECTED`, `PENDING`, `CONNECTED` or `FAILED`. */
@@ -22,6 +34,8 @@ export type StateRecord = {
   readonly readinessError?: AppError | undefined;
   /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
   readonly readinessSince?: string | undefined;
+  /** The `readinessError` says only that the plugin did not say the state in time (`ConnectionState.unanswered`). */
+  readonly unanswered?: boolean | undefined;
   /** What the start that runs, or the last check of a connection that is started, waits for: `login`, else `connecting` (`ConnectionState.pending`). */
   readonly pending?: string | undefined;
   /** A person disconnected it: the host starts it for no one until they connect it (`ConnectConnection`). */
@@ -35,7 +49,11 @@ export type StateRecord = {
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
-export type StartStatus = { readonly status: string; readonly error?: string | undefined; readonly details?: string | undefined };
+export type StartStatus = {
+  readonly status: string;
+  readonly error?: string | undefined;
+  readonly details?: string | undefined;
+};
 
 /** What a removal asks of the host about the history of the connection it removes (`verbs.ts`): whether to offer to clear it, and the clearing. */
 export type ConnectionHistoryApi = {
@@ -49,7 +67,10 @@ export type ConnectionHistoryApi = {
 export type SeenMove = { readonly seen: string; readonly at?: string | undefined };
 
 /** What a window's record holds, and whether another window made this one: what it lists first then counts as seen. */
-export type SeenRecord = { readonly seen: Readonly<Record<string, SeenMove>>; readonly made: boolean };
+export type SeenRecord = {
+  readonly seen: Readonly<Record<string, SeenMove>>;
+  readonly made: boolean;
+};
 
 /** The record of those, kept with the window. `read` answers nothing where the record cannot be read. */
 export type SeenMoves = {
@@ -66,8 +87,12 @@ export type ConnectionsApi = SignInSource & {
   readonly signIn?: ((plugin: string, key: string) => Promise<SignInResult>) | undefined;
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
+  /** The plugins whose first list the host does not have yet (`ReadingConnections`). A host that lists before a plugin runs has none. */
+  readonly reading?: () => Promise<readonly string[] | null | undefined>;
   /** Calls `listener` as soon as the host holds a connection for a person's disconnect, or lets it go because the disconnect failed (`connection/held`): before its list says so. Absent: the list says it. */
-  readonly onHeld?: ((listener: (plugin: string, key: string, held: boolean) => void) => () => void) | undefined;
+  readonly onHeld?:
+    | ((listener: (plugin: string, key: string, held: boolean) => void) => () => void)
+    | undefined;
   /** What else a disconnect of the connection ends in every window, in the host's words (`ConnectionAlsoEnds`), empty where that is nothing. Absent: the host says none. */
   readonly ends?: ((plugin: string, key: string) => Promise<string>) | undefined;
   /** Starts a connection for a person, ending the hold of their disconnect (`ConnectConnection`). Resolves with the status the host gave, rejects with its error. */
@@ -122,6 +147,7 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
+  reading: async () => ResourceClient.ReadingConnections(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
   // The host takes a start that no check allowed for a Retry.
   startUnasked: async (plugin, key) => {
@@ -152,14 +178,22 @@ export const productionApi: ConnectionsApi = {
       listener();
     }),
   history: {
-    offer: async (plugin, key) => clearOffered(await GraphHistoryAdminClient.ListClearable(), plugin, key),
-    clear: async (plugin, key) => GraphHistoryAdminClient.ClearHistory({ target: { pluginID: plugin, route: { connection: key } }, also: [] }),
+    offer: async (plugin, key) =>
+      clearOffered(await GraphHistoryAdminClient.ListClearable(), plugin, key),
+    clear: async (plugin, key) =>
+      GraphHistoryAdminClient.ClearHistory({
+        target: { pluginID: plugin, route: { connection: key } },
+        also: [],
+      }),
   },
   signIn: async (plugin, key) =>
     signInThrough(
       async () => CredentialService.SignInConnection(plugin, key),
       onSignIn,
-      (error): SignInResult => (parseAppError(error).code === 'CREDENTIAL_SIGN_IN_UNAVAILABLE' ? { status: 'unavailable' } : { status: 'ended', reason: failureOf(error).reason }),
+      (error): SignInResult =>
+        parseAppError(error).code === 'CREDENTIAL_SIGN_IN_UNAVAILABLE'
+          ? { status: 'unavailable' }
+          : { status: 'ended', reason: failureOf(error).reason },
     ),
   onSignIn,
   cancelSignIn: async (id) => CredentialService.CancelSignIn(id),

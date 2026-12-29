@@ -1,7 +1,10 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { PortForwardErrorCodeV1, PortForwardRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  PortForwardErrorCodeV1,
+  PortForwardRequestV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import {
   MAX_FORWARDS_PER_CONNECTION,
   MAX_FORWARDS_PER_WINDOW,
@@ -30,12 +33,14 @@ import { ledgerWorld } from './portTesting';
 const REFUSED = {
   resource: 'The forward names no resource.',
   remote: 'The port of the resource must be a whole number from 1 to 65535.',
-  local: 'The port on this computer must be a whole number from 1 to 65535, or left out to take a free one.',
+  local:
+    'The port on this computer must be a whole number from 1 to 65535, or left out to take a free one.',
   protocol: 'The protocol must be TCP or UDP.',
   none: 'The host did not start the forward.',
   noPort: 'The host did not say which port the forward listens on.',
   action: 'A forward can only be started from a user action: a click or a key press.',
-  actionUnknown: 'This window cannot tell a user action from a script, so it cannot start a forward.',
+  actionUnknown:
+    'This window cannot tell a user action from a script, so it cannot start a forward.',
   id: 'The resourceId is longer than 1024 characters.',
   key: 'The resourceKey is longer than 256 characters.',
   text: 'A text in the reference is longer than 1024 characters.',
@@ -87,15 +92,33 @@ function setup(over: Setup = {}) {
   const reveal = vi.fn<() => void>(over.reveal ?? (() => undefined));
   const activation = vi.fn<() => boolean | undefined>(over.activation ?? (() => true));
   const world = ledgerWorld();
-  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, ends: world.deps.ends, revealPortsTool: reveal, userActivation: activation };
-  const ledger = createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW });
+  const forwarding: PortForwarding = {
+    start,
+    stop,
+    onClosed: world.deps.onClosed,
+    plugins: world.deps.plugins,
+    ends: world.deps.ends,
+    revealPortsTool: reveal,
+    userActivation: activation,
+  };
+  const ledger = createForwardLedger(forwarding, {
+    connection: MAX_FORWARDS_PER_CONNECTION,
+    window: MAX_FORWARDS_PER_WINDOW,
+  });
   const ports = portsOf(forwarding, ledger, over.plugin ?? 'acme', over.connection ?? 'north');
   return { ports, start, stop, reveal, activation, world };
 }
 
-const request = (patch: Partial<PortForwardRequestV1> = {}): PortForwardRequestV1 => ({ resourceId: 'alpha', resourceKey: 'widgets', remotePort: 8080, ...patch });
+const request = (patch: Partial<PortForwardRequestV1> = {}): PortForwardRequestV1 => ({
+  resourceId: 'alpha',
+  resourceKey: 'widgets',
+  remotePort: 8080,
+  ...patch,
+});
 
-const reference: ResourceReference = { address: { provider: 'acme', authority: 'north', type: 'widgets', scope: [], id: 'alpha' } };
+const reference: ResourceReference = {
+  address: { provider: 'acme', authority: 'north', type: 'widgets', scope: [], id: 'alpha' },
+};
 const body: Value = { kind: 'map', value: { name: { kind: 'string', value: 'alpha' } } };
 
 /** What the host's call rejects with, as the runtime delivers it (Wails' `CallError`): a `RuntimeError` whose message is the text of the Go error, and whose cause is the same error marshaled. */
@@ -106,15 +129,24 @@ function wire(cause: unknown): Error {
 }
 
 /** An error of the plugin's SDK as the host passes it on (`{ code, title, message }`). */
-const sdk = (code: string, message: string): { code: string; title: string; message: string } => ({ code, title: '', message });
+const sdk = (code: string, message: string): { code: string; title: string; message: string } => ({
+  code,
+  title: '',
+  message,
+});
 
 /** An error of the host's own (`apperror.AppError`: the type says the class, and the code, when there is one, says it more closely). */
-const envelope = (type: string, status: number, detail: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ type, title: 'Failed', status, detail, ...extra });
+const envelope = (
+  type: string,
+  status: number,
+  detail: string,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> => ({ type, title: 'Failed', status, detail, ...extra });
 
 /** The sentences of the host's own lookups, as it words them (`apperror.PluginNotFound`, `ConnectionNotFound` and `SessionNotFound`). */
-const PLUGIN_GONE = 'No plugin with id \'acme\' was found.';
-const CONNECTION_GONE = 'Connection \'north\' not found for plugin \'acme\'.';
-const SESSION_GONE = 'Session \'forward-1\' was not found.';
+const PLUGIN_GONE = "No plugin with id 'acme' was found.";
+const CONNECTION_GONE = "Connection 'north' not found for plugin 'acme'.";
+const SESSION_GONE = "Session 'forward-1' was not found.";
 
 /** A call that rejects with `value`, whatever it is: what the runtime rejects with is not always an `Error` (a call that was cancelled rejects with the text `cancelled`). */
 // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the runtime's own cancellation is the string `cancelled`
@@ -149,23 +181,33 @@ afterEach(() => {
 });
 
 describe('a forward a page asks for', () => {
-  it('is started in the page\'s own plugin and connection: the handle was made with them, the request names neither', async () => {
+  it("is started in the page's own plugin and connection: the handle was made with them, the request names neither", async () => {
     const { ports, start } = setup({ plugin: 'acme', connection: 'north' });
     await ports.forward(request());
     expect(start).toHaveBeenCalledTimes(1);
     expect(start.mock.calls[0]?.slice(0, 2)).toEqual(['acme', 'north']);
-    expect(start.mock.calls[0]?.[2]).toMatchObject({ connection: { plugin_id: 'acme', connection_id: 'north' } });
+    expect(start.mock.calls[0]?.[2]).toMatchObject({
+      connection: { plugin_id: 'acme', connection_id: 'north' },
+    });
   });
 
-  it('cannot be started in another plugin\'s name, or another connection\'s, whatever the request carries', async () => {
+  it("cannot be started in another plugin's name, or another connection's, whatever the request carries", async () => {
     const { ports, start } = setup({ plugin: 'acme', connection: 'north' });
     // A request from a plugin written without the types: the extra members are not read.
-    const extras: Record<string, unknown> = { pluginId: 'other', plugin_id: 'other', connectionId: 'south', connection_id: 'south' };
+    const extras: Record<string, unknown> = {
+      pluginId: 'other',
+      plugin_id: 'other',
+      connectionId: 'south',
+      connection_id: 'south',
+    };
     const written: PortForwardRequestV1 = { ...request(), ...extras };
     await ports.forward(written);
     const [plugin, connection, options] = start.mock.calls[0] ?? [];
     expect([plugin, connection]).toEqual(['acme', 'north']);
-    expect(options?.connection_type === 'RESOURCE' ? options.connection : undefined).toMatchObject({ plugin_id: 'acme', connection_id: 'north' });
+    expect(options?.connection_type === 'RESOURCE' ? options.connection : undefined).toMatchObject({
+      plugin_id: 'acme',
+      connection_id: 'north',
+    });
     expect(JSON.stringify(options)).not.toContain('other');
     expect(JSON.stringify(options)).not.toContain('south');
   });
@@ -178,19 +220,40 @@ describe('a forward a page asks for', () => {
       remote_port: 8080,
       protocol: 'TCP',
       connection_type: 'RESOURCE',
-      connection: { plugin_id: 'acme', connection_id: 'north', resource_id: 'alpha', resource_key: '' },
+      connection: {
+        plugin_id: 'acme',
+        connection_id: 'north',
+        resource_id: 'alpha',
+        resource_key: '',
+      },
     });
   });
 
-  it('maps a request that says everything to the typed start exactly: the ports, the protocol, the resource\'s key, reference and body, and the route the reference needs', async () => {
+  it("maps a request that says everything to the typed start exactly: the ports, the protocol, the resource's key, reference and body, and the route the reference needs", async () => {
     const { ports, start } = setup();
-    await ports.forward({ resourceId: 'alpha', resourceKey: 'widgets', reference, resourceData: body, remotePort: 8080, localPort: 9090, protocol: 'UDP' });
+    await ports.forward({
+      resourceId: 'alpha',
+      resourceKey: 'widgets',
+      reference,
+      resourceData: body,
+      remotePort: 8080,
+      localPort: 9090,
+      protocol: 'UDP',
+    });
     expect(start.mock.calls[0]?.[2]).toStrictEqual({
       local_port: 9090,
       remote_port: 8080,
       protocol: 'UDP',
       connection_type: 'RESOURCE',
-      connection: { plugin_id: 'acme', connection_id: 'north', resource_id: 'alpha', resource_key: 'widgets', reference, route: { connection: 'north' }, resource_data: body },
+      connection: {
+        plugin_id: 'acme',
+        connection_id: 'north',
+        resource_id: 'alpha',
+        resource_key: 'widgets',
+        reference,
+        route: { connection: 'north' },
+        resource_data: body,
+      },
     });
   });
 
@@ -204,7 +267,9 @@ describe('a forward a page asks for', () => {
     const { ports, start } = setup();
     await ports.forward(request({ remotePort: 1, localPort: 65_535 }));
     await ports.forward(request({ remotePort: 65_535, localPort: 1 }));
-    expect(start.mock.calls.map(([, , options]) => [options.remote_port, options.local_port])).toEqual([
+    expect(
+      start.mock.calls.map(([, , options]) => [options.remote_port, options.local_port]),
+    ).toEqual([
       [1, 65_535],
       [65_535, 1],
     ]);
@@ -218,7 +283,7 @@ describe('the route of a forward', () => {
     return options?.connection_type === 'RESOURCE' ? options.connection.route : undefined;
   };
 
-  it('is the page\'s connection when the request has a reference: the host\'s networker refuses a reference that has no route of the connection it is started in', async () => {
+  it("is the page's connection when the request has a reference: the host's networker refuses a reference that has no route of the connection it is started in", async () => {
     const { ports, start } = setup();
     await ports.forward(request({ reference }));
     expect(routeOf(start)).toStrictEqual({ connection: 'north' });
@@ -228,36 +293,52 @@ describe('the route of a forward', () => {
     const { ports, start } = setup();
     await ports.forward(request());
     const options = start.mock.calls[0]?.[2];
-    expect(options?.connection_type === 'RESOURCE' ? Object.keys(options.connection).sort() : undefined).toEqual(['connection_id', 'plugin_id', 'resource_id', 'resource_key']);
+    expect(
+      options?.connection_type === 'RESOURCE' ? Object.keys(options.connection).sort() : undefined,
+    ).toEqual(['connection_id', 'plugin_id', 'resource_id', 'resource_key']);
   });
 
   it.each([
-    ['another connection\'s', { connection: 'south' }],
-    ['the page\'s own, with a member more', { connection: 'north', note: 'written without the types' }],
+    ["another connection's", { connection: 'south' }],
+    [
+      "the page's own, with a member more",
+      { connection: 'north', note: 'written without the types' },
+    ],
     ['empty', {}],
     ['nothing', null],
     ['text', 'south'],
-  ])('is never what a plugin wrote, when it wrote %s route: the request has no member for one, so the host does not read it and the forward is made in the page\'s connection', async (_name, route) => {
-    const { ports, start } = setup();
-    // Requests from a plugin written without the types, which names a route the request has no member for.
-    const extras: Record<string, unknown> = { route };
-    const withReference: PortForwardRequestV1 = { ...request({ reference }), ...extras };
-    const withoutReference: PortForwardRequestV1 = { ...request(), ...extras };
-    await ports.forward(withReference);
-    await ports.forward(withoutReference);
-    const routes = start.mock.calls.map(([, connection, options]) => [connection, options.connection_type === 'RESOURCE' ? options.connection.route : 'static']);
-    // With a reference: the page's connection, written by the host. Without: none, whatever was written.
-    expect(routes).toStrictEqual([
-      ['north', { connection: 'north' }],
-      ['north', undefined],
-    ]);
-  });
+  ])(
+    "is never what a plugin wrote, when it wrote %s route: the request has no member for one, so the host does not read it and the forward is made in the page's connection",
+    async (_name, route) => {
+      const { ports, start } = setup();
+      // Requests from a plugin written without the types, which names a route the request has no member for.
+      const extras: Record<string, unknown> = { route };
+      const withReference: PortForwardRequestV1 = { ...request({ reference }), ...extras };
+      const withoutReference: PortForwardRequestV1 = { ...request(), ...extras };
+      await ports.forward(withReference);
+      await ports.forward(withoutReference);
+      const routes = start.mock.calls.map(([, connection, options]) => [
+        connection,
+        options.connection_type === 'RESOURCE' ? options.connection.route : 'static',
+      ]);
+      // With a reference: the page's connection, written by the host. Without: none, whatever was written.
+      expect(routes).toStrictEqual([
+        ['north', { connection: 'north' }],
+        ['north', undefined],
+      ]);
+    },
+  );
 });
 
 describe('the forward a page is answered', () => {
-  it('is the host\'s session as the page needs it: its id, the port it listens on, and a way to stop it', async () => {
+  it("is the host's session as the page needs it: its id, the port it listens on, and a way to stop it", async () => {
     const { ports } = setup({ start: async () => started('forward-7', 41_999) });
-    await expect(ports.forward(request())).resolves.toStrictEqual({ sessionId: 'forward-7', localPort: 41_999, stop: expect.any(Function), ended: expect.any(Promise) });
+    await expect(ports.forward(request())).resolves.toStrictEqual({
+      sessionId: 'forward-7',
+      localPort: 41_999,
+      stop: expect.any(Function),
+      ended: expect.any(Promise),
+    });
   });
 
   it('says the port the host chose when the page asked for a free one: the answer is how a page learns it', async () => {
@@ -267,23 +348,39 @@ describe('the forward a page is answered', () => {
     expect(answer.localPort).toBe(43_210);
   });
 
-  it('says the port the host states for the session, whatever was asked: the host\'s word is the one that says where the forward is', async () => {
+  it("says the port the host states for the session, whatever was asked: the host's word is the one that says where the forward is", async () => {
     const { ports } = setup({ start: async () => started('forward-1', 9_191) });
     expect((await ports.forward(request({ localPort: 9_090 }))).localPort).toBe(9_191);
   });
 
-  it.each(['127.0.0.1', '::1', 'localhost', '0.0.0.0', 'fe80::1%en0'])('says where the forward listens when the session states it, as it states it (%s): the host reads nothing into it and adds nothing to it', async (host) => {
-    const { ports } = setup({ start: async () => ({ id: 'forward-1', local_port: 9_191, local_host: host }) });
-    const answer = await ports.forward(request());
-    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9_191, localHost: host, stop: expect.any(Function), ended: expect.any(Promise) });
-  });
+  it.each(['127.0.0.1', '::1', 'localhost', '0.0.0.0', 'fe80::1%en0'])(
+    'says where the forward listens when the session states it, as it states it (%s): the host reads nothing into it and adds nothing to it',
+    async (host) => {
+      const { ports } = setup({
+        start: async () => ({ id: 'forward-1', local_port: 9_191, local_host: host }),
+      });
+      const answer = await ports.forward(request());
+      expect(answer).toStrictEqual({
+        sessionId: 'forward-1',
+        localPort: 9_191,
+        localHost: host,
+        stop: expect.any(Function),
+        ended: expect.any(Promise),
+      });
+    },
+  );
 
-  it.each([undefined, ''])('says no address when the session states none (%j): the member is absent rather than a guess', async (stated) => {
-    const { ports } = setup({ start: async () => ({ id: 'forward-1', local_port: 41_234, local_host: stated }) });
-    const answer = await ports.forward(request());
-    expect(answer.localHost).toBeUndefined();
-    expect('localHost' in answer).toBe(false);
-  });
+  it.each([undefined, ''])(
+    'says no address when the session states none (%j): the member is absent rather than a guess',
+    async (stated) => {
+      const { ports } = setup({
+        start: async () => ({ id: 'forward-1', local_port: 41_234, local_host: stated }),
+      });
+      const answer = await ports.forward(request());
+      expect(answer.localHost).toBeUndefined();
+      expect('localHost' in answer).toBe(false);
+    },
+  );
 
   it('is one object nobody can change: a page that holds it cannot make it say another port or another way to stop', async () => {
     const { ports } = setup();
@@ -294,7 +391,12 @@ describe('the forward a page is answered', () => {
   });
 
   it('is a new one for each forward, each with a stop of its own', async () => {
-    const { ports } = setup({ start: vi.fn<PortForwardStart>().mockResolvedValueOnce(started('first', 41_001)).mockResolvedValueOnce(started('second', 41_002)) });
+    const { ports } = setup({
+      start: vi
+        .fn<PortForwardStart>()
+        .mockResolvedValueOnce(started('first', 41_001))
+        .mockResolvedValueOnce(started('second', 41_002)),
+    });
     const first = await ports.forward(request());
     const second = await ports.forward(request());
     expect([first.sessionId, second.sessionId]).toEqual(['first', 'second']);
@@ -309,16 +411,23 @@ describe('the forward a page is answered', () => {
     ['not a number', Number.NaN],
     ['text', '8080'],
     ['absent', undefined],
-  ])('is not given when the host\'s port is %s: the forward is ended and the call rejects, because a forward that cannot be told to the page is one nobody can address', async (_name, port) => {
-    // What the host answers is data from outside: it is a port that is not one that this test says it answers.
-    const answer: PortForwardStarted = { id: 'forward-9', local_port: port as number };
-    const { ports, stop, reveal } = setup({ start: async () => answer });
-    const error = await refused(ports.forward(request()));
-    expect(error).toMatchObject({ name: 'PortForwardError', code: 'UNKNOWN', message: REFUSED.noPort });
-    expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith('forward-9', 0);
-    expect(reveal).not.toHaveBeenCalled();
-  });
+  ])(
+    "is not given when the host's port is %s: the forward is ended and the call rejects, because a forward that cannot be told to the page is one nobody can address",
+    async (_name, port) => {
+      // What the host answers is data from outside: it is a port that is not one that this test says it answers.
+      const answer: PortForwardStarted = { id: 'forward-9', local_port: port as number };
+      const { ports, stop, reveal } = setup({ start: async () => answer });
+      const error = await refused(ports.forward(request()));
+      expect(error).toMatchObject({
+        name: 'PortForwardError',
+        code: 'UNKNOWN',
+        message: REFUSED.noPort,
+      });
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledWith('forward-9', 0);
+      expect(reveal).not.toHaveBeenCalled();
+    },
+  );
 
   it('says the same when that forward cannot be ended either: the console says so, and the call still rejects with the words of the answer', async () => {
     const { ports, stop } = setup({
@@ -334,14 +443,24 @@ describe('the forward a page is answered', () => {
 
   it.each([
     ['no forward', async (): Promise<PortForwardStarted> => Promise.resolve(null)],
-    ['a forward with no id', async (): Promise<PortForwardStarted> => Promise.resolve({ id: '', local_port: 41_234 })],
-  ])('is not given when the host answers %s: there is nothing to stop, and the call rejects', async (_name, host) => {
-    const { ports, stop, reveal } = setup({ start: host });
-    const error = await refused(ports.forward(request()));
-    expect(error).toMatchObject({ name: 'PortForwardError', code: 'UNKNOWN', message: REFUSED.none });
-    expect(stop).not.toHaveBeenCalled();
-    expect(reveal).not.toHaveBeenCalled();
-  });
+    [
+      'a forward with no id',
+      async (): Promise<PortForwardStarted> => Promise.resolve({ id: '', local_port: 41_234 }),
+    ],
+  ])(
+    'is not given when the host answers %s: there is nothing to stop, and the call rejects',
+    async (_name, host) => {
+      const { ports, stop, reveal } = setup({ start: host });
+      const error = await refused(ports.forward(request()));
+      expect(error).toMatchObject({
+        name: 'PortForwardError',
+        code: 'UNKNOWN',
+        message: REFUSED.none,
+      });
+      expect(stop).not.toHaveBeenCalled();
+      expect(reveal).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('stopping the forward a page holds', () => {
@@ -355,22 +474,36 @@ describe('stopping the forward a page holds', () => {
   });
 
   it('names to the host when the forward was made, so that a later forward that was given its id is not closed', async () => {
-    const { ports, stop } = setup({ start: async () => ({ id: 'forward-3', local_port: 41_001, created_at: '2026-11-24T10:00:00.123456789Z' }) });
+    const { ports, stop } = setup({
+      start: async () => ({
+        id: 'forward-3',
+        local_port: 41_001,
+        created_at: '2026-11-24T10:00:00.123456789Z',
+      }),
+    });
     await (await ports.forward(request())).stop();
     expect(stop).toHaveBeenCalledWith('forward-3', Date.parse('2026-11-24T10:00:00.123Z'));
   });
 
   it('closes the forward it came with and no other: each answer stops its own', async () => {
-    const { ports, stop } = setup({ start: vi.fn<PortForwardStart>().mockResolvedValueOnce(started('first', 41_001)).mockResolvedValueOnce(started('second', 41_002)) });
+    const { ports, stop } = setup({
+      start: vi
+        .fn<PortForwardStart>()
+        .mockResolvedValueOnce(started('first', 41_001))
+        .mockResolvedValueOnce(started('second', 41_002)),
+    });
     const first = await ports.forward(request());
     const second = await ports.forward(request());
     await second.stop();
     expect(stop.mock.calls).toEqual([['second', 0]]);
     await first.stop();
-    expect(stop.mock.calls).toEqual([['second', 0], ['first', 0]]);
+    expect(stop.mock.calls).toEqual([
+      ['second', 0],
+      ['first', 0],
+    ]);
   });
 
-  it('asks the host once, however often it is called: a second call is the first\'s outcome, and a call that comes while the host is still closing it waits for the same answer', async () => {
+  it("asks the host once, however often it is called: a second call is the first's outcome, and a call that comes while the host is still closing it waits for the same answer", async () => {
     const gate = Promise.withResolvers<undefined>();
     const { ports, stop } = setup({ stop: async () => gate.promise });
     const answer = await ports.forward(request());
@@ -385,17 +518,26 @@ describe('stopping the forward a page holds', () => {
   });
 
   it('is the same refusal when the host refused the first: it is not asked again, and every call hears the one error', async () => {
-    const { ports, stop } = setup({ stop: async () => Promise.reject(wire(sdk('UNAVAILABLE', 'the plugin did not answer in time'))) });
+    const { ports, stop } = setup({
+      stop: async () =>
+        Promise.reject(wire(sdk('UNAVAILABLE', 'the plugin did not answer in time'))),
+    });
     const answer = await ports.forward(request());
     const first = await refused(answer.stop());
     const second = await refused(answer.stop());
     expect(second).toBe(first);
-    expect(first).toMatchObject({ name: 'PortForwardError', code: 'UNAVAILABLE', message: 'the plugin did not answer in time' });
+    expect(first).toMatchObject({
+      name: 'PortForwardError',
+      code: 'UNAVAILABLE',
+      message: 'the plugin did not answer in time',
+    });
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('succeeds for a forward the host no longer has: it was stopped already (by the person, or by another window), and what the caller wants is that it does not run', async () => {
-    const gone = wire(envelope('omniview:session/not-found', 404, SESSION_GONE, { instance: 'forward-1' }));
+    const gone = wire(
+      envelope('omniview:session/not-found', 404, SESSION_GONE, { instance: 'forward-1' }),
+    );
     const { ports, stop } = setup({ stop: async () => Promise.reject(gone) });
     const answer = await ports.forward(request());
     await expect(answer.stop()).resolves.toBeUndefined();
@@ -404,17 +546,35 @@ describe('stopping the forward a page holds', () => {
   });
 
   it.each([
-    ['the plugin that holds it is not there', wire(envelope('omniview:plugin/not-found', 404, PLUGIN_GONE)), 'NOT_FOUND', PLUGIN_GONE],
-    ['the plugin did not answer', wire(sdk('UNAVAILABLE', 'the plugin is not answering')), 'UNAVAILABLE', 'the plugin is not answering'],
-    ['the host failed in a way it did not classify', new Error('boom\n    at close (file.js:1:2)'), 'UNKNOWN', GENERIC],
+    [
+      'the plugin that holds it is not there',
+      wire(envelope('omniview:plugin/not-found', 404, PLUGIN_GONE)),
+      'NOT_FOUND',
+      PLUGIN_GONE,
+    ],
+    [
+      'the plugin did not answer',
+      wire(sdk('UNAVAILABLE', 'the plugin is not answering')),
+      'UNAVAILABLE',
+      'the plugin is not answering',
+    ],
+    [
+      'the host failed in a way it did not classify',
+      new Error('boom\n    at close (file.js:1:2)'),
+      'UNKNOWN',
+      GENERIC,
+    ],
     ['the call was cancelled', 'cancelled', 'CANCELLED', WORDS.CANCELLED],
-  ])('is refused in the host\'s own code and plain words when %s', async (_name, rejection, code, words) => {
-    const { ports } = setup({ stop: rejecting(rejection) });
-    const answer = await ports.forward(request());
-    const error = await refused(answer.stop());
-    expect(error).toMatchObject({ name: 'PortForwardError', code, message: words });
-    expect(error.cause).toBe(rejection);
-  });
+  ])(
+    "is refused in the host's own code and plain words when %s",
+    async (_name, rejection, code, words) => {
+      const { ports } = setup({ stop: rejecting(rejection) });
+      const answer = await ports.forward(request());
+      const error = await refused(answer.stop());
+      expect(error).toMatchObject({ name: 'PortForwardError', code, message: words });
+      expect(error.cause).toBe(rejection);
+    },
+  );
 
   it('is a refusal too when the call to the host throws before it asks: the page hears of it as of any other', async () => {
     const thrown = new TypeError('the runtime is not there');
@@ -459,7 +619,9 @@ describe('the Ports tool', () => {
   });
 
   it('is not shown when the host refuses the forward', async () => {
-    const { ports, reveal } = setup({ start: async () => Promise.reject(wire(sdk('PROVIDER_ERROR', 'port 8080 is unavailable'))) });
+    const { ports, reveal } = setup({
+      start: async () => Promise.reject(wire(sdk('PROVIDER_ERROR', 'port 8080 is unavailable'))),
+    });
     await refused(ports.forward(request()));
     expect(reveal).not.toHaveBeenCalled();
   });
@@ -470,7 +632,10 @@ describe('the Ports tool', () => {
         throw new Error('there is no Ports tool');
       },
     });
-    await expect(ports.forward(request())).resolves.toMatchObject({ sessionId: 'forward-1', localPort: 41_234 });
+    await expect(ports.forward(request())).resolves.toMatchObject({
+      sessionId: 'forward-1',
+      localPort: 41_234,
+    });
     expect(reveal).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledTimes(1);
     expect(vi.mocked(console.warn).mock.calls[0]?.[0]).toMatch(/^\[ports\]/);
@@ -482,7 +647,11 @@ describe('a request the host refuses before it asks anything', () => {
   async function refuses(given: unknown, words: string): Promise<void> {
     const { ports, start, reveal } = setup();
     const error = await refused(ports.forward(given as PortForwardRequestV1));
-    expect(error).toMatchObject({ name: 'PortForwardError', code: 'INVALID_REQUEST', message: words });
+    expect(error).toMatchObject({
+      name: 'PortForwardError',
+      code: 'INVALID_REQUEST',
+      message: words,
+    });
     expect(start).not.toHaveBeenCalled();
     expect(reveal).not.toHaveBeenCalled();
   }
@@ -549,6 +718,84 @@ describe('a request the host refuses before it asks anything', () => {
   });
 });
 
+describe('a forward whose answer was lost', () => {
+  it('is of the resource at its address: another one of the same id and key is started', async () => {
+    const { ports, start } = setup({
+      start: async () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    await refused(ports.forward(request({ reference })));
+    await refused(
+      ports.forward(request({ reference: { address: { ...reference.address, type: 'gadgets' } } })),
+    );
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a text that is half a character', { resourceData: { kind: 'string', value: '\ud800' } }],
+    ['a key that is a big integer', { resourceKey: 1n }],
+  ])('is not what a request with %s is, which was never sent', async (_, patch) => {
+    const { ports, start } = setup();
+    const error = await refused(ports.forward(request(patch as Partial<PortForwardRequestV1>)));
+    expect(error).toMatchObject({ name: 'PortForwardError' });
+    expect(start).not.toHaveBeenCalled();
+
+    // The corrected request starts: nothing is remembered of one that was never sent.
+    await expect(ports.forward(request())).resolves.toMatchObject({
+      sessionId: expect.any(String),
+    });
+  });
+
+  it('does not say that the forward failed, so that nobody starts a second one', async () => {
+    const { ports } = setup({
+      start: async () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    const error = await refused(ports.forward(request()));
+    expect(error).toMatchObject({
+      name: 'PortForwardError',
+      code: 'UNKNOWN',
+      message:
+        'The answer was lost, so the forward may be running. Look in Ports before you start it again.',
+    });
+  });
+
+  it('starts no second forward of the same port without saying so, and starts one on the press after', async () => {
+    let lost = true;
+    const start = vi.fn<PortForwardStart>(async () =>
+      lost
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve({ id: 'second', local_port: 8080 }),
+    );
+    const { ports } = setup({ start });
+    await refused(ports.forward(request()));
+    lost = false;
+
+    // Another local port asks for the same thing: the first forward may still be running.
+    const error = await refused(ports.forward({ ...request(), localPort: 9999 }));
+    expect(error.message).toBe(
+      'The answer to the last try was lost, so this forward may be running already. Look in Ports. Try once more to start another.',
+    );
+    expect(start).toHaveBeenCalledTimes(1);
+
+    await expect(ports.forward(request())).resolves.toMatchObject({ sessionId: 'second' });
+  });
+
+  it('holds nothing against a press for another port', async () => {
+    let lost = true;
+    const { ports } = setup({
+      start: async () =>
+        lost
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve({ id: 'other', local_port: 8080 }),
+    });
+    await refused(ports.forward(request()));
+    lost = false;
+
+    await expect(
+      ports.forward({ ...request(), remotePort: request().remotePort + 1 }),
+    ).resolves.toMatchObject({ sessionId: 'other' });
+  });
+});
+
 describe('a forward the host could not start', () => {
   /** The refusal the call rejects with, when the host's start fails in the way `fail` says. */
   async function refusal(fail: () => Promise<PortForwardStarted>): Promise<PortForwardError> {
@@ -559,25 +806,82 @@ describe('a forward the host could not start', () => {
   /** The 20 MiB body: a host that is told of a limit by an error of the SDK whose own message is the JSON of another (`Operation failed: {...}` is what the runtime reads out of it). */
   const INNER = '{"code":"RESOURCE_LIMIT","title":"","message":"JSON byte limit"}';
   const RAW = `Operation failed: ${INNER}`;
-  const DOUBLY_WRAPPED = envelope('omniview:resource/limit', 429, JSON.stringify({ code: 'RESOURCE_LIMIT', title: '', message: INNER }), { code: 'RESOURCE_LIMIT', title: 'Resource limit' });
+  const DOUBLY_WRAPPED = envelope(
+    'omniview:resource/limit',
+    429,
+    JSON.stringify({ code: 'RESOURCE_LIMIT', title: '', message: INNER }),
+    { code: 'RESOURCE_LIMIT', title: 'Resource limit' },
+  );
 
   it.each([
-    ['a port that is in use', wire(sdk('PROVIDER_ERROR', 'port 8080 is unavailable')), 'PROVIDER_ERROR', WORDS.PROVIDER_ERROR],
-    ['a resource no forwarder takes', wire(sdk('PROVIDER_ERROR', 'no handler found for resource "nope"')), 'PROVIDER_ERROR', WORDS.PROVIDER_ERROR],
-    ['a privileged port', wire(sdk('UNAVAILABLE', 'listen tcp 127.0.0.1:80: bind: permission denied')), 'UNAVAILABLE', 'listen tcp 127.0.0.1:80: bind: permission denied'],
-    ['a protocol the forwarder does not take', wire(sdk('INVALID_REQUEST', 'UDP is not supported')), 'INVALID_REQUEST', 'UDP is not supported'],
-    ['a connection that is not started', wire(sdk('CONNECTION_ERROR', 'the connection is not started')), 'CONNECTION_ERROR', 'the connection is not started'],
-    ['a plugin the host does not have', wire(envelope('omniview:plugin/not-found', 404, PLUGIN_GONE)), 'NOT_FOUND', PLUGIN_GONE],
-    ['a connection the host does not have', wire(envelope('omniview:connection/not-found', 404, CONNECTION_GONE)), 'NOT_FOUND', CONNECTION_GONE],
-    ['a host that gave its class and a code', wire(envelope('omniview:resource/provider-error', 502, WORDS.PROVIDER_ERROR, { code: 'PROVIDER_ERROR' })), 'PROVIDER_ERROR', WORDS.PROVIDER_ERROR],
-    ['access that is not permitted', wire(sdk('PERMISSION_DENIED', 'no')), 'FORBIDDEN', WORDS.FORBIDDEN],
+    [
+      'a port that is in use',
+      wire(sdk('PROVIDER_ERROR', 'port 8080 is unavailable')),
+      'PROVIDER_ERROR',
+      WORDS.PROVIDER_ERROR,
+    ],
+    [
+      'a resource no forwarder takes',
+      wire(sdk('PROVIDER_ERROR', 'no handler found for resource "nope"')),
+      'PROVIDER_ERROR',
+      WORDS.PROVIDER_ERROR,
+    ],
+    [
+      'a privileged port',
+      wire(sdk('UNAVAILABLE', 'listen tcp 127.0.0.1:80: bind: permission denied')),
+      'UNAVAILABLE',
+      'listen tcp 127.0.0.1:80: bind: permission denied',
+    ],
+    [
+      'a protocol the forwarder does not take',
+      wire(sdk('INVALID_REQUEST', 'UDP is not supported')),
+      'INVALID_REQUEST',
+      'UDP is not supported',
+    ],
+    [
+      'a connection that is not started',
+      wire(sdk('CONNECTION_ERROR', 'the connection is not started')),
+      'CONNECTION_ERROR',
+      'the connection is not started',
+    ],
+    [
+      'a plugin the host does not have',
+      wire(envelope('omniview:plugin/not-found', 404, PLUGIN_GONE)),
+      'NOT_FOUND',
+      PLUGIN_GONE,
+    ],
+    [
+      'a connection the host does not have',
+      wire(envelope('omniview:connection/not-found', 404, CONNECTION_GONE)),
+      'NOT_FOUND',
+      CONNECTION_GONE,
+    ],
+    [
+      'a host that gave its class and a code',
+      wire(
+        envelope('omniview:resource/provider-error', 502, WORDS.PROVIDER_ERROR, {
+          code: 'PROVIDER_ERROR',
+        }),
+      ),
+      'PROVIDER_ERROR',
+      WORDS.PROVIDER_ERROR,
+    ],
+    [
+      'access that is not permitted',
+      wire(sdk('PERMISSION_DENIED', 'no')),
+      'FORBIDDEN',
+      WORDS.FORBIDDEN,
+    ],
     ['an operation that was cancelled', 'cancelled', 'CANCELLED', WORDS.CANCELLED],
-    ['an error that is not the host\'s at all', new Error('boom'), 'UNKNOWN', GENERIC],
-  ])('says the host\'s own code and its plain words for %s', async (_name, rejection, code, words) => {
-    const error = await refusal(rejecting(rejection));
-    expect(error).toBeInstanceOf(Error);
-    expect(error).toMatchObject({ name: 'PortForwardError', code, message: words });
-  });
+    ["an error that is not the host's at all", new Error('boom'), 'UNKNOWN', GENERIC],
+  ])(
+    "says the host's own code and its plain words for %s",
+    async (_name, rejection, code, words) => {
+      const error = await refusal(rejecting(rejection));
+      expect(error).toBeInstanceOf(Error);
+      expect(error).toMatchObject({ name: 'PortForwardError', code, message: words });
+    },
+  );
 
   it('keeps what the host gave, as the runtime delivered it, as the cause, and nothing of it in the message', async () => {
     const rejection = wire(sdk('PROVIDER_ERROR', 'port 8080 is unavailable'));
@@ -585,7 +889,7 @@ describe('a forward the host could not start', () => {
     expect(error.cause).toBe(rejection);
   });
 
-  it('says a code for every class the contract lists, and the words of the host\'s own class for it when the host gave none a person can read', async () => {
+  it("says a code for every class the contract lists, and the words of the host's own class for it when the host gave none a person can read", async () => {
     for (const [code, words] of Object.entries(WORDS) as Array<[PortForwardErrorCodeV1, string]>) {
       // An answer that has the class and no words: an error of the SDK with no message, and for UNKNOWN an error that is not the host's.
       const rejection = code === 'UNKNOWN' ? new Error('boom') : wire(sdk(code, ''));
@@ -597,33 +901,44 @@ describe('a forward the host could not start', () => {
   it.each([
     ['ALREADY_EXISTS', 'CONFLICT'],
     ['CERTIFICATE_ERROR', 'CONNECTION_ERROR'],
-  ])('says %s as %s: the host\'s own classes put them together', async (given, code) => {
+  ])("says %s as %s: the host's own classes put them together", async (given, code) => {
     const error = await refusal(async () => Promise.reject(wire(sdk(given, ''))));
     expect(error.code).toBe(code);
   });
 
-  it.each([
-    ['PARTIAL_RESULT'],
-    ['CONTINUATION_EXPIRED'],
-    ['RESET_REQUIRED'],
-  ])('says %s as UNKNOWN: a class a forward does not meet is not one the contract lists', async (given) => {
-    const error = await refusal(async () => Promise.reject(wire(sdk(given, 'the host said so'))));
-    expect(error.code).toBe('UNKNOWN');
-  });
+  it.each([['PARTIAL_RESULT'], ['CONTINUATION_EXPIRED'], ['RESET_REQUIRED']])(
+    'says %s as UNKNOWN: a class a forward does not meet is not one the contract lists',
+    async (given) => {
+      const error = await refusal(async () => Promise.reject(wire(sdk(given, 'the host said so'))));
+      expect(error.code).toBe('UNKNOWN');
+    },
+  );
 
-  it('says UNKNOWN for a code a later host adds, and reads the type of the answer when there is no code: the class is the type\'s', async () => {
-    const later = await refusal(async () => Promise.reject(wire(envelope('omniview:resource/provider-error', 502, 'a new class', { code: 'SOMETHING_NEW' }))));
+  it("says UNKNOWN for a code a later host adds, and reads the type of the answer when there is no code: the class is the type's", async () => {
+    const later = await refusal(async () =>
+      Promise.reject(
+        wire(
+          envelope('omniview:resource/provider-error', 502, 'a new class', {
+            code: 'SOMETHING_NEW',
+          }),
+        ),
+      ),
+    );
     expect(later.code).toBe('UNKNOWN');
-    const byType = await refusal(async () => Promise.reject(wire(envelope('omniview:resource/limit', 429, 'too large'))));
+    const byType = await refusal(async () =>
+      Promise.reject(wire(envelope('omniview:resource/limit', 429, 'too large'))),
+    );
     expect(byType.code).toBe('RESOURCE_LIMIT');
   });
 
-  it('says UNKNOWN, and no more than the one sentence, for an answer the host\'s own error cannot be read from: the internal class of an envelope with no code is not a code', async () => {
-    const error = await refusal(async () => Promise.reject(wire(envelope('omniview:internal', 500, 'It broke.'))));
+  it("says UNKNOWN, and no more than the one sentence, for an answer the host's own error cannot be read from: the internal class of an envelope with no code is not a code", async () => {
+    const error = await refusal(async () =>
+      Promise.reject(wire(envelope('omniview:internal', 500, 'It broke.'))),
+    );
     expect(error.code).toBe('UNKNOWN');
   });
 
-  it('never says raw JSON: the refusal of a body over the host\'s limit, read as the host\'s error, is its code and the words of its class', async () => {
+  it("never says raw JSON: the refusal of a body over the host's limit, read as the host's error, is its code and the words of its class", async () => {
     // The runtime reads this envelope as the sentence `Operation failed: {"code":...}`: the precondition of the test, so that it cannot pass by reading nothing.
     expect(parseAppError(wire(DOUBLY_WRAPPED)).detail).toBe(RAW);
     const error = await refusal(async () => Promise.reject(wire(DOUBLY_WRAPPED)));
@@ -632,7 +947,7 @@ describe('a forward the host could not start', () => {
     expect(error.message).not.toMatch(/[{}"]/);
   });
 
-  it('never says raw JSON when the same refusal comes as text: it is read as the host\'s error, and what is left of it is plain', async () => {
+  it("never says raw JSON when the same refusal comes as text: it is read as the host's error, and what is left of it is plain", async () => {
     const error = await refusal(async () => Promise.reject(new Error(RAW)));
     expect(error.code).toBe('RESOURCE_LIMIT');
     expect(error.message).not.toMatch(/[{}"]/);
@@ -640,7 +955,9 @@ describe('a forward the host could not start', () => {
   });
 
   it('says why the plugin refused, and keeps the class of the refusal', async () => {
-    const refused = envelope('omniview:connection/failed', 503, 'The source is unavailable.', { code: 'TARGET_SCALED_TO_ZERO' });
+    const refused = envelope('omniview:connection/failed', 503, 'The source is unavailable.', {
+      code: 'TARGET_SCALED_TO_ZERO',
+    });
     const error = await refusal(async () => Promise.reject(wire(refused)));
 
     expect(error.message).toBe('It is scaled to 0.');
@@ -649,26 +966,40 @@ describe('a forward the host could not start', () => {
 
   it.each([
     ['a key and a value', 'the request was refused: "limit": 1048576'],
-    ['a page of output', 'could not dial the server\n    at dial (net.js:1:2)\ngoroutine 12 [running]'],
+    [
+      'a page of output',
+      'could not dial the server\n    at dial (net.js:1:2)\ngoroutine 12 [running]',
+    ],
     ['a stack frame', 'failed at start (file.js:10:5)'],
     ['a line that is too long', 'x'.repeat(201)],
     ['nothing', '   '],
-  ])('never says %s: a sentence of the host that is not a plain line gives way to the words of its class', async (_name, detail) => {
-    const error = await refusal(async () => Promise.reject(wire(envelope('omniview:plugin/not-found', 404, detail))));
-    expect(error.code).toBe('NOT_FOUND');
-    expect(error.message).toBe(WORDS.NOT_FOUND);
-  });
+  ])(
+    'never says %s: a sentence of the host that is not a plain line gives way to the words of its class',
+    async (_name, detail) => {
+      const error = await refusal(async () =>
+        Promise.reject(wire(envelope('omniview:plugin/not-found', 404, detail))),
+      );
+      expect(error.code).toBe('NOT_FOUND');
+      expect(error.message).toBe(WORDS.NOT_FOUND);
+    },
+  );
 
   // The runtime passes the sentence of an error of the plugin's SDK on as it is (an error of the host's own it scrubs of what looks like JSON), so these are the ones that reach the check for a dump.
   it.each([
-    ['a Go struct', 'listen failed {Op:listen Net:tcp Addr:0xc000123} bind: address already in use'],
+    [
+      'a Go struct',
+      'listen failed {Op:listen Net:tcp Addr:0xc000123} bind: address already in use',
+    ],
     ['a JSON object after a few words', 'the forwarder said {"limit": 1}'],
     ['a key and a value', 'the request was refused: "limit": 1048576'],
-  ])('never says %s, in the sentence of the plugin\'s own error: it is not read out, and the code is still the host\'s', async (_name, message) => {
-    const error = await refusal(rejecting(wire(sdk('UNAVAILABLE', message))));
-    expect(error.code).toBe('UNAVAILABLE');
-    expect(error.message).toBe(WORDS.UNAVAILABLE);
-  });
+  ])(
+    "never says %s, in the sentence of the plugin's own error: it is not read out, and the code is still the host's",
+    async (_name, message) => {
+      const error = await refusal(rejecting(wire(sdk('UNAVAILABLE', message))));
+      expect(error.code).toBe('UNAVAILABLE');
+      expect(error.message).toBe(WORDS.UNAVAILABLE);
+    },
+  );
 
   it('says the sentence of the host as it is when it is one plain line: a sentence with a colon, an address and a bracketed one is plain', async () => {
     const sentence = 'listen tcp [::1]:8080: bind: address already in use';
@@ -676,8 +1007,14 @@ describe('a forward the host could not start', () => {
     expect(error.message).toBe(sentence);
   });
 
-  it('says the words of the class when the host\'s own sentence is the runtime\'s general one, which says less than the class does', async () => {
-    const error = await refusal(async () => Promise.reject(wire(envelope('omniview:resource/provider-error', 502, GENERIC, { code: 'PROVIDER_ERROR' }))));
+  it("says the words of the class when the host's own sentence is the runtime's general one, which says less than the class does", async () => {
+    const error = await refusal(async () =>
+      Promise.reject(
+        wire(
+          envelope('omniview:resource/provider-error', 502, GENERIC, { code: 'PROVIDER_ERROR' }),
+        ),
+      ),
+    );
     expect(error.message).toBe(WORDS.PROVIDER_ERROR);
   });
 
@@ -690,7 +1027,7 @@ describe('a forward the host could not start', () => {
     expect(error.cause).toBe(thrown);
   });
 
-  it('is never a stack: the message is one plain sentence, and the stack of the original is the cause\'s', async () => {
+  it("is never a stack: the message is one plain sentence, and the stack of the original is the cause's", async () => {
     const original = new Error('boom\n    at start (file.js:10:5)\n    at forward (file.js:20:7)');
     const error = await refusal(async () => Promise.reject(original));
     expect(error.message).toBe(GENERIC);
@@ -700,9 +1037,13 @@ describe('a forward the host could not start', () => {
 });
 
 describe('PortForwardError', () => {
-  it('is an `Error` that is told by its name, with the code the host\'s answer had, plain words and the error that caused it', () => {
+  it("is an `Error` that is told by its name, with the code the host's answer had, plain words and the error that caused it", () => {
     const cause = new Error('the host said so');
-    const error = new PortForwardError('PROVIDER_ERROR', 'The provider could not complete the operation.', { cause });
+    const error = new PortForwardError(
+      'PROVIDER_ERROR',
+      'The provider could not complete the operation.',
+      { cause },
+    );
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe('PortForwardError');
     expect(error.code).toBe('PROVIDER_ERROR');
@@ -711,8 +1052,12 @@ describe('PortForwardError', () => {
   });
 
   it('has a cause only when it is given one', () => {
-    expect(new PortForwardError('INVALID_REQUEST', 'The forward names no resource.').cause).toBeUndefined();
-    expect('cause' in new PortForwardError('INVALID_REQUEST', 'The forward names no resource.')).toBe(false);
+    expect(
+      new PortForwardError('INVALID_REQUEST', 'The forward names no resource.').cause,
+    ).toBeUndefined();
+    expect(
+      'cause' in new PortForwardError('INVALID_REQUEST', 'The forward names no resource.'),
+    ).toBe(false);
   });
 });
 
@@ -722,7 +1067,11 @@ describe('a forward asked outside a user action', () => {
   it('is refused FORBIDDEN, in words that say what a forward needs, and nothing is asked of the host', async () => {
     const { ports, start, stop, reveal } = setup({ activation: () => false });
     const error = await refused(ports.forward(request()));
-    expect(error).toMatchObject({ name: 'PortForwardError', code: 'FORBIDDEN', message: REFUSED.action });
+    expect(error).toMatchObject({
+      name: 'PortForwardError',
+      code: 'FORBIDDEN',
+      message: REFUSED.action,
+    });
     expect(start).not.toHaveBeenCalled();
     expect(stop).not.toHaveBeenCalled();
     expect(reveal).not.toHaveBeenCalled();
@@ -731,14 +1080,21 @@ describe('a forward asked outside a user action', () => {
   it('is refused all the same when the engine cannot say whether a user action is under way: a window that cannot tell a click from a script starts no forward, and says why in words of its own', async () => {
     const { ports, start } = setup({ activation: () => undefined });
     const error = await refused(ports.forward(request()));
-    expect(error).toMatchObject({ name: 'PortForwardError', code: 'FORBIDDEN', message: REFUSED.actionUnknown });
+    expect(error).toMatchObject({
+      name: 'PortForwardError',
+      code: 'FORBIDDEN',
+      message: REFUSED.actionUnknown,
+    });
     expect(REFUSED.actionUnknown).not.toBe(REFUSED.action);
     expect(start).not.toHaveBeenCalled();
   });
 
   it('is allowed inside a user action: the forward starts as it always did', async () => {
     const { ports, start, reveal } = setup({ activation: () => true });
-    await expect(ports.forward(request())).resolves.toMatchObject({ sessionId: 'forward-1', localPort: 41_234 });
+    await expect(ports.forward(request())).resolves.toMatchObject({
+      sessionId: 'forward-1',
+      localPort: 41_234,
+    });
     expect(start).toHaveBeenCalledTimes(1);
     expect(reveal).toHaveBeenCalledTimes(1);
   });
@@ -831,7 +1187,7 @@ describe('what the window says of a user action in progress', () => {
 
 // PF2, S4 of the review: every text of the request is bounded, and so are the body and the whole request, by what the host would send. The check is the host's own, before the plugin's forwarder is asked: a request over a bound
 // is the host's INVALID_REQUEST in words that name the member and the number, and the networker is never called.
-describe('a request over the host\'s bounds', () => {
+describe("a request over the host's bounds", () => {
   /** The bytes the JSON of a value takes in UTF-8: what the runtime's encoder sends for plain data. */
   const sent = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -842,7 +1198,10 @@ describe('a request over the host\'s bounds', () => {
   const stringBody = (length: number): Value => ({ kind: 'string', value: text(length) });
 
   /** A request with members as a plugin written without the types may give them. */
-  const written = (patch: Record<string, unknown>): PortForwardRequestV1 => ({ ...request(), ...patch });
+  const written = (patch: Record<string, unknown>): PortForwardRequestV1 => ({
+    ...request(),
+    ...patch,
+  });
 
   /** A value that nests `levels` arrays, the innermost one empty. */
   function nest(levels: number): unknown {
@@ -856,14 +1215,24 @@ describe('a request over the host\'s bounds', () => {
 
   /** A reference whose scope holds `entries` values of 1000 characters each. */
   const heavy = (entries: number): ResourceReference => ({
-    address: { ...reference.address, scope: Array.from({ length: entries }, (_, index) => ({ dimension: `d${String(index)}`, value: text(1000) })) },
+    address: {
+      ...reference.address,
+      scope: Array.from({ length: entries }, (_, index) => ({
+        dimension: `d${String(index)}`,
+        value: text(1000),
+      })),
+    },
   });
 
   /** The call is refused as the host's own INVALID_REQUEST, in the words, and neither the networker nor the Ports tool was asked. */
   async function refusesBound(given: PortForwardRequestV1, words: string): Promise<void> {
     const { ports, start, reveal } = setup();
     const error = await refused(ports.forward(given));
-    expect(error).toMatchObject({ name: 'PortForwardError', code: 'INVALID_REQUEST', message: words });
+    expect(error).toMatchObject({
+      name: 'PortForwardError',
+      code: 'INVALID_REQUEST',
+      message: words,
+    });
     expect(start).not.toHaveBeenCalled();
     expect(reveal).not.toHaveBeenCalled();
   }
@@ -876,15 +1245,21 @@ describe('a request over the host\'s bounds', () => {
   }
 
   it('has the numbers the contract says', () => {
-    expect([MAX_RESOURCE_ID_LENGTH, MAX_RESOURCE_KEY_LENGTH, MAX_REFERENCE_TEXT_LENGTH, MAX_RESOURCE_DATA_BYTES, MAX_REQUEST_BYTES]).toEqual([1024, 256, 1024, 64 * 1024, 128 * 1024]);
+    expect([
+      MAX_RESOURCE_ID_LENGTH,
+      MAX_RESOURCE_KEY_LENGTH,
+      MAX_REFERENCE_TEXT_LENGTH,
+      MAX_RESOURCE_DATA_BYTES,
+      MAX_REQUEST_BYTES,
+    ]).toEqual([1024, 256, 1024, 64 * 1024, 128 * 1024]);
     expect([MAX_FORWARDS_PER_CONNECTION, MAX_FORWARDS_PER_WINDOW]).toEqual([64, 128]);
   });
 
-  it('refuses a resource id of a megabyte, before the plugin\'s forwarder is asked', async () => {
+  it("refuses a resource id of a megabyte, before the plugin's forwarder is asked", async () => {
     await refusesBound(request({ resourceId: text(1024 * 1024) }), REFUSED.id);
   });
 
-  it('refuses a body of twenty megabytes, before the plugin\'s forwarder is asked', async () => {
+  it("refuses a body of twenty megabytes, before the plugin's forwarder is asked", async () => {
     await refusesBound(request({ resourceData: stringBody(20 * 1024 * 1024) }), REFUSED.data);
   });
 
@@ -899,18 +1274,50 @@ describe('a request over the host\'s bounds', () => {
   });
 
   it.each([
-    ['the id of its address', (value: string): ResourceReference => ({ address: { ...reference.address, id: value } })],
-    ['its provider', (value: string): ResourceReference => ({ address: { ...reference.address, provider: value } })],
-    ['a value of its scope', (value: string): ResourceReference => ({ address: { ...reference.address, scope: [{ dimension: 'zone', value }] } })],
-    ['a dimension of its scope', (value: string): ResourceReference => ({ address: { ...reference.address, scope: [{ dimension: value, value: 'a' }] } })],
-    ['its incarnation', (value: string): ResourceReference => ({ ...reference, incarnation: value })],
-  ])('takes %s of the most the host allows, and refuses one character more: every text of a reference is bounded', async (_name, make) => {
-    await startsWith(request({ reference: make(text(MAX_REFERENCE_TEXT_LENGTH)) }));
-    await refusesBound(request({ reference: make(text(MAX_REFERENCE_TEXT_LENGTH + 1)) }), REFUSED.text);
-  });
+    [
+      'the id of its address',
+      (value: string): ResourceReference => ({ address: { ...reference.address, id: value } }),
+    ],
+    [
+      'its provider',
+      (value: string): ResourceReference => ({
+        address: { ...reference.address, provider: value },
+      }),
+    ],
+    [
+      'a value of its scope',
+      (value: string): ResourceReference => ({
+        address: { ...reference.address, scope: [{ dimension: 'zone', value }] },
+      }),
+    ],
+    [
+      'a dimension of its scope',
+      (value: string): ResourceReference => ({
+        address: { ...reference.address, scope: [{ dimension: value, value: 'a' }] },
+      }),
+    ],
+    [
+      'its incarnation',
+      (value: string): ResourceReference => ({ ...reference, incarnation: value }),
+    ],
+  ])(
+    'takes %s of the most the host allows, and refuses one character more: every text of a reference is bounded',
+    async (_name, make) => {
+      await startsWith(request({ reference: make(text(MAX_REFERENCE_TEXT_LENGTH)) }));
+      await refusesBound(
+        request({ reference: make(text(MAX_REFERENCE_TEXT_LENGTH + 1)) }),
+        REFUSED.text,
+      );
+    },
+  );
 
   it('refuses a name in a reference that is longer than a text may be: a name is a text too', async () => {
-    await refusesBound(written({ reference: { address: reference.address, [text(MAX_REFERENCE_TEXT_LENGTH + 1)]: 'a' } }), REFUSED.text);
+    await refusesBound(
+      written({
+        reference: { address: reference.address, [text(MAX_REFERENCE_TEXT_LENGTH + 1)]: 'a' },
+      }),
+      REFUSED.text,
+    );
   });
 
   it('refuses a reference that is larger than a whole request may be, though none of its texts is too long', async () => {
@@ -933,9 +1340,14 @@ describe('a request over the host\'s bounds', () => {
   it('measures a body by the bytes of its JSON in UTF-8, and not by its characters: a text of three-byte characters is three times as long', async () => {
     const euro = '€';
     const room = Math.floor((MAX_RESOURCE_DATA_BYTES - sent({ kind: 'string', value: '' })) / 3);
-    expect(sent({ kind: 'string', value: euro.repeat(room) })).toBeLessThanOrEqual(MAX_RESOURCE_DATA_BYTES);
+    expect(sent({ kind: 'string', value: euro.repeat(room) })).toBeLessThanOrEqual(
+      MAX_RESOURCE_DATA_BYTES,
+    );
     await startsWith(request({ resourceData: { kind: 'string', value: euro.repeat(room) } }));
-    await refusesBound(request({ resourceData: { kind: 'string', value: euro.repeat(room + 1) } }), REFUSED.data);
+    await refusesBound(
+      request({ resourceData: { kind: 'string', value: euro.repeat(room + 1) } }),
+      REFUSED.data,
+    );
   });
 
   it('refuses a body that refers to itself, and one that nests more than 64 levels: a loop is a refusal and not a call that never ends', async () => {
@@ -961,27 +1373,52 @@ describe('a request over the host\'s bounds', () => {
     const exact = setup();
     await exact.ports.forward(request({ reference: heavy(70), resourceData: stringBody(room) }));
     expect(sent(exact.start.mock.calls[0]?.[2])).toBe(MAX_REQUEST_BYTES);
-    await refusesBound(request({ reference: heavy(70), resourceData: stringBody(room + 1) }), REFUSED.request);
+    await refusesBound(
+      request({ reference: heavy(70), resourceData: stringBody(room + 1) }),
+      REFUSED.request,
+    );
   });
 
   it('refuses a request whose parts are each within their bounds and whose whole is not: a reference of 100 KB and a body of 60 KB', async () => {
     expect(sent(heavy(100))).toBeLessThan(MAX_REQUEST_BYTES);
-    await refusesBound(request({ reference: heavy(100), resourceData: stringBody(60 * 1024) }), REFUSED.request);
+    await refusesBound(
+      request({ reference: heavy(100), resourceData: stringBody(60 * 1024) }),
+      REFUSED.request,
+    );
   });
 
-  it('bounds the whole request whatever a member is: a key that is not text and is two hundred kilobytes is over the request\'s bound, and the networker is not asked', async () => {
+  it("bounds the whole request whatever a member is: a key that is not text and is two hundred kilobytes is over the request's bound, and the networker is not asked", async () => {
     await refusesBound(written({ resourceKey: { notText: text(200 * 1024) } }), REFUSED.request);
   });
 
   it('says the first thing wrong, in the order of the request: its id, then its key, its reference, its body and the whole', async () => {
-    await refusesBound(request({ resourceId: text(MAX_RESOURCE_ID_LENGTH + 1), resourceKey: text(MAX_RESOURCE_KEY_LENGTH + 1), resourceData: stringBody(MAX_REQUEST_BYTES) }), REFUSED.id);
-    await refusesBound(request({ resourceKey: text(MAX_RESOURCE_KEY_LENGTH + 1), resourceData: stringBody(MAX_REQUEST_BYTES) }), REFUSED.key);
-    await refusesBound(request({ reference: heavy(150), resourceData: stringBody(MAX_REQUEST_BYTES) }), REFUSED.reference);
+    await refusesBound(
+      request({
+        resourceId: text(MAX_RESOURCE_ID_LENGTH + 1),
+        resourceKey: text(MAX_RESOURCE_KEY_LENGTH + 1),
+        resourceData: stringBody(MAX_REQUEST_BYTES),
+      }),
+      REFUSED.id,
+    );
+    await refusesBound(
+      request({
+        resourceKey: text(MAX_RESOURCE_KEY_LENGTH + 1),
+        resourceData: stringBody(MAX_REQUEST_BYTES),
+      }),
+      REFUSED.key,
+    );
+    await refusesBound(
+      request({ reference: heavy(150), resourceData: stringBody(MAX_REQUEST_BYTES) }),
+      REFUSED.reference,
+    );
     await refusesBound(request({ resourceData: stringBody(MAX_REQUEST_BYTES) }), REFUSED.data);
   });
 
   it('says what is wrong with a port before what is large: the checks of the shape come first, which cost nothing', async () => {
-    await refusesBound({ ...request({ resourceData: stringBody(MAX_REQUEST_BYTES) }), remotePort: 0 }, REFUSED.remote);
+    await refusesBound(
+      { ...request({ resourceData: stringBody(MAX_REQUEST_BYTES) }), remotePort: 0 },
+      REFUSED.remote,
+    );
   });
 
   it('is a rejection and never a throw, whatever is too large: the page that awaits the answer hears of it', async () => {

@@ -1,6 +1,7 @@
 package credentialhost
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -175,7 +176,10 @@ func TestLeaseCachePendingCountsAnIssueThatIsUnderWayUntilTheCapOfItsCallFromNow
 	require.Equal(t, 1, count, "what the issue makes is not known yet, and may be a lease")
 	require.True(t, until.Equal(rig.clock.Now().Add(rig.issuer.call(0).maxTTL)), "valid for the cap that the issuer was given at the most")
 	parked.open()
-	rig.settle()
+	// The attempt is over before the issue has landed: what waits for it is the wait that the host itself waits with.
+	landed, done := context.WithTimeout(t.Context(), 10*time.Second)
+	defer done()
+	rig.cache.AwaitRetired(landed, reads("login-1"))
 	gone, _ := rig.cache.Pending(reads("login-1"))
 	require.Zero(t, gone, "and it is not pending once it landed and was retired")
 }

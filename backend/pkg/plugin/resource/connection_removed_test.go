@@ -25,20 +25,20 @@ type removals struct {
 
 func hearRemovals(ctrl *controller) *removals {
 	r := &removals{}
-	locked := func() bool {
-		if !ctrl.profilesMu.TryLock() {
+	locked := func(pluginID string) bool {
+		if !ctrl.profiles.plugin(pluginID).TryLock() {
 			return true
 		}
-		ctrl.profilesMu.Unlock()
+		ctrl.profiles.plugin(pluginID).Unlock()
 		return false
 	}
-	ctrl.OnConnectionRemoved(func(_, connectionID string) func() error {
-		held := locked()
+	ctrl.OnConnectionRemoved(func(pluginID, connectionID string) func() error {
+		held := locked(pluginID)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.gone, r.goneUnderLock = append(r.gone, connectionID), append(r.goneUnderLock, held)
 		return func() error {
-			writing := locked()
+			writing := locked(pluginID)
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.saved, r.savedUnderLock = append(r.saved, connectionID), append(r.savedUnderLock, writing)

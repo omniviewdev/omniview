@@ -221,6 +221,12 @@ func (s *ServiceWrapper) ListConnections(ctx context.Context, pluginID string) (
 func (s *ServiceWrapper) ListAllConnections(ctx context.Context) (map[string][]types.Connection, error) {
 	return s.Ctrl.ListAllConnections(s.realmContext(ctx))
 }
+
+// ReadingConnections are the running plugins whose first list of connections has not come yet.
+func (s *ServiceWrapper) ReadingConnections(ctx context.Context) ([]string, error) {
+	return s.Ctrl.ReadingConnections(s.realmContext(ctx))
+}
+
 func (s *ServiceWrapper) GetAllConnectionStates(ctx context.Context) (map[string][]ConnectionState, error) {
 	return s.Ctrl.GetAllConnectionStates(s.realmContext(ctx))
 }

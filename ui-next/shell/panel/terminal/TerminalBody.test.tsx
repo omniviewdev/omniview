@@ -25,7 +25,14 @@ import {
 } from './testing';
 import { TerminalBody } from './TerminalBody';
 import { createTerminalSessions, type TerminalSessions } from './TerminalSessions';
-import { TERMINAL_GONE, TERMINAL_TOOL, TERMINAL_TOOL_ID } from './tool';
+import {
+  TERMINAL_GONE,
+  TERMINAL_SOUGHT,
+  TERMINAL_TOOL,
+  TERMINAL_TOOL_ID,
+  TERMINAL_UNREAD,
+  UNREAD_CAUSE,
+} from './tool';
 
 // The body of a terminal session in the panel: the tool's toolbar, the screen the emulator draws in, the lane under it, and the words for a person who cannot see them. Against the real panel model, the real
 // registry and screen, and a fake emulator (what a real one does is the probes' to prove, in a real engine): what is checked here is that the body hands the screen its host, shows and hides it with the panel,
@@ -157,6 +164,39 @@ const flush = async () => {
 };
 
 describe('a session with no feed', () => {
+  it.each([
+    ['the host has not answered which terminals it has', 'starting', '', TERMINAL_SOUGHT],
+    ['the host could not be asked', 'failed', UNREAD_CAUSE, TERMINAL_UNREAD],
+  ] as const)(
+    'says nothing of a saved terminal having ended while %s',
+    (_when, state, cause, said) => {
+      const store = createPanelStore({ now: () => 1, newId: () => 's1' });
+      store.registerTool(TERMINAL_TOOL);
+      const saved: Session = {
+        id: 'old',
+        tool: 'terminal',
+        plugin: HOST,
+        title: 'Terminal',
+        scope: '',
+        state,
+        since: 1,
+        cause,
+      };
+      render(
+        <TerminalBody
+          sessions={createTerminalSessions(store)}
+          session={saved}
+          visible
+          screenReader={createScreenReaderChoice()}
+        />,
+      );
+      const status = within(page.getByRole('status'));
+      expect(status.getByText(said.title)).toBeInTheDocument();
+      expect(status.getByText(said.hint)).toBeInTheDocument();
+      expect(status.queryByText(TERMINAL_GONE.title)).toBeNull();
+    },
+  );
+
   it('says that its output is gone and how to get a shell again: a terminal restored from the last run has no process to draw', () => {
     const store = createPanelStore({ now: () => 1, newId: () => 's1' });
     store.registerTool(TERMINAL_TOOL);

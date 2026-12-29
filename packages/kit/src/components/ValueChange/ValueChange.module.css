@@ -1,0 +1,48 @@
+@layer ov.components {
+  /* Two values and the arrow between them, on the line of the words around them: the size, the weight, the colour and the line height are the context's. The words share its baseline and the arrow is centred on the line,
+     so the part is never taller than a line of its text. The box is the one the hidden "to" is placed against. */
+  .root {
+    position: relative;
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: baseline;
+    gap: var(--ov-spacing-6);
+    min-width: 0;
+    max-width: 100%;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .root[data-ov-mono='true'] {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  .root > svg {
+    flex: none;
+    align-self: center;
+    color: var(--ov-fg-muted);
+  }
+
+  .root:dir(rtl) > svg {
+    transform: scaleX(-1);
+  }
+
+  /* The old value is the one that gives way: what the value is now is read last and stays whole for longest. */
+  .from,
+  .to {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .from {
+    flex: 0 1000 auto;
+    color: var(--ov-fg-muted);
+    font-weight: 400;
+  }
+
+  .to {
+    flex: 0 1 auto;
+  }
+}

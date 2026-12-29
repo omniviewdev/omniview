@@ -1102,6 +1102,7 @@ export type DataViewState = {
     readonly title?: string | undefined;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
+    readonly busy?: boolean | undefined;
 } | {
     readonly kind: 'no-match';
     readonly title?: string | undefined;
@@ -1459,6 +1460,7 @@ export function EmptyBody(input: {
     readonly title: string;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
+    readonly busy?: boolean | undefined;
 }): JSX.Element;
 
 // @public
@@ -1470,6 +1472,7 @@ export type EmptyStateProps = {
     readonly title: string;
     readonly hint?: string | undefined;
     readonly compact?: boolean | undefined;
+    readonly busy?: boolean | undefined;
     readonly action?: {
         readonly label: string;
         readonly icon?: IconName | undefined;
@@ -2990,6 +2993,7 @@ export function Legend(input: LegendProps): JSX.Element | null;
 
 // @public (undocumented)
 export type LegendItem = {
+    readonly id?: string | undefined;
     readonly label: string;
     readonly tone?: ChipTone | DataColor | undefined;
     readonly value?: string | number | undefined;
@@ -3003,7 +3007,9 @@ export type LegendMark = 'square' | 'circle' | 'line' | 'dashed' | 'ring';
 export type LegendProps = {
     readonly items: readonly LegendItem[];
     readonly label?: string | undefined;
-    readonly layout?: 'row' | 'column' | undefined;
+    readonly layout?: 'row' | 'line' | 'column' | undefined;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selected?: string | null | undefined;
 } & DataAttributes;
 
 // @public
@@ -4409,6 +4415,20 @@ export type PendingVisibleOptions = {
 };
 
 // @public
+export function Picture(input: PictureProps): JSX.Element;
+
+// @public (undocumented)
+export type PictureProps = {
+    readonly src: string;
+    readonly alt: string;
+    readonly width: number;
+    readonly height: number;
+    readonly crop?: 'wide' | undefined;
+    readonly onOpen?: (() => void) | undefined;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
 export function Pipeline(input: PipelineProps): JSX.Element | null;
 
 // @public (undocumented)
@@ -5610,6 +5630,7 @@ export type StackBarCellPart = {
 
 // @public (undocumented)
 export type StackBarPart = {
+    readonly id?: string | undefined;
     readonly value: number;
     readonly label: string;
     readonly tone: ChipTone | DataColor;
@@ -5622,7 +5643,10 @@ export type StackBarProps = {
     readonly parts: readonly StackBarPart[];
     readonly max?: number | undefined;
     readonly size?: 'standard' | 'micro' | undefined;
-    readonly legend?: 'row' | 'column' | undefined;
+    readonly legend?: 'row' | 'line' | 'column' | undefined;
+    readonly pending?: boolean | undefined;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selected?: string | null | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -6768,6 +6792,16 @@ export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;
 
 // @public (undocumented)
 export function useTheme(): ThemeState;
+
+// @public
+export function ValueChange(input: ValueChangeProps): JSX.Element;
+
+// @public (undocumented)
+export type ValueChangeProps = {
+    readonly from?: string | undefined;
+    readonly to: string;
+    readonly mono?: boolean | undefined;
+} & DataAttributes;
 
 // @public
 export function ValuePicker(input: ValuePickerProps): JSX.Element;

@@ -2,7 +2,7 @@
   /* A section of a page as a bounded panel: the content fill with a 1 px popup edge, which bounds it on the page's own content colour in every theme. The heading lane is a band of the
      inline fill, 28 px at the least with a 6 px inset above and below the 16 px title line and a 1 px rule under it (29 px with a one-line title); the title is 13/16 at weight 600, the meta 12/16 muted after it on
      the title's baseline (the two are a `Line`), and the commands trail at the end, 8 px apart. The title starts 12 px in, where the cells of a flush table and of a list start. The group of commands takes the row
-     padding of a `row` size command back, so the lane keeps its height in both densities. */
+     padding of a `row` size command back, so the lane keeps its height with such commands in both densities. A `Select` has one height, a control's, and makes the lane that much higher. */
   .root {
     box-sizing: border-box;
     min-width: 0;
@@ -82,8 +82,16 @@
   }
 
   /* Beside an owner's mark the title takes its width first and the owner's name what is left, so that the name is cut first, down to a few letters. The group is the grid of a `Line`. */
-  .lane > [data-ov-part='group']:has(> .mark) {
+  .lane > [data-ov-part='group']:has(> .mark):has(> .meta) {
     grid-template-columns: max-content minmax(0, max-content) minmax(min(7ch, 100%), 1fr);
+  }
+
+  /* A count after the title keeps its own box, and the room that is left stays the owner's name's. */
+  .lane > [data-ov-part='group']:has(> .mark):has(> .meta):has(> [data-ov-part='count-box']) {
+    grid-template-columns: max-content minmax(0, max-content) max-content minmax(
+        min(7ch, 100%),
+        1fr
+      );
   }
 
   /* With a state the parts give way by rank: the title and the meta first, and the state only when it alone is too long, ending in an ellipsis. A grid's columns cannot say that, so the
@@ -179,9 +187,11 @@
     font-weight: 400;
   }
 
+  /* Commands that do not fit side by side, such as a search and a choice in a narrow pane, go on further lines: none is pushed out of the lane. */
   .actions {
     display: flex;
     flex: 0 1 auto;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--ov-spacing-8);
     min-width: 0;
@@ -189,6 +199,17 @@
     margin-inline-start: auto;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token, not a step of the spacing scale */
     margin-block: calc(-1 * var(--ov-row-pad));
+  }
+
+  /* A choice in a heading is as wide as its words. The least width of a select of a settings row is a share of its place, which counts for nothing where the width of the commands is added up: they would
+     be measured narrower than they are drawn, and wrap where there is room. */
+  .lane > .actions > [data-ov-part='select'] {
+    min-width: 0;
+  }
+
+  /* A panel of a fixed height keeps the one line: a choice gives up its width there, so that the field beside it stays inside the lane. */
+  .root[data-ov-framed] > .lane > .actions {
+    flex-wrap: nowrap;
   }
 
   /* A focused command of the lane is above what starts under the lane, such as a table's sticky header, which would paint over its ring. The command is raised whole: a field raised alone would cover its own glyph. */
