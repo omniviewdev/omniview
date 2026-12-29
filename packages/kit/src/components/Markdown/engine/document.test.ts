@@ -51,7 +51,7 @@ describe('the blocks of a document', () => {
     expect(list[1]?.ordinal).toBe(1 + (list[0]?.text.match(/^1\./gm)?.length ?? 0));
     const table = blocksOf(read(`| a | b |\n| - | - |\n${'| c | d |\n'.repeat(1300)}`));
     expect(table.length).toBeGreaterThan(1);
-    expect(table.every(({ text, split }) => split && text !== '')).toBe(true);
+    expect(table.every(({ text, columns }) => columns !== undefined && text !== '')).toBe(true);
   });
 
   it.each([

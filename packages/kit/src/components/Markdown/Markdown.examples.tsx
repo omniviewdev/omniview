@@ -105,7 +105,7 @@ export function StructuralHtml() {
   );
 }
 
-/** A table with more in it than the pane is wide: long keys are broken, and short words are not. */
+/** A table with more in it than the pane is wide: only a word that is longer than a key is broken. */
 export function WideTable() {
   return (
     <Markdown
@@ -114,6 +114,7 @@ export function WideTable() {
         '| Key | Type | Default | Description |',
         '| --- | --- | --- | --- |',
         '| server.metrics.enabled | bool | `false` | Whether the numbers of the server are published |',
+        '| server.metrics.applicationSet.serviceMonitor.scrapeTimeout | string | `""` | How long one reading may take |',
         '| server.metrics.port | integer | `8080` | The port they are published on, beside the one for requests |',
         '| server.autoscaling.targetMemory | string | `""` | The memory that one more worker is started at |',
       ].join('\n')}

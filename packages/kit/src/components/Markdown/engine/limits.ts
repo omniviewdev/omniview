@@ -79,3 +79,6 @@ const START = 32;
 export const weightOf = (size: number, marks: number) => START + size + (marks * marks) / 32;
 /** The characters of a name that a `#link` finds. A longer one of a heading is cut, in the link too, and one that an author gave is none. */
 export const LONGEST_NAME = 256;
+
+/** The characters of a word in the cell of a table that is never broken: a key of ordinary length. */
+export const LONGEST_WHOLE = 40;

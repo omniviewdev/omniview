@@ -1,7 +1,8 @@
 // Draws the nodes of a block. These are functions and not components: a component for every word would cost more than the word.
 import type { Blockquote, Image, ImageReference, List, ListItem, Table, TableRow } from 'mdast';
-import { Fragment, memo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../Icon';
+import type { Columns } from '../engine/columns';
 import { notePlace, type Block, type Note, type NotePlace } from '../engine/document';
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
 import { identifierOf, textOf } from '../engine/parse';
@@ -14,7 +15,7 @@ import { useReady } from './useReady';
 import { CodeBlock, Written } from './Code';
 import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
-import { labelOf, nameOf } from './words';
+import { CellWords, labelOf, nameOf } from './words';
 
 /** The ids that were given to nodes of the block beforehand, in reading order. */
 export type Ids = ReadonlyMap<DocumentNode, string>;
@@ -25,6 +26,8 @@ export type Drawing = {
   readonly stamp?: string | undefined;
   /** A link in a link is its words. */
   readonly inLink?: boolean;
+  /** In the cell of a table no word is broken but a very long one. */
+  readonly inCell?: boolean;
   /** Draws the Markdown block that stands between two HTML tags. */
   readonly slot?: ((index: number) => ReactNode) | undefined;
   /** The list that the block begins with, when it is a part of a longer one. */
@@ -49,11 +52,15 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
   const { settings } = drawing;
   switch (node.type) {
     case 'text': {
-      return node.value;
+      return drawing.inCell === true ? <CellWords key={key} text={node.value} /> : node.value;
     }
 
     case 'inlineCode': {
-      return <code key={key}>{node.value}</code>;
+      return (
+        <code key={key}>
+          {drawing.inCell === true ? <CellWords text={node.value} /> : node.value}
+        </code>
+      );
     }
 
     case 'emphasis': {
@@ -127,7 +134,7 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
     }
 
     case 'table': {
-      return <Fragment key={key}>{drawTable(node, false, drawing)}</Fragment>;
+      return <Fragment key={key}>{drawTable(node, undefined, drawing)}</Fragment>;
     }
 
     case 'thematicBreak': {
@@ -500,12 +507,6 @@ function drawList(node: List, drawing: Drawing, key: number): ReactNode {
   );
 }
 
-/** A word of this many characters is broken where a cell has no room for it, such as a long key. */
-const LONG_WORD = /\S{13}/;
-/** Says of a cell that its words are short, so that its column is as wide as each of them. */
-const wordsOf = (children: Parameters<typeof textOf>[0]) =>
-  LONG_WORD.test(textOf(children)) ? undefined : 'short';
-
 const Row = memo(function Row({
   row,
   align,
@@ -520,17 +521,13 @@ const Row = memo(function Row({
   'use no memo'; // As `StampedBlock`.
   const settings = useSettings();
   const Cell = heading ? 'th' : 'td';
-  const drawing: Drawing = { settings, ids: NO_IDS };
+  const drawing: Drawing = { settings, ids: NO_IDS, inCell: true };
   // A row that names more cells than the heading keeps them. For those it does not name one is enough, however many they are.
   const missing = (align?.length ?? 0) - row.children.length;
   return (
     <tr>
       {row.children.map((cell, at) => (
-        <Cell
-          key={at}
-          data-ov-align={align?.[at] ?? undefined}
-          data-ov-words={wordsOf(cell.children)}
-        >
+        <Cell key={at} data-ov-align={align?.[at] ?? undefined}>
           {drawAll(cell.children, drawing)}
         </Cell>
       ))}
@@ -555,10 +552,43 @@ function Scroller({ children }: { readonly children: ReactNode }) {
 
 const cellsOf = ({ children }: TableRow) => children.map((cell) => textOf(cell.children));
 
-/** `split`: the table is a part of a longer one, and its columns have equal widths so that they meet those of the other parts. */
+/** A part of a longer table: its columns meet those of the other parts, also when a row that is added to one of them needs more room. */
+function PartOfTable({
+  columns,
+  children,
+}: {
+  readonly columns: Columns;
+  readonly children: ReactNode;
+}) {
+  const { document } = useSettings();
+  const widths = useSyncExternalStore(document.subscribe, columns.widths, columns.widths);
+  const { widest } = columns;
+  return (
+    <table
+      data-ov-split=""
+      style={{
+        '--_columns': widths.length,
+        '--_characters': widths.reduce((sum, width) => sum + width, 0),
+      }}
+    >
+      <colgroup>
+        {widths.map((width, at) => (
+          <col
+            key={at}
+            style={{ '--_characters': at === widest ? undefined : width }}
+            data-ov-rest={at === widest ? '' : undefined}
+          />
+        ))}
+      </colgroup>
+      {children}
+    </table>
+  );
+}
+
+/** `columns`: the table is a part of a longer one. */
 export function drawTable(
   node: Table,
-  split: boolean,
+  columns: Columns | undefined,
   { settings, stamp = '' }: Pick<Drawing, 'settings' | 'stamp'>,
 ): ReactNode {
   const { align, children } = node;
@@ -567,20 +597,27 @@ export function drawTable(
     return null;
   }
 
+  const content = (
+    <>
+      <thead>
+        <Row row={head} align={align} heading stamp={stamp} />
+      </thead>
+      {rows.length === 0 ? null : (
+        <tbody>
+          {rows.map((row, at) => (
+            <Row key={at} row={row} align={align} heading={false} stamp={stamp} />
+          ))}
+        </tbody>
+      )}
+    </>
+  );
   const standard = (
     <Scroller>
-      <table data-ov-split={split ? '' : undefined}>
-        <thead>
-          <Row row={head} align={align} heading stamp={stamp} />
-        </thead>
-        {rows.length === 0 ? null : (
-          <tbody>
-            {rows.map((row, at) => (
-              <Row key={at} row={row} align={align} heading={false} stamp={stamp} />
-            ))}
-          </tbody>
-        )}
-      </table>
+      {columns === undefined ? (
+        <table>{content}</table>
+      ) : (
+        <PartOfTable columns={columns}>{content}</PartOfTable>
+      )}
     </Scroller>
   );
   const { renderers } = settings;
@@ -659,7 +696,11 @@ function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNod
     );
   }
 
-  const content = drawAll(node.children, drawing);
+  const isCell = tag === 'td' || tag === 'th';
+  const content = drawAll(
+    node.children,
+    isCell || tag === 'pre' ? { ...drawing, inCell: isCell } : drawing,
+  );
   if (tag === 'details') {
     const opened = drawing.ids.get(node) ?? '';
     return (
@@ -695,18 +736,11 @@ function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNod
     );
   }
 
-  if (tag === 'td' || tag === 'th') {
+  if (isCell) {
     const Cell = tag;
     const { colSpan, rowSpan } = attributes;
     return (
-      <Cell
-        key={key}
-        id={id}
-        colSpan={colSpan}
-        rowSpan={rowSpan}
-        data-ov-align={align}
-        data-ov-words={wordsOf(node.children)}
-      >
+      <Cell key={key} id={id} colSpan={colSpan} rowSpan={rowSpan} data-ov-align={align}>
         {content}
       </Cell>
     );

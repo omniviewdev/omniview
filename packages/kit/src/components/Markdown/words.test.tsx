@@ -320,3 +320,38 @@ it('keeps the limits in names, notes, regions, the outline and the parts of a pl
     expect(container.querySelector(`[id$="h-${id}"]`)).not.toBeNull();
   }
 });
+
+it('breaks a word in a cell only when it is longer than a key, first where it divides, and never one outside of a table', async () => {
+  const key = 'server.certificate.privateKey.rotation'; // 38
+  const long = 'configs.params.applicationSetController.allowed.scm.providers';
+  const { container } = render(
+    <Markdown
+      source={`${long}\n\n| Key | \`${long}\` |\n|--|--|\n| ${key} | ${long} |\n| ${'a'.repeat(5000)} | |`}
+    />,
+  );
+  await vi.waitFor(() => {
+    expect(container.querySelector('td')).not.toBeNull();
+  });
+  const [inKey, inLong, inEndless] = [...container.querySelectorAll('td')];
+  expect(inKey?.innerHTML).toBe(key);
+  expect(inLong?.textContent).toBe(long);
+  expect(inLong?.innerHTML).toContain('configs.<wbr>params.application<wbr>SetController.<wbr>');
+  expect(inEndless?.querySelectorAll('*')).toHaveLength(1);
+  expect(container.querySelector('th code wbr')).not.toBeNull();
+  expect(container.querySelector('p wbr')).toBeNull();
+});
+
+it('gives the parts of a long table the same widths, by the words of all of them', async () => {
+  const row = (at: number) => `| key.${at} | int | ${'word '.repeat(30)} |`;
+  const rows = Array.from({ length: 400 }, (_, at) => row(at));
+  const source = `| Key | Type | Description |\n|--|--|--|\n${rows.join('\n')}\n| ${'k'.repeat(30)} | boolean | b |`;
+  const { container } = render(<Markdown source={source} />);
+  const widthsOf = (table: Element) =>
+    [...table.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_characters'));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
+  });
+  for (const table of container.querySelectorAll('table')) {
+    expect(widthsOf(table)).toEqual(['30', '7', '']);
+  }
+});

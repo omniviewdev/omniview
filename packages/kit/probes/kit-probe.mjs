@@ -32,7 +32,7 @@
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
 //   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
-//   cells       Markdown/WideTable at 480 and 320 wide: no word of up to 12 characters in a cell is broken, and nothing goes past the pane
+//   cells       Markdown/WideTable at 480 and 320 wide: no word of up to 40 characters in a cell is broken, and a table that is wider than its pane scrolls in it
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -1031,8 +1031,8 @@ async function tableWords(browser, url, where) {
               range.setStart(node, index);
               range.setEnd(node, index + word.length);
               const tops = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)));
-              // A longer one breaks, so that a key does not take the room of what is said of it.
-              if (word.length <= 12) found.push([word, tops.size]);
+              // A longer one breaks, so that it does not take the room of what is said of it.
+              if (word.length <= 40) found.push([word, tops.size]);
             }
           }
         }

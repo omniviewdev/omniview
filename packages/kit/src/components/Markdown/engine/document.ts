@@ -23,6 +23,7 @@ import { page } from './page';
 import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
+import { Columns } from './columns';
 import { rowsWithoutLongTargets, withoutLongTargets } from './targets';
 import { cutAt as cutText } from './text';
 import { cutName, slugOf, Slugs } from './slug';
@@ -41,8 +42,8 @@ export type Block = {
   readonly marks: number;
   readonly plain: boolean;
   readonly ordinal: number | undefined;
-  /** A part of a table that has others: its columns have the width of theirs. */
-  readonly split: boolean;
+  /** Of a part of a table that has others: the widths that its columns have in common with theirs. */
+  readonly columns: Columns | undefined;
   /** A part of a list that goes on from the one before it. */
   readonly follows: boolean;
   /** The list has empty lines between its items, in this part or another. */
@@ -419,6 +420,8 @@ export class MarkdownDocument {
   #before: Cut | undefined;
   #open: OpenMark = { start: -1, at: 0 };
   #index = new Index();
+  /** Of the tables that are drawn in parts, by where they begin. */
+  readonly #columns = new Map<number, Columns>();
   #tail = new Index();
   #layout = new Layout();
   #tailBlocks: readonly Block[] = [];
@@ -602,6 +605,7 @@ export class MarkdownDocument {
   /** Forgets what was read. `isSame`: the text is still that one, and is read again. */
   #reset(isSame = false) {
     this.#at = 0;
+    this.#columns.clear();
     this.#count = 0;
     this.#before = undefined;
     this.#open = { start: -1, at: 0 };
@@ -731,6 +735,12 @@ export class MarkdownDocument {
     };
   }
 
+  #columnsOf(table: number): Columns {
+    const columns = this.#columns.get(table) ?? new Columns();
+    this.#columns.set(table, columns);
+    return columns;
+  }
+
   #draft(cut: Cut, id: number, isLast: boolean, follows: boolean): Draft {
     const { kind, ordinal, loose, table } = cut;
     let { plain, marks } = cut;
@@ -756,14 +766,16 @@ export class MarkdownDocument {
     }
 
     const former = this.#tailBlocks.find((block) => block.id === id);
-    const split = kind === 'table' && (cut.continues || follows);
+    const columns =
+      table !== undefined && (cut.continues || follows) ? this.#columnsOf(table.start) : undefined;
+    columns?.add(text);
     if (
       former?.text === text &&
       former.head === head &&
       former.kind === kind &&
       former.plain === plain &&
       former.ordinal === ordinal &&
-      former.split === split &&
+      former.columns === columns &&
       former.loose === loose
     ) {
       return former;
@@ -777,7 +789,7 @@ export class MarkdownDocument {
       marks,
       plain,
       ordinal,
-      split,
+      columns,
       follows,
       loose,
       slugs: [],
