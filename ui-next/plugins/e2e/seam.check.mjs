@@ -8272,7 +8272,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       },
     );
 
-    // D3. THE MENU OF A ROW (HM2): Shift+F10 on a focused connection opens the kit's menu of that connection with Open, Open in new tab, Edit identity, Edit details, Add to favorites and Copy name. Copy name says what it did, politely (the page's live region); Open in new tab opens a NEW tab in the
+    // D3. THE MENU OF A ROW (HM2): Shift+F10 on a focused connection opens the kit's menu of that connection with Open, Open in new tab, Edit identity, Edit details, Add to favorites, Add to folder and Copy name. Copy name says what it did, politely (the page's live region); Open in new tab opens a NEW tab in the
     // connection (one tab more, on screen, its chip named after the connection); and while a connection is connecting its Open and Open in new tab are refused, on the items and with the reason, and Copy name is not.
     await opensMenu(page, 'north');
     await asserting(
@@ -8294,6 +8294,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
             { name: 'Edit identity…', refused: false, why: '' },
             { name: 'Edit details…', refused: false, why: '' },
             { name: 'Add to favorites', refused: false, why: '' },
+            { name: 'Add to folder…', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
           `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name`,
@@ -8396,6 +8397,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
             { name: 'Edit identity…', refused: false, why: '' },
             { name: 'Edit details…', refused: false, why: '' },
             { name: 'Add to favorites', refused: false, why: '' },
+            { name: 'Add to folder…', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
           `${engine}: a row that is connecting has Open and Open in new tab disabled, with the reason, while its start is held`,

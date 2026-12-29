@@ -25,6 +25,8 @@ function joined(pages: ReadonlyMap<number, SaidPage>): SaidHome | undefined {
     apps: first.apps ?? [],
     unread: first.unread ?? [],
     keepers: first.keepers ?? [],
+    last: first.last,
+    revision: first.version.revision,
   };
 }
 
@@ -113,6 +115,8 @@ export function createOrganization(api: OrganizationApi): OrganizationStore {
     putAway: api.putAway,
     followCard: api.followCard,
     card: api.card,
+    followFolder: api.followFolder,
+    folder: api.folder,
     change: api.change,
     undo: api.undo,
     last: (plugin) => state.home?.apps.find((app) => app.plugin === plugin)?.last,

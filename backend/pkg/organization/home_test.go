@@ -182,6 +182,12 @@ func TestHomeIsTheSameUntilSomethingInItChanges(t *testing.T) {
 	assert.NotSame(t, home, r.Home(), "the connection has a card now")
 	home = r.Home()
 	r.must("ann", r.sets("id-a", "owner", "nor this"))
+	assert.Equal(t, home.Rows, r.Home().Rows)
+	assert.NotSame(t, home, r.Home(), "it can be undone")
+	home = r.Home()
+	before := r.Snapshot().Revision()
+	r.SystemSeen("acme", "id-a", []link.ConnectionKey{cluster("u1")})
+	require.Greater(t, r.Snapshot().Revision(), before)
 	assert.Same(t, home, r.Home())
 
 	told := make(chan Version, 10)

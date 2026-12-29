@@ -10,21 +10,21 @@ import (
 
 // The limits bind the write only: a larger value that is there already is read, and may shrink.
 const (
-	maxThings       = 4096 // of the connections that are or were listed here
-	maxPluginThings = 1024
+	maxCards        = 4096 // of the connections that are or were listed here
 	maxGroups       = 200
-	maxMembers      = 4096
+	maxMembers      = 4096 // that are in a folder, and as many that are kept out of one
 	maxViews        = 200
 	maxWords        = 32
 	maxTags         = 64 // on a thing
 	maxTagRunes     = 64
-	maxLinks        = 16 // on a thing
+	maxLinks        = 16 // on a thing, and on a folder
 	maxTests        = 16 // in a view
 	maxTestValues   = 16
 	maxSteps        = 2000
 	maxNoteBytes    = 4 << 10
 	maxAddressBytes = 2 << 10 // of a link
 	maxTextBytes    = 256     // of every other text
+	maxIconBytes    = 64      // of the name of an icon
 	maxIDBytes      = 128     // of an operation, and of an id that a client chose
 
 	keptOperations = 1000
@@ -43,6 +43,7 @@ const (
 	fieldCriticality = "criticality"
 	fieldFavourite   = "favourite"
 	fieldPlace       = "place"
+	fieldParent      = "parent"
 )
 
 // value is a field of any type, as a change reads and writes it.
@@ -132,11 +133,19 @@ func (g *Group) field(name string) value {
 		return &g.Icon
 	case fieldPlace:
 		return &g.Place
+	case fieldParent:
+		return &g.Parent
+	case fieldNote:
+		return &g.Note
+	case fieldOwner:
+		return &g.Owner
 	}
 	return nil
 }
 
-func groupFields() []string { return []string{fieldName, fieldColour, fieldIcon, fieldPlace} }
+func groupFields() []string {
+	return []string{fieldName, fieldColour, fieldIcon, fieldPlace, fieldParent, fieldNote, fieldOwner}
+}
 
 func textLimit(name string) int {
 	if name == fieldNote {
@@ -184,18 +193,17 @@ type counted struct {
 
 // overLimits refuses a document in which something is over its limit and larger than it was.
 func overLimits(before, after *document) error {
+	wasIn, wasOut := before.memberCounts()
+	in, out := after.memberCounts()
 	for _, c := range []counted{
 		{len(before.Groups), len(after.Groups), maxGroups, "You can have at most %d folders."},
-		{len(before.Members), len(after.Members), maxMembers, "Your folders can hold at most %d connections in all."},
+		{wasIn, in, maxMembers, "Your folders can hold at most %d connections in all."},
+		{wasOut, out, maxMembers, "Your folders can keep out at most %d connections in all."},
+		{before.cards(after), after.cards(after), maxCards, "You can have at most %d cards."},
 		{len(before.Views), len(after.Views), maxViews, "You can have at most %d views."},
 		{len(before.Words), len(after.Words), maxWords, "You can have at most %d environments."},
 	} {
 		if err := c.refusal(); err != nil {
-			return err
-		}
-	}
-	if len(after.Things) > len(before.Things) {
-		if err := tooManyThings(before, after); err != nil {
 			return err
 		}
 	}
@@ -210,6 +218,9 @@ func overLimits(before, after *document) error {
 			if err := overText(was.field(name).size(), group.field(name).size(), textLimit(name)); err != nil {
 				return err
 			}
+		}
+		if err := (counted{len(was.Links), len(group.Links), maxLinks, "A folder can have at most %d links."}).refusal(); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -241,30 +252,26 @@ func overCardLimits(was, is Marks) error {
 	return counted{len(was.Links), len(is.Links), maxLinks, "A connection can have at most %d links."}.refusal()
 }
 
-// tooManyThings counts the cards of the connections that are or were listed here. Another card does not count: nobody can take it away by its
-// connection.
-func tooManyThings(before, after *document) error {
-	count := func(d *document) (int, map[string]int) {
-		all, of := 0, map[string]int{}
-		for key := range d.at {
-			if _, listed := after.Addresses[key]; listed {
-				all++
-				of[key.Plugin]++
-			}
-		}
-		return all, of
-	}
-	wasAll, was := count(before)
-	all, of := count(after)
-	if err := (counted{wasAll, all, maxThings, "You can have at most %d cards."}).refusal(); err != nil {
-		return err
-	}
-	for plugin, n := range of {
-		if err := (counted{was[plugin], n, maxPluginThings, "One app can have at most %d cards."}).refusal(); err != nil {
-			return err
+// memberCounts are how many connections are in the folders, and how many are kept out of them.
+func (d *document) memberCounts() (int, int) {
+	in := 0
+	for _, member := range d.Members {
+		if member.In {
+			in++
 		}
 	}
-	return nil
+	return in, len(d.Members) - in
+}
+
+// cards counts the connections of which something is said and that are or were listed here. One that only is in a folder has no card, and another one does not count: nobody can take it away by its connection.
+func (d *document) cards(listed *document) int {
+	said := map[ThingID]bool{}
+	for key, marks := range d.Marks {
+		if _, there := listed.Addresses[d.Things[key.ID].address()]; there && marks.said() {
+			said[key.ID] = true
+		}
+	}
+	return len(said)
 }
 
 func tagTooLong(text string) bool { return utf8.RuneCountInString(text) > maxTagRunes }

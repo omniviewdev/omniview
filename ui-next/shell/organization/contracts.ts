@@ -1,4 +1,13 @@
-import type { OrganizationState, SaidPage, SaidCard, CardChange, CardResult } from './types';
+import type {
+  OrganizationState,
+  SaidPage,
+  SaidCard,
+  SaidFolderCard,
+  CardChange,
+  CardConflict,
+  CardResult,
+  CardStep,
+} from './types';
 
 export type OrganizationStore = Omit<OrganizationApi, 'follow'> & {
   readonly getSnapshot: () => OrganizationState;
@@ -31,6 +40,12 @@ export type OrganizationApi = {
   ) => () => void;
   /** The card as it is now. */
   readonly card: (plugin: string, key: string) => Promise<SaidCard>;
+  /** The same for a folder of the host's. */
+  readonly followFolder: (
+    id: string,
+    told: (answer: SaidFolderCard | undefined) => void,
+  ) => () => void;
+  readonly folder: (id: string) => Promise<SaidFolderCard>;
   /** A rejection that `isRefusal` knows wrote nothing. After any other nobody knows, and the same change is sent again. */
   readonly change: (change: CardChange) => Promise<CardResult>;
   /** Takes back the change that made a revision, under an operation of its own. */
@@ -77,3 +92,51 @@ export type SavedCard = {
 
 /** What was not saved after its sheet was closed, and why. */
 export type UnsavedCard = { readonly name: string; readonly reason: string };
+
+/** A folder, and a connection, as the person reads them. */
+export type FolderNamed = { readonly key: string; readonly name: string };
+export type ConnectionNamed = {
+  readonly plugin: string;
+  readonly key: string;
+  readonly name: string;
+};
+
+/** What the host made of a change. Only `saved` wrote something. `taken`: the folder that has the name already. After `unknown` nobody knows: `again` sends the very same change, which is made once. */
+export type FolderAnswer =
+  | { readonly kind: 'saved' }
+  | { readonly kind: 'taken'; readonly folder: string }
+  | { readonly kind: 'conflicts'; readonly conflicts: readonly CardConflict[] }
+  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'unknown'; readonly again: () => Promise<FolderAnswer> };
+
+export type Folders = {
+  readonly follow: OrganizationStore['followFolder'];
+  readonly card: OrganizationStore['folder'];
+  readonly add: (
+    folder: FolderNamed,
+    connections: readonly ConnectionNamed[],
+  ) => Promise<FolderAnswer>;
+  /** Makes a folder with these connections in it. */
+  readonly create: (name: string, connections: readonly ConnectionNamed[]) => Promise<FolderAnswer>;
+  /** Changes what is said of a folder. */
+  readonly save: (folder: FolderNamed, steps: readonly CardStep[]) => Promise<FolderAnswer>;
+  /** Whether it was done. Why not is in a notice. */
+  readonly remove: (folder: FolderNamed, connection: ConnectionNamed) => Promise<boolean>;
+  /** Deletes a folder. `count` is how many connections are in it, and `inside` how many folders. */
+  readonly drop: (
+    folder: FolderNamed & { readonly count: number; readonly inside: number },
+  ) => Promise<boolean>;
+  readonly move: (
+    folder: FolderNamed,
+    side: 'before' | 'after',
+    beside: string,
+  ) => Promise<boolean>;
+  /** Takes back the change of a revision, which was made to `of`. */
+  readonly undo: (revision: number, of: string | undefined) => Promise<void>;
+  /** Tells what was not saved after its sheet was closed. */
+  readonly unsaved: (name: string, reason: string) => void;
+  /** Tells that a folder was not deleted, because the host could not say whether that could be undone. */
+  readonly undeleted: (name: string) => void;
+  /** Tells that the code of the sheets did not come. */
+  readonly unloaded: () => void;
+};

@@ -65,6 +65,23 @@ func TestNobodyButAWindowReadsWhatThePersonOrganized(t *testing.T) {
 	}
 }
 
+func TestAWindowReadsAFolder(t *testing.T) {
+	service := opened(t)
+	_, err := service.Change(organization.As(t.Context(), "person"), organization.Change{Operation: "one", Steps: []organization.Step{
+		{Do: organization.CreateGroup, Group: "g", Value: jsontext.Value(`{"name":"Payments","folder":true}`)},
+	}})
+	require.NoError(t, err)
+	owner := views.New(service, invocation.NewBoundary(nil))
+	for id, name := range map[string]string{"g": "Payments", "gone": ""} {
+		reader, openErr := owner.Reader(t.Context(), window(), viewdata.OrganizationBinding{Read: viewdata.ReadFolder, Folder: id})
+		require.NoError(t, openErr)
+		answer, readErr := reader.Read(t.Context(), false)
+		require.NoError(t, readErr)
+		assert.Equal(t, name, answer.Folder.Name.Value)
+		assert.Equal(t, id == "gone", answer.Folder.Gone)
+	}
+}
+
 func TestAHostWithoutTheStoreSaysSo(t *testing.T) {
 	reader, err := views.New(nil, invocation.NewBoundary(nil)).Reader(t.Context(), window(), viewdata.OrganizationBinding{Read: viewdata.ReadHome})
 	require.NoError(t, err)

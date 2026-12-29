@@ -7,7 +7,7 @@ import type { TabsStore, TabId } from '..';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { PanelStore } from '../core/panel';
 import type { IconName, ButtonTone, ConfirmSubject } from '@omniviewdev/kit';
-import type { OrganizationStore, Cards } from '../organization/contracts';
+import type { OrganizationStore, Cards, Folders } from '../organization/contracts';
 
 export type ConnectionsStore = {
   /** The state. The same object until something in it changes. */
@@ -310,6 +310,8 @@ export type HostConnections = {
   readonly removeFromHome?: ((plugin: string, key: string, name: string) => void) | undefined;
   /** What the person says of each connection, and where it is edited. Absent: nothing can be said. */
   readonly cards?: Cards | undefined;
+  /** What the person does to the folders of the host. Absent: nothing can be done. */
+  readonly folders?: Folders | undefined;
   readonly actions: ConnectionActions;
   /** The sign-ins the host runs for the connections, which the window's dialog shows (`SignInPrompt`). */
   readonly signIns?: SignInsStore | undefined;

@@ -1,0 +1,242 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { NoticesStore } from '../../../shell/core/notices';
+import { connection, organizationStore, saidOf } from '../home/homeTesting';
+import { refusal } from './cardTesting';
+import { createFolders } from './folders';
+
+// What a person does to folders (folders.ts): the change that the host is sent, and what the notice says of it.
+
+const settled = async () =>
+  new Promise((resolve) => {
+    setTimeout(resolve);
+  });
+const a = { plugin: 'acme', key: 'a', name: 'staging' };
+const b = { plugin: 'acme', key: 'b', name: 'production' };
+const k = { plugin: 'keeper', key: 'k', name: 'kept' };
+const lab = { key: 'g_lab', name: 'Lab' };
+
+function made() {
+  const said = saidOf(
+    [a, b, k].map(({ plugin, key, name }) => connection(plugin, key, name)),
+    { folders: [{ ...lab, of: [['acme', 'b']] }] },
+  );
+  const organization = organizationStore({
+    ...said,
+    apps: said.apps.map((app) => (app.plugin === 'keeper' ? { ...app, name: 'Keeper' } : app)),
+    keepers: ['keeper'],
+    revision: 7,
+  });
+  const notify = vi.fn<NoticesStore['notify']>();
+  const folders = createFolders({ organization, notify });
+  const press = async () => {
+    const [notice] = notify.mock.calls.at(-1) ?? [];
+    notice?.actions?.[0]?.run?.({ id: 'n', action: 'undo', event: undefined });
+    await settled();
+  };
+
+  return { folders, organization, notify, press };
+}
+
+describe('connections that are put into a folder', () => {
+  it('go in one change, and the notice undoes it', async () => {
+    const { folders, organization, notify, press } = made();
+    await expect(folders.add(lab, [a, b])).resolves.toEqual({ kind: 'saved' });
+    expect(organization.change).toHaveBeenCalledWith({
+      operation: expect.any(String) as string,
+      seen: 7,
+      steps: [
+        { do: 'addMember', group: 'g_lab', at: 'acme/a' },
+        { do: 'addMember', group: 'g_lab', at: 'acme/b' },
+      ],
+    });
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      severity: 'success',
+      title: 'Added 2 to Lab',
+      detail: undefined,
+    });
+    await press();
+    expect(organization.undo).toHaveBeenCalledWith('undo:9', 9);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Change undone', detail: 'Lab' });
+  });
+
+  it('are named when it is one, and the first of an app that keeps its own folders says where it is not shown', async () => {
+    const { folders, organization, notify } = made();
+    await folders.add(lab, [k]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Added kept to Lab',
+      detail: 'Keeper does not show this folder.',
+    });
+    const { home } = organization.getSnapshot();
+    organization.say({ ...home!, folders: [{ ...lab, rows: [1, 2] }] });
+    await folders.add(lab, [k]);
+    expect(notify.mock.lastCall?.[0].detail).toBeUndefined();
+  });
+
+  it('are told by the name that the folder has now', async () => {
+    const { folders, organization, notify, press } = made();
+    const { home } = organization.getSnapshot();
+    organization.change.mockImplementation(async () => {
+      organization.say({ ...home!, folders: [{ key: 'g_lab', name: 'Workshop', rows: [1] }] });
+      return Promise.resolve({ revision: 9 });
+    });
+    await folders.add(lab, [a]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Added staging to Workshop' });
+    await press();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'Workshop' });
+    await folders.remove(lab, b);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Removed production from Workshop' });
+  });
+
+  it('make the folder in the same change', async () => {
+    const { folders, organization, notify } = made();
+    await folders.create('Pay', [a]);
+    const [{ steps }] = organization.change.mock.lastCall!;
+    expect(steps).toEqual([
+      {
+        do: 'createGroup',
+        group: expect.stringMatching(/^g_/) as string,
+        value: { name: 'Pay', folder: true },
+      },
+      { do: 'addMember', group: steps[0].group, at: 'acme/a' },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Added staging to Pay' });
+    await folders.create('Empty', []);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Created Empty' });
+  });
+});
+
+describe('a change that another window made before', () => {
+  it('is said, with no Undo', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockResolvedValue({ revision: 9, nothing: true });
+    await folders.add(lab, [a]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Nothing changed',
+      detail: 'staging is already in Lab.',
+    });
+    expect(notify.mock.lastCall?.[0].actions).toBeUndefined();
+    await folders.add(lab, [a, b]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'All 2 are already in Lab.' });
+    await folders.remove(lab, b);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'production is not in Lab.' });
+    expect(notify.mock.lastCall?.[0].actions).toBeUndefined();
+  });
+
+  it('in part, counts what this one did', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockResolvedValue({ revision: 9, count: 1 });
+    await folders.add(lab, [a, b]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Added 1 to Lab' });
+  });
+});
+
+describe('an Undo', () => {
+  it('that was made before says so', async () => {
+    const { folders, organization, notify, press } = made();
+    await folders.add(lab, [a]);
+    organization.undo.mockResolvedValue({ revision: 10, again: true });
+    await press();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Already undone', detail: 'Lab' });
+  });
+
+  it('that is pressed again after it was made says so', async () => {
+    const { folders, organization, notify } = made();
+    await folders.add(lab, [a]);
+    const [notice] = notify.mock.lastCall!;
+    const undo = async () => {
+      notice.actions?.[0]?.run?.({ id: 'n', action: 'undo', event: undefined });
+      await settled();
+    };
+
+    await undo();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Change undone' });
+    organization.undo.mockResolvedValue({ revision: 10, again: true });
+    await undo();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Already undone' });
+  });
+
+  it('that nobody answered and is made by the second press is undone', async () => {
+    const { folders, organization, notify, press } = made();
+    await folders.add(lab, [a]);
+    organization.undo.mockRejectedValueOnce(new Error('Failed to fetch'));
+    organization.undo.mockResolvedValue({ revision: 10, again: true });
+    await press();
+    await press();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Change undone' });
+  });
+});
+
+describe('a change that is not made', () => {
+  it('says which folder has the name', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockResolvedValue({
+      revision: 0,
+      conflicts: [{ step: 0, taken: 'g_lab', set: false, revision: 0, by: '' }],
+    });
+    await expect(folders.create('lab', [a])).resolves.toEqual({ kind: 'taken', folder: 'g_lab' });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('is told in the words of the host', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockRejectedValue(refusal('This folder is not there.'));
+    await expect(folders.add(lab, [a])).resolves.toEqual({
+      kind: 'refused',
+      reason: 'This folder is not there.',
+    });
+    await expect(folders.remove(lab, b)).resolves.toBe(false);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      severity: 'error',
+      title: "Couldn't remove production from Lab",
+      detail: 'This folder is not there.',
+      actions: undefined,
+    });
+  });
+
+  it('or nobody knows, is sent again as the same one', async () => {
+    const { folders, organization, notify, press } = made();
+    organization.change.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await expect(folders.remove(lab, b)).resolves.toBe(false);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      detail: 'It is not known whether this was saved.',
+      actions: [{ label: 'Try again' }],
+    });
+    await press();
+    const [[first], [second]] = organization.change.mock.calls;
+    expect(second).toEqual(first);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Removed production from Lab' });
+  });
+});
+
+describe('a folder that is deleted', () => {
+  it('says what stays, with the way back', async () => {
+    const { folders, organization, notify, press } = made();
+    await folders.remove(lab, b);
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'dropMember', group: 'g_lab', at: 'acme/b' },
+    ]);
+    await folders.drop({ ...lab, count: 5, inside: 2 });
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'deleteGroup', group: 'g_lab' },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Deleted Lab',
+      detail: 'Its 5 connections stay. 2 folders in it moved up.',
+      actions: [{ label: 'Undo' }],
+    });
+    await press();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Change undone' });
+    await folders.drop({ ...lab, count: 0, inside: 1 });
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: '1 folder in it moved up.' });
+  });
+
+  it('for good has no Undo', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockResolvedValue({ revision: 9, final: true });
+    await folders.drop({ ...lab, count: 1, inside: 0 });
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      detail: 'Its connection stays. This cannot be undone.',
+      actions: undefined,
+    });
+  });
+});

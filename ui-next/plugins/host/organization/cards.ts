@@ -6,7 +6,8 @@ import { labelOf } from '../../../shell/connections/labels';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import { addListener, tellAll } from '../../../listen';
-import type { Cards, CardTarget, SavedCard } from '../../../shell/organization/contracts';
+import type { Cards, CardTarget } from '../../../shell/organization/contracts';
+import { createUndo, undoAction } from './undo';
 
 // The cards of the window's connections: whether one can be edited here, which one is open (`CardSheet.tsx`), the notice after a change with its Undo, and the favourites that a row's menu changes. Home, the menu of the connection and the palette ask this one part.
 
@@ -45,52 +46,7 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
         : 'here';
   };
 
-  /** Undoes once: a second try is the same operation, so that one that was made is not refused. */
-  const undoOf = (saved: SavedCard) => {
-    const operation = crypto.randomUUID();
-    const detail = clip(saved.name, NAME);
-    // Each notice is its own: two that fold into one would have one Undo for two changes.
-    const tell = (notice: Parameters<typeof notify>[0]): void => {
-      notify({ key: `card:${crypto.randomUUID()}`, initiator: 'user', ...notice });
-    };
-
-    // It stays offered: what is in its way may be undone too.
-    const failed = (title: string, reason: string): void => {
-      tell({
-        severity: 'error',
-        title,
-        detail: reason,
-        actions: [
-          {
-            id: 'undo',
-            label: 'Try again',
-            run: () => {
-              void undo();
-            },
-          },
-        ],
-      });
-    };
-
-    const undo = async (): Promise<void> => {
-      const { revision } = saved;
-      try {
-        if (revision !== undefined) {
-          await organization.undo(operation, revision);
-        }
-      } catch (error) {
-        failed(
-          "Couldn't undo",
-          refusalOf(error) ?? `It is not known whether ${detail} was changed back.`,
-        );
-        return;
-      }
-
-      tell({ severity: 'info', title: 'Change undone', detail });
-    };
-
-    return undo;
-  };
+  const undoOf = createUndo(organization, notify);
 
   return {
     getSnapshot: () => open,
@@ -135,7 +91,7 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
     saved: (saved) => {
       const now = calledNow(saved.plugin, saved.key, saved.name);
       const name = clip(now, NAME);
-      const undo = undoOf({ ...saved, name: now });
+      const { revision } = saved;
       notify({
         key: `card:${crypto.randomUUID()}`,
         severity: 'success',
@@ -143,17 +99,9 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
         detail: saved.final === true ? `${name}. This cannot be undone.` : name,
         initiator: 'user',
         actions:
-          saved.final === true
+          saved.final === true || revision === undefined
             ? undefined
-            : [
-                {
-                  id: 'undo',
-                  label: 'Undo',
-                  run: () => {
-                    void undo();
-                  },
-                },
-              ],
+            : [undoAction(undoOf(revision, name))],
       });
     },
     favourite: async (plugin, key, on) => {

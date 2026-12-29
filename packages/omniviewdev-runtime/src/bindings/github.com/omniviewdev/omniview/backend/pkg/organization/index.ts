@@ -14,6 +14,8 @@ export {
     Conflict,
     Doubt,
     Folder,
+    FolderCard,
+    Last,
     Place,
     Result,
     Row,

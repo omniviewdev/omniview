@@ -32,11 +32,23 @@ func TestAnOrganizationBindingNamesACard(t *testing.T) {
 	assert.NotEqual(t, keyOf(t, windowAudience(), card), keyOf(t, windowAudience(), other))
 }
 
+func TestAnOrganizationBindingNamesAFolder(t *testing.T) {
+	folder := mustDecode(t, organizationHead+`,"read":"folder","folder":"g_1"}`)
+	assert.Equal(t, OrganizationBinding{Read: ReadFolder, Folder: "g_1"}, folder)
+	encoded, err := json.Marshal(folder)
+	require.NoError(t, err)
+	assert.Equal(t, folder, mustDecode(t, string(encoded)))
+	other := mustDecode(t, organizationHead+`,"read":"folder","folder":"g_2"}`)
+	assert.NotEqual(t, keyOf(t, windowAudience(), folder), keyOf(t, windowAudience(), other))
+}
+
 func TestAnOrganizationBindingIsRefusedWithoutItsValues(t *testing.T) {
 	for members, field := range map[string]string{
 		``: "read", `,"read":"SENTINEL"`: "read", `,"read":"home","page":-1`: "page", `,"read":"home","page":128`: "page",
 		`,"read":"home","page":"1"`: "page", `,"read":"home","plugin":"SENTINEL"`: "plugin", `,"read":"home","connection":"SENTINEL"`: "connection",
 		`,"read":"card"`: "plugin", `,"read":"card","plugin":"SENTINEL"`: "connection", `,"read":"card","plugin":"a","connection":"SENTINEL","page":1`: "page",
+		`,"read":"folder"`: "folder", `,"read":"folder","folder":"SENTINEL","plugin":"a"`: "plugin", `,"read":"folder","folder":"SENTINEL","page":1`: "page",
+		`,"read":"home","folder":"SENTINEL"`: "folder", `,"read":"card","plugin":"a","connection":"b","folder":"SENTINEL"`: "folder",
 	} {
 		_, err := Decode([]byte(organizationHead + members + `}`))
 		require.Error(t, err, members)

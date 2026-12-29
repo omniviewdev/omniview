@@ -16,6 +16,8 @@ export type ValuePickerOption = {
   readonly label: string;
   /** A second line under the label, muted: a count, an identifier. The search reads it. When any option has a second line (this, or a reason), every row is two lines high. */
   readonly description?: string | undefined;
+  /** Whether the second line is in the code face, for an identifier or a figure. Default true; `false` for words. */
+  readonly mono?: boolean | undefined;
   /**
    * Why the option cannot be chosen. It stays in the list and the arrows reach it, it is `aria-disabled` and never chosen, and the reason is what the row says in its second line (in the place of
    * its description) and in its tooltip; the search reads the reason, not the description. Print the same reason where the user reads the page (design P2, 04 DR1). An empty reason is no reason.

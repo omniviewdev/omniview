@@ -89,11 +89,17 @@ func (d *document) saidAt(at place) (jsontext.Value, error) {
 	case tableMarks:
 		row := d.Marks[rowOf[ThingID](at)]
 		if link, there := row.Links[strings.TrimPrefix(at.Part, partLink)]; there {
-			return json.Marshal(map[string]string{"title": link.Title, "address": link.Address}, json.Deterministic(true))
+			return linkSaid(link)
 		}
 		return saidBy(row.field(at.Part))
 	case tableGroups:
 		row := d.Groups[rowOf[string](at)]
+		if id, isLink := strings.CutPrefix(at.Part, partLink); isLink {
+			if link, there := row.Links[id]; there {
+				return linkSaid(link)
+			}
+			return nil, nil
+		}
 		return saidBy(row.field(at.Part))
 	case tableWords:
 		if row, there := d.Words[rowOf[WordID](at)]; there {
@@ -107,6 +113,10 @@ func (d *document) saidAt(at place) (jsontext.Value, error) {
 		}
 	}
 	return nil, nil
+}
+
+func linkSaid(link Link) (jsontext.Value, error) {
+	return json.Marshal(map[string]string{"title": link.Title, "address": link.Address}, json.Deterministic(true))
 }
 
 func saidBy(field value) (jsontext.Value, error) {
@@ -147,6 +157,10 @@ func (d *document) look(at place) (jsontext.Value, Stamp, bool, error) {
 		row, there := d.Groups[rowOf[string](at)]
 		if at.Part == "" {
 			return imageOf(row, none, there)
+		}
+		if key, isLink := strings.CutPrefix(at.Part, partLink); isLink {
+			link, linked := row.Links[key]
+			return imageOf(link, link.Stamp, linked)
 		}
 		return lookAtField(row.field(at.Part), there)
 	case tableMarks:
@@ -202,6 +216,11 @@ func (g *Group) notOf(revision uint64) Stamp {
 	for _, name := range groupFields() {
 		if field := g.field(name); field.stamp().Said != 0 && !field.stamp().wrote(revision) {
 			stamp = newer(stamp, field.stamp())
+		}
+	}
+	for _, link := range g.Links {
+		if !link.Stamp.wrote(revision) {
+			stamp = newer(stamp, link.Stamp)
 		}
 	}
 	return stamp
@@ -286,10 +305,18 @@ func (d *draft) undo(revision uint64) error {
 			return fmt.Errorf("undo a change: %w", err)
 		}
 	}
-	if err := d.orphans(cells); err != nil {
+	if err := d.orphans(cells, revision); err != nil {
 		return err
 	}
-	return d.allThere(cells, revision)
+	if err := d.allThere(cells, revision); err != nil {
+		return err
+	}
+	if _, err := d.judged(nil); err != nil {
+		if later := d.base.laterThere(revision); later.Rev != 0 {
+			return laterThan(later)
+		} // It was so before: another build stored it.
+	}
+	return nil
 }
 
 // allThere says that what the places of an undo need was not taken away after the change.
@@ -300,6 +327,9 @@ func (d *draft) allThere(cells []cell, revision uint64) error {
 			if table == tableWords && gone.Rev == 0 {
 				d.had[rowOf[ThingID](cells[j].place)] = true
 				continue
+			}
+			if cells[j].Table == tableGroups && gone.Rev == 0 {
+				continue // It stood in one that was not there: at the top.
 			}
 			return laterThan(gone)
 		}
@@ -325,7 +355,8 @@ func (d *document) foreign(at place) bool {
 	case tableViews:
 		return holdsUnknown(reflect.ValueOf(d.Views[rowOf[string](at)]))
 	case tableGroups:
-		return at.Part == "" && holdsUnknown(reflect.ValueOf(d.Groups[rowOf[string](at)]))
+		row := d.Groups[rowOf[string](at)]
+		return at.Part == "" && holdsUnknown(reflect.ValueOf(row)) || holdsUnknown(reflect.ValueOf(row.Links[strings.TrimPrefix(at.Part, partLink)]))
 	case tableMarks:
 		row := d.Marks[rowOf[ThingID](at)]
 		return holdsUnknown(reflect.ValueOf(row.Tags[strings.TrimPrefix(at.Part, partTag)])) ||
@@ -388,6 +419,10 @@ func (d *draft) missing(c *cell) (string, string) {
 	case tableViews:
 		if group := d.doc.Views[rowOf[string](c.place)].Group; group != "" && !d.doc.group(group) {
 			return tableGroups, group
+		}
+	case tableGroups:
+		if parent := d.doc.Groups[rowOf[string](c.place)].Parent; parent.Set && !d.doc.group(parent.Value) {
+			return tableGroups, parent.Value
 		}
 	case tableMarks:
 		key := rowOf[ThingID](c.place)
@@ -458,8 +493,10 @@ func (d *document) stands(c *cell, change *undoable) error {
 	return laterThan(Stamp{Rev: 0, Said: 0, At: time.Time{}, By: "", Unknown: nil})
 }
 
-// orphans refuses an undo that takes away a thing, a group or a word that a later change came to need, and takes away the card that nothing is left on.
-func (d *draft) orphans(cells []cell) error {
+// orphans refuses an undo that takes away a group or a word that a later change came to need, and takes away the card that nothing is left on. The record of a connection that is still needed
+// stays: it says nothing, so no undo fails for it.
+func (d *draft) orphans(cells []cell, revision uint64) error {
+	taken := map[ThingID]bool{}
 	for i := range cells {
 		if cells[i].Before != nil || cells[i].Part != "" {
 			continue
@@ -467,7 +504,7 @@ func (d *draft) orphans(cells []cell) error {
 		var needed Stamp
 		switch cells[i].Table {
 		case tableThings:
-			needed = d.releaseThing(ThingID(cells[i].Key))
+			taken[ThingID(cells[i].Key)] = true
 		case tableGroups:
 			needed = d.neededGroup(rowOf[string](cells[i].place).ID)
 		case tableWords:
@@ -477,25 +514,44 @@ func (d *draft) orphans(cells []cell) error {
 			return laterThan(needed)
 		}
 	}
+	if len(taken) == 0 {
+		return nil
+	}
+	needed := d.neededThings(revision)
+	for id := range taken {
+		if row, there := d.base.Things[id]; there && needed[id] {
+			d.doc.Things[id], d.doc.at[row.address()] = row, id
+			delete(taken, id)
+		}
+	}
+	maps.DeleteFunc(d.doc.Marks, func(key rowKey[ThingID], _ Marks) bool { return taken[key.ID] })
 	return nil
 }
 
-// releaseThing takes away what is left of the marks of a thing that is gone. The answer is the newest stamp of what another change said of it.
-func (d *draft) releaseThing(id ThingID) Stamp {
-	var needed Stamp
+// neededThings are the things that an undo leaves: another change said something of them, they are in a folder, or another change that can be undone wrote at them.
+func (d *draft) neededThings(revision uint64) map[ThingID]bool {
+	needed := map[ThingID]bool{}
 	for key, marks := range d.doc.Marks {
-		if key.ID != id {
-			continue
+		if marks.newest().Rev != 0 {
+			needed[key.ID] = true
 		}
-		if stamp := marks.newest(); stamp.Rev != 0 {
-			needed = newer(needed, stamp)
-			continue
-		}
-		delete(d.doc.Marks, key)
 	}
-	for key, member := range d.doc.Members {
-		if key.Thing == id {
-			needed = newer(needed, member.Stamp)
+	for key := range d.doc.Members {
+		needed[key.Thing] = true
+	}
+	for i := range d.base.Undo {
+		if d.base.Undo[i].Revision == revision {
+			continue
+		}
+		for j := range d.base.Undo[i].Cells {
+			switch c := &d.base.Undo[i].Cells[j]; c.Table {
+			case tableThings:
+				needed[ThingID(c.Key)] = true
+			case tableMarks:
+				needed[rowOf[ThingID](c.place).ID] = true
+			case tableMembers:
+				needed[memberOf(c.place).Thing] = true
+			}
 		}
 	}
 	return needed
@@ -514,6 +570,11 @@ func (d *draft) neededGroup(id string) Stamp {
 	for _, view := range d.doc.Views {
 		if view.Group == id {
 			needed = newer(needed, view.Stamp)
+		}
+	}
+	for _, group := range d.doc.Groups {
+		if group.Parent.Set && group.Parent.Value == id {
+			needed = newer(needed, group.Parent.Stamp)
 		}
 	}
 	return needed
@@ -554,8 +615,16 @@ func (d *draft) restore(c *cell) error {
 		if c.Part == "" {
 			return restoreRow(d.doc.Groups, key, c, d.restampGroup)
 		}
-		row := d.doc.Groups[key]
-		err := d.restoreField(row.field(c.Part), c)
+		row, there := d.doc.Groups[key]
+		if !there {
+			return nil // The change made the group and deleted it: no part of it comes back alone.
+		}
+		var err error
+		if id, isLink := strings.CutPrefix(c.Part, partLink); isLink {
+			row.Links, err = d.restoreLink(row.Links, id, c)
+		} else {
+			err = d.restoreField(row.field(c.Part), c)
+		}
 		d.doc.Groups[key] = row
 		return err
 	case tableMarks:
@@ -574,6 +643,16 @@ func (d *draft) restampGroup(row *Group, key rowKey[string]) {
 	if row.Rule.Stamp.Rev != 0 {
 		row.Rule.restamp(d.by.Rev)
 	}
+	for id, link := range row.Links {
+		link.Stamp.Rev = d.by.Rev
+		row.Links[id] = link
+	}
+}
+
+func (d *draft) restoreLink(links map[string]Link, id string, c *cell) (map[string]Link, error) {
+	out := table(maps.Clone(links))
+	err := restoreRow(out, id, c, func(link *Link, _ string) { link.Stamp.Rev = d.by.Rev })
+	return out, err
 }
 
 func (d *draft) restoreThing(c *cell) error {
@@ -624,8 +703,7 @@ func (d *draft) restoreMark(c *cell) error {
 		row.Tags = table(maps.Clone(row.Tags))
 		err = restoreRow(row.Tags, name, c, func(tag *Tag, _ string) { tag.Stamp.Rev = d.by.Rev })
 	} else if id, isLink := strings.CutPrefix(c.Part, partLink); isLink {
-		row.Links = table(maps.Clone(row.Links))
-		err = restoreRow(row.Links, id, c, func(link *Link, _ string) { link.Stamp.Rev = d.by.Rev })
+		row.Links, err = d.restoreLink(row.Links, id, c)
 	} else {
 		err = d.restoreField(row.field(c.Part), c)
 	}
@@ -641,12 +719,12 @@ func (d *draft) record(id, steps string) bool {
 			_, there := d.doc.stampAt(d.cells[i].place)
 			d.cells[i].Gone = !there
 		}
-		undo := undoable{Revision: d.by.Rev, At: d.by.At, By: d.by.By, Cells: d.cells, Unknown: nil}
-		if kept = undo.size() <= keptUndoBytes; kept {
+		undo := undoable{Revision: d.by.Rev, At: d.by.At, By: d.by.By, Cells: d.cells, Did: d.did, Undoes: d.undoes, Unknown: nil}
+		if kept = undo.size() <= keptUndoBytes; kept && len(d.cells) != 0 {
 			d.doc.Undo = trimUndo(append(slices.Clone(d.doc.Undo), undo))
 		}
 		d.doc.Operations = append(slices.Clone(d.doc.Operations), operation{
-			ID: id, Revision: d.by.Rev, Steps: steps, Made: d.made, Kept: kept, Unknown: nil,
+			ID: id, Revision: d.by.Rev, Steps: steps, Made: d.made, Kept: kept, Nothing: len(d.cells) == 0, Unknown: nil,
 		})
 		if over := len(d.doc.Operations) - keptOperations; over > 0 {
 			d.doc.Forgotten = d.doc.Operations[over-1].Revision

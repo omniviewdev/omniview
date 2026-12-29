@@ -1,16 +1,32 @@
-import { useMenu, type MenuItem } from '@omniviewdev/kit';
+import { ConfirmDialog, useMenu, type MenuItem, type PageHeaderMenuItem } from '@omniviewdev/kit';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
-import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../../shell';
+import {
+  clip,
+  copyToClipboard,
+  dispositionOf,
+  platformOf,
+  type ModifierEvent,
+} from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
 import { editIdentityItem } from '../connections';
 import { type HostConnections } from '../../../shell/connections/contracts';
 import { type ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
-import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
+import {
+  Home,
+  rowOfMenu,
+  type HomeAnnouncement,
+  type HomeConnectionRow,
+  type HomeFolder,
+  type HomeProps,
+} from './Home';
 import { homeEntriesOf, homeModelOf, rowKeeper } from './homeModel';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
+import type FolderPlace from '../organization/FolderPlace';
+import type { FolderWork } from '../organization/FolderPlace';
+import { staysWords } from '../organization/folders';
 import type { OrganizationState } from '../../../shell/organization/types';
 import { useReadAgain } from './readAgain';
 import {
@@ -198,8 +214,146 @@ export function HomeContent({
     setSaid((before) => ({ serial: (before?.serial ?? 0) + 1, text }));
   }, []);
 
+  // What a person does to the folders. The code of the sheets comes with the first one.
+  const folders =
+    organized.phase === 'ready' && organized.home !== undefined ? connections?.folders : undefined;
+  const [work, setWork] = useState<FolderWork>();
+  const [Place, setPlace] = useState<typeof FolderPlace>();
+  const [deleting, setDeleting] = useState<HomeFolder>();
+  const begin = (next: FolderWork): void => {
+    setWork(next);
+    if (Place === undefined) {
+      import('../organization/FolderPlace')
+        .then((module) => {
+          const { default: place } = module;
+          setPlace(() => place);
+        })
+        .catch(() => {
+          setWork(undefined);
+          connections?.folders?.unloaded();
+        });
+    }
+  };
+
+  const own = model.folders.filter(({ keeper }) => keeper === undefined);
+  const countOf = ({ rows, waiting, unlisted }: HomeFolder): number =>
+    rows.length + waiting + unlisted;
+  const drop = (folder: HomeFolder): void => {
+    void folders?.drop({
+      key: folder.key,
+      name: folder.name,
+      count: countOf(folder),
+      inside: own.filter(({ parent }) => parent === folder.key).length,
+    });
+  };
+
+  const folderItemsOf = (folder: HomeFolder): readonly MenuItem[] | undefined => {
+    const { keeper, name } = folder;
+    if (keeper !== undefined) {
+      return [
+        {
+          kind: 'action',
+          id: 'edit',
+          label: `Edit in ${keeper.name}`,
+          onSelect: () => {
+            onOpenPlugin(keeper.plugin, undefined);
+          },
+        },
+      ];
+    }
+
+    if (folders === undefined) {
+      return undefined;
+    }
+
+    const beside = own.filter(({ parent }) => parent === folder.parent);
+    const place = beside.findIndex(({ key }) => key === folder.key);
+    const move = (id: string, label: string, by: -1 | 1): MenuItem => {
+      const other = beside[place + by];
+      return {
+        kind: 'action',
+        id,
+        label,
+        disabled: other === undefined,
+        onSelect: () => {
+          if (other !== undefined) {
+            void folders.move(folder, by < 0 ? 'before' : 'after', other.key).then((done) => {
+              if (done) {
+                tell(
+                  `${name} moved to position ${String(place + by + 1)} of ${String(beside.length)}`,
+                );
+              }
+            });
+          }
+        },
+      };
+    };
+
+    const opens = (id: 'add' | 'rename' | 'edit', label: string): MenuItem => ({
+      kind: 'action',
+      id,
+      label,
+      onSelect: () => {
+        begin({ do: id, folder });
+      },
+    });
+    return [
+      opens('add', 'Add connections…'),
+      opens('rename', 'Rename'),
+      opens('edit', 'Edit folder…'),
+      move('up', 'Move up', -1),
+      move('down', 'Move down', 1),
+      { kind: 'separator', id: 'delete-separator' },
+      {
+        kind: 'action',
+        id: 'delete',
+        label: 'Delete folder',
+        destructive: true,
+        onSelect: () => {
+          // It asks only where there is no way back, so it deletes nothing that the host cannot say that of.
+          folders.card(folder.key).then(
+            ({ final }) => {
+              if (final === true) {
+                setDeleting(folder);
+              } else {
+                drop(folder);
+              }
+            },
+            () => {
+              folders.undeleted(folder.name);
+            },
+          );
+        },
+      },
+    ];
+  };
+
+  const commands: readonly PageHeaderMenuItem[] | undefined =
+    folders === undefined
+      ? undefined
+      : [
+          ...(model.undo === undefined
+            ? []
+            : [
+                {
+                  id: 'undo',
+                  label: model.undo.label,
+                  onSelect: () => {
+                    void folders.undo(model.undo!.revision, model.undo!.of);
+                  },
+                },
+              ]),
+          {
+            id: 'new-folder',
+            label: 'New folder…',
+            onSelect: () => {
+              begin({ do: 'new' });
+            },
+          },
+        ];
+
   const editIdentity = connections?.identity?.open;
-  const itemsOf = (row: HomeConnectionRow): readonly MenuItem[] => {
+  const itemsOf = (row: HomeConnectionRow, inside: string | undefined): readonly MenuItem[] => {
     const copy: MenuItem = {
       kind: 'action',
       id: 'copy-name',
@@ -212,7 +366,33 @@ export function HomeContent({
     };
     const where = connections?.cards?.where(row.plugin);
     const isFavourite = model.favourites.rows.some(({ id }) => id === row.id);
-    const card: readonly MenuItem[] =
+    const folder = own.find(({ key }) => key === inside);
+    const filing: readonly MenuItem[] =
+      folders === undefined
+        ? []
+        : [
+            {
+              kind: 'action',
+              id: 'add-to-folder',
+              label: 'Add to folder…',
+              onSelect: () => {
+                begin({ do: 'file', connection: row });
+              },
+            },
+            ...(folder === undefined
+              ? []
+              : [
+                  {
+                    kind: 'action' as const,
+                    id: 'remove-from-folder',
+                    label: `Remove from ${clip(folder.name, 40)}`,
+                    onSelect: () => {
+                      void folders.remove(folder, row);
+                    },
+                  },
+                ]),
+          ];
+    const said: readonly MenuItem[] =
       where === undefined
         ? []
         : where === 'app'
@@ -254,6 +434,7 @@ export function HomeContent({
                 },
               },
             ];
+    const card = [...said, ...filing];
     const remove = row.removable === true ? connections?.removeFromHome : undefined;
     if (row.closed === true) {
       return remove === undefined
@@ -316,11 +497,16 @@ export function HomeContent({
     [model],
   );
   const menu = useMenu((contextKey) => {
-    const row = contextKey === undefined ? undefined : model.rows.get(contextKey);
-    return row === undefined ? undefined : itemsOf(row);
+    const { id, folder } = rowOfMenu(contextKey ?? '');
+    const row = model.rows.get(id);
+    return row === undefined ? undefined : itemsOf(row, folder);
   }, starting);
+  const folderMenu = useMenu((contextKey) => {
+    const folder = model.folders.find(({ key }) => key === contextKey);
+    return folder === undefined ? undefined : folderItemsOf(folder);
+  }, '');
 
-  return (
+  const page = (
     <Home
       entries={offered}
       model={asked ? NO_MODEL : model}
@@ -333,6 +519,8 @@ export function HomeContent({
         .join(', ')}
       empty={empty}
       menu={menu}
+      folderMenu={folders === undefined ? undefined : folderMenu}
+      commands={asked ? undefined : commands}
       announcement={said}
       onOpenPlugin={onOpenPlugin}
       onAddPlugin={onAddPlugin}
@@ -348,6 +536,39 @@ export function HomeContent({
           : null
       }
     />
+  );
+  return (
+    <>
+      {page}
+      {work === undefined || Place === undefined || connections?.folders === undefined ? null : (
+        <Place
+          work={work}
+          connections={model.groups.flatMap(({ rows }) => rows)}
+          folders={model.folders}
+          actions={connections.folders}
+          onClose={() => {
+            setWork(undefined);
+          }}
+        />
+      )}
+      {deleting === undefined ? null : (
+        <ConfirmDialog
+          title={`Delete "${deleting.name}"`}
+          message={['This cannot be undone.', staysWords(countOf(deleting))]
+            .filter(Boolean)
+            .join(' ')}
+          confirmLabel="Delete"
+          tone="danger"
+          onConfirm={() => {
+            setDeleting(undefined);
+            drop(deleting);
+          }}
+          onCancel={() => {
+            setDeleting(undefined);
+          }}
+        />
+      )}
+    </>
   );
 }
 

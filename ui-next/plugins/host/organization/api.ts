@@ -3,7 +3,12 @@ import { openWhenFree } from '../../../../packages/omniviewdev-runtime/src/viewd
 // The service and the view are the host's own, and not exported from the runtime that plugins import.
 import * as Organization from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/organization/desktop/service';
 import type { OrganizationApi } from '../../../shell/organization/contracts';
-import type { CardResult, SaidCard, SaidPage } from '../../../shell/organization/types';
+import type {
+  CardResult,
+  SaidCard,
+  SaidFolderCard,
+  SaidPage,
+} from '../../../shell/organization/types';
 
 /** Follows the answer of one binding. */
 function follow<T>(
@@ -67,6 +72,11 @@ export const organizationHost: OrganizationApi = {
     follow<{ readonly card: SaidCard }>({ read: 'card', plugin, connection: key }, (answer) => {
       told(answer?.card);
     }),
+  followFolder: (id, told) =>
+    follow<{ readonly folder: SaidFolderCard }>({ read: 'folder', folder: id }, (answer) => {
+      told(answer?.folder);
+    }),
+  folder: async (id) => (await Organization.Folder(id)) as unknown as SaidFolderCard,
   card: async (plugin, key) => (await Organization.Card(plugin, key)) as unknown as SaidCard,
   change: async (change) =>
     (await Organization.Change(

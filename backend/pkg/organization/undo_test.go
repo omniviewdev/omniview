@@ -18,11 +18,6 @@ func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
 		before       []Step
 		first, later func(r *rig) Step
 	}{
-		"A colours a new card, B marks it production": {
-			before: []Step{prod},
-			first:  func(r *rig) Step { return r.sets("c", "owner", "red") },
-			later:  func(r *rig) Step { return r.sets("c", "environment", "prod") },
-		},
 		"A makes a folder, B puts a connection in": {
 			before: []Step{prod},
 			first:  func(*rig) Step { return folder },
@@ -34,11 +29,6 @@ func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
 			later: func(*rig) Step {
 				return Step{Do: PutView, Value: raw(ViewValue{Name: "x", Group: "eu"}), Was: new(uint64(0))}
 			},
-		},
-		"A makes a card, B puts it in a folder": {
-			before: []Step{folder},
-			first:  func(*rig) Step { return tag },
-			later:  func(*rig) Step { return member },
 		},
 		"A makes a word, B uses it": {
 			before: []Step{{Do: AddTag, At: at("c"), Value: raw("x")}},

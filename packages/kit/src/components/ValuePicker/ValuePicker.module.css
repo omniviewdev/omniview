@@ -282,8 +282,22 @@
     line-height: var(--ov-lh-16);
   }
 
+  .description[data-ov-face='ui'] {
+    font-family: var(--ov-font-ui);
+  }
+
   .option[aria-disabled='true'] .description {
     color: var(--ov-fg-disabled);
+  }
+
+  /* The arrows come to one that cannot be chosen, as in a menu: the ring alone says where they are, so that why it cannot be chosen is read on the island's own ground. */
+  .option[aria-disabled='true'][data-ov-active] {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  .option[aria-disabled='true'][data-ov-active] .description {
+    color: var(--ov-fg-muted);
   }
 
   /* The mark of a choice (the mock's `.cb`): a 16 px box with the radius of a control, the island fill and the raised edge; the accent, edge and all,

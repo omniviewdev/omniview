@@ -104,15 +104,22 @@ type Link struct {
 
 // Group is a set of things. One with a place is a folder on Home.
 type Group struct {
-	ID      string        `json:"-"`
-	Source  Source        `json:"-"`
-	Name    Field[string] `json:"name,omitzero"`
-	Colour  Field[string] `json:"colour,omitzero"`
-	Icon    Field[string] `json:"icon,omitzero"`
-	Place   Field[Order]  `json:"place,omitzero"`
-	Rule    Field[[]Test] `json:"rule,omitzero"`  // carried only: no step of this build writes one
-	Alias   string        `json:"alias,omitzero"` // the id of the folder that it was
-	Unknown Unknown       `json:",embed"`
+	ID     string        `json:"-"`
+	Source Source        `json:"-"`
+	Name   Field[string] `json:"name,omitzero"`
+	Colour Field[string] `json:"colour,omitzero"`
+	Icon   Field[string] `json:"icon,omitzero"`
+	Place  Field[Order]  `json:"place,omitzero"`
+	Rule   Field[[]Test] `json:"rule,omitzero"`  // carried only: no step of this build writes one
+	Alias  string        `json:"alias,omitzero"` // the id of the folder that it was
+	// Parent is the id of the folder that it stands in. A reader makes sense of what is there (parents): no document is refused for it.
+	Parent Field[string]   `json:"parent,omitzero"`
+	Note   Field[string]   `json:"note,omitzero"`
+	Owner  Field[string]   `json:"owner,omitzero"`
+	Links  map[string]Link `json:"links,omitempty"` // by id
+	// From is the plugin whose folder it was, and Alias its id there: reserved for the move of what a plugin keeps.
+	From    string  `json:"from,omitzero"`
+	Unknown Unknown `json:",embed"`
 }
 
 // Test is one condition of a rule or a view.

@@ -91,7 +91,6 @@ func TestAPluginThatKeepsItsCardsIsNotChangedHere(t *testing.T) {
 	r.keepers = []string{"keeper"}
 	r.restart()
 	r.Listed("keeper", []Listed{{Connection: "c", Name: "c"}})
-	group := r.must("ann", Step{Do: CreateGroup, Value: raw(map[string]any{"name": "Mine", "folder": true})}).Made[0]
 	key := &AddressKey{Plugin: "keeper", Connection: "c"}
 	require.NoError(t, r.PutAway(as("ann"), "keeper", "gone", true))
 	r.Lay("keeper", Rows{Favourites: []string{"gone"}}, nil)
@@ -105,9 +104,8 @@ func TestAPluginThatKeepsItsCardsIsNotChangedHere(t *testing.T) {
 		"a tag":              {Do: AddTag, At: key, Value: raw("x")},
 		"a link":             {Do: PutLink, At: key, Value: raw(map[string]string{"title": "x", "address": "https://x.example"})},
 		"a favourite":        {Do: Set, At: key, Field: "favourite", Value: raw(true), Was: new(uint64(0))},
-		"a member":           {Do: AddMember, Group: group, At: key},
 		"one with an id":     {Do: AddTag, Thing: thing, Value: raw("x")},
-		"a member by its id": {Do: AddMember, Group: group, Thing: thing},
+		"a favourite's move": {Do: Move, Thing: thing, Beside: string(thing), Value: raw("after")},
 	} {
 		_, err := r.change("ann", Step{Do: AddTag, At: at("c"), Value: raw("with it")}, step)
 		var refusal RefusalError

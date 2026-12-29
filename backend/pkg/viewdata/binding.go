@@ -163,12 +163,14 @@ type ProblemsBinding struct {
 	Limit int
 }
 
-// OrganizationBinding is one page of Home, or one card: what the host says of the connections as a person organized them. Only a window of the host reads it.
+// OrganizationBinding is one page of Home, the card of one connection, or that of one folder: what the host says of the connections as a person organized them. Only a window of the host reads it.
 type OrganizationBinding struct {
-	// Read names what is read: [ReadHome] or [ReadCard].
+	// Read names what is read: [ReadHome], [ReadCard] or [ReadFolder].
 	Read string
 	// Plugin and Connection name the connection of a card, and are empty for Home.
 	Plugin, Connection string
+	// Folder is the id of a folder of the host's own, and empty for the others.
+	Folder string
 	// Page is counted from zero. The answer says how many there are.
 	Page int
 }
@@ -178,6 +180,8 @@ const (
 	ReadHome = "home"
 	// ReadCard is what the person said of one connection.
 	ReadCard = "card"
+	// ReadFolder is what the person said of one folder.
+	ReadFolder = "folder"
 )
 
 // ActionTarget is what a read action runs on. It carries the members of an action request's target and no other, so the scope of the action says which are present:
@@ -306,11 +310,12 @@ type organizationWire struct {
 
 	Plugin     string `json:"plugin,omitempty"`
 	Connection string `json:"connection,omitempty"`
+	Folder     string `json:"folder,omitempty"`
 	Page       int    `json:"page,omitzero"`
 }
 
 func (b OrganizationBinding) wire() organizationWire {
-	return organizationWire{Binding: BindingVersion, Source: SourceOrganization, Read: b.Read, Plugin: b.Plugin, Connection: b.Connection, Page: b.Page}
+	return organizationWire{Binding: BindingVersion, Source: SourceOrganization, Read: b.Read, Plugin: b.Plugin, Connection: b.Connection, Folder: b.Folder, Page: b.Page}
 }
 
 func (b ResourcesBinding) wire() resourcesWire {

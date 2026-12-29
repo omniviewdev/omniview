@@ -425,6 +425,11 @@ export class Conflict {
      * is of the system that is there now. The members after it are empty.
      */
     "doubt"?: Doubt;
+
+    /**
+     * Taken is the folder that stands beside and has the name already. The members after it are empty.
+     */
+    "taken"?: string;
     "set": boolean;
     "value"?: jsontext$0.Value;
     "revision": number;
@@ -496,6 +501,12 @@ export class Folder {
     "keeper"?: string;
     "ruled"?: boolean;
 
+    /**
+     * Parent is the folder that it is shown in, and Noted says that there is a note: Folder reads it.
+     */
+    "parent"?: string;
+    "noted"?: boolean;
+
     /** Creates a new Folder instance. */
     constructor($$source: Partial<Folder> = {}) {
         if (!("rows" in $$source)) {
@@ -521,6 +532,150 @@ export class Folder {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
         }
         return new Folder($$parsedSource as Partial<Folder>);
+    }
+}
+
+/**
+ * FolderCard is everything that the person said of a folder, with who said each of it and when. Its connections are on Home.
+ */
+export class FolderCard {
+    /**
+     * Revision is that of what the card was made of: a change that is made of it says it as what it saw.
+     */
+    "revision": number;
+
+    /**
+     * Locked says why nothing can be changed now, if it cannot.
+     */
+    "locked"?: string;
+
+    /**
+     * Gone says that the folder is not there, and then nothing else is said.
+     */
+    "gone"?: boolean;
+
+    /**
+     * Final says that its deletion would be too large to be undone.
+     */
+    "final"?: boolean;
+    "name": CardField;
+    "colour": CardField;
+    "icon": CardField;
+    "parent": CardField;
+    "note": CardField;
+    "owner": CardField;
+
+    /**
+     * Links are in the order of their letters.
+     */
+    "links": CardLink[];
+
+    /** Creates a new FolderCard instance. */
+    constructor($$source: Partial<FolderCard> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("name" in $$source)) {
+            this["name"] = (new CardField());
+        }
+        if (!("colour" in $$source)) {
+            this["colour"] = (new CardField());
+        }
+        if (!("icon" in $$source)) {
+            this["icon"] = (new CardField());
+        }
+        if (!("parent" in $$source)) {
+            this["parent"] = (new CardField());
+        }
+        if (!("note" in $$source)) {
+            this["note"] = (new CardField());
+        }
+        if (!("owner" in $$source)) {
+            this["owner"] = (new CardField());
+        }
+        if (!("links" in $$source)) {
+            this["links"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderCard instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderCard {
+        const $$createField4_0 = $$createType1;
+        const $$createField5_0 = $$createType1;
+        const $$createField6_0 = $$createType1;
+        const $$createField7_0 = $$createType1;
+        const $$createField8_0 = $$createType1;
+        const $$createField9_0 = $$createType1;
+        const $$createField10_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("name" in $$parsedSource) {
+            $$parsedSource["name"] = $$createField4_0($$parsedSource["name"]);
+        }
+        if ("colour" in $$parsedSource) {
+            $$parsedSource["colour"] = $$createField5_0($$parsedSource["colour"]);
+        }
+        if ("icon" in $$parsedSource) {
+            $$parsedSource["icon"] = $$createField6_0($$parsedSource["icon"]);
+        }
+        if ("parent" in $$parsedSource) {
+            $$parsedSource["parent"] = $$createField7_0($$parsedSource["parent"]);
+        }
+        if ("note" in $$parsedSource) {
+            $$parsedSource["note"] = $$createField8_0($$parsedSource["note"]);
+        }
+        if ("owner" in $$parsedSource) {
+            $$parsedSource["owner"] = $$createField9_0($$parsedSource["owner"]);
+        }
+        if ("links" in $$parsedSource) {
+            $$parsedSource["links"] = $$createField10_0($$parsedSource["links"]);
+        }
+        return new FolderCard($$parsedSource as Partial<FolderCard>);
+    }
+}
+
+/**
+ * Last is the newest change of the person that is no undo and that no undo took back.
+ */
+export class Last {
+    "revision": number;
+
+    /**
+     * Verb is a word of the code, empty when nobody noted what the change did.
+     */
+    "verb"?: string;
+    "count"?: number;
+
+    /**
+     * Name is that of the folder, as it is now, or was when it was deleted.
+     */
+    "name"?: string;
+
+    /**
+     * Plugin, Key and Called are of the connection, when the change was of one alone.
+     */
+    "plugin"?: string;
+    "key"?: string;
+    "called"?: string;
+
+    /** Creates a new Last instance. */
+    constructor($$source: Partial<Last> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Last instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Last {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Last($$parsedSource as Partial<Last>);
     }
 }
 
@@ -598,6 +753,16 @@ export class Result {
      * Final says that the change is too large to be undone.
      */
     "final"?: boolean;
+
+    /**
+     * Nothing says that all of it was so before: there is nothing to undo.
+     */
+    "nothing"?: boolean;
+
+    /**
+     * Count is how many connections the change put in a folder or took out, as long as it can be undone.
+     */
+    "count"?: number;
 
     /** Creates a new Result instance. */
     constructor($$source: Partial<Result> = {}) {
@@ -681,7 +846,7 @@ export class Row {
 }
 
 /**
- * Shelf is a list of connections. Waiting and Unlisted count those of which no name is known, because their plugin has not listed them yet, or does not.
+ * Shelf is a list of connections. Waiting and Unlisted count those of which no name is known, because their plugin has not listed them yet, or does not. In a folder of the person one that nobody is about to name is a row without a name, so that they can take it out.
  */
 export class Shelf {
     "rows": number[];
@@ -769,6 +934,11 @@ export class Step {
     "was"?: number | null;
     "beside"?: string;
 
+    /**
+     * BesideAt is the neighbour of a member, named by its address as At names the member.
+     */
+    "besideAt"?: AddressKey | null;
+
     /** Creates a new Step instance. */
     constructor($$source: Partial<Step> = {}) {
         if (!("do" in $$source)) {
@@ -853,22 +1023,22 @@ export enum Verb {
     DropTag = "dropTag",
 
     /**
-     * Thing, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there or was
+     * Thing or Group, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there or was
      */
     PutLink = "putLink",
 
     /**
-     * Thing, Field: its id, Was when it is there
+     * Thing or Group, Field: its id, Was when it is there
      */
     DropLink = "dropLink",
 
     /**
-     * Group: its id or nothing, Value: {name, folder}
+     * Group: its id or nothing, Value: as of groupValue
      */
     CreateGroup = "createGroup",
 
     /**
-     * Group. Its members and the views of it end with it, and no connection does
+     * Group. Its members and the views of it end with it, and no connection does. The folders in it move up
      */
     DeleteGroup = "deleteGroup",
 
@@ -908,7 +1078,7 @@ export enum Verb {
     DropView = "dropView",
 
     /**
-     * one of the lists, Beside: the neighbour that the person saw, Value: "before" or "after"
+     * one of the lists, Beside or BesideAt: the neighbour that the person saw, Value: "before" or "after"
      */
     Move = "move",
 };

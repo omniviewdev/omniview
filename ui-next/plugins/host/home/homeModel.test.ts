@@ -4,7 +4,7 @@ import { asOfWords } from './asOf';
 import type { HostConnection } from '../../../shell/connections/types';
 import { homeEntriesOf, homeIdOf, homeModelOf, rowKeeper } from './homeModel';
 import { connection, readyEntry, saidOf } from './homeTesting';
-import type { SaidHome } from '../../../shell/organization/types';
+import type { SaidHome, SaidLast } from '../../../shell/organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
 
 // What Home draws (homeModel.ts): the blocks of the host, joined with the connections that the window holds. Nothing here draws or reads a store.
@@ -413,6 +413,58 @@ describe('when something was last so', () => {
     expect(said(new Date(2026, 11, 26, 23, 59))).toBe('yesterday 23:59');
     expect(said(new Date(2026, 11, 20, 10, 0))).toBe('2026-12-20');
     expect(said(undefined)).toBeUndefined();
+  });
+});
+
+describe('a member of a folder that nobody can name', () => {
+  it('is a row that says its app and the code of its key, and is taken out like any other', () => {
+    const said = saidOf([connection('acme', 'k1', ''), connection('zeta', 'secret/k2', '')], {
+      rows: { 'acme/k1': { place: 'notListed' }, 'zeta/secret/k2': { place: 'appMissing' } },
+      folders: [
+        {
+          key: 'g',
+          name: 'Lab',
+          of: [
+            ['acme', 'k1'],
+            ['zeta', 'secret/k2'],
+          ],
+        },
+      ],
+    });
+    const { folders } = modelOf([acme], [], { ...said, apps: [] });
+    const [first, second] = folders[0].rows;
+    expect(first).toMatchObject({ plugin: 'acme', key: 'k1', app: 'Acme', word: 'Not listed now' });
+    expect(first.name).toMatch(/^Unnamed connection \([0-9a-f]{4}\)$/);
+    expect(second).toMatchObject({ app: 'zeta', word: 'App not installed' });
+    expect(second.name).toMatch(/^Unnamed connection \([0-9a-f]{4}\)$/);
+    expect(second.name).not.toBe(first.name);
+    expect(second).not.toHaveProperty('given');
+  });
+});
+
+describe('what the next undo takes back', () => {
+  const words = (last: SaidLast) => modelOf([acme], [], { ...saidOf([]), last }).undo?.label;
+  it.each<[Partial<SaidLast>, string]>([
+    [{ verb: 'added', count: 4, name: 'Pay' }, 'Undo "Added 4 to Pay"'],
+    [{ verb: 'added', count: 1, name: 'Pay', called: 'prod' }, 'Undo "Added prod to Pay"'],
+    [{ verb: 'removed', count: 1, name: 'Lab' }, 'Undo "Removed 1 from Lab"'],
+    [{ verb: 'created', name: 'Lab' }, 'Undo "Created Lab"'],
+    [{ verb: 'renamed', name: 'Lab' }, 'Undo "Renamed Lab"'],
+    [{ verb: 'changed', name: 'Lab' }, 'Undo "Changed Lab"'],
+    [{ verb: 'moved', name: 'Lab' }, 'Undo "Moved Lab"'],
+    [{ verb: 'deleted', count: 1, name: 'Lab' }, 'Undo "Deleted Lab"'],
+    [{ verb: 'details', count: 1, called: 'prod' }, 'Undo "Changed details of prod"'],
+    [{ verb: 'details', count: 3 }, 'Undo "Changed details of 3 connections"'],
+    [{ verb: 'favourite', count: 1, called: 'prod' }, 'Undo "Added prod to favorites"'],
+    [{ verb: 'unfavourite', count: 1, called: 'prod' }, 'Undo "Removed prod from favorites"'],
+    [{}, 'Undo last change'],
+    [{ verb: 'details', count: 1 }, 'Undo last change'],
+  ])('is said of %j', (last, label) => {
+    expect(words({ revision: 1, ...last })).toBe(label);
+  });
+
+  it('is nothing when the host names nothing', () => {
+    expect(modelOf([acme], [], saidOf([])).undo).toBeUndefined();
   });
 });
 

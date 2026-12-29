@@ -30,7 +30,9 @@ type Home struct {
 	Unread []Unread
 	// Keepers are the plugins that keep what is said of their connections themselves: nothing is changed of those here.
 	Keepers []string
-	Rows    []Row
+	// Last is what the next undo takes back, nil for nothing.
+	Last *Last
+	Rows []Row
 }
 
 // Row is one connection.
@@ -71,7 +73,7 @@ const (
 	PlaceAppMissing Place = "appMissing"
 )
 
-// Shelf is a list of connections. Waiting and Unlisted count those of which no name is known, because their plugin has not listed them yet, or does not.
+// Shelf is a list of connections. Waiting and Unlisted count those of which no name is known, because their plugin has not listed them yet, or does not. In a folder of the person one that nobody is about to name is a row without a name, so that they can take it out.
 type Shelf struct {
 	Rows     []int `json:"rows"`
 	Waiting  int   `json:"waiting,omitempty"`
@@ -88,6 +90,23 @@ type Folder struct {
 	// Keeper is the plugin that keeps the folder itself, and Ruled says that a rule adds more connections, which that plugin alone can say.
 	Keeper string `json:"keeper,omitempty"`
 	Ruled  bool   `json:"ruled,omitempty"`
+	// Parent is the folder that it is shown in, and Noted says that there is a note: Folder reads it.
+	Parent string `json:"parent,omitempty"`
+	Noted  bool   `json:"noted,omitempty"`
+}
+
+// Last is the newest change of the person that is no undo and that no undo took back.
+type Last struct {
+	Revision uint64 `json:"revision"`
+	// Verb is a word of the code, empty when nobody noted what the change did.
+	Verb  string `json:"verb,omitempty"`
+	Count int    `json:"count,omitempty"`
+	// Name is that of the folder, as it is now, or was when it was deleted.
+	Name string `json:"name,omitempty"`
+	// Plugin, Key and Called are of the connection, when the change was of one alone.
+	Plugin string `json:"plugin,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Called string `json:"called,omitempty"`
 }
 
 // App is a plugin and its connections: those that are listed, by name, and then those that are not and that a person marked, which stay until the person puts them away.
@@ -144,15 +163,17 @@ type making struct {
 	known *known
 	words map[string]map[WordID]string
 	at    map[AddressKey]int
-	found map[AddressKey]spot
-	now   time.Time
+	// unnamed are the rows of connections without a name, which are in the folders of the person alone.
+	unnamed map[AddressKey]int
+	found   map[AddressKey]spot
+	now     time.Time
 	// weight is about how much the folders hold, and cut how many of a plugin were too much.
 	weight int
 	cut    map[string]int
 }
 
 func homeOf(doc *document, k *known, now time.Time) *Home {
-	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]string, len(k.laid)), at: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
+	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]string, len(k.laid)), at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
 	for plugin, laid := range k.laid {
 		words := make(map[WordID]string, len(laid.Words))
 		for _, word := range laid.Words {
@@ -162,9 +183,10 @@ func homeOf(doc *document, k *known, now time.Time) *Home {
 	}
 	m.index()
 	m.apps()
-	m.Favourites = m.shelf(m.favourites())
+	m.Favourites = m.shelf(m.favourites(), false)
 	m.folders()
 	m.recents()
+	m.Last = m.last()
 	for _, one := range doc.Recoveries {
 		m.Asks = append(m.Asks, Ask{State: one.State, AsOf: one.AsOf, Noted: one.Noted})
 	}
@@ -225,7 +247,7 @@ func (m *making) apps() {
 		}
 		m.byName(others)
 		if len(keys)+len(others) != 0 {
-			m.Apps = append(m.Apps, App{Shelf: m.shelf(append(keys, others...)), Plugin: plugin, Name: cmp.Or(of.name, plugin), Last: ""})
+			m.Apps = append(m.Apps, App{Shelf: m.shelf(append(keys, others...), false), Plugin: plugin, Name: cmp.Or(of.name, plugin), Last: ""})
 		}
 	}
 }
@@ -280,15 +302,19 @@ func (m *making) marked() map[string][]string {
 }
 
 func (m *making) add(key AddressKey, one called, place Place) int {
+	at := m.row(key, one, place)
+	m.at[key] = at
+	return at
+}
+
+func (m *making) row(key AddressKey, one called, place Place) int {
 	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Doubt: "", Place: place, AsOf: time.Time{}}
 	if place != PlaceListed {
 		row.AsOf = one.at
 	}
 	m.marks(key, &row)
-	at := len(m.Rows)
-	m.at[key] = at
 	m.Rows = append(m.Rows, row)
-	return at
+	return len(m.Rows) - 1
 }
 
 // marks are what is said of a connection: by its plugin alone, when that keeps it itself.
@@ -317,15 +343,38 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 	return marks
 }
 
-// shelf has a row for each connection of a list of which a name is known, and counts the others.
-func (m *making) shelf(keys []AddressKey) Shelf {
+// nameless has the row of a connection without a name, unless its plugin is about to say it. One that never said any is not, once the host has started them all.
+func (m *making) nameless(key AddressKey, stands Place) (int, bool) {
+	if stands == PlaceStarting || stands == PlaceReading {
+		if _, heard := m.known.apps[key.Plugin]; heard || !m.known.settled {
+			return 0, false
+		}
+		stands = PlaceNotListed
+	}
+	at, there := m.unnamed[key]
+	if !there {
+		if stands == PlaceListed {
+			stands = PlaceNotListed
+		}
+		at = m.row(key, called{}, stands) //nolint:exhaustruct // Nothing is known of it.
+		m.unnamed[key] = at
+	}
+	return at, true
+}
+
+// shelf has a row for each connection of a list of which a name is known, and counts the others. With all, one that nobody is about to name has a row too.
+func (m *making) shelf(keys []AddressKey, all bool) Shelf {
 	out := Shelf{Rows: make([]int, 0, len(keys)), Waiting: 0, Unlisted: 0}
 	for _, key := range keys {
 		at, there := m.at[key]
 		if !there {
 			one, named := m.found[key]
 			stands := m.known.stands(key.Plugin)
+			if all && !named && !m.isAway(key) {
+				at, there = m.nameless(key, stands)
+			}
 			switch {
+			case there:
 			case m.isAway(key):
 				continue
 			case named:
@@ -387,15 +436,7 @@ func shortWord(word string) string {
 }
 
 func (m *making) folders() {
-	var placed []Group
-	for key, group := range m.doc.Groups {
-		if key.Source == Person && group.Place.Set {
-			placed = append(placed, group)
-		}
-	}
-	slices.SortFunc(placed, func(a, b Group) int {
-		return cmp.Or(cmp.Compare(a.Place.Value, b.Place.Value), cmp.Compare(a.ID, b.ID))
-	})
+	placed, parents := m.doc.byPlace(), m.doc.shownParents()
 	members := map[string][]Member{}
 	for key, member := range m.doc.Members {
 		if key.Source == Person && member.In {
@@ -404,31 +445,35 @@ func (m *making) folders() {
 	}
 	for i := range placed {
 		in := members[placed[i].ID]
+		_, itself := m.known.laid[placed[i].From]
 		slices.SortFunc(in, func(a, b Member) int { return cmp.Or(cmp.Compare(a.Order, b.Order), cmp.Compare(a.Thing, b.Thing)) })
 		keys := make([]AddressKey, 0, len(in))
 		for _, member := range in {
 			key := m.doc.Things[member.Thing].address()
-			if _, itself := m.known.laid[key.Plugin]; !itself {
+			if !itself || key.Plugin != placed[i].From {
 				keys = append(keys, key)
 			}
 		}
-		m.folder(&placed[i], placed[i].ID, "", keys)
+		if itself && len(keys) == 0 {
+			continue // It was moved here from a plugin that keeps its own again: that one is shown.
+		}
+		m.folder(&placed[i], Folder{Key: placed[i].ID, Parent: parents[placed[i].ID]}, keys) //nolint:exhaustruct // The rest is of the group.
 	}
 	for _, plugin := range slices.Sorted(maps.Keys(m.known.laid)) {
 		for i := range m.known.laid[plugin].Folders {
 			folder := &m.known.laid[plugin].Folders[i]
-			m.folder(&folder.Group, plugin+"/"+folder.Alias, plugin, keysOf(plugin, folder.Members))
+			m.folder(&folder.Group, Folder{Key: plugin + "/" + folder.Alias, Keeper: plugin}, keysOf(plugin, folder.Members)) //nolint:exhaustruct // The rest is of the group.
 		}
 	}
 }
 
-func (m *making) folder(group *Group, key, keeper string, members []AddressKey) {
-	folder := Folder{
-		Shelf: m.shelf(members), Key: key, Name: shortName(group.Name.Value), Colour: group.Colour.Value, Icon: group.Icon.Value, Keeper: keeper, Ruled: group.Rule.Set,
-	}
+func (m *making) folder(group *Group, folder Folder, members []AddressKey) {
+	folder.Shelf = m.shelf(members, folder.Keeper == "")
+	folder.Name, folder.Colour, folder.Icon = shortName(group.Name.Value), group.Colour.Value, group.Icon.Value
+	folder.Ruled, folder.Noted = group.Rule.Set, group.Note.Set
 	weight := folder.weight()
-	if keeper != "" && m.weight+weight > foldersBytes {
-		m.cut[keeper]++
+	if folder.Keeper != "" && m.weight+weight > foldersBytes {
+		m.cut[folder.Keeper]++
 		return
 	}
 	m.weight += weight
@@ -500,7 +545,7 @@ const (
 func (s *Shelf) weight() int { return blockBytes + rowBytes*len(s.Rows) }
 
 func (f *Folder) weight() int {
-	return f.Shelf.weight() + len(f.Key) + len(f.Name) + len(f.Colour) + len(f.Icon) + len(f.Keeper)
+	return f.Shelf.weight() + len(f.Key) + len(f.Name) + len(f.Colour) + len(f.Icon) + len(f.Keeper) + len(f.Parent)
 }
 
 // weight is about how much the blocks hold.
@@ -533,6 +578,7 @@ type Blocks struct {
 	Apps       []App    `json:"apps"`
 	Unread     []Unread `json:"unread"`
 	Keepers    []string `json:"keepers,omitempty"`
+	Last       *Last    `json:"last,omitempty"`
 }
 
 // Page is a part of Home, counted from zero. One that is past the last has no rows.
@@ -555,7 +601,7 @@ func (h *Home) Page(page int) HomePage {
 		out.Rows = h.Rows[start:]
 	}
 	if page == 0 {
-		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers}
+		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers, Last: h.Last}
 	}
 	return out
 }

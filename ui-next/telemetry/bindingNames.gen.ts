@@ -2,6 +2,7 @@
 // Wails method id → `<Service>.<Method>` (bindingOps.ts gives each its op domain).
 export const BINDING_NAMES: Readonly<Record<number, string>> = {
   650882: '_networker_servicewrapper.GetSupportedPortForwardTargets',
+  1127134: '_desktop_service.Folder',
   17536236: '_desktop_service.List',
   19295801: '_exec_servicewrapper.ChannelTerminalResolveLink',
   30155788: '_resource_servicewrapper.GetSourceStates',

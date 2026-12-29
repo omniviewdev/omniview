@@ -117,6 +117,8 @@ func TestOnlyThePersonChangesOrReadsACard(t *testing.T) {
 		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), kind)
 		_, err = caller.Card(t.Context(), "acme", "a")
 		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), kind)
+		_, err = caller.Folder(t.Context(), "g")
+		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), kind)
 	}
 	assert.Empty(t, service.Card("acme", "a").Tags)
 	_, err := desktop.New(nil, windows{invocation.KindWindow}).Change(t.Context(), change)

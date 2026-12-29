@@ -28,10 +28,10 @@ const (
 	Clear       Verb = "clear"       // Thing or Group, Field, Was
 	AddTag      Verb = "addTag"      // Thing, Value: the text
 	DropTag     Verb = "dropTag"     // Thing, Value: the text
-	PutLink     Verb = "putLink"     // Thing, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there or was
-	DropLink    Verb = "dropLink"    // Thing, Field: its id, Was when it is there
-	CreateGroup Verb = "createGroup" // Group: its id or nothing, Value: {name, folder}
-	DeleteGroup Verb = "deleteGroup" // Group. Its members and the views of it end with it, and no connection does
+	PutLink     Verb = "putLink"     // Thing or Group, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there or was
+	DropLink    Verb = "dropLink"    // Thing or Group, Field: its id, Was when it is there
+	CreateGroup Verb = "createGroup" // Group: its id or nothing, Value: as of groupValue
+	DeleteGroup Verb = "deleteGroup" // Group. Its members and the views of it end with it, and no connection does. The folders in it move up
 	AddMember   Verb = "addMember"   // Group, Thing
 	KeepOut     Verb = "keepOut"     // Group, Thing: a member that no rule brings in
 	DropMember  Verb = "dropMember"  // Group, Thing
@@ -39,7 +39,7 @@ const (
 	DropWord    Verb = "dropWord"    // Field: its id
 	PutView     Verb = "putView"     // View: its id or nothing for a new one, Value: as of ViewValue, Was
 	DropView    Verb = "dropView"    // View
-	Move        Verb = "move"        // one of the lists, Beside: the neighbour that the person saw, Value: "before" or "after"
+	Move        Verb = "move"        // one of the lists, Beside or BesideAt: the neighbour that the person saw, Value: "before" or "after"
 )
 
 // Step is one part of a change. A thing is named by its id, or by its address: a connection that has no card yet gets one.
@@ -54,6 +54,8 @@ type Step struct {
 	// Was is the revision of the value that the caller saw, zero for one that was never written. A value of which there is one needs it.
 	Was    *uint64 `json:"was,omitzero"`
 	Beside string  `json:"beside,omitzero"`
+	// BesideAt is the neighbour of a member, named by its address as At names the member.
+	BesideAt *AddressKey `json:"besideAt,omitzero"`
 }
 
 // Change is made whole or not at all.
@@ -76,6 +78,10 @@ type Result struct {
 	Made []string `json:"made,omitempty"`
 	// Final says that the change is too large to be undone.
 	Final bool `json:"final,omitzero"`
+	// Nothing says that all of it was so before: there is nothing to undo.
+	Nothing bool `json:"nothing,omitzero"`
+	// Count is how many connections the change put in a folder or took out, as long as it can be undone.
+	Count int `json:"count,omitzero"`
 }
 
 // Conflict is a value that is not the one that the caller saw: what it is now, who wrote it and when.
@@ -83,7 +89,9 @@ type Conflict struct {
 	Step int `json:"step"`
 	// Doubt says that the step is of the system that the caller saw, and that there may be another one since. Revision is then the one that this is known at: a change that has seen it
 	// is of the system that is there now. The members after it are empty.
-	Doubt    Doubt          `json:"doubt,omitempty"`
+	Doubt Doubt `json:"doubt,omitempty"`
+	// Taken is the folder that stands beside and has the name already. The members after it are empty.
+	Taken    string         `json:"taken,omitempty"`
 	Set      bool           `json:"set"`
 	Value    jsontext.Value `json:"value,omitzero"`
 	Revision uint64         `json:"revision"`
@@ -124,12 +132,16 @@ type draft struct {
 	cells     []cell // what it writes over, each place once
 	touched   map[place]bool
 	made      []string
+	created   string                   // the folder that was made last
+	done      []did                    // what each step did
+	did       did                      // what they did together
+	undoes    uint64                   // the revision that an undo takes back
 	had       map[rowKey[ThingID]]bool // the cards that an undo gives a word back that was not there when they lost it
 }
 
 func newDraft(base *document, revision uint64, actor Actor, at time.Time) *draft {
 	return &draft{
-		base: base, doc: base.draftOf(), cells: nil, touched: map[place]bool{}, made: nil, had: map[rowKey[ThingID]]bool{},
+		base: base, doc: base.draftOf(), cells: nil, touched: map[place]bool{}, made: nil, had: map[rowKey[ThingID]]bool{}, created: "", done: nil, did: did{Verb: "", Count: 0, Group: "", Unknown: nil}, undoes: 0,
 		by: Stamp{Rev: revision, Said: revision, At: at, By: actor, Unknown: nil},
 	}
 }
@@ -153,6 +165,14 @@ func (d *draft) steps(steps []Step) ([]Conflict, error) {
 			conflict.Step = i
 			conflicts = append(conflicts, *conflict)
 		}
+		d.done = append(d.done, d.doneBy(&steps[i]))
+	}
+	taken, err := d.judged(steps)
+	if err != nil {
+		return nil, err
+	}
+	if taken != nil {
+		conflicts = append(conflicts, *taken)
 	}
 	return conflicts, nil
 }
@@ -208,6 +228,14 @@ func (d *draft) thing(s Step) (ThingID, error) {
 	d.doc.at[key] = id
 	d.made = append(d.made, string(id))
 	return id, nil
+}
+
+// present is the thing of an address, or the one that is named by its id. It makes none: nothing for an address that has none.
+func (d *draft) present(id ThingID, at *AddressKey) ThingID {
+	if at == nil {
+		return id
+	}
+	return d.doc.at[*at]
 }
 
 // checked is whether the value of a place is the one that the caller saw. It is asked of the document before the change.
@@ -304,6 +332,18 @@ func (d *draft) valueOf(s Step, field value, orders []ordered) (jsontext.Value, 
 	case fieldCriticality:
 		if Criticality(text) != Critical {
 			return nil, errValue
+		}
+	case fieldColour:
+		if !slices.Contains(folderColours(), text) {
+			return nil, errValue
+		}
+	case fieldIcon:
+		if !iconName(text) {
+			return nil, errValue
+		}
+	case fieldParent:
+		if !d.doc.Groups[rowKey[string]{ID: text, Source: Person}].Place.Set {
+			return nil, errGroup
 		}
 	}
 	return json.Marshal(text)
@@ -405,21 +445,56 @@ func (d *draft) tag(s Step) error {
 	return nil
 }
 
-func (d *draft) link(s Step) (*Conflict, error) {
+// linked are the links that a step is of, of a card or of a folder: where they are, and what puts them there.
+type linked struct {
+	at    place
+	links map[string]Link
+	put   func(map[string]Link)
+}
+
+func (d *draft) linksOf(s Step) (linked, error) {
+	var none linked
+	if (s.Group == "") == (s.Thing == "" && s.At == nil) {
+		return none, errStep
+	}
+	if s.Group != "" {
+		key := rowKey[string]{ID: s.Group, Source: Person}
+		row, there := d.doc.Groups[key]
+		if !there {
+			return none, errGroup
+		}
+		return linked{at: place{Table: tableGroups, Key: key.text(), Part: ""}, links: row.Links, put: func(links map[string]Link) {
+			row.Links = links
+			d.doc.Groups[key] = row
+		}}, nil
+	}
 	thing, err := d.thing(s)
+	if err != nil {
+		return none, err
+	}
+	key := rowKey[ThingID]{ID: thing, Source: Person}
+	return linked{at: place{Table: tableMarks, Key: key.text(), Part: ""}, links: d.doc.Marks[key].Links, put: func(links map[string]Link) {
+		row := d.doc.Marks[key]
+		row.Links = links
+		d.doc.Marks[key] = row
+	}}, nil
+}
+
+func (d *draft) link(s Step) (*Conflict, error) {
+	of, err := d.linksOf(s)
 	if err != nil {
 		return nil, err
 	}
-	key, id := rowKey[ThingID]{ID: thing, Source: Person}, s.Field
-	row := d.doc.Marks[key]
-	old, there := row.Links[id]
+	id, at := s.Field, of.at
+	at.Part = partLink + id
+	old, there := of.links[id]
 	if s.Do == DropLink && !there {
 		return nil, nil //nolint:nilnil // No conflict and no refusal.
 	}
 	if there || s.Was != nil {
-		conflict, checkErr := d.checked(s, place{Table: tableMarks, Key: key.text(), Part: partLink + id})
+		conflict, checkErr := d.checked(s, at)
 		if conflict != nil && !there {
-			gone := d.base.tookAwayAt(place{Table: tableMarks, Key: key.text(), Part: partLink + id})
+			gone := d.base.tookAwayAt(at)
 			conflict.By, conflict.At = gone.By, gone.At
 		}
 		if conflict != nil || checkErr != nil {
@@ -433,19 +508,19 @@ func (d *draft) link(s Step) (*Conflict, error) {
 		if old, err = linkOf(s.Value, old); err != nil {
 			return nil, err
 		}
+		at.Part = partLink + id
 	}
-	at := place{Table: tableMarks, Key: key.text(), Part: partLink + id}
 	if err = d.keep(at); err != nil {
 		return nil, err
 	}
-	row.Links = table(maps.Clone(row.Links))
+	links := table(maps.Clone(of.links))
 	if s.Do == DropLink {
-		delete(row.Links, id)
+		delete(links, id)
 	} else {
 		old.Stamp = d.stampOver(old.Stamp)
-		row.Links[id] = old
+		links[id] = old
 	}
-	d.doc.Marks[key] = row
+	of.put(links)
 	return nil, nil //nolint:nilnil // No conflict and no refusal.
 }
 
@@ -486,12 +561,18 @@ func (d *draft) idOf(id, prefix string) (string, error) {
 	return id, nil
 }
 
+// groupValue is what a step says of a new group: a name, whether it is a folder, and how it looks. Each is judged as the step that sets it is.
+type groupValue struct {
+	Name   jsontext.Value `json:"name"`
+	Folder bool           `json:"folder"`
+	Colour jsontext.Value `json:"colour,omitzero"`
+	Icon   jsontext.Value `json:"icon,omitzero"`
+	Parent jsontext.Value `json:"parent,omitzero"`
+}
+
 func (d *draft) createGroup(s Step) error {
-	var said struct {
-		Name   string `json:"name"`
-		Folder bool   `json:"folder"`
-	}
-	if json.Unmarshal(s.Value, &said) != nil || strings.TrimSpace(said.Name) == "" {
+	var said groupValue
+	if json.Unmarshal(s.Value, &said) != nil {
 		return errValue
 	}
 	id, err := d.idOf(s.Group, "g_")
@@ -506,11 +587,27 @@ func (d *draft) createGroup(s Step) error {
 		return err
 	}
 	group := Group{ID: id, Source: Person} //nolint:exhaustruct // The other fields are not said.
-	group.Name.Set, group.Name.Value, group.Name.Stamp = true, strings.TrimSpace(said.Name), d.by
+	for _, one := range []struct {
+		name  string
+		value jsontext.Value
+	}{{fieldName, said.Name}, {fieldColour, said.Colour}, {fieldIcon, said.Icon}, {fieldParent, said.Parent}} {
+		if one.value == nil && one.name != fieldName {
+			continue
+		}
+		field := group.field(one.name)
+		value, valueErr := d.valueOf(Step{Field: one.name, Value: one.value}, field, nil) //nolint:exhaustruct // Only the value is judged.
+		if valueErr != nil {
+			return valueErr
+		}
+		if err = field.say(value, d.by); err != nil {
+			return err
+		}
+	}
 	if said.Folder {
 		group.Place.Set, group.Place.Value, group.Place.Stamp = true, lastOf(d.places()), d.by
 	}
 	d.doc.Groups[key] = group
+	d.created = id
 	return nil
 }
 
@@ -520,6 +617,9 @@ func (d *draft) deleteGroup(id string) error {
 		return errGroup
 	}
 	if err := d.keep(place{Table: tableGroups, Key: key.text(), Part: ""}); err != nil {
+		return err
+	}
+	if err := d.moveUp(id); err != nil {
 		return err
 	}
 	delete(d.doc.Groups, key)
@@ -551,15 +651,16 @@ func (d *draft) member(s Step) error {
 	if !d.doc.group(s.Group) {
 		return errGroup
 	}
+	is, said := d.doc.Members[memberKey{Group: s.Group, Thing: d.present(s.Thing, s.At), Source: Person}]
+	if said == (s.Do != DropMember) && (!said || is.In == (s.Do == AddMember)) {
+		return nil // It is so already: what is not written is nobody's to undo.
+	}
 	id, err := d.thing(s)
 	if err != nil {
 		return err
 	}
 	key := memberKey{Group: s.Group, Thing: id, Source: Person}
 	row, there := d.doc.Members[key]
-	if s.Do == DropMember && !there {
-		return nil
-	}
 	if err = d.keep(place{Table: tableMembers, Key: key.text(), Part: ""}); err != nil {
 		return err
 	}
@@ -800,9 +901,10 @@ func (d *draft) move(s Step) error {
 			row.Order, row.Stamp = to, d.stampOver(row.Stamp)
 			d.doc.Views[key] = row
 		})
-	case s.Group != "" && s.Thing != "":
-		key := memberKey{Group: s.Group, Thing: s.Thing, Source: Person}
-		return d.moveRow(movedTo(movedPast(d.membersOf(s.Group), string(s.Thing), s.Beside, after)), place{Table: tableMembers, Key: key.text(), Part: ""}, func(to Order) {
+	case s.Group != "" && (s.Thing != "" || s.At != nil):
+		key := memberKey{Group: s.Group, Thing: d.present(s.Thing, s.At), Source: Person}
+		beside := string(d.present(ThingID(s.Beside), s.BesideAt))
+		return d.moveRow(movedTo(movedPast(d.membersOf(s.Group), string(key.Thing), beside, after)), place{Table: tableMembers, Key: key.text(), Part: ""}, func(to Order) {
 			row := d.doc.Members[key]
 			row.Order, row.Stamp = to, d.stampOver(row.Stamp)
 			d.doc.Members[key] = row

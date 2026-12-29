@@ -44,6 +44,34 @@ export type SaidFolder = SaidShelf & {
   /** The plugin that keeps the folder itself, and whether a rule there adds more connections. */
   readonly keeper?: string | undefined;
   readonly ruled?: boolean | undefined;
+  /** The folder that it is shown in. */
+  readonly parent?: string | undefined;
+  /** It has a note, which `SaidFolderCard` holds. */
+  readonly noted?: boolean | undefined;
+};
+
+/** What the next undo takes back. No `verb`: nobody noted what the change did. */
+export type SaidLast = {
+  readonly revision: number;
+  readonly verb?:
+    | 'created'
+    | 'added'
+    | 'removed'
+    | 'renamed'
+    | 'changed'
+    | 'moved'
+    | 'deleted'
+    | 'details'
+    | 'favourite'
+    | 'unfavourite'
+    | undefined;
+  readonly count?: number | undefined;
+  /** The name of the folder. */
+  readonly name?: string | undefined;
+  /** The connection, where the change was of one alone, and the name that the host has for it. */
+  readonly plugin?: string | undefined;
+  readonly key?: string | undefined;
+  readonly called?: string | undefined;
 };
 
 export type SaidApp = SaidShelf & {
@@ -77,10 +105,13 @@ export type SaidHome = {
   readonly unread: readonly SaidUnread[];
   /** The plugins that keep what is said of their connections themselves: nothing is changed of those here. */
   readonly keepers?: readonly string[] | undefined;
+  readonly last?: SaidLast | undefined;
+  /** The revision that it was made of: a change that is made of it says that it has seen it. */
+  readonly revision?: number | undefined;
 };
 
 /** One page of it: the first has the blocks. Pages of one epoch belong together. */
-export type SaidPage = Partial<Omit<SaidHome, 'rows'>> & {
+export type SaidPage = Partial<Omit<SaidHome, 'rows' | 'revision'>> & {
   readonly version: { readonly revision: number; readonly epoch: number };
   readonly pages: number;
   readonly rows: readonly SaidRow[];
@@ -132,10 +163,37 @@ export type SaidCard = {
   readonly words: readonly SaidWord[];
 };
 
-/** One part of a change (`backend/pkg/organization/change.go`). `at` is the connection, `plugin/key`; `was` the revision that the person saw. */
+/** Everything that the person said of one folder of the host's (`backend/pkg/organization/folder.go`). */
+export type SaidFolderCard = {
+  readonly revision: number;
+  readonly locked?: string | undefined;
+  /** The folder is not there, and then nothing else is said. */
+  readonly gone?: boolean | undefined;
+  /** Its deletion could not be undone. */
+  readonly final?: boolean | undefined;
+  readonly name: SaidField;
+  readonly colour: SaidField;
+  readonly icon: SaidField;
+};
+
+/** One part of a change (`backend/pkg/organization/change.go`). `at` is the connection, `plugin/key`; `group` the folder; `beside` its neighbor; `was` the revision that the person saw. */
 export type CardStep = {
-  readonly do: 'set' | 'clear' | 'addTag' | 'dropTag' | 'putLink' | 'dropLink' | 'putWord';
+  readonly do:
+    | 'set'
+    | 'clear'
+    | 'addTag'
+    | 'dropTag'
+    | 'putLink'
+    | 'dropLink'
+    | 'putWord'
+    | 'createGroup'
+    | 'deleteGroup'
+    | 'addMember'
+    | 'dropMember'
+    | 'move';
   readonly at?: string | undefined;
+  readonly group?: string | undefined;
+  readonly beside?: string | undefined;
   readonly field?: string | undefined;
   readonly value?: unknown;
   readonly was?: number | undefined;
@@ -148,9 +206,10 @@ export type CardChange = {
   readonly steps: readonly CardStep[];
 };
 
-/** What stands where a step would write, and who wrote it. `doubt`: the step is of the system that the person saw, and another one may be there since; `revision` is then the one to have seen. */
+/** What stands where a step would write, and who wrote it. `doubt`: the step is of the system that the person saw, and another one may be there since; `revision` is then the one to have seen. `taken`: the folder that has the name already, beside the one that the step names. */
 export type CardConflict = {
   readonly step: number;
+  readonly taken?: string | undefined;
   readonly doubt?: SaidRow['doubt'];
   readonly set: boolean;
   readonly value?: unknown;
@@ -159,8 +218,10 @@ export type CardConflict = {
   readonly at?: string | undefined;
 };
 
-/** With conflicts nothing was written. `final`: the change cannot be undone. */
+/** With conflicts nothing was written. `final`: the change cannot be undone. `nothing`: all of it was so before. `count`: how many connections it put in a folder or took out. */
 export type CardResult = {
+  readonly nothing?: boolean | undefined;
+  readonly count?: number | undefined;
   readonly revision: number;
   readonly conflicts?: readonly CardConflict[] | undefined;
   readonly again?: boolean | undefined;

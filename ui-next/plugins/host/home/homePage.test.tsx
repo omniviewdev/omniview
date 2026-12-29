@@ -17,6 +17,7 @@ import { NoTabs } from '../pages/NoTabs';
 import { labelled } from '../../../shell/connections/labels';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
+import { folderCard } from '../organization/folderTesting';
 
 // Home as the window makes it (homePage.tsx): what it reads of the plugins and the connections, what a choice does, the menu of a row, the Retry, and what it tells a person who cannot see it. The tab's page and the empty window are one
 // component (decision A17), so each thing here is held in both. What a page draws of the rows it is given is `Home.test.tsx`; what the rows are made of is `homeModel.test.ts`.
@@ -220,6 +221,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
       'Edit details…',
       'Add to favorites',
+      'Add to folder…',
       'Copy name',
     ]);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -227,6 +229,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
       'Edit details…',
       'Add to favorites',
+      'Add to folder…',
       'Copy name',
       'Remove from Home',
     ]);
@@ -257,6 +260,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       'Open in new tab',
       'Edit details…',
       'Add to favorites',
+      'Add to folder…',
       'Copy name',
     ]);
     fireEvent.click(item('Edit details…'));
@@ -271,7 +275,13 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(announced()).toBe('Removed production from favorites');
 
     rightClick(row('sandbox'));
-    expect(names()).toEqual(['Open', 'Open in new tab', 'Edit in Beta', 'Copy name']);
+    expect(names()).toEqual([
+      'Open',
+      'Open in new tab',
+      'Edit in Beta',
+      'Add to folder…',
+      'Copy name',
+    ]);
     fireEvent.click(item('Edit in Beta'));
     expect(openPlugin).toHaveBeenCalledWith('beta', undefined);
     expect(host.cards.edit).toHaveBeenCalledTimes(1);
@@ -492,6 +502,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
         'Edit details…',
         'Add to favorites',
+        'Add to folder…',
         'Copy name',
       ]);
     });
@@ -503,6 +514,186 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       });
       fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
       expect(host.organization.confirm).toHaveBeenCalledExactlyOnceWith(3);
+    });
+  });
+
+  describe('the folders', () => {
+    const lab = { key: 'g_lab', name: 'Lab' };
+    const pay = { key: 'g_pay', name: 'Payments' };
+    const theirs = { key: 'beta/x', name: 'Mine', keeper: 'beta' };
+    const names = () => screen.getAllByRole('menuitem').map((one) => one.textContent);
+    const card = (name: string): HTMLElement =>
+      screen.getByRole('heading', { name }).closest<HTMLElement>('[data-home-part="folder"]')!;
+    const opens = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `${name} actions` }));
+    };
+    const choose = async (name: string) =>
+      act(async () => {
+        fireEvent.click(item(name));
+        await Promise.resolve();
+      });
+    const withFolders = () => {
+      const { host, openPlugin } = mount(surface);
+      act(() => {
+        host.organization.say({
+          ...saidOf(STARTING, {
+            folders: [
+              {
+                ...lab,
+                of: [
+                  ['acme', 'a1'],
+                  ['beta', 'b1'],
+                ],
+              },
+              { ...pay, of: [['acme', 'a1']] },
+              { key: 'g_in', name: 'Inside', parent: 'g_lab' },
+              { ...theirs, of: [['beta', 'b1']] },
+            ],
+          }),
+          keepers: ['beta'],
+        });
+      });
+      return { host, openPlugin };
+    };
+
+    beforeEach(() => {
+      (HTMLDialogElement.prototype as unknown as { showModal: () => void }).showModal =
+        function showModal(this: HTMLDialogElement) {
+          this.setAttribute('open', '');
+        };
+    });
+    afterEach(() => {
+      delete (HTMLDialogElement.prototype as unknown as { showModal?: () => void }).showModal;
+    });
+
+    it('take a connection out only where it stands in one of them', async () => {
+      const { host } = withFolders();
+      rightClick(row('staging', card('Lab')));
+      expect(names()).toContain('Remove from Lab');
+      expect(names()).not.toContain('Remove from Payments');
+      await choose('Remove from Lab');
+      expect(host.folders.remove).toHaveBeenCalledWith(
+        expect.objectContaining(lab),
+        expect.objectContaining({ plugin: 'acme', key: 'a1' }),
+      );
+      for (const region of [connections(), card('Mine')]) {
+        rightClick(row('sandbox', region));
+        expect(names()).toContain('Add to folder…');
+        expect(names().filter((name) => name?.startsWith('Remove from'))).toEqual([]);
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      }
+
+      rightClick(row('sandbox', card('Lab')));
+      expect(names(), 'a connection of an app that keeps its own').toContain('Remove from Lab');
+    });
+
+    it('are changed here, but for those that an app keeps', async () => {
+      const { host, openPlugin } = withFolders();
+      opens('Lab');
+      expect(names()).toEqual([
+        'Add connections…',
+        'Rename',
+        'Edit folder…',
+        'Move up',
+        'Move down',
+        'Delete folder',
+      ]);
+      expect(item('Move up')).toHaveAttribute('aria-disabled', 'true');
+      await choose('Move down');
+      expect(host.folders.move).toHaveBeenCalledWith(
+        expect.objectContaining(lab),
+        'after',
+        'g_pay',
+      );
+      expect(announced()).toBe('Lab moved to position 2 of 2');
+
+      opens('Mine');
+      expect(names()).toEqual(['Edit in Beta']);
+      await choose('Edit in Beta');
+      expect(openPlugin).toHaveBeenCalledWith('beta', undefined);
+    });
+
+    it('are deleted without a question, but where there is no way back', async () => {
+      const { host } = withFolders();
+      opens('Lab');
+      await choose('Delete folder');
+      expect(host.folders.drop).toHaveBeenCalledWith({ ...lab, count: 2, inside: 1 });
+
+      host.folders.card.mockResolvedValue(folderCard({ final: true }));
+      opens('Payments');
+      await choose('Delete folder');
+      const question = screen.getByRole('dialog', { name: 'Delete "Payments"' });
+      expect(question).toHaveTextContent('This cannot be undone. Its connection stays.');
+      expect(host.folders.drop).toHaveBeenCalledTimes(1);
+      fireEvent.click(within(question).getByRole('button', { name: 'Delete' }));
+      expect(host.folders.drop).toHaveBeenLastCalledWith({ ...pay, count: 1, inside: 0 });
+    });
+
+    it('are not deleted when the host cannot say whether there is a way back', async () => {
+      const { host } = withFolders();
+      host.folders.card.mockRejectedValue(new Error('Failed to fetch'));
+      opens('Lab');
+      await choose('Delete folder');
+      expect(host.folders.drop).not.toHaveBeenCalled();
+      expect(host.folders.undeleted).toHaveBeenCalledWith('Lab');
+    });
+
+    it('keep the focus beside a connection that leaves one, and beside one that is deleted', () => {
+      const { host } = withFolders();
+      const say = (folders: NonNullable<Parameters<typeof saidOf>[1]>['folders']) => {
+        act(() => {
+          host.organization.say(saidOf(STARTING, { folders }));
+        });
+      };
+
+      focus(row('staging', card('Lab')));
+      say([{ ...lab, of: [['beta', 'b1']] }, pay]);
+      expect(row('sandbox', card('Lab'))).toHaveFocus();
+      say([lab, pay]);
+      expect(screen.getByRole('button', { name: 'Lab actions' })).toHaveFocus();
+      say([pay]);
+      expect(screen.getByRole('button', { name: 'Payments actions' })).toHaveFocus();
+      say([]);
+      expect(rowsOf(connections())[0], 'the first thing of the page').toHaveFocus();
+    });
+
+    it('open the panel for a connection, and the sheet of a new one from the title', async () => {
+      withFolders();
+      rightClick(row('staging', connections()));
+      await choose('Add to folder…');
+      const panel = await screen.findByRole('dialog', { name: 'Add to folder' });
+      expect(within(panel).getByText('Kept in Beta')).toBeInTheDocument();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for Home' }));
+      expect(names()).toEqual(['New folder…']);
+      await choose('New folder…');
+      expect(await screen.findByRole('dialog', { name: 'New folder' })).toBeInTheDocument();
+    });
+
+    it('offer to undo the last change, by the name that the window has for the connection', async () => {
+      const { host } = withFolders();
+      act(() => {
+        host.organization.say(
+          saidOf(STARTING, {
+            folders: [lab],
+            last: {
+              revision: 12,
+              verb: 'removed',
+              count: 1,
+              name: 'Lab',
+              plugin: 'acme',
+              key: 'a1',
+              called: 'arn:staging',
+            },
+          }),
+        );
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for Home' }));
+      expect(names()).toEqual(['Undo "Removed staging from Lab"', 'New folder…']);
+      await choose('Undo "Removed staging from Lab"');
+      expect(host.folders.undo).toHaveBeenCalledWith(12, 'Lab');
     });
   });
 

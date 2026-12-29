@@ -13,6 +13,7 @@ import type { ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import type { Cards } from '../../../shell/organization/contracts';
 import { cardCalls } from '../organization/cardTesting';
+import { folderActions } from '../organization/folderTesting';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type {
   OrganizationState,
@@ -125,7 +126,7 @@ type SaidFolderOf = Omit<SaidFolder, 'rows'> & { readonly of?: readonly Named[] 
 /** What the host says of these connections, all of them listed: the blocks by plugin and key, and what is said of a row. */
 export function saidOf(
   connections: readonly HostConnection[],
-  blocks: Partial<Pick<SaidHome, 'asks' | 'unread'>> & {
+  blocks: Partial<Pick<SaidHome, 'asks' | 'unread' | 'last'>> & {
     readonly favourites?: readonly Named[];
     readonly recents?: readonly Named[];
     readonly folders?: readonly SaidFolderOf[];
@@ -157,6 +158,7 @@ export function saidOf(
       last: blocks.recents?.find(([of]) => of === plugin)?.[1],
     })),
     unread: blocks.unread ?? [],
+    last: blocks.last,
   };
 }
 
@@ -195,6 +197,7 @@ export function organizationStore(
 export type FakeHost = HostConnections & {
   readonly store: FakeStore;
   readonly organization: FakeOrganization;
+  readonly folders: ReturnType<typeof folderActions>;
   readonly cards: Cards & {
     readonly where: Mock<Cards['where']>;
     readonly edit: Mock<Cards['edit']>;
@@ -212,6 +215,7 @@ export function hostConnections(store: FakeStore): FakeHost {
   return {
     store,
     organization,
+    folders: folderActions(),
     cards: {
       getSnapshot: () => undefined,
       subscribe: () => () => undefined,

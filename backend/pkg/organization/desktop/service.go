@@ -102,6 +102,15 @@ func (s *Service) Card(ctx context.Context, plugin, connection string) (organiza
 	return s.service.Card(plugin, connection), nil
 }
 
+// Folder is what the person said of a folder, with who said each of it and when.
+func (s *Service) Folder(ctx context.Context, id string) (organization.FolderCard, error) {
+	if _, err := s.admit(ctx); err != nil {
+		var none organization.FolderCard
+		return none, err
+	}
+	return s.service.Folder(id), nil
+}
+
 // told is an error as a window reads it. A refusal is a sentence, and nothing was written. After anything else nobody knows whether the change is on the disk: the window sends the same one again.
 func told(err error) error {
 	var refusal organization.RefusalError

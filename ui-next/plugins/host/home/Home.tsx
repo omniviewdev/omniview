@@ -4,6 +4,7 @@ import {
   Button,
   Chip,
   Icon,
+  IconButton,
   Line,
   PageHeader,
   Pending,
@@ -21,10 +22,20 @@ import {
   type DataColor,
   type IconName,
   type KindTileTone,
+  type PageHeaderMenuItem,
   type StatusRole,
   type IdentityRef,
 } from '@omniviewdev/kit';
-import { memo, useState, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
+import {
+  memo,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import type { ModifierEvent } from '../../../shell';
 import { AddPlugin } from '../pages/AddPlugin';
 import { CutName } from '../../../shell/CutName';
@@ -100,7 +111,12 @@ export type HomeShelf = {
 
 /** A folder: the connections that were put into it by hand. `more` says where those are that a rule adds; the folder then says no number. */
 export type HomeFolder = HomeShelf & {
+  /** The host's id of it, or one that is made for a folder that an app keeps. */
   readonly key: string;
+  /** The app that keeps the folder itself: nothing is changed of it here. */
+  readonly keeper?: { readonly plugin: string; readonly name: string } | undefined;
+  /** The folder that it stands in. */
+  readonly parent?: string | undefined;
   readonly name: string;
   readonly colour?: DataColor | undefined;
   readonly icon: IconName;
@@ -141,6 +157,10 @@ export type HomeProps = {
    * draws no menu and decides nothing of what is in it.
    */
   readonly menu?: string | undefined;
+  /** The menu of a folder, keyed by the folder. Absent: the folders have none. */
+  readonly folderMenu?: string | undefined;
+  /** What the page as a whole offers. */
+  readonly commands?: readonly PageHeaderMenuItem[] | undefined;
   /** What to say politely to a person who cannot see the page (the host's "Copied <name>"). Absent: nothing was said. */
   readonly announcement?: HomeAnnouncement | undefined;
   /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
@@ -173,6 +193,18 @@ export type HomeProps = {
 const FILTER_ABOVE = 6;
 
 const NO_WORDS: readonly string[] = [];
+/** What the menu of a row is opened for: the connection, and the folder that it stands in. The host's id of a folder has no line break. */
+const rowMenuKey = (id: string, folder: string | undefined): string =>
+  folder === undefined ? id : `${folder}\n${id}`;
+
+export function rowOfMenu(key: string): {
+  readonly id: string;
+  readonly folder?: string | undefined;
+} {
+  const cut = key.indexOf('\n');
+  return cut < 0 ? { id: key } : { folder: key.slice(0, cut), id: key.slice(cut + 1) };
+}
+
 /** What a row that is given no menu is made a trigger by: nothing. */
 const NO_TRIGGER = {};
 
@@ -252,6 +284,8 @@ type RowProps = {
   readonly onSignIn: HomeProps['onSignIn'];
   readonly onCancel: HomeProps['onCancel'];
   readonly menu: string | undefined;
+  /** The folder that it stands in, where its menu can take it out of that. */
+  readonly folder?: string | undefined;
   readonly onOpen: HomeProps['onOpenConnection'];
   /** The focus comes to it when the page comes on screen. */
   readonly entry?: boolean | undefined;
@@ -271,6 +305,7 @@ const ConnectionRow = memo(function ConnectionRow({
   row,
   entry,
   menu,
+  folder,
   onOpen,
   onSignIn,
   onCancel,
@@ -308,7 +343,10 @@ const ConnectionRow = memo(function ConnectionRow({
       data-page-entry={entry === true ? '' : undefined}
       {...(menu === undefined
         ? NO_TRIGGER
-        : { ...menuTrigger(menu, row.id, 'context'), 'data-ov-menu-label': `${row.name} actions` })}
+        : {
+            ...menuTrigger(menu, rowMenuKey(row.id, folder), 'context'),
+            'data-ov-menu-label': `${row.name} actions`,
+          })}
       onClick={(event) => {
         // A start under way is not started again: the row's state says so, in the host's words.
         if (!busy && !closed) {
@@ -478,7 +516,7 @@ function Shelf({
 }
 
 /** The hue of a mark in the heading of a card, for each colour that a folder can have. */
-const TONES: Readonly<Record<DataColor, KindTileTone>> = {
+export const FOLDER_TONES: Readonly<Record<DataColor, KindTileTone>> = {
   blue: 'blue',
   green: 'green',
   amber: 'orange',
@@ -511,6 +549,7 @@ function askWords({ state, asOf }: SaidAsk): { readonly text: string; readonly a
 }
 
 type YoursProps = Pick<HomeProps, 'model' | 'unread' | 'onReadAgain' | 'onConfirm'> & {
+  readonly folderMenu: string | undefined;
   readonly row: Omit<RowProps, 'row'>;
 };
 
@@ -520,6 +559,7 @@ function Yours({
   unread,
   onReadAgain,
   onConfirm,
+  folderMenu,
   row,
 }: YoursProps) {
   return (
@@ -566,8 +606,20 @@ function Yours({
               }
               mark={{
                 icon: folder.icon,
-                tone: folder.colour === undefined ? 'neutral' : TONES[folder.colour],
+                tone: folder.colour === undefined ? 'neutral' : FOLDER_TONES[folder.colour],
               }}
+              actions={
+                folderMenu === undefined ? undefined : (
+                  <IconButton
+                    icon="ellipsis"
+                    label={`${folder.name} actions`}
+                    variant="ghost"
+                    size="row"
+                    data-home-part="folder-menu"
+                    {...menuTrigger(folderMenu, folder.key)}
+                  />
+                )
+              }
               collapse={OPEN}
               data-home-part="folder"
             >
@@ -576,7 +628,11 @@ function Yours({
                 shelf={folder}
                 more={folder.more}
                 folder
-                row={{ ...row, mixed: true }}
+                row={{
+                  ...row,
+                  mixed: true,
+                  folder: folder.keeper === undefined ? folder.key : undefined,
+                }}
               />
             </SectionCard>
           ))}
@@ -736,6 +792,53 @@ function typeIntoField(event: KeyboardEvent<HTMLDivElement>): void {
   }
 }
 
+const ROW = '[data-home-part="connection"]';
+const FOLDER = '[data-home-part="folder"]';
+const FOLDER_MENU = '[data-home-part="folder-menu"]';
+
+/** Who has the focus after something of a folder that goes: the next of its kind, else the one before it, else what is at hand. */
+function heirsOf(target: HTMLElement): readonly HTMLElement[] | undefined {
+  const card = target.closest(FOLDER);
+  const isRow = target.matches(ROW);
+  if (card === null || !(isRow || target.matches(FOLDER_MENU))) {
+    return undefined;
+  }
+
+  const all = [
+    ...(isRow ? card : card.parentElement!).querySelectorAll<HTMLElement>(
+      isRow ? ROW : FOLDER_MENU,
+    ),
+  ];
+  const at = all.indexOf(target);
+  const menu = isRow ? [...card.querySelectorAll<HTMLElement>(FOLDER_MENU)] : [];
+  return [...all.slice(at + 1), ...all.slice(0, at).reverse(), ...menu];
+}
+
+/** A connection that leaves its folder, and a folder that is deleted, take the focus with them: it goes on beside them, and never to the top of the window. */
+function useKeptFocus(
+  page: RefObject<HTMLElement | null>,
+): (event: FocusEvent<HTMLElement>) => void {
+  const kept = useRef<
+    { readonly target: HTMLElement; readonly heirs: readonly HTMLElement[] } | undefined
+  >(undefined);
+  useLayoutEffect(() => {
+    const { target, heirs } = kept.current ?? {};
+    if (target?.isConnected === false) {
+      kept.current = undefined;
+      if (document.activeElement === document.body) {
+        const next =
+          heirs?.find((heir) => heir.isConnected) ??
+          page.current?.querySelector<HTMLElement>('[data-page-entry]');
+        next?.focus();
+      }
+    }
+  });
+  return (event) => {
+    const heirs = heirsOf(event.target);
+    kept.current = heirs === undefined ? undefined : { target: event.target, heirs };
+  };
+}
+
 /**
  * The Home page: the title, a muted line when the window has no tab, and the blocks in their fixed order, in one column; from 760 px of the page's own width in two, what the person made and did beside every connection and the plugins. A person who has made nothing has
  * the connections and the plugins side by side.
@@ -747,6 +850,8 @@ export function Home({
   reading,
   empty,
   menu,
+  folderMenu,
+  commands,
   announcement,
   onOpenPlugin,
   onAddPlugin,
@@ -761,6 +866,8 @@ export function Home({
 }: HomeProps) {
   const { groups } = model;
   const searchable = groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
+  const gridRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeptFocus(gridRef);
   // The focus comes to the first thing of the page that has a row, or to the field where there is one: the first of them in the document is the one.
   const entry = !searchable && connections !== 'loading';
   const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel, entry };
@@ -780,7 +887,11 @@ export function Home({
       data-ov-entry-pending={connections === 'loading' ? '' : undefined}
       header={
         <Stack gap={12}>
-          <PageHeader title="Home" tile={{ icon: 'house' }} />
+          <PageHeader
+            title="Home"
+            tile={{ icon: 'house' }}
+            commands={commands === undefined ? undefined : { menu: commands }}
+          />
           {empty ? (
             <Text as="p" tone="muted">
               No tabs are open.
@@ -791,13 +902,14 @@ export function Home({
     >
       <div className={styles.home}>
         {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
-        <div className={styles.grid} onKeyDown={typeIntoField}>
+        <div ref={gridRef} className={styles.grid} onKeyDown={typeIntoField} onFocus={keepFocus}>
           {yours ? (
             <Yours
               model={model}
               unread={unread}
               onReadAgain={onReadAgain}
               onConfirm={onConfirm}
+              folderMenu={folderMenu}
               row={row}
             />
           ) : null}
