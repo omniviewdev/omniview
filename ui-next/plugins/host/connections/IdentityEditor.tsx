@@ -247,6 +247,18 @@ async function loaded(src: string): Promise<HTMLImageElement> {
   return image;
 }
 
+class Blank extends Error {}
+
+/** The image at an address, once it is known to show something. */
+async function drawable(src: string): Promise<HTMLImageElement> {
+  const image = await loaded(src);
+  if (isBlank(image)) {
+    throw new Blank(BLANK);
+  }
+
+  return image;
+}
+
 async function base64Of(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let text = '';
@@ -401,13 +413,27 @@ function Form({
     [],
   );
   const [saving, setSaving] = useState(false);
+  // What is on its way is not changed under it. Set in the handler itself: a drag that goes on, or a file dialog that was open, knows nothing of a control that is shut.
+  const isSaving = useRef(false);
+  // An SVG or a picture that was chosen is still read or stored: Save waits for it, or it would save without it. A newer choice of what is shown takes its place, and what comes of it then is nobody's.
+  const [adding, setAdding] = useState<'SVG' | 'picture'>();
+  const chosenLast = useRef(0);
   // The picture was chosen or taken away here: the control that did it is gone, and what takes its place takes the focus.
   const [turned, setTurned] = useState(false);
   const [problem, setProblem] = useState<string>();
   const identity = useMemo(() => connectionIdentity(subject), [subject]);
   const { scheme } = useTheme().activeTheme;
   const change = (patch: Partial<Draft>) => {
+    if (isSaving.current) {
+      return;
+    }
+
     turn.current += 1;
+    if ('shows' in patch || 'glyph' in patch || 'picture' in patch) {
+      chosenLast.current += 1;
+      setAdding(undefined);
+    }
+
     setProblem(undefined);
     setDraft((now) => ({ ...now, ...patch }));
   };
@@ -455,46 +481,64 @@ function Form({
     };
   }, []);
 
-  const choosePicture = async (file: File): Promise<void> => {
-    if (file.size > MAX_FILE) {
-      setProblem('The picture is larger than 32 MB.');
+  /** Adds what `read` makes of a chosen file, unless something else was chosen meanwhile, a file that is `refused` too. */
+  const add = async (
+    what: 'SVG' | 'picture',
+    refused: string | undefined,
+    read: () => Promise<Partial<Draft>>,
+    failure: (error: unknown) => string,
+  ): Promise<void> => {
+    if (isSaving.current) {
       return;
     }
 
-    const url = URL.createObjectURL(file);
-    urls.current.push(url);
-    try {
-      const image = await loaded(url);
-      if (isBlank(image)) {
-        setProblem(BLANK);
-        return;
-      }
+    chosenLast.current += 1;
+    const mine = chosenLast.current;
+    setProblem(refused);
+    setAdding(refused === undefined ? what : undefined);
+    if (refused !== undefined) {
+      return;
+    }
 
-      setTurned(true);
-      change({ picture: { image, name: file.name }, crop: CENTRED });
-    } catch {
-      setProblem('The picture cannot be read.');
+    try {
+      const patch = await within(read());
+      if (chosenLast.current === mine) {
+        setTurned(what === 'picture');
+        change(patch);
+      }
+    } catch (error) {
+      if (chosenLast.current === mine) {
+        setAdding(undefined);
+        setProblem(error instanceof Blank ? BLANK : failure(error));
+      }
     }
   };
 
+  const choosePicture = async (file: File): Promise<void> => {
+    await add(
+      'picture',
+      file.size > MAX_FILE ? 'The picture is larger than 32 MB.' : undefined,
+      async () => {
+        const url = URL.createObjectURL(file);
+        urls.current.push(url);
+        return { picture: { image: await drawable(url), name: file.name }, crop: CENTRED };
+      },
+      () => 'The picture cannot be read.',
+    );
+  };
+
   const addGlyph = async (file: File): Promise<void> => {
-    if (file.size > MAX_GLYPH) {
-      setProblem('The SVG is larger than 256 KB.');
-      return;
-    }
-
-    try {
-      const base64 = await base64Of(file);
-      const { id, src } = await looks.put(file.name, base64);
-      if (isBlank(await loaded(src))) {
-        setProblem(BLANK);
-        return;
-      }
-
-      change({ own: { id, src, file: { name: file.name, base64 } }, glyph: OWN });
-    } catch (error) {
-      setProblem(verbFailure(error, 'The SVG could not be added.'));
-    }
+    await add(
+      'SVG',
+      file.size > MAX_GLYPH ? 'The SVG is larger than 256 KB.' : undefined,
+      async () => {
+        const base64 = await base64Of(file);
+        const { id, src } = await looks.put(file.name, base64);
+        await drawable(src);
+        return { own: { id, src, file: { name: file.name, base64 } }, glyph: OWN };
+      },
+      (error) => verbFailure(error, 'The SVG could not be added.'),
+    );
   };
 
   /** What the draft stores. An image is stored first, again where the host had it: one that nothing refers to is let go after a while. */
@@ -567,8 +611,15 @@ function Form({
   const save = async (): Promise<void> => {
     turn.current += 1;
     const mine = turn.current;
+    isSaving.current = true;
     setSaving(true);
     setProblem(undefined);
+    // However the save ends, and whatever became of the draft: the sheet is the person's again.
+    const end = () => {
+      isSaving.current = false;
+      setSaving(false);
+    };
+
     let asked: IdentityChange;
     try {
       asked = {
@@ -578,7 +629,7 @@ function Form({
       };
     } catch (error) {
       setProblem(verbFailure(error, NOT_SAVED));
-      setSaving(false);
+      end();
       return;
     }
 
@@ -592,7 +643,6 @@ function Form({
       } else if (turn.current === mine) {
         setOver({ name: now.name ?? '', revision: now.revision });
         setProblem('The identity was changed in another window. Save to replace it.');
-        setSaving(false);
       }
     };
 
@@ -603,13 +653,11 @@ function Form({
       const isLate = error instanceof Late;
       if (!isLate && !isLost(error)) {
         setProblem(verbFailure(error, NOT_SAVED));
-        setSaving(false);
         return;
       }
 
       unheard.current = [asked, ...unheard.current];
       setProblem(UNKNOWN);
-      setSaving(false);
       if (isLate) {
         answer.then(heard).catch((later: unknown) => {
           if (turn.current === mine && !isLost(later)) {
@@ -617,6 +665,8 @@ function Form({
           }
         });
       }
+    } finally {
+      end();
     }
   };
 
@@ -659,6 +709,11 @@ function Form({
               >
                 Reset to default
               </Button>
+              {adding === undefined ? null : (
+                <span className={styles.adding} role="status">
+                  {`Adding the ${adding}…`}
+                </span>
+              )}
               {problem === undefined ? null : (
                 <span className={styles.failure} role="alert">
                   <Icon name="status-error" />
@@ -671,7 +726,10 @@ function Form({
           primary={{
             label: 'Save',
             busy: saving,
-            disabledReason: held ?? (dirty ? undefined : 'Nothing changed'),
+            disabledReason:
+              held ??
+              (adding === undefined ? undefined : `The ${adding} is being added`) ??
+              (dirty ? undefined : 'Nothing changed'),
             onSelect: () => {
               void save();
             },
