@@ -341,6 +341,57 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	assert.False(t, eligible)
 }
 
+// endWatchedFeed is the index of keys, looked at on either side of the end of a listing: the step that shows its keys.
+type endWatchedFeed struct {
+	*links.Index
+	look func()
+}
+
+func (f endWatchedFeed) End(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
+	f.look()
+	f.Index.End(source, unit, complete, listed)
+	f.look()
+}
+
+func TestTheScopesOfATypeFollowedForItsKeysAreSaidBeforeTheIndexShowsThem(t *testing.T) {
+	rig, index := newLinksRig(t)
+	rig.settings.enabled.Store(false)
+	view := graphLinkSource{ingest: rig.ingest}
+	type seen struct {
+		phase    links.Phase
+		hits     int
+		scopes   []string
+		eligible bool
+	}
+	looks := make(chan seen, 8)
+	rig.ingest.SetKeyFeed(endWatchedFeed{Index: index, look: func() {
+		state, _ := index.State("p1", "conn-1", "pods")
+		scopes, eligible := view.LiveScopes("p1", "conn-1", "pods")
+		looks <- seen{phase: state.Phase, hits: len(groupHits(index, groupA)), scopes: scopes, eligible: eligible}
+	}})
+	rig.ingest.connectionReady("p1", "conn-1")
+	pods := rig.open(t, "pods")
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupA}), nil))
+
+	// Not indexed yet: the scope is said, and the state of the type says that its keys are not known.
+	before := <-looks
+	assert.NotEqual(t, links.Indexed, before.phase)
+	assert.True(t, before.eligible)
+	assert.Equal(t, []string{""}, before.scopes)
+
+	// Whoever sees the key sees its scope.
+	after := <-looks
+	assert.Equal(t, links.Indexed, after.phase)
+	assert.Equal(t, 1, after.hits)
+	assert.True(t, after.eligible)
+	assert.Equal(t, []string{""}, after.scopes)
+
+	// A source that ends claims no scope.
+	rig.ingest.connectionStopped("p1", "conn-1")
+	_, eligible := view.LiveScopes("p1", "conn-1", "pods")
+	assert.False(t, eligible)
+}
+
 func TestAPolledTypeIsIndexedByOneListAndRefreshedOnlyWhenAPersonAsksOrReadsPastTheBound(t *testing.T) {
 	rig, index := newLinksRig(t)
 	rig.ingest.connectionReady("p1", "conn-1")
