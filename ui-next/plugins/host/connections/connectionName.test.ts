@@ -400,6 +400,58 @@ describe('a face a saved tab comes back with', () => {
     expect(JSON.stringify({ ...restored, scope: undefined })).not.toContain(KEY);
   });
 
+  it('has a name that a page alone said of its connection only until the list is read without it, also where the plugin starts again', () => {
+    const said = keyed({
+      scope: Object.freeze({ id: KEY, label: 'north' }),
+      facets: Object.freeze(['north']),
+      path: Object.freeze([
+        Object.freeze({ label: 'Acme' }),
+        Object.freeze({ label: 'north' }),
+        Object.freeze({ label: 'Widgets' }),
+      ]),
+      context: Object.freeze({
+        plugin: Object.freeze({ id: 'acme', name: 'Acme' }),
+        connection: Object.freeze({ id: KEY, name: '' }),
+      }),
+    });
+    const names = new ConnectionNames();
+    expect(restoredFace(said, at(KEY), names)).toEqual(said);
+    expect(names.named('acme', KEY)).toBeUndefined();
+
+    const store = connectionStore([connection('acme', 'north-1', 'north')]);
+    names.follow(store);
+    const restored = restoredFace(said, at(KEY), names);
+    expect(restored.scope).toEqual({ id: KEY, label: '' });
+    expect(JSON.stringify(restored)).not.toContain('north');
+    expect(names.get('acme', KEY)).toBeUndefined();
+  });
+
+  it('learns and lets go of the whole of a long name that a page said, which the label of the scope holds clipped', () => {
+    const long = 'arn:aws:eks:eu-west-1:123456789012:cluster/payments';
+    const said = keyed({
+      scope: Object.freeze({ id: KEY, label: clip(long, LIMITS.scopeLabel) }),
+      facets: Object.freeze(['Widgets', long]),
+      path: Object.freeze(['Acme', long, 'Widgets'].map((label) => Object.freeze({ label }))),
+      context: Object.freeze({
+        plugin: Object.freeze({ id: 'acme', name: 'Acme' }),
+        connection: Object.freeze({ id: KEY, name: '' }),
+      }),
+    });
+    const names = new ConnectionNames();
+    expect(restoredFace(said, at(KEY), names)).toEqual(said);
+    expect(names.get('acme', KEY)).toBe(long);
+
+    names.follow(connectionStore([connection('acme', 'north-1', 'north')]));
+    const restored = restoredFace(said, at(KEY), names);
+    expect(restored.scope).toEqual({ id: KEY, label: '' });
+    expect(restored.path.map(({ label }) => label)).toEqual(['Acme', 'Widgets']);
+    expect(restored.facets).toEqual(['Widgets']);
+
+    // An overview's path ends with its connection.
+    const overview = { ...said, path: said.path.slice(0, 2) };
+    expect(restoredFace(overview, at(KEY), names).path.map(({ label }) => label)).toEqual(['Acme']);
+  });
+
   it("keeps a name that is the key: a profile is called by its key, and the tab's context says that it is the name", () => {
     for (const key of ['acme-production', 'acme-production-in-eu-west-one']) {
       const names = new ConnectionNames();
@@ -685,9 +737,12 @@ describe('through the tab model, with a key that is not a name', () => {
       ['Widgets'],
       ['Gadgets'],
     ]);
-    expect(
-      state.order.map((id) => w.tabs.selectors.stripItem(state, id)?.context.connection?.name),
-    ).toEqual([NAME, NAME]);
+    expect(state.order.map((id) => state.tabs[id]?.face.scope?.label)).toEqual([NAME, NAME]);
+    // What is kept of the connection itself says only a name that the host gave.
+    expect(state.order.map((id) => state.tabs[id]?.face.context?.connection?.name)).toEqual([
+      '',
+      '',
+    ]);
   });
 
   it('says nothing of the key while its plugin is loading, for a tab that was just opened at it', () => {
@@ -847,6 +902,9 @@ describe("what a plugin's lane and a saved face can hold that is not a name (C1g
     ]);
     expect(pathSaid(['Acme', KEY, 'Widgets'], KEY, undefined)).toEqual(['Acme', 'Widgets']);
     expect(pathSaid(['Acme', KEY], KEY, NAME)).toEqual(['Acme', KEY]);
+    // A page that has no name yet says a word in its place.
+    expect(pathSaid(['Acme', 'Loading…', 'Widgets'], KEY, NAME)).toEqual(['Acme', NAME, 'Widgets']);
+    expect(pathSaid(['Acme', 'Loading…', 'Widgets'], KEY, undefined)).toEqual(['Acme', 'Widgets']);
     expect(pathSaid(['Acme', 'Widgets'], undefined, NAME)).toEqual(['Acme', 'Widgets']);
     const saved = keyed({
       path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: 'Widgets' })]),

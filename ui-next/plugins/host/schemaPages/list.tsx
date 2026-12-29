@@ -408,12 +408,7 @@ function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostR
       tab: { title, icon: 'box', visual: typeVisualKey(target.provider, type) },
       path,
       scope: [
-        {
-          label: 'Connection',
-          role: 'connection',
-          icon: 'server',
-          text: connectionName ?? 'Choose connection',
-        },
+        { label: 'Connection', role: 'connection', icon: 'server', text: connectionName ?? '' },
         ...(dimension === undefined
           ? []
           : [

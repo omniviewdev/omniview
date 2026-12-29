@@ -122,7 +122,12 @@ export function Highlights({
   }
 
   return (
-    <section className={styles.stage} aria-label="Highlights">
+    <section
+      className={styles.stage}
+      aria-label="Highlights"
+      // With a picture in none of them, the room is that of numbers and keys.
+      data-plain={changes.every(({ media }) => media === undefined) ? '' : undefined}
+    >
       <div className={styles.shot}>
         <Shot key={shown.id} change={shown} onEnlarge={onEnlarge} />
       </div>

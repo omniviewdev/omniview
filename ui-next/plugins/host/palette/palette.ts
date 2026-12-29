@@ -590,11 +590,11 @@ function connectionNameOf(
   // A frame stays only while a tab is at its route. For a page whose last tab closed, a route that names its connection has the name the window learned for that connection from the page's lane. A route that names none goes to the connection the
   // plugin has when the row opens, which a lane that was published earlier does not say: it has no name.
   const lane = laneNameOf(frames?.get(routeKey(route))?.scope);
-  if (lane !== undefined) {
-    return lane ?? undefined;
+  if (lane === null) {
+    return undefined;
   }
 
-  return key === undefined ? undefined : names?.get(route.plugin, key);
+  return key === undefined || names === undefined ? lane : names.get(route.plugin, key, lane);
 }
 
 /**

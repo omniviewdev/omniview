@@ -15,6 +15,7 @@ import { documents } from './document.mjs';
 import { markdown } from './markdown.mjs';
 import { ancestry, isQuietTitle, load, VERSION } from './notes.mjs';
 import { notesFile, picturesFolder, readProfile } from './profile.mjs';
+import { pathLines } from './size.mjs';
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -298,9 +299,7 @@ export function settle(dir, version, ref, git) {
         .map((entry) => entry.slice(3))
     : [];
   if (open.length > 0)
-    throw new Error(
-      `Not committed, and this would replace it:\n${open.map((path) => `  ${path}`).join('\n')}`,
-    );
+    throw new Error(`Not committed, and this would replace it:\n${pathLines(open)}`);
   // Words that are nowhere else: they were brought here before the release came out, and it left them out.
   const left = isCorrected ? files(folder).filter((name) => !content.has(name)) : [];
   const again = left.filter(

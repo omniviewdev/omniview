@@ -465,9 +465,15 @@ func (r *rig) stop() {
 }
 
 // settle returns when the host is idle: it has ended the pass it was in and waits to be woken. A request to stop what it wrote into an environment that is not its own
-// is served by the host only between two passes, and changes nothing.
+// is served by the host only between two passes, and changes nothing. It may be served before a wake that waits beside it, so the host is asked until none waits.
 func (r *rig) settle() {
-	r.host.Stop(context.Background(), "an environment that is not the host's")
+	for {
+		woken := r.host.Woken()
+		r.host.Stop(context.Background(), "an environment that is not the host's")
+		if !woken && !r.host.Woken() {
+			return
+		}
+	}
 }
 
 // names lists the names of the resources of a population that are live in the history now.
