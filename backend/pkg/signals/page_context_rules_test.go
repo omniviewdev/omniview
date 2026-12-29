@@ -40,7 +40,7 @@ func TestOnlyPageContextSetsItsOwnRules(t *testing.T) {
 			return err
 		}
 		if strings.Contains(string(source), strconv.Quote(backend+"signals")) && setsRules(t, file, source) {
-			setters = append(setters, filepath.ToSlash(strings.TrimPrefix(file, root+"/")))
+			setters = append(setters, strings.TrimPrefix(filepath.ToSlash(file), root+"/"))
 		}
 		return nil
 	})
