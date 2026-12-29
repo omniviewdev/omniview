@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -754,7 +755,9 @@ func (e *Engine) ApplySettings(document, overrides string, remoteArtwork bool) {
 		changes, _ := ParseOverrides([]byte(overrides)) // the catalog tells its problems
 		if e.opts.Logger != nil {
 			for _, cause := range changes.unread {
-				e.opts.Logger.Warnw(context.Background(), "a change of the visual packs cannot be read", "error", cause)
+				e.opts.Logger.Warnw(context.Background(), "a change of the visual packs cannot be read", "error.type", telemetryutil.ErrorClass(cause))
+				// It names what the person wrote, so it stays on this computer.
+				e.opts.Logger.Debugw(context.Background(), "a change of the visual packs cannot be read", "error", cause)
 			}
 		}
 		e.SetUserRules(rules.With(changes), issues)

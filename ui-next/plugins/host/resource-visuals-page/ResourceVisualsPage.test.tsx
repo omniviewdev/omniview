@@ -406,6 +406,17 @@ describe('the Resource Visuals page', () => {
     expect(titles()).toEqual([]);
   });
 
+  it('says that nothing is known of a save when its call broke', async () => {
+    const host = await open();
+    choose('rover');
+    press('Override');
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
+    host.holding.wait = Promise.reject(new TypeError('Failed to fetch'));
+    press('Save');
+    expect(await screen.findByRole('alert')).toHaveTextContent('not known whether this was saved');
+    expect(titles()).toEqual(['rover']);
+  });
+
   it('unlocks a form that the host does not answer, says that nothing is known, and takes the answer when it comes', async () => {
     const host = await open(documentText(1, own('user/a', 'Alpha')));
     choose('Alpha');

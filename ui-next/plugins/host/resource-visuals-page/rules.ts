@@ -1,3 +1,4 @@
+import { isLost } from '../connections/words';
 import { failureText } from '../../../shell/core/failure';
 import {
   HOST_SCOPE,
@@ -688,6 +689,10 @@ export function withPack(held: VisualDocument, pack: string, enabled: boolean): 
 
 /** The words a failed call says, when they are words for a person: one line, not too long. */
 export function visualProblem(error: unknown, fallback: string): string {
+  if (isLost(error)) {
+    return fallback;
+  }
+
   const said = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const message = failureText(said).text;
   return message !== '' &&
@@ -754,10 +759,12 @@ export async function within<T>(
 
 const SILENT = 'The host did not answer. Nothing was saved.';
 
+const NOT_KNOWN = 'The host did not answer. It is not known whether this was saved.';
+
 /** A change that the host did not answer in time. `answered` settles with the answer, if one comes. */
 class Unanswered extends Error {
   constructor(readonly answered: Promise<unknown>) {
-    super('The host did not answer. It is not known whether this was saved.');
+    super(NOT_KNOWN);
   }
 }
 
@@ -909,6 +916,8 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
         });
         try {
           await within(taken, new Unanswered(taken));
+        } catch (error) {
+          throw isLost(error) ? new Error(NOT_KNOWN) : error;
         } finally {
           waited = false;
         }

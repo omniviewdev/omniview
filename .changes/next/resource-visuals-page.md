@@ -9,4 +9,4 @@ The rules for the icons, colors and spoken names of your resources now open as a
 
 When you change the color of a plugin's rule, it now keeps its logo and its spoken name. One change covers a resource and its containers, and you can set back each field on its own. You can also change the look of a whole resource type.
 
-If you go back to 0.37.0, your own rules still work there. Changes to resource types, and plugin rules you switched off for some parts, have no effect until you update again.
+If you go back to an older version, your own rules still work there. Changes to resource types, and plugin rules you switched off for some parts, have no effect until you update again.

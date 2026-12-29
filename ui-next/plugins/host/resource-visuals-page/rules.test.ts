@@ -358,6 +358,10 @@ describe('a damaged document of what is changed of the packs', () => {
 });
 
 describe('the words of a call that failed', () => {
+  it.each(['Failed to fetch', 'Load failed'])('are not the browser’s: %s', (said) => {
+    expect(visualProblem(new TypeError(said), 'Not read.')).toBe('Not read.');
+  });
+
   it.each([
     [
       'rpc error: code = Aborted desc = Visual rules changed in another window. Review them and try again.',
