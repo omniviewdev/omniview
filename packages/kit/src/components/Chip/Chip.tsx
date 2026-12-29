@@ -182,7 +182,7 @@ export function Chip({
       data-ov-mono={mono === true ? 'true' : undefined}
     >
       {identity !== undefined ? (
-        <Avatar identity={identity} size={16} />
+        <Avatar identity={identity} size={size === 'small' ? 14 : 16} />
       ) : (
         (lead ?? (icon === undefined ? null : <Icon name={icon} size={12} />))
       )}
