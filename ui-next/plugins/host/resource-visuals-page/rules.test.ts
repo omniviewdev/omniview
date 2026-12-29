@@ -10,6 +10,7 @@ import {
   overridesText,
   OVERRIDES_SETTING,
   UNSEEN,
+  visualProblem,
   storedRule,
   storedTexts,
   VISUAL_SETTING,
@@ -353,5 +354,19 @@ describe('a damaged document of what is changed of the packs', () => {
     }
 
     expect(documentOf(rules, '{"version":1}').damaged).toBeUndefined();
+  });
+});
+
+describe('the words of a call that failed', () => {
+  it.each([
+    [
+      'rpc error: code = Aborted desc = Visual rules changed in another window. Review them and try again.',
+      'Visual rules changed in another window. Review them and try again.',
+    ],
+    ['rpc error: code = Unavailable desc = error reading from server: EOF', 'Connection lost'],
+    ['rpc error: code = Internal desc = ', 'Not saved.'],
+    ['Choose the image again.', 'Choose the image again.'],
+  ])('are for a person: %s', (said, words) => {
+    expect(visualProblem(new Error(said), 'Not saved.')).toBe(words);
   });
 });

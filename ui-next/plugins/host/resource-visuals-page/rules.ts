@@ -1,3 +1,4 @@
+import { failureText } from '../../../shell/core/failure';
 import {
   HOST_SCOPE,
   touches,
@@ -687,8 +688,10 @@ export function withPack(held: VisualDocument, pack: string, enabled: boolean): 
 
 /** The words a failed call says, when they are words for a person: one line, not too long. */
 export function visualProblem(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const said = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const message = failureText(said).text;
   return message !== '' &&
+    !message.startsWith('rpc error:') &&
     message.length <= 300 &&
     !message.includes('\n') &&
     !message.trimStart().startsWith('{')
