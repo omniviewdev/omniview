@@ -50,7 +50,7 @@ export type MarkdownRenderers = {
 export type MarkdownFences = Readonly<Record<string, MarkdownRenderer<MarkdownCode>>>;
 
 export type MarkdownImage = {
-  /** The address as the author wrote it. */
+  /** The address as the author wrote it. A picture whose address has more than 8 KB, as one with its own data can, is always its alternative text. */
   readonly src: string;
   /** The absolute web address it leads to, when it is one or `baseUrl` makes it one. */
   readonly url: string | undefined;

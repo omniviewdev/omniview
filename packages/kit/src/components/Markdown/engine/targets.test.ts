@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest';
 import { MarkdownDocument } from './document';
 import type { DocumentNode } from './html';
-import { withoutLongTargets } from './targets';
+import { rowsWithoutLongTargets, withoutLongTargets } from './targets';
 
 const DATA = `data:image/png;base64,${'iVBORw0KGgo'.repeat(3000)}`;
+
+const SVG = `data:image/svg+xml;utf8,${"%3Cg%20a='translate(1,2)'/%3E".repeat(800)}`;
 
 /** The kinds of the nodes that a text is drawn with, and the longest of its strings. */
 function drawnFrom(document: MarkdownDocument, source: string, live = false) {
@@ -36,10 +38,14 @@ const SOURCES: ReadonlyArray<readonly [name: string, source: string, picture: st
   ['by a name that is defined at the end', `# a\n\n![Logo][l]\n\n[l]: ${DATA}`, 'imageReference'],
   ['by a name in angle brackets', `![Logo][l]\n\n[l]: <${DATA}>`, 'imageReference'],
   ['by a tag in a paragraph', `Before <img alt="Logo" src="${DATA}"> after.`, 'img'],
+  ['by a tag in capitals', `Before <IMG ALT="Logo" SRC="${DATA}"> after.`, 'img'],
   ['in a heading', `# ![Logo](${DATA})`, 'image'],
   ['in a list, beside others', `- a\n- ![Logo](${DATA})\n- b`, 'image'],
   ['in a quote', `> ![Logo](${DATA})`, 'image'],
   ['in a table', `|a|b|\n|-|-|\n|c|![Logo](${DATA})|\n|d|e|`, 'image'],
+  ['with brackets in it', `![Logo](${SVG})`, 'image'],
+  ['as a link around it', `[![Logo](${DATA})](https://a.test/)`, 'image'],
+  ['by a tag with spaces in the data', `Before <img alt="Logo" src='${DATA} b "c"'> after.`, 'img'],
   ['beside code', `Use \`a\` and ![Logo](${DATA}) or \`b\`.`, 'image'],
 ];
 
@@ -95,8 +101,92 @@ it.each([
   expect(block?.kind === 'region' ? '' : block?.text).toContain(DATA);
 });
 
-it('leaves words that only look like an address, and an address with a bracket', () => {
-  for (const source of [DATA, `(${DATA})`, `[a](https://a.test/${'a'.repeat(9000)}(b)c)`]) {
+it('leaves words that only look like an address', () => {
+  for (const source of [DATA, `(${DATA})`, `a]: ${DATA}`]) {
     expect(withoutLongTargets(source)).toBe(source);
+  }
+});
+
+it('keeps a note whose picture carries its data', () => {
+  const document = new MarkdownDocument();
+  const source = `Text[^1] more.\n\n[^1]: ![Logo](${DATA}) and words.`;
+  const { types } = drawnFrom(document, source);
+  expect(types).toContain('footnoteReference');
+  expect(document.read(source, false).groups.flatMap(({ notes }) => notes ?? [])).toHaveLength(1);
+});
+
+it('does not split a table for the data of its pictures', () => {
+  const { groups } = new MarkdownDocument().read(
+    `|a|b|\n|-|-|\n${`|c|![Logo](${DATA})|\n`.repeat(12)}`,
+    false,
+  );
+  expect(groups.flatMap(({ items }) => items)).toHaveLength(1);
+});
+
+it('cuts a value that is never drawn whole, and no words', () => {
+  const words = 'word '.repeat(4000);
+  const { types } = drawnFrom(new MarkdownDocument(), `See <a title="${words}" href="b">this</a>.`);
+  expect(types).toEqual(['paragraph', 'text', 'a', 'text', 'text']);
+  for (const source of [`src="${words}"`, `src=${DATA}`, `a < b title="${words}"`]) {
+    expect(withoutLongTargets(source)).toBe(source);
+  }
+});
+
+it.each([
+  ['a tag', `See <a title="${'word '.repeat(4000)} last`],
+  ['a tag, with a quote far behind it', `See <a title="${'word '.repeat(4000)} he said "yes" last`],
+  ['a tag with an address', `See <a href="${'word '.repeat(4000)} last`],
+  ['a tag without its end', `See <a title="${'word '.repeat(4000)}" last`],
+  ['an address in angle brackets', `See [a](<${'word '.repeat(4000)} last`],
+  [
+    'an address in angle brackets, with a tag behind it',
+    `See [a](<${'word '.repeat(4000)} <b>bold</b> last`,
+  ],
+  [
+    'an address in angle brackets, without the end of the link',
+    `See [a](<${'word '.repeat(4000)}> last`,
+  ],
+  ['a link', `See [a](${'word'.repeat(4000)} and last`],
+])('keeps all words behind %s that is never closed', (_, source) => {
+  expect(withoutLongTargets(source)).toBe(source);
+  expect(withoutLongTargets(`${source}\n\n`)).toBe(`${source}\n\n`);
+});
+
+it('finds a picture behind a tag that is none', () => {
+  const source = `Write \`<img src="\` and ![Logo](${DATA} "Our logo") there.`;
+  expect(withoutLongTargets(source)).toBe(
+    'Write `<img src="` and ![Logo](data:, "Our logo") there.',
+  );
+});
+
+it.each([
+  ['a tag for code', '|<code>a</code>|b|'],
+  ['single marks', '|a `|b|'],
+  ['an open quote', '|<a title="|b|'],
+])('draws a table of pictures with %s in its rows', (_, row) => {
+  const pictures = `|c|![Logo](${DATA})|\n`.repeat(6);
+  const { types } = drawnFrom(
+    new MarkdownDocument(),
+    `|a|b|\n|-|-|\n${row}\n${pictures}${row}\n${pictures}`,
+  );
+  expect(types).not.toContain('written');
+  expect(types.filter((type) => type === 'image')).toHaveLength(12);
+});
+
+it('draws the later parts of a long table of pictures', () => {
+  const rows = `|${'c'.repeat(200)}|d|\n`.repeat(100) + `|c|![Logo](${DATA})|\n`;
+  const { types } = drawnFrom(
+    new MarkdownDocument(),
+    `|${'a'.repeat(2000)}|b|\n|-|-|\n${rows.repeat(6)}`,
+  );
+  expect(types).not.toContain('written');
+  expect(types.filter((type) => type === 'image')).toHaveLength(6);
+});
+
+it('ends a row where the parser does', () => {
+  // It would take minutes if a row was looked for from each of its characters.
+  for (const separator of ['\u2028', '\u2029', '\r']) {
+    const rows = `|${'x'.repeat(1_000_000)}${separator}|y|\n|z|`;
+    expect(rowsWithoutLongTargets(rows)).toBe(rows);
   }
 });

@@ -365,6 +365,8 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     for (const { tag } of open.splice(index)) {
       if (tag === 'table') {
         grids.pop();
+        // Those stood in this one.
+        skipped = 0;
       }
     }
   };

@@ -23,7 +23,7 @@ import { page } from './page';
 import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
-import { withoutLongTargets } from './targets';
+import { rowsWithoutLongTargets, withoutLongTargets } from './targets';
 import { cutAt as cutText } from './text';
 import { cutName, slugOf, Slugs } from './slug';
 import { addListener } from '../../../shared/listen';
@@ -736,7 +736,9 @@ export class MarkdownDocument {
     let { plain, marks } = cut;
     let text = this.#text.slice(cut.start, cut.end);
     const head = table === undefined || table.start === cut.start ? '' : table.head;
-    const short = isCode(kind) ? text : withoutLongTargets(text);
+    const isOpen = isLast && this.#live;
+    const shorten = kind === 'table' ? rowsWithoutLongTargets : withoutLongTargets;
+    const short = isCode(kind) ? text : shorten(text, isOpen);
     if (short !== text) {
       // The limits are those of what is left.
       const left = plain ? cutAt(head + short, 0, { start: -1, at: 0 }) : undefined;
@@ -749,7 +751,7 @@ export class MarkdownDocument {
       }
     }
 
-    if (isLast && this.#live && !plain) {
+    if (isOpen && !plain) {
       text = settle(text, kind);
     }
 
