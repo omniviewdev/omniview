@@ -20,12 +20,16 @@ import {
 import { createStepRangeExtractor } from '../../../table/useVirtualRows';
 import { useVirtualizerSnapshot } from '../../../table/useVirtualizerSnapshot';
 import type { Group, Snapshot } from '../engine/document';
+import { LONGEST_SLICE, MOST_ELEMENTS, MOST_IN_SLICE } from '../engine/limits';
 import { endOf, offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller';
 
 /** The view until it has a size: more than a page shows. */
 const FALLBACK = 1000;
 /** Without an event for this long, the scrolling has ended. */
 const SETTLED = 150;
+
+/** The groups whose height is read in the frame that mounts them. */
+const MEASURED_AT_ONCE = 12;
 
 /** The height that the first screen of a shorter document mounts. */
 const FIRST_SCREEN = 1200;
@@ -42,22 +46,74 @@ function groupsOfScreen(groups: readonly Group[]): number {
   return groups.length;
 }
 
+const textOf = ({ items, notes = [] }: Group) =>
+  items.reduce(
+    (size, item) =>
+      size +
+      (item.kind === 'region' ? item.members : [item]).reduce(
+        (sum, { text }) => sum + text.length,
+        0,
+      ),
+    notes.length,
+  );
+
+type Arrived = {
+  /** The document these are of. */
+  readonly of: number;
+  /** The groups that have been mounted. */
+  readonly groups: number;
+  /** The characters that the next ones may have. */
+  readonly room: number;
+  /** They have more elements than a page is to hold. */
+  readonly isFull: boolean;
+};
+
+function sliceEnd(groups: readonly Group[], { groups: from, room }: Arrived): number {
+  let left = room;
+  for (let at = from; at < groups.length; at += 1) {
+    left -= textOf(groups[at]!);
+    if (left < 0) {
+      return Math.max(at, from + 1);
+    }
+  }
+
+  return groups.length;
+}
+
 /**
- * How many groups of a document that is not windowed are mounted. The ones past the first screen follow in a render that gives way to
- * whatever else the page has to do, so the first screen does not wait for them.
+ * How many groups of a document that is not windowed are mounted, and whether it has to be windowed after all. What is behind the first
+ * screen follows in slices, in renders that give way to whatever else the page has to do. After each one the elements that are really there
+ * are counted: what a text is drawn with is only guessed before.
  */
-export function useArrival({ text, groups }: Snapshot): number {
-  const [arrived, arrive] = useState(-1);
-  const first = groupsOfScreen(groups);
-  const waits = first < groups.length && arrived !== text;
+export function useArrival(
+  root: RefObject<HTMLElement | null>,
+  { text, groups, isWindowed }: Snapshot,
+): { readonly mounted: number; readonly isFull: boolean } {
+  const [state, arrive] = useState<Arrived>({ of: -1, groups: 0, room: 0, isFull: false });
+  const arrived = state.of === text ? state : undefined;
+  const mounted = arrived === undefined ? groupsOfScreen(groups) : sliceEnd(groups, arrived);
+  const isFull = isWindowed || arrived?.isFull === true;
+  const before = arrived?.groups ?? 0;
   useEffect(() => {
-    if (waits) {
+    // What is added to the last group is not counted by itself: a group is soon followed by another one.
+    if (isFull || mounted === before || root.current === null) {
+      return;
+    }
+
+    const elements = root.current.getElementsByTagName('*').length;
+    if (elements > MOST_ELEMENTS) {
       startTransition(() => {
-        arrive(text);
+        arrive({ of: text, groups: mounted, room: 0, isFull: true });
+      });
+    } else if (mounted < groups.length || before > 0) {
+      const size = groups.slice(0, mounted).reduce((sum, group) => sum + textOf(group), 1);
+      const room = Math.min(LONGEST_SLICE, (MOST_IN_SLICE * size) / elements);
+      startTransition(() => {
+        arrive({ of: text, groups: mounted, room, isFull: false });
       });
     }
-  }, [waits, text]);
-  return waits ? first : groups.length;
+  }, [root, text, groups, mounted, before, isFull]);
+  return { mounted, isFull };
 }
 
 type Engine = Virtualizer<Element, Element>;
@@ -70,6 +126,8 @@ class Controls {
   readonly #root: RefObject<HTMLElement | null>;
   readonly #range = createStepRangeExtractor(1);
   #answer: number[] = [];
+  /** The groups that were measured in this frame as they were mounted. */
+  #measured = 0;
   /** Where the engine believes the document to be. */
   #believed: number | undefined;
   /** The ends of the page since it was last still. Whoever goes to one of them goes to the end, also when it moves on the way. */
@@ -103,6 +161,48 @@ class Controls {
   /** Reads the position again, after something that is no scrolling. */
   readonly look = () => {
     this.#look?.();
+  };
+
+  /**
+   * Follows the height of a group from the moment it is mounted. The engine leaves that for the next frame while the document is scrolled,
+   * and a higher group above the view would push the text away for as long.
+   */
+  readonly measure = (observe: (element: Element | null) => void, element: Element | null) => {
+    observe(element);
+    const engine = this.#engine;
+    if (element !== null && engine?.isScrolling === true) {
+      const index = engine.indexFromElement(element);
+      const size = this.sizeOf(element, undefined, engine);
+      if (this.#isBeforeReader({ index }, 0, engine)) {
+        engine.resizeItem(index, size);
+      }
+    }
+  };
+
+  /** The height of a group. */
+  readonly sizeOf = (
+    element: Element,
+    entry: ResizeObserverEntry | undefined,
+    engine: Engine,
+  ): number => {
+    const known = () =>
+      engine.measurementsCache[engine.indexFromElement(element)]?.size ?? FALLBACK;
+    if (entry === undefined) {
+      // A group that is lower than was thought makes room for another one, which is mounted at once. Many of them with nothing to show would
+      // go on without an end, so that after some the rest waits for the next frame.
+      if (this.#measured === 0) {
+        requestAnimationFrame(() => {
+          this.#measured = 0;
+        });
+      }
+
+      this.#measured += 1;
+      if (this.#measured > MEASURED_AT_ONCE) {
+        return known();
+      }
+    }
+
+    return measuredSize(element, entry, engine) || known();
   };
 
   startOf(index: number): number {
@@ -268,7 +368,11 @@ class Controls {
    * Whether something moves that was in view when a group turns out to have another height. What comes into view in the same moment has not been
    * seen elsewhere, and to correct the position for it would take back a part of a fast scroll, or stop one that the browser animates.
    */
-  readonly #isBeforeReader = ({ index }: VirtualItem, _change: number, engine: Engine): boolean => {
+  readonly #isBeforeReader = (
+    { index }: Pick<VirtualItem, 'index'>,
+    _change: number,
+    engine: Engine,
+  ): boolean => {
     const scroller = engine.scrollElement;
     const root = this.#root.current;
     if (scroller === null || root === null) {
@@ -296,16 +400,17 @@ class Controls {
 
 export function useWindow(
   root: RefObject<HTMLElement | null>,
-  { isWindowed: enabled, groups }: Snapshot,
+  { groups, headings }: Snapshot,
+  enabled: boolean,
   groupTakesFocus: (group: Group) => boolean,
-  version: number,
+  definitions: number,
 ) {
   const [controls] = useState(() => new Controls(root));
   const estimateSize = (index: number) => groups[index]?.height ?? 0;
-  // What is known of a group holds while the text grows, until a name is defined or `groupTakesFocus` is another one.
+  // What is known of a group holds while the text grows, until a link in it can lead somewhere else.
   const known = useMemo(
-    () => ({ of: groupTakesFocus, version, groups: new WeakMap<Group, boolean>() }),
-    [groupTakesFocus, version],
+    () => ({ of: groupTakesFocus, definitions, headings, groups: new WeakMap<Group, boolean>() }),
+    [groupTakesFocus, definitions, headings],
   );
   const rangeExtractor = useMemo(
     () => (range: Range) =>
@@ -336,9 +441,7 @@ export function useWindow(
     observeElementOffset: controls.watchOffset,
     observeElementRect: controls.watchSize,
     scrollToFn: controls.scrollTo,
-    measureElement: (element, entry, engine) =>
-      measuredSize(element, entry, engine) ||
-      (engine.measurementsCache[engine.indexFromElement(element)]?.size ?? FALLBACK),
+    measureElement: controls.sizeOf,
   });
   // Text that is added is no reason to follow it, only heights that were wrong.
   const drawn = useRef(groups);
@@ -351,7 +454,10 @@ export function useWindow(
 
     drawn.current = groups;
   }, [controls, enabled, groups, totalSize]);
-  return { controls, enabled, items: virtualItems, totalSize, measure: measureElement };
+  const [measure] = useState(() => (element: Element | null) => {
+    controls.measure(measureElement, element);
+  });
+  return { controls, enabled, items: virtualItems, totalSize, measure };
 }
 
 export type { Controls };

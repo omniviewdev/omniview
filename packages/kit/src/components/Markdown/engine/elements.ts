@@ -9,9 +9,9 @@ const LINK = 5;
 const isWord = (code: number) =>
   (code >= 48 && code <= 57) ||
   (code >= 65 && code <= 90) ||
+  code === 36 ||
   code === 95 ||
-  (code >= 97 && code <= 122) ||
-  code > 127;
+  (code >= 97 && code <= 122);
 
 /** At most how many pieces code is coloured in: a colour never begins within a word. */
 function piecesIn(source: string, start: number, end: number): number {
@@ -35,19 +35,20 @@ function piecesIn(source: string, start: number, end: number): number {
 }
 
 /** What the marks between two places are drawn with. */
-function marksOf(source: string, start: number, end: number, isHtml: boolean): number {
+function marksOf(source: string, start: number, end: number, tag: number): number {
   let elements = 0;
   for (let at = start; at < end; at += 1) {
     switch (source.charCodeAt(at)) {
       case 91: // [
       case 47: // /
+      case 87: // W
       case 119: {
         // w
         const character = source[at];
         if (
           character === '[' ||
           (character === '/' && source[at + 1] === '/' && source[at - 1] === ':') ||
-          (character === 'w' && source.startsWith('ww.', at + 1))
+          (/^w$/i.test(character ?? '') && /^ww\.$/i.test(source.slice(at + 1, at + 4)))
         ) {
           elements += LINK;
         }
@@ -57,7 +58,7 @@ function marksOf(source: string, start: number, end: number, isHtml: boolean): n
 
       case 60: {
         // <
-        elements += isHtml ? 2 : 3;
+        elements += tag;
         break;
       }
 
@@ -109,8 +110,10 @@ export function elementsOf(
     return CODE_BOX + (code < 0 ? 0 : piecesIn(source, code, end));
   }
 
+  // A link that is open is drawn again in each paragraph and cell within it.
+  const link = /<a\s/i.test(source.slice(start, end)) ? LINK : 0;
   if (kind === 'html') {
-    return 2 + marksOf(source, start, end, true);
+    return 2 + marksOf(source, start, end, 2 + link);
   }
 
   // Each part of a table has the heading.
@@ -119,7 +122,7 @@ export function elementsOf(
   for (let line = start; line < end;) {
     const next = source.indexOf('\n', line) + 1 || source.length;
     // A line can be a paragraph, a row or a break.
-    elements += 2;
+    elements += 2 + link;
     let at = line;
     for (;;) {
       let text = at;
@@ -147,7 +150,7 @@ export function elementsOf(
       elements += CODE_BOX;
     }
 
-    elements += marksOf(source, at, next, false);
+    elements += marksOf(source, at, next, 3 + link);
     if (isInCode) {
       elements += piecesIn(source, at, next);
     }

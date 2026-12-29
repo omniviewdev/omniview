@@ -123,7 +123,9 @@ export type HtmlElement = {
 };
 /** A Markdown block that stands between two tags. `index` is its place among the blocks of the region. */
 export type Slot = { readonly type: 'slot'; readonly index: number };
-export type DocumentNode = RootContent | HtmlElement | Slot;
+/** Text that is not read, and is drawn as it is written. */
+export type Written = { readonly type: 'written'; readonly value: string };
+export type DocumentNode = RootContent | HtmlElement | Slot | Written;
 
 type Token =
   | { readonly type: 'text'; readonly value: string }

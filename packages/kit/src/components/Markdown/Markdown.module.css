@@ -112,6 +112,17 @@
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-editor);
   }
+  /* A word whose letters change their direction without an end (`tangle.ts`). */
+  .root [data-ov-tangled] :not(.piece) {
+    direction: ltr;
+    unicode-bidi: bidi-override;
+  }
+  /* Many of them are laid out only where they are seen. */
+  .root .piece {
+    display: block;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 400px;
+  }
   .root .codeBar {
     position: relative;
     display: flex;

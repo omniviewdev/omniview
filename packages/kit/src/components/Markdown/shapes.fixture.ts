@@ -57,6 +57,25 @@ export const PAIRS: Readonly<Record<string, (size: number) => string>> = {
   },
   'a wide table with short rows': (size) =>
     `|${'a|'.repeat(120)}\n|${'-|'.repeat(120)}\n${repeat('a\n', size)}`,
+  'a heading of marks, and a row for each line': (size) =>
+    repeat(`|${']a|'.repeat(120)}\n|${'-|'.repeat(120)}\n${']\n'.repeat(800)}\n`, size),
+  'fewer marks in a heading, and as many rows': (size) =>
+    repeat(`|${']|'.repeat(80)}\n|${'-|'.repeat(80)}\n${']\n'.repeat(800)}\n`, size),
+  'bare addresses in capitals': (size) => repeat('WWW.a ', size),
+  'a link around paragraphs': (size) => `<a href=https://b.c>x${repeat('<p>c', size)}`,
+  'a link around paragraphs of an item': (size) =>
+    `- <a href=https://b.c>x\n${repeat('  c\n\n', size)}`,
+  'code of letters that are none to it': (size) =>
+    repeat(`\`\`\`js\n${'1é'.repeat(200)}\n\`\`\`\n`, size),
+  'letters of two directions': (size) => repeat('אa', size),
+  'entities of two directions': (size) => repeat('&#1488;a', size),
+  'paragraphs of two directions': (size) => repeat(`${'אa'.repeat(4000)}\n\n`, size),
+  'code of two directions': (size) => `\`\`\`js\n${repeat('אa', size)}`,
+  'words of two directions': (size) => repeat('אבג abc ', size),
+  'tags of two directions': (size) => `<p>${repeat('&#1488;a', size)}`,
+  'tags that show nothing': (size) => repeat('<i></i>\n\n', size),
+  'lists of names': (size) =>
+    `${names(size / 2, (one) => `[@${one}]: //b.c\n`)}\n${names(size / 2, (one) => `- [@${one}]\n`)}`,
   'quotes in quotes': (size) => repeat(`${'>'.repeat(16)}a\n\n`, size),
   'items in items': (size) => repeat(`${'- + '.repeat(8)}a\n\n`, size),
   'items deeper with each line of a quote': (size) =>

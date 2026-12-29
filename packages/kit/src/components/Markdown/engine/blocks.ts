@@ -52,6 +52,7 @@ export type Cut = {
 export type OpenMark = { start: number; at: number };
 
 const LIST_PART = 4 * 1024;
+const LIST_ITEMS = 400;
 const TABLE_PART = 24 * 1024;
 /** The rows and the marks of a part of a table. */
 const TABLE_ROWS = 800;
@@ -491,7 +492,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
     table !== undefined &&
     (table.columns > WIDEST ||
       table.head.length > LONGEST_HEAD ||
-      marksIn(table.head) > MOST_MARKS / 2);
+      marksIn(table.head) > MOST_MARKS / 4);
   let last = Math.max(first, body);
   for (let at = body; at < source.length;) {
     const next = lineEnd(source, at);
@@ -511,7 +512,10 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
       item =
         columns < width && matches(RULE, source, at) === null ? matches(ITEM, source, at) : null;
       if (item !== null) {
-        if (count > 0 && (at - start >= LIST_PART || marks >= MOST_MARKS / 2)) {
+        if (
+          count >= LIST_ITEMS ||
+          (count > 0 && (at - start >= LIST_PART || marks >= MOST_MARKS / 3))
+        ) {
           continues = true;
           break;
         }

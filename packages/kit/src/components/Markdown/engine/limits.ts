@@ -5,6 +5,8 @@
 //   - The Markdown parser takes the square of the marks in what it is given, and the stack of the browser is finite. So it is only ever given
 //     a unit: a text within the limits below, counted with whatever is written in front of it, in the one place that calls it (`parser.ts`).
 //     There is no kind of block that is exempt. A block past them is shown as it is written.
+//   - Two totals hold whatever the limits of the parts miss: all that is parsed for a document is a few times its length (`parser.ts`), and
+//     the elements that are really on the page are counted while it is mounted (`useWindow.ts`).
 //   - What is parsed before it is drawn, for the outline and the notes, has a budget for the whole document.
 //   - A text that many parts share, such as the heading of a table, is one string that they refer to.
 
@@ -18,6 +20,17 @@ export const DEEPEST = 16;
 export const WIDEST = 120;
 /** The characters of the heading of a table, which each of its parts is parsed with. */
 export const LONGEST_HEAD = 4 * 1024;
+/** What is parsed for a document, with all that is repeated: so many times its length, and so many characters more. */
+export const MOST_TIMES = 8;
+export const SPARE = 256 * 1024;
+/** What is parsed in one go: for the outline and the notes when the text is read, where the budgets below come first, and for blocks that are drawn together. */
+export const MOST_READ_AT_ONCE = 320 * 1024;
+export const MOST_DRAWN_AT_ONCE = 256 * 1024;
+/** The elements of one block, and how deep they stand in each other, counted when it has been read. */
+export const MOST_IN_BLOCK = 8000;
+export const DEEPEST_DRAWN = 64;
+/** Those of code, for each of its lines: short codes stand many in one view. */
+export const MOST_ON_LINE = 1000;
 /** The characters and the tags of an HTML block. It is read without the parser. */
 export const LONGEST_HTML = 128 * 1024;
 export const MOST_TAGS = 6000;
@@ -29,11 +42,15 @@ export const MOST_PIECES = 10_000;
 export const MOST_IN_LINE = 200;
 /**
  * A document within these is mounted whole, so that selecting, copying, finding and the Tab key reach all of it. Of a longer one only what is
- * near the view is mounted. The characters are those a person can count; the elements are a guess that keeps a short text of nothing but
- * cells from filling the memory.
+ * near the view is mounted. The characters are those a person can count. The elements are guessed to begin with, and then counted.
+ * Past it a fast wheel can lose a step in WebKit where it goes up into parts that were never measured: their height moves the position, which
+ * takes the place of a scroll that is on its way.
  */
 export const MOUNTED_WHOLE = 200 * 1024;
 export const MOST_ELEMENTS = 60_000;
+/** What is mounted in one go behind the first screen: characters, and elements as far as what is mounted already tells how many there will be. */
+export const LONGEST_SLICE = 32 * 1024;
+export const MOST_IN_SLICE = 6000;
 
 /** The budgets for what is parsed before it is drawn, in the unit of `weightOf`: about a tenth of a second each. */
 export const READ_TITLES = 160 * 1024;

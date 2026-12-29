@@ -259,13 +259,14 @@ export default function MarkdownContent({
     (group: Group) => takesFocus(group, document, addresses),
     [document, addresses],
   );
+  const { mounted, isFull } = useArrival(root, snapshot);
   const { controls, enabled, items, totalSize, measure } = useWindow(
     root,
     snapshot,
+    isFull,
     groupTakesFocus,
-    document.version,
+    document.definitions,
   );
-  const arrived = useArrival(snapshot);
   const jump = useRef<() => void>(undefined);
   const latest = useRef({ snapshot, enabled, onOpenLink });
   useLayoutEffect(() => {
@@ -345,7 +346,7 @@ export default function MarkdownContent({
   } else {
     let rest = 0;
     for (const [index, group] of groups.entries()) {
-      if (index < arrived) {
+      if (index < mounted) {
         shown.push(<GroupView key={group.id} group={group} index={index} measure={undefined} />);
       } else {
         rest += group.height;

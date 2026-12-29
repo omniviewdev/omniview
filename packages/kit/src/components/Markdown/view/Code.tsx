@@ -2,6 +2,8 @@ import { memo, startTransition, useEffect, useState, type ReactNode } from 'reac
 import hidden from '../../../shared/visuallyHidden.module.css';
 import { IconButton } from '../../IconButton';
 import type * as Highlighter from '../highlight/scan';
+import { MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
+import { isTangled, piecesOf } from '../engine/tangle';
 import styles from '../Markdown.module.css';
 import type { MarkdownCode } from '../types';
 
@@ -38,6 +40,25 @@ const RunView = memo(function RunView({ run }: { readonly run: Highlighter.Run }
   );
 });
 
+/** Text that can be of any length. */
+function Endless({ text }: { readonly text: string }): ReactNode {
+  return isTangled(text, true)
+    ? piecesOf(text).map((piece, at) => (
+        <span key={at} className={styles.piece}>
+          {piece}
+        </span>
+      ))
+    : text;
+}
+
+export function Written({ text }: { readonly text: string }): ReactNode {
+  return (
+    <pre className={styles.plain}>
+      <Endless text={text} />
+    </pre>
+  );
+}
+
 function Coloured({
   highlighter,
   language,
@@ -48,9 +69,15 @@ function Coloured({
   readonly text: string;
 }): ReactNode {
   const [scan] = useState(() => highlighter.scanOf(language));
-  return scan === undefined
-    ? text
-    : scan.read(text).map((run) => <RunView key={run.start} run={run} />);
+  const runs = scan?.read(text) ?? [];
+  const pieces = runs.reduce((sum, { tokens }) => sum + tokens.length, 0);
+  const most = Math.min(2 * MOST_IN_BLOCK, MOST_ON_LINE * text.split('\n').length);
+  // Counted, whatever the highlighter was to stop at.
+  return runs.length === 0 || pieces > most || isTangled(text, true) ? (
+    <Endless text={text} />
+  ) : (
+    runs.map((run) => <RunView key={run.start} run={run} />)
+  );
 }
 
 /** Code in the colours of its language. The first time it is plain, and coloured once the rules are here. */
@@ -82,7 +109,7 @@ function Highlighted({ language, text }: { readonly language: string; readonly t
   return wanted && highlighter !== undefined ? (
     <Coloured key={language} highlighter={highlighter} language={language} text={text} />
   ) : (
-    text
+    <Endless text={text} />
   );
 }
 

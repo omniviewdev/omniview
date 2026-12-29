@@ -82,7 +82,7 @@ export function* noteReferencesIn(nodes: readonly DocumentNode[]): Generator<Foo
 export function textOf(nodes: readonly DocumentNode[]): string {
   let text = '';
   for (const node of nodes) {
-    if (node.type === 'text' || node.type === 'inlineCode') {
+    if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'written') {
       text += node.value;
     } else if (node.type === 'break' || (node.type === 'element' && node.tag === 'br')) {
       text += ' ';

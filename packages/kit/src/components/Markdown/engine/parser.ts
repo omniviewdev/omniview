@@ -6,7 +6,15 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import type { BlockKind } from './blocks';
 import { isPhrasing, weave, type DocumentNode } from './html';
-import { LONGEST, marksIn, MOST_MARKS } from './limits';
+import {
+  LONGEST,
+  marksIn,
+  MOST_DRAWN_AT_ONCE,
+  MOST_MARKS,
+  MOST_READ_AT_ONCE,
+  MOST_TIMES,
+  SPARE,
+} from './limits';
 import { walk } from './parse';
 
 // The parser finds bare addresses itself. The transforms look for them once more in the finished text, and can take the square of its length.
@@ -24,6 +32,8 @@ export type Unit = {
    * they are defined again in front of the text. The ones for which there is no room are not, and are drawn as they are written.
    */
   readonly names: readonly string[];
+  /** How much of the text stands in the document here, and is not repeated for the parser. */
+  readonly own: number;
 };
 
 const openCode = new WeakSet<DocumentNode>();
@@ -89,6 +99,16 @@ class Batch {
   readonly #names = new Set<string>();
   #size = 0;
   #marks = 0;
+
+  /** The characters that the parser is given. */
+  get size(): number {
+    return this.#size;
+  }
+
+  /** How many of them are the document's own. */
+  get own(): number {
+    return this.units.reduce((own, unit) => own + unit.own, 0);
+  }
 
   add(unit: Unit): boolean {
     const size = unit.text.length + BETWEEN.length;
@@ -178,32 +198,63 @@ class Batch {
 }
 
 const isWithin = ({ text }: Unit) => text.length <= LONGEST && marksIn(text) <= MOST_MARKS;
+/** A text that is drawn as it is written. */
+export const asWritten = (text: string): readonly DocumentNode[] => [
+  { type: 'written', value: text },
+];
 
-/** The nodes of each unit. One that is past the limits is a paragraph of the text that is written. */
-export function parseUnits(units: readonly Unit[]): ReadonlyArray<readonly DocumentNode[]> {
-  const parsed: Array<readonly DocumentNode[]> = [];
-  let batch = new Batch();
-  const finish = () => {
-    if (batch.units.length > 0) {
-      parsed.push(...batch.parse());
-      batch = new Batch();
-    }
-  };
+/**
+ * The parser of one document. Whatever it is asked, all it parses for one version of the text is at most `MOST_TIMES` as long as the text, and
+ * `SPARE` more: what is repeated with each unit cannot make a short text a long one. The rest is drawn as it is written.
+ */
+export class DocumentParser {
+  #spare = SPARE;
+  #atOnce = MOST_READ_AT_ONCE;
 
-  for (const unit of units) {
-    if (!isWithin(unit)) {
-      finish();
-      parsed.push([{ type: 'paragraph', children: [{ type: 'text', value: unit.text }] }]);
-    } else if (!batch.add(unit)) {
-      finish();
-      batch.add(unit);
-    }
-
-    if (standsAlone(unit)) {
-      finish();
-    }
+  /** The text is another one, and only what is parsed from here on counts. */
+  renew() {
+    this.#spare = SPARE;
+    this.#atOnce = MOST_READ_AT_ONCE;
   }
 
-  finish();
-  return parsed;
+  /** Something is about to be drawn, in a step of its own. */
+  begin() {
+    this.#atOnce = MOST_DRAWN_AT_ONCE;
+  }
+
+  /** The nodes of each unit. One that is past the limits is a paragraph of the text that is written. */
+  parse(units: readonly Unit[]): ReadonlyArray<readonly DocumentNode[]> {
+    const parsed: Array<readonly DocumentNode[]> = [];
+    let batch = new Batch();
+    const finish = () => {
+      // What a text takes beyond its own share comes out of what is spare, so that no part of a document can use up that of another.
+      const beyond = Math.max(batch.size - batch.own * MOST_TIMES, 0);
+      if (beyond > this.#spare || batch.size > this.#atOnce) {
+        parsed.push(...batch.units.map(({ text }) => asWritten(text)));
+      } else if (batch.units.length > 0) {
+        this.#spare -= beyond;
+        this.#atOnce -= batch.size;
+        parsed.push(...batch.parse());
+      }
+
+      batch = new Batch();
+    };
+
+    for (const unit of units) {
+      if (!isWithin(unit)) {
+        finish();
+        parsed.push(asWritten(unit.text));
+      } else if (!batch.add(unit)) {
+        finish();
+        batch.add(unit);
+      }
+
+      if (standsAlone(unit)) {
+        finish();
+      }
+    }
+
+    finish();
+    return parsed;
+  }
 }

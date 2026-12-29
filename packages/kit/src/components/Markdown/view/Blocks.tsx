@@ -2,7 +2,9 @@ import { memo, useSyncExternalStore, type ReactNode } from 'react';
 import { codeOf, type Block, type Group, type Region } from '../engine/document';
 import { weave, type DocumentNode } from '../engine/html';
 import { walk } from '../engine/parse';
+import { isTangled } from '../engine/tangle';
 import styles from '../Markdown.module.css';
+import { Written } from './Code';
 import { drawAll, drawCode, drawTable, NO_IDS, NoteItem, type Ids } from './nodes';
 import { useSettings, type Settings } from './settings';
 
@@ -24,7 +26,7 @@ function idsOf(nodes: readonly DocumentNode[], slugs: readonly string[], place: 
 
 function drawBlock(block: Block, settings: Settings, stamp = ''): ReactNode {
   if (block.plain) {
-    return <pre className={styles.plain}>{block.head + block.text}</pre>;
+    return <Written text={block.head + block.text} />;
   }
 
   if (block.kind === 'fence' || block.kind === 'indented') {
@@ -119,9 +121,16 @@ export const GroupView = memo(function GroupView({
 }) {
   const { document, prefix } = useSettings();
   document.prepare(items);
+  const blocks = items.flatMap((item) => (item.kind === 'region' ? item.members : [item]));
+  blocks.push(...(notes ?? []).map(({ block }) => block));
   const isFirst = notes?.[0]?.number === 1;
   return (
-    <div ref={measure} className={styles.group} data-index={index}>
+    <div
+      ref={measure}
+      className={styles.group}
+      data-index={index}
+      data-ov-tangled={blocks.some(({ text }) => isTangled(text)) ? '' : undefined}
+    >
       {items.map((item) =>
         item.kind === 'region' ? (
           <RegionView key={item.id} region={item} />

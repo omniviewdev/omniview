@@ -9,7 +9,7 @@ import { isClosed } from '../engine/parser';
 import styles from '../Markdown.module.css';
 import type { MarkdownAlertKind, MarkdownCode, MarkdownHeading } from '../types';
 import { custom } from './Custom';
-import { CodeBlock } from './Code';
+import { CodeBlock, Written } from './Code';
 import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
 
@@ -133,6 +133,10 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
 
     case 'element': {
       return drawElement(node, drawing, key);
+    }
+
+    case 'written': {
+      return <Written key={key} text={node.value} />;
     }
 
     case 'slot': {

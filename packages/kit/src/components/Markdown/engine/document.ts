@@ -5,10 +5,13 @@ import { cutAt, type BlockKind, type Cut, type OpenMark } from './blocks';
 import { elementsOf } from './elements';
 import { decode, elementNamesIn, openAfter, weave, type DocumentNode } from './html';
 import {
+  DEEPEST_DRAWN,
   LONGEST,
   LONGEST_ADDRESS,
+  LONGEST_HTML,
   marksIn,
   MOST_ELEMENTS,
+  MOST_IN_BLOCK,
   MOST_MARKS,
   MOUNTED_WHOLE,
   READ_DEFINITIONS,
@@ -16,7 +19,7 @@ import {
   weightOf,
 } from './limits';
 import { definedIn, identifierOf, namesIn, noteReferencesIn, textOf, walk } from './parse';
-import { parseUnits, type Unit } from './parser';
+import { asWritten, DocumentParser, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
 import { slugOf, Slugs } from './slug';
@@ -350,6 +353,36 @@ function mayHoldHeading(block: Block): boolean {
       : NESTED_HEADING.test(text);
 }
 
+/** What is left of the elements that a block may have, below zero when it has more or when they stand too deep. */
+function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number {
+  if (depth > DEEPEST_DRAWN) {
+    return -1;
+  }
+
+  let rest = left;
+  for (const node of nodes) {
+    if (node.type === 'text' && node.value.length > LONGEST_HTML) {
+      return -1;
+    }
+
+    // An item has a mark and a box for its words.
+    rest -= node.type === 'text' ? 0 : node.type === 'listItem' ? 3 : 1;
+    if (rest >= 0 && 'children' in node) {
+      rest = leftOf(node.children, rest, depth + 1);
+    }
+
+    if (rest < 0) {
+      break;
+    }
+  }
+
+  return rest;
+}
+
+/** A block that is drawn with more than a page can bear is drawn as it is written. */
+const bounded = ({ head, text }: Block, nodes: readonly DocumentNode[]): readonly DocumentNode[] =>
+  leftOf(nodes, MOST_IN_BLOCK) < 0 ? asWritten(head + text) : nodes;
+
 export class MarkdownDocument {
   #source: string | undefined;
   #live = false;
@@ -364,6 +397,8 @@ export class MarkdownDocument {
   #tailBlocks: readonly Block[] = [];
   /** Goes up when a name is defined or stands for something else. */
   #version = 0;
+  /** The same for whoever looks between two texts: the end of a text that grows is read anew each time, and mostly says what it said. */
+  #changes = 0;
   /** The number of the last address. */
   #addresses = 0;
   /** For the outline, and for the notes and the links that blocks define. */
@@ -371,6 +406,7 @@ export class MarkdownDocument {
   #definitions = new Budget(READ_DEFINITIONS);
   /** About how many elements the blocks that no longer change are drawn with. */
   #elements = 0;
+  readonly #parser = new DocumentParser();
   #isWindowed: boolean | undefined;
   /** A heading got other words after it had its id. The ids are given again when the text is whole. */
   #hasLateTitles = false;
@@ -417,6 +453,7 @@ export class MarkdownDocument {
     this.#source = source;
     this.#live = live;
     this.#text = text;
+    this.#parser.renew();
     this.#advance();
     if (!live && this.#hasLateTitles) {
       this.#reset(true);
@@ -459,9 +496,9 @@ export class MarkdownDocument {
     return { key, block: this.#referenced.get(`${occurrence} ${identifier}`) ?? 0 };
   }
 
-  /** Another number when something that a name stands for has changed. */
-  get version(): number {
-    return this.#version;
+  /** Another number when a name is defined, stands for something else or no longer does. */
+  get definitions(): number {
+    return this.#changes;
   }
 
   /** What the drawing of a block depends on beside its own text. */
@@ -471,25 +508,14 @@ export class MarkdownDocument {
 
   /** Parses blocks that are drawn together in one go. */
   prepare(items: readonly Item[]) {
-    const blocks = items
-      .flatMap((item) => (item.kind === 'region' ? item.members : [item]))
-      .filter(
-        (block) =>
-          !isLiteral(block) &&
-          block.kind !== 'table' &&
-          block.kind !== 'html' &&
-          block.parsed?.key !== this.#namedBy(block).key,
-      );
-    const parsed = parseUnits(blocks.map((block) => this.#unitOf(block)));
-    for (const [at, block] of blocks.entries()) {
-      block.parsed = { key: this.#namedBy(block).key, nodes: parsed[at] ?? [] };
-    }
+    this.#parser.begin();
+    this.#prepare(items);
   }
 
   nodesOf(block: Block): readonly DocumentNode[] {
     const { key } = this.#namedBy(block);
     if (block.parsed?.key !== key) {
-      block.parsed = { key, nodes: this.#parse(block) };
+      block.parsed = { key, nodes: bounded(block, this.#parse(block)) };
     }
 
     return block.parsed.nodes;
@@ -587,14 +613,21 @@ export class MarkdownDocument {
     const renamed = this.#define(finished, this.#index, formerTail);
     const alsoRenamed = this.#define(last, this.#tail, formerTail);
     // What looked like a definition can turn out to be none, after a heading was read with it.
-    this.#hasLateTitles ||=
+    const isGone =
       [...formerTail.links.keys()].some((name) => this.linkOf(name) === undefined) ||
       [...formerTail.notes.keys()].some((name) => this.#noteOf(name) === undefined);
+    this.#hasLateTitles ||= isGone;
+    const isNew = [...renamed, ...alsoRenamed].some((name) =>
+      name.startsWith('^')
+        ? !formerTail.notes.has(name.slice(1))
+        : formerTail.links.get(name) !== this.#linkOf(name),
+    );
+    this.#changes += isGone || isNew ? 1 : 0;
     // Parsed together, as most of what is read here is a line.
     const titled = drafts.filter(
       (draft, index) => mayHoldHeading(draft) && this.#titles.takes(draft, index < whole),
     );
-    this.prepare(titled);
+    this.#prepare(titled);
     this.#titled = new Set(titled);
     const former = this.#tailBlocks;
     const settled = finished.map((draft) => this.#title(draft, this.#index, former));
@@ -961,12 +994,33 @@ export class MarkdownDocument {
     }
   }
 
+  #prepare(items: readonly Item[]) {
+    const blocks = items
+      .flatMap((item) => (item.kind === 'region' ? item.members : [item]))
+      .filter(
+        (block) =>
+          !isLiteral(block) &&
+          block.kind !== 'table' &&
+          block.kind !== 'html' &&
+          block.parsed?.key !== this.#namedBy(block).key,
+      );
+    const parsed = this.#parser.parse(blocks.map((block) => this.#unitOf(block)));
+    for (const [at, block] of blocks.entries()) {
+      block.parsed = { key: this.#namedBy(block).key, nodes: bounded(block, parsed[at] ?? []) };
+    }
+  }
+
   #linkOf(name: string) {
     return this.#index.links.get(name) ?? this.#tail.links.get(name);
   }
 
   #unitOf(block: Block): Unit {
-    return { kind: block.kind, text: block.text, names: this.#namedBy(block).names };
+    return {
+      kind: block.kind,
+      text: block.text,
+      names: this.#namedBy(block).names,
+      own: block.text.length,
+    };
   }
 
   #isDefined(name: string): boolean {
@@ -1010,7 +1064,7 @@ export class MarkdownDocument {
 
     return block.kind === 'table'
       ? this.#rows(block)
-      : (parseUnits([this.#unitOf(block)])[0] ?? []);
+      : (this.#parser.parse([this.#unitOf(block)])[0] ?? []);
   }
 
   /** A table is parsed a few rows at a time, so that a row that is added costs the parsing of its neighbours and not of the table. */
@@ -1049,22 +1103,23 @@ export class MarkdownDocument {
         end = next;
       }
 
-      const some = head + text.slice(start, end);
+      const own = text.slice(start, end);
+      const some = head + own;
       const all = namesIn(some);
       const names = all.filter((name) => this.#isDefined(name));
       const places = names.map((name) => all.indexOf(name)).join(' ');
-      pieces.push({ kind: 'table', text: some, names, key: `${places}\n${some}` });
+      pieces.push({ kind: 'table', text: some, names, own: own.length, key: `${places}\n${some}` });
       start = end;
     }
 
     const known = block.rows;
-    const parsed = parseUnits(pieces.filter(({ key }) => known?.has(key) !== true));
+    const parsed = this.#parser.parse(pieces.filter(({ key }) => known?.has(key) !== true));
     const parts = new Map<string, readonly DocumentNode[]>();
     const beside: DocumentNode[] = [];
     const rows: TableRow[] = [];
     let table: Table | undefined;
     let read = 0;
-    for (const { key, text: some } of pieces) {
+    for (const { key } of pieces) {
       let nodes = known?.get(key);
       if (nodes === undefined) {
         nodes = parsed[read] ?? [];
@@ -1074,8 +1129,7 @@ export class MarkdownDocument {
       parts.set(key, nodes);
       const part = nodes.find((node) => node.type === 'table');
       if (part === undefined) {
-        beside.push({ type: 'paragraph', children: [{ type: 'text', value: some }] });
-        continue;
+        return asWritten(block.head + block.text);
       }
 
       beside.push(...nodes.filter((node) => node !== part));
