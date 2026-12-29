@@ -504,13 +504,7 @@ export function createContributions({
     const route = routeOfKey(published);
     const connection = route === undefined ? undefined : connectionOf(route);
     const lane = laneNameOf(frames.get(published)?.scope);
-    // Of a connection that the list does not have, a lane says what the plugin has in its place ("Loading…", "Choose connection").
-    if (
-      route !== undefined &&
-      connection !== undefined &&
-      typeof lane === 'string' &&
-      names.has(route.plugin, connection)
-    ) {
+    if (route !== undefined && connection !== undefined && typeof lane === 'string') {
       names.learn(route.plugin, connection, lane);
     }
   };

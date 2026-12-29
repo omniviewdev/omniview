@@ -4,7 +4,7 @@ import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime
 import { unloadedFailure } from '../../loader/failure';
 import { admitOrThrow } from '../../contract/admit';
 import { acme } from '../../testing';
-import { ConnectionNames } from '../connections/connectionName';
+import { ConnectionNames, connectionNameOf } from '../connections/connectionName';
 import {
   askedPage,
   createContributions,
@@ -1354,6 +1354,18 @@ describe("what a page's lane teaches the window of a connection's name", () => {
     });
     frames.publish(routeKey(at('widgets')), lane('north'));
     expect(names.get('acme', 'north-1')).toBe('north');
+  });
+
+  it('is no name of the tab either, so that it is not saved with it and given to the connection when the tab comes back', () => {
+    const { contributions, frames, names } = world([ready()]);
+    names.follow(connectionStore([connection('acme', 'south', 'South')]));
+    frames.publish(routeKey(at('widgets')), lane('Choose connection'));
+    const face = contributions.describe(at('widgets'));
+    expect(face?.scope).toEqual({ id: 'north-1', label: '' });
+    expect(face?.facets ?? []).toEqual([]);
+    expect(
+      connectionNameOf(lane('Choose connection').scope, names, 'acme', 'north-1'),
+    ).toBeUndefined();
   });
 
   it('is learned from the page that published, and a name another page says later is not put back by a frame that changed nothing since', () => {

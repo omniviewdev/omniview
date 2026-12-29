@@ -1399,6 +1399,8 @@ function createHost(
   );
   known.current = connections;
   if (connections !== undefined) {
+    // From before the first page is drawn: what a page of a restored tab says at once is weighed against the list, and a rename describes every tab again.
+    names.follow(connections.store);
     nameTabs(
       tabs,
       plugins,
@@ -5894,12 +5896,6 @@ export function PluginHost({
 
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);
-
-  // The window says its connections by the host's own list while it is on screen: a rename describes every tab again, with no reload.
-  useEffect(
-    () => (host.connections === undefined ? undefined : host.names.follow(host.connections.store)),
-    [host],
-  );
 
   // What the window's stores cached for a connection the same list drops is let go (SC1); the choice saved for it stays.
   useEffect(
