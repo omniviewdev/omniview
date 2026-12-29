@@ -23,13 +23,13 @@ hosts:
   - id: feature-channel
     channel: feature-ui-next
     ref: feature/ui-next
-    commit: 9f013940d
+    commit: c702f72ce
     plugin_sdk: v0.86.0
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly
     ref: main
-    commit: 9f013940d
+    commit: c702f72ce
     plugin_sdk: v0.86.0
     blocks: [host-release]
 
