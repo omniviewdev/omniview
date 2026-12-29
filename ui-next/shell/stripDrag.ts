@@ -61,11 +61,11 @@ function edgeSpeed(x: number, box: DOMRect): number {
   return start > 0 ? -toward(start) : end > 0 ? toward(end) : 0;
 }
 
-/** A pointer is down on a tab; `stop` takes off the window the listeners the press added. */
-type Press = {
-  readonly id: string;
-  readonly face: Element;
-  readonly home: HTMLElement;
+/** What a press takes hold of: the element that is dragged, and the window that it is in. */
+type Grab = { readonly id: string; readonly face: Element; readonly home: HTMLElement };
+
+/** A pointer is down on something that can be dragged; `stop` takes off the window the listeners the press added. */
+type Press = Grab & {
   readonly pointerId: number;
   readonly x0: number;
   readonly y0: number;
@@ -74,18 +74,7 @@ type Press = {
   y: number;
 };
 
-/** The pointer has travelled: what is drawn, and where a release would drop. `away` is the way out the strip was asked for when the pointer went out of it, for as long as it is out. */
-type Drag = {
-  readonly layer: HTMLElement;
-  readonly marker: HTMLElement;
-  readonly ghost: HTMLElement;
-  readonly zone: HTMLElement | undefined;
-  readonly rtl: boolean;
-  out: boolean;
-  away: DragOut | undefined;
-  slot: DropSlot | undefined;
-  frame: number;
-};
+type Point = { readonly x: number; readonly y: number };
 
 /** The layer of a drag: one popover in the window, which the top layer holds over the window without a z-index, with the marker of the place a drop lands and the `parts` that go with it. */
 type Stage = { readonly layer: HTMLElement; readonly marker: HTMLElement };
@@ -174,19 +163,24 @@ export function stripReceiver(scroller: HTMLElement): TabReceiver {
   };
 }
 
-/**
- * Makes the tabs of the strip draggable, and returns the way to stop. A drop asks `onMove` for the tab, the index it takes and, beside the separator of the pinned tabs, the side it is dropped on. When the pointer first goes out of the strip `onDragOut` is asked
- * for the tab's way out, which is told where the pointer is while it is out and how the drag ends there: a release (a drop), or anything else, including the pointer coming back.
- */
-export function bindStripDrag(
-  scroller: HTMLElement,
-  onMove: (id: string, to: number, pinned?: boolean) => void,
-  onDragOut?: (id: string) => DragOut | undefined,
-): () => void {
-  let press: Press | undefined;
-  let drag: Drag | undefined;
+/** What a drag of one kind does with the gesture of `bindDrag`. `D` is what it keeps while a drag runs. */
+type DragKind<D> = {
+  /** What a press takes hold of, or nothing. */
+  readonly grab: (event: PointerEvent) => Grab | undefined;
+  readonly begin: (grab: Grab, stage: Stage) => D;
+  /** The pointer is at a point: marks where a drop would land. True asks for the next frame too. */
+  readonly move: (dragged: D, at: Point, grab: Grab, stage: Stage) => boolean;
+  /** The one end of a drag: at the point of the release, or without one, which leaves all as it was. */
+  readonly end: (dragged: D, grab: Grab, at: Point | undefined) => void;
+};
 
-  // The one place a drag ends. With the release of the pointer it drops the tab where the pointer is let go (the frame is drawn once more, there): where the marker stands, or through its way out when the pointer is out of the strip; without, the tab stays where it was.
+/** The gesture of a drag, for whatever can be dragged in `root`: a press that travels 6 px, a ghost under the pointer, one frame for each move, and Escape, the window's blur or a cancelled pointer to end it without a drop. Returns the way to stop. */
+export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
+  type Running = Stage & { readonly ghost: HTMLElement; readonly own: D; frame: number };
+  let press: Press | undefined;
+  let drag: Running | undefined;
+
+  // The one place a drag ends. The frame is drawn once more where the pointer is let go, so that the drop is where the marker stands.
   function end(release?: PointerEvent): void {
     const pressed = press;
     const dragged = drag;
@@ -208,104 +202,44 @@ export function bindStripDrag(
     dragged.layer.remove();
     pressed.face.removeAttribute('data-dragging');
     pressed.home.removeAttribute('data-tab-dragging');
-    if (release === undefined) {
-      dragged.away?.cancel();
-    } else if (dragged.out) {
-      dragged.away?.drop(release.clientX, release.clientY);
-    } else if (dragged.slot !== undefined) {
-      onMove(pressed.id, dragged.slot.to, dragged.slot.pinned);
-    }
+    kind.end(dragged.own, pressed, release && { x: release.clientX, y: release.clientY });
   }
 
-  function draw(pressed: Press, dragged: Drag): void {
+  function draw(pressed: Press, dragged: Running): void {
     dragged.frame = 0;
-    const box = scroller.getBoundingClientRect();
     const { x, y } = pressed;
-    const below = y - (box.bottom + ROW);
-    const wasOut = dragged.out;
-    dragged.out =
-      x < 0 ||
-      y < 0 ||
-      x > window.innerWidth ||
-      y > window.innerHeight ||
-      (wasOut ? below >= RETURN : below > LEAVE);
-    dragged.marker.hidden = dragged.out;
     dragged.ghost.style.translate = `${String(x + OFFSET)}px ${String(y + OFFSET)}px`;
-    if (dragged.out) {
-      if (!wasOut) {
-        dragged.away = onDragOut?.(pressed.id);
-        dragged.zone?.toggleAttribute('hidden', dragged.away === undefined);
-      }
-
-      dragged.away?.move(x, y);
-      return;
-    }
-
-    if (wasOut) {
-      dragged.zone?.setAttribute('hidden', '');
-      dragged.away?.cancel();
-      dragged.away = undefined;
-    }
-
-    // The strip scrolls before the faces are measured, so that the marker is drawn where they are; it goes on in the next frame for as long as it moves.
-    const was = scroller.scrollLeft;
-    const push = edgeSpeed(x, box);
-    if (push !== 0) {
-      scroller.scrollLeft += push;
-    }
-
-    dragged.slot = slotAt(scroller, box, dragged.marker, x, pressed.face, dragged.rtl);
-    if (scroller.scrollLeft !== was) {
+    if (kind.move(dragged.own, pressed, pressed, dragged)) {
       schedule(pressed, dragged);
     }
   }
 
-  function schedule(pressed: Press, dragged: Drag): void {
+  function schedule(pressed: Press, dragged: Running): void {
     dragged.frame = requestAnimationFrame(() => {
       draw(pressed, dragged);
     });
   }
 
-  // The pointer has travelled far enough. The ghost is a copy of the face, made before the face is marked, without the id its tab holds once. The page is the one the tab controls, where the strip can take a tab out.
-  function begin(pressed: Press): Drag {
-    const page =
-      onDragOut === undefined
-        ? null
-        : document.getElementById(
-            pressed.face.querySelector('[role="tab"]')?.getAttribute('aria-controls') ?? '',
-          );
-    const zone = page === null ? undefined : outline(page);
+  // The pointer has travelled far enough. The ghost is a copy of the face, made before the face is marked, without the ids that are in it once.
+  function begin(pressed: Press): Running {
     const ghost = pressed.face.cloneNode(true) as HTMLElement;
-    for (const element of ghost.querySelectorAll('[id]')) {
+    for (const element of [ghost, ...ghost.querySelectorAll('[id]')]) {
       element.removeAttribute('id');
     }
 
     ghost.dataset.shellPart = 'tabGhost';
     ghost.style.inlineSize = `${String(pressed.face.getBoundingClientRect().width)}px`;
-    const { layer, marker } = stage(pressed.home, ghost);
-    if (zone !== undefined) {
-      layer.prepend(zone);
-    }
-
+    const staged = stage(pressed.home, ghost);
+    const own = kind.begin(pressed, staged);
     pressed.home.setAttribute('data-tab-dragging', '');
     pressed.face.setAttribute('data-dragging', '');
     try {
-      scroller.setPointerCapture(pressed.pointerId);
+      root.setPointerCapture(pressed.pointerId);
     } catch {
       // There is no such pointer to capture where the events are made up: the drag still follows the events it gets.
     }
 
-    return {
-      layer,
-      marker,
-      ghost,
-      zone,
-      rtl: getComputedStyle(scroller).direction === 'rtl',
-      out: false,
-      away: undefined,
-      slot: undefined,
-      frame: 0,
-    };
+    return { ...staged, ghost, own, frame: 0 };
   }
 
   const onPointer = (event: PointerEvent): void => {
@@ -343,17 +277,8 @@ export function bindStripDrag(
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    const tab =
-      event.target instanceof Element ? event.target.closest<HTMLElement>('[role="tab"]') : null;
-    const id = tab?.dataset.tabId;
-    const face =
-      tab === null ? undefined : [...scroller.children].find((child) => child.contains(tab));
-    const home = scroller.closest<HTMLElement>('[data-shell-part="window"]');
-    // The primary button of a mouse or a pen, on a tab and not on its close control. A touch scrolls the strip, and Control with a press is a Mac's secondary button, which opens the tab's menu.
+    // The primary button of a mouse or a pen. A touch scrolls, and Control with a press is a Mac's secondary button, which opens a menu.
     if (
-      id === undefined ||
-      face === undefined ||
-      home === null ||
       event.button !== 0 ||
       !event.isPrimary ||
       event.pointerType === 'touch' ||
@@ -362,12 +287,15 @@ export function bindStripDrag(
       return;
     }
 
+    const grab = kind.grab(event);
+    if (grab === undefined) {
+      return;
+    }
+
     end();
     const stop = new AbortController();
     press = {
-      id,
-      face,
-      home,
+      ...grab,
       pointerId: event.pointerId,
       x0: event.clientX,
       y0: event.clientY,
@@ -389,9 +317,110 @@ export function bindStripDrag(
     window.addEventListener('keydown', onKey, { signal, capture: true });
   };
 
-  scroller.addEventListener('pointerdown', onPointerDown);
+  root.addEventListener('pointerdown', onPointerDown);
   return () => {
     end();
-    scroller.removeEventListener('pointerdown', onPointerDown);
+    root.removeEventListener('pointerdown', onPointerDown);
   };
+}
+
+/** Where a tab is dragged. `away` is the way out the strip was asked for when the pointer went out of it, for as long as it is out. */
+type TabDrag = {
+  readonly zone: HTMLElement | undefined;
+  readonly rtl: boolean;
+  out: boolean;
+  away: DragOut | undefined;
+  slot: DropSlot | undefined;
+};
+
+/**
+ * Makes the tabs of the strip draggable, and returns the way to stop. A drop asks `onMove` for the tab, the index it takes and, beside the separator of the pinned tabs, the side it is dropped on. When the pointer first goes out of the strip `onDragOut` is asked
+ * for the tab's way out, which is told where the pointer is while it is out and how the drag ends there: a release (a drop), or anything else, including the pointer coming back.
+ */
+export function bindStripDrag(
+  scroller: HTMLElement,
+  onMove: (id: string, to: number, pinned?: boolean) => void,
+  onDragOut?: (id: string) => DragOut | undefined,
+): () => void {
+  return bindDrag<TabDrag>(scroller, {
+    // On a tab and not on its close control.
+    grab: (event) => {
+      const tab =
+        event.target instanceof Element ? event.target.closest<HTMLElement>('[role="tab"]') : null;
+      const id = tab?.dataset.tabId;
+      const face =
+        tab === null ? undefined : [...scroller.children].find((child) => child.contains(tab));
+      const home = scroller.closest<HTMLElement>('[data-shell-part="window"]');
+      return id === undefined || face === undefined || home === null
+        ? undefined
+        : { id, face, home };
+    },
+    // The page is the one the tab controls, where the strip can take a tab out.
+    begin: ({ face }, { layer }) => {
+      const page =
+        onDragOut === undefined
+          ? null
+          : document.getElementById(
+              face.querySelector('[role="tab"]')?.getAttribute('aria-controls') ?? '',
+            );
+      const zone = page === null ? undefined : outline(page);
+      if (zone !== undefined) {
+        layer.prepend(zone);
+      }
+
+      return {
+        zone,
+        rtl: getComputedStyle(scroller).direction === 'rtl',
+        out: false,
+        away: undefined,
+        slot: undefined,
+      };
+    },
+    move: (dragged, { x, y }, { id, face }, { marker }) => {
+      const box = scroller.getBoundingClientRect();
+      const below = y - (box.bottom + ROW);
+      const wasOut = dragged.out;
+      dragged.out =
+        x < 0 ||
+        y < 0 ||
+        x > window.innerWidth ||
+        y > window.innerHeight ||
+        (wasOut ? below >= RETURN : below > LEAVE);
+      marker.hidden = dragged.out;
+      if (dragged.out) {
+        if (!wasOut) {
+          dragged.away = onDragOut?.(id);
+          dragged.zone?.toggleAttribute('hidden', dragged.away === undefined);
+        }
+
+        dragged.away?.move(x, y);
+        return false;
+      }
+
+      if (wasOut) {
+        dragged.zone?.setAttribute('hidden', '');
+        dragged.away?.cancel();
+        dragged.away = undefined;
+      }
+
+      // The strip scrolls before the faces are measured, so that the marker is drawn where they are; it goes on in the next frame for as long as it moves.
+      const was = scroller.scrollLeft;
+      const push = edgeSpeed(x, box);
+      if (push !== 0) {
+        scroller.scrollLeft += push;
+      }
+
+      dragged.slot = slotAt(scroller, box, marker, x, face, dragged.rtl);
+      return scroller.scrollLeft !== was;
+    },
+    end: ({ out, away, slot }, { id }, at) => {
+      if (at === undefined) {
+        away?.cancel();
+      } else if (out) {
+        away?.drop(at.x, at.y);
+      } else if (slot !== undefined) {
+        onMove(id, slot.to, slot.pinned);
+      }
+    },
+  });
 }
