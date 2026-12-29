@@ -1,0 +1,139 @@
+import { MenuHost } from '@omniviewdev/kit';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TabsProvider } from '../tabs/context';
+import { staticTabs } from '../testing';
+import { FrameTop } from './FrameTop';
+import type { Place, PlacesSource, PlaceUnit, ShellPlaces } from './types';
+
+afterEach(cleanup);
+
+const place = (name: string): Place => ({
+  id: name,
+  name,
+  app: 'Cloud',
+  identity: { visual: `conn:cloud/${name}`, name },
+  kept: false,
+});
+const folder = (name: string, ...of: string[]): PlaceUnit => ({
+  id: `folder:${name}`,
+  folder: { name },
+  places: of.map(place),
+});
+const alone = (name: string): PlaceUnit => ({ id: name, places: [place(name)] });
+
+function mount(said: ShellPlaces, width = 1440) {
+  vi.stubGlobal('innerWidth', width);
+  let now = said;
+  const listeners = new Set<() => void>();
+  const choose = vi.fn<PlacesSource['choose']>();
+  const home = vi.fn<PlacesSource['home']>();
+  const tabs = staticTabs([{ title: 'Widgets', icon: 'box', path: ['Widgets'] }]);
+  const app = vi.fn<() => void>();
+  render(
+    <MenuHost>
+      <TabsProvider store={tabs}>
+        <FrameTop
+          places={{
+            getSnapshot: () => now,
+            subscribe: (listener) => {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+            of: () => 'home',
+            here: () => 'home',
+            choose,
+            home,
+          }}
+          homeMenu={() => [{ kind: 'action', id: 'app', label: 'Cloud', onSelect: app }]}
+          row={tabs}
+          prefix="tab"
+          panelId="panel"
+          onNewTab={undefined}
+          scope={undefined}
+          scopeLabel="scope"
+        />
+      </TabsProvider>
+    </MenuHost>,
+  );
+  const say = (next: ShellPlaces): void => {
+    act(() => {
+      now = next;
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+  };
+  const nav = screen.getByRole('navigation', { name: 'Places' });
+  const drawn = () =>
+    [...nav.querySelectorAll('[data-shell-part="place"]')].map((chip) =>
+      chip.getAttribute('aria-label'),
+    );
+  return { choose, home, app, say, nav, drawn };
+}
+
+describe('the rows at the top of the window', () => {
+  it('draw the places in their folders, mark the one on screen and head its tabs with it', () => {
+    const { nav } = mount({
+      units: [folder('Store', 'eu', 'us'), alone('lab')],
+      chosen: place('us'),
+    });
+    const store = within(nav).getByRole('group', { name: 'Store' });
+    expect(within(store).getByRole('button', { name: 'us, Cloud' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(within(nav).getByRole('button', { name: 'Home' })).not.toHaveAttribute('aria-current');
+    expect(document.querySelector('[data-shell-part="headerCell"]')).toHaveTextContent('usCloud');
+  });
+
+  it('go to a place on the press of a mouse and by the keyboard, once each', async () => {
+    const user = userEvent.setup();
+    const { choose, nav, home } = mount({ units: [alone('lab')] });
+    await user.click(within(nav).getByRole('button', { name: 'lab, Cloud' }));
+    expect(choose.mock.calls).toEqual([['lab']]);
+    await user.keyboard('{Enter}');
+    expect(choose).toHaveBeenCalledTimes(2);
+    await user.click(within(nav).getByRole('button', { name: 'Home' }));
+    expect(home).toHaveBeenCalledTimes(1);
+  });
+
+  it('fold a folder by hand, and list its places from there', async () => {
+    const user = userEvent.setup();
+    const { choose, nav, drawn } = mount({ units: [folder('Store', 'eu', 'us'), alone('lab')] });
+    await user.click(within(nav).getByRole('button', { name: 'Store' }));
+    expect(drawn()).toEqual(['lab, Cloud']);
+    await user.click(within(nav).getByRole('button', { name: 'Store, 2 places' }));
+    await user.click(screen.getByRole('menuitem', { name: /us/, hidden: true }));
+    expect(choose).toHaveBeenCalledWith('us');
+  });
+
+  it('hold sixty connections at 1000 px, with the one on screen at the end whichever it is', () => {
+    const units = Array.from({ length: 10 }, (_, at) =>
+      folder(
+        `F${String(at)}`,
+        ...Array.from({ length: 6 }, (_one, n) => `c${String(at)}-${String(n)}`),
+      ),
+    );
+    const { say, nav, drawn } = mount({ units, chosen: place('c9-5') }, 1000);
+    expect(drawn()).toEqual(['c9-5, Cloud']);
+    const others = () =>
+      [...nav.children]
+        .slice(0, -1)
+        .map((unit) => unit.getAttribute('aria-label') ?? unit.textContent);
+    const before = others();
+    expect(before.at(-1)).toMatch(/^\d+ more$/);
+    say({ units, chosen: place('c0-0') });
+    expect(drawn()).toEqual(['c0-0, Cloud']);
+    expect(others()).toEqual(before);
+  });
+
+  it('lead to the apps and the pages of the window from Home', async () => {
+    const user = userEvent.setup();
+    const { app } = mount({ units: [] });
+    await user.click(screen.getByRole('button', { name: 'Apps and pages' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Cloud', hidden: true }));
+    expect(app).toHaveBeenCalledTimes(1);
+  });
+});
