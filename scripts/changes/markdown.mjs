@@ -2,6 +2,8 @@
 import { compareVersions } from './notes.mjs';
 
 const REPOSITORY = 'https://github.com/omniviewdev/omniview';
+// The plugin has versions of its own, so the link names none.
+const KUBERNETES = 'https://github.com/omniviewdev/omniview-plugin-kubernetes/releases';
 
 const PLATFORM = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
 const FILES = [
@@ -33,10 +35,17 @@ function news({ version, changes }) {
   });
 }
 
-/** `previous` is the version before it, `picture` answers the address of a picture, or nothing where it cannot be shown: its description is then left out too. */
-export function markdown(release, { previous, picture = () => undefined }) {
+/** `previous` is the version before it, and `known` whether that one has known issues. `picture` answers the address of a picture, or nothing where it cannot be shown: its description is then left out too. */
+export function markdown(release, { previous, known = false, picture = () => undefined }) {
   const { version, summary, why, maintenance, areas } = release;
   const url = `${REPOSITORY}/releases/download/v${version}`;
+  const earlier = `${REPOSITORY}/releases/tag/v${previous}`;
+  // A change file holds no link, and this document is one that a plugin author is sent to.
+  const linked = (text) =>
+    text.replaceAll(
+      'MIGRATING.md',
+      `[MIGRATING.md](${REPOSITORY}/blob/v${version}/docs/contract/MIGRATING.md)`,
+    );
   const told = news(release);
   const people = told.filter(({ audience }) => audience !== 'plugin-author');
   const shown = people
@@ -135,6 +144,7 @@ export function markdown(release, { previous, picture = () => undefined }) {
     [
       '[Download](#user-content-downloads)',
       ...(upgrade.length > 0 ? ['[Upgrade notes](#user-content-upgrading)'] : []),
+      `[Omniview ${previous} release notes](${earlier})`,
       `[Full changelog](${REPOSITORY}/compare/v${previous}...v${version})`,
     ].join(' · '),
     ...(summary ? [summary] : []),
@@ -168,21 +178,23 @@ export function markdown(release, { previous, picture = () => undefined }) {
     ...(upgrade.length > 0
       ? ['<a name="upgrading"></a>', `## Upgrading from ${previous}`, ...upgrade]
       : []),
-    ...section(
-      'Known issues',
-      of('known').map((change) =>
+    ...section('Known issues', [
+      ...of('known').map((change) =>
         words(`- ${sentence(`${change.title}${where(change)}`)}`, inline(change.text)),
       ),
-    ),
+      ...(known ? [`- The [known issues of ${previous}](${earlier}) still apply.`] : []),
+    ]),
     ...section(
       'Plugin development',
       authors.map((change) =>
-        words(
-          change.breaking ? '- **Breaking:**' : '-',
-          sentence(`${named(change)}${where(change)}`),
-          inline(change.text),
-          other(change),
-          change.action && inline(change.action),
+        linked(
+          words(
+            change.breaking ? '- **Breaking:**' : '-',
+            sentence(`${named(change)}${where(change)}`),
+            inline(change.text),
+            other(change),
+            change.action && inline(change.action),
+          ),
         ),
       ),
     ),
@@ -203,6 +215,6 @@ export function markdown(release, { previous, picture = () => undefined }) {
       ),
     ].join('\n'),
     'With Homebrew: `brew install --cask omniviewdev/tap/omniview`',
-    `Checksums are in [checksums_sha256.txt](${url}/checksums_sha256.txt).`,
+    `Checksums are in [checksums_sha256.txt](${url}/checksums_sha256.txt). For the changes in the Kubernetes plugin, see its [release notes](${KUBERNETES}).`,
   ].join('\n\n')}\n`;
 }

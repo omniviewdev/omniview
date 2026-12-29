@@ -901,3 +901,28 @@ test('a release that came out without change files, and one without a tag, are n
   write('.changes/next/links.md', change({ title: 'Links' }));
   assert.match(run('prepare', '0.39.0').said, /0\.38\.0 has no tag here.*git fetch origin --tags/);
 });
+
+test('the notes lead to what an older release still says, and to what a file only names', () => {
+  const step = { audience: 'plugin-author', action: 'MIGRATING.md has the steps.' };
+  const text = told([step]);
+  assert.match(
+    text.split('\n')[0],
+    /\[Omniview 0\.37\.0 release notes\]\(\S+\/releases\/tag\/v0\.37\.0\) · \[Full changelog\]/,
+  );
+  assert.match(
+    text,
+    /\[MIGRATING\.md\]\(\S+\/blob\/v0\.38\.0\/docs\/contract\/MIGRATING\.md\) has the steps\./,
+  );
+  assert.match(text, /omniview-plugin-kubernetes\/releases\)\.\n$/);
+  assert.doesNotMatch(text, /Known issues/);
+
+  const { dir, at, write, run, root } = repository();
+  write('.changes/0.37.0/drafts.md', change({ kind: 'known', title: 'Drafts' }));
+  write('.changes/next/search.md', change({}));
+  run('prepare', '0.38.0');
+  assert.ok(existsSync(at('.changes/0.38.0/search.md')), dir);
+  assert.match(
+    notes(root, '0.38.0'),
+    /## Known issues\n\n- The \[known issues of 0\.37\.0\]\(\S+\/releases\/tag\/v0\.37\.0\) still apply\./,
+  );
+});

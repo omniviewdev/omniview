@@ -181,7 +181,10 @@ export function notes(root, version) {
   const dir = join(root, '.changes');
   const release = releaseOf(dir, version);
   if (release === undefined) throw new Error(`There is no .changes/${version}.`);
-  return markdown(release, { previous: release.base, picture: pictureInTag(root, version) });
+  const known = documents(dir)
+    .find((one) => one.version === release.base)
+    ?.changes.some(({ kind }) => kind === 'known');
+  return markdown(release, { previous: release.base, known, picture: pictureInTag(root, version) });
 }
 
 // Written when a release is prepared, on its branch.
