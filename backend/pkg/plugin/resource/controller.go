@@ -712,6 +712,7 @@ func (c *controller) onPluginStart(pluginID, release string, backend plugintypes
 	}
 	c.plugins[pluginID] = state
 	c.pluginsMu.Unlock()
+	c.evidence.tellShown(pluginID)
 	c.Registry().Invalidate(pluginID, "")
 	c.queueCatalogRetirement(pluginID, "")
 	c.Runs().StartPlugin(pluginID)
@@ -948,6 +949,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.pluginsMu.Lock()
 	delete(c.plugins, pluginID)
 	c.pluginsMu.Unlock()
+	c.evidence.tellShown(pluginID)
 	c.lifecycleMu.Unlock()
 	// Closed with neither lock held: the call waits for the plugin, and no other plugin is to wait with it.
 	return stopped.closeSource(retired)

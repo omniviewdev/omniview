@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -37,6 +38,8 @@ type evidenceObservers struct {
 	// unread is told that a plugin could not list its connections, and renamed that a person gave one another name.
 	unread  func(pluginID string)
 	renamed func(pluginID string)
+	// shown is told that the windows show something else of the connections of a plugin.
+	shown func(pluginID string)
 	// telling keeps the two in the order in which the controller learns: what a sign-in read is of the system that was listed when it is told.
 	telling sync.Mutex
 }
@@ -194,4 +197,44 @@ func exclusiveKeys(pluginID string, catalog *resourcev2.Catalog) []link.Connecti
 		}
 	}
 	return slices.Clip(keys)
+}
+
+// ShownConnections is what the windows show of the connections of each plugin.
+type ShownConnections struct{ ctrl *controller }
+
+// ShownConnectionsOf reads it of the host's resource controller, from memory. Any other controller shows none.
+func ShownConnectionsOf(ctrl Controller) ShownConnections {
+	implementation, _ := ctrl.(*controller)
+	return ShownConnections{ctrl: implementation}
+}
+
+// OnChange has changed told of each change of what Visit says, but for the names, of which OnConnectionRenamed is told. It is registered before plugins load, as the others are.
+func (s ShownConnections) OnChange(changed func(pluginID string)) {
+	if s.ctrl != nil {
+		s.ctrl.evidence.shown = changed
+	}
+}
+
+// Visit calls visit with each connection of a plugin by the name that the windows say, and connected where that is the last that they were told. It is the host's own read: visit changes nothing and calls
+// nothing of the controller.
+func (s ShownConnections) Visit(pluginID string, visit func(name string, connection *types.Connection, connected bool)) {
+	if s.ctrl == nil {
+		return
+	}
+	listed, names := s.ctrl.getConnections(pluginID), s.ctrl.identities.names.of(pluginID)
+	s.ctrl.pluginsMu.RLock()
+	defer s.ctrl.pluginsMu.RUnlock()
+	var connected map[string]bool
+	if state := s.ctrl.plugins[pluginID]; state != nil {
+		connected = state.toldConnected
+	}
+	for i := range listed {
+		visit(cmp.Or(names[listed[i].ID], listed[i].Name), &listed[i], connected[listed[i].ID])
+	}
+}
+
+func (e *evidenceObservers) tellShown(pluginID string) {
+	if e.shown != nil {
+		e.shown(pluginID)
+	}
 }

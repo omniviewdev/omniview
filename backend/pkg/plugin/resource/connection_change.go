@@ -423,6 +423,7 @@ func keepsListOnFailure(ctx context.Context) bool {
 // the keys of a target that its connection no longer points at, or a connection that is gone, until something else lists the plugin. It never waits, and tells nobody when the host has no history.
 func (c *controller) connectionListChanged(pluginID string) {
 	c.graphIngest.Load().hostChangedFor(pluginID)
+	c.evidence.tellShown(pluginID)
 }
 
 // settleFailedList is what a transaction that failed does to the list of the generation. A plugin that failed may have changed

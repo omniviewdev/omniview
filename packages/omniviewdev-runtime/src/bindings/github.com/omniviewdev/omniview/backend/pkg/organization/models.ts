@@ -484,7 +484,7 @@ export enum Doubt {
 };
 
 /**
- * Folder is a folder and the connections that were put into it by hand.
+ * Folder is a folder and its connections: those that were put into it by hand, and those that the rule of a folder adds that a plugin keeps.
  */
 export class Folder {
     "rows": number[];
@@ -496,10 +496,12 @@ export class Folder {
     "icon"?: string;
 
     /**
-     * Keeper is the plugin that keeps the folder itself, and Ruled says that a rule adds more connections, which that plugin alone can say.
+     * Keeper is the plugin that keeps the folder itself. Count is how many connections its own page shows in it, nil where that is not known, and Rule says why the rule of the folder does
+     * not say all.
      */
     "keeper"?: string;
-    "ruled"?: boolean;
+    "count"?: number | null;
+    "rule"?: RuleState;
 
     /**
      * Parent is the folder that it is shown in, and Noted says that there is a note: Folder reads it.
@@ -844,6 +846,26 @@ export class Row {
         return new Row($$parsedSource as Partial<Row>);
     }
 }
+
+/**
+ * RuleState says why the rule of a folder that a plugin keeps does not say all. It is empty where it does.
+ */
+export enum RuleState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * RuleUnknown: what the rule asks for is not known now, so nobody knows who it adds.
+     */
+    RuleUnknown = "unknown",
+
+    /**
+     * RuleUnreadable: a test of the rule is none that this build knows. Such a rule adds nobody, here and on the page of the plugin.
+     */
+    RuleUnreadable = "unreadable",
+};
 
 /**
  * Shelf is a list of connections. Waiting and Unlisted count those of which no name is known, because their plugin has not listed them yet, or does not. In a folder of the person one that nobody is about to name is a row without a name, so that they can take it out.

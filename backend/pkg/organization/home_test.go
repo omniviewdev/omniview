@@ -147,7 +147,7 @@ func TestWhatAPluginKeepsIsShownAndCannotBeChangedHere(t *testing.T) {
 	kept := Rows{
 		Words: []Word{{ID: "production", Label: "Production"}}, Favourites: []string{"id-b"},
 		Marks:   map[string]Marks{"id-b": {Environment: Field[WordID]{Set: true, Value: "production"}}},
-		Folders: []KeptFolder{{Group: Group{Alias: "f", Name: Field[string]{Set: true, Value: "Mine"}, Rule: Field[[]Test]{Set: true}}, Members: []string{"id-a", "id-gone"}}},
+		Folders: []KeptFolder{{Group: Group{Alias: "f", Name: Field[string]{Set: true, Value: "Mine"}, Rule: Field[[]Test]{Set: true, Value: make([]Test, 1)}}, Members: []string{"id-a", "id-gone"}}},
 	}
 	report := Report{
 		{Name: KindFolders, Read: 3, Taken: 1, Left: []Left{{Why: "x", Count: 2}}}, {Name: KindFavourites, Read: 2, Taken: 1, Left: []Left{{Why: WhyTwice, Count: 1}}},
@@ -165,7 +165,7 @@ func TestWhatAPluginKeepsIsShownAndCannotBeChangedHere(t *testing.T) {
 	assert.Equal(t, Row{Plugin: "acme", Key: "id-b", Name: "b", Word: "Production", Place: PlaceListed}, b)
 	assert.Equal(t, []string{"b"}, home.named(home.Favourites.Rows))
 	require.Len(t, home.Folders, 1)
-	assert.Equal(t, Folder{Shelf: Shelf{Rows: home.Apps[0].Rows[:1], Unlisted: 1}, Key: "acme/f", Name: "Mine", Keeper: "acme", Ruled: true}, home.Folders[0])
+	assert.Equal(t, Folder{Shelf: Shelf{Rows: home.Apps[0].Rows[:1], Unlisted: 1}, Key: "acme/f", Name: "Mine", Keeper: "acme", Count: new(1), Rule: RuleUnreadable}, home.Folders[0])
 	assert.Equal(t, []string{"a", "b"}, home.named(home.Recents.Rows), "one open that both record is one row, with the newer time, and a time to come is none")
 	assert.Equal(t, "id-a", home.Apps[0].Last)
 	assert.Equal(t, []Unread{{Plugin: "acme", Kind: KindFolders, Count: 2}}, home.Unread)

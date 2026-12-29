@@ -26,12 +26,23 @@ type toldSystems struct {
 	listed  func(string, []resource.Listed)
 	seen    func(string, string, []link.ConnectionKey)
 	removed func(string, string) func() error
+	shown   func(string)
+	// connections are what the windows show, by the plugin.
+	connections map[string][]sdktypes.Connection
+	connected   map[string]bool
 }
 
 func (s *toldSystems) OnConnectionsListed(listed func(string, []resource.Listed))   { s.listed = listed }
 func (s *toldSystems) OnSystemSeen(seen func(string, string, []link.ConnectionKey)) { s.seen = seen }
 func (s *toldSystems) OnConnectionsUnread(func(string))                             {}
 func (s *toldSystems) OnConnectionRenamed(func(string))                             {}
+func (s *toldSystems) OnChange(shown func(string))                                  { s.shown = shown }
+func (s *toldSystems) Visit(plugin string, visit func(string, *sdktypes.Connection, bool)) {
+	for i := range s.connections[plugin] {
+		one := &s.connections[plugin][i]
+		visit(one.Name, one, s.connected[one.ID])
+	}
+}
 func (s *toldSystems) OnConnectionRemoved(removed func(string, string) func() error) {
 	s.removed = removed
 }
@@ -48,7 +59,7 @@ func TestTheHostKeepsEvidenceFromTheFirstListingOn(t *testing.T) {
 	assert.Equal(t, organization.StateNew, service.Opening().State)
 	assert.NoFileExists(t, filepath.Join(root, organization.FileName), "a start writes nothing")
 	resources := &toldSystems{}
-	Follow(resources, service, logging.NewNop())
+	Follow(resources, resources, service, logging.NewNop())
 
 	resources.listed("acme", []resource.Listed{{ID: "c", Name: "prod", Former: []string{"was-c"}, Target: "t1", Keys: nil, Version: "1.2.3"}})
 	resources.seen("acme", "c", []link.ConnectionKey{{Kind: link.KindK8sCluster, Value: "u1"}})
@@ -81,7 +92,7 @@ func TestARemovalDoesNotFailForItsCard(t *testing.T) {
 	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
 	require.NotNil(t, service)
 	resources := &toldSystems{}
-	Follow(resources, service, logging.NewNop())
+	Follow(resources, resources, service, logging.NewNop())
 	was := uint64(0)
 	_, err := service.Change(organization.As(context.Background(), "person"), organization.Change{Operation: "x", Seen: 0, Steps: []organization.Step{{
 		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "owner", Value: jsontext.Value(`"red"`), Was: &was,
@@ -121,7 +132,7 @@ func TestAHostRunsWithoutAFileThatItCannotOpen(t *testing.T) {
 	service := Open(root, "stable", nil, Names{}, logging.NewNop())
 	assert.Nil(t, service)
 	resources := &toldSystems{}
-	Follow(resources, service, logging.NewNop())
+	Follow(resources, resources, service, logging.NewNop())
 	assert.Nil(t, resources.listed)
 	entries, err := os.ReadDir(root)
 	require.NoError(t, err)

@@ -19,6 +19,7 @@ import { labelled, labelOf, type Labelled } from '../../../shell/connections/lab
 import type {
   HomePlace,
   SaidAsk,
+  SaidFolder,
   SaidHome,
   SaidLast,
   SaidRow,
@@ -218,6 +219,12 @@ const KEPT: Readonly<Record<SaidUnread['kind'], readonly [string, string]>> = {
   favourites: ['favorite', 'favorites'],
 };
 
+/** What is not known of the rule of a folder that a plugin keeps. */
+const RULES: Readonly<Record<NonNullable<SaidFolder['rule']>, string>> = {
+  unknown: 'Connections that its rule adds are not known now.',
+  unreadable: "Its rule can't be read here, so it adds no connections.",
+};
+
 /** How much of a name an item of the menu says. */
 const UNDO_NAME = 36;
 
@@ -386,9 +393,11 @@ export function homeModelOf(
         : { keeper: { plugin: folder.keeper, name: faceIn(folder.keeper).label } }),
       ...(isDataColor(folder.colour) ? { colour: folder.colour } : {}),
       icon: folder.icon !== undefined && isIconName(folder.icon) ? folder.icon : 'folder',
-      ...(folder.ruled === true && folder.keeper !== undefined
-        ? { more: `More connections match this folder's rule in ${faceIn(folder.keeper).label}.` }
-        : {}),
+      count:
+        folder.keeper === undefined
+          ? folder.rows.length + (folder.waiting ?? 0) + (folder.unlisted ?? 0)
+          : folder.count,
+      ...(folder.rule === undefined ? {} : { note: RULES[folder.rule] }),
     })),
     recent: shelf(said.recents).rows,
     groups: listed.map((group) => ({ ...group, named: listed.length > 1 })),

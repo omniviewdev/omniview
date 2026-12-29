@@ -109,7 +109,7 @@ export type HomeShelf = {
   readonly unlisted: number;
 };
 
-/** A folder: the connections that were put into it by hand. `more` says where those are that a rule adds; the folder then says no number. */
+/** A folder. `count` is how many connections are in it, and absent where nobody knows. `note` says what is not known of its rule. */
 export type HomeFolder = HomeShelf & {
   /** The host's id of it, or one that is made for a folder that an app keeps. */
   readonly key: string;
@@ -120,7 +120,8 @@ export type HomeFolder = HomeShelf & {
   readonly name: string;
   readonly colour?: DataColor | undefined;
   readonly icon: IconName;
-  readonly more?: string | undefined;
+  readonly count?: number | undefined;
+  readonly note?: string | undefined;
 };
 
 /** The connections of one plugin: those that are listed, and then those that are not and that the person marked. */
@@ -485,20 +486,20 @@ function Members({ label, rows, ...row }: RowsProps) {
 function Shelf({
   label,
   shelf: { rows, waiting, unlisted },
-  more,
+  note,
   folder = false,
   row,
 }: {
   readonly label: string;
   readonly shelf: HomeShelf;
-  readonly more?: string | undefined;
+  readonly note?: string | undefined;
   readonly folder?: boolean;
   readonly row: Omit<RowProps, 'row'>;
 }) {
   const lines = [
     ...(waiting > 0 ? [counted(waiting, 'not read yet')] : []),
     ...(unlisted > 0 ? [counted(unlisted, 'not listed now')] : []),
-    ...(more === undefined ? [] : [more]),
+    ...(note === undefined ? [] : [note]),
   ];
   return (
     <>
@@ -599,11 +600,7 @@ function Yours({
             <SectionCard
               key={folder.key}
               title={folder.name}
-              count={
-                folder.more === undefined
-                  ? folder.rows.length + folder.waiting + folder.unlisted
-                  : undefined
-              }
+              count={folder.count}
               mark={{
                 icon: folder.icon,
                 tone: folder.colour === undefined ? 'neutral' : FOLDER_TONES[folder.colour],
@@ -626,7 +623,7 @@ function Yours({
               <Shelf
                 label={`Connections in ${folder.name}`}
                 shelf={folder}
-                more={folder.more}
+                note={folder.note}
                 folder
                 row={{
                   ...row,
