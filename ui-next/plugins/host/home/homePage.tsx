@@ -66,7 +66,7 @@ type HomeContentProps = {
   readonly empty: boolean;
   /** A plugin was chosen: its id, and the click or key that chose it. */
   readonly onOpenPlugin: HomeProps['onOpenPlugin'];
-  /** Opens the registry, for a window with no plugin. Absent: it is not known yet that there is none. */
+  /** Opens the registry: no plugin is installed. Absent: one is, or it is not known yet (the host's one rule, `PluginHost.tsx`). */
   readonly onAddPlugin?: HomeProps['onAddPlugin'];
   /** Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
@@ -329,7 +329,7 @@ export function HomeContent({
       menu={menu}
       announcement={said}
       onOpenPlugin={onOpenPlugin}
-      onAddPlugin={entries.length === 0 ? onAddPlugin : undefined}
+      onAddPlugin={onAddPlugin}
       onOpenConnection={open}
       onSignIn={signIn}
       onCancel={cancel}

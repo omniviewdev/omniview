@@ -2281,6 +2281,8 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly findings: Omit<FindingsSlotProps, 'subject'>;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
+    /** The same for Home, where it is drawn with no plugin installed. Absent: one is, or it is not known yet. */
+    readonly addPlugin: (() => void) | undefined;
   };
 
 /** The glyph of what the island shows while there is no tab: the plugin that is waited for by its own, else the Plugins page's. */
@@ -2313,6 +2315,7 @@ function EmptyWindow({
   onRetryInventory,
   onOpen,
   onBrowse,
+  addPlugin,
   plugins,
   connections,
   findings,
@@ -2365,7 +2368,13 @@ function EmptyWindow({
 
   return (
     <>
-      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} problems={findings} />
+      <NoTabs
+        plugins={plugins}
+        connections={connections}
+        onOpen={onOpen}
+        onAddPlugin={addPlugin}
+        problems={findings}
+      />
       <Settled />
     </>
   );
@@ -3967,8 +3976,8 @@ type HostPageProps = {
   readonly connectionsHosts: (plugin: string) => ConnectionsHostV1;
   /** Opens a plugin at its first page, for the Home page's rows. */
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
-  /** Opens the Plugins page at the registry. */
-  readonly onBrowse: () => void;
+  /** Opens the Plugins page at the registry, from a Home with no plugin installed. Absent: one is, or it is not known yet. */
+  readonly addPlugin: (() => void) | undefined;
   readonly canOpenPlugin: (id: string) => boolean;
   /** The window's slot overlay switch, for the Extensions page. */
   readonly slots: SlotSwitch;
@@ -4551,7 +4560,7 @@ function HostPage({
   source,
   connections,
   openPlugin,
-  onBrowse,
+  addPlugin,
   canOpenPlugin,
   slots,
   settings,
@@ -4631,7 +4640,7 @@ function HostPage({
             onRetry={onRetry}
             connections={connections}
             openPlugin={openPlugin}
-            addPlugin={inventory === 'ready' ? onBrowse : undefined}
+            addPlugin={addPlugin}
             canOpenPlugin={canOpenPlugin}
             slots={slots}
             runs={operations}
@@ -5553,6 +5562,8 @@ export function PluginHost({
   leftOpen: leftOpenApi,
 }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
+  // The one rule of the way to the first plugin, in a Home tab and in the empty window: it is known that none is installed. One that is installed and turned off is not shown, and is no reason to add another.
+  const noPlugin = inventory === 'ready' && installed !== true && entries.length === 0;
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
@@ -7115,7 +7126,7 @@ export function PluginHost({
                               connectionsHosts={host.connectionsHosts}
                               connections={hostConnections}
                               openPlugin={openPlugin}
-                              onBrowse={browsePlugins}
+                              addPlugin={noPlugin ? browsePlugins : undefined}
                               canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
                               source={plugins}
                               slots={host.slots}
@@ -7147,6 +7158,7 @@ export function PluginHost({
                   onRetryInventory={onRetryInventory}
                   onOpen={open}
                   onBrowse={browsePlugins}
+                  addPlugin={noPlugin ? browsePlugins : undefined}
                   plugins={plugins}
                   connections={hostConnections}
                   findings={host.findings}

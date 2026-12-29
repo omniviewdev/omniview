@@ -31,7 +31,7 @@ export type HostPageProps = {
   readonly onRetry: (id: string) => void;
   /** Opens a plugin at its own first page, the way the window does for the plugin's entry in the empty window (the model's disposition from the event). */
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
-  /** Opens the registry of plugins, for a window that has none. Absent: what is installed is not known yet. */
+  /** Opens the registry of plugins: none is installed. Absent: one is, or what is installed is not known yet. */
   readonly addPlugin?: (() => void) | undefined;
   /** Whether the plugin contributes a destination the host can open. */
   readonly canOpenPlugin?: ((id: string) => boolean) | undefined;

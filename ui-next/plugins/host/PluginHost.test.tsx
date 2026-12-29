@@ -949,10 +949,15 @@ describe('with no plugin to show', () => {
     expect(screen.queryByText('Add a plugin')).toBeNull();
   });
 
-  it('keeps Home when a plugin is installed and none can be shown: each is turned off', () => {
-    mount([], { inventory: 'ready', installed: true });
+  it('keeps Home when a plugin is installed and none can be shown, with a tab and without, and offers no other', async () => {
+    const { user } = mount([], { inventory: 'ready', installed: true });
 
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a plugin')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Home')]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     expect(screen.queryByText('Add a plugin')).toBeNull();
   });
 

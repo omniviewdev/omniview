@@ -14,6 +14,8 @@ type NoTabsProps = {
   readonly connections?: HostConnections | undefined;
   /** A plugin was chosen: its id. The host opens its home page in a tab. */
   readonly onOpen: (id: string) => void;
+  /** Opens the registry: no plugin is installed. Absent: one is. */
+  readonly onAddPlugin?: (() => void) | undefined;
   /** What resolved. Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
 };
@@ -22,7 +24,7 @@ type NoTabsProps = {
  * The empty window: the Home page with a muted line that says no tab is open. Each plugin is a button that opens the plugin's home page in a tab, each connection one that opens the connection. It is a document the island scrolls.
  * Command W here closes the window on a Mac (`Shell`'s `onCloseWindow`), which the app menu's Close Window does too; on Windows and Linux the chord does nothing for now (a main window that hides has no way back there).
  */
-export function NoTabs({ plugins, connections, onOpen, problems }: NoTabsProps) {
+export function NoTabs({ plugins, connections, onOpen, onAddPlugin, problems }: NoTabsProps) {
   return (
     <div className={styles.window} data-shell-part="home">
       <HomeContent
@@ -30,6 +32,7 @@ export function NoTabs({ plugins, connections, onOpen, problems }: NoTabsProps) 
         plugins={plugins}
         connections={connections}
         problems={problems}
+        onAddPlugin={onAddPlugin}
         onOpenPlugin={(id) => {
           onOpen(id);
         }}

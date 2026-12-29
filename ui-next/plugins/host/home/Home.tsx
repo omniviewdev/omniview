@@ -145,7 +145,7 @@ export type HomeProps = {
   readonly announcement?: HomeAnnouncement | undefined;
   /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
   readonly onOpenPlugin: (id: string, event: ModifierEvent | undefined) => void;
-  /** The window has no plugin: the page says so, with the way to one. Absent: it has some, or it is not known yet. */
+  /** No plugin is installed: the page says so, with the way to one. Absent: one is, or it is not known yet. */
   readonly onAddPlugin?: (() => void) | undefined;
   /** A connection was chosen, its plugin and its key, and the click or key that chose it. A failed one is chosen again the same way: that is its retry. The host keeps this function the same between renders, or every row is drawn again. */
   readonly onOpenConnection: (
