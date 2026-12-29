@@ -12,12 +12,12 @@ run() { # tags, packages
   GOWORK=off GOFLAGS= go test -count=1 -tags "$1" -modfile="$modfile" $2 || status=1
   echo "::endgroup::"
 }
-run server ". ./internal/ownservers ./backend/pkg/opener $(tagged server)"
+run server ". ./backend/host ./internal/ownservers ./backend/pkg/opener $(tagged server)"
 run devcontrol "$(tagged devcontrol)"
-# The root, the credential wiring and the updater have no test file that names the production tag, and the root none that names server either
+# The root, the composition (backend/host, once files of the root), the credential wiring and the updater have no test file that names the production tag, and the root none that names server either
 # (it has code that only those builds run), so their tests are named here; internal/ownservers and the opener branch on version.ServerBuild in
 # their tests with no build tag. go test runs a package named twice once.
-run production ". ./backend/pkg/credentials ./backend/pkg/update $(tagged production)"
+run production ". ./backend/host ./backend/pkg/credentials ./backend/pkg/update $(tagged production)"
 
 # A new tag, or a new OMNIVIEW_TEST_* switch, that nothing here or in a workflow names would be forgotten like these were.
 # Left to a person: the measuring harnesses (wkperf, latencycapture, fieldproof), race and the platforms.

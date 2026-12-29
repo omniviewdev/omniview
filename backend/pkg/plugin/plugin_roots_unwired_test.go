@@ -11,9 +11,9 @@ import (
 // application's call of SetPluginStateReleaser prevents: the manager disposes of
 // the plugin's directory, and nothing tells the state service to let go of the
 // roots it opened in it, so the host's writes for the reinstalled plugin go to the
-// deleted directory. The wiring in main.go is pinned by
+// deleted directory. The wiring in backend/host is pinned by
 // TestPluginManagerReleasesTheStateRootsOfAnUninstalledPlugin; the fixture of the
-// other uninstall tests wires the releaser the way main.go does.
+// other uninstall tests wires the releaser the way backend/host does.
 func TestReinstallWithoutAStateReleaserWritesThroughTheOldRoots(t *testing.T) {
 	f := newCredentialFixture(t)
 	f.pm.SetPluginStateReleaser(nil)

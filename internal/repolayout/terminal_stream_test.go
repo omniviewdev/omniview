@@ -32,6 +32,6 @@ func TestTheTerminalStreamIsTheOneStreamTheHostRegisters(t *testing.T) {
 		})
 	})
 	require.Equal(t,
-		[]string{"main.go: app.HandleStream(exec.TerminalStreamName, exec.TerminalStreamHandler(execController))"},
+		[]string{"backend/host/host.go: app.HandleStream(exec.TerminalStreamName, exec.TerminalStreamHandler(execController))"},
 		sites, "the host registers the terminal stream, and only it")
 }

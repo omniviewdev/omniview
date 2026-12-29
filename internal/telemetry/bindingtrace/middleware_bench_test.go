@@ -24,7 +24,7 @@ import (
 // The SDK provider here samples every span and hands it to an in-memory exporter through a
 // simple processor, which is dearer than the hub's batch processors: the level-on numbers
 // are an upper bound. The traced cases install it as otel's global provider and use
-// GlobalTracer, as main.go does, so they include the per-request tracer lookup.
+// GlobalTracer, as backend/host does, so they include the per-request tracer lookup.
 
 func benchRequest() *http.Request {
 	r := httptest.NewRequest(http.MethodPost, RuntimePath, strings.NewReader(runtimeBody))

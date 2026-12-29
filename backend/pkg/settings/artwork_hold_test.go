@@ -13,7 +13,7 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
-// A start of the application on dir, as main.go does it: the switch as the person sees it, and whether icons may be
+// A start of the application on dir, as backend/host does it: the switch as the person sees it, and whether icons may be
 // downloaded.
 type artworkStart struct {
 	service *Service

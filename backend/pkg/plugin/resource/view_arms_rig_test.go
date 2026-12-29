@@ -17,7 +17,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The data plane with every arm that a window opens (resources, object, graph, read and schema) over one controller and one delivery, as the host wires them (main.go), with a plugin that is a
+// The data plane with every arm that a window opens (resources, object, graph, read and schema) over one controller and one delivery, as the host wires them (backend/host), with a plugin that is a
 // fixture. It exists to count what the arms hold for windows that read nothing new: the timers they set and the memory their views and upstreams keep. A source session is answered with an
 // empty snapshot, so no binding holds a row: what is measured is the data plane's own, and not the owners' data.
 

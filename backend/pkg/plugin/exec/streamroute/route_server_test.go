@@ -33,7 +33,7 @@ import (
 )
 
 // THE REAL ROUTE. A Wails application in server mode on a free loopback port, the host's own controller and terminal manager
-// behind app.HandleStream("terminal", TerminalStreamHandler(controller)) as main.go registers it, and a WebSocket client that
+// behind app.HandleStream("terminal", TerminalStreamHandler(controller)) as backend/host registers it, and a WebSocket client that
 // speaks the frames of docs/ui-next/terminal-channel-protocol.md to /wails/stream/ws?name=terminal. In the server build a stream
 // is a plain WebSocket and each binary message is one frame, so the client is the page without the page. The frame table is
 // written out here again, by hand and with literal numbers: a test that built its frames with the host's encoder would agree
@@ -103,7 +103,7 @@ func waitServing(t *testing.T, port int) {
 	t.Fatal("the application did not start serving")
 }
 
-// theRoute starts the application the way main.go does for a terminal: the exec service with a real controller (which makes the
+// theRoute starts the application the way backend/host does for a terminal: the exec service with a real controller (which makes the
 // terminal manager when the application starts the service) and the one stream handler.
 func theRoute(t *testing.T) (int, *hostexec.ServiceWrapper) {
 	t.Helper()

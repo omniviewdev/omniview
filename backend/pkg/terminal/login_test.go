@@ -209,7 +209,7 @@ func TestTerminalEnvironmentKeepsTheHostsAndStatesTheEmulatorOnce(t *testing.T) 
 	}
 }
 
-// The launch record is made before the profiling controls leave the host's environment (main.go), so it still holds them: a shell must not get them from it.
+// The launch record is made before the profiling controls leave the host's environment (backend/host), so it still holds them: a shell must not get them from it.
 func TestTerminalEnvironmentDropsTheProfilingControlsTheLaunchRecordHolds(t *testing.T) {
 	base := []string{"PATH=/a:/b", "HOME=/h", "OMNIVIEW_WKPERF_TRACE=/private/trace.ndjson", "OMNIVIEW_WKPERF_READY=/private/ready.json", "OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE=/private/inspector", "OMNIVIEW_WKPERF_PRESENTATION=1"}
 	got := terminalEnvironment(base, "/bin/zsh", "/work", "1.2.3")

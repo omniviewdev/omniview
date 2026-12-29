@@ -126,12 +126,12 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	flags := "-X main.fieldGateway=" + srv.URL + " -X github.com/omniviewdev/omniview/internal/instance.buildChannel=feature-ui-next -X github.com/omniviewdev/omniview/internal/version.Development=true -X github.com/omniviewdev/omniview/internal/version.Version=0.21.3-feature-ui-next.176.1"
 	// Wails keys single-instance activation by channel, not HOME or bundle ID.
 	// Use a private activation namespace so no running user's window receives it.
-	entry := filepath.Join(root, "main.go")
+	entry := filepath.Join(root, "backend", "host", "host.go")
 	src, err := os.ReadFile(entry)
 	require.NoError(t, err)
 	const activation = `"com.omniview." + profile.Descriptor.Channel`
 	require.Equal(t, 1, strings.Count(string(src), activation))
-	isolated := filepath.Join(home, "main.go")
+	isolated := filepath.Join(home, "host.go")
 	proof := strings.Replace(string(src), activation, `"dev.omniview.fieldproof." + profile.Descriptor.Channel`, 1)
 	// Keep the first opted-in window alive through the page's five-second batch interval.
 	const quit = `diagnostics.QuitIfStartupExit()`

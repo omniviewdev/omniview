@@ -14,7 +14,7 @@ const StartupExitEnv = "OMNIVIEW_STARTUP_EXIT"
 var quitOnce sync.Once //nolint:gochecknoglobals // quit at most once per process
 
 // QuitIfStartupExit quits the app, once, when $OMNIVIEW_STARTUP_EXIT is 1: when the host's startup join has
-// finished (main.go), whose phases scripts/perf/coldstart.sh then reads from the telemetry store.
+// finished (backend/host), whose phases scripts/perf/coldstart.sh then reads from the telemetry store.
 func QuitIfStartupExit() {
 	if os.Getenv(StartupExitEnv) != "1" {
 		return

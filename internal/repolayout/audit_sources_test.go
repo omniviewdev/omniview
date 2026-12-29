@@ -85,7 +85,7 @@ func registersServices(file *ast.File) bool {
 // checks, so a new one must be wired into them before it can land.
 func TestServiceRegistrationSitesAreKnown(t *testing.T) {
 	seen := map[string]bool{
-		"main.go": false,
+		"backend/host/host.go":                             false,
 		"internal/devcontrol/host/registration_enabled.go": false,
 	}
 	var unknown []string
@@ -105,7 +105,7 @@ func TestServiceRegistrationSitesAreKnown(t *testing.T) {
 		unknown = append(unknown, path)
 	})
 	require.Empty(t, unknown,
-		"these files register Wails services outside main.go: "+
+		"these files register Wails services outside backend/host/host.go: "+
 			"wire them into boundServiceTypes or the startup check, then list them here")
 	for path, registered := range seen {
 		require.True(t, registered, "%s no longer registers a service: update this list", path)

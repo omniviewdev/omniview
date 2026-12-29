@@ -76,7 +76,7 @@ func (*Probe) Fail() error { return errors.New("connection refused") }
 // The real Wails v3 chain, end to end: AssetOptions.Middleware wraps the HTTP transport's
 // /wails/runtime handler, and the request context reaches a bound method's ctx through
 // processBody, HandleRuntimeCallWithIDs and BoundMethod.Call (which keeps its values under
-// context.WithoutCancel). The middleware sits inside a policy, as main.go chains it. The bound
+// context.WithoutCancel). The middleware sits inside a policy, as backend/host chains it. The bound
 // method sees binding.handle, whose parent is the page's span; a refused request gets no span;
 // a call the page cancels and a declined one are canceled, not errors; a failed one is an error.
 func TestWailsCarriesBindingHandleIntoTheBoundMethod(t *testing.T) {
