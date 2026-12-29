@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 75,
+  "revision": 76,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:52065333c10f67e10487e9910a62f775e81c7715a7da2e1df81023039d406900",
+  "digest": "sha256:81fe4e13c812c320bdbfdc22f67afdcd90ed5c4db77efc6928c34af49339bda2",
   "items": [
     {
       "key": "export:AccessChip",
@@ -3571,11 +3571,11 @@
     },
     {
       "key": "export:Workbench",
-      "since": 75
+      "since": 76
     },
     {
       "key": "export:WorkbenchProps",
-      "since": 75
+      "since": 76
     },
     {
       "key": "export:WorkspaceToolbar",
@@ -11907,7 +11907,7 @@
     },
     {
       "key": "member:NavListItem.count",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:NavListItem.detail",
@@ -11947,23 +11947,23 @@
     },
     {
       "key": "member:NavListItem.toggle",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:NavListItem.toggle.checked",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:NavListItem.toggle.disabledReason",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:NavListItem.toggle.label",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:NavListItem.toggle.onCheckedChange",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:NavListItem.visual",
@@ -15122,6 +15122,10 @@
       "since": 0
     },
     {
+      "key": "member:SelectProps.size",
+      "since": 75
+    },
+    {
       "key": "member:SelectProps.value",
       "since": 0
     },
@@ -17987,43 +17991,43 @@
     },
     {
       "key": "member:WorkbenchProps.back",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.back.label",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.back.onBack",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.chosen",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.detail",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.grows",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.header",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.list",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.navigation",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkbenchProps.panel",
-      "since": 75
+      "since": 76
     },
     {
       "key": "member:WorkspaceToolbarProps.children",

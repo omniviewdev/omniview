@@ -365,3 +365,96 @@
     outline-offset: -2px;
   }
 }
+
+/* The button of the list of all tabs, at the end of the strip, and the rows of the list. */
+@layer ov.shell {
+  .allSeat {
+    display: grid;
+    flex: 0 0 28px;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+  }
+
+  .allRoot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .allList {
+    max-block-size: min(60dvh, 28rem);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .allRow {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .allGo,
+  .allClose {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-block-size: var(--ov-row-target);
+    margin: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    cursor: default;
+  }
+
+  .allGo {
+    flex: 1 1 auto;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-8);
+    text-align: start;
+  }
+
+  .allClose {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: var(--ov-row-target);
+    padding: 0;
+    color: var(--ov-icon);
+  }
+
+  .allGo:hover,
+  .allClose:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .allGo[aria-current] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .allGo:focus-visible,
+  .allClose:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* A long name wraps here. Where it is in gives way first, however long it is, and the name keeps a least width. */
+  .allTitle {
+    min-inline-size: min(60%, 24ch);
+    overflow-wrap: anywhere;
+  }
+
+  .allWhere {
+    flex: 0 1000 auto;
+    min-inline-size: 3ch;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

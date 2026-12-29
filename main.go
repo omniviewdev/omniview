@@ -1191,12 +1191,13 @@ func main() {
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
 	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, appService, pluginManager, slowness)
+	// A quit on macOS asks only where something runs, and so does the restart for an update.
+	onlyRunning := runtime.GOOS == "darwin"
 	updateService := update.NewUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
-	}, update.ActiveWorkLister(execController, logsController, networkerController, activityService, endings))
-	// A quit on macOS asks only where something runs.
-	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, runtime.GOOS == "darwin")
+	}, update.ActiveWorkLister(execController, logsController, networkerController, activityService, endings, onlyRunning))
+	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, onlyRunning)
 	execController.SetMovedConnections(resourceController.MovedWords)
 	execController.SetEnds(endings.Refuses, endings.LossesChanged)
 	networkerController.SetEnds(endings.Refuses, endings.LossesChanged)

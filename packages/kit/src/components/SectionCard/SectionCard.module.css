@@ -2,7 +2,7 @@
   /* A section of a page as a bounded panel: the content fill with a 1 px popup edge, which bounds it on the page's own content colour in every theme. The heading lane is a band of the
      inline fill, 28 px at the least with a 6 px inset above and below the 16 px title line and a 1 px rule under it (29 px with a one-line title); the title is 13/16 at weight 600, the meta 12/16 muted after it on
      the title's baseline (the two are a `Line`), and the commands trail at the end, 8 px apart. The title starts 12 px in, where the cells of a flush table and of a list start. The group of commands takes the row
-     padding of a `row` size command back, so the lane keeps its height with such commands in both densities. A `Select` has one height, a control's, and makes the lane that much higher. */
+     padding of a `row` size command back, so the lane keeps its height with such commands in both densities. A `Select` that is not of the row size is a control high, and makes the lane that much higher. */
   .root {
     box-sizing: border-box;
     min-width: 0;
@@ -203,7 +203,7 @@
 
   /* A choice in a heading is as wide as its words. The least width of a select of a settings row is a share of its place, which counts for nothing where the width of the commands is added up: they would
      be measured narrower than they are drawn, and wrap where there is room. */
-  .lane > .actions > [data-ov-part='select'] {
+  .actions > [data-ov-part='select'][data-ov-width] {
     min-width: 0;
   }
 
