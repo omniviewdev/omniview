@@ -44,7 +44,7 @@ const { PASS_THROUGH, INNER, NOT_PROMISED, clicked, hostile } = vi.hoisted(() =>
     Checkbox: 'input',
     GraphControls: '[role="toolbar"]',
     PathTree: 'ul',
-    ResourceChip: '[data-ov-guard]',
+    ResourceChip: '[data-ov-part="resource-chip"]',
     ResourceRef: '[data-ov-part="resource-ref"]',
     RichSelect: 'button',
     SearchField: 'input',
@@ -150,14 +150,6 @@ globalThis.ResizeObserver ??= class {
   observe = () => undefined;
   unobserve = () => undefined;
   disconnect = () => undefined;
-};
-
-// What the guard finds today and this change does not fix, by part: the fault and its one element. An entry leaves this list when the part is fixed.
-const KNOWN: Readonly<Record<string, readonly string[]>> = {
-  // The two states that draw a notice instead of the form drop `data-*`.
-  SchemaForm: ['SchemaForm: data-* is not on its root'],
-  ThemeGallery: ['empty-table-header th[aria-label="Selection"]'],
-  Workbench: ['aria-valid-attr-value #shelves-tab-all'],
 };
 
 const HOSTILE: ReadonlyArray<readonly [string, string]> = [
@@ -269,16 +261,14 @@ describe.each(Object.entries(examples))('the examples of %s', (part, set) => {
         document.body.querySelector('body > :not(div), body > div > :not(template)') !== null ||
           document.body.textContent !== '',
       ).toBe(true);
-      expect(leaks().filter((found) => !KNOWN[part]?.includes(found))).toEqual([]);
+      expect(leaks()).toEqual([]);
       if (name === first || AXE_EVERY_EXAMPLE.has(part)) {
         const { violations } = await axe.run(document.body, {
           rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
         });
         expect(
           violations.flatMap(({ id, nodes }) =>
-            nodes
-              .map((node) => `${id} ${node.target.join(' ')}`)
-              .filter((found) => !KNOWN[part]?.includes(found)),
+            nodes.map((node) => `${id} ${node.target.join(' ')}`),
           ),
         ).toEqual([]);
       }

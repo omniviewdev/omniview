@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
+import hidden from '../../shared/visuallyHidden.module.css';
 import { Icon } from '../Icon';
 import { PluginIcon } from '../PluginIcon';
 import { sortableItem, useSortable } from '../Sortable';
@@ -112,9 +113,10 @@ export function TableHeader<TRow>({
             data-ov-kind="select"
             data-ov-pin={pins.pinned[0] ? 0 : undefined}
             data-ov-edge={pins.edge === 0 ? '' : undefined}
-            aria-label={selection.all === undefined ? 'Selection' : undefined}
           >
-            {selection.all === undefined ? null : (
+            {selection.all === undefined ? (
+              <span className={hidden.root}>Selection</span>
+            ) : (
               <SelectAll
                 state={selection.all.state}
                 label={selection.all.label}

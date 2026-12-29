@@ -205,8 +205,15 @@ describe('which columns are drawn', () => {
         },
       ),
     );
-    // The selection header has no word, only its name.
-    expect(headers()).toEqual(['', 'Name', 'Owner of the work', 'Count', 'Note', 'Actions']);
+    // The selection header has no drawn word, only its name.
+    expect(headers()).toEqual([
+      'Selection',
+      'Name',
+      'Owner of the work',
+      'Count',
+      'Note',
+      'Actions',
+    ]);
     expect(
       within(firstRow()).getAllByRole('cell')[0]?.querySelector('input[type="checkbox"]'),
     ).not.toBeNull();

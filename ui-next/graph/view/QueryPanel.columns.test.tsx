@@ -271,12 +271,12 @@ describe('the columns of the answer table', () => {
   it('hides a column from the Columns command in the toolbar, and makes no cell of it', async () => {
     const made = await inQuery();
     await ran(made, answer(3));
-    expect(headers()).toEqual(['', 'n.name', 'n', 'n.note']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n', 'n.note']);
     const rows = drawn.links;
 
     toggle('n');
 
-    expect(headers()).toEqual(['', 'n.name', 'n.note']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n.note']);
     expect(within(table()).getByRole('checkbox', { name: 'Select row 1' })).toBeDefined();
     // A column that is not drawn is not made: the resource column's cells were made for no row after it was hidden.
     expect(drawn.links).toBe(rows);
@@ -287,11 +287,11 @@ describe('the columns of the answer table', () => {
     const made = await inQuery();
     await ran(made, answer(3));
     toggle('n.note');
-    expect(headers()).toEqual(['', 'n.name', 'n']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n']);
 
     await ran(made, answer(3), OTHER);
 
-    expect(headers()).toEqual(['', 'n.name', 'n', 'n.note']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n', 'n.note']);
   });
 
   it('keeps the columns of a run and its plan separate when both are changed', async () => {
@@ -307,7 +307,7 @@ describe('the columns of the answer table', () => {
     toggle('n');
     expect(headers()).toEqual(['n.name', 'n.note']);
     await click(screen.getByRole('radio', { name: 'Table' }));
-    expect(headers()).toEqual(['', 'n.name', 'n']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n']);
     await click(screen.getByRole('radio', { name: 'Plan' }));
     expect(headers()).toEqual(['n.name', 'n.note']);
     expect(made.history.calls.statement).toHaveLength(2);
@@ -317,7 +317,7 @@ describe('the columns of the answer table', () => {
     const made = await inQuery();
     await ran(made, answer(3, true));
     toggle('n.note');
-    expect(headers()).toEqual(['', 'n.name', 'n']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n']);
 
     await click(screen.getByRole('button', { name: 'Load more' }));
     await act(async () => {
@@ -326,7 +326,7 @@ describe('the columns of the answer table', () => {
     });
 
     expect(table().getAttribute('aria-rowcount')).toBe('6');
-    expect(headers()).toEqual(['', 'n.name', 'n']);
+    expect(headers()).toEqual(['Selection', 'n.name', 'n']);
   });
 
   it('offers the Columns command only while there is a table to choose the columns of', async () => {

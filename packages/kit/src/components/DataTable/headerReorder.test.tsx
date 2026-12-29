@@ -534,7 +534,7 @@ describe('what a header drag may move', () => {
       { order: ['name', 'owner', 'count', 'note', 'group'], hidden: [] },
     ]);
     expect(words(back.container)).toEqual([
-      '',
+      'Selection',
       'Name',
       'Owner of the work',
       'Count',

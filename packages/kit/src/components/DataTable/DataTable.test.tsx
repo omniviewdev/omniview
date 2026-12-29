@@ -462,7 +462,7 @@ describe('selection', () => {
     expect(onActivate).not.toHaveBeenCalled();
   });
 
-  it('leaves the header cell empty when the table has no select-all (no invented control)', () => {
+  it('names the column in words that are not drawn when the table has no select-all (no invented control)', () => {
     render(
       <DataTable
         label="Items"
@@ -477,7 +477,7 @@ describe('selection', () => {
       />,
     );
     const lead = defined(screen.getAllByRole('columnheader')[0], 'the selection header');
-    expect(lead.textContent).toBe('');
+    expect(lead.textContent).toBe('Selection');
     expect(within(lead).queryByRole('checkbox')).toBeNull();
   });
 });

@@ -536,6 +536,34 @@ describe('SchemaForm', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it.each([
+    ['a model it refuses', [{ name: 'a' }, { name: 'a' }], {}],
+    [
+      'a draft it refuses',
+      [{ name: 'a' }],
+      Object.defineProperty({}, 'trap', { get: () => 1, enumerable: true }),
+    ],
+    [
+      'more fields than it draws',
+      Array.from({ length: SCHEMA_FORM_BUDGETS.controls + 1 }, (_, i) => ({
+        name: `f${String(i)}`,
+        types: ['string' as const],
+      })),
+      {},
+    ],
+  ])('passes data attributes to the notice it draws for %s', (_case, fields, value) => {
+    render(
+      <SchemaForm
+        label="Object"
+        fields={fields}
+        value={value}
+        onValueChange={() => undefined}
+        data-testid="probe"
+      />,
+    );
+    expect(screen.getByTestId('probe').getAttribute('data-ov-part')).toBe('notice');
+  });
+
   it('reads the model once for each fields object, not again for each render', () => {
     const seenFields = vi.fn();
     const fields = new Proxy([...WIDGET], {
