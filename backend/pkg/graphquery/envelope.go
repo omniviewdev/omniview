@@ -204,7 +204,7 @@ func (t *translation) str() (quoted, error) {
 			return q, nil
 		case c == '\\':
 			q.escaped = true
-			n, ok := escapeLength(t.src[i+1:])
+			n, ok := graphhistory.EscapeLength(t.src[i+1:])
 			if !ok {
 				return broken, envelopeBroken()
 			}
@@ -221,32 +221,6 @@ func (t *translation) str() (quoted, error) {
 		}
 	}
 	return broken, envelopeBroken()
-}
-
-// escapeLength says how long the escape is that follows a backslash, in bytes, and whether it is one JSON writes.
-func escapeLength(after []byte) (int, bool) {
-	if len(after) == 0 {
-		return 0, false
-	}
-	switch after[0] {
-	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
-		return 1, true
-	case 'u':
-		if len(after) <= hexDigitsOfEscape {
-			return 0, false
-		}
-		for _, digit := range after[1 : 1+hexDigitsOfEscape] {
-			if !isHexDigit(digit) {
-				return 0, false
-			}
-		}
-		return 1 + hexDigitsOfEscape, true
-	}
-	return 0, false
-}
-
-func isHexDigit(c byte) bool {
-	return '0' <= c && c <= '9' || 'a' <= c|caseBit && c|caseBit <= 'f'
 }
 
 // text is what lies between the quotes of a string, as written.
@@ -438,31 +412,10 @@ func (t *translation) copyLiteral(word string) error {
 
 // number reads a JSON number, leaving the position just after its last digit.
 func (t *translation) number() error {
-	if t.at() == '-' {
-		t.pos++
-	}
-	switch c := t.at(); {
-	case c == '0':
-		t.pos++
-	case '1' <= c && c <= '9':
-		t.digits()
-	default:
+	end, ok := graphhistory.NumberEnd(t.src, t.pos)
+	t.pos = end
+	if !ok {
 		return envelopeBroken()
-	}
-	if t.at() == '.' {
-		t.pos++
-		if !t.digits() {
-			return envelopeBroken()
-		}
-	}
-	if c := t.at(); c == 'e' || c == 'E' {
-		t.pos++
-		if c = t.at(); c == '+' || c == '-' {
-			t.pos++
-		}
-		if !t.digits() {
-			return envelopeBroken()
-		}
 	}
 	return nil
 }
