@@ -1,7 +1,8 @@
 import { Button, Notice, Pending, Stack } from '@omniviewdev/kit';
-import { createContext, lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { createContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
-import { componentOf, lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
+import { deferredPart } from '../../../plugins/host/pages/deferredPart';
+import { lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
 import type { FormStore } from '../../core/fields';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
 import {
@@ -43,10 +44,6 @@ import { ThemePicker } from './ThemePicker';
 const loadKeyboard = lazyPart(async () => import('../../../plugins/host/actions/KeyboardSettings'));
 const loadAgentServer = lazyPart(async () => import('./AgentServer'));
 const loadChecks = lazyPart(async () => import('../../checks-settings/page'));
-const KeyboardSettings = lazy(componentOf(loadKeyboard, (part) => part.default));
-const agentServer = () => lazy(componentOf(loadAgentServer, (part) => part.default));
-const AgentServer = agentServer();
-const Checks = lazy(componentOf(loadChecks, (part) => part.default));
 
 /** Reads the code of the pages that have one of their own. */
 export function preloadPages(): void {
@@ -59,6 +56,48 @@ const COMING = (
     <Pending>Loading</Pending>
   </p>
 );
+const KeyboardSettings = deferredPart(loadKeyboard, (part) => part.default, COMING);
+const AgentServer = deferredPart(loadAgentServer, (part) => part.default, COMING);
+const Checks = deferredPart(loadChecks, (part) => part.default, COMING);
+
+/** A page whose code can fail to load, or throws while it draws: a line says so in its place, over what is left of the page, and Retry reads it again. The rest of Settings stands. */
+function PagePart({
+  problem,
+  rest,
+  children,
+}: {
+  readonly problem: string;
+  readonly rest?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const [tried, setTried] = useState(0);
+  const retry = (
+    <Button
+      size="row"
+      onClick={() => {
+        setTried((count) => count + 1);
+      }}
+    >
+      Retry
+    </Button>
+  );
+  return (
+    <PluginSlotBoundary
+      key={tried}
+      onCrash={() => undefined}
+      fallback={
+        <Stack gap={12}>
+          <Notice tone="error" live="alert" actions={retry}>
+            {problem}
+          </Notice>
+          {rest}
+        </Stack>
+      }
+    >
+      {children}
+    </PluginSlotBoundary>
+  );
+}
 
 /** The connections with the agent server around them. Where the server's code cannot be read, the connections are drawn under a line that says so, and Retry reads it again. */
 function AgentAccessPage({
@@ -70,35 +109,13 @@ function AgentAccessPage({
   readonly agents: AgentAccessClient;
   readonly server: AgentServerClient | undefined;
 }) {
-  // A lazy component keeps its failure, so each try has one of its own.
-  const [tried, setTried] = useState(() => ({ count: 0, Server: AgentServer }));
   const connections = <AgentAccessSettings level={level} client={agents} />;
-  const retry = (
-    <Button
-      size="row"
-      onClick={() => {
-        setTried(({ count }) => ({ count: count + 1, Server: agentServer() }));
-      }}
-    >
-      Retry
-    </Button>
-  );
-  const failed = (
-    <Stack gap={12}>
-      <Notice tone="error" live="alert" actions={retry}>
-        Couldn’t load the agent server’s settings.
-      </Notice>
-      {connections}
-    </Stack>
-  );
   return (
-    <PluginSlotBoundary key={tried.count} onCrash={() => undefined} fallback={failed}>
-      <Suspense fallback={COMING}>
-        <tried.Server level={level} client={server}>
-          {connections}
-        </tried.Server>
-      </Suspense>
-    </PluginSlotBoundary>
+    <PagePart problem="Couldn’t load the agent server’s settings." rest={connections}>
+      <AgentServer level={level} client={server}>
+        {connections}
+      </AgentServer>
+    </PagePart>
   );
 }
 
@@ -186,9 +203,9 @@ export function createHostSlots(
     id: 'host:keymap',
     position: 'replace',
     render: () => (
-      <Suspense fallback={COMING}>
+      <PagePart problem="Couldn’t load the keyboard shortcuts.">
         <KeyboardSettings />
-      </Suspense>
+      </PagePart>
     ),
   });
   slots.registerPage({
@@ -211,9 +228,9 @@ export function createHostSlots(
     on: ['checks.background'],
     position: 'after-rows',
     render: ({ level, form }) => (
-      <Suspense fallback={COMING}>
+      <PagePart problem="Couldn’t load the list of checks.">
         <Checks level={level} form={form} />
-      </Suspense>
+      </PagePart>
     ),
   });
   slots.registerPage({
