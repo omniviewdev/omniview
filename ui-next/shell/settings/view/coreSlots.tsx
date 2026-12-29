@@ -1,7 +1,7 @@
-import { Button, Notice, Pending, Stack } from '@omniviewdev/kit';
+import { Button, Notice, Pending } from '@omniviewdev/kit';
 import { createContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
-import { deferredPart } from '../../../plugins/host/pages/deferredPart';
+import { deferredPart, PartBoundary } from '../../../plugins/host/pages/deferredPart';
 import { lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
 import type { FormStore } from '../../core/fields';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
@@ -29,7 +29,6 @@ import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { LEVEL_FIELD, PrivacySummary, usePrivacyRules } from './PrivacySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import { createPluginSlotResolver } from '../plugins/pluginSlots';
-import { PluginSlotBoundary } from '../plugins/PluginSlotBoundary';
 import { pluginViews } from '../plugins/hostPluginViews';
 import type { PluginViews } from '../plugins/pluginViews';
 import { hostUpdateClient } from '../../updates/hostUpdateClient';
@@ -62,44 +61,42 @@ const Checks = deferredPart(loadChecks, (part) => part.default, COMING);
 
 /** A page whose code can fail to load, or throws while it draws: a line says so in its place, over what is left of the page, and Retry reads it again. The rest of Settings stands. */
 function PagePart({
+  name,
   problem,
   rest,
   children,
 }: {
+  readonly name: string;
   readonly problem: string;
   readonly rest?: ReactNode;
   readonly children: ReactNode;
 }) {
-  const [tried, setTried] = useState(0);
-  const retry = (
-    <Button
-      size="row"
-      onClick={() => {
-        setTried((count) => count + 1);
-      }}
-    >
-      Retry
-    </Button>
-  );
   return (
-    <PluginSlotBoundary
-      key={tried}
-      onCrash={() => undefined}
-      fallback={
-        <Stack gap={12}>
-          <Notice tone="error" live="alert" actions={retry}>
+    <PartBoundary
+      placement={`settings ${name}`}
+      fallback={(retry) => (
+        <div className={styles.lost}>
+          <Notice
+            tone="error"
+            live="alert"
+            actions={
+              <Button size="row" onClick={retry}>
+                Retry
+              </Button>
+            }
+          >
             {problem}
           </Notice>
           {rest}
-        </Stack>
-      }
+        </div>
+      )}
     >
       {children}
-    </PluginSlotBoundary>
+    </PartBoundary>
   );
 }
 
-/** The connections with the agent server around them. Where the server's code cannot be read, the connections are drawn under a line that says so, and Retry reads it again. */
+/** The connections with the agent server around them. Where the server's part is lost, the connections are drawn under the line that says so. */
 function AgentAccessPage({
   level,
   agents,
@@ -111,7 +108,11 @@ function AgentAccessPage({
 }) {
   const connections = <AgentAccessSettings level={level} client={agents} />;
   return (
-    <PagePart problem="Couldn’t load the agent server’s settings." rest={connections}>
+    <PagePart
+      name="agent access"
+      problem="Couldn’t show the agent server’s settings."
+      rest={connections}
+    >
       <AgentServer level={level} client={server}>
         {connections}
       </AgentServer>
@@ -203,7 +204,7 @@ export function createHostSlots(
     id: 'host:keymap',
     position: 'replace',
     render: () => (
-      <PagePart problem="Couldn’t load the keyboard shortcuts.">
+      <PagePart name="keymap" problem="Couldn’t show the keyboard shortcuts.">
         <KeyboardSettings />
       </PagePart>
     ),
@@ -228,7 +229,7 @@ export function createHostSlots(
     on: ['checks.background'],
     position: 'after-rows',
     render: ({ level, form }) => (
-      <PagePart problem="Couldn’t load the list of checks.">
+      <PagePart name="checks" problem="Couldn’t show the list of checks.">
         <Checks level={level} form={form} />
       </PagePart>
     ),

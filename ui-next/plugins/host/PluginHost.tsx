@@ -387,7 +387,7 @@ import {
 } from './hostPages';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
-import { deferredPart } from './pages/deferredPart';
+import { deferredPart, PartBoundary } from './pages/deferredPart';
 import { lazyPart, readAhead } from './pages/lazyPart';
 import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
@@ -6716,7 +6716,7 @@ export function PluginHost({
 
         if (toolId === PROBLEMS_TOOL_ID) {
           return (
-            <PlacementBoundary
+            <PartBoundary
               placement="problems tool"
               fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}
             >
@@ -6725,12 +6725,12 @@ export function PluginHost({
                 open={host.openers.problems}
                 connections={host.connections}
               />
-            </PlacementBoundary>
+            </PartBoundary>
           );
         }
 
         return toolId === OPERATIONS_TOOL_ID ? (
-          <PlacementBoundary
+          <PartBoundary
             placement="operations tool"
             fallback={(retry) => (
               <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />
@@ -6742,7 +6742,7 @@ export function PluginHost({
               finding={host.operationsPage.finding}
               leftOpen={host.operationsPage.leftOpen}
             />
-          </PlacementBoundary>
+          </PartBoundary>
         ) : undefined;
       },
       badges: host.toolBadges,

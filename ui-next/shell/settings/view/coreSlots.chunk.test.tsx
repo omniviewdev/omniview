@@ -35,7 +35,7 @@ describe('the Agent access page where the code for the server cannot be read', (
     );
 
     expect(
-      await screen.findByText('Couldn’t load the agent server’s settings.'),
+      await screen.findByText('Couldn’t show the agent server’s settings.'),
     ).toBeInTheDocument();
     await screen.findByRole('button', { name: 'Retry' });
     await screen.findByText('No connection yet');
@@ -47,8 +47,8 @@ describe('the Agent access page where the code for the server cannot be read', (
 
 describe('a page of Settings whose code cannot be read', () => {
   it.each([
-    ['host:keymap', 'Couldn’t load the keyboard shortcuts.'],
-    ['checks.background', 'Couldn’t load the list of checks.'],
+    ['host:keymap', 'Couldn’t show the keyboard shortcuts.'],
+    ['checks.background', 'Couldn’t show the list of checks.'],
   ])('%s says so in its own place, before and after another try', async (id, problem) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const user = userEvent.setup();
