@@ -418,3 +418,40 @@ func TestTheCatalogTellsWhatIsWrongWithTheOverrides(t *testing.T) {
 		t.Fatalf("issues %+v", got)
 	}
 }
+
+// What the engine refuses draws nothing, so the change that was made for it does nothing either.
+func TestAChangeForARuleThatIsRefusedLeavesThePackToDraw(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil, item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}})
+	drawn := *h.style("pods", "a")
+	h.engine.ApplySettings(`{"version":2,"revision":1,"rules":[{"id":"user/mine","target":{"provider":"fixture","type":"pods"},"style":{"tone":"no such"}}]}`,
+		`{"version":1,"packs":[{"rule":"fixture/components/image/web","off":true,"by":"user/mine"}]}`, false)
+	h.settle()
+	expectStyle(t, h.style("pods", "a"), drawn)
+
+	// One of more rules than a target takes is valid, and draws nothing.
+	rules := make([]string, 0, maxBroadRules+1)
+	for i := range maxBroadRules + 1 {
+		rules = append(rules, fmt.Sprintf(`{"id":"user/%d","target":{"provider":"fixture","type":"pods"},"when":[{"field":"no","op":"present"}],"style":{"icon":"star"}}`, i))
+	}
+	h.engine.ApplySettings(`{"version":2,"revision":2,"rules":[`+strings.Join(rules, ",")+`]}`,
+		fmt.Sprintf(`{"version":1,"packs":[{"rule":"fixture/components/image/web","off":true,"by":"user/%d"}]}`, maxBroadRules), false)
+	h.settle()
+	if len(h.engine.Catalog().UserIssues) != 1 {
+		t.Fatalf("issues %+v", h.engine.Catalog().UserIssues)
+	}
+	expectStyle(t, h.style("pods", "a"), drawn)
+}
+
+func TestAnEntryThatDoesNotDecodeIsToldInWordsForAPerson(t *testing.T) {
+	_, issues := ParseOverrides([]byte(`{"version":1,"types":[{"target":7}],"packs":[{"rule":7}]}`))
+	for _, issue := range issues {
+		if issue.Message != "This entry cannot be read." {
+			t.Fatalf("issue %+v", issue)
+		}
+	}
+	if len(issues) != 2 {
+		t.Fatalf("issues %+v", issues)
+	}
+}

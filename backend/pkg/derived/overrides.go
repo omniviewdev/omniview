@@ -27,6 +27,8 @@ type Overrides struct {
 	packs []PackChange
 	// issues are the problems of the document, which are of no rule.
 	issues []Issue
+	// unread says why entries did not decode, for the log.
+	unread []error
 }
 
 // TypeRule is the person's own default style of the resource types a target
@@ -71,6 +73,13 @@ type packChange struct {
 	own bool
 }
 
+// unreadError is an entry that did not decode. The person is told that it
+// cannot be read; the cause speaks of the program's own types.
+type unreadError struct{ cause error }
+
+func (e *unreadError) Error() string { return "this entry cannot be read" }
+func (e *unreadError) Unwrap() error { return e.cause }
+
 func (c PackChange) validate() error {
 	if c.Rule == "" || len(c.Rule) > maxPackRuleIDBytes {
 		return errors.New("the change names no rule of a pack")
@@ -84,17 +93,12 @@ func (c PackChange) validate() error {
 	return nil
 }
 
-func isOn(enabled *bool) bool { return enabled == nil || *enabled }
-
-// packChanges are the changes of pack rules that are in force, by the rule.
-func (r Rules) packChanges() map[string]packChange {
-	on := make(map[string]bool, len(r.rules))
-	for i := range r.rules {
-		on[r.rules[i].ID] = isOn(r.rules[i].Enabled)
-	}
-	out := make(map[string]packChange, len(r.overrides.packs))
-	for _, change := range r.overrides.packs {
-		if isOn(change.Enabled) && (change.By == "" || on[change.By]) {
+// packChanges are the changes of pack rules that are in force beside the rules
+// of the person's that draw, by the pack's rule.
+func (o Overrides) packChanges(drawn *ruleset) map[string]packChange {
+	out := make(map[string]packChange, len(o.packs))
+	for _, change := range o.packs {
+		if (change.Enabled == nil || *change.Enabled) && (change.By == "" || drawn.rule(change.By) != nil) {
 			out[change.Rule] = packChange{off: change.Off, own: change.Own}
 		}
 	}
@@ -153,6 +157,9 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 	}
 	var issues []Issue
 	report := func(at int, id string, err error) {
+		if unread := new(unreadError); errors.As(err, &unread) {
+			out.unread = append(out.unread, unread.cause)
+		}
 		issues = append(issues, Issue{Rule: at, ID: id, Message: sentence(err)})
 	}
 	for i, entry := range members.Types {
@@ -178,7 +185,7 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 func (o Overrides) typeRule(entry json.RawMessage) (TypeRule, error) {
 	var rule TypeRule
 	if err := strictDecode(entry, &rule); err != nil {
-		return rule, err
+		return rule, &unreadError{cause: err}
 	}
 	switch {
 	case len(o.types) == maxUserTypes:
@@ -192,7 +199,7 @@ func (o Overrides) typeRule(entry json.RawMessage) (TypeRule, error) {
 func packChangeOf(entry json.RawMessage, held []PackChange) (PackChange, error) {
 	var change PackChange
 	if err := strictDecode(entry, &change); err != nil {
-		return change, err
+		return change, &unreadError{cause: err}
 	}
 	switch {
 	case len(held) == maxPackChanges:

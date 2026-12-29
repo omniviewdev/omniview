@@ -106,12 +106,12 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 		e.opts.Assets.Retain(visualassets.UserRoot, rules.AssetIDs())
 	}
 	e.mu.Lock()
-	changes := rules.packChanges()
-	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.overrides.types, rules.overrides.types) || !maps.Equal(e.changes, changes)
-	e.userRules, e.changes, e.userRead = rules, changes, slices.Clone(issues)
+	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.overrides.types, rules.overrides.types)
+	e.userRules, e.userRead = rules, slices.Clone(issues)
 	e.disabled = slices.Clone(rules.disabled)
 	e.recompileUser()
-	if packs {
+	if changes := rules.overrides.packChanges(e.user); packs || !maps.Equal(e.changes, changes) {
+		e.changes = changes
 		e.recompilePacks()
 	}
 	e.unlockAndWake()
