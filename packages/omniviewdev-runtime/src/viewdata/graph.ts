@@ -16,6 +16,7 @@ import {
   type DataState,
 } from './state';
 import { closeHostView, listenToView, viewVisibility } from './store';
+import { addListener } from '../listen';
 
 /** What a graph view holds now: the answer (a feed's `{ first, deltas }`), and the one state of its binding. An equal delivery is the same object. */
 export interface GraphSnapshot {
@@ -385,10 +386,7 @@ export async function openGraphView(
   }
   return {
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot: () => snapshot,
     visible(shown) {

@@ -23,6 +23,7 @@ import {
   type DataTruncation,
 } from './state';
 import type { BindingResult } from './useBinding';
+import { addListener } from '../listen';
 
 // A contributed view in a test: it is drawn with the object of its page, the objects of types, rows that open and links, each in the state the test says. It is as strict as the host with what a view is told: a record holds what the read asked for and what a
 // lent record carries, a read that the host refuses is refused, and a read that the test did not describe throws.
@@ -550,12 +551,7 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
     );
   }
 
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const subscribe = (listener: () => void) => addListener(listeners, listener);
   const current = () => revision;
   const redraw = () => {
     revision += 1;
