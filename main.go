@@ -124,6 +124,7 @@ import (
 	telemetryhub "github.com/omniviewdev/omniview/internal/telemetry/hub"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/report"
+	"github.com/omniviewdev/omniview/internal/telemetry/reportwindow"
 	"github.com/omniviewdev/omniview/internal/telemetry/stall"
 	"github.com/omniviewdev/omniview/internal/telemetry/startup"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
@@ -138,7 +139,6 @@ import (
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
-	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -207,14 +207,6 @@ type pageWindows struct{ service **window.Service }
 
 func (w pageWindows) Workspaces() []agentcontext.Workspace {
 	return window.Workspaces(*w.service).Workspaces()
-}
-
-// checkWake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
-func checkWake(badges func(pluginID, connection string), windows *checksdesktop.Events) func(pluginID, connection string) {
-	return func(pluginID, connection string) {
-		badges(pluginID, connection)
-		windows.Changed()
-	}
 }
 
 // boundServiceTypes lists, as typed nil pointers, the type of every service
@@ -376,6 +368,9 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 // Only the packaged UI Next desktop sets this linker value. Neither a development
 // flag nor a channel selected through the environment can turn on hosted delivery.
 var fieldGateway string //nolint:gochecknoglobals // set at link time
+
+// Set only in next releases after durable intake and operator access are enabled.
+var reportGateway string //nolint:gochecknoglobals // set at link time
 
 // unbackedUI reads the manager when it is asked, and not when it is wired: the manager is made after the resource controller. With no manager yet there is no plugin.
 func unbackedUI(manager *plugin.Manager) func() bool {
@@ -815,7 +810,7 @@ func main() {
 		Development: profile.Descriptor.Kind == developmentKind,
 		Clock:       checks.SystemClock(),
 		Log:         log.Named("checks"),
-		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
+		Wake:        checksdesktop.Wake(graphIngest.FindingsChanged, checkEvents),
 		Covered:     checkEvents.Changed,
 		Sinks:       nil,
 		Signals:     signals.Checks,
@@ -1048,7 +1043,7 @@ func main() {
 		settingsProvider,
 		pluginRegistryClient,
 		func(id string) (plugin.TelemetryEnvConfig, error) {
-			return pluginTelemetryConfig(telemetrySvc, id)
+			return plugin.TelemetryEnv(telemetrySvc, id)
 		},
 		builtinCatalog,
 	)
@@ -1220,7 +1215,20 @@ func main() {
 	// tells its plugins to profile.
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, saveService, pluginManager, slowness)
+	reportService, err := reportwindow.New(reportwindow.Host{
+		StateRoot: profile.Descriptor.StateRoot, Channel: profile.Descriptor.Channel, Gateway: reportGateway,
+		Telemetry: telemetrySvc, Settings: coreSettings.CategoryValues, Literals: pluginManager.SensitiveLiterals, Slowness: slowness,
+		SaveDialog: func(name string) (string, error) {
+			return saveService.SaveFileDialog(window.FileDialogOptions{ //nolint:exhaustruct // the options left unset keep their defaults
+				Title: "Save the diagnostics bundle", DefaultFilename: name, CanCreateDirectories: true,
+				Filters: []window.FileFilter{{DisplayName: "Zip archive (*.zip)", Pattern: "*.zip"}},
+			})
+		},
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
+		os.Exit(1)
+	}
 	// A quit on macOS asks only where something runs, and so does the restart for an update.
 	onlyRunning := runtime.GOOS == "darwin"
 	updateService := update.NewUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
@@ -1294,7 +1302,7 @@ func main() {
 	diagnosticsHTTP.SetTools(appdiagnostics.Tools{
 		Flight:              stalls,
 		Profiler:            slowness,
-		Bundle:              localBundleOptions(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings, slowness),
+		Bundle:              reportwindow.LocalBundleOptions(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings.CategoryValues, slowness),
 		CurrentCrashSession: telemetryidentity.SessionID(),
 	})
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
@@ -1714,7 +1722,7 @@ func main() {
 	if perf != nil {
 		wkperf.StartStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
-			stopSampling := wkperf.StartProcessSampling(mainWindow, perf, wkperfPluginsOf(pluginManager))
+			stopSampling := wkperf.StartProcessSampling(mainWindow, perf, plugin.WkperfProcesses(pluginManager))
 			defer stopSampling()
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
@@ -2568,42 +2576,4 @@ func installAppMenu(
 		},
 	}, keymap.ParseSelection(keyboardBindings))
 	rebuildMenu.Store(&rebuild)
-}
-
-func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
-	cfg := svc.Config()
-	level := cfg.Level().Level
-	logLevel := ""
-	if cfg.Exporting() && cfg.LogsShip {
-		logLevel = cfg.LogsShipLevel
-	}
-	var disabled plugin.TelemetryEnvConfig
-	disabled.Level = level
-	disabled.LogLevel = logLevel
-	// A plugin sends its telemetry to the host's loopback receiver only; the hub there applies
-	// consent and the upload policy. Without a hub, or at level off, the plugin sends nothing.
-	if svc.Hub() == nil || privacy.Level(level) == privacy.LevelOff {
-		return disabled, nil
-	}
-	receiver, err := svc.StartPluginReceiver(id)
-	if err != nil {
-		var failed plugin.TelemetryEnvConfig
-		return failed, err
-	}
-	env := plugin.TelemetryEnvConfig{
-		Level:        level,
-		Enabled:      true,
-		OTLPEndpoint: receiver.TracesEndpoint,
-		AuthToken:    receiver.Token,
-		ClientID:     svc.ClientID(),
-		Profiling:    cfg.Profiling,
-		Cleanup:      receiver.Close,
-		LogLevel:     logLevel,
-
-		PyroscopeEndpoint: "",
-	}
-	if cfg.Profiling {
-		env.PyroscopeEndpoint = receiver.ProfilesEndpoint
-	}
-	return env, nil
 }

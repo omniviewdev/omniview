@@ -1,4 +1,4 @@
-package main
+package plugin
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func TestPluginTelemetryGoesToTheHostReceiverOnly(t *testing.T) {
 	noHub := telemetry.New(telemetry.Config{
 		UserLevel: privacy.LevelLocal, Profiling: true, PyroscopeEndpoint: "http://profiles.example",
 	}, "", "", "", false, t.TempDir())
-	disabled, err := pluginTelemetryConfig(noHub, "kubernetes")
+	disabled, err := TelemetryEnv(noHub, "kubernetes")
 	require.NoError(t, err)
 	require.False(t, disabled.Enabled)
 	require.Equal(t, "local", disabled.Level, "a plugin learns the level even when nothing is sent")
@@ -37,7 +37,7 @@ func TestPluginTelemetryGoesToTheHostReceiverOnly(t *testing.T) {
 		UserLevel: privacy.LevelLocal, Profiling: true, PyroscopeEndpoint: "http://profiles.example",
 		OTLPEndpoint: "http://collector.example",
 	})
-	cfg, err := pluginTelemetryConfig(svc, "kubernetes")
+	cfg, err := TelemetryEnv(svc, "kubernetes")
 	require.NoError(t, err)
 	defer cfg.Cleanup()
 	require.True(t, cfg.Enabled)
@@ -48,7 +48,7 @@ func TestPluginTelemetryGoesToTheHostReceiverOnly(t *testing.T) {
 	require.True(t, strings.HasPrefix(cfg.PyroscopeEndpoint, "http://127.0.0.1:"), cfg.PyroscopeEndpoint)
 
 	noProfiling := startHubForPlugins(t, telemetry.Config{UserLevel: privacy.LevelAll, Traces: true})
-	plain, err := pluginTelemetryConfig(noProfiling, "kubernetes")
+	plain, err := TelemetryEnv(noProfiling, "kubernetes")
 	require.NoError(t, err)
 	defer plain.Cleanup()
 	require.False(t, plain.Profiling)
@@ -65,7 +65,7 @@ func TestPluginTelemetryCarriesTheEffectiveLevel(t *testing.T) {
 	svc := startHubForPlugins(t, telemetry.Config{
 		UserLevel: privacy.LevelAll, LevelInputs: inputs, Traces: true, OTLPEndpoint: "http://127.0.0.1:4318",
 	})
-	cfg, err := pluginTelemetryConfig(svc, "kubernetes")
+	cfg, err := TelemetryEnv(svc, "kubernetes")
 	require.NoError(t, err)
 	require.Equal(t, "off", cfg.Level)
 	require.False(t, cfg.Enabled, "DO_NOT_TRACK keeps the plugin's telemetry off")

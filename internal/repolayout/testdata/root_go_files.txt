@@ -1,4 +1,3 @@
-check_wake_test.go
 main.go
 main_audit_credential_issued_test.go
 main_audit_credential_reset_test.go
@@ -13,10 +12,6 @@ main_audit_wails_test.go
 main_capability_provenance_test.go
 main_historyprovider_guard_test.go
 main_launch_environment_test.go
-main_plugin_telemetry_test.go
 main_terminal_stream_test.go
 main_unbacked_ui_test.go
-report_window.go
-report_window_test.go
 updater_helper_startup_test.go
-wkperf_plugins.go
