@@ -30,7 +30,8 @@
 
   :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
     [data-shell-part='window']:has(> .top)
-    [data-shell-region='sidebar']
+    nav
+    section
     > :first-child:not([data-ov-current], :hover) {
     background: transparent;
   }
