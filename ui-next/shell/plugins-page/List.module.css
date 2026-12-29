@@ -33,7 +33,7 @@
   .registryPicker {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
+    align-items: center;
     gap: var(--ov-spacing-8);
   }
 
