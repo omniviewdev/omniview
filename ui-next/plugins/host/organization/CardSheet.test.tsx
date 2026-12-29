@@ -190,6 +190,7 @@ describe('the sheet of a card', () => {
     expect(screen.getByRole('alert')).toBeEmptyDOMElement();
     await save();
     expect(sent(host, 1).operation).not.toBe(sent(host).operation);
+    expect(box('Owner')).not.toHaveAttribute('readonly');
   });
 
   it('asks before it drops what was typed', () => {
@@ -482,6 +483,33 @@ describe('a host that does not answer', () => {
     });
     expect(onSaved, 'the notice has its Undo').toHaveBeenCalledTimes(1);
     expect(onClose, 'another sheet may be open by now').toHaveBeenCalledTimes(1);
+  });
+
+  it('takes nothing in that would be lost with the sheet, and leaves the focus where it is', async () => {
+    const user = userEvent.setup();
+    const { host, onClose, settle } = await hanging();
+    await user.click(box('Note'));
+    await user.keyboard('more');
+    await user.click(box('Tags'));
+    await user.keyboard('blue{Enter}');
+    pick('Environment', 'production');
+    press('Add link');
+    for (const name of ['Owner', 'Note', 'Tags']) {
+      expect(box(name)).toHaveAttribute('readonly');
+    }
+
+    expect(box('Owner')).toHaveValue('Bob');
+    expect(box('Note')).toHaveValue('');
+    expect(box('Tags')).toHaveValue('');
+    expect(box('Tags')).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: 'Environment' })).toHaveValue('');
+    expect(screen.queryByRole('group', { name: 'Link 1' })).toBeNull();
+    await act(async () => {
+      settle({ revision: 9 });
+      await Promise.resolve();
+    });
+    expect(host.change).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('and answers after all closes the sheet without the question', async () => {
