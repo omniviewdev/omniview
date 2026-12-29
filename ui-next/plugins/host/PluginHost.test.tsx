@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
+import type { ConnectionsApi } from './connections/api';
+import { saidOf, unusedVerbs } from './home/homeTesting';
+import { cardCalls } from './organization/cardTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type PageLink } from './pages/route';
@@ -116,6 +119,35 @@ function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<Plugin
 }
 
 const tabs = () => screen.queryAllByRole('tab');
+/** How the island draws what stands there with no tab: `frame` is a view frame's own inset and scroll region, `pane` a state of the page's. */
+const emptyLayout = () => document.querySelector('[data-page-empty]')?.getAttribute('data-layout');
+
+/** A host that still knows a connection of a plugin that is not installed any more. */
+const KEPT: ConnectionsApi = {
+  ...unusedVerbs,
+  states: async () => Promise.resolve({}),
+  start: async () => Promise.resolve({ status: 'CONNECTED' }),
+  onStatus: () => () => undefined,
+  onSync: () => () => undefined,
+  organization: {
+    follow: (_page, told) => {
+      const said = saidOf([], {});
+      const gone = { plugin: 'gone', key: 'north', name: 'north', place: 'appMissing' as const };
+      told({
+        ...said,
+        rows: [gone],
+        apps: [{ plugin: 'gone', name: 'gone', rows: [0] }],
+        version: { revision: 1, epoch: 1 },
+        pages: 1,
+      });
+      return () => undefined;
+    },
+    opened: async () => Promise.resolve(),
+    confirm: async () => Promise.resolve(),
+    putAway: async () => Promise.resolve(),
+    ...cardCalls(),
+  },
+};
 const faces = () => tabs().map((tab) => tab.textContent);
 const selectedTab = () => tabs().find((tab) => tab.getAttribute('aria-selected') === 'true');
 const entry = (name: string) => screen.getByRole('treeitem', { name });
@@ -929,6 +961,23 @@ describe('with no plugin to show', () => {
     );
   });
 
+  it('draws Home in its view frame for connections that are known with no plugin installed, and offers one', async () => {
+    mount([], { inventory: 'ready', installed: false, connections: KEPT });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Browse plugins' })).toBeInTheDocument();
+    expect(emptyLayout()).toBe('frame');
+  });
+
+  it('puts a first Tab of a first start on Browse plugins', async () => {
+    const { user } = mount([], { inventory: 'ready' });
+    const browse = await screen.findByRole('button', { name: 'Browse plugins' });
+    await user.tab();
+
+    expect(browse).toHaveFocus();
+    expect(emptyLayout()).toBe('frame');
+  });
+
   it('leads to the first plugin from a Home tab too, and says nothing of it before the list is read', async () => {
     const { user } = mount([], { inventory: 'ready' });
     await user.click(screen.getByRole('button', { name: 'Home' }));
@@ -954,6 +1003,7 @@ describe('with no plugin to show', () => {
 
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     expect(screen.queryByText('Add a plugin')).toBeNull();
+    expect(emptyLayout()).toBe('frame');
 
     await user.click(screen.getByRole('button', { name: 'Home' }));
     expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Home')]);

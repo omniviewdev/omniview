@@ -1964,6 +1964,8 @@ type FrameInputs = {
   readonly coming: boolean;
   /** A link at load is waiting for its plugin: a tab is on its way. */
   readonly waiting: boolean;
+  /** The list of plugins was read and the host was heard: with no plugin to show, the empty window then draws Home or a first start, each a view frame. */
+  readonly heard: boolean;
   /** The plugins have not all settled yet, once: the rail is not listed and no sidebar is drawn, and their regions are reserved empty (the sidebar's only for a page that will have one). */
   readonly held: boolean;
   /** The route of the tab on screen. */
@@ -2063,6 +2065,7 @@ function registrationOf({
   entries,
   coming,
   waiting,
+  heard,
   held,
   route,
   lane,
@@ -2220,10 +2223,10 @@ function registrationOf({
   }
 
   if (route === undefined || active === undefined) {
-    // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a pane (the home content in a view frame), loading is
+    // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a view frame (Home, or the first start with no plugin), loading is
     // a collection state (the kit's loading skeleton). A tab is on its way when a link waits for its plugin, or when the tab on screen is one whose plugin is not known yet: its frame is pending.
     // The empty window has no lane and no sidebar, and no tab is coming for it: only its rail is reserved.
-    const empty = route === undefined && !coming && entries.length > 0;
+    const empty = route === undefined && !coming && (entries.length > 0 || heard);
     const pending = route === undefined ? waiting : coming;
     return {
       plugin: { name: loading?.name ?? 'Omniview' },
@@ -2272,7 +2275,9 @@ function registrationOf({
 }
 
 type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
-  Pick<PluginHostProps, 'inventory' | 'installed' | 'onRetryInventory'> & {
+  Pick<PluginHostProps, 'inventory' | 'onRetryInventory'> & {
+    /** Whether there is something of a plugin to show Home for, though none is to be opened (`useSomethingKept`). */
+    readonly kept: boolean | undefined;
     readonly onOpen: (plugin: string) => void;
     /** The window's plugin store and what it knows of the connections of its plugins (HM1, HM2): the empty window is Home, which reads them itself, as the Home tab does. Absent connections: the window has no connection API, and Home lists none. */
     readonly plugins: PluginSource;
@@ -2311,7 +2316,7 @@ function EmptyWindow({
   entries,
   coming,
   inventory,
-  installed = false,
+  kept,
   onRetryInventory,
   onOpen,
   onBrowse,
@@ -2320,7 +2325,6 @@ function EmptyWindow({
   connections,
   findings,
 }: EmptyInputs): ReactNode {
-  const kept = useSomethingKept(installed, connections);
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0 && (inventory !== 'ready' || kept !== true)) {
     if (inventory === 'failed') {
@@ -5747,6 +5751,7 @@ export function PluginHost({
   );
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
   const hostConnections = host.connections;
+  const kept = useSomethingKept(installed === true, hostConnections);
   const railBadges = useSyncExternalStore(host.railBadges.subscribe, host.railBadges.getSnapshot);
   const knownConnections = useSyncExternalStore(
     hostConnections?.store.subscribe ?? ABSENT.subscribe,
@@ -6938,6 +6943,7 @@ export function PluginHost({
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
   const registration = registrationOf({
     entries,
+    heard: inventory === 'ready' && kept !== undefined,
     coming,
     waiting,
     held,
@@ -7154,7 +7160,7 @@ export function PluginHost({
                   entries={entries}
                   coming={coming}
                   inventory={inventory}
-                  installed={installed}
+                  kept={kept}
                   onRetryInventory={onRetryInventory}
                   onOpen={open}
                   onBrowse={browsePlugins}
