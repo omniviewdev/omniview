@@ -1,6 +1,7 @@
-import { Icon, ScopePicker, StatusMark, Text, tip, useScopePicker } from '@omniviewdev/kit';
+import { Icon, ScopePicker, StatusMark, tip, useScopePicker } from '@omniviewdev/kit';
 import { useEffect, useId, useRef } from 'react';
 import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
+import { CutName } from './CutName';
 import type { ShellLaneFace, ShellScopePicker } from './registration';
 import { restoreFocus } from './palette/focus';
 import styles from './ScopeLane.module.css';
@@ -11,7 +12,13 @@ type ScopeLaneProps = {
 };
 
 /** What a face says, drawn: its glyph, and what it is (read, never drawn) with its value. */
-function Inside({ face }: { readonly face: ShellScopeFace }) {
+function Inside({
+  face,
+  text = face.text,
+}: {
+  readonly face: ShellScopeFace;
+  readonly text?: string;
+}) {
   return (
     <>
       <span className={styles.glyph}>
@@ -19,7 +26,7 @@ function Inside({ face }: { readonly face: ShellScopeFace }) {
       </span>
       <span className={styles.value}>
         <span className={styles.what}>{`${face.label}: `}</span>
-        <Text>{face.text}</Text>
+        <CutName text={text} />
       </span>
     </>
   );
@@ -29,7 +36,9 @@ function Inside({ face }: { readonly face: ShellScopeFace }) {
 function focusAfterPicker(anchor: HTMLElement): void {
   const label = anchor.dataset.scopeFace;
   if (!anchor.isConnected && label !== undefined) {
-    for (const face of anchor.ownerDocument.querySelectorAll<HTMLElement>('[data-shell-part="scopeFace"][aria-haspopup="listbox"]')) {
+    for (const face of anchor.ownerDocument.querySelectorAll<HTMLElement>(
+      '[data-shell-part="scopeFace"][aria-haspopup="listbox"]',
+    )) {
       if (face.dataset.scopeFace === label) {
         restoreFocus({ element: face });
         return;
@@ -44,19 +53,60 @@ function focusAfterPicker(anchor: HTMLElement): void {
 const withCue = (said: string, cue: string): string => (cue === '' ? said : `${said}\n${cue}`);
 
 /** A native button with the scope value and the glyph of its status, opening the shared picker. The word of the status is in the button's name, its tip and the live region, and is never drawn: the lane has no room for it. */
-function PickerFace({ face, picker, cue, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cue: string; readonly cueId: string | undefined }) {
+function PickerFace({
+  face,
+  picker,
+  cue,
+  cueId,
+}: {
+  readonly face: ShellLaneFace;
+  readonly picker: ShellScopePicker;
+  readonly cue: string;
+  readonly cueId: string | undefined;
+}) {
   const { triggerProps, popupProps, show } = useScopePicker(picker, picker.onOpen);
   const trigger = useRef<HTMLButtonElement>(null);
   const { asked } = picker;
-  useEffect(() => asked?.(() => {
-    if (trigger.current) {
-      show(trigger.current);
-    }
-  }), [asked, show]);
+  useEffect(
+    () =>
+      asked?.(() => {
+        if (trigger.current) {
+          show(trigger.current);
+        }
+      }),
+    [asked, show],
+  );
 
   // The state of the choice the face says, when it is not a good one: a connection that does not answer is said where the person looks, not only in the list behind the chevron. A good state says nothing, as a tab with nothing to report does.
-  const shown = picker.options.find((option) => option.id === picker.current && option.state.role !== 'healthy' && option.state.role !== 'info' && option.state.role !== 'running');
-  const state = shown?.state;
+  const shown = picker.options.find(
+    (option) =>
+      option.id === picker.current &&
+      option.state.role !== 'healthy' &&
+      option.state.role !== 'info' &&
+      option.state.role !== 'running',
+  );
+  // A choice the page waits for is said before the state: the page is still where it was, and is about to change.
+  const { pending, current, onChoose } = picker;
+  const waits = pending === undefined ? undefined : `Connecting to ${pending.label}`;
+  const state =
+    pending === undefined
+      ? shown?.state
+      : { role: 'progress' as const, word: `connecting to ${pending.label}` };
+  // Its row is the one marked, so the one the page is in is a choice again: it takes the other back.
+  const list =
+    pending === undefined || picker.many !== undefined
+      ? picker
+      : {
+          ...picker,
+          current: pending.id,
+          onChoose: (id: string) => {
+            onChoose?.(id);
+            if (id === current) {
+              popupProps?.onClose();
+            }
+          },
+        };
+  const reason = pending === undefined && shown?.reason ? `. ${shown.reason}` : '';
 
   return (
     <>
@@ -65,24 +115,39 @@ function PickerFace({ face, picker, cue, cueId }: { readonly face: ShellLaneFace
         type="button"
         tabIndex={0}
         className={styles.control}
-        aria-label={state === undefined ? `${face.label}: ${face.text}` : `${face.label}: ${face.text}, ${state.word}`}
+        aria-label={
+          state === undefined
+            ? `${face.label}: ${face.text}`
+            : `${face.label}: ${face.text}, ${state.word}`
+        }
         {...triggerProps}
         aria-describedby={cueId}
         data-shell-part="scopeFace"
         data-scope-face={face.label}
-        {...tip(withCue(shown === undefined ? face.text : `${face.text}: ${state?.word ?? ''}${shown.reason === undefined || shown.reason === '' ? '' : `. ${shown.reason}`}`, cue))}
+        data-role={face.role}
+        {...tip(
+          withCue(state === undefined ? face.text : `${face.text}: ${state.word}${reason}`, cue),
+        )}
       >
-        <Inside face={face} />
+        <Inside face={face} text={waits} />
         {/* Mounted before the state changes, so that a change is announced: a region that appears with its text is not reliably read. */}
         <span className={styles.what} aria-live="polite" data-shell-part="scopeFaceLive">
-          {state === undefined ? '' : `${face.text}: ${state.word}`}
+          {waits ?? (state === undefined ? '' : `${face.text}: ${state.word}`)}
         </span>
-        {state === undefined ? null : <StatusMark role={state.role} data-shell-part="scopeFaceState" data-scope-state={state.word} />}
+        {state === undefined ? null : (
+          <StatusMark
+            role={state.role}
+            data-shell-part="scopeFaceState"
+            data-scope-state={state.word}
+          />
+        )}
         <span className={styles.chevron}>
           <Icon name="chevron-down" size={12} />
         </span>
       </button>
-      {popupProps === null ? null : <ScopePicker {...popupProps} onFocusLost={focusAfterPicker} />}
+      {popupProps === null ? null : (
+        <ScopePicker {...popupProps} picker={list} onFocusLost={focusAfterPicker} />
+      )}
     </>
   );
 }
@@ -100,7 +165,12 @@ function Cue({ id, text }: { readonly id: string; readonly text: string }) {
 function LaneFace({ face, cueId }: { readonly face: ShellLaneFace; readonly cueId: string }) {
   const { picker, cue = '' } = face;
   return picker === undefined ? (
-    <span className={styles.face} data-shell-part="scopeFace" {...tip(withCue(face.text, cue))}>
+    <span
+      className={styles.face}
+      data-shell-part="scopeFace"
+      data-role={face.role}
+      {...tip(withCue(face.text, cue))}
+    >
       <Inside face={face} />
     </span>
   ) : (
@@ -125,7 +195,9 @@ export function ScopeLane({ label, faces }: ScopeLaneProps) {
           <LaneFace key={face.label} face={face} cueId={`${id}${String(index)}`} />
         ))}
       </div>
-      {faces.map(({ label: of, cue = '' }, index) => (cue === '' ? null : <Cue key={of} id={`${id}${String(index)}`} text={cue} />))}
+      {faces.map(({ label: of, cue = '' }, index) =>
+        cue === '' ? null : <Cue key={of} id={`${id}${String(index)}`} text={cue} />,
+      )}
     </div>
   );
 }

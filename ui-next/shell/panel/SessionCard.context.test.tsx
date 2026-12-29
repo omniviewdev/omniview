@@ -25,7 +25,15 @@ function mountCard(card: PanelCard, context?: typeof CONTEXT) {
   const store = createPanelStore();
   store.registerTool({ id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 });
   store.syncPlugins([{ id: 'acme', tools: [] }]);
-  store.openSession({ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker/app', state: 'running', route, ...(context === undefined ? {} : { context }) });
+  store.openSession({
+    id: 's1',
+    tool: 'logs',
+    plugin: 'acme',
+    title: 'worker/app',
+    state: 'running',
+    route,
+    ...(context === undefined ? {} : { context }),
+  });
   render(
     <ThemeProvider>
       <PanelProvider panel={staticPanel({ store, cardOf: () => card })}>
@@ -33,7 +41,14 @@ function mountCard(card: PanelCard, context?: typeof CONTEXT) {
       </PanelProvider>
     </ThemeProvider>,
   );
-  const facts = () => [...document.querySelectorAll('dt')].map((term) => [term.textContent, term.nextElementSibling?.textContent?.replace(/\s+/g, ' ').replace(/ · since .*$/, '').trim()]);
+  const facts = () =>
+    [...document.querySelectorAll('dt')].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent
+        ?.replace(/\s+/g, ' ')
+        .replace(/ · since .*$/, '')
+        .trim(),
+    ]);
   return { facts };
 }
 
@@ -41,48 +56,89 @@ describe('the card of a session with a context', () => {
   it('has the plugin it is in, with its icon, and the connection by its name, before the facts its owner gives', () => {
     const { facts } = mountCard({ kind: 'Logs', facts: [['Group', 'checkout']] }, CONTEXT);
     expect(document.querySelector('[data-ov-part="plugin"]')?.textContent).toBe('Acme');
-    expect(facts()).toEqual([['Connection', 'north'], ['Group', 'checkout'], ['State', 'Running']]);
+    expect(facts()).toEqual([
+      ['Connection', 'north'],
+      ['Group', 'checkout'],
+      ['State', 'Running'],
+    ]);
   });
 
-  it('says the connection once: a fact of its owner under that label is the host\'s row, and every other fact stays', () => {
-    const { facts } = mountCard({ kind: 'Logs', facts: [['Connection', 'north (as the plugin says it)'], ['Group', 'checkout']] }, CONTEXT);
+  it("says the connection once: a fact of its owner under that label is the host's row, and every other fact stays", () => {
+    const { facts } = mountCard(
+      {
+        kind: 'Logs',
+        facts: [
+          ['Connection', 'north (as the plugin says it)'],
+          ['Group', 'checkout'],
+        ],
+      },
+      CONTEXT,
+    );
     expect(facts().map(([label]) => label)).toEqual(['Connection', 'Group', 'State']);
     expect(facts()[0]).toEqual(['Connection', 'north']);
   });
 
-  it('is the card it was for a session the host says nothing of: no plugin line, and the owner\'s own connection fact', () => {
-    const { facts } = mountCard({ kind: 'Logs', facts: [['Connection', 'north'], ['Group', 'checkout']] });
+  it("is the card it was for a session the host says nothing of: no plugin line, and the owner's own connection fact", () => {
+    const { facts } = mountCard({
+      kind: 'Logs',
+      facts: [
+        ['Connection', 'north'],
+        ['Group', 'checkout'],
+      ],
+    });
     expect(document.querySelector('[data-ov-part="plugin"]')).toBeNull();
-    expect(facts()).toEqual([['Connection', 'north'], ['Group', 'checkout'], ['State', 'Running']]);
+    expect(facts()).toEqual([
+      ['Connection', 'north'],
+      ['Group', 'checkout'],
+      ['State', 'Running'],
+    ]);
   });
 
   it('draws no row for a connection whose name the window does not know: a key is never drawn', () => {
-    const { facts } = mountCard({ kind: 'Logs' }, { ...CONTEXT, connection: { id: 'north-57a082bd74', name: '', visual: 'conn:acme/north-57a082bd74' } });
+    const { facts } = mountCard(
+      { kind: 'Logs' },
+      {
+        ...CONTEXT,
+        connection: { id: 'north-57a082bd74', name: '', visual: 'conn:acme/north-57a082bd74' },
+      },
+    );
     expect(facts().map(([label]) => label)).toEqual(['State']);
     expect(document.body.textContent).not.toContain('57a082bd74');
   });
 });
 
-describe('the label of a session tab, by the window\'s setting', () => {
+describe("the label of a session tab, by the window's setting", () => {
   const tabs = (labels?: TabLabels) => {
     const panel = staticPanel({
       tools: [{ id: 'terminal', label: 'Terminal', icon: 'terminal' }],
-      sessions: [{ tool: 'terminal', title: 'zsh', scope: 'north' }, { tool: 'terminal', title: 'zsh', scope: 'south' }],
+      sessions: [
+        { tool: 'terminal', title: 'zsh', scope: 'north' },
+        { tool: 'terminal', title: 'zsh', scope: 'south' },
+      ],
       open: true,
     });
-    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} tabLabels={labels} />);
-    return screen.getAllByRole('tab').filter((tab) => tab.closest('[data-shell-part="sessionTab"]') !== null);
+    render(
+      <StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} tabLabels={labels} />,
+    );
+    return screen
+      .getAllByRole('tab')
+      .filter((tab) => tab.closest('[data-shell-part="sessionTab"]') !== null);
   };
 
-  it('is the name and the muted scope that tells twins apart in full, the name alone in short, and the glyph alone for icon only', () => {
+  it('is the name and the muted scope in full and in short, for where a session is never goes with its words, and the glyph alone for icon only', () => {
     expect(tabs().map((tab) => tab.textContent)).toEqual(['zsh north', 'zsh south']);
     cleanup();
-    expect(tabs('short').map((tab) => tab.textContent)).toEqual(['zsh', 'zsh']);
+    expect(tabs('short').map((tab) => tab.textContent)).toEqual(['zsh north', 'zsh south']);
     cleanup();
     const icons = tabs('icon');
     expect(icons.map((tab) => tab.textContent)).toEqual(['', '']);
     expect(icons.every((tab) => tab.querySelector('[data-ov-glyph]') !== null)).toBe(true);
-    expect(icons.every((tab) => tab.closest('[data-shell-part="sessionTab"]')?.getAttribute('data-labels') === 'icon')).toBe(true);
+    expect(
+      icons.every(
+        (tab) =>
+          tab.closest('[data-shell-part="sessionTab"]')?.getAttribute('data-labels') === 'icon',
+      ),
+    ).toBe(true);
   });
 
   it('never changes what a session tab is named: the accessible name is the full one in every setting', () => {

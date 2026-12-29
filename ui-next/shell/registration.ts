@@ -1,5 +1,17 @@
-import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole, TreeNode } from '@omniviewdev/kit';
-import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ColumnChooserColumn,
+  DataTableLayout,
+  IconName,
+  ScopePickerModel,
+  StatusRole,
+  TreeNode,
+} from '@omniviewdev/kit';
+import type {
+  ShellAccent,
+  ShellRowStatus,
+  ShellScopeFace,
+  ShellTreeNode,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import type { ReactNode } from 'react';
 import type { ModifierEvent } from './core/tabs';
 
@@ -18,7 +30,7 @@ export type ShellSidebar = {
   readonly auxiliary?: { readonly group: string; readonly leaves: readonly string[] } | undefined;
   /** The groups open at first. Every ancestor of `current` is open as well. */
   readonly open?: readonly string[];
-  /** The entry of the page on screen: selected, and where the tree's tab stop starts. Absent when the page on screen is not this sidebar's (the rail shows another plugin's sidebar): no entry is selected. */
+  /** The entry of the page on screen: selected, and where the tree's tab stop starts. Absent when no entry stands for the page: none is selected. */
   readonly current?: string | undefined;
   /** The colour of the tree's glyphs (the mock's tile colour, one per plugin). Absent: the icon colour of the theme. */
   readonly accent?: ShellAccent | undefined;
@@ -61,7 +73,13 @@ export type ShellSidebarPane = {
   /** What asks for the nodes and draws nothing. The shell mounts it while the tree can be seen (the pane is open, or its flyout is), and only then. A pane that has one is there while it has no nodes. */
   readonly source?: ReactNode;
   /** What the window says in the place of a tree that is not there, or under one that is not whole. */
-  readonly say?: { readonly text: string; /** The tree is on its way. */ readonly busy?: boolean | undefined; readonly onRetry?: (() => void) | undefined } | undefined;
+  readonly say?:
+    | {
+        readonly text: string;
+        /** The tree is on its way. */ readonly busy?: boolean | undefined;
+        readonly onRetry?: (() => void) | undefined;
+      }
+    | undefined;
   /** The entry of the page on screen, when it is in this tree. */
   readonly current?: string | undefined;
   /** Its share of the height against the 100 of the main tree, until the person sizes it. */
@@ -92,6 +110,8 @@ export type ShellPaneAction = {
 
 /** The shell's picker can refresh its options when the trigger opens it. */
 export type ShellScopePicker = ScopePickerModel & {
+  /** The choice the page waits for: the face says it is connecting, and to what, and the current option can be chosen to take it back. */
+  readonly pending?: { readonly id: string; readonly label: string } | undefined;
   readonly onOpen?: (() => void) | undefined;
   /** Follows the requests to open this picker that come from elsewhere in the window, and answers the function that stops it. */
   readonly asked?: ((show: () => void) => () => void) | undefined;
@@ -100,7 +120,7 @@ export type ShellScopePicker = ScopePickerModel & {
 /** A face as the shell draws it: the plugin's (`ShellScopeFace`) and, for the face the host made a control, its picker. A plugin never supplies one: the host copies the members it reads. */
 export type ShellLaneFace = ShellScopeFace & { readonly picker?: ShellScopePicker | undefined };
 
-/** One entry of the window's rail: a place whose sidebar the window can show. The shell knows it by its id, its name and its mark (an image, else a glyph), and nothing of what stands behind it. */
+/** One entry of the window's rail: a place the window can show. The shell knows it by its id, its name and its mark (an image, else a glyph), and nothing of what stands behind it. */
 export type ShellRailEntry = {
   /** What the host is told when the entry is chosen. */
   readonly id: string;
@@ -123,8 +143,8 @@ export type ShellRailEntry = {
 };
 
 /**
- * The rail (ch16 R5, ch12 section 4): the 40 px column left of the sidebar, one entry for each place the window can show the sidebar of, in the order they are drawn. Choosing an entry
- * tells the host (`ShellProps.onSelectRail`); the host registers that entry as `current` and the sidebar it hands over with it, and only then is it selected. The rail is one tab stop: the
+ * The rail (ch16 R5, ch12 section 4): the 40 px column left of the sidebar, one entry for each place the window can show, in the order they are drawn. Choosing an entry
+ * tells the host (`ShellProps.onSelectRail`); the host shows a page of it and registers the entry as `current`, and only then is it selected. The rail is one tab stop: the
  * arrows move the focus and select nothing. The order is the host's: the shell draws `entries` as they come, and says what the person does with them (`ShellProps.onMoveRail`, `onHideRail`): an entry
  * dragged before another, or moved with Alt and the arrows, and an entry taken off the rail or put back. The entries that do not fit the column, and those that were taken off it, are in one overflow menu.
  */
@@ -134,7 +154,7 @@ export type ShellRail = {
   /** Names the overflow menu that lists the entries that are not on the rail (the button that opens it, and its tip). Absent: "More". */
   readonly moreLabel?: string | undefined;
   readonly entries: readonly ShellRailEntry[];
-  /** The entry whose sidebar is shown, an `id` of `entries`: selected (`aria-current`), and where the tab stop starts. Absent: none is, and the first holds the tab stop. */
+  /** The entry of the page on screen, an `id` of `entries`: selected (`aria-current`), and where the tab stop starts. Absent: none is, and the first holds the tab stop. */
   readonly current?: string | undefined;
   /** The bottom group (CU7): places that are not plugins, pinned to the bottom of the column, apart from the entries. Absent or with no entries: none. */
   readonly footer?: ShellRailFooter | undefined;
@@ -189,13 +209,13 @@ export type ShellRegistration = {
    */
   readonly layout?: 'document' | 'pane' | 'frame' | 'split';
   /**
-   * The plugin's frame is on its way: its interface is loading and the window does not wait for it. The shell draws the regions a plugin's frame has, empty, at the rectangles the
+   * The frame of the page's plugin is on its way: its interface is loading and the window does not wait for it, or its sidebar comes with a rail that is `held`. The shell draws the regions a plugin's frame has, empty, at the rectangles the
    * frame will have (the rail's track and the sidebar with no tree). Scope only appears once contributed and never affects page height.
    */
   readonly pending?: true;
   /**
-   * The window has not chosen what its rail lists and its sidebar shows: it waits until every plugin has settled once, so a plugin that registers late and sorts first moves no entry that is drawn
-   * (a tab restored from a session is on screen long before the last plugin is). The rail's track and the sidebar are drawn empty at their rectangles, as for `pending`.
+   * The window has not listed its rail: it waits until every plugin has settled once, so a plugin that registers late and sorts first moves no entry that is drawn
+   * (a tab restored from a session is on screen long before the last plugin is). The rail's track is drawn empty at its rectangle; a page that will have a sidebar is `pending` as well.
    */
   readonly held?: true;
   /** The quick view at the right of the page: a fixed region beside it, with the page's own width taking the rest. Absent: no region, no track. */

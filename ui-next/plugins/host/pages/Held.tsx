@@ -3,6 +3,7 @@ import type { ContributionV1, PageV1, ShellScopeFace } from '@omniviewdev/runtim
 import { useLayoutEffect } from 'react';
 import type { PageSignIn } from '../../../page/signIn';
 import { useReportSettled, type Route, type TabsStore } from '../../../shell';
+import { labelOf } from '../connections/labels';
 import type { ConnectionsStore } from '../connections/store';
 import type { HostConnection } from '../connections/types';
 import { routeKey } from '../context/contributions';
@@ -84,11 +85,11 @@ export default function Held({
   return (
     <>
       <SelectionCleared />
-      {header === undefined ? null : <Header name={entry.name} header={header} />}
+      {header === undefined ? null : <Header name={labelOf(entry)} header={header} />}
       {entry.state === 'connecting' ? (
-        <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} />
+        <PlaceholderPage title={labelOf(entry)} state={{ kind: 'loading' }} />
       ) : (
-        <ViewFrame label={entry.name} header={<PageHeader title={entry.name} />}>
+        <ViewFrame label={labelOf(entry)} header={<PageHeader title={labelOf(entry)} />}>
           <EmptyState
             busy={signIn?.title !== undefined}
             icon="unplug"

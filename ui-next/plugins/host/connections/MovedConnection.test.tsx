@@ -5,6 +5,7 @@ import { unusedVerbs } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { MOVES_SLOT } from '../../../shell/session';
 import { windowSeenMoves } from './seenMoves';
+import { labelOf } from './labels';
 import { createConnectionsStore } from './store';
 import { createConnectionVerbs } from './verbs';
 import { faceOf } from './words';
@@ -15,19 +16,34 @@ const SENTENCE = 'This connection now points at another cluster.';
 /** What the notice and its question begin with. */
 const NAMED = 'North now points at another cluster.';
 
-const at = (server: string): StateRecord['connection'] => ({ id: 'north', name: 'North', labels: { 'acme.server': server } });
+const at = (server: string): StateRecord['connection'] => ({
+  id: 'north',
+  name: 'North',
+  labels: { 'acme.server': server },
+});
 const connected: StateRecord = { connection: at('https://a'), readiness: 'CONNECTED' };
-const moved: StateRecord = { connection: at('https://b'), readiness: 'DISCONNECTED', moved: true, moveID: 'move-1' };
+const moved: StateRecord = {
+  connection: at('https://b'),
+  readiness: 'DISCONNECTED',
+  moved: true,
+  moveID: 'move-1',
+};
 
-function host(first: StateRecord, seenMoves?: ConnectionsApi['seenMoves'], plugin = 'acme') {
+function host(
+  first: StateRecord,
+  seenMoves?: ConnectionsApi['seenMoves'],
+  plugin = 'acme',
+  options?: Parameters<typeof createConnectionsStore>[1],
+) {
   let record = first;
+  let beside: readonly StateRecord[] = [];
   // What the host finds once it has taken an answer.
   let after: StateRecord | undefined;
   const asked: string[] = [];
   const api: ConnectionsApi = {
     ...unusedVerbs,
     ...(seenMoves === undefined ? {} : { seenMoves }),
-    states: async () => ({ [plugin]: [record] }),
+    states: async () => ({ [plugin]: [record, ...beside] }),
     start: async () => {
       asked.push('start');
       record = { ...record, readiness: 'CONNECTED' };
@@ -40,7 +56,7 @@ function host(first: StateRecord, seenMoves?: ConnectionsApi['seenMoves'], plugi
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
-  const store = createConnectionsStore(api);
+  const store = createConnectionsStore(api, options);
   return {
     api,
     asked,
@@ -48,15 +64,16 @@ function host(first: StateRecord, seenMoves?: ConnectionsApi['seenMoves'], plugi
     movesAgain: (next: StateRecord) => {
       after = next;
     },
-    says: async (next: StateRecord) => {
+    says: async (next: StateRecord, ...others: readonly StateRecord[]) => {
       record = next;
+      beside = others;
       await store.changed();
     },
     north: () => store.getSnapshot().connections[0],
   };
 }
 
-describe('a window\'s word of a connection that moved', () => {
+describe("a window's word of a connection that moved", () => {
   it('stands until this window dismisses it, whoever answered the move, and not while the host waits', async () => {
     const h = host(connected);
     await h.store.refresh();
@@ -66,7 +83,12 @@ describe('a window\'s word of a connection that moved', () => {
     expect(h.north().notice).toEqual({ id: 'move-1', from: 'https://a', to: 'https://b' });
     expect(h.north().reason).toBe(SENTENCE);
     expect(faceOf(h.north())).toEqual({ role: 'attention', word: 'Moved' });
-    await expect(h.store.connect('acme', 'north')).resolves.toEqual({ status: 'failed', state: 'failed', reason: SENTENCE, moved: true });
+    await expect(h.store.connect('acme', 'north')).resolves.toEqual({
+      status: 'failed',
+      state: 'failed',
+      reason: SENTENCE,
+      moved: true,
+    });
     h.store.moves()!.dismiss('acme', 'north');
     expect(h.north().notice).toBeDefined();
     expect(h.asked).toEqual([]);
@@ -100,23 +122,73 @@ describe('a window\'s word of a connection that moved', () => {
     expect(h.north().notice).toEqual({ id: 'move-2', from: 'https://a', to: 'https://c' });
   });
 
-  it('asks Reconnect of a plugin\'s Connect, and starts only on that yes', async () => {
+  it("asks Reconnect of a plugin's Connect, and starts only on that yes", async () => {
     const h = host(connected);
     await h.store.refresh();
     await h.says({ ...moved, held: true });
-    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
 
     const answer = verbs.connect('acme', 'north');
     await vi.waitFor(() => {
       expect(verbs.questions.getSnapshot()?.confirmLabel).toBe('Reconnect');
     });
-    expect(verbs.questions.getSnapshot()?.message).toBe(`${NAMED} Was https://a, now https://b. Reconnect resets its agent access and data sources. Port forwards on it are stopped.`);
+    expect(verbs.questions.getSnapshot()?.message).toBe(
+      `${NAMED} Was https://a, now https://b. Reconnect resets its agent access and data sources. Port forwards on it are stopped.`,
+    );
     expect(h.asked).toEqual([]);
 
     verbs.questions.confirm();
     await expect(answer).resolves.toEqual({ ok: true });
     expect(h.asked).toEqual(['accept move-1', 'start']);
     expect(h.north().notice).toBeUndefined();
+  });
+
+  it('says which of two that are called the same it asks about', async () => {
+    const h = host(connected);
+    await h.store.refresh();
+    await h.says(
+      { ...moved, held: true },
+      { ...connected, connection: { ...at('https://z'), id: 'other' } },
+    );
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
+    void verbs.connect('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.confirmLabel).toBe('Reconnect');
+    });
+    const label = labelOf(h.north());
+    expect(label).toMatch(/^North \(/);
+    expect(verbs.questions.getSnapshot()?.subject?.name).toBe(label);
+    expect(verbs.questions.getSnapshot()?.message).toContain(label);
+    verbs.questions.cancel();
+  });
+
+  it('asks about it by the label the picker has, also where the other of its name is gone from the list', async () => {
+    const h = host(connected, undefined, 'acme', {
+      named: () => [{ plugin: 'acme', key: 'old', name: 'North' }],
+    });
+    await h.store.refresh();
+    await h.says({ ...moved, held: true });
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
+    void verbs.connect('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.confirmLabel).toBe('Reconnect');
+    });
+    const label = labelOf(h.north());
+    expect(label).toMatch(/^North \(/);
+    expect(verbs.questions.getSnapshot()?.subject?.name).toBe(label);
+    verbs.questions.cancel();
   });
 
   it('keeps the word of a further move that its Reconnect did not answer', async () => {
@@ -126,7 +198,10 @@ describe('a window\'s word of a connection that moved', () => {
     // The host takes the answer, and finds that the connection moved again since.
     h.movesAgain({ ...moved, connection: at('https://c'), moveID: 'move-2' });
 
-    await expect(h.store.moves()!.reconnect('acme', 'north', 'move-1')).resolves.toMatchObject({ status: 'failed', moved: true });
+    await expect(h.store.moves()!.reconnect('acme', 'north', 'move-1')).resolves.toMatchObject({
+      status: 'failed',
+      moved: true,
+    });
     expect(h.north().notice?.id).toBe('move-2');
     expect(h.asked).toEqual(['accept move-1']);
   });
@@ -135,21 +210,35 @@ describe('a window\'s word of a connection that moved', () => {
     const h = host(connected);
     await h.store.refresh();
     await h.says({ ...moved, connection: at('https://a'), moveCause: 'replaced' });
-    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
 
     void verbs.connect('acme', 'north');
 
-    expect(verbs.questions.getSnapshot()?.message).toContain(`${NAMED} Its address is still https://a.`);
+    expect(verbs.questions.getSnapshot()?.message).toContain(
+      `${NAMED} Its address is still https://a.`,
+    );
   });
 
   it.each([
-    ['only the certificate differs, at the same address', { ...moved, connection: at('https://a') }, 'https://a'],
+    [
+      'only the certificate differs, at the same address',
+      { ...moved, connection: at('https://a') },
+      'https://a',
+    ],
     ['the host could not compare at all', { ...moved, moveCause: 'unchecked' }, 'https://b'],
   ])('says that it could not check where %s', async (_case, next, address) => {
     const h = host(connected);
     await h.store.refresh();
     await h.says(next);
-    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
 
     void verbs.connect('acme', 'north');
 
@@ -178,31 +267,54 @@ describe('a window\'s word of a connection that moved', () => {
     await vi.waitFor(() => {
       expect(h.north().notice).toBeDefined();
     });
-    const verbs = createConnectionVerbs({ store: h.store, api: h.api, reach: () => ({ tabs: 0, sessions: 0 }) });
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
 
     void verbs.connect('acme', 'north');
 
-    expect(verbs.questions.getSnapshot()?.message).toContain('Could not check whether North is the same cluster. Its address is now https://b. Reconnect');
+    expect(verbs.questions.getSnapshot()?.message).toContain(
+      'Could not check whether North is the same cluster. Its address is now https://b. Reconnect',
+    );
   });
 });
 
 describe('the tabs of a connection that moved', () => {
   it('draw their pages anew once for the move, also one that is behind another, whose page would keep what was typed in it', async () => {
     let record: StateRecord = connected;
-    const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ cloud: [record] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => ({ cloud: [record] }),
+      start: async () => ({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    };
     const store = createConnectionsStore(api);
     const h = boot({ home: false });
     const behind = h.open(cloudPage('instances', { connection: 'north' }));
-    const front = doneId(h.store.open(cloudPage('volumes', { connection: 'north' }), { how: 'new' }));
-    const other = doneId(h.store.open(cloudPage('volumes', { connection: 'south' }), { how: 'new' }));
+    const front = doneId(
+      h.store.open(cloudPage('volumes', { connection: 'north' }), { how: 'new' }),
+    );
+    const other = doneId(
+      h.store.open(cloudPage('volumes', { connection: 'south' }), { how: 'new' }),
+    );
     h.store.activate(front);
     const list = { kind: 'list', definition: { title: 'Instances' } };
-    const entries = [{ id: 'cloud', phase: 'ready', contribution: { home: 'instances', pages: { instances: list, volumes: list } } }] as unknown as readonly PluginEntry[];
+    const entries = [
+      {
+        id: 'cloud',
+        phase: 'ready',
+        contribution: { home: 'instances', pages: { instances: list, volumes: list } },
+      },
+    ] as unknown as readonly PluginEntry[];
     store.onMoves((moves) => {
       moves.watch(store, h.store, { getSnapshot: () => entries, subscribe: () => () => undefined });
     });
     await store.refresh();
-    const generations = () => [behind, front, other].map((id) => pageTabOf(h, id).location.generation);
+    const generations = () =>
+      [behind, front, other].map((id) => pageTabOf(h, id).location.generation);
     expect(generations()).toEqual([0, 0, 0]);
 
     record = moved;
@@ -218,18 +330,30 @@ describe('the tabs of a connection that moved', () => {
 });
 
 describe('a window that comes back after another one answered a move', () => {
-  const answered: StateRecord = { connection: at('https://b'), readiness: 'CONNECTED', moveID: 'move-1' };
+  const answered: StateRecord = {
+    connection: at('https://b'),
+    readiness: 'CONNECTED',
+    moveID: 'move-1',
+  };
 
   /** The window's tabs as it restored them: a page of North, or none of it; and what its terminals and logs are told. */
-  async function comesBack(saved: Readonly<Record<string, SeenMove>>, connection: string, then?: string) {
+  async function comesBack(
+    saved: Readonly<Record<string, SeenMove>>,
+    connection: string,
+    then?: string,
+  ) {
     const written: Array<Readonly<Record<string, SeenMove>>> = [];
     const told: string[] = [];
-    const h = host(answered, {
-      read: async () => ({ seen: saved, made: false }),
-      write: (seen) => {
-        written.push(seen);
+    const h = host(
+      answered,
+      {
+        read: async () => ({ seen: saved, made: false }),
+        write: (seen) => {
+          written.push(seen);
+        },
       },
-    }, 'cloud');
+      'cloud',
+    );
     const tabs = boot({ home: false });
     tabs.open(cloudPage('instances', { connection }));
     if (then !== undefined) {
@@ -237,12 +361,17 @@ describe('a window that comes back after another one answered a move', () => {
     }
 
     h.store.onMoves((moves) => {
-      moves.watch(h.store, tabs.store, { getSnapshot: () => [], subscribe: () => () => undefined }, {
-        sayMoved: (_plugin, _key, sentence) => {
-          told.push(sentence);
-          return { status: 'done' };
+      moves.watch(
+        h.store,
+        tabs.store,
+        { getSnapshot: () => [], subscribe: () => () => undefined },
+        {
+          sayMoved: (_plugin, _key, sentence) => {
+            told.push(sentence);
+            return { status: 'done' };
+          },
         },
-      });
+      );
     });
     await h.store.refresh();
     return { h, written, told };
@@ -252,7 +381,11 @@ describe('a window that comes back after another one answered a move', () => {
 
   it('is told once, with the address it had', async () => {
     const window = await comesBack({ [key]: { seen: '', at: 'https://a' } }, 'north');
-    expect(window.h.north().notice).toMatchObject({ id: 'move-1', from: 'https://a', to: 'https://b' });
+    expect(window.h.north().notice).toMatchObject({
+      id: 'move-1',
+      from: 'https://a',
+      to: 'https://b',
+    });
     expect(window.told).toEqual(['North now points at another cluster.']);
 
     window.h.store.moves()!.dismiss('cloud', 'north');
@@ -267,7 +400,8 @@ describe('a window that comes back after another one answered a move', () => {
     const storage = {
       name: async () => 'torn',
       client: {
-        GetState: async (): Promise<Record<string, string>> => (slot === undefined ? {} : { [MOVES_SLOT]: slot }),
+        GetState: async (): Promise<Record<string, string>> =>
+          slot === undefined ? {} : { [MOVES_SLOT]: slot },
         SaveState: async (_window: string, _slot: string, text: string) => {
           slot = text;
         },
@@ -278,7 +412,10 @@ describe('a window that comes back after another one answered a move', () => {
       const tabs = boot({ home: false });
       tabs.open(cloudPage('instances', { connection: 'north' }));
       h.store.onMoves((moves) => {
-        moves.watch(h.store, tabs.store, { getSnapshot: () => [], subscribe: () => () => undefined });
+        moves.watch(h.store, tabs.store, {
+          getSnapshot: () => [],
+          subscribe: () => () => undefined,
+        });
       });
       await h.store.refresh();
       return h;

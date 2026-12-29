@@ -1,5 +1,5 @@
 /* Scope sits in the window header's scope track (`TopRow.module.css`), a size the window gives it and the page cannot change. The group uses its contents' width up to the track, at the track's end.
-   When the track is full the cue goes first, whole, then the longest names truncate: the tabs never lose their room to the faces. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
+   When the track is full the cue goes first, whole, then the other faces give way, and the connection's name last: the tabs never lose their room to the faces. A name is cut in its middle (`CutName`). Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
 @layer ov.shell {
   /* A height that shows one line: a cue that does not fit beside the faces goes to a line below it, and the faces end the first. */
   .lane {
@@ -21,12 +21,9 @@
   }
 
   .faces {
-    display: grid;
+    /* Each face has the width of its content, 320 px at most, and who gives way is said by the shrink factors, five orders apart: a face down to its floor (its glyphs and 18 px of its value) before the connection. */
+    display: flex;
     flex: 0 1 auto;
-    grid-auto-flow: column;
-    /* The room is shared by the grid's own track sizing. A face's track starts at its floor (its glyphs and 18 px of its value) and all of them grow by the same amount until each holds its whole value, or 320 px: a short value is
-       whole before a long one takes more than its share, and two long ones have the same room. */
-    grid-auto-columns: fit-content(320px);
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
@@ -48,18 +45,25 @@
   .face,
   .control {
     display: grid;
+    flex: 0 100000 auto;
     grid-template-columns: 16px minmax(18px, max-content);
     grid-auto-columns: max-content;
     grid-auto-flow: column;
     align-items: center;
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
+    max-inline-size: 320px;
     min-block-size: 28px;
     padding-block: var(--ov-spacing-4);
     padding-inline: var(--ov-spacing-12);
     border: 1px solid transparent;
     border-radius: var(--ov-radius-control);
     white-space: nowrap;
+  }
+
+  .face[data-role='connection'],
+  .control[data-role='connection'] {
+    flex-shrink: 1;
   }
 
   .glyph {
@@ -71,9 +75,9 @@
   }
 
   .value {
+    display: flex;
     min-inline-size: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* What the value is, read before it by assistive technology and never drawn. */
@@ -86,8 +90,7 @@
     white-space: nowrap;
   }
 
-  /* A face with a picker: ONE native button (a Tab stop) in the box of a face, the mock's `.scope-account`: transparent at rest, the toolbar fill under the pointer, the pressed fill while its picker is open, 320 px at most, its
-     value cut with an ellipsis. */
+  /* A face with a picker: ONE native button (a Tab stop) in the box of a face, the mock's `.scope-account`: transparent at rest, the toolbar fill under the pointer, the pressed fill while its picker is open, 320 px at most. */
   .control {
     margin: 0;
     background-color: transparent;

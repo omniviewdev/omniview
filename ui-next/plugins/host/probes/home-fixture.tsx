@@ -4,7 +4,16 @@ import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { createRecents, type ActionResult, type ConnectionActions, type ConnectionState, type ConnectionsState, type ConnectionsStore, type HostConnection, type HostConnections } from '../connections';
+import {
+  createRecents,
+  type ActionResult,
+  type ConnectionActions,
+  type ConnectionState,
+  type ConnectionsState,
+  type ConnectionsStore,
+  type HostConnection,
+  type HostConnections,
+} from '../connections';
 import type { PluginSource } from '../context/contributions';
 import { HomeContent } from '../home/homePage';
 import type { PluginEntry } from '../../loader/pluginStore';
@@ -21,13 +30,23 @@ const params = new URLSearchParams(window.location.search);
 const count = Number(params.get('count') ?? COUNT);
 
 /** What a person changes of a connection, by its key: what the host's store would say after a read. */
-type Change = { readonly key: string } & Partial<Pick<HostConnection, 'state' | 'reason' | 'name' | 'detail'>>;
+type Change = { readonly key: string } & Partial<
+  Pick<HostConnection, 'state' | 'reason' | 'name' | 'detail'>
+>;
 
-function createStore(initial: readonly HostConnection[]): ConnectionsStore & { readonly change: (changes: readonly Change[]) => void } {
-  let state: ConnectionsState = { loaded: true, failed: false, connections: initial };
+function createStore(
+  initial: readonly HostConnection[],
+): ConnectionsStore & { readonly change: (changes: readonly Change[]) => void } {
+  let state: ConnectionsState = {
+    loaded: true,
+    read: new Set(initial.map(({ plugin }) => plugin)),
+    failed: false,
+    connections: initial,
+  };
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => state,
+    relabel: () => undefined,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -62,14 +81,25 @@ function createStore(initial: readonly HostConnection[]): ConnectionsStore & { r
 /** `?resolved=1` adds what resolved to the page, and `?resolved=gaps` the gaps alone: for pictures, and counted by no probe. */
 const resolved = params.get('resolved');
 /** `?left=1` adds what was left open: for pictures too. */
-const left = params.has('left') ? { list: leftOpenWorld(), showActivity: (): void => undefined } : undefined;
-const problems = resolved === null && left === undefined ? undefined : { host: resolvedWorld(resolved ?? 'gaps'), open: (): void => undefined, showProblems: (): void => undefined, leftOpen: left };
+const left = params.has('left')
+  ? { list: leftOpenWorld(), showActivity: (): void => undefined }
+  : undefined;
+const problems =
+  resolved === null && left === undefined
+    ? undefined
+    : {
+        host: resolvedWorld(resolved ?? 'gaps'),
+        open: (): void => undefined,
+        showProblems: (): void => undefined,
+        leftOpen: left,
+      };
 
 const store = createStore(connectionsOf(count, { long: params.get('names') === 'long' }));
 const calls = { go: [] as Array<readonly [string, string]>, openPlugin: [] as string[] };
 const worked = async (): Promise<ActionResult> => Promise.resolve({ ok: true });
 const actions: ConnectionActions = {
   switchTab: worked,
+  pending: { of: () => undefined, subscribe: () => () => undefined },
   go: async (plugin, key) => {
     calls.go.push([plugin, key]);
     return worked();
@@ -87,13 +117,16 @@ const entries: readonly PluginEntry[] = [
     id: PLUGIN.id,
     name: PLUGIN.name,
     phase: 'ready',
-    contribution: { plugin: { name: PLUGIN.name, accent: undefined }, rail: { icon: 'layers', order: undefined }, sidebar: { label: PLUGIN.name, title: PLUGIN.name, nodes: [] }, pages: {}, home: 'items' },
+    contribution: {
+      plugin: { name: PLUGIN.name, accent: undefined },
+      rail: { icon: 'layers', order: undefined },
+      sidebar: { label: PLUGIN.name, title: PLUGIN.name, nodes: [] },
+      pages: {},
+      home: 'items',
+    },
   },
 ];
-const plugins: PluginSource = {
-  getSnapshot: () => entries,
-  subscribe: () => () => undefined,
-};
+const plugins: PluginSource = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
 type Commit = { readonly phase: string; readonly actualDuration: number; readonly at: number };
 const commits: Commit[] = [];
@@ -142,7 +175,10 @@ Reflect.set(window, '__host', {
   change: (changes: readonly Change[]): void => {
     store.change(changes);
   },
-  states: (): ReadonlyArray<readonly [string, ConnectionState]> => store.getSnapshot().connections.map((connection) => [connection.key, connection.state] as const),
+  states: (): ReadonlyArray<readonly [string, ConnectionState]> =>
+    store
+      .getSnapshot()
+      .connections.map((connection) => [connection.key, connection.state] as const),
   calls,
   bump: (): void => {
     levers.bump();

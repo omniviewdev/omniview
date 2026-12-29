@@ -9,8 +9,8 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { LIMITS } from '../../../shell/core/tabs/types';
 import { line } from '../../../shell/core/notices/text';
-import type { ConnectionsState, ConnectionsStore } from '../connections/store';
 import { isReading } from '../connections/words';
+import type { ConnectionsState, ConnectionsStore } from '../connections/store';
 import { connectionOf, readsNoConnection } from '../context/contributions';
 import type {
   ExtensionAuthority,
@@ -20,6 +20,7 @@ import type {
 import { pluginOf } from '../extensions/extensionDeclarations';
 import { contributorSignature, ownMark } from '../notices/notices';
 import type { PluginEntry } from '../../loader/pluginStore';
+import { labelIn } from '../connections/labels';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
 type Nodes = readonly SidebarNodeV1[] | null | undefined;
@@ -469,9 +470,10 @@ export function viewFace(
     (listed || connectionComing(route, known) || sidebarScope(entry, route, known) !== undefined)
       ? viewLeaf(authority, entry, route, dynamic)
       : undefined;
-  const connectionName = known?.connections.find(
-    (row) => row.plugin === route.plugin && row.key === route.connection,
-  )?.name;
+  const connectionName =
+    route.connection === undefined
+      ? undefined
+      : labelIn(known?.connections ?? [], route.plugin, route.connection);
   // The tab of another plugin's view says what it shows and whose it is, and carries that plugin's mark, as its tree does.
   const contributor = leaf && pluginOf(route.offer);
   const theirs =
