@@ -2603,6 +2603,8 @@ describe('the commands', () => {
       ['Previous tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Close all but pinned', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
       ['Close all', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
+      ['Back', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
+      ['Forward', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
     ]);
 
     // One tab: it can be closed, and there is no other to go to.
@@ -2619,6 +2621,7 @@ describe('the commands', () => {
       ...['Reopen closed tab', 'Next tab', 'Previous tab'].map((title) => [title, 'unavailable']),
       ['Close all but pinned', 'available'],
       ['Close all in Acme', 'available'],
+      ...['Back', 'Forward'].map((title) => [title, 'unavailable']),
     ]);
 
     w.open(at('beta', 'items'));

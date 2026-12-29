@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryBindings, memoryHost, useWindowKeymap } from '../../../../shell/chords/testing';
+import {
+  customDocument,
+  memoryBindings,
+  memoryHost,
+  useWindowKeymap,
+} from '../../../../shell/chords/testing';
 import { createActionRunner, type ActionRunner } from '../run';
 import { createActionStore } from '../store';
 import type { ActionItemV1 } from '../types';
@@ -216,6 +221,56 @@ describe('running a shortcut in the host', () => {
     expect(current?.()).toBe(false);
     expect(press()).toBe(true);
     expect(runAction).toHaveBeenCalledTimes(2);
+    button.remove();
+  });
+
+  it('gives a key back to the tabs when the plugin of the action that has it is not there any more', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const host = memoryHost();
+    host.write(() =>
+      customDocument({
+        kind: 'action',
+        ...actionChordKey(action()),
+        chord: 'Mod+[',
+        revision: 'one',
+      }),
+    );
+    const { bindings } = await memoryBindings({ host });
+    provideKeymapBindings(window, bindings);
+    const run = vi.fn();
+    const runner = observingRunner();
+    let active: readonly ActionItemV1[] = [];
+    let gone = false;
+    renderHook(() => {
+      useWindowKeymap(bindings);
+      useActionChords(
+        {
+          active: () => active,
+          current: () => true,
+          gone: () => false,
+          pin: () => () => true,
+          runner,
+        },
+        run,
+        () => gone,
+      );
+    });
+    const button = document.body.appendChild(document.createElement('button'));
+    button.focus();
+    const press = () => fireEvent.keyDown(button, { code: 'BracketLeft', key: '[', metaKey: true });
+
+    // The plugin is there and has no such action on this page: the key is still the person's choice for it.
+    expect(press()).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    gone = true;
+    expect(press()).toBe(false);
+    expect(run).toHaveBeenCalledExactlyOnceWith('host.tab.back');
+
+    // An action that the page offers runs, whatever is said of its plugin.
+    active = [action()];
+    expect(press()).toBe(false);
+    expect(runner.runAction).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledOnce();
     button.remove();
   });
 

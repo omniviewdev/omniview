@@ -5,7 +5,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { observeEventsTransport } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { ExtensionWindow } from './extensionWindow';
-import { describePlugins, pluginNames, pluginsWithoutPage, themeRoleOwners } from './inventory';
+import {
+  describePlugins,
+  pluginNames,
+  pluginsOn,
+  pluginsWithoutPage,
+  themeRoleOwners,
+} from './inventory';
 import type { PluginDescriptor } from '../../loader/pluginStore';
 import { isNativeWindow } from '../../../shell/core/native';
 import { INVENTORY_KEY } from '../../../shell/plugins-page/host';
@@ -22,6 +28,8 @@ export type Inventory = {
   readonly roleOwners: readonly PluginRoleOwner[];
   /** What each installed plugin is called, by its id. */
   readonly names?: ReadonlyMap<string, string>;
+  /** The installed plugins that are not turned off (`pluginsOn`). Absent until the host has said. */
+  readonly on?: ReadonlySet<string> | undefined;
   /** A plugin that a person installed is there, also one that is turned off. */
   readonly some?: boolean;
   readonly state: 'loading' | 'ready' | 'failed';
@@ -76,6 +84,7 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
 
   const names = useMemo(() => pluginNames(query.data ?? []), [query.data]);
 
+  const on = useMemo(() => query.data && pluginsOn(query.data), [query.data]);
   const some = query.data?.some(({ origin }) => origin !== 'builtin') === true;
   const { refetch } = query;
   const retry = () => {
@@ -88,6 +97,7 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
     withoutPage,
     roleOwners,
     names,
+    on,
     some,
     state: query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading',
     retry,

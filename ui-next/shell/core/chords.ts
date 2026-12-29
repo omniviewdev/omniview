@@ -193,15 +193,15 @@ export function chordFromEvent(event: KeyEventLike, platform: Platform): string 
 /**
  * The chord a key event is, spelled as `resolveChord` spells a chord on the platform it was pressed on (no `Mod`), or `undefined` for a key that is no chord's. This is what the keymap's index is keyed by,
  * so that a keydown is one lookup. With `character`, a key that made a Latin letter is that letter and not the physical key (a Dvorak layout moves the K; the person means the K they read), and a key
- * with no Latin letter on it (a Cyrillic layout) is its physical key.
+ * with no Latin letter on it (a Cyrillic layout) is its physical key. A bracket is one only where the key made it: on a German keyboard its place makes `+`, which is Zoom In.
  */
 export function physicalChord(event: KeyEventLike, character = false): string | undefined {
-  const letter =
-    character && event.key !== undefined && /^[a-z]$/iu.test(event.key)
+  const drawn =
+    character && event.key !== undefined && /^[a-z[\]]$/iu.test(event.key)
       ? event.key.toUpperCase()
       : undefined;
-  const key = letter ?? keyNameOf(event.code, event.key);
-  if (key === undefined) {
+  const key = drawn ?? keyNameOf(event.code, event.key);
+  if (key === undefined || (character && drawn === undefined && (key === '[' || key === ']'))) {
     return undefined;
   }
 

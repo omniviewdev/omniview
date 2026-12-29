@@ -28,6 +28,7 @@ import styles from './Shell.module.css';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { TabsProvider } from './tabs/context';
+import { HistoryGestures } from './tabs/HistoryGestures';
 import { usePageHold } from './tabs/hold';
 import { PageHost, type PageTab } from './tabs/PageHost';
 import { useTabChords } from './tabs/useTabChords';
@@ -276,6 +277,7 @@ export function Shell({
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
         <StatusBar platform={platform} chrome={chrome?.statusBar} activity={activity} />
+        <HistoryGestures />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}
         {settings === undefined ? null : <Settings />}

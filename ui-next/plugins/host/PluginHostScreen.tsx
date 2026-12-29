@@ -565,6 +565,7 @@ export function PluginHostScreen() {
                     plugins={store}
                     inventory={inventory.state}
                     installed={inventory.some}
+                    pluginsOn={inventory.on}
                     link={link}
                     onRetry={(id) => {
                       const plugin = plugins.find((candidate) => candidate.id === id);
