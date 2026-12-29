@@ -1,6 +1,54 @@
-import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isSeverity, isStatusRole, justBefore, observedBandsOf, parseInstant, PENDING_DELAY_MS, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type GraphChip, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphHistoryRecording, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, ResourceAddress, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
-import { coverageUnitsOf, type DataState, type GraphLens, type VisualReader } from '@omniviewdev/runtime/ui/v2';
+import {
+  bucketMinutesFor,
+  changeDensityOf,
+  changeTimes,
+  formatUnit,
+  instantFromMillis,
+  instantOf,
+  isRangePresetValue,
+  isSeverity,
+  isStatusRole,
+  justBefore,
+  observedBandsOf,
+  parseInstant,
+  PENDING_DELAY_MS,
+  presetInForce,
+  presetRange,
+  presetsForRecord,
+  undatedChangeTimes,
+  type AxisChange,
+  type CodeEditorMarker,
+  type GraphChip,
+  type RangePresetValue,
+  type TimeSpan,
+} from '@omniviewdev/kit';
+import type {
+  GraphActionRunsRequest,
+  GraphCatalogRequest,
+  GraphChanges,
+  GraphChangesRequest,
+  GraphHistoryDetails,
+  GraphFindRequest,
+  GraphHistoryInfo,
+  GraphHistoryRecording,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphHistoryRequest,
+  GraphResource,
+  ResourceAddress,
+  GraphStatementRequest,
+  GraphStatementResult,
+  GraphHistoryTypeState,
+  GraphVersion,
+  GraphHistoryResult,
+} from '@omniviewdev/runtime/models';
+import {
+  coverageUnitsOf,
+  type DataState,
+  type GraphLens,
+  type VisualReader,
+} from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
   defaultVersionRow,
@@ -26,16 +74,51 @@ import {
 import type { PageMemory } from '../../page';
 import { line } from '../../shell/core/notices/text';
 import type { ConnectionsStore } from '../../plugins/host/connections';
-import { recordsConnection, type RecordedStore } from '../../shell/settings/model/recordedConnections';
+import {
+  recordsConnection,
+  type RecordedStore,
+} from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
 import { GRAPH_KIT } from '../kit';
-import { MAX_DEPTH, paramsOf, requestOf, sameRequest, subjectKey, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
+import {
+  MAX_DEPTH,
+  paramsOf,
+  requestOf,
+  sameRequest,
+  subjectKey,
+  type GraphPageView,
+  type GraphRequest,
+  type IgnoredParam,
+} from '../route';
 import { relationshipWord, SCENE_WORDS, STATEMENT, VERSION_WORDS } from '../words';
-import { changeRowsOf, compareOf, gapsIn, sayReplaced, type ChangeRows, type CompareData, type CompareRead } from './compare';
+import {
+  changeRowsOf,
+  compareOf,
+  gapsIn,
+  sayReplaced,
+  type ChangeRows,
+  type CompareData,
+  type CompareRead,
+} from './compare';
 import { normalised, rawOffset, type Within } from './diagnostic';
 import { edgeExplanations, type ExplainEdge } from './explainEdge';
-import { createGraphVisuals, readProjection, type GraphProjection, type SavedProjection } from './graphVisuals';
-import { detailsOf, goneOf, inspectEdge, inspectNode, inspectStub, type Details, type EdgeInspector, type NodeInspector, type StubInspector } from './inspector';
+import {
+  createGraphVisuals,
+  readProjection,
+  type GraphProjection,
+  type SavedProjection,
+} from './graphVisuals';
+import {
+  detailsOf,
+  goneOf,
+  inspectEdge,
+  inspectNode,
+  inspectStub,
+  type Details,
+  type EdgeInspector,
+  type NodeInspector,
+  type StubInspector,
+} from './inspector';
 import { readCarriers, type Carrier } from './carriers';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { readJoins, type Join } from './joins';
@@ -47,10 +130,29 @@ import { explainOf } from './names';
 import { bindingsOf, draftOf, parametersOf, type Drafts } from './parameters';
 import { MOST_TABS, readQuery, STATEMENT_BYTES, writeQuery, type Draft } from './queryMemory';
 import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';
-import { answerOf, failureOf, LIST_ROWS, moreRowsOf, refusalOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementAnswer, type StatementView } from './statement';
+import {
+  answerOf,
+  failureOf,
+  LIST_ROWS,
+  moreRowsOf,
+  refusalOf,
+  STATEMENT_PAGE,
+  STATEMENT_SIZES,
+  type Sent,
+  type StatementAnswer,
+  type StatementView,
+} from './statement';
 import type { ZoneMode } from './time';
 import { isStrings } from './wire';
-import { NO_SCHEMA, sameSchema, schemaOf, type Read, type SchemaMap, type SchemaState, type SchemaView } from './schema';
+import {
+  NO_SCHEMA,
+  sameSchema,
+  schemaOf,
+  type Read,
+  type SchemaMap,
+  type SchemaState,
+  type SchemaView,
+} from './schema';
 import type { WindowMemory } from './windowMemory';
 import type {
   Access,
@@ -136,7 +238,12 @@ const FALLBACK_DEPTH = 2;
 export const REMEMBER_MS = 500;
 const NO_MARKERS: readonly CodeEditorMarker[] = Object.freeze([]);
 const NO_VALUES: ReadonlyMap<string, readonly GraphChip[]> = new Map();
-const NO_FOLLOWS: Follows = Object.freeze({ info: undefined, feed: undefined, graph: undefined, details: undefined });
+const NO_FOLLOWS: Follows = Object.freeze({
+  info: undefined,
+  feed: undefined,
+  graph: undefined,
+  details: undefined,
+});
 /** The most changes the first page of the feed holds: what came after the graph was read, which is few. A page that is cut is not applied, and the graph is read again. */
 const FEED_PAGE = 250;
 
@@ -145,7 +252,21 @@ const FEED_PAGE = 250;
  * record of the connection, and it moves with every step of a removal: it is no part of this.
  */
 const recordingStampOf = (recording: GraphHistoryRecording | undefined): unknown =>
-  recording === undefined ? null : [recording.connected, recording.environment, recording.cleared ?? '', recording.clearing ?? false, recording.types.map(({ type, state, partial, details }) => [type, state, partial, details ?? null]), recording.unrecordedRelationships];
+  recording === undefined
+    ? null
+    : [
+        recording.connected,
+        recording.environment,
+        recording.cleared ?? '',
+        recording.clearing ?? false,
+        recording.types.map(({ type, state, partial, details }) => [
+          type,
+          state,
+          partial,
+          details ?? null,
+        ]),
+        recording.unrecordedRelationships,
+      ];
 
 /** What the page has heard of the feed it follows: which feed, its first page and the deltas it has counted, and whether the host kept it current when it was last told. */
 type FeedHeld = {
@@ -223,7 +344,9 @@ export type GraphModelDeps = {
   /** The names of the kinds of a connection: its plugin's catalog. */
   readonly kinds: KindsPort;
   /** The window's connections. Absent: a window with no connection API, which offers none. */
-  readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'connect' | 'startUnasked'> | undefined;
+  readonly connections:
+    | Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'connect' | 'startUnasked'>
+    | undefined;
   readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'record'>;
   /** Writes what the person changed into the tab's route: `replace` keeps the history entry, `push` makes a new one. */
   readonly writeRoute: (params: Record<string, Json>, how: 'replace' | 'push') => void;
@@ -245,9 +368,15 @@ export type GraphModel = {
   /** What the host says of the changes of what the page follows with a feed (`GraphSnapshot.follows.feed`): each is a signal. */
   readonly hearFeed: (binding: FeedBinding | undefined, heard: Heard<GraphFeed<'changes'>>) => void;
   /** The answer of the graph that shows now (`GraphSnapshot.follows.graph`), which is the graph, and its state. `undefined` says that no binding is held, which the page says when it has let go of one. */
-  readonly hearGraph: (binding: NeighbourhoodBinding | undefined, heard: Heard<GraphNeighbourhood> & { readonly refresh?: () => Promise<unknown> }) => void;
+  readonly hearGraph: (
+    binding: NeighbourhoodBinding | undefined,
+    heard: Heard<GraphNeighbourhood> & { readonly refresh?: () => Promise<unknown> },
+  ) => void;
   /** The history of the resource the inspector is on (`GraphSnapshot.follows.details`): a change of it reads the versions again. */
-  readonly hearDetails: (binding: VersionsBinding | undefined, heard: Heard<GraphFeed<'history'>>) => void;
+  readonly hearDetails: (
+    binding: VersionsBinding | undefined,
+    heard: Heard<GraphFeed<'history'>>,
+  ) => void;
   /** The person went to the finder: the list it holds is asked for again. */
   readonly openFinder: () => void;
   /** Starts what the model runs on: the window's stores, and the timers. The reads begin. The function it answers stops them all and ends every read in flight: a page that is hidden holds none. */
@@ -264,7 +393,13 @@ export type GraphModel = {
    * A lens selects flow; without one, use rings unless the person selects flow with the types' own defaults. Every call says the whole choice: `groupBy` (an empty list turns frames off, `undefined` leaves them to the lens) and `direction`
    * (`undefined` leaves it to the lens) are those of the last call. Rings keep the choices and use none of them. Only a lens or frames that need other facts read again, and turning the drawing never does.
    */
-  readonly setProjection: (lens: GraphLens | undefined, status: boolean, layout?: GraphProjection['layout'], groupBy?: GraphProjection['groupBy'], direction?: GraphProjection['direction']) => void;
+  readonly setProjection: (
+    lens: GraphLens | undefined,
+    status: boolean,
+    layout?: GraphProjection['layout'],
+    groupBy?: GraphProjection['groupBy'],
+    direction?: GraphProjection['direction'],
+  ) => void;
   /** The host's status preference is independent of the tab's lens and layout. Off also excludes status from recorded projections. */
   readonly setLiveStatus: (enabled: boolean) => void;
   /** The result of a statement is drawn from its own nodes and edges, never from a neighbourhood read: a choice here reads nothing. */
@@ -351,7 +486,19 @@ export type GraphModel = {
   /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
   readonly cancelStatement: () => void;
   /** Asks again for what failed, including an action run page. */
-  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps' | 'actions' | 'catalog') => void;
+  readonly retry: (
+    what:
+      | 'access'
+      | 'graph'
+      | 'coverage'
+      | 'changes'
+      | 'details'
+      | 'finder'
+      | 'history'
+      | 'gaps'
+      | 'actions'
+      | 'catalog',
+  ) => void;
   /** Starts the connection the page is about, and reads again when the start is over. Its state, while it runs and when it failed, is the `current` choice of `connections`. */
   readonly connect: () => Promise<void>;
   /** Turns recording on for the connection the page is about, and reads again. */
@@ -359,7 +506,22 @@ export type GraphModel = {
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', links: 'strong', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, details: undefined, historyDetails: undefined, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
+const DEFAULT_UI: UiState = Object.freeze({
+  display: 'graph',
+  links: 'strong',
+  hiddenKinds: [],
+  hiddenRelationships: [],
+  showRemoved: true,
+  details: undefined,
+  historyDetails: undefined,
+  axisHidden: false,
+  zone: 'local',
+  preset: '7d',
+  finderType: undefined,
+  statementAt: 'shown',
+  statementRows: STATEMENT_PAGE,
+  resultView: 'auto',
+});
 
 /** What a statement tab that is not open keeps of its last run: in the page only, never in the memory of the tab. */
 type Parked = {
@@ -373,13 +535,29 @@ type Parked = {
 };
 
 /** A statement tab: its id, what is in its editor and the drafts of its parameters (those of the open tab are kept up to date apart from the record, and the record is written when it is left), and what its last run came to while it is not open. */
-type StatementTab = { readonly id: string; text: string; params: Drafts; caret: Range; parked: Parked | undefined };
+type StatementTab = {
+  readonly id: string;
+  text: string;
+  params: Drafts;
+  caret: Range;
+  parked: Parked | undefined;
+};
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
-function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly tabs: readonly Draft[]; readonly active: string; readonly projection: SavedProjection; readonly queryProjection: QueryProjection } {
+function uiOf(held: unknown): {
+  readonly ui: UiState;
+  readonly selection: Selection;
+  readonly tabs: readonly Draft[];
+  readonly active: string;
+  readonly projection: SavedProjection;
+  readonly queryProjection: QueryProjection;
+} {
   const memory = typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {};
   const selection = memory.selection;
-  const kept = typeof selection === 'object' && selection !== null ? (selection as Record<string, unknown>) : undefined;
+  const kept =
+    typeof selection === 'object' && selection !== null
+      ? (selection as Record<string, unknown>)
+      : undefined;
   return {
     ui: {
       display: memory.display === 'list' ? 'list' : 'graph',
@@ -387,17 +565,26 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       hiddenKinds: isStrings(memory.hiddenKinds) ? memory.hiddenKinds : [],
       hiddenRelationships: isStrings(memory.hiddenRelationships) ? memory.hiddenRelationships : [],
       showRemoved: memory.showRemoved !== false,
-      details: memory.details === 'open' || memory.details === 'closed' ? memory.details : undefined,
-      historyDetails: memory.historyDetails === 'open' || memory.historyDetails === 'closed' ? memory.historyDetails : undefined,
+      details:
+        memory.details === 'open' || memory.details === 'closed' ? memory.details : undefined,
+      historyDetails:
+        memory.historyDetails === 'open' || memory.historyDetails === 'closed'
+          ? memory.historyDetails
+          : undefined,
       axisHidden: memory.axisHidden === true,
       zone: memory.zone === 'utc' ? 'utc' : 'local',
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
       statementAt: memory.statementAt === 'live' ? 'live' : 'shown',
-      statementRows: STATEMENT_SIZES.find((size) => size === memory.statementRows) ?? STATEMENT_PAGE,
-      resultView: memory.resultView === 'graph' || memory.resultView === 'table' ? memory.resultView : 'auto',
+      statementRows:
+        STATEMENT_SIZES.find((size) => size === memory.statementRows) ?? STATEMENT_PAGE,
+      resultView:
+        memory.resultView === 'graph' || memory.resultView === 'table' ? memory.resultView : 'auto',
     },
-    selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
+    selection:
+      (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string'
+        ? { kind: kept.kind, id: kept.id }
+        : undefined,
     projection: readProjection(memory.projection),
     queryProjection: readProjection(memory.queryProjection).state,
     ...readQuery(memory),
@@ -413,15 +600,22 @@ function both<A, B>(first: Cancellable<A>, second: Cancellable<B>): Cancellable<
 }
 
 /** The versions of a resource at an instant, and for one that is gone the newest it has: two reads as one, or the first alone. */
-function versionsRead(history: HistoryPort, at: GraphHistoryRequest, newest: GraphHistoryRequest | undefined): Cancellable<readonly [GraphHistoryResult, GraphHistoryResult | undefined]> {
+function versionsRead(
+  history: HistoryPort,
+  at: GraphHistoryRequest,
+  newest: GraphHistoryRequest | undefined,
+): Cancellable<readonly [GraphHistoryResult, GraphHistoryResult | undefined]> {
   const first = history.history(at);
   if (newest !== undefined) {
     return both(first, history.history(newest));
   }
 
-  return cancellable(Promise.resolve(first).then((versions) => [versions, undefined] as const), () => {
-    first.cancel();
-  });
+  return cancellable(
+    Promise.resolve(first).then((versions) => [versions, undefined] as const),
+    () => {
+      first.cancel();
+    },
+  );
 }
 
 type ChangesRead = { readonly pages: readonly GraphChanges[]; readonly cut: boolean };
@@ -430,7 +624,11 @@ type ChangesRead = { readonly pages: readonly GraphChanges[]; readonly cut: bool
 type ChangesAsk = { readonly request: GraphChangesRequest; readonly pages: number };
 
 /** The changes of a window, a page at a time, up to a few pages: it says whether it left some out. */
-function readChanges(history: HistoryPort, base: GraphChangesRequest, pages: number): Cancellable<ChangesRead> {
+function readChanges(
+  history: HistoryPort,
+  base: GraphChangesRequest,
+  pages: number,
+): Cancellable<ChangesRead> {
   let ended = false;
   let current: Cancellable<GraphChanges> | undefined;
   const promise = (async (): Promise<ChangesRead> => {
@@ -442,7 +640,10 @@ function readChanges(history: HistoryPort, base: GraphChangesRequest, pages: num
       read.push(answer);
       if (answer.next === '') {
         // A page with no next that the history itself cut (at its own bound) is cut all the same.
-        return { pages: read, cut: answer.truncation.truncated && answer.truncation.causes.includes('rows') };
+        return {
+          pages: read,
+          cut: answer.truncation.truncated && answer.truncation.causes.includes('rows'),
+        };
       }
 
       if (ended) {
@@ -460,14 +661,27 @@ function readChanges(history: HistoryPort, base: GraphChangesRequest, pages: num
   });
 }
 
-type CompareAsk = { readonly a: GraphNeighbourhoodRequest; readonly b: GraphNeighbourhoodRequest; readonly changes: GraphChangesRequest };
+type CompareAsk = {
+  readonly a: GraphNeighbourhoodRequest;
+  readonly b: GraphNeighbourhoodRequest;
+  readonly changes: GraphChangesRequest;
+};
 
 /** The neighbourhood at each of two times and the changes between them, read together: ending the read ends all three. */
-function readCompare(history: HistoryPort, asked: CompareAsk, pages: number): Cancellable<CompareRead> {
+function readCompare(
+  history: HistoryPort,
+  asked: CompareAsk,
+  pages: number,
+): Cancellable<CompareRead> {
   const hoods = both(history.neighbourhood(asked.a), history.neighbourhood(asked.b));
   const changes = readChanges(history, asked.changes, pages);
   return cancellable(
-    Promise.all([hoods, changes]).then(([[a, b], read]): CompareRead => ({ a, b, changes: read.pages, changesCut: read.cut })),
+    Promise.all([hoods, changes]).then(([[a, b], read]): CompareRead => ({
+      a,
+      b,
+      changes: read.pages,
+      changesCut: read.cut,
+    })),
     () => {
       hoods.cancel();
       changes.cancel();
@@ -475,16 +689,26 @@ function readCompare(history: HistoryPort, asked: CompareAsk, pages: number): Ca
   );
 }
 
-const connectionKey = (request: GraphRequest): string => JSON.stringify([request.plugin, request.connection]);
+const connectionKey = (request: GraphRequest): string =>
+  JSON.stringify([request.plugin, request.connection]);
 
-const namesOf = (types: ReadonlyMap<string, string>): ((type: string) => string) => (type) => types.get(type) ?? type;
+const namesOf =
+  (types: ReadonlyMap<string, string>): ((type: string) => string) =>
+  (type) =>
+    types.get(type) ?? type;
 
 /** What is left of a find after a page: nothing when the history gave no cursor, and no more is offered when the list holds as many matches as it lists at most. */
-const moreOf = (next: string, listed: number): FinderMore => (next === '' ? { kind: 'end' } : listed >= FIND_MOST ? { kind: 'limit' } : { kind: 'available' });
+const moreOf = (next: string, listed: number): FinderMore =>
+  next === '' ? { kind: 'end' } : listed >= FIND_MOST ? { kind: 'limit' } : { kind: 'available' };
 
 /** The matches of a page, as the finder lists them: the address a route holds, the host's key for it, how it stands now and, for one that did not exist at the time that was read, when it was removed. */
 const foundOf = (page: GraphMatches): Found[] =>
-  page.matches.map((match) => ({ address: match.resource.reference.address, addressKey: match.resource.addressKey, state: match.state, removed: match.removed ? { at: match.removedAt, after: match.removedGap } : undefined }));
+  page.matches.map((match) => ({
+    address: match.resource.reference.address,
+    addressKey: match.resource.addressKey,
+    state: match.state,
+    removed: match.removed ? { at: match.removedAt, after: match.removedGap } : undefined,
+  }));
 
 /** What a lane that follows the host's signal has read as of: the signals that had come when its last read began (`seen`), and how many times it was asked to read again (`times`), which its key holds. */
 type Reread = { seen: number; times: number };
@@ -513,19 +737,62 @@ type ChangesHeld = {
   readonly retried: number;
   readonly members: string;
 };
-const IDLE_CHANGES: ChangesHeld = { state: 'idle', entries: [], times: [], undated: [], cut: false, scanCut: false, range: '', read: '', settled: '', drawn: false, retried: 0, members: '' };
+const IDLE_CHANGES: ChangesHeld = {
+  state: 'idle',
+  entries: [],
+  times: [],
+  undated: [],
+  cut: false,
+  scanCut: false,
+  range: '',
+  read: '',
+  settled: '',
+  drawn: false,
+  retried: 0,
+  members: '',
+};
 
 /** The changes of the axis, from the changes that were read. */
-const heldChanges = (entries: readonly AxisChange[], rest: Pick<ChangesHeld, 'cut' | 'scanCut' | 'range' | 'read' | 'settled' | 'retried' | 'members'>): ChangesHeld => {
+const heldChanges = (
+  entries: readonly AxisChange[],
+  rest: Pick<ChangesHeld, 'cut' | 'scanCut' | 'range' | 'read' | 'settled' | 'retried' | 'members'>,
+): ChangesHeld => {
   const pages = [{ nodes: entries, edges: [] }];
-  return { state: 'ready', entries, times: changeTimes(pages), undated: undatedChangeTimes(pages), drawn: true, ...rest };
+  return {
+    state: 'ready',
+    entries,
+    times: changeTimes(pages),
+    undated: undatedChangeTimes(pages),
+    drawn: true,
+    ...rest,
+  };
 };
 
 /** The changes of the axis, from the whole range that was read. */
-const wholeChanges = ({ pages, cut }: ChangesRead, range: string, read: string, retried: number, members: string): ChangesHeld => heldChanges(axisChangesOf(pages), { cut, scanCut: pages.some((page) => page.truncation.causes.includes('scan')), range, read, settled: cut ? '' : (pages[0]?.settled ?? ''), retried, members });
+const wholeChanges = (
+  { pages, cut }: ChangesRead,
+  range: string,
+  read: string,
+  retried: number,
+  members: string,
+): ChangesHeld =>
+  heldChanges(axisChangesOf(pages), {
+    cut,
+    scanCut: pages.some((page) => page.truncation.causes.includes('scan')),
+    range,
+    read,
+    settled: cut ? '' : (pages[0]?.settled ?? ''),
+    retried,
+    members,
+  });
 
 /** What the axis holds of what was observed: the state of the read, the bands, whether the units in view were cut, and what it is a read of (`base`). */
-type CoverageHeld = { readonly state: AxisView['coverage']; readonly bands: AxisView['bands']; readonly unitsCut: boolean; readonly base: string };
+type CoverageHeld = {
+  readonly state: AxisView['coverage'];
+  readonly bands: AxisView['bands'];
+  readonly unitsCut: boolean;
+  readonly base: string;
+};
 const IDLE_COVERAGE: CoverageHeld = { state: 'idle', bands: undefined, unitsCut: false, base: '' };
 const IDLE_ACTIONS: ActionsView = { kind: 'idle' };
 const UNAVAILABLE_ACTIONS: ActionsView = { kind: 'unavailable' };
@@ -537,7 +804,17 @@ const millisOf = (instant: string): number | undefined => {
 };
 
 export function createGraphModel(deps: GraphModelDeps, params: Params): GraphModel {
-  const { history, kinds, connections, recorded, writeRoute, memory, clock, timers, window: shared } = deps;
+  const {
+    history,
+    kinds,
+    connections,
+    recorded,
+    writeRoute,
+    memory,
+    clock,
+    timers,
+    window: shared,
+  } = deps;
   const listeners = new Set<() => void>();
   const first = requestOf(params);
   const remembered = uiOf(memory.read());
@@ -552,7 +829,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let queryProjection = remembered.queryProjection;
   /** The page's instant: the clock until an answer says what it is complete up to, and that while the page follows now. */
   let nowMs = clock.now();
-  let info: { readonly kind: 'idle' } | { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly value: GraphHistoryInfo } | { readonly kind: 'failed'; readonly problem: Problem } = { kind: 'idle' };
+  let info:
+    | { readonly kind: 'idle' }
+    | { readonly kind: 'loading' }
+    | { readonly kind: 'ready'; readonly value: GraphHistoryInfo }
+    | { readonly kind: 'failed'; readonly problem: Problem } = { kind: 'idle' };
   /** The instant the person last chose to clear the history of the connection, as the host said it when this page last read what it records of it, or undefined before it read any. Another instant means that what the page drew of the history is of what was deleted. */
   let clearedSeen: string | undefined;
   let kindNames: ReadonlyMap<string, string> = new Map();
@@ -561,13 +842,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** What the page asks the host to keep it told of now, the instant it began to follow, what each binding last said of itself, what the host last said it records of the connection, and what the feed has told (see `follow`). */
   let followed: Follows = NO_FOLLOWS;
   let followedFrom = '';
-  const heardState: { info: DataState | undefined; feed: DataState | undefined; graph: DataState | undefined } = { info: undefined, feed: undefined, graph: undefined };
+  const heardState: {
+    info: DataState | undefined;
+    feed: DataState | undefined;
+    graph: DataState | undefined;
+  } = { info: undefined, feed: undefined, graph: undefined };
   let recordingHeard: string | undefined;
   let feedHeld: FeedHeld | undefined;
   /** What the status of the graph binding was asked with, and when it was made: a read that asked for none draws none. */
   let graphAsked = { liveStatus: false, recordedStatus: false, at: 0 };
   /** What the graph binding last told, so that hearing it again says nothing. */
-  let graphHeard: { readonly data: GraphNeighbourhood | undefined; readonly state: DataState } | undefined;
+  let graphHeard:
+    | { readonly data: GraphNeighbourhood | undefined; readonly state: DataState }
+    | undefined;
   /** Reads the graph binding again: the page's Try again. */
   let graphRefresh: (() => Promise<unknown>) | undefined;
   /** The host withholds the graph binding: its view is over, so it is bound again for the next thing that is told. */
@@ -650,11 +937,34 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let turningOn = { busy: false, failed: false };
 
   // What makes a read ask again for what is otherwise the same: the person's retry of a failure, and the host's signal.
-  const retries = { access: 0, graph: 0, coverage: 0, changes: 0, details: 0, finder: 0, history: 0, gaps: 0, catalog: 0 };
+  const retries = {
+    access: 0,
+    graph: 0,
+    coverage: 0,
+    changes: 0,
+    details: 0,
+    finder: 0,
+    history: 0,
+    gaps: 0,
+    catalog: 0,
+  };
   /** The data signals that came while the page was attached, and the times the host said what it records of the connection changed: a lane compares the first with how many had come when its last read began, and the second is part of what the bands and the gaps are read for. */
   let signals = 0;
   let epoch = 0;
-  const rereads = { graph: pace(), compare: pace(), changes: pace(), coverage: pace(), details: pace(), compareDetail: pace(), history: pace(), catalog: pace(), kinds: pace(), find: pace(), gone: pace(), gaps: pace() };
+  const rereads = {
+    graph: pace(),
+    compare: pace(),
+    changes: pace(),
+    coverage: pace(),
+    details: pace(),
+    compareDetail: pace(),
+    history: pace(),
+    catalog: pace(),
+    kinds: pace(),
+    find: pace(),
+    gone: pace(),
+    gaps: pace(),
+  };
   /** The count of signals when the last read of the graph that has answered began: the changes after the ones the axis holds are read once a graph read that began after the last of theirs has answered, which says whether a resource came or went. */
   let graphAnswered = 0;
   /** What the last graph read was for, apart from reads again: a read for the same base that is asked again keeps drawing the last answer while it runs. */
@@ -674,7 +984,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * The statement tabs of the Graph tab, and the one that is open. What the open tab holds is the page's own while the person types (`statementText`, `drafts`, and everything of the last run below), and is written into its record when the person leaves it: the
    * others keep their text, their drafts and what their last run came to (`parked`), in the page and nowhere else.
    */
-  const tabs: StatementTab[] = remembered.tabs.map(({ id, statement, params }) => ({ id, text: statement, params, caret: { start: 0, end: 0 }, parked: undefined }));
+  const tabs: StatementTab[] = remembered.tabs.map(({ id, statement, params }) => ({
+    id,
+    text: statement,
+    params,
+    caret: { start: 0, end: 0 },
+    parked: undefined,
+  }));
   let activeTab = remembered.active;
   const opening = tabs.find(({ id }) => id === activeTab);
   /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
@@ -686,9 +1002,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let caret: Range = { start: 0, end: 0 };
   let cutter: typeof partOf | undefined;
   /** The part of the text that a run would send now (none: all of it), made again only when the text or the caret is another. */
-  let partHeld: { readonly text: string; readonly caret: Range; readonly cutter: typeof partOf | undefined; readonly part: Range | undefined } | undefined;
+  let partHeld:
+    | {
+        readonly text: string;
+        readonly caret: Range;
+        readonly cutter: typeof partOf | undefined;
+        readonly part: Range | undefined;
+      }
+    | undefined;
   const partNow = (): Range | undefined => {
-    if (partHeld === undefined || partHeld.text !== statementText || partHeld.caret !== caret || partHeld.cutter !== cutter) {
+    if (
+      partHeld === undefined ||
+      partHeld.text !== statementText ||
+      partHeld.caret !== caret ||
+      partHeld.cutter !== cutter
+    ) {
       partHeld = { text: statementText, caret, cutter, part: cutter?.(statementText, caret) };
     }
 
@@ -745,7 +1073,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** What the page knows of what the host reads of the connection, as one string: the access, and the state of each kind. Another one after a read was refused means that the host's word changed meanwhile (see `doubted`). */
   const accessStamp = (): string => {
     const now = accessOf(setupFor());
-    return now.kind === 'ready' || now.kind === 'unrecordable' ? JSON.stringify([now.kind, now.recording.types.map((type) => [type.type, type.state])]) : now.kind;
+    return now.kind === 'ready' || now.kind === 'unrecordable'
+      ? JSON.stringify([now.kind, now.recording.types.map((type) => [type.type, type.state])])
+      : now.kind;
   };
 
   /** Asks the host what it records of the connection again, unless that is being asked, and settles once an answer is in; `leave` ends the wait for a read that was ended. */
@@ -780,7 +1110,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * last asked what it records of the connection (a person cleared it, a kind was interrupted), and it says so in `Info`: the page asks it again, and waits for the answer. When the answer says what it said before, the refusal is the read's own and is told. When it says
    * another (the page is not ready to read, or a kind is in another state), the page has already decided what it reads, and a read that it still wants is asked once more: the refusal is not told, since it was of what the host no longer says.
    */
-  function doubted<Request, Answer>(read: (request: Request) => Cancellable<Answer>): (request: Request) => Cancellable<Answer> {
+  function doubted<Request, Answer>(
+    read: (request: Request) => Cancellable<Answer>,
+  ): (request: Request) => Cancellable<Answer> {
     return (asked) => {
       let ended = false;
       let current: Cancellable<Answer> | undefined;
@@ -814,25 +1146,48 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     };
   }
 
-  const infoLane = createLane((asked: { readonly pluginID: string; readonly connection: string }) => history.info({ pluginID: asked.pluginID, route: { connection: asked.connection } }));
-  const kindsLane = createLane((asked: { readonly plugin: string; readonly connection: string }) => kinds(asked.plugin, asked.connection));
-  const graphLane = createLane(doubted((asked: GraphNeighbourhoodRequest) => history.neighbourhood(asked)));
-  const coverageLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
-  const changesLane = createLane(doubted((asked: ChangesAsk) => readChanges(history, asked.request, asked.pages)));
+  const infoLane = createLane((asked: { readonly pluginID: string; readonly connection: string }) =>
+    history.info({ pluginID: asked.pluginID, route: { connection: asked.connection } }),
+  );
+  const kindsLane = createLane((asked: { readonly plugin: string; readonly connection: string }) =>
+    kinds(asked.plugin, asked.connection),
+  );
+  const graphLane = createLane(
+    doubted((asked: GraphNeighbourhoodRequest) => history.neighbourhood(asked)),
+  );
+  const coverageLane = createLane(
+    doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)),
+  );
+  const changesLane = createLane(
+    doubted((asked: ChangesAsk) => readChanges(history, asked.request, asked.pages)),
+  );
   // The versions of a resource of another connection are the history of that connection: a refusal of them says nothing of what the page's own connection records, so it is not asked again for them (`doubted`), and it is told as it comes.
-  type VersionsAsk = { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined; readonly foreign: boolean };
-  const ownVersions = doubted((asked: VersionsAsk) => versionsRead(history, asked.at, asked.newest));
-  const versionsOf = (asked: VersionsAsk): Cancellable<readonly [GraphHistoryResult, GraphHistoryResult | undefined]> => (asked.foreign ? versionsRead(history, asked.at, asked.newest) : ownVersions(asked));
+  type VersionsAsk = {
+    readonly at: GraphHistoryRequest;
+    readonly newest: GraphHistoryRequest | undefined;
+    readonly foreign: boolean;
+  };
+  const ownVersions = doubted((asked: VersionsAsk) =>
+    versionsRead(history, asked.at, asked.newest),
+  );
+  const versionsOf = (
+    asked: VersionsAsk,
+  ): Cancellable<readonly [GraphHistoryResult, GraphHistoryResult | undefined]> =>
+    asked.foreign ? versionsRead(history, asked.at, asked.newest) : ownVersions(asked);
   const detailsLane = createLane(versionsOf);
   const findLane = createLane(doubted((asked: GraphFindRequest) => history.find(asked)));
   const goneLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const historyLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
-  const gapsLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
+  const gapsLane = createLane(
+    doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)),
+  );
   const actionsLane = createLane((asked: GraphActionRunsRequest) => history.actionRuns(asked));
-  const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
+  const compareLane = createLane(
+    doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)),
+  );
   const compareDetailLane = createLane(versionsOf);
   const statementLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
-  const statementAt = () => ui.statementAt === 'live' ? '' : (request.at ?? '');
+  const statementAt = () => (ui.statementAt === 'live' ? '' : (request.at ?? ''));
   let check: ReturnType<typeof createCheck> | undefined;
   let checkingAt: string | undefined;
   const stopChecking = (): void => {
@@ -845,7 +1200,26 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const joinsLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
   const carriersLane = createLane((asked: GraphStatementRequest) => history.statement(asked));
   /** Every lane, to end them all. */
-  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, actionsLane, compareLane, compareDetailLane, statementLane, { stop: stopChecking }, catalogLane, joinsLane, carriersLane];
+  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [
+    infoLane,
+    kindsLane,
+    graphLane,
+    coverageLane,
+    changesLane,
+    detailsLane,
+    findLane,
+    goneLane,
+    historyLane,
+    gapsLane,
+    actionsLane,
+    compareLane,
+    compareDetailLane,
+    statementLane,
+    { stop: stopChecking },
+    catalogLane,
+    joinsLane,
+    carriersLane,
+  ];
   let findRest: (() => void) | undefined;
 
   // ---- Derived ----
@@ -856,7 +1230,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const known = connections.getSnapshot();
     const list = recorded.getSnapshot();
-    if (list.phase === 'failed' || (known.loaded && known.failed && known.connections.length === 0)) {
+    if (
+      list.phase === 'failed' ||
+      (known.loaded && known.failed && known.connections.length === 0)
+    ) {
       return { kind: 'failed' };
     }
 
@@ -864,14 +1241,40 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return { kind: 'loading' };
     }
 
-    const choices = known.connections.map((connection): Choice => ({ plugin: connection.plugin, key: connection.key, name: connection.name, connected: connection.state === 'connected', connecting: connection.state === 'connecting' || connection.busy === 'connecting', stopped: connection.state === 'disconnected' && connection.held !== true && connection.busy === undefined && connection.moved === undefined, failure: connection.state === 'connected' || connection.state === 'connecting' || connection.state === 'disconnected' ? undefined : (connection.reason ?? ''), recorded: recordsConnection(list, { plugin: connection.plugin, connection: connection.key }) }));
-    const current = choices.find((choice) => choice.plugin === request.plugin && choice.key === request.connection);
+    const choices = known.connections.map((connection): Choice => ({
+      plugin: connection.plugin,
+      key: connection.key,
+      name: connection.label ?? connection.name,
+      connected: connection.state === 'connected',
+      connecting: connection.state === 'connecting' || connection.busy === 'connecting',
+      stopped:
+        connection.state === 'disconnected' &&
+        connection.held !== true &&
+        connection.busy === undefined &&
+        connection.moved === undefined,
+      failure:
+        connection.state === 'connected' ||
+        connection.state === 'connecting' ||
+        connection.state === 'disconnected'
+          ? undefined
+          : (connection.reason ?? ''),
+      recorded: recordsConnection(list, { plugin: connection.plugin, connection: connection.key }),
+    }));
+    const current = choices.find(
+      (choice) => choice.plugin === request.plugin && choice.key === request.connection,
+    );
     // Nothing is recorded when the person chose none, or when every connection there is was left out: a window with no connection yet has left none out.
-    const nothingRecorded = list.mode === 'all' ? choices.length > 0 && choices.every((choice) => !choice.recorded) : list.chosen.length === 0;
+    const nothingRecorded =
+      list.mode === 'all'
+        ? choices.length > 0 && choices.every((choice) => !choice.recorded)
+        : list.chosen.length === 0;
     return { kind: 'ready', choices, current, nothingRecorded };
   };
 
-  const candidates = (view: ConnectionsView): readonly Choice[] => (view.kind === 'ready' ? view.choices.filter((choice) => choice.recorded && choice.connected) : []);
+  const candidates = (view: ConnectionsView): readonly Choice[] =>
+    view.kind === 'ready'
+      ? view.choices.filter((choice) => choice.recorded && choice.connected)
+      : [];
 
   const accessOf = (view: ConnectionsView): Access => {
     if (request.connection === '') {
@@ -884,7 +1287,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       const open = candidates(view);
-      return open.length > 1 ? { kind: 'choose' } : open.length === 1 ? { kind: 'loading' } : { kind: 'none', why: view.nothingRecorded ? 'nothing-recorded' : 'none-connected' };
+      return open.length > 1
+        ? { kind: 'choose' }
+        : open.length === 1
+          ? { kind: 'loading' }
+          : { kind: 'none', why: view.nothingRecorded ? 'nothing-recorded' : 'none-connected' };
     }
 
     if (info.kind === 'failed') {
@@ -898,7 +1305,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { value } = info;
     if (!value.available) {
       // A build without the history provider answers `notInBuild`, and any other reason is the file.
-      return value.reason === 'off' ? { kind: 'off', whole: !recorded.getSnapshot().on } : { kind: 'unavailable', reason: value.reason === 'notInBuild' ? 'notInBuild' : 'file' };
+      return value.reason === 'off'
+        ? { kind: 'off', whole: !recorded.getSnapshot().on }
+        : { kind: 'unavailable', reason: value.reason === 'notInBuild' ? 'notInBuild' : 'file' };
     }
 
     const { recording } = value;
@@ -912,7 +1321,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // A kind is followed while the host reads it with this connection. The environment the host names is shared by every connection to the same system, so its being named promises nothing of this one: when no kind is followed, because each is one the host will not record or one the connection's own access does not let it read, nothing is recorded with it and waiting would be a dead end.
-    const following = recording.types.some((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted');
+    const following = recording.types.some(
+      (type) =>
+        type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted',
+    );
     if (recording.types.length > 0 && !following) {
       return { kind: 'unrecordable', recording };
     }
@@ -921,10 +1333,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return { kind: 'starting', recording };
     }
 
-    return { kind: 'ready', recording, historyStart: value.historyStart, depth: value.neighbourhoodDepth >= 1 ? Math.min(MAX_DEPTH, value.neighbourhoodDepth) : FALLBACK_DEPTH };
+    return {
+      kind: 'ready',
+      recording,
+      historyStart: value.historyStart,
+      depth:
+        value.neighbourhoodDepth >= 1
+          ? Math.min(MAX_DEPTH, value.neighbourhoodDepth)
+          : FALLBACK_DEPTH,
+    };
   };
 
-  const depthOf = (access: Access): number => request.depth ?? (access.kind === 'ready' ? access.depth : FALLBACK_DEPTH);
+  const depthOf = (access: Access): number =>
+    request.depth ?? (access.kind === 'ready' ? access.depth : FALLBACK_DEPTH);
 
   const instantNow = (): string => instantFromMillis(nowMs);
 
@@ -936,7 +1357,22 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Snapshots ----
   let cached: GraphSnapshot | undefined;
-  let scene: { readonly read: unknown; readonly marks: unknown; readonly liveStatus: boolean; readonly recordedStatus: boolean; readonly pictureAt: string | undefined; readonly ghost: SceneGhost<GraphResource> | undefined; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly direction: Scene<GraphResource>['direction']; value: Scene<GraphResource> } | undefined;
+  let scene:
+    | {
+        readonly read: unknown;
+        readonly marks: unknown;
+        readonly liveStatus: boolean;
+        readonly recordedStatus: boolean;
+        readonly pictureAt: string | undefined;
+        readonly ghost: SceneGhost<GraphResource> | undefined;
+        readonly hiddenKinds: UiState['hiddenKinds'];
+        readonly hiddenRelationships: UiState['hiddenRelationships'];
+        readonly showRemoved: boolean;
+        readonly names: ReadonlyMap<string, string>;
+        readonly direction: Scene<GraphResource>['direction'];
+        value: Scene<GraphResource>;
+      }
+    | undefined;
   /** The accepted read explicitly requested recorded facts for the inspector, independently of live marks. */
   let recordedStatusRead = false;
 
@@ -971,10 +1407,26 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   });
 
   /** What the instant of a picture says to its cards: the instant while a resource was made lately enough to say an age as of it (`graphAgesMatter`), else nothing, which is what a card of such a read says at any instant. */
-  let aged: { readonly read: GraphData['read']; readonly instant: string | undefined; readonly says: string | undefined } | undefined;
-  const instantSaid = (read: GraphData['read'], instant: string | undefined): string | undefined => {
+  let aged:
+    | {
+        readonly read: GraphData['read'];
+        readonly instant: string | undefined;
+        readonly says: string | undefined;
+      }
+    | undefined;
+  const instantSaid = (
+    read: GraphData['read'],
+    instant: string | undefined,
+  ): string | undefined => {
     if (aged?.read !== read || aged.instant !== instant) {
-      aged = { read, instant, says: instant !== undefined && graphAgesMatter(read.nodes, parseInstant(instant)) ? instant : undefined };
+      aged = {
+        read,
+        instant,
+        says:
+          instant !== undefined && graphAgesMatter(read.nodes, parseInstant(instant))
+            ? instant
+            : undefined,
+      };
     }
 
     return aged.says;
@@ -988,29 +1440,81 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const read = graph.data.read;
     const marks = compareView.kind === 'ready' ? compareView.data.marks : undefined;
-    const kept = ghost !== undefined && selection?.kind === 'node' && selection.id === ghost.id ? ghost : undefined;
+    const kept =
+      ghost !== undefined && selection?.kind === 'node' && selection.id === ghost.id
+        ? ghost
+        : undefined;
     // Status is drawn only from a read that asked for it while the preference holds, and only while the answer is current: a read that failed again or a feed that is not kept current leaves the last picture without it.
-    const fresh = graph.stale === undefined && (followed.graph === undefined ? feedHeld?.live !== false : told);
+    const fresh =
+      graph.stale === undefined && (followed.graph === undefined ? feedHeld?.live !== false : told);
     const liveStatus = fresh && projection.liveStatus && graph.data.liveStatus === true;
     const recordedStatus = fresh && projection.recordedStatus && recordedStatusRead;
     const { layout, lens, groupBy, direction } = projection.active;
     // The picture's own instant, for the age a flow's card says of what was made lately: the one asked for, or the host's watermark of the read of now, never the clock. It moves with every read, and moves the picture only while a resource is young
     // enough to say an age: a read of nothing so new is not drawn again for it. Rings draw no age, so it never makes them again.
-    const pictureAt = layout === 'flow' ? instantSaid(read, graph.data.at ?? (graph.data.settled === '' ? undefined : graph.data.settled)) : undefined;
-    if (scene?.read !== read || scene.marks !== marks || scene.liveStatus !== liveStatus || scene.recordedStatus !== recordedStatus || scene.pictureAt !== pictureAt || scene.ghost !== kept || scene.hiddenKinds !== ui.hiddenKinds || scene.hiddenRelationships !== ui.hiddenRelationships || scene.showRemoved !== ui.showRemoved || scene.names !== kindNames) {
+    const pictureAt =
+      layout === 'flow'
+        ? instantSaid(
+            read,
+            graph.data.at ?? (graph.data.settled === '' ? undefined : graph.data.settled),
+          )
+        : undefined;
+    if (
+      scene?.read !== read ||
+      scene.marks !== marks ||
+      scene.liveStatus !== liveStatus ||
+      scene.recordedStatus !== recordedStatus ||
+      scene.pictureAt !== pictureAt ||
+      scene.ghost !== kept ||
+      scene.hiddenKinds !== ui.hiddenKinds ||
+      scene.hiddenRelationships !== ui.hiddenRelationships ||
+      scene.showRemoved !== ui.showRemoved ||
+      scene.names !== kindNames
+    ) {
       const drawn = sceneOf(read, {
-        hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName, words: SCENE_WORDS,
+        hiddenKinds: new Set(ui.hiddenKinds),
+        hiddenRelationships: new Set(ui.hiddenRelationships),
+        showRemoved: ui.showRemoved,
+        kindName,
+        words: SCENE_WORDS,
         // The comparison union can retain the earlier row when the later end only names a reference.
-        marks: (liveStatus || recordedStatus) && compareView.kind === 'ready' ? { ...compareView.data.marks, unknown: compareView.data.unknown } : marks,
-        layout, lens, groupBy, graphVisuals: deps.graphVisuals, formatUnit, liveStatus, recordedStatus, isStatusRole, isSeverity, parseInstant, pictureAt,
+        marks:
+          (liveStatus || recordedStatus) && compareView.kind === 'ready'
+            ? { ...compareView.data.marks, unknown: compareView.data.unknown }
+            : marks,
+        layout,
+        lens,
+        groupBy,
+        graphVisuals: deps.graphVisuals,
+        formatUnit,
+        liveStatus,
+        recordedStatus,
+        isStatusRole,
+        isSeverity,
+        parseInstant,
+        pictureAt,
       });
-      const said = compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
+      const said =
+        compareView.kind === 'ready' ? sayReplaced(drawn, compareView.data.replaced) : drawn;
       const value = kept === undefined ? said : withGhost(said, kept, SCENE_WORDS);
-      scene = { read, marks, liveStatus, recordedStatus, pictureAt, ghost: kept, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, direction: value.direction, value };
+      scene = {
+        read,
+        marks,
+        liveStatus,
+        recordedStatus,
+        pictureAt,
+        ghost: kept,
+        hiddenKinds: ui.hiddenKinds,
+        hiddenRelationships: ui.hiddenRelationships,
+        showRemoved: ui.showRemoved,
+        names: kindNames,
+        direction: value.direction,
+        value,
+      };
     }
 
     // Turning the drawing keeps the same nodes, lines and memberships. Clearing the choice restores the direction the lens asks for.
-    const facing = layout === 'flow' ? direction ?? scene.direction : scene.direction;
+    const facing = layout === 'flow' ? (direction ?? scene.direction) : scene.direction;
     if (scene.value.direction !== facing) {
       scene.value = { ...scene.value, direction: facing };
     }
@@ -1020,10 +1524,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /** What a live source said of the cards in view, by node (`hearValues`). */
   let values: ReadonlyMap<string, readonly GraphChip[]> = NO_VALUES;
-  let valued: { readonly base: Scene<GraphResource>; readonly values: ReadonlyMap<string, readonly GraphChip[]>; readonly value: Scene<GraphResource> } | undefined;
+  let valued:
+    | {
+        readonly base: Scene<GraphResource>;
+        readonly values: ReadonlyMap<string, readonly GraphChip[]>;
+        readonly value: Scene<GraphResource>;
+      }
+    | undefined;
 
   /** The cards of a picture that values are on, each with its own chips and then the values of its measures. A card that is not present has none; the scene is the same object while neither it nor the values changed. */
-  const withValues = (base: Scene<GraphResource> | undefined, on: boolean): Scene<GraphResource> | undefined => {
+  const withValues = (
+    base: Scene<GraphResource> | undefined,
+    on: boolean,
+  ): Scene<GraphResource> | undefined => {
     if (base === undefined || values.size === 0 || !on) {
       return base;
     }
@@ -1031,7 +1544,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (valued?.base !== base || valued.values !== values) {
       const nodes = base.nodes.map((node) => {
         const more = values.get(node.id);
-        return more === undefined || node.state !== 'present' ? node : { ...node, chips: [...(node.chips ?? []), ...more] };
+        return more === undefined || node.state !== 'present'
+          ? node
+          : { ...node, chips: [...(node.chips ?? []), ...more] };
       });
       valued = { base, values, value: { ...base, nodes } };
     }
@@ -1040,7 +1555,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** The explanations of the relationships of one picture: made with it and let go of with it, so that an answer is never of another. */
-  let explaining: { readonly data: GraphData; readonly scene: Scene<GraphResource>; readonly ask: ExplainEdge; readonly stop: () => void } | undefined;
+  let explaining:
+    | {
+        readonly data: GraphData;
+        readonly scene: Scene<GraphResource>;
+        readonly ask: ExplainEdge;
+        readonly stop: () => void;
+      }
+    | undefined;
 
   const stopExplaining = (): void => {
     explaining?.stop();
@@ -1056,29 +1578,78 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const explainerOf = (base: Scene<GraphResource> | undefined): ExplainEdge | undefined => {
     const read = deps.history.explain;
-    if (read === undefined || base === undefined || attached === 0 || graph.kind !== 'ready' || graph.stale !== undefined || request.compare !== undefined) {
+    if (
+      read === undefined ||
+      base === undefined ||
+      attached === 0 ||
+      graph.kind !== 'ready' ||
+      graph.stale !== undefined ||
+      request.compare !== undefined
+    ) {
       stopExplaining();
       return undefined;
     }
 
     if (explaining?.data !== graph.data || explaining.scene !== base) {
       stopExplaining();
-      explaining = { data: graph.data, scene: base, ...edgeExplanations(read, { data: graph.data, scene: base, at: graph.data.at ?? '', plugin: request.plugin, connection: request.connection }, refused) };
+      explaining = {
+        data: graph.data,
+        scene: base,
+        ...edgeExplanations(
+          read,
+          {
+            data: graph.data,
+            scene: base,
+            at: graph.data.at ?? '',
+            plugin: request.plugin,
+            connection: request.connection,
+          },
+          refused,
+        ),
+      };
     }
 
     return explaining.ask;
   };
 
   const finderOf = (access: Access): FinderView => {
-    const types: FinderType[] = access.kind === 'ready'
-      ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'incomplete' || type.state === 'stopped').map((type) => ({ id: type.type, label: kindName(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
-      : [];
-    const chosen = ui.finderType !== undefined && types.some((type) => type.id === ui.finderType) ? ui.finderType : undefined;
+    const types: FinderType[] =
+      access.kind === 'ready'
+        ? access.recording.types
+            .filter(
+              (type) =>
+                type.state === 'recording' ||
+                type.state === 'starting' ||
+                type.state === 'interrupted' ||
+                type.state === 'incomplete' ||
+                type.state === 'stopped',
+            )
+            .map((type) => ({ id: type.type, label: kindName(type.type), partial: type.partial }))
+            .sort((a, b) => a.label.localeCompare(b.label))
+        : [];
+    const chosen =
+      ui.finderType !== undefined && types.some((type) => type.id === ui.finderType)
+        ? ui.finderType
+        : undefined;
     return { types, type: chosen, text: finderText, results: finderResults };
   };
 
-  let listCache: { readonly versions: readonly GraphVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: VersionRows } | undefined;
-  let detailCache: { readonly entry: VersionRowEntry; readonly details: GraphHistoryDetails | undefined; readonly value: VersionDetail } | undefined;
+  let listCache:
+    | {
+        readonly versions: readonly GraphVersion[];
+        readonly complete: boolean;
+        readonly gaps: GapsView;
+        readonly start: string;
+        readonly value: VersionRows;
+      }
+    | undefined;
+  let detailCache:
+    | {
+        readonly entry: VersionRowEntry;
+        readonly details: GraphHistoryDetails | undefined;
+        readonly value: VersionDetail;
+      }
+    | undefined;
 
   /** The rows of the list of versions: made again only when the versions, the gaps or the start of the history are not what they were made of. */
   const rowsNow = (access: Access): VersionRows | undefined => {
@@ -1087,8 +1658,26 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const complete = versions.more.kind === 'end';
-    if (listCache?.versions !== versions.versions || listCache.complete !== complete || listCache.gaps !== gaps || listCache.start !== access.historyStart) {
-      listCache = { versions: versions.versions, complete, gaps, start: access.historyStart, value: versionRowsOf({ versions: versions.versions, complete, gaps: gaps.kind === 'ready' ? gaps.spans : undefined, historyStart: access.historyStart, words: VERSION_WORDS, kit: GRAPH_KIT }) };
+    if (
+      listCache?.versions !== versions.versions ||
+      listCache.complete !== complete ||
+      listCache.gaps !== gaps ||
+      listCache.start !== access.historyStart
+    ) {
+      listCache = {
+        versions: versions.versions,
+        complete,
+        gaps,
+        start: access.historyStart,
+        value: versionRowsOf({
+          versions: versions.versions,
+          complete,
+          gaps: gaps.kind === 'ready' ? gaps.spans : undefined,
+          historyStart: access.historyStart,
+          words: VERSION_WORDS,
+          kit: GRAPH_KIT,
+        }),
+      };
     }
 
     return listCache.value;
@@ -1111,12 +1700,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const historyOf = (access: Access): HistoryView => {
     const list = rowsNow(access);
     const subject = request.resource;
-    const kind = access.kind === 'ready' && subject !== undefined ? access.recording.types.find((type) => type.type === subject.type)?.details : undefined;
+    const kind =
+      access.kind === 'ready' && subject !== undefined
+        ? access.recording.types.find((type) => type.type === subject.type)?.details
+        : undefined;
     const entry = selectedEntryOf(list);
     let selected: VersionDetail | undefined;
     if (entry !== undefined) {
       if (detailCache?.entry !== entry || detailCache.details !== kind) {
-        detailCache = { entry, details: kind, value: versionDetailOf(entry, kind, VERSION_WORDS, GRAPH_KIT) };
+        detailCache = {
+          entry,
+          details: kind,
+          value: versionDetailOf(entry, kind, VERSION_WORDS, GRAPH_KIT),
+        };
       }
 
       selected = detailCache.value;
@@ -1125,19 +1721,51 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { versions, gaps, list, selectedId: entry?.id, selected, actions };
   };
 
-  let compareCache: { readonly data: CompareData; readonly names: ReadonlyMap<string, string>; readonly bands: AxisView['bands']; readonly to: string; readonly gaps: readonly TimeSpan[] | undefined; readonly rows: ChangeRows } | undefined;
+  let compareCache:
+    | {
+        readonly data: CompareData;
+        readonly names: ReadonlyMap<string, string>;
+        readonly bands: AxisView['bands'];
+        readonly to: string;
+        readonly gaps: readonly TimeSpan[] | undefined;
+        readonly rows: ChangeRows;
+      }
+    | undefined;
 
   /** What the comparison is: the list of changes (made again only when what it is made of changes), and the row of it that stands for what is selected. */
   const compareStateNow = (): CompareState => {
     if (compareView.kind !== 'ready') {
-      return { view: compareView, rows: undefined, gaps: undefined, selectedRowId: undefined, detail: compareDetail };
+      return {
+        view: compareView,
+        rows: undefined,
+        gaps: undefined,
+        selectedRowId: undefined,
+        detail: compareDetail,
+      };
     }
 
     const { data } = compareView;
     const to = data.b === 'live' ? instantNow() : data.b;
-    if (compareCache?.data !== data || compareCache.names !== kindNames || compareCache.bands !== coverage.bands || compareCache.to !== to) {
+    if (
+      compareCache?.data !== data ||
+      compareCache.names !== kindNames ||
+      compareCache.bands !== coverage.bands ||
+      compareCache.to !== to
+    ) {
       const gaps = gapsIn(coverage.bands, { from: data.a, to });
-      compareCache = { data, names: kindNames, bands: coverage.bands, to, gaps, rows: changeRowsOf({ changes: data.changes, gaps: gaps ?? [], kindName, relationshipName: relationshipWord }) };
+      compareCache = {
+        data,
+        names: kindNames,
+        bands: coverage.bands,
+        to,
+        gaps,
+        rows: changeRowsOf({
+          changes: data.changes,
+          gaps: gaps ?? [],
+          kindName,
+          relationshipName: relationshipWord,
+        }),
+      };
     }
 
     const { rows, gaps } = compareCache;
@@ -1146,14 +1774,25 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const edge = picked?.kind === 'edge' ? drawn?.edgeById.get(picked.id) : undefined;
     const selectedRowId = rows.rows.find((row) => {
       const target = row.kind === 'change' ? rows.targets.get(row.id) : undefined;
-      return target === undefined ? false : picked?.kind === 'node' ? target.kind === 'node' && target.id === picked.id : edge !== undefined && target.kind === 'edge' && target.type === edge.edge.type && target.source === edge.source && target.target === edge.target;
+      return target === undefined
+        ? false
+        : picked?.kind === 'node'
+          ? target.kind === 'node' && target.id === picked.id
+          : edge !== undefined &&
+            target.kind === 'edge' &&
+            target.type === edge.edge.type &&
+            target.source === edge.source &&
+            target.target === edge.target;
     })?.id;
     return { view: compareView, rows, gaps, selectedRowId, detail: compareDetail };
   };
 
   /** Undoing an edit restores the answer. A draft for a name no longer in the statement does not change that answer. `text` is the text of the editor, which is what a run that sent a part of it is told from. */
-  const edited = (text: string): boolean => statementSent !== undefined && (text !== (statementSent.within?.text ?? statementSent.text) ||
-    (drafts !== sentDrafts && parameters.some(({ name }) => draftOf(drafts, name) !== draftOf(sentDrafts, name))));
+  const edited = (text: string): boolean =>
+    statementSent !== undefined &&
+    (text !== (statementSent.within?.text ?? statementSent.text) ||
+      (drafts !== sentDrafts &&
+        parameters.some(({ name }) => draftOf(drafts, name) !== draftOf(sentDrafts, name))));
 
   /** Whether the part that a run would send now is the one the last run sent: the refusal of a run is drawn for that part, and the check of another is drawn for the others. */
   const sentIsActive = (): boolean => {
@@ -1163,14 +1802,25 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return part === undefined && within === undefined;
     }
 
-    return normalised(statementText.slice(0, part.start)).length === within.start && normalised(statementText.slice(part.start, part.end)).length === statementSent?.text.length;
+    return (
+      normalised(statementText.slice(0, part.start)).length === within.start &&
+      normalised(statementText.slice(part.start, part.end)).length === statementSent?.text.length
+    );
   };
 
   /** The tabs as the snapshot says them, the same list until a tab opens, closes or its text changes. */
   let tabsHeld: QueryState['tabs'] = [];
   const tabsNow = (): QueryState['tabs'] => {
-    const next = tabs.map(({ id, text }) => ({ id, text: id === activeTab ? statementText : text }));
-    if (next.length !== tabsHeld.length || next.some(({ id, text }, index) => id !== tabsHeld[index]?.id || text !== tabsHeld[index].text)) {
+    const next = tabs.map(({ id, text }) => ({
+      id,
+      text: id === activeTab ? statementText : text,
+    }));
+    if (
+      next.length !== tabsHeld.length ||
+      next.some(
+        ({ id, text }, index) => id !== tabsHeld[index]?.id || text !== tabsHeld[index].text,
+      )
+    ) {
       tabsHeld = next;
     }
 
@@ -1180,7 +1830,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Keep the same marker array until a change, so the editor does not draw it again. */
   const queryNow = (): QueryState => {
     const changed = edited(normalised(statementText));
-    const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() && sentIsActive() ? statementView : checked;
+    const fault =
+      statementView.kind === 'refused' &&
+      !changed &&
+      statementSent?.at === statementAt() &&
+      sentIsActive()
+        ? statementView
+        : checked;
     return {
       text: statementText,
       part: partNow(),
@@ -1210,14 +1866,52 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     };
   };
 
-  let schemaHeld: { readonly catalog: unknown; readonly joins: readonly Join[]; readonly joinsRead: Read; readonly joinsCut: boolean; readonly recording: unknown; readonly names: ReadonlyMap<string, string>; readonly provider: string; readonly map: SchemaMap } | undefined;
+  let schemaHeld:
+    | {
+        readonly catalog: unknown;
+        readonly joins: readonly Join[];
+        readonly joinsRead: Read;
+        readonly joinsCut: boolean;
+        readonly recording: unknown;
+        readonly names: ReadonlyMap<string, string>;
+        readonly provider: string;
+        readonly map: SchemaMap;
+      }
+    | undefined;
 
   /** The map of the kinds of the connection. Made again only when what it is made of changed, and a read that says what the last said keeps the last map, so that what the canvas draws of it is not made again. */
-  const schemaMap = (access: Access, held: Extract<CatalogView, { readonly kind: 'ready' }>['catalog']): SchemaMap => {
+  const schemaMap = (
+    access: Access,
+    held: Extract<CatalogView, { readonly kind: 'ready' }>['catalog'],
+  ): SchemaMap => {
     const recording = access.kind === 'ready' ? access.recording : undefined;
-    if (schemaHeld?.catalog !== held || schemaHeld.joins !== joins || schemaHeld.joinsRead !== joinsRead || schemaHeld.joinsCut !== joinsCut || schemaHeld.recording !== recording || schemaHeld.names !== kindNames || schemaHeld.provider !== kindProvider) {
-      const made = schemaOf({ catalog: held, joins: joinsRead === 'ready' ? joins : [], sensesCut: joinsRead === 'ready' && joinsCut, recording, kindName, provider: kindProvider });
-      schemaHeld = { catalog: held, joins, joinsRead, joinsCut, recording, names: kindNames, provider: kindProvider, map: schemaHeld !== undefined && sameSchema(schemaHeld.map, made) ? schemaHeld.map : made };
+    if (
+      schemaHeld?.catalog !== held ||
+      schemaHeld.joins !== joins ||
+      schemaHeld.joinsRead !== joinsRead ||
+      schemaHeld.joinsCut !== joinsCut ||
+      schemaHeld.recording !== recording ||
+      schemaHeld.names !== kindNames ||
+      schemaHeld.provider !== kindProvider
+    ) {
+      const made = schemaOf({
+        catalog: held,
+        joins: joinsRead === 'ready' ? joins : [],
+        sensesCut: joinsRead === 'ready' && joinsCut,
+        recording,
+        kindName,
+        provider: kindProvider,
+      });
+      schemaHeld = {
+        catalog: held,
+        joins,
+        joinsRead,
+        joinsCut,
+        recording,
+        names: kindNames,
+        provider: kindProvider,
+        map: schemaHeld !== undefined && sameSchema(schemaHeld.map, made) ? schemaHeld.map : made,
+      };
     }
 
     return schemaHeld.map;
@@ -1229,18 +1923,27 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return NO_SCHEMA;
     }
 
-    const view: SchemaView = catalog.kind === 'ready' ? { kind: 'ready', map: schemaMap(access, catalog.catalog), stale: catalog.stale } : catalog.kind === 'failed' ? { kind: 'failed', problem: catalog.problem } : { kind: 'loading' };
+    const view: SchemaView =
+      catalog.kind === 'ready'
+        ? { kind: 'ready', map: schemaMap(access, catalog.catalog), stale: catalog.stale }
+        : catalog.kind === 'failed'
+          ? { kind: 'failed', problem: catalog.problem }
+          : { kind: 'loading' };
     const told = info.kind === 'ready' ? info.value : undefined;
     return {
       shown: true,
       view,
       joins: joinsRead,
       labelKeys: { read: carriersRead, carriers },
-      selected: view.kind === 'ready' && ui.finderType !== undefined && view.map.byToken.has(ui.finderType) ? ui.finderType : undefined,
+      selected:
+        view.kind === 'ready' && ui.finderType !== undefined && view.map.byToken.has(ui.finderType)
+          ? ui.finderType
+          : undefined,
       recent: shared.recent(connectionKey(request)),
       // The host tells the size of the connection's history to the person's own window and says zero to every other: zero is no figure.
       usedBytes: told === undefined || told.size.usedBytes === 0 ? undefined : told.size.usedBytes,
-      updates: told?.promptness === 'live' || told?.promptness === 'economy' ? told.promptness : undefined,
+      updates:
+        told?.promptness === 'live' || told?.promptness === 'economy' ? told.promptness : undefined,
     };
   };
 
@@ -1249,7 +1952,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const access = accessOf(view);
     const drawn = sceneNow();
     // The picture is a current flow of live status, as one picture: a comparison has two, and the status of neither is the person's now. `sceneNow` is read first, so the memo is of this picture.
-    const valuesOn = drawn !== undefined && scene?.liveStatus === true && request.compare === undefined;
+    const valuesOn =
+      drawn !== undefined && scene?.liveStatus === true && request.compare === undefined;
     const now = withValues(drawn, valuesOn);
     const nowInstant = instantNow();
     const range = rangeNow(access);
@@ -1258,10 +1962,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const historyStart = access.kind === 'ready' ? parseInstant(access.historyStart) : undefined;
     const presets = presetsForRecord(parseInstant(nowInstant) ?? 0n, historyStart);
     const chosen = selection;
-    const node = chosen?.kind === 'node' && now !== undefined ? (inspectNode(now, chosen.id) ?? inspectStub(now, chosen.id)) : undefined;
-    const edge = chosen?.kind === 'edge' && now !== undefined ? inspectEdge(now, chosen.id) : undefined;
+    const node =
+      chosen?.kind === 'node' && now !== undefined
+        ? (inspectNode(now, chosen.id) ?? inspectStub(now, chosen.id))
+        : undefined;
+    const edge =
+      chosen?.kind === 'edge' && now !== undefined ? inspectEdge(now, chosen.id) : undefined;
     // With a graph centred and nothing selected, the inspector says what is at the centre, the resource the graph is about, from what the graph holds of it: its versions are read when it is selected, as any resource's are.
-    const centre = chosen === undefined && request.compare === undefined && now !== undefined ? inspectNode(now, now.centreId) : undefined;
+    const centre =
+      chosen === undefined && request.compare === undefined && now !== undefined
+        ? inspectNode(now, now.centreId)
+        : undefined;
     return {
       request,
       ignored,
@@ -1284,7 +1995,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         bands: coverage.bands,
         coverage: coverage.state,
         unitsCut: coverage.unitsCut,
-        density: changes.state === 'ready' || (changes.state === 'loading' && changes.drawn) ? changeDensityOf(changes.times, range, minutes, changes.undated) : undefined,
+        density:
+          changes.state === 'ready' || (changes.state === 'loading' && changes.drawn)
+            ? changeDensityOf(changes.times, range, minutes, changes.undated)
+            : undefined,
         changes: changes.state,
         changesCut: changes.cut,
         changesScanCut: changes.scanCut,
@@ -1303,8 +2017,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       finder: finderOf(access),
       ui,
       now: nowInstant,
-      following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live') && told,
-      current: attached > 0 && graph.kind === 'ready' && graph.stale === undefined && (followed.graph !== undefined ? told && heardState.graph?.phase === 'ready' : request.compare === undefined ? invalidations <= made && graphSeen >= signals : compareView.kind === 'ready' && compareAnswered >= signals),
+      following:
+        access.kind === 'ready' &&
+        request.resource !== undefined &&
+        request.view === 'explore' &&
+        (request.compare === undefined ? request.at === undefined : request.compare === 'live') &&
+        told,
+      current:
+        attached > 0 &&
+        graph.kind === 'ready' &&
+        graph.stale === undefined &&
+        (followed.graph !== undefined
+          ? told && heardState.graph?.phase === 'ready'
+          : request.compare === undefined
+            ? invalidations <= made && graphSeen >= signals
+            : compareView.kind === 'ready' && compareAnswered >= signals),
       live: told,
       follows: followed,
       updating,
@@ -1321,11 +2048,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const remember = (): void => {
     // A preset is kept by its id, never as a copy of a pack: the centre that offers it is read again before it is the lens.
     const { layout, groupBy, direction } = projection.active;
-    writeQuery(memory, {
-      ...ui, selection,
-      projection: { layout, lens: projection.preset, groupBy, direction },
-      queryProjection: { ...queryProjection, lens: queryProjection.lens?.id },
-    }, tabs.map(({ id, text, params }) => (id === activeTab ? { id, statement: statementText, params: drafts } : { id, statement: text, params })), activeTab);
+    writeQuery(
+      memory,
+      {
+        ...ui,
+        selection,
+        projection: { layout, lens: projection.preset, groupBy, direction },
+        queryProjection: { ...queryProjection, lens: queryProjection.lens?.id },
+      },
+      tabs.map(({ id, text, params }) =>
+        id === activeTab
+          ? { id, statement: statementText, params: drafts }
+          : { id, statement: text, params },
+      ),
+      activeTab,
+    );
   };
 
   /** Typing writes into the tab's memory when it rests, and what is typed last is written when the page goes. */
@@ -1350,14 +2087,32 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * for it: it is made again for the next signal the page is told of, whether or not the page follows, once what the host says it records of the connection is answered if that is being asked (the refusal may have been of what it no longer says). A page that does not follow is
    * left with what it has, and reads when it does. A read of what is not drawn is made when it is not the one last started.
    */
-  const startable = (counter: Reread, lane: { readonly key: () => string | undefined; readonly busy: () => boolean }, parts: readonly unknown[], drawn: Drawn, follows: boolean, owed = false, requested = false): string | undefined => {
+  const startable = (
+    counter: Reread,
+    lane: { readonly key: () => string | undefined; readonly busy: () => boolean },
+    parts: readonly unknown[],
+    drawn: Drawn,
+    follows: boolean,
+    owed = false,
+    requested = false,
+  ): string | undefined => {
     // A projection change replaces even an in-flight read at a fixed instant, keeping the last picture until it answers.
-    if (requested || (owed && drawn === 'shown' && !lane.busy()) || (told && !lane.busy() && signals > counter.seen && ((drawn === 'shown' && follows) || (drawn === 'failed' && !infoLane.busy())))) {
+    if (
+      requested ||
+      (owed && drawn === 'shown' && !lane.busy()) ||
+      (told &&
+        !lane.busy() &&
+        signals > counter.seen &&
+        ((drawn === 'shown' && follows) || (drawn === 'failed' && !infoLane.busy())))
+    ) {
       counter.times += 1;
     }
 
     const key = JSON.stringify([parts, counter.times]);
-    if (lane.key() === key || (!requested && drawn === 'shown' && !follows && !(owed && !lane.busy()))) {
+    if (
+      lane.key() === key ||
+      (!requested && drawn === 'shown' && !follows && !(owed && !lane.busy()))
+    ) {
       return undefined;
     }
 
@@ -1416,7 +2171,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** Whether a resource is of the connection the page is about. A link brings resources of other plugins and connections, which the page reads nothing of but what its own window may read of them, and keeps nothing of once it may not. */
-  const ownsResource = ({ pluginID, route }: Pick<GraphResource, 'pluginID' | 'route'>): boolean => pluginID === request.plugin && route.connection === request.connection;
+  const ownsResource = ({ pluginID, route }: Pick<GraphResource, 'pluginID' | 'route'>): boolean =>
+    pluginID === request.plugin && route.connection === request.connection;
 
   /** The resource that is selected and that the read just answered no longer holds stays where it was, as one that is gone, until another is selected. `before` is what was drawn before the answer. A resource of another connection does not: it may have become a stub, or the window may no longer read it, and nothing that names it is kept. */
   const keepSelected = (before: Scene<GraphResource> | undefined): void => {
@@ -1427,7 +2183,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const after = sceneNow();
     const held = before.byId.get(selection.id);
-    if (after !== undefined && !after.byId.has(selection.id) && held !== undefined && ownsResource(held.resource)) {
+    if (
+      after !== undefined &&
+      !after.byId.has(selection.id) &&
+      held !== undefined &&
+      ownsResource(held.resource)
+    ) {
       ghost = ghostOf(before, selection.id);
     }
   };
@@ -1459,7 +2220,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const choice = view.kind === 'ready' ? view.current : undefined;
-    const key = JSON.stringify([request.plugin, request.connection, choice?.connected ?? null, choice?.recorded ?? null, retries.access]);
+    const key = JSON.stringify([
+      request.plugin,
+      request.connection,
+      choice?.connected ?? null,
+      choice?.recorded ?? null,
+      retries.access,
+    ]);
     if (infoLane.key() === key) {
       return;
     }
@@ -1502,7 +2269,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // The catalog that could not be read is asked again for the next signal.
-    const key = startable(rereads.kinds, kindsLane, [connectionKey(request)], kindsFailed ? 'failed' : 'nothing', told);
+    const key = startable(
+      rereads.kinds,
+      kindsLane,
+      [connectionKey(request)],
+      kindsFailed ? 'failed' : 'nothing',
+      told,
+    );
     if (key === undefined) {
       return;
     }
@@ -1521,53 +2294,74 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * Whether the first open's map is what Explore shows: the history can be read, no resource is centred, and it is now that is shown (what the history holds is not read as of a time). The map is made of the catalog and of how the kinds are joined, which the history says
    * with the sense each relationship reads in, and these are asked while it is shown and at no other time.
    */
-  const mapShown = (access: Access): boolean => access.kind === 'ready' && request.view === 'explore' && request.resource === undefined && request.at === undefined;
+  const mapShown = (access: Access): boolean =>
+    access.kind === 'ready' &&
+    request.view === 'explore' &&
+    request.resource === undefined &&
+    request.at === undefined;
 
   /**
    * Whether a list that was asked for `asked` rows is asked for again: the rows cut it, and the answer says that its caller has no budget of the hub's, which nothing had said when the list was first asked for the rows of a guest (`rememberBudget`). It is
    * asked for again with the host's own `LIST_ROWS`, and a list that was asked for these is not, so that a list is read once more at the most, and never in a loop.
    */
-  const listedAgain = (asked: number, rowsCut: boolean): boolean => rowsCut && asked < LIST_ROWS && statementLimit === Number.POSITIVE_INFINITY;
+  const listedAgain = (asked: number, rowsCut: boolean): boolean =>
+    rowsCut && asked < LIST_ROWS && statementLimit === Number.POSITIVE_INFINITY;
 
   /** Reads how the kinds are joined for `key`, asking for `rows`: what was read before stays until the answer comes, a read that fails leaves it, and a list that the rows cut is read again when its caller turns out to have no budget (`listedAgain`). */
-  const readJoinsFor = (key: string, target: GraphStatementRequest['target'], rows: number): void => {
-    joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: rows }, (outcome) => {
-      const read = outcome.ok ? readJoins(outcome.answer, rows) : undefined;
-      if (outcome.ok) {
-        rememberBudget(outcome.answer);
-        joins = read?.joins ?? [];
-        joinsCut = read?.cut ?? false;
-        joinsRead = read === undefined ? 'failed' : 'ready';
-      } else if (joinsRead !== 'ready') {
-        joinsRead = 'failed';
-      }
+  const readJoinsFor = (
+    key: string,
+    target: GraphStatementRequest['target'],
+    rows: number,
+  ): void => {
+    joinsLane.start(
+      key,
+      { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: rows },
+      (outcome) => {
+        const read = outcome.ok ? readJoins(outcome.answer, rows) : undefined;
+        if (outcome.ok) {
+          rememberBudget(outcome.answer);
+          joins = read?.joins ?? [];
+          joinsCut = read?.cut ?? false;
+          joinsRead = read === undefined ? 'failed' : 'ready';
+        } else if (joinsRead !== 'ready') {
+          joinsRead = 'failed';
+        }
 
-      if (read !== undefined && listedAgain(rows, read.rowsCut)) {
-        readJoinsFor(key, target, LIST_ROWS);
-      }
+        if (read !== undefined && listedAgain(rows, read.rowsCut)) {
+          readJoinsFor(key, target, LIST_ROWS);
+        }
 
-      emit();
-    });
+        emit();
+      },
+    );
   };
 
   /** Reads which kinds carry which label keys for `key`, asking for `rows`, as `readJoinsFor` reads how the kinds are joined. */
-  const readCarriersFor = (key: string, target: GraphStatementRequest['target'], rows: number): void => {
-    carriersLane.start(key, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: rows }, (outcome) => {
-      const read = outcome.ok ? readCarriers(outcome.answer, rows) : undefined;
-      if (outcome.ok) {
-        rememberBudget(outcome.answer);
-        carriers = read?.carriers ?? [];
-        carriersRead = read === undefined ? 'failed' : 'ready';
-      } else if (carriersRead !== 'ready') {
-        carriersRead = 'failed';
-      }
+  const readCarriersFor = (
+    key: string,
+    target: GraphStatementRequest['target'],
+    rows: number,
+  ): void => {
+    carriersLane.start(
+      key,
+      { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: rows },
+      (outcome) => {
+        const read = outcome.ok ? readCarriers(outcome.answer, rows) : undefined;
+        if (outcome.ok) {
+          rememberBudget(outcome.answer);
+          carriers = read?.carriers ?? [];
+          carriersRead = read === undefined ? 'failed' : 'ready';
+        } else if (carriersRead !== 'ready') {
+          carriersRead = 'failed';
+        }
 
-      if (read !== undefined && listedAgain(rows, read.rowsCut)) {
-        readCarriersFor(key, target, LIST_ROWS);
-      }
+        if (read !== undefined && listedAgain(rows, read.rowsCut)) {
+          readCarriersFor(key, target, LIST_ROWS);
+        }
 
-      emit();
-    });
+        emit();
+      },
+    );
   };
 
   const syncCatalog = (access: Access): void => {
@@ -1594,7 +2388,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // What is recorded is read again when the host says the history changed, while the page shows now; the last list stays until the next comes. A list that could not be read is asked again for the next signal.
-    const key = startable(rereads.catalog, catalogLane, [request.plugin, request.connection, retries.catalog], catalog.kind === 'ready' ? 'shown' : catalog.kind === 'failed' ? 'failed' : 'nothing', told && request.at === undefined);
+    const key = startable(
+      rereads.catalog,
+      catalogLane,
+      [request.plugin, request.connection, retries.catalog],
+      catalog.kind === 'ready' ? 'shown' : catalog.kind === 'failed' ? 'failed' : 'nothing',
+      told && request.at === undefined,
+    );
     const target = { pluginID: request.plugin, route: { connection: request.connection } };
     // Until an answer tells us the caller's budget, start with the page that fits a guest.
     const maxRows = Math.min(LIST_ROWS, statementLimit ?? STATEMENT_PAGE);
@@ -1609,7 +2409,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           catalog = { kind: 'ready', catalog: outcome.answer, stale: undefined };
         } else {
           const problem = problemOf(outcome.error);
-          catalog = catalog.kind === 'ready' ? { ...catalog, stale: problem } : { kind: 'failed', problem };
+          catalog =
+            catalog.kind === 'ready' ? { ...catalog, stale: problem } : { kind: 'failed', problem };
         }
 
         sync();
@@ -1643,21 +2444,44 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** What the page says of the links it asks for: nothing for the hub's own default, which is what a page that was never asked says. */
-  const linksAsked = (): { readonly links?: UiState['links'] } => (ui.links === 'strong' ? {} : { links: ui.links });
+  const linksAsked = (): { readonly links?: UiState['links'] } =>
+    ui.links === 'strong' ? {} : { links: ui.links };
 
   const neighbourhoodRequest = (access: Access): GraphNeighbourhoodRequest | undefined =>
     request.resource === undefined || access.kind !== 'ready' || request.view !== 'explore'
       ? undefined
       : {
-        target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: request.resource } },
-        at: request.at ?? '', up: depthOf(access), down: depthOf(access), relationships: [], maxNodes: MAX_NODES, ...linksAsked(),
-      };
+          target: {
+            pluginID: request.plugin,
+            route: { connection: request.connection },
+            reference: { address: request.resource },
+          },
+          at: request.at ?? '',
+          up: depthOf(access),
+          down: depthOf(access),
+          relationships: [],
+          maxNodes: MAX_NODES,
+          ...linksAsked(),
+        };
 
   /** Whether the graph that is shown is the one the host reads for a binding: the neighbourhood of a resource, as it is now. */
-  const showsNow = (access: Access): boolean => access.kind === 'ready' && request.view === 'explore' && request.resource !== undefined && request.at === undefined && request.compare === undefined;
+  const showsNow = (access: Access): boolean =>
+    access.kind === 'ready' &&
+    request.view === 'explore' &&
+    request.resource !== undefined &&
+    request.at === undefined &&
+    request.compare === undefined;
 
   /** What the graph that shows now is of: another is drawn from nothing. */
-  const liveBase = (access: Access): string => JSON.stringify([request.plugin, request.connection, subjectKey(request), 'now', depthOf(access), ui.links]);
+  const liveBase = (access: Access): string =>
+    JSON.stringify([
+      request.plugin,
+      request.connection,
+      subjectKey(request),
+      'now',
+      depthOf(access),
+      ui.links,
+    ]);
 
   const forgetAuthorities = (): void => {
     for (const held of authorities.values()) {
@@ -1677,10 +2501,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
   };
 
-  const authorityKey = (plugin: string, connection: string, type: string): string => JSON.stringify([plugin, connection, type]);
+  const authorityKey = (plugin: string, connection: string, type: string): string =>
+    JSON.stringify([plugin, connection, type]);
 
   /** The address with the authority that is current for its kind, or nothing while its plugin is asked for it or when it could not say. */
-  const currentAddress = (plugin: string, connection: string, address: ResourceAddress): ResourceAddress | undefined => {
+  const currentAddress = (
+    plugin: string,
+    connection: string,
+    address: ResourceAddress,
+  ): ResourceAddress | undefined => {
     if (deps.authority === undefined) {
       return address;
     }
@@ -1706,23 +2535,33 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
     };
 
-    call.then(({ target }) => {
-      if (target.provider !== undefined && target.provider !== address.provider) {
-        asking.problem = { kind: 'other', title: '', detail: 'The resource does not belong to the plugin of this connection.', requestId: undefined };
-      } else {
-        asking.value = target.authority;
-      }
+    call.then(
+      ({ target }) => {
+        if (target.provider !== undefined && target.provider !== address.provider) {
+          asking.problem = {
+            kind: 'other',
+            title: '',
+            detail: 'The resource does not belong to the plugin of this connection.',
+            requestId: undefined,
+          };
+        } else {
+          asking.value = target.authority;
+        }
 
-      answered();
-    }, (error: unknown) => {
-      asking.problem = problemOf(error);
-      answered();
-    });
+        answered();
+      },
+      (error: unknown) => {
+        asking.problem = problemOf(error);
+        answered();
+      },
+    );
     return undefined;
   };
 
   const syncGraph = (access: Access): void => {
-    projection.setTime(request.compare === 'live' ? 'compare-live' : request.at === undefined ? 'now' : 'fixed');
+    projection.setTime(
+      request.compare === 'live' ? 'compare-live' : request.at === undefined ? 'now' : 'fixed',
+    );
     const asked = neighbourhoodRequest(access);
     if (asked === undefined) {
       graphLane.stop();
@@ -1763,7 +2602,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         heardState.graph = undefined;
       }
 
-      const refused = request.resource === undefined ? undefined : authorities.get(authorityKey(request.plugin, request.connection, request.resource.type))?.problem;
+      const refused =
+        request.resource === undefined
+          ? undefined
+          : authorities.get(authorityKey(request.plugin, request.connection, request.resource.type))
+              ?.problem;
       if (refused !== undefined && graph.kind === 'loading') {
         graph = { kind: 'failed', problem: refused };
       } else if (refused !== undefined && graph.kind === 'ready' && graph.stale === undefined) {
@@ -1776,15 +2619,39 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // Hints learned from an answer belong on the next read, never in the key that would start it.
-    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), request.at ?? null, depthOf(access), ui.links, retries.graph]);
+    const base = JSON.stringify([
+      request.plugin,
+      request.connection,
+      subjectKey(request),
+      request.at ?? null,
+      depthOf(access),
+      ui.links,
+      retries.graph,
+    ]);
     const kindState = kindStateOf(access, request.resource);
     // What is drawn is read again when the host says the history changed, while the page is told and shows now: a graph of a time in the past is not read again, and the last graph stays drawn until the next comes.
     const shown = base === graphBase && graph.kind === 'ready';
     // A graph that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
-    const unanswered = base === graphBase && (graph.kind === 'failed' || graph.kind === 'absent' || (graph.kind === 'loading' && !graphLane.busy()));
+    const unanswered =
+      base === graphBase &&
+      (graph.kind === 'failed' ||
+        graph.kind === 'absent' ||
+        (graph.kind === 'loading' && !graphLane.busy()));
     // A read that failed leaves the graph out of date: it is read again for the next thing the host tells.
-    const failedOwed = invalidations > made && graph.kind === 'ready' && graph.stale !== undefined && signals > rereads.graph.seen;
-    const key = startable(rereads.graph, graphLane, [base, kindState ?? ''], shown ? 'shown' : unanswered ? 'failed' : 'nothing', false, (graphOwed || failedOwed) && shown && told, projection.requested);
+    const failedOwed =
+      invalidations > made &&
+      graph.kind === 'ready' &&
+      graph.stale !== undefined &&
+      signals > rereads.graph.seen;
+    const key = startable(
+      rereads.graph,
+      graphLane,
+      [base, kindState ?? ''],
+      shown ? 'shown' : unanswered ? 'failed' : 'nothing',
+      false,
+      (graphOwed || failedOwed) && shown && told,
+      projection.requested,
+    );
     if (key === undefined) {
       return;
     }
@@ -1811,12 +2678,26 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       if (outcome.ok) {
         const before = shown && was.kind === 'ready' ? sceneNow() : undefined;
         // An answer that says what the last said keeps the last: nothing that is drawn is made again for it.
-        const read = shown && was.kind === 'ready' && sameNeighbourhood(was.data.read, outcome.answer) ? was.data.read : outcome.answer;
+        const read =
+          shown && was.kind === 'ready' && sameNeighbourhood(was.data.read, outcome.answer)
+            ? was.data.read
+            : outcome.answer;
         const settled = outcome.answer.settled ?? '';
         baseSettled = '';
         made = Math.max(made, invalidated);
         recordedStatusRead = recordedStatus;
-        graph = { kind: 'ready', data: { read, at, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+        graph = {
+          kind: 'ready',
+          data: {
+            read,
+            at,
+            liveStatus,
+            readMs: Math.max(0, Math.round(clock.tick() - began)),
+            readAt: instantFromMillis(clock.now()),
+            settled,
+          },
+          stale: undefined,
+        };
         graphSeen = Math.max(graphSeen, startedAt);
         projection.receive(read);
         keepSelected(before);
@@ -1845,7 +2726,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** What the host does with the kind of a resource, as the access says it: nothing is said until the host has said what it records of the connection. */
-  const kindStateOf = (access: Access, subject: { readonly type: string } | undefined): GraphHistoryTypeState | undefined => {
+  const kindStateOf = (
+    access: Access,
+    subject: { readonly type: string } | undefined,
+  ): GraphHistoryTypeState | undefined => {
     if (subject === undefined || (access.kind !== 'ready' && access.kind !== 'unrecordable')) {
       return undefined;
     }
@@ -1854,21 +2738,51 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** A kind the host is not reading just now but will: it is listing it for the first time (`starting`), or trying it again after a wait (`interrupted`). What a read about it is refused with says no more than that, and it is not drawn as a failure: the read waits, and is asked again when the host says it reads the kind. */
-  const closedForNow = (state: GraphHistoryTypeState | undefined): boolean => state === 'starting' || state === 'interrupted';
+  const closedForNow = (state: GraphHistoryTypeState | undefined): boolean =>
+    state === 'starting' || state === 'interrupted';
 
   /** A resource the history answers is not there for is absent only while the host records its kind: while it is listing it, trying it again or reading only part of it, the resource is not being read, and the read is made again when the kind is recording. */
-  const absentOr = (problem: Problem, state: string | undefined): { readonly kind: 'absent'; readonly problem: Problem } | { readonly kind: 'failed'; readonly problem: Problem } => (problem.kind === 'not-found' && (state === undefined || state === 'recording') ? { kind: 'absent', problem } : { kind: 'failed', problem });
+  const absentOr = (
+    problem: Problem,
+    state: string | undefined,
+  ):
+    | { readonly kind: 'absent'; readonly problem: Problem }
+    | { readonly kind: 'failed'; readonly problem: Problem } =>
+    problem.kind === 'not-found' && (state === undefined || state === 'recording')
+      ? { kind: 'absent', problem }
+      : { kind: 'failed', problem };
 
   /** The graph at two times and the changes between them, read as one: what is drawn is the union of the two neighbourhoods, marked. Until it is read the canvas says it is loading, and one that was read is drawn while it is read again. */
   const syncCompare = (asked: GraphNeighbourhoodRequest, access: Access): void => {
     const from = request.at ?? '';
     const to = request.compare ?? '';
-    const base = JSON.stringify([request.plugin, request.connection, subjectKey(request), from, to, depthOf(access), ui.links, retries.graph]);
+    const base = JSON.stringify([
+      request.plugin,
+      request.connection,
+      subjectKey(request),
+      from,
+      to,
+      depthOf(access),
+      ui.links,
+      retries.graph,
+    ]);
     const kindState = kindStateOf(access, request.resource);
     const shown = base === compareBase && compareView.kind === 'ready';
     // A comparison that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
-    const unanswered = base === compareBase && (compareView.kind === 'failed' || compareView.kind === 'absent' || (compareView.kind === 'loading' && !compareLane.busy()));
-    const key = startable(rereads.compare, compareLane, [base, kindState ?? ''], shown ? 'shown' : unanswered ? 'failed' : 'nothing', told && to === 'live', false, projection.requested);
+    const unanswered =
+      base === compareBase &&
+      (compareView.kind === 'failed' ||
+        compareView.kind === 'absent' ||
+        (compareView.kind === 'loading' && !compareLane.busy()));
+    const key = startable(
+      rereads.compare,
+      compareLane,
+      [base, kindState ?? ''],
+      shown ? 'shown' : unanswered ? 'failed' : 'nothing',
+      told && to === 'live',
+      false,
+      projection.requested,
+    );
     if (key === undefined) {
       return;
     }
@@ -1890,49 +2804,88 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const began = clock.tick();
     const startedAt = rereads.compare.seen;
     // The preference reads the system as it is now: only the end that is now asks for it, while both ends keep the facts a lens or an explicit projection needs.
-    const askedAt = (facts: readonly string[], at: string) => ({ ...asked, at, ...(facts.length === 0 ? {} : { attributes: facts }) });
-    compareLane.start(key, { a: askedAt(earlierAttributes, from), b: askedAt(attributes, later), changes: { target: asked.target, up: depth, down: depth, relationships: [], from, to: later, limit: 0, cursor: '', ...linksAsked() } }, (outcome) => {
-      readingAgain(false);
-      if (outcome.ok) {
-        const before = shown && wasGraph.kind === 'ready' ? sceneNow() : undefined;
-        const data = compareOf(outcome.answer, { a: from, b: to });
-        const settled = outcome.answer.b.settled ?? '';
-        // A comparison that ends now is followed from the instant its later read is complete up to, as the graph is.
-        baseSettled = to === 'live' ? settled : '';
-        compareAnswered = Math.max(compareAnswered, startedAt);
-        compareView = { kind: 'ready', data };
-        recordedStatusRead = recordedStatus;
-        graph = { kind: 'ready', data: { read: data.read, at: from, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
-        projection.receive(data.read);
-        if (to === 'live') {
-          nowMs = millisOf(settled) ?? clock.now();
-        }
-
-        keepSelected(before);
-        follow();
-        if (asked.target.reference !== undefined && data.read.nodes.length > 0) {
-          shared.centred(connectionKey(request), asked.target.reference.address);
-        }
-      } else if (shown && was.kind === 'ready' && wasGraph.kind === 'ready') {
-        compareView = was;
-        graph = { ...wasGraph, stale: problemOf(outcome.error) };
-      } else if (closedForNow(kindState)) {
-        // The host is not reading the kind just now: nothing of that is drawn as a failure, and the comparison is read again when it is.
-        return;
-      } else {
-        const problem = problemOf(outcome.error);
-        compareView = absentOr(problem, kindState);
-        graph = absentOr(problem, kindState);
-      }
-
-      sync();
-      emit();
+    const askedAt = (facts: readonly string[], at: string) => ({
+      ...asked,
+      at,
+      ...(facts.length === 0 ? {} : { attributes: facts }),
     });
+    compareLane.start(
+      key,
+      {
+        a: askedAt(earlierAttributes, from),
+        b: askedAt(attributes, later),
+        changes: {
+          target: asked.target,
+          up: depth,
+          down: depth,
+          relationships: [],
+          from,
+          to: later,
+          limit: 0,
+          cursor: '',
+          ...linksAsked(),
+        },
+      },
+      (outcome) => {
+        readingAgain(false);
+        if (outcome.ok) {
+          const before = shown && wasGraph.kind === 'ready' ? sceneNow() : undefined;
+          const data = compareOf(outcome.answer, { a: from, b: to });
+          const settled = outcome.answer.b.settled ?? '';
+          // A comparison that ends now is followed from the instant its later read is complete up to, as the graph is.
+          baseSettled = to === 'live' ? settled : '';
+          compareAnswered = Math.max(compareAnswered, startedAt);
+          compareView = { kind: 'ready', data };
+          recordedStatusRead = recordedStatus;
+          graph = {
+            kind: 'ready',
+            data: {
+              read: data.read,
+              at: from,
+              liveStatus,
+              readMs: Math.max(0, Math.round(clock.tick() - began)),
+              readAt: instantFromMillis(clock.now()),
+              settled,
+            },
+            stale: undefined,
+          };
+          projection.receive(data.read);
+          if (to === 'live') {
+            nowMs = millisOf(settled) ?? clock.now();
+          }
+
+          keepSelected(before);
+          follow();
+          if (asked.target.reference !== undefined && data.read.nodes.length > 0) {
+            shared.centred(connectionKey(request), asked.target.reference.address);
+          }
+        } else if (shown && was.kind === 'ready' && wasGraph.kind === 'ready') {
+          compareView = was;
+          graph = { ...wasGraph, stale: problemOf(outcome.error) };
+        } else if (closedForNow(kindState)) {
+          // The host is not reading the kind just now: nothing of that is drawn as a failure, and the comparison is read again when it is.
+          return;
+        } else {
+          const problem = problemOf(outcome.error);
+          compareView = absentOr(problem, kindState);
+          graph = absentOr(problem, kindState);
+        }
+
+        sync();
+        emit();
+      },
+    );
   };
 
   /** The versions at the two times of a resource that the comparison marks as changed and that is selected, for the comparison of them. A resource that was replaced is not read: its two versions are of two objects, and the page compares none. */
   const syncCompareDetail = (access: Access): void => {
-    const picked = selection?.kind === 'node' && compareView.kind === 'ready' && compareView.data.marks.nodes.get(selection.id) === 'changed' && !compareView.data.replaced.has(selection.id) ? sceneNow()?.byId.get(selection.id) : undefined;
+    const picked =
+      selection?.kind === 'node' &&
+      compareView.kind === 'ready' &&
+      compareView.data.marks.nodes.get(selection.id) === 'changed' &&
+      !compareView.data.replaced.has(selection.id)
+        ? sceneNow()?.byId.get(selection.id)
+        : undefined;
     if (picked === undefined || request.compare === undefined || access.kind !== 'ready') {
       compareDetailLane.stop();
       compareDetail = { kind: 'idle' };
@@ -1942,9 +2895,26 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const from = request.at ?? '';
     const to = request.compare;
-    const base = JSON.stringify([picked.resource.pluginID, picked.resource.route.connection, picked.id, from, to, retries.details]);
+    const base = JSON.stringify([
+      picked.resource.pluginID,
+      picked.resource.route.connection,
+      picked.id,
+      from,
+      to,
+      retries.details,
+    ]);
     const shown = compareDetail.kind === 'ready' && compareDetailBase === base;
-    const key = startable(rereads.compareDetail, compareDetailLane, [base], shown ? 'shown' : compareDetailBase === base && compareDetail.kind === 'failed' ? 'failed' : 'nothing', told && to === 'live');
+    const key = startable(
+      rereads.compareDetail,
+      compareDetailLane,
+      [base],
+      shown
+        ? 'shown'
+        : compareDetailBase === base && compareDetail.kind === 'failed'
+          ? 'failed'
+          : 'nothing',
+      told && to === 'live',
+    );
     if (key === undefined) {
       return;
     }
@@ -1955,19 +2925,43 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // The comparison joins by address. The selected node comes from the union and its incarnation need not stand at both instants.
-    const target = { pluginID: picked.resource.pluginID, route: { connection: picked.resource.route.connection }, reference: { address: picked.resource.reference.address } };
+    const target = {
+      pluginID: picked.resource.pluginID,
+      route: { connection: picked.resource.route.connection },
+      reference: { address: picked.resource.reference.address },
+    };
     // A read of the versions up to an instant ends just after it, as the inspector's does.
     const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
-    compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) }, foreign: !ownsResource(picked.resource) }, (outcome) => {
-      if (!outcome.ok && !ownsResource(picked.resource) && invalidatesHistoryAccess(outcome.error)) {
-        letGoOfForeign();
-      } else {
-        compareDetail = outcome.ok ? { kind: 'ready', before: outcome.answer[0].versions[0], after: outcome.answer[1]?.versions[0] } : shown ? compareDetail : { kind: 'failed' };
-      }
+    compareDetailLane.start(
+      key,
+      {
+        at: { target, limit: 1, to: upTo(from) },
+        newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) },
+        foreign: !ownsResource(picked.resource),
+      },
+      (outcome) => {
+        if (
+          !outcome.ok &&
+          !ownsResource(picked.resource) &&
+          invalidatesHistoryAccess(outcome.error)
+        ) {
+          letGoOfForeign();
+        } else {
+          compareDetail = outcome.ok
+            ? {
+                kind: 'ready',
+                before: outcome.answer[0].versions[0],
+                after: outcome.answer[1]?.versions[0],
+              }
+            : shown
+              ? compareDetail
+              : { kind: 'failed' };
+        }
 
-      sync();
-      emit();
-    });
+        sync();
+        emit();
+      },
+    );
   };
 
   /** The preset of the range that is in force: the person's choice where the history is old enough for it, else all of it. */
@@ -1979,7 +2973,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncAxis = (access: Access): void => {
     // The axis collapsed to its readout draws no bars and no bands, so a page that shows now reads nothing for it, for a signal or at all: each part is read once when the axis is shown. A time in the past is not read again for a signal, and its bands are the banner's and the
     // canvas's too, so they are read while the axis is collapsed and its bars are not (below).
-    if (access.kind !== 'ready' || request.resource === undefined || request.view !== 'explore' || (ui.axisHidden && request.at === undefined)) {
+    if (
+      access.kind !== 'ready' ||
+      request.resource === undefined ||
+      request.view !== 'explore' ||
+      (ui.axisHidden && request.at === undefined)
+    ) {
       coverageLane.stop();
       changesLane.stop();
       coverage = IDLE_COVERAGE;
@@ -1999,10 +2998,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // (and ready) until it answers, unless the person asked again, which the strip says. What is held is read again when the host says the history changed and the page shows now. The host scopes the changes of a range to the resources of the neighbourhood, so when the graph
     // is read again at the same time the read waits for its answer: if the resources are the same only what came after what is held is read and joined to it, and if they are not (a resource came or went) the whole range is read, since a resource that came has changes from
     // before. The whole range is read too when what came after cannot be joined. A range that was cut is not read again by a signal: what came after it would not be in it.
-    const rangeId = JSON.stringify([request.plugin, request.connection, subjectKey(request), depth, ui.links, preset]);
+    const rangeId = JSON.stringify([
+      request.plugin,
+      request.connection,
+      subjectKey(request),
+      depth,
+      ui.links,
+      preset,
+    ]);
     const readId = JSON.stringify([rangeId, retries.changes, epoch]);
     // The resources the changes are scoped to: those of the graph that shows now, or of the later end of a comparison that ends now (the graph of a comparison is the union of two times, which is no scope of the later one).
-    const members = graph.kind !== 'ready' ? '' : request.at === undefined ? membersOf(graph.data.read) : request.compare === 'live' && compareView.kind === 'ready' ? compareView.data.members : '';
+    const members =
+      graph.kind !== 'ready'
+        ? ''
+        : request.at === undefined
+          ? membersOf(graph.data.read)
+          : request.compare === 'live' && compareView.kind === 'ready'
+            ? compareView.data.members
+            : '';
     let held = changes.state === 'ready' && changes.read === readId ? changes : undefined;
     if (held?.members === '' && members !== '') {
       // The graph came after the changes: it is what they were read against, or near enough that a graph that differs from it later is a resource that came or went.
@@ -2010,15 +3023,33 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       held = changes;
     }
 
-    const asked: GraphChangesRequest = { target: { ...target, reference: { address: request.resource } }, up: depth, down: depth, relationships: [], from: range.from, to: range.to, limit: CHANGES_PAGE, cursor: '', ...linksAsked() };
+    const asked: GraphChangesRequest = {
+      target: { ...target, reference: { address: request.resource } },
+      up: depth,
+      down: depth,
+      relationships: [],
+      from: range.from,
+      to: range.to,
+      limit: CHANGES_PAGE,
+      cursor: '',
+      ...linksAsked(),
+    };
     const turn = rereads.changes;
     // What came after the held changes is read once a read of the graph that began after their last read has answered, so that it is known whether a resource came or went; and the graph's reads that follow do not hold it back, however fast the signals come.
     const caughtUp = !(graph.kind === 'ready' && graphLane.busy()) || graphAnswered > turn.seen;
     // The same for a comparison that ends now: its later read says which resources the changes are scoped to.
     const compareCaughtUp = !compareLane.busy() || compareAnswered > turn.seen;
-    const again = follows && !changesLane.busy() && signals > turn.seen && caughtUp && compareCaughtUp;
+    const again =
+      follows && !changesLane.busy() && signals > turn.seen && caughtUp && compareCaughtUp;
     // A resource came or went since the held changes were read: the host scoped them to the resources of the neighbourhood then, and a resource that came has changes from before. The whole range is read, whether or not another signal came, and what is held stays drawn.
-    const moved = follows && !changesLane.busy() && held !== undefined && !held.cut && held.members !== '' && members !== '' && held.members !== members;
+    const moved =
+      follows &&
+      !changesLane.busy() &&
+      held !== undefined &&
+      !held.cut &&
+      held.members !== '' &&
+      members !== '' &&
+      held.members !== members;
     if (held !== undefined && moved) {
       changes = { ...held, read: '' };
       held = undefined;
@@ -2030,8 +3061,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       changes = IDLE_CHANGES;
     } else if (held === undefined) {
       // A whole read of what was held is asked again by the next signal. So is one that failed, or that the host was not reading the kind for just now and that waits: for any signal the page is told of.
-      const unanswered = changes.read === readId && (changes.state === 'failed' || (changes.state === 'loading' && !changesLane.busy()));
-      if ((changes.state === 'ready' && (again || moved)) || (unanswered && told && signals > turn.seen)) {
+      const unanswered =
+        changes.read === readId &&
+        (changes.state === 'failed' || (changes.state === 'loading' && !changesLane.busy()));
+      if (
+        (changes.state === 'ready' && (again || moved)) ||
+        (unanswered && told && signals > turn.seen)
+      ) {
         turn.times += 1;
       }
 
@@ -2039,9 +3075,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       if (changesLane.key() !== key) {
         turn.seen = signals;
         const sameRange = changes.range === rangeId && changes.state !== 'idle';
-        const background = sameRange && changes.state === 'ready' && changes.retried === retries.changes;
+        const background =
+          sameRange && changes.state === 'ready' && changes.retried === retries.changes;
         if (!background) {
-          changes = sameRange ? { ...changes, state: 'loading', read: readId, retried: retries.changes } : { ...IDLE_CHANGES, state: 'loading', range: rangeId, read: readId, retried: retries.changes };
+          changes = sameRange
+            ? { ...changes, state: 'loading', read: readId, retried: retries.changes }
+            : {
+                ...IDLE_CHANGES,
+                state: 'loading',
+                range: rangeId,
+                read: readId,
+                retried: retries.changes,
+              };
         }
 
         changesLane.start(key, { request: asked, pages: CHANGES_PAGES }, (outcome) => {
@@ -2064,61 +3109,133 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       turn.times += 1;
       turn.seen = signals;
       const tail = held.settled !== '';
-      changesLane.start(JSON.stringify([readId, turn.times]), { request: tail ? { ...asked, from: held.settled, to: '' } : asked, pages: tail ? 1 : CHANGES_PAGES }, (outcome) => {
-        // A read again that fails leaves what is held: the next signal asks again.
-        if (outcome.ok) {
-          const joined = tail ? joinTail(held.entries, held.settled, outcome.answer.pages, outcome.answer.cut, GRAPH_KIT) : undefined;
-          if (!tail) {
-            changes = wholeChanges(outcome.answer, rangeId, readId, held.retried, members);
-          } else if (joined === undefined) {
-            // What came after cannot be joined to what is held: the whole range is read, and what is held stays drawn until it answers.
-            turn.times += 1;
-            changes = { ...held, read: '' };
-          } else {
-            changes = heldChanges(joined.entries, { cut: false, scanCut: held.scanCut || joined.scanCut, range: rangeId, read: readId, settled: joined.settled, retried: held.retried, members: held.members });
+      changesLane.start(
+        JSON.stringify([readId, turn.times]),
+        {
+          request: tail ? { ...asked, from: held.settled, to: '' } : asked,
+          pages: tail ? 1 : CHANGES_PAGES,
+        },
+        (outcome) => {
+          // A read again that fails leaves what is held: the next signal asks again.
+          if (outcome.ok) {
+            const joined = tail
+              ? joinTail(
+                  held.entries,
+                  held.settled,
+                  outcome.answer.pages,
+                  outcome.answer.cut,
+                  GRAPH_KIT,
+                )
+              : undefined;
+            if (!tail) {
+              changes = wholeChanges(outcome.answer, rangeId, readId, held.retried, members);
+            } else if (joined === undefined) {
+              // What came after cannot be joined to what is held: the whole range is read, and what is held stays drawn until it answers.
+              turn.times += 1;
+              changes = { ...held, read: '' };
+            } else {
+              changes = heldChanges(joined.entries, {
+                cut: false,
+                scanCut: held.scanCut || joined.scanCut,
+                range: rangeId,
+                read: readId,
+                settled: joined.settled,
+                retried: held.retried,
+                members: held.members,
+              });
+            }
           }
-        }
 
-        sync();
-        emit();
-      });
+          sync();
+          emit();
+        },
+      );
     }
 
     // The populations in view come from the neighbourhood once it is read: the kinds and scopes of what is drawn. Until then, and when it could not be read, the resource's own population stands for them, so the axis can be used to move to a time
     // when the resource was there.
     // The coverage is of this connection: a resource of another connection or plugin that a link brought (or a stub, which stands for no resource) is no population of it.
-    const { units, cut } = coverageUnitsOf(graph.kind === 'ready'
-      ? graph.data.read.nodes.flatMap(({ resource, stub }) => (stub === undefined && resource.reference !== undefined && resource.reference !== null && resource.pluginID === request.plugin && resource.route.connection === request.connection ? [resource.reference.address] : []))
-      : [request.resource]);
-    const coverageBase = JSON.stringify([request.plugin, request.connection, preset, units, retries.coverage]);
-    const shown = coverage.base === coverageBase && (coverage.state === 'ready' || coverage.state === 'too-many-gaps');
+    const { units, cut } = coverageUnitsOf(
+      graph.kind === 'ready'
+        ? graph.data.read.nodes.flatMap(({ resource, stub }) =>
+            stub === undefined &&
+            resource.reference !== undefined &&
+            resource.reference !== null &&
+            resource.pluginID === request.plugin &&
+            resource.route.connection === request.connection
+              ? [resource.reference.address]
+              : [],
+          )
+        : [request.resource],
+    );
+    const coverageBase = JSON.stringify([
+      request.plugin,
+      request.connection,
+      preset,
+      units,
+      retries.coverage,
+    ]);
+    const shown =
+      coverage.base === coverageBase &&
+      (coverage.state === 'ready' || coverage.state === 'too-many-gaps');
     // A read of the bands that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
-    const coverageUnanswered = coverage.base === coverageBase && (coverage.state === 'failed' || (coverage.state === 'loading' && !coverageLane.busy()));
-    const coverageKey = startable(rereads.coverage, coverageLane, [coverageBase], shown ? 'shown' : coverageUnanswered ? 'failed' : 'nothing', follows);
+    const coverageUnanswered =
+      coverage.base === coverageBase &&
+      (coverage.state === 'failed' || (coverage.state === 'loading' && !coverageLane.busy()));
+    const coverageKey = startable(
+      rereads.coverage,
+      coverageLane,
+      [coverageBase],
+      shown ? 'shown' : coverageUnanswered ? 'failed' : 'nothing',
+      follows,
+    );
     if (coverageKey !== undefined) {
-      coverage = shown ? coverage : { state: 'loading', bands: coverage.bands, unitsCut: cut, base: coverageBase };
-      coverageLane.start(coverageKey, { target, units, from: range.from, to: range.to }, (outcome) => {
-        if (!outcome.ok) {
-          if (!shown && closedForNow(centreKind)) {
-            return;
+      coverage = shown
+        ? coverage
+        : { state: 'loading', bands: coverage.bands, unitsCut: cut, base: coverageBase };
+      coverageLane.start(
+        coverageKey,
+        { target, units, from: range.from, to: range.to },
+        (outcome) => {
+          if (!outcome.ok) {
+            if (!shown && closedForNow(centreKind)) {
+              return;
+            }
+
+            coverage = shown
+              ? coverage
+              : { state: 'failed', bands: undefined, unitsCut: cut, base: coverageBase };
+          } else {
+            const bands = observedBandsOf({
+              coverage: outcome.answer,
+              range,
+              recordStart: parseInstant(access.historyStart),
+              kindName,
+            });
+            coverage =
+              bands === undefined && outcome.answer.truncation.truncated
+                ? { state: 'too-many-gaps', bands: undefined, unitsCut: cut, base: coverageBase }
+                : { state: 'ready', bands, unitsCut: cut, base: coverageBase };
           }
 
-          coverage = shown ? coverage : { state: 'failed', bands: undefined, unitsCut: cut, base: coverageBase };
-        } else {
-          const bands = observedBandsOf({ coverage: outcome.answer, range, recordStart: parseInstant(access.historyStart), kindName });
-          coverage = bands === undefined && outcome.answer.truncation.truncated ? { state: 'too-many-gaps', bands: undefined, unitsCut: cut, base: coverageBase } : { state: 'ready', bands, unitsCut: cut, base: coverageBase };
-        }
-
-        sync();
-        emit();
-      });
+          sync();
+          emit();
+        },
+      );
     }
   };
 
   /** A selection that is no longer drawn (another read, a filter that left it out) is no selection. */
   const syncSelection = (): void => {
     const now = sceneNow();
-    if (graph.kind === 'ready' && selection !== undefined && now !== undefined && !(selection.kind === 'node' ? now.nodes.some((node) => node.id === selection?.id) : now.edges.some((edge) => edge.id === selection?.id))) {
+    if (
+      graph.kind === 'ready' &&
+      selection !== undefined &&
+      now !== undefined &&
+      !(selection.kind === 'node'
+        ? now.nodes.some((node) => node.id === selection?.id)
+        : now.edges.some((edge) => edge.id === selection?.id))
+    ) {
       selection = undefined;
       remember();
     }
@@ -2130,9 +3247,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const syncDetails = (access: Access): void => {
     const now = sceneNow();
-    const picked = selection?.kind === 'node' && now !== undefined ? now.byId.get(selection.id) : undefined;
+    const picked =
+      selection?.kind === 'node' && now !== undefined ? now.byId.get(selection.id) : undefined;
     // A resource that a relationship only names has no state at the time shown: there is nothing to read, and the inspector says so.
-    if (access.kind !== 'ready' || picked === undefined || picked.unresolved || graph.kind !== 'ready' || request.compare !== undefined) {
+    if (
+      access.kind !== 'ready' ||
+      picked === undefined ||
+      picked.unresolved ||
+      graph.kind !== 'ready' ||
+      request.compare !== undefined
+    ) {
       detailsLane.stop();
       details = undefined;
       detailsBase = '';
@@ -2141,11 +3265,31 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const at = graph.data.at;
     // What is said of the resource is read again when the host says the history changed, while the page shows now, and what was said stays until it is: a resource that changed is not known by the graph, which holds none of what is recorded of it.
-    const base = JSON.stringify([picked.resource.pluginID, picked.resource.route.connection, picked.id, at ?? null, picked.state, retries.details]);
+    const base = JSON.stringify([
+      picked.resource.pluginID,
+      picked.resource.route.connection,
+      picked.id,
+      at ?? null,
+      picked.state,
+      retries.details,
+    ]);
     const shown = details?.kind === 'ready' && detailsBase === base;
     const asking = detailsAsk && detailsBase === base;
     detailsAsk = false;
-    const key = startable(rereads.details, detailsLane, [base], shown ? 'shown' : detailsBase === base && (details?.kind === 'failed' || (details?.kind === 'loading' && !detailsLane.busy())) ? 'failed' : 'nothing', told && at === undefined, false, asking);
+    const key = startable(
+      rereads.details,
+      detailsLane,
+      [base],
+      shown
+        ? 'shown'
+        : detailsBase === base &&
+            (details?.kind === 'failed' || (details?.kind === 'loading' && !detailsLane.busy()))
+          ? 'failed'
+          : 'nothing',
+      told && at === undefined,
+      false,
+      asking,
+    );
     if (key === undefined) {
       return;
     }
@@ -2153,31 +3297,60 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     detailsBase = base;
     const point = at === undefined ? undefined : parseInstant(at);
     // The versions of a resource are the history of the connection that holds it, which is not this page's when a link brought it from another.
-    const target = { pluginID: picked.resource.pluginID, route: { connection: picked.resource.route.connection }, reference: picked.resource.reference };
+    const target = {
+      pluginID: picked.resource.pluginID,
+      route: { connection: picked.resource.route.connection },
+      reference: picked.resource.reference,
+    };
     if (!shown) {
       details = { kind: 'loading' };
     }
 
     // Only the read at the selected instant is about that object. A different object can hold the address now.
-    const newest = picked.state === 'live' ? undefined : { target: { ...target, reference: { address: target.reference.address } }, limit: 1 };
-    detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest, foreign: !ownsResource(picked.resource) }, (outcome) => {
-      if (!outcome.ok && ownsResource(picked.resource) && !shown && closedForNow(kindStateOf(access, picked.resource.reference.address))) {
-        return;
-      }
+    const newest =
+      picked.state === 'live'
+        ? undefined
+        : { target: { ...target, reference: { address: target.reference.address } }, limit: 1 };
+    detailsLane.start(
+      key,
+      {
+        at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 },
+        newest,
+        foreign: !ownsResource(picked.resource),
+      },
+      (outcome) => {
+        if (
+          !outcome.ok &&
+          ownsResource(picked.resource) &&
+          !shown &&
+          closedForNow(kindStateOf(access, picked.resource.reference.address))
+        ) {
+          return;
+        }
 
-      if (!outcome.ok && !ownsResource(picked.resource) && invalidatesHistoryAccess(outcome.error)) {
-        letGoOfForeign();
-      } else if (!outcome.ok) {
-        details = shown ? details : { kind: 'failed' };
-      } else {
-        const [versions, newest] = outcome.answer;
-        detailsVersion = JSON.stringify(versions.versions[0] ?? null);
-        details = detailsOf(at, versions.versions, newest?.versions[0], [versions, newest].some((read) => read?.truncation.causes.includes('scan') === true));
-      }
+        if (
+          !outcome.ok &&
+          !ownsResource(picked.resource) &&
+          invalidatesHistoryAccess(outcome.error)
+        ) {
+          letGoOfForeign();
+        } else if (!outcome.ok) {
+          details = shown ? details : { kind: 'failed' };
+        } else {
+          const [versions, newest] = outcome.answer;
+          detailsVersion = JSON.stringify(versions.versions[0] ?? null);
+          details = detailsOf(
+            at,
+            versions.versions,
+            newest?.versions[0],
+            [versions, newest].some((read) => read?.truncation.causes.includes('scan') === true),
+          );
+        }
 
-      sync();
-      emit();
-    });
+        sync();
+        emit();
+      },
+    );
   };
 
   const syncFinder = (access: Access): void => {
@@ -2221,7 +3394,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // The list is of one search: the connection, the kind, the start of the name, whether the removed resources are in it and the time. Another search starts the list again; the next page of the same one is added to it.
     // The one switch of the removed resources says what is drawn and what is found.
     const removed = ui.showRemoved;
-    const base = JSON.stringify([request.plugin, request.connection, type, finderQuery, request.at ?? null, removed]);
+    const base = JSON.stringify([
+      request.plugin,
+      request.connection,
+      type,
+      finderQuery,
+      request.at ?? null,
+      removed,
+    ]);
     if (base !== finderBase) {
       finderBase = base;
       finderCursor = '';
@@ -2233,11 +3413,22 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // next page was, is asked again for the next signal. A page that is not held (another search, the next page) is asked for as it is.
     const parts = [base, finderCursor, retries.finder];
     const held = JSON.stringify(parts);
-    const holds = finderResults.kind === 'ready' && finderResults.more.kind !== 'failed' && finderHeld === held;
-    const failed = finderResults.kind === 'failed' || (finderResults.kind === 'ready' && finderResults.more.kind === 'failed');
+    const holds =
+      finderResults.kind === 'ready' && finderResults.more.kind !== 'failed' && finderHeld === held;
+    const failed =
+      finderResults.kind === 'failed' ||
+      (finderResults.kind === 'ready' && finderResults.more.kind === 'failed');
     const asking = finderAsk && holds && request.at === undefined && !findLane.busy();
     finderAsk = false;
-    const key = startable(rereads.find, findLane, parts, holds ? 'shown' : failed ? 'failed' : 'nothing', told && request.at === undefined, false, asking);
+    const key = startable(
+      rereads.find,
+      findLane,
+      parts,
+      holds ? 'shown' : failed ? 'failed' : 'nothing',
+      told && request.at === undefined,
+      false,
+      asking,
+    );
     if (key === undefined) {
       return;
     }
@@ -2245,12 +3436,29 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // A read again is the search from its first match, in one read as long as the list is (at most what one read holds), whatever pages the person had read: what is drawn stays until it answers, and its next page is the one that answer gives.
     const again = holds;
     const listed = finderResults.kind === 'ready' ? finderResults.found.length : 0;
-    const before = !again && finderCursor !== '' && finderResults.kind === 'ready' ? finderResults : undefined;
+    const before =
+      !again && finderCursor !== '' && finderResults.kind === 'ready' ? finderResults : undefined;
     if (!again) {
-      finderResults = before === undefined ? { kind: 'loading' } : { ...before, more: finderAuto ? { kind: 'looking', pages: finderRound.pages } : { kind: 'reading' } };
+      finderResults =
+        before === undefined
+          ? { kind: 'loading' }
+          : {
+              ...before,
+              more: finderAuto
+                ? { kind: 'looking', pages: finderRound.pages }
+                : { kind: 'reading' },
+            };
     }
 
-    const asked = { target: { pluginID: request.plugin, route: { connection: request.connection } }, type, prefix: finderQuery, at: request.at ?? '', limit: again ? Math.min(FIND_READ, Math.max(FIND_PAGE, listed)) : FIND_PAGE, cursor: again ? '' : finderCursor, includeRemoved: removed };
+    const asked = {
+      target: { pluginID: request.plugin, route: { connection: request.connection } },
+      type,
+      prefix: finderQuery,
+      at: request.at ?? '',
+      limit: again ? Math.min(FIND_READ, Math.max(FIND_PAGE, listed)) : FIND_PAGE,
+      cursor: again ? '' : finderCursor,
+      includeRemoved: removed,
+    };
     findLane.start(key, asked, (outcome) => {
       finderAuto = false;
       if (outcome.ok) {
@@ -2259,18 +3467,35 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const scanCut = page.truncation.causes.includes('scan');
         finderNext = page.next;
         finderHeld = held;
-        finderRound = again ? { pages: 1, gained: found.length } : { pages: finderRound.pages + 1, gained: finderRound.gained + page.matches.length };
+        finderRound = again
+          ? { pages: 1, gained: found.length }
+          : { pages: finderRound.pages + 1, gained: finderRound.gained + page.matches.length };
         const more = moreOf(page.next, found.length);
         // A page that the history's bound on its work ended holds few matches or none, and has a next: the finder reads the next page by itself, up to a few, so that nobody presses a button for each one; then it stops and says so. A read again is one read, and says that it was cut.
-        const goOn = !again && more.kind === 'available' && scanCut && finderRound.gained < FIND_PAGE && finderRound.pages < FIND_ROUND_PAGES;
-        finderResults = { kind: 'ready', found, more: goOn ? { kind: 'looking', pages: finderRound.pages } : more, coverage: page.coverage, scanCut, pages: finderRound.pages };
+        const goOn =
+          !again &&
+          more.kind === 'available' &&
+          scanCut &&
+          finderRound.gained < FIND_PAGE &&
+          finderRound.pages < FIND_ROUND_PAGES;
+        finderResults = {
+          kind: 'ready',
+          found,
+          more: goOn ? { kind: 'looking', pages: finderRound.pages } : more,
+          coverage: page.coverage,
+          scanCut,
+          pages: finderRound.pages,
+        };
         if (goOn) {
           finderCursor = page.next;
           finderAuto = true;
         }
       } else if (!again) {
         const problem = problemOf(outcome.error);
-        finderResults = before === undefined ? { kind: 'failed', problem } : { ...before, more: { kind: 'failed', problem } };
+        finderResults =
+          before === undefined
+            ? { kind: 'failed', problem }
+            : { ...before, more: { kind: 'failed', problem } };
       }
 
       // A read again that fails leaves the list: the next signal asks again. A signal that came while this read ran is one more read, which `sync` starts.
@@ -2283,7 +3508,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncGone = (access: Access): void => {
     const drawn = sceneNow();
     const centre = drawn === undefined ? undefined : drawn.byId.get(drawn.centreId);
-    if (access.kind !== 'ready' || graph.kind !== 'ready' || centre === undefined || centre.unresolved || centre.state === 'live') {
+    if (
+      access.kind !== 'ready' ||
+      graph.kind !== 'ready' ||
+      centre === undefined ||
+      centre.unresolved ||
+      centre.state === 'live'
+    ) {
       goneLane.stop();
       gone = { kind: 'idle' };
       return;
@@ -2297,25 +3528,47 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // What was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
-    const key = startable(rereads.gone, goneLane, [request.plugin, request.connection, centre.id, retries.details], gone.kind === 'failed' || (gone.kind === 'loading' && !goneLane.busy()) ? 'failed' : 'nothing', told);
+    const key = startable(
+      rereads.gone,
+      goneLane,
+      [request.plugin, request.connection, centre.id, retries.details],
+      gone.kind === 'failed' || (gone.kind === 'loading' && !goneLane.busy())
+        ? 'failed'
+        : 'nothing',
+      told,
+    );
     if (key === undefined) {
       return;
     }
 
     gone = { kind: 'loading' };
-    goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: centre.resource.reference.address } }, limit: 1 }, (outcome) => {
-      if (!outcome.ok && closedForNow(kindStateOf(access, centre.resource.reference.address))) {
-        return;
-      }
+    goneLane.start(
+      key,
+      {
+        target: {
+          pluginID: request.plugin,
+          route: { connection: request.connection },
+          reference: { address: centre.resource.reference.address },
+        },
+        limit: 1,
+      },
+      (outcome) => {
+        if (!outcome.ok && closedForNow(kindStateOf(access, centre.resource.reference.address))) {
+          return;
+        }
 
-      gone = outcome.ok ? { kind: 'ready', gone: goneOf(outcome.answer.versions[0]) } : { kind: 'failed' };
-      emit();
-    });
+        gone = outcome.ok
+          ? { kind: 'ready', gone: goneOf(outcome.answer.versions[0]) }
+          : { kind: 'failed' };
+        emit();
+      },
+    );
   };
 
   /** The versions of the resource the History view is about, a page at a time, and the stretches in which its kind was not observed, which the list draws in place among them. Nothing is read while another view is shown. */
   const syncHistory = (access: Access): void => {
-    const subject = request.view === 'history' && access.kind === 'ready' ? request.resource : undefined;
+    const subject =
+      request.view === 'history' && access.kind === 'ready' ? request.resource : undefined;
     if (subject === undefined) {
       historyLane.stop();
       gapsLane.stop();
@@ -2345,70 +3598,125 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const drawn: Drawn =
       versions.kind === 'ready' && versions.more.kind !== 'failed'
         ? 'shown'
-        : versions.kind === 'failed' || versions.kind === 'absent' || (versions.kind === 'ready' && versions.more.kind === 'failed') || (versions.kind === 'loading' && !historyLane.busy())
+        : versions.kind === 'failed' ||
+            versions.kind === 'absent' ||
+            (versions.kind === 'ready' && versions.more.kind === 'failed') ||
+            (versions.kind === 'loading' && !historyLane.busy())
           ? 'failed'
           : 'nothing';
-    const versionsKey = startable(rereads.history, historyLane, [base, historyCursor, retries.history, kindState ?? ''], drawn, told);
+    const versionsKey = startable(
+      rereads.history,
+      historyLane,
+      [base, historyCursor, retries.history, kindState ?? ''],
+      drawn,
+      told,
+    );
     if (versionsKey !== undefined) {
       const again = drawn === 'shown' && rereads.history.times !== times;
-      const before = !again && historyCursor !== '' && versions.kind === 'ready' ? versions : undefined;
+      const before =
+        !again && historyCursor !== '' && versions.kind === 'ready' ? versions : undefined;
       if (!again) {
-        versions = before === undefined ? { kind: 'loading' } : { ...before, more: { kind: 'reading' } };
+        versions =
+          before === undefined ? { kind: 'loading' } : { ...before, more: { kind: 'reading' } };
       }
 
-      historyLane.start(versionsKey, { target: { ...target, reference: { address: subject } }, limit: HISTORY_PAGE, cursor: again ? '' : historyCursor }, (outcome) => {
-        if (again) {
-          // A read again that fails leaves the list: the next signal asks again.
-          if (outcome.ok && versions.kind === 'ready') {
-            const whole = historyCursor === '';
+      historyLane.start(
+        versionsKey,
+        {
+          target: { ...target, reference: { address: subject } },
+          limit: HISTORY_PAGE,
+          cursor: again ? '' : historyCursor,
+        },
+        (outcome) => {
+          if (again) {
+            // A read again that fails leaves the list: the next signal asks again.
+            if (outcome.ok && versions.kind === 'ready') {
+              const whole = historyCursor === '';
+              const page = outcome.answer;
+              const joined = joinVersions(versions.versions, page.versions, whole, GRAPH_KIT);
+              const more: VersionsMore = whole
+                ? page.next === ''
+                  ? { kind: 'end' }
+                  : { kind: 'available' }
+                : versions.more;
+              const scanCut = versions.scanCut || page.truncation.causes.includes('scan');
+              if (whole) {
+                historyNext = page.next;
+              }
+
+              if (
+                joined !== versions.versions ||
+                more.kind !== versions.more.kind ||
+                scanCut !== versions.scanCut
+              ) {
+                versions = { kind: 'ready', versions: joined, more, scanCut };
+              }
+            }
+          } else if (outcome.ok) {
             const page = outcome.answer;
-            const joined = joinVersions(versions.versions, page.versions, whole, GRAPH_KIT);
-            const more: VersionsMore = whole ? (page.next === '' ? { kind: 'end' } : { kind: 'available' }) : versions.more;
-            const scanCut = versions.scanCut || page.truncation.causes.includes('scan');
-            if (whole) {
-              historyNext = page.next;
+            historyNext = page.next;
+            versions = {
+              kind: 'ready',
+              versions: [...(before?.versions ?? []), ...page.versions],
+              more: page.next === '' ? { kind: 'end' } : { kind: 'available' },
+              scanCut: (before?.scanCut ?? false) || page.truncation.causes.includes('scan'),
+            };
+          } else {
+            const problem = problemOf(outcome.error);
+            if (before === undefined && closedForNow(kindState)) {
+              // The host is not reading the kind just now: nothing of that is drawn as a failure, and the list is read again when it is.
+              return;
             }
 
-            if (joined !== versions.versions || more.kind !== versions.more.kind || scanCut !== versions.scanCut) {
-              versions = { kind: 'ready', versions: joined, more, scanCut };
-            }
-          }
-        } else if (outcome.ok) {
-          const page = outcome.answer;
-          historyNext = page.next;
-          versions = { kind: 'ready', versions: [...(before?.versions ?? []), ...page.versions], more: page.next === '' ? { kind: 'end' } : { kind: 'available' }, scanCut: (before?.scanCut ?? false) || page.truncation.causes.includes('scan') };
-        } else {
-          const problem = problemOf(outcome.error);
-          if (before === undefined && closedForNow(kindState)) {
-            // The host is not reading the kind just now: nothing of that is drawn as a failure, and the list is read again when it is.
-            return;
+            versions =
+              before === undefined
+                ? absentOr(problem, kindState)
+                : { ...before, more: { kind: 'failed', problem } };
           }
 
-          versions = before === undefined ? absentOr(problem, kindState) : { ...before, more: { kind: 'failed', problem } };
-        }
-
-        sync();
-        emit();
-      });
+          sync();
+          emit();
+        },
+      );
     }
 
     // The gaps are read again when the host says what it records changed, which is when a kind stops or starts to be observed, and the last ones stay until they are. Gaps that were refused or failed are asked again for the next signal, and when the host is not reading the kind
     // just now they wait for it.
-    const gapsKey = startable(rereads.gaps, gapsLane, [base, retries.gaps, epoch], gaps.kind === 'failed' || (gaps.kind === 'loading' && !gapsLane.busy()) ? 'failed' : 'nothing', told);
+    const gapsKey = startable(
+      rereads.gaps,
+      gapsLane,
+      [base, retries.gaps, epoch],
+      gaps.kind === 'failed' || (gaps.kind === 'loading' && !gapsLane.busy())
+        ? 'failed'
+        : 'nothing',
+      told,
+    );
     if (gapsKey !== undefined && !(gaps.kind === 'ready' && !told)) {
       const shownGaps = gaps.kind === 'ready';
       if (!shownGaps) {
         gaps = { kind: 'loading' };
       }
 
-      gapsLane.start(gapsKey, { target, units: coverageUnitsOf([subject]).units, from: '', to: '' }, (outcome) => {
-        if (!outcome.ok && !shownGaps && closedForNow(kindState)) {
-          return;
-        }
+      gapsLane.start(
+        gapsKey,
+        { target, units: coverageUnitsOf([subject]).units, from: '', to: '' },
+        (outcome) => {
+          if (!outcome.ok && !shownGaps && closedForNow(kindState)) {
+            return;
+          }
 
-        gaps = outcome.ok ? { kind: 'ready', spans: gapSpansOf(outcome.answer), cut: outcome.answer.truncation.truncated } : shownGaps ? gaps : { kind: 'failed' };
-        emit();
-      });
+          gaps = outcome.ok
+            ? {
+                kind: 'ready',
+                spans: gapSpansOf(outcome.answer),
+                cut: outcome.answer.truncation.truncated,
+              }
+            : shownGaps
+              ? gaps
+              : { kind: 'failed' };
+          emit();
+        },
+      );
     }
   };
 
@@ -2424,7 +3732,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncActions = (access: Access): void => {
     const address = request.resource;
     const entry = selectedEntryOf(rowsNow(access));
-    const incarnation = entry === undefined ? undefined : (entry.kind === 'removal' ? entry.last : entry.version).incarnation;
+    const incarnation =
+      entry === undefined
+        ? undefined
+        : (entry.kind === 'removal' ? entry.last : entry.version).incarnation;
     if (address === undefined || incarnation === undefined || incarnation === '') {
       clearActions(incarnation === '' ? UNAVAILABLE_ACTIONS : IDLE_ACTIONS);
       return;
@@ -2435,7 +3746,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (base !== actionsBase || recordingChanged) {
       // A recording signal can change what the connection may read. Drop its pages and cursors, even while browsing older runs.
       // A completed empty list can stay visible until the new answer: it holds no runs from that recording epoch.
-      clearActions(recordingChanged && actions.kind === 'ready' && actions.runs.length === 0 ? actions : IDLE_ACTIONS);
+      clearActions(
+        recordingChanged && actions.kind === 'ready' && actions.runs.length === 0
+          ? actions
+          : IDLE_ACTIONS,
+      );
       actionsBase = base;
       actionsEpoch = epoch;
     } else if (actionsLane.busy()) {
@@ -2446,7 +3761,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const before = actions.kind === 'ready' ? actions : undefined;
     const unfinished = actions.kind === 'idle' || actions.kind === 'loading';
     // While reading older pages, ordinary data signals leave the list and its cursor in place. Only an explicit refresh replaces that list.
-    if (wanted === undefined && !unfinished && !recordingChanged && (!told || actionsSeen === signals || before?.browsing === true)) {
+    if (
+      wanted === undefined &&
+      !unfinished &&
+      !recordingChanged &&
+      (!told || actionsSeen === signals || before?.browsing === true)
+    ) {
       return;
     }
 
@@ -2458,42 +3778,61 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
     } else {
       actionsSeen = signals;
-      actions = before === undefined ? { kind: 'loading' } : { ...before, more: before.more === 'reading' ? 'available' : before.more, refresh: 'reading' };
+      actions =
+        before === undefined
+          ? { kind: 'loading' }
+          : {
+              ...before,
+              more: before.more === 'reading' ? 'available' : before.more,
+              refresh: 'reading',
+            };
     }
 
-    actionsLane.start(base, {
-      target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address, incarnation } },
-      limit: ACTION_RUNS_PAGE,
-      cursor: append ? actionsNext : '',
-    }, (outcome) => {
-      if (outcome.ok) {
-        const { runs, next } = outcome.answer;
-        if (next === '') {
+    actionsLane.start(
+      base,
+      {
+        target: {
+          pluginID: request.plugin,
+          route: { connection: request.connection },
+          reference: { address, incarnation },
+        },
+        limit: ACTION_RUNS_PAGE,
+        cursor: append ? actionsNext : '',
+      },
+      (outcome) => {
+        if (outcome.ok) {
+          const { runs, next } = outcome.answer;
+          if (next === '') {
+            actionsRequested = undefined;
+          }
+
+          actionsNext = next;
+          actions = {
+            kind: 'ready',
+            runs: append && before !== undefined ? [...before.runs, ...runs] : runs,
+            more: next === '' ? 'end' : 'available',
+            browsing: append,
+            refresh: append ? (before?.refresh ?? 'idle') : 'idle',
+          };
+        } else if (before !== undefined && !invalidatesHistoryAccess(outcome.error)) {
+          actions = append
+            ? { ...before, more: 'failed' }
+            : {
+                ...before,
+                more: before.more === 'reading' ? 'available' : before.more,
+                refresh: 'failed',
+              };
+        } else {
+          // A refusal may mean the earlier pages are no longer readable. Do not show them or disclose the refusal's details.
           actionsRequested = undefined;
+          actionsNext = '';
+          actions = { kind: 'failed' };
         }
 
-        actionsNext = next;
-        actions = {
-          kind: 'ready',
-          runs: append && before !== undefined ? [...before.runs, ...runs] : runs,
-          more: next === '' ? 'end' : 'available',
-          browsing: append,
-          refresh: append ? (before?.refresh ?? 'idle') : 'idle',
-        };
-      } else if (before !== undefined && !invalidatesHistoryAccess(outcome.error)) {
-        actions = append
-          ? { ...before, more: 'failed' }
-          : { ...before, more: before.more === 'reading' ? 'available' : before.more, refresh: 'failed' };
-      } else {
-        // A refusal may mean the earlier pages are no longer readable. Do not show them or disclose the refusal's details.
-        actionsRequested = undefined;
-        actionsNext = '';
-        actions = { kind: 'failed' };
-      }
-
-      sync();
-      emit();
-    });
+        sync();
+        emit();
+      },
+    );
   };
 
   const queueActionPage = (before: Extract<ActionsView, { readonly kind: 'ready' }>): void => {
@@ -2576,7 +3915,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // The connection that is no longer in a list that is read is lost too, and so is the window's switch of recording being turned off, which `recorded` does not say.
     if (view.kind === 'ready') {
       const current = view.current;
-      const now = current !== undefined && current.connected && current.recorded && recorded.getSnapshot().on;
+      const now =
+        current !== undefined && current.connected && current.recorded && recorded.getSnapshot().on;
       if (reached && !now) {
         lostAccess();
       }
@@ -2711,7 +4051,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * Whether anything the page shows is read again for the host's word that the history changed: what is shown now (the graph, its axis and details, the catalog of the Query view), a comparison that ends now, and the versions the History view lists. A page that shows a time
    * in the past asks only to be told what the host records of the connection, which is also how it learns that it is not live.
    */
-  const followsData = (): boolean => request.view === 'history' || (request.view === 'query' ? request.at === undefined : request.at === undefined || request.compare === 'live');
+  const followsData = (): boolean =>
+    request.view === 'history' ||
+    (request.view === 'query'
+      ? request.at === undefined
+      : request.at === undefined || request.compare === 'live');
 
   /**
    * What the page asks the host to keep it told of, for as long as it is attached: what the host records of its connection, and, for a page that reads the history of it, what it shows. A graph that shows now is bound as its neighbourhood, with the history of the resource the
@@ -2723,12 +4067,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return NO_FOLLOWS;
     }
 
-    const info: InfoBinding = { source: 'graph', read: 'info', request: { pluginID: request.plugin, route: { connection: request.connection } } };
+    const info: InfoBinding = {
+      source: 'graph',
+      read: 'info',
+      request: { pluginID: request.plugin, route: { connection: request.connection } },
+    };
     if (!followsData()) {
       return { ...NO_FOLLOWS, info };
     }
 
-    const connectionFeed: FeedBinding = { source: 'graph', read: 'changes', request: { connections: [{ pluginID: request.plugin, connection: request.connection }], from: followedFrom, limit: 1 } };
+    const connectionFeed: FeedBinding = {
+      source: 'graph',
+      read: 'changes',
+      request: {
+        connections: [{ pluginID: request.plugin, connection: request.connection }],
+        from: followedFrom,
+        limit: 1,
+      },
+    };
     const access = accessOf(setupFor());
     if (showsNow(access)) {
       // The graph is bound once `syncGraph` has taken it for the one that is shown, so that no binding is made of a page that is still moving.
@@ -2737,19 +4093,54 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       const graphNow = bound ? boundGraph(access) : undefined;
       unaddressed &&= graphNow === undefined;
       recoveryFrom = withheld || unaddressed ? recoveryFrom || instantFromMillis(clock.now()) : '';
-      const recovery: FeedBinding | undefined = recoveryFrom === '' ? undefined : { ...connectionFeed, request: { ...connectionFeed.request, from: recoveryFrom } };
+      const recovery: FeedBinding | undefined =
+        recoveryFrom === ''
+          ? undefined
+          : { ...connectionFeed, request: { ...connectionFeed.request, from: recoveryFrom } };
       return { info, feed: recovery, graph: graphNow, details: boundDetails() };
     }
 
     const subject = request.resource;
     // A comparison that ends now is followed by the changes around its resource, in the mode and to the depth it was read with. A page that moves to another resource lets go of it in the same step, so the feed is never bound from the instant that another was read as of.
-    if (request.view === 'explore' && subject !== undefined && request.compare === 'live' && graph.kind === 'ready' && baseSettled !== '') {
+    if (
+      request.view === 'explore' &&
+      subject !== undefined &&
+      request.compare === 'live' &&
+      graph.kind === 'ready' &&
+      baseSettled !== ''
+    ) {
       const depth = depthOf(access);
-      const feedFrom = (from: string): FeedBinding => ({ source: 'graph', read: 'changes', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: subject } }, up: depth, down: depth, relationships: [], from, limit: FEED_PAGE, ...linksAsked() } });
+      const feedFrom = (from: string): FeedBinding => ({
+        source: 'graph',
+        read: 'changes',
+        request: {
+          target: {
+            pluginID: request.plugin,
+            route: { connection: request.connection },
+            reference: { address: subject },
+          },
+          up: depth,
+          down: depth,
+          relationships: [],
+          from,
+          limit: FEED_PAGE,
+          ...linksAsked(),
+        },
+      });
       const held = followed.feed;
       // The feed stays bound through the reads that answer it, from the instant it began.
-      const kept = !rebindFeed && held !== undefined && 'target' in held.request ? feedFrom(held.request.from ?? baseSettled) : undefined;
-      return { ...NO_FOLLOWS, info, feed: kept !== undefined && bindingKey(kept) === bindingKey(held) ? kept : feedFrom(baseSettled) };
+      const kept =
+        !rebindFeed && held !== undefined && 'target' in held.request
+          ? feedFrom(held.request.from ?? baseSettled)
+          : undefined;
+      return {
+        ...NO_FOLLOWS,
+        info,
+        feed:
+          kept !== undefined && bindingKey(kept) === bindingKey(held)
+            ? kept
+            : feedFrom(baseSettled),
+      };
     }
 
     return { ...NO_FOLLOWS, info, feed: connectionFeed };
@@ -2758,35 +4149,59 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const boundGraph = (access: Access): NeighbourhoodBinding | undefined => {
     const asked = neighbourhoodRequest(access);
     const reference = asked?.target.reference;
-    const address = reference === undefined ? undefined : currentAddress(request.plugin, request.connection, reference.address);
+    const address =
+      reference === undefined
+        ? undefined
+        : currentAddress(request.plugin, request.connection, reference.address);
     if (asked === undefined || address === undefined) {
       return undefined;
     }
 
     // The same facts asked in another order are the same read: the binding that is held is kept.
     const held = followed.graph?.request.attributes ?? [];
-    const attributes = held.length === projection.attributes.length && projection.attributes.every((name) => held.includes(name)) ? held : projection.attributes;
-    return { source: 'graph', read: 'neighbourhood', request: { ...asked, target: { ...asked.target, reference: { address } }, ...(attributes.length === 0 ? {} : { attributes }) } };
+    const attributes =
+      held.length === projection.attributes.length &&
+      projection.attributes.every((name) => held.includes(name))
+        ? held
+        : projection.attributes;
+    return {
+      source: 'graph',
+      read: 'neighbourhood',
+      request: {
+        ...asked,
+        target: { ...asked.target, reference: { address } },
+        ...(attributes.length === 0 ? {} : { attributes }),
+      },
+    };
   };
 
   /** The history of the resource the inspector is on: a change of it is what reads what is said of it again. */
   const boundDetails = (): VersionsBinding | undefined => {
     const now = sceneNow();
-    const picked = selection?.kind === 'node' && now !== undefined ? now.byId.get(selection.id) : undefined;
+    const picked =
+      selection?.kind === 'node' && now !== undefined ? now.byId.get(selection.id) : undefined;
     if (picked === undefined || picked.unresolved || graph.kind !== 'ready') {
       return undefined;
     }
 
     const { pluginID, route, reference } = picked.resource;
     const address = currentAddress(pluginID, route.connection, reference.address);
-    return address === undefined ? undefined : { source: 'graph', read: 'history', request: { target: { pluginID, route, reference: { address } }, limit: 1 } };
+    return address === undefined
+      ? undefined
+      : {
+          source: 'graph',
+          read: 'history',
+          request: { target: { pluginID, route, reference: { address } }, limit: 1 },
+        };
   };
 
   /** Whether the host keeps current what a binding answers: it answered, and it follows what the answer depends on. A hidden window is not told, and nobody sees it not told. */
-  const keptCurrent = (state: DataState | undefined): boolean => state?.phase === 'ready' && state.freshness !== 'stale';
+  const keptCurrent = (state: DataState | undefined): boolean =>
+    state?.phase === 'ready' && state.freshness !== 'stale';
 
   /** Whether the host withholds what a binding answers: the page lost its access to what it follows, or what it follows is gone. */
-  const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
+  const withholds = (state: DataState): boolean =>
+    state.phase === 'denied' || state.phase === 'not-found';
 
   /**
    * Whether the host begins to withhold `subject`, the thing that a binding follows and not the binding: the feed of one resource and the feed of its connection, which the page follows while it reads the first again, are two subjects, and what the second answers says nothing of the first.
@@ -2812,13 +4227,34 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * episode, and nothing more is let go of or read for it.
    */
   const letGoOfGraph = (ofConnection = false, rebind = true): boolean => {
-    const drawn = graph.kind === 'ready' || compareView.kind === 'ready' || changes.state !== 'idle' || coverage.state !== 'idle' || gone.kind !== 'idle' || versions.kind !== 'idle' || statementView.kind !== 'idle' || tabs.some(({ parked }) => parked !== undefined) || details !== undefined || (ofConnection && finderResults.kind !== 'idle');
+    const drawn =
+      graph.kind === 'ready' ||
+      compareView.kind === 'ready' ||
+      changes.state !== 'idle' ||
+      coverage.state !== 'idle' ||
+      gone.kind !== 'idle' ||
+      versions.kind !== 'idle' ||
+      statementView.kind !== 'idle' ||
+      tabs.some(({ parked }) => parked !== undefined) ||
+      details !== undefined ||
+      (ofConnection && finderResults.kind !== 'idle');
     if (!drawn && !graphLane.busy() && !compareLane.busy()) {
       return false;
     }
 
     // Everything that draws the data of the graph that was lost goes in this one step: the History view's versions, the axis, the statement's result and what the page knew of the resource that went. The views are read again by the syncs that follow, from nothing.
-    for (const lane of [graphLane, compareLane, changesLane, coverageLane, goneLane, historyLane, gapsLane, detailsLane, compareDetailLane, statementLane]) {
+    for (const lane of [
+      graphLane,
+      compareLane,
+      changesLane,
+      coverageLane,
+      goneLane,
+      historyLane,
+      gapsLane,
+      detailsLane,
+      compareDetailLane,
+      statementLane,
+    ]) {
       lane.stop();
     }
 
@@ -2863,11 +4299,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Whether the page is told of changes: what the binding that carries what the page shows says, and true when it follows nothing. */
   const retell = (): void => {
     // Until the graph binding speaks, what the other bindings say stands.
-    const carried = heardState.graph !== undefined && !withheld ? heardState.graph : followed.feed === undefined ? heardState.info : heardState.feed;
-    told = (followed.info === undefined && followed.feed === undefined && followed.graph === undefined) || keptCurrent(carried);
+    const carried =
+      heardState.graph !== undefined && !withheld
+        ? heardState.graph
+        : followed.feed === undefined
+          ? heardState.info
+          : heardState.feed;
+    told =
+      (followed.info === undefined &&
+        followed.feed === undefined &&
+        followed.graph === undefined) ||
+      keptCurrent(carried);
   };
 
-  const bindingKey = (binding: unknown): string | undefined => (binding === undefined ? undefined : JSON.stringify(binding));
+  const bindingKey = (binding: unknown): string | undefined =>
+    binding === undefined ? undefined : JSON.stringify(binding);
 
   /** Asks the host to follow what the page needs followed now, and lets go of what it no longer needs. What was heard of a binding that is let go of is forgotten. */
   const follow = (): void => {
@@ -2886,7 +4332,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     if (graphChanged && next.graph !== undefined) {
       projection.started();
-      graphAsked = { liveStatus: projection.currentStatus, recordedStatus: projection.recordedStatus, at: clock.tick() };
+      graphAsked = {
+        liveStatus: projection.currentStatus,
+        recordedStatus: projection.recordedStatus,
+        at: clock.tick(),
+      };
     } else if (graphChanged) {
       // What a binding that is made again for other facts has not yet said keeps what the last said; one that is let go of says nothing.
       heardState.graph = undefined;
@@ -2936,7 +4386,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { data } = heard;
     // What it records, and not how much: the size of the history moves with every change, and is no word of what the host records. What the host's record says of the connection (the questions about older details, how far their removal has gone) is no word of what it records either, and
     // moves with every step of a removal: nothing of the graph depends on it.
-    const stamp = data === undefined ? undefined : JSON.stringify([data.available, data.reason, recordingStampOf(data.recording), data.promptness]);
+    const stamp =
+      data === undefined
+        ? undefined
+        : JSON.stringify([
+            data.available,
+            data.reason,
+            recordingStampOf(data.recording),
+            data.promptness,
+          ]);
     let changed = false;
     if (stamp !== undefined) {
       if (recordingHeard !== undefined && recordingHeard !== stamp) {
@@ -2972,18 +4430,28 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const key = bindingKey(binding) ?? '';
-    feedHeld = feedHeld?.key === key ? feedHeld : { key, ready: false, first: undefined, counted: 0, live: undefined };
+    feedHeld =
+      feedHeld?.key === key
+        ? feedHeld
+        : { key, ready: false, first: undefined, counted: 0, live: undefined };
     const held = feedHeld;
     const was = told;
     const live = keptCurrent(heard.state);
     // A binding waits for its first page after every settled read. That wait is no loss of coverage: retiring the status for it would blank the marks on every loading to ready change.
-    const starting = held.live === undefined && heard.data === undefined && (heard.state.phase === 'loading' || heard.state.phase === 'idle');
+    const starting =
+      held.live === undefined &&
+      heard.data === undefined &&
+      (heard.state.phase === 'loading' || heard.state.phase === 'idle');
     const retired = !starting && !live && retireStatus();
     // The page that was told before and is not now, and is told again, has missed what came between. The first time the host answers is no such time, and neither is a binding that was loading before it answered.
     let again = held.ready && held.live === false && live;
     held.live = live;
     heardState.feed = heard.state;
-    const starts = episodeBegins(denied.feed, JSON.stringify({ ...binding.request, from: undefined, limit: undefined }), heard.state);
+    const starts = episodeBegins(
+      denied.feed,
+      JSON.stringify({ ...binding.request, from: undefined, limit: undefined }),
+      heard.state,
+    );
     if (withholds(heard.state)) {
       const letGo = starts && letGoOfGraph();
       follow();
@@ -3009,9 +4477,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       // An answer that is cut (the first page holds only some of the changes since the instant) is the host's word that it will tell no more of what came after it: the weak links are told so, as a first page that is read again and no delta. The feed is bound again from the instant of the read that answers, or it would never move past that page.
       rebindFeed ||= data.first.truncation.truncated || (data.first.next ?? '') !== '';
       // The first page of a feed that ends a comparison now is checked against what the comparison read: a change in it that the read does not hold is one to read again.
-      const comparing = request.compare === 'live' && !held.ready && readsAgain([data.first], parseInstant(baseSettled));
+      const comparing =
+        request.compare === 'live' &&
+        !held.ready &&
+        readsAgain([data.first], parseInstant(baseSettled));
       // A change that came before the first answer of the feed that recovers a graph is in its first page and in no delta.
-      const missed = !held.ready && recoveryFrom !== '' && binding.request.from === recoveryFrom && data.first.nodes.length + data.first.edges.length > 0;
+      const missed =
+        !held.ready &&
+        recoveryFrom !== '' &&
+        binding.request.from === recoveryFrom &&
+        data.first.nodes.length + data.first.edges.length > 0;
       held.first = data.first;
       held.ready = true;
       news = data.deltas.length > held.counted || comparing || missed;
@@ -3043,8 +4518,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   const problemOfState = (state: DataState): Problem => ({
-    kind: state.phase === 'denied' ? 'forbidden' : state.phase === 'not-found' ? 'not-found' : 'other',
-    title: '', detail: line(state.error?.message ?? '', 300), requestId: state.error?.traceId === undefined ? undefined : line(state.error.traceId, 80),
+    kind:
+      state.phase === 'denied' ? 'forbidden' : state.phase === 'not-found' ? 'not-found' : 'other',
+    title: '',
+    detail: line(state.error?.message ?? '', 300),
+    requestId: state.error?.traceId === undefined ? undefined : line(state.error.traceId, 80),
   });
 
   /** What the host answers for the graph that shows now, which is the graph, and what it says of it. */
@@ -3068,7 +4546,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     graphRefresh = heard.refresh;
     const { data, state } = heard;
     // A binding that was just made has nothing to say: what is drawn, and whether the page is told, stay as they were.
-    if ((data === undefined && (state.phase === 'loading' || state.phase === 'idle')) || (graphHeard?.data === data && graphHeard?.state === state)) {
+    if (
+      (data === undefined && (state.phase === 'loading' || state.phase === 'idle')) ||
+      (graphHeard?.data === data && graphHeard?.state === state)
+    ) {
       return;
     }
 
@@ -3104,7 +4585,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
       graphBase = liveBase(access);
       const kind = kindStateOf(access, request.resource);
-      graph = state.phase === 'not-found' && closedForNow(kind) ? { kind: 'loading' } : absentOr(problemOfState(state), kind);
+      graph =
+        state.phase === 'not-found' && closedForNow(kind)
+          ? { kind: 'loading' }
+          : absentOr(problemOfState(state), kind);
       settle(true);
       return;
     }
@@ -3115,7 +4599,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         resolvedAgain = true;
         forgetAuthorities();
       } else {
-        authorities.set(authorityKey(request.plugin, request.connection, request.resource?.type ?? ''), { problem: problemOfState(state) });
+        authorities.set(
+          authorityKey(request.plugin, request.connection, request.resource?.type ?? ''),
+          { problem: problemOfState(state) },
+        );
         unaddressed = true;
       }
 
@@ -3155,7 +4642,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const current = keptCurrent(state);
     const liveStatus = current && graphAsked.liveStatus;
     const recordedStatus = current && graphAsked.recordedStatus;
-    if (same && held.stale === undefined && held.data.liveStatus === liveStatus && recordedStatusRead === recordedStatus) {
+    if (
+      same &&
+      held.stale === undefined &&
+      held.data.liveStatus === liveStatus &&
+      recordedStatusRead === recordedStatus
+    ) {
       graphSeen = signals;
       graphAnswered = signals;
       settle(retired || !answered);
@@ -3164,9 +4656,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const before = held === undefined ? undefined : sceneNow();
     const read = same ? held.data.read : data;
-    const settled = same ? held.data.settled : data.settled ?? '';
+    const settled = same ? held.data.settled : (data.settled ?? '');
     recordedStatusRead = recordedStatus;
-    graph = { kind: 'ready', data: { read, at: undefined, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - graphAsked.at)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+    graph = {
+      kind: 'ready',
+      data: {
+        read,
+        at: undefined,
+        liveStatus,
+        readMs: Math.max(0, Math.round(clock.tick() - graphAsked.at)),
+        readAt: instantFromMillis(clock.now()),
+        settled,
+      },
+      stale: undefined,
+    };
     projection.receive(read);
     if (held !== undefined && !same) {
       // Another answer is a change for every part of the page that follows the history.
@@ -3190,7 +4693,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** A change of the history of the resource the inspector is on: what is said of it is read again. */
   const hearDetails: GraphModel['hearDetails'] = (binding, { data, state }) => {
     const key = bindingKey(binding);
-    if (key === undefined || key !== bindingKey(followed.details) || (data === undefined && !withholds(state))) {
+    if (
+      key === undefined ||
+      key !== bindingKey(followed.details) ||
+      (data === undefined && !withholds(state))
+    ) {
       return;
     }
 
@@ -3201,9 +4708,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       detailsFeed = undefined;
     } else {
       // The first page a binding gives is compared with what is drawn, so that binding it reads nothing that is held; after it, a delta or a first page read again is a change.
-      changed = last === undefined
-        ? details?.kind === 'ready' && JSON.stringify(data.first.versions[0] ?? null) !== detailsVersion
-        : data.first !== last.first || data.deltas.length !== last.count;
+      changed =
+        last === undefined
+          ? details?.kind === 'ready' &&
+            JSON.stringify(data.first.versions[0] ?? null) !== detailsVersion
+          : data.first !== last.first || data.deltas.length !== last.count;
       detailsFeed = { key, first: data.first, count: data.deltas.length };
     }
 
@@ -3243,10 +4752,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     emit();
   };
 
-  const toggled = (list: readonly string[], item: string): readonly string[] => (list.includes(item) ? list.filter((held) => held !== item) : [...list, item]);
+  const toggled = (list: readonly string[], item: string): readonly string[] =>
+    list.includes(item) ? list.filter((held) => held !== item) : [...list, item];
 
   const statementRequest = ({ rows, within: _within, ...input }: Sent): GraphStatementRequest => ({
-    target: { pluginID: request.plugin, route: { connection: request.connection } }, ...input, maxRows: rows,
+    target: { pluginID: request.plugin, route: { connection: request.connection } },
+    ...input,
+    maxRows: rows,
   });
 
   /**
@@ -3275,13 +4787,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       statementAgain = false;
       if (outcome.ok) {
         rememberBudget(outcome.answer);
-        statementView = answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started)));
+        statementView = answerOf(
+          outcome.answer,
+          sent,
+          Math.max(0, Math.round(clock.tick() - started)),
+        );
         if (statementView.kind === 'ready') {
           paired = other;
         }
       } else {
         const now = accessOf(setupFor());
-        statementView = failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
+        statementView = failureOf(
+          problemOf(outcome.error),
+          sent,
+          now.kind === 'ready' ? now.historyStart : '',
+        );
         // A refusal of access, or a history that is closed, is said of everything the page drew of it: only the failure is left. A time before the history starts is no such thing.
         if (invalidatesHistoryAccess(outcome.error) && statementView.kind !== 'before-start') {
           forgetAnswers();
@@ -3316,11 +4836,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const text = part === undefined ? whole : normalised(statementText.slice(part.start, part.end));
-    const within: Within | undefined = part === undefined ? undefined : { text: whole, start: normalised(statementText.slice(0, part.start)).length };
+    const within: Within | undefined =
+      part === undefined
+        ? undefined
+        : { text: whole, start: normalised(statementText.slice(0, part.start)).length };
     const bytes = new TextEncoder().encode(text).length;
-    const bindings = bytes <= STATEMENT_BYTES ? bindingsOf(text, drafts, part === undefined ? parameters : parametersOf(text)) : undefined;
+    const bindings =
+      bytes <= STATEMENT_BYTES
+        ? bindingsOf(text, drafts, part === undefined ? parameters : parametersOf(text))
+        : undefined;
     const explain = requestPlan || explainOf(text);
-    const sent: Sent = { text, at: statementAt(), rows: pageRows(), explain, ...(within === undefined ? {} : { within }), ...(bindings?.ok && bindings.params !== undefined ? { params: bindings.params } : {}) };
+    const sent: Sent = {
+      text,
+      at: statementAt(),
+      rows: pageRows(),
+      explain,
+      ...(within === undefined ? {} : { within }),
+      ...(bindings?.ok && bindings.params !== undefined ? { params: bindings.params } : {}),
+    };
     return { sent, whole, bytes, bindings };
   };
 
@@ -3333,34 +4866,53 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     checked = undefined;
     checkedPart = partKey();
     checkingAt = statementAt();
-    check?.schedule(() => {
-      const draft = prepare(true);
-      if (!draft?.bindings?.ok) {
-        return undefined;
-      }
-
-      // An answer that is shown is of one part of the text: another part is not checked for it.
-      const current = statementSent?.at === draft.sent.at && !edited(draft.whole) && statementSent.text === draft.sent.text && statementSent.within?.start === draft.sent.within?.start;
-      if (current && (statementView.kind === 'ready' || statementView.kind === 'refused' || statementView.kind === 'running')) {
-        return undefined;
-      }
-
-      checkedWithin = draft.sent.within;
-      checkedSent = draft.sent;
-      return statementRequest(draft.sent);
-    }, (diagnostic) => {
-      checked = diagnostic === null ? null : refusalOf(diagnostic, statementText, undefined, checkedWithin);
-      emit();
-    }, (error) => {
-      // A check says what a run would: access that is gone is gone for everything drawn of it, and a time before the history starts is no such thing.
-      if (checkedSent !== undefined && invalidatesHistoryAccess(error)) {
-        const now = accessOf(setupFor());
-        if (failureOf(problemOf(error), checkedSent, now.kind === 'ready' ? now.historyStart : '').kind !== 'before-start') {
-          lostAccess();
-          emit();
+    check?.schedule(
+      () => {
+        const draft = prepare(true);
+        if (!draft?.bindings?.ok) {
+          return undefined;
         }
-      }
-    });
+
+        // An answer that is shown is of one part of the text: another part is not checked for it.
+        const current =
+          statementSent?.at === draft.sent.at &&
+          !edited(draft.whole) &&
+          statementSent.text === draft.sent.text &&
+          statementSent.within?.start === draft.sent.within?.start;
+        if (
+          current &&
+          (statementView.kind === 'ready' ||
+            statementView.kind === 'refused' ||
+            statementView.kind === 'running')
+        ) {
+          return undefined;
+        }
+
+        checkedWithin = draft.sent.within;
+        checkedSent = draft.sent;
+        return statementRequest(draft.sent);
+      },
+      (diagnostic) => {
+        checked =
+          diagnostic === null
+            ? null
+            : refusalOf(diagnostic, statementText, undefined, checkedWithin);
+        emit();
+      },
+      (error) => {
+        // A check says what a run would: access that is gone is gone for everything drawn of it, and a time before the history starts is no such thing.
+        if (checkedSent !== undefined && invalidatesHistoryAccess(error)) {
+          const now = accessOf(setupFor());
+          if (
+            failureOf(problemOf(error), checkedSent, now.kind === 'ready' ? now.historyStart : '')
+              .kind !== 'before-start'
+          ) {
+            lostAccess();
+            emit();
+          }
+        }
+      },
+    );
   }
 
   const draftChanged = (): void => {
@@ -3371,12 +4923,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /** The part that the last run sent, found in the text as it is now: while the text is the one that ran, running again is running that, whatever the caret says now. None once the text was edited. */
   const sentPart = (): { readonly part: Range | undefined } | undefined => {
-    if (statementSent === undefined || normalised(statementText) !== (statementSent.within?.text ?? statementSent.text)) {
+    if (
+      statementSent === undefined ||
+      normalised(statementText) !== (statementSent.within?.text ?? statementSent.text)
+    ) {
       return undefined;
     }
 
     const { within, text } = statementSent;
-    return { part: within === undefined ? undefined : { start: rawOffset(statementText, within.start), end: rawOffset(statementText, within.start + text.length) } };
+    return {
+      part:
+        within === undefined
+          ? undefined
+          : {
+              start: rawOffset(statementText, within.start),
+              end: rawOffset(statementText, within.start + text.length),
+            },
+    };
   };
 
   const submit = (requestPlan: boolean, pinned?: { readonly part: Range | undefined }): void => {
@@ -3388,9 +4951,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     stopChecking();
     const { sent, whole, bytes, bindings } = draft;
     const { text, explain } = sent;
-    const other = statementView.kind === 'ready' && !statementAgain && !edited(whole) && statementSent?.text === text && statementSent.at === sent.at && statementSent.rows === sent.rows
-      ? statementSent.explain === explain ? paired : statementView
-      : undefined;
+    const other =
+      statementView.kind === 'ready' &&
+      !statementAgain &&
+      !edited(whole) &&
+      statementSent?.text === text &&
+      statementSent.at === sent.at &&
+      statementSent.rows === sent.rows
+        ? statementSent.explain === explain
+          ? paired
+          : statementView
+        : undefined;
     sentDrafts = drafts;
     rememberNow();
     if (bindings?.ok) {
@@ -3408,9 +4979,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     statementSent = sent;
     statementRan = false;
     paired = undefined;
-    statementView = bindings === undefined
-      ? { kind: 'failed', problem: { kind: 'other', title: STATEMENT.tooLong.title, detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)), requestId: undefined } }
-      : refusalOf(bindings.diagnostic, text, bindings.parameter, sent.within);
+    statementView =
+      bindings === undefined
+        ? {
+            kind: 'failed',
+            problem: {
+              kind: 'other',
+              title: STATEMENT.tooLong.title,
+              detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)),
+              requestId: undefined,
+            },
+          }
+        : refusalOf(bindings.diagnostic, text, bindings.parameter, sent.within);
     emit();
   };
 
@@ -3423,7 +5003,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       serial += 1;
     }
 
-    return { id: String(serial), text: '', params: {}, caret: { start: 0, end: 0 }, parked: undefined };
+    return {
+      id: String(serial),
+      text: '',
+      params: {},
+      caret: { start: 0, end: 0 },
+      parked: undefined,
+    };
   };
 
   /** The open tab is left: what is in the editor goes into its record, with its answer, and a run that is in flight is ended. */
@@ -3440,7 +5026,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       tab.text = statementText;
       tab.params = drafts;
       tab.caret = caret;
-      tab.parked = statementSent === undefined && statementView.kind === 'idle' ? undefined : { sent: statementSent, view: statementView, paired, ran: statementRan, tableId, planId, sentDrafts };
+      tab.parked =
+        statementSent === undefined && statementView.kind === 'idle'
+          ? undefined
+          : {
+              sent: statementSent,
+              view: statementView,
+              paired,
+              ran: statementRan,
+              tableId,
+              planId,
+              sentDrafts,
+            };
     }
   };
 
@@ -3499,7 +5096,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     statementText = text;
     const next = parametersOf(normalised(text));
-    if (parameters.length !== 0 && (parameters.length !== next.length || parameters.some(({ name }, index) => name !== next[index]?.name))) {
+    if (
+      parameters.length !== 0 &&
+      (parameters.length !== next.length ||
+        parameters.some(({ name }, index) => name !== next[index]?.name))
+    ) {
       const active = new Set(next.map(({ name }) => name));
       drafts = Object.fromEntries(Object.entries(drafts).filter(([name]) => active.has(name)));
     }
@@ -3552,10 +5153,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       follow();
       const stops = [
         shared.statements.subscribe(emit),
-        ...(connections === undefined ? [] : [connections.subscribe(() => {
-          sync();
-          emit();
-        })]),
+        ...(connections === undefined
+          ? []
+          : [
+              connections.subscribe(() => {
+                sync();
+                emit();
+              }),
+            ]),
         recorded.subscribe(() => {
           sync();
           emit();
@@ -3582,8 +5187,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         actionsRequested = undefined;
-        if (actions.kind === 'ready' && (actions.more === 'reading' || actions.refresh === 'reading')) {
-          actions = { ...actions, more: actions.more === 'reading' ? 'available' : actions.more, refresh: actions.refresh === 'reading' ? 'idle' : actions.refresh };
+        if (
+          actions.kind === 'ready' &&
+          (actions.more === 'reading' || actions.refresh === 'reading')
+        ) {
+          actions = {
+            ...actions,
+            more: actions.more === 'reading' ? 'available' : actions.more,
+            refresh: actions.refresh === 'reading' ? 'idle' : actions.refresh,
+          };
         }
 
         quieten();
@@ -3620,7 +5232,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       move(read.request, undefined);
     },
     chooseConnection: (plugin, key) => {
-      move({ plugin, connection: key, resource: undefined, at: undefined, depth: undefined, compare: undefined, view: request.view }, 'push');
+      move(
+        {
+          plugin,
+          connection: key,
+          resource: undefined,
+          at: undefined,
+          depth: undefined,
+          compare: undefined,
+          view: request.view,
+        },
+        'push',
+      );
     },
     openFound: (found) => {
       // A resource that did not exist at the time the finder read opens as it was at the last instant it did: the one before its last state ended. The page then shows that time.
@@ -3685,15 +5308,34 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       // The History view is about one resource: the one that is selected on the graph when there is one, else the one it is centred on.
       const drawn = sceneNow();
       // A resource that a link brought from another connection or plugin is not one of this page's history: the page is about its own connection.
-      const held = next === 'history' && selection?.kind === 'node' && drawn !== undefined ? drawn.byId.get(selection.id) : undefined;
-      const picked = held !== undefined && held.resource.pluginID === request.plugin && held.resource.route.connection === request.connection ? held.resource.reference.address : undefined;
+      const held =
+        next === 'history' && selection?.kind === 'node' && drawn !== undefined
+          ? drawn.byId.get(selection.id)
+          : undefined;
+      const picked =
+        held !== undefined &&
+        held.resource.pluginID === request.plugin &&
+        held.resource.route.connection === request.connection
+          ? held.resource.reference.address
+          : undefined;
       if (picked !== undefined) {
         selection = undefined;
       }
 
       // A statement reads as of one time: leaving a comparison for it keeps the later end, as turning the comparison off does.
-      const single = next === 'query' && request.compare !== undefined ? { at: request.compare === 'live' ? undefined : request.compare, compare: undefined } : {};
-      move({ ...request, view: next, ...(picked === undefined ? {} : { resource: picked }), ...single }, 'push');
+      const single =
+        next === 'query' && request.compare !== undefined
+          ? { at: request.compare === 'live' ? undefined : request.compare, compare: undefined }
+          : {};
+      move(
+        {
+          ...request,
+          view: next,
+          ...(picked === undefined ? {} : { resource: picked }),
+          ...single,
+        },
+        'push',
+      );
     },
     selectVersion: (id) => {
       historySelected = id ?? null;
@@ -3729,17 +5371,38 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const access = accessOf(setupFor());
         const range = rangeNow(access).from;
         // A time before the history starts is a time nothing is known of: the comparison begins at the start of the history at the earliest.
-        const earliest = access.kind === 'ready' && (parseInstant(range) ?? 0n) < (parseInstant(access.historyStart) ?? 0n) ? access.historyStart : range;
-        const earlier = later === 'live' || (parseInstant(earliest) ?? 0n) < (parseInstant(later) ?? 0n) ? earliest : justBefore(later);
+        const earliest =
+          access.kind === 'ready' &&
+          (parseInstant(range) ?? 0n) < (parseInstant(access.historyStart) ?? 0n)
+            ? access.historyStart
+            : range;
+        const earlier =
+          later === 'live' || (parseInstant(earliest) ?? 0n) < (parseInstant(later) ?? 0n)
+            ? earliest
+            : justBefore(later);
         move({ ...request, at: earlier, compare: later }, 'push');
       } else {
-        move({ ...request, at: request.compare === 'live' ? undefined : request.compare, compare: undefined }, 'push');
+        move(
+          {
+            ...request,
+            at: request.compare === 'live' ? undefined : request.compare,
+            compare: undefined,
+          },
+          'push',
+        );
       }
     },
     setWindow: (from, to) => {
       nowMs = clock.now();
       // A later end at or after now is the live end: the comparison then follows it.
-      move({ ...request, at: from, compare: (parseInstant(to) ?? 0n) >= (parseInstant(instantNow()) ?? 0n) ? 'live' : to }, 'replace');
+      move(
+        {
+          ...request,
+          at: from,
+          compare: (parseInstant(to) ?? 0n) >= (parseInstant(instantNow()) ?? 0n) ? 'live' : to,
+        },
+        'replace',
+      );
     },
     selectChange: (id) => {
       const target = compareStateNow().rows?.targets.get(id);
@@ -3755,7 +5418,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
         selection = { kind: 'node', id: target.id };
       } else {
-        const found = [...drawn.edgeById.values()].find((edge) => edge.edge.type === target.type && edge.source === target.source && edge.target === target.target);
+        const found = [...drawn.edgeById.values()].find(
+          (edge) =>
+            edge.edge.type === target.type &&
+            edge.source === target.source &&
+            edge.target === target.target,
+        );
         if (found === undefined) {
           return;
         }
@@ -3777,7 +5445,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       press((held) => ({ ...held, showRemoved: show }));
     },
     setDetails: (details) => {
-      press((held) => (request.view === 'history' ? { ...held, historyDetails: details } : { ...held, details }));
+      press((held) =>
+        request.view === 'history' ? { ...held, historyDetails: details } : { ...held, details },
+      );
     },
     setAxisHidden: (hidden) => {
       press((held) => ({ ...held, axisHidden: hidden }));
@@ -3922,7 +5592,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           return;
         }
 
-        [statementView, paired] = [paired, statementView.kind === 'ready' ? statementView : undefined];
+        [statementView, paired] = [
+          paired,
+          statementView.kind === 'ready' ? statementView : undefined,
+        ];
         statementSent = { ...statementSent, explain };
       }
 
@@ -3934,7 +5607,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       emit();
     },
     setStatementRows: (rows) => {
-      if ((statementLimit !== undefined && rows > statementLimit) || rows === pageRows() || !STATEMENT_SIZES.some((size) => size === rows)) {
+      if (
+        (statementLimit !== undefined && rows > statementLimit) ||
+        rows === pageRows() ||
+        !STATEMENT_SIZES.some((size) => size === rows)
+      ) {
         return;
       }
 
@@ -3963,7 +5640,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       if (what === 'actions') {
         if (actions.kind === 'ready' && actions.more === 'failed') {
           queueActionPage(actions);
-        } else if (!actionsLane.busy() && (actions.kind === 'failed' || (actions.kind === 'ready' && actions.refresh === 'failed'))) {
+        } else if (
+          !actionsLane.busy() &&
+          (actions.kind === 'failed' || (actions.kind === 'ready' && actions.refresh === 'failed'))
+        ) {
           refreshActions();
         }
 

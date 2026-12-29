@@ -9,26 +9,37 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { useTabLabels } from '../labels';
-import { useTabs } from './context';
-import { useTabIds } from './hooks';
-import styles from './TabStrip.module.css';
+import { useTabLabels } from './labels';
+import styles from './tabs/TabStrip.module.css';
 import { useOverflow } from './useOverflow';
 
-type ListProps = { readonly scroller: RefObject<HTMLElement | null> };
+type Scrolled = { readonly scroller: RefObject<HTMLElement | null> };
 
-const UNREAD = 'Couldn’t load the list of all tabs. Retry';
-const STILL_UNREAD = 'Still couldn’t load the list of all tabs.';
+type Props<P extends Record<string, unknown>> = Scrolled & {
+  /** The tabs of the strip, in order. */
+  readonly ids: readonly string[];
+  /** What the list is called in a sentence: `the list of all tabs`. */
+  readonly what: string;
+  /** Reads the list's code. One function for the life of the seat. */
+  readonly load: () => Promise<ComponentType<P & Scrolled>>;
+  /** What the list is given besides the scroller. */
+  readonly given: P;
+  readonly say: ((text: string) => void) | undefined;
+};
 
 /**
- * The place of the list of all tabs at the end of the strip. Its code is read once there are two tabs. A window that is offline cannot read it: while a tab is out of view, the list's place holds a button that says so and reads it again. The button
+ * The place of the list of all the tabs of a strip, at its end: the top row's and the panel's sessions alike. Its code is read once there are two tabs. A window that is offline cannot read it: while a tab is out of view, the list's place holds a button that says so and reads it again. The button
  * stays while it reads, so the keyboard stays on it; a press that fails again is said.
  */
-export function AllTabsSeat({
+export function StripListSeat<P extends Record<string, unknown>>({
   scroller,
+  ids,
+  what,
+  load,
+  given,
   say,
-}: ListProps & { readonly say: ((text: string) => void) | undefined }) {
-  const [list, setList] = useState<{ readonly View: ComponentType<ListProps> }>();
+}: Props<P>) {
+  const [list, setList] = useState<{ readonly View: ComponentType<P & Scrolled> }>();
   const [failed, setFailed] = useState(false);
   const [presses, setPresses] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
@@ -36,37 +47,35 @@ export function AllTabsSeat({
   const onward = useRef(false);
 
   const unread = useEffectEvent((error: unknown) => {
-    console.warn('[tabs] the list of all tabs could not be read', error);
+    console.warn(`[tabs] ${what} could not be read`, error);
     setFailed(true);
     if (presses > 0) {
-      say?.(STILL_UNREAD);
+      say?.(`Still couldn’t load ${what}.`);
     }
   });
-  const came = useEffectEvent((View: ComponentType<ListProps>) => {
+  const came = useEffectEvent((View: ComponentType<P & Scrolled>) => {
     onward.current = button.current !== null && document.activeElement === button.current;
     setList({ View });
   });
 
   useEffect(() => {
     let live = true;
-    void import('./AllTabs')
-      .then((module) => module.default)
-      .then(
-        (View) => {
-          if (live) {
-            came(View);
-          }
-        },
-        (error: unknown) => {
-          if (live) {
-            unread(error);
-          }
-        },
-      );
+    void load().then(
+      (View) => {
+        if (live) {
+          came(View);
+        }
+      },
+      (error: unknown) => {
+        if (live) {
+          unread(error);
+        }
+      },
+    );
     return () => {
       live = false;
     };
-  }, [presses]);
+  }, [load, presses]);
 
   useLayoutEffect(() => {
     if (!onward.current) {
@@ -85,13 +94,15 @@ export function AllTabsSeat({
   }, [list, scroller]);
 
   if (list !== undefined) {
-    return <list.View scroller={scroller} />;
+    return <list.View {...given} scroller={scroller} />;
   }
 
   return failed ? (
     <Unread
       ref={button}
       scroller={scroller}
+      ids={ids}
+      label={`Couldn’t load ${what}. Retry`}
       onRetry={() => {
         setPresses((count) => count + 1);
       }}
@@ -103,9 +114,16 @@ export function AllTabsSeat({
 function Unread({
   ref,
   scroller,
+  ids,
+  label,
   onRetry,
-}: ListProps & { readonly ref: Ref<HTMLButtonElement>; readonly onRetry: () => void }) {
-  const overflows = useOverflow(scroller, useTabIds(useTabs()), useTabLabels());
+}: Scrolled & {
+  readonly ref: Ref<HTMLButtonElement>;
+  readonly ids: readonly string[];
+  readonly label: string;
+  readonly onRetry: () => void;
+}) {
+  const overflows = useOverflow(scroller, ids, useTabLabels());
   return overflows ? (
     <button
       ref={ref}
@@ -113,8 +131,8 @@ function Unread({
       tabIndex={0}
       className={styles.new}
       data-all-tabs=""
-      aria-label={UNREAD}
-      {...tip(UNREAD)}
+      aria-label={label}
+      {...tip(label)}
       onClick={onRetry}
     >
       <Icon name="triangle-alert" />

@@ -1,7 +1,19 @@
 import { Events } from '@omniviewdev/runtime/runtime';
 import { noAnswer } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
-import { addressKey, exactBody, parseAppError, type ResourceRecord, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
-import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import {
+  addressKey,
+  exactBody,
+  parseAppError,
+  type ResourceRecord,
+  type ResourceReference,
+  type Value,
+} from '@omniviewdev/runtime/ui/v2';
+import {
+  accessActions,
+  Features,
+  GetActions,
+  GetHostActions,
+} from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { Location, TabId, TabsStore } from '../../../shell';
@@ -52,7 +64,11 @@ export type ActionHost = {
   /** Whether the person is where they are now: the same tab and place on screen. Unlike `pin`, it holds while the page there is not run, as one of a held connection, and again once they come back to it. */
   stays(): () => boolean;
   /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
-  markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
+  markGone(
+    slot: Record<string, unknown>,
+    tabId: TabId,
+    what: ResourceReference | true | undefined,
+  ): void;
   /** Whether the page of the tab on screen says the item's object is not there. */
   gone(item: ActionItemV1): boolean;
 };
@@ -106,7 +122,11 @@ export type WindowActionHost = {
   /** Stable identity of a live, foreground page visit. Reading it never acquires data. */
   visit(place: ActionPagePlace): Record<string, unknown> | undefined;
   binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined;
-  publish(slot: Record<string, unknown>, place: ActionPagePlace, evidence: ActionPageEvidence): void;
+  publish(
+    slot: Record<string, unknown>,
+    place: ActionPagePlace,
+    evidence: ActionPageEvidence,
+  ): void;
   clear(slot: Record<string, unknown>): void;
 } & ActionHost;
 
@@ -116,8 +136,12 @@ type HostDeps = {
   readonly tabs: Pick<TabsStore, 'subscribe'>;
   /** The window's one answer for the page on screen (`../context/context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
   readonly facts: PageContextSource['facts'];
-  readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
-  readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
+  readonly connections?:
+    | Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'>
+    | undefined;
+  readonly contributors?:
+    | Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'>
+    | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
   readonly loadHost?: Parameters<typeof createActionStore>[2];
   /** The window's records of runs: a form whose write can be refused waits for them (`firstAnswer`). Absent: it closes when it is sent. */
@@ -198,31 +222,60 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
     return false;
   }
 
-  return left.provider === right.provider && left.authority === right.authority && left.type === right.type &&
-    left.scope.length === right.scope.length && left.scope.every((entry, i) => {
-    const other = right.scope[i];
-    return entry.dimension === other.dimension && (entry.match === 'any' ? other.match === 'any' :
-      other.match === 'oneOf' && entry.values.length === other.values.length && entry.values.every((value, j) => value === other.values[j]));
-  });
+  return (
+    left.provider === right.provider &&
+    left.authority === right.authority &&
+    left.type === right.type &&
+    left.scope.length === right.scope.length &&
+    left.scope.every((entry, i) => {
+      const other = right.scope[i];
+      return (
+        entry.dimension === other.dimension &&
+        (entry.match === 'any'
+          ? other.match === 'any'
+          : other.match === 'oneOf' &&
+            entry.values.length === other.values.length &&
+            entry.values.every((value, j) => value === other.values[j]))
+      );
+    })
+  );
 }
 
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost, native, runs, unheard }: HostDeps): WindowActionHost {
-  const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
-    // An explicit non-resource owner must never reach the native catalog endpoint, and nothing is read
-    // of it: its catalog stays unread. No page entry is normal for a backend-only contributor.
-    if (plugins.getSnapshot().find(entry => entry.id === pluginID)?.resourceProvider === false) {
-      return undefined;
-    }
+export function createActionHost({
+  plugins,
+  tabs,
+  facts,
+  connections,
+  contributors,
+  load,
+  loadHost,
+  native,
+  runs,
+  unheard,
+}: HostDeps): WindowActionHost {
+  const loadCatalog: NonNullable<HostDeps['load']> =
+    load ??
+    (async (pluginID, route, type) => {
+      // An explicit non-resource owner must never reach the native catalog endpoint, and nothing is read
+      // of it: its catalog stays unread. No page entry is normal for a backend-only contributor.
+      if (
+        plugins.getSnapshot().find((entry) => entry.id === pluginID)?.resourceProvider === false
+      ) {
+        return undefined;
+      }
 
-    return (await GetActions(pluginID, route, type)) ?? [];
-  });
+      return (await GetActions(pluginID, route, type)) ?? [];
+    });
   const pluginLeases = new Map<string, Lease>();
   const contributorLeases = new Map<string, ContributorLease>();
   /** What each contributor runs on the connection of the page on screen by a grant: it is told of that connection and no other. */
-  const borrowedLeases = new Map<ContributorLease, { readonly on: Lease; readonly release: () => void }>();
+  const borrowedLeases = new Map<
+    ContributorLease,
+    { readonly on: Lease; readonly release: () => void }
+  >();
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
   const blocked = new Set<string>();
@@ -241,42 +294,75 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   let publication: Publication | undefined;
   // What the page on screen published, kept while the document is hidden: macOS also hides the document of a window that is only covered, where the page is still what is open. It is evidence for the record and admits nothing: every way to act asks for a visible page.
   let covered: { readonly location: Location; readonly value: ActionEvidence } | undefined;
-  let projectedEvidence: { readonly foreground: Foreground; readonly type: ActionTargetV1 | undefined; readonly instance: ActionTargetV1 | undefined; readonly value: ActionEvidence | undefined } | undefined;
+  let projectedEvidence:
+    | {
+        readonly foreground: Foreground;
+        readonly type: ActionTargetV1 | undefined;
+        readonly instance: ActionTargetV1 | undefined;
+        readonly value: ActionEvidence | undefined;
+      }
+    | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
   let bindingRevision = 0;
-  const bindings = new Map<PageScope, { readonly projection: Projection; readonly header: PageActionBinding }>();
+  const bindings = new Map<
+    PageScope,
+    { readonly projection: Projection; readonly header: PageActionBinding }
+  >();
   // The objects that pages say are not there, by the slot that says it.
-  const absent = new Map<Record<string, unknown>, { readonly tabId: TabId; readonly what: ResourceReference | true }>();
+  const absent = new Map<
+    Record<string, unknown>,
+    { readonly tabId: TabId; readonly what: ResourceReference | true }
+  >();
   let projected: Array<Projection | undefined> = [];
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
   function subscribe(listener: () => void) {
     listeners.add(listener);
     return () => {
-      listeners.delete(listener); 
+      listeners.delete(listener);
     };
   }
 
   function services() {
     // Feature discovery is advisory. When it fails, let the preview binding decide.
-    const store = createActionStore(loadCatalog, async pluginID => {
-      try {
-        const { traits } = await Features(pluginID);
-        return traits?.includes('actionPreview') ?? false;
-      } catch {
-        return undefined;
-      }
-    }, loadHost ?? GetHostActions, async ({ pluginID, route, reference, typeTarget }, actions, signal) =>
-      accessActions(pluginID, route.connection, { ...(reference === undefined ? undefined : { reference }), ...(typeTarget === undefined ? undefined : { typeTarget }), actions }, signal));
+    const store = createActionStore(
+      loadCatalog,
+      async (pluginID) => {
+        try {
+          const { traits } = await Features(pluginID);
+          return traits?.includes('actionPreview') ?? false;
+        } catch {
+          return undefined;
+        }
+      },
+      loadHost ?? GetHostActions,
+      async ({ pluginID, route, reference, typeTarget }, actions, signal) =>
+        accessActions(
+          pluginID,
+          route.connection,
+          {
+            ...(reference === undefined ? undefined : { reference }),
+            ...(typeTarget === undefined ? undefined : { typeTarget }),
+            actions,
+          },
+          signal,
+        ),
+    );
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
-    return { store, runner: createActionRunner({ ...store, subscribe }, movesOf, native, runs, unheard) };
+    return {
+      store,
+      runner: createActionRunner({ ...store, subscribe }, movesOf, native, runs, unheard),
+    };
   }
 
   /** The host marks a connection that moved with the id of its last move: another id than the one a form found, or a move that waits for a person, is another system. */
   function movesOf(pluginID: string, connection: string) {
-    const listed = () => connections?.getSnapshot().connections.find((one) => one.plugin === pluginID && one.key === connection);
+    const listed = () =>
+      connections
+        ?.getSnapshot()
+        .connections.find((one) => one.plugin === pluginID && one.key === connection);
     const found = listed()?.latest;
     return {
       moved: () => {
@@ -310,7 +396,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   function update(apply: () => void) {
     depth++;
     try {
-      apply(); 
+      apply();
     } finally {
       if (--depth === 0 && dirty) {
         dirty = false;
@@ -361,17 +447,32 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
     const { tabId, visit, location } = page.active;
     const plugin = pluginLeases.get(location.route.plugin);
-    if (!plugin || !sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) {
+    if (
+      !plugin ||
+      !sameCatalogOwner(
+        plugins.getSnapshot().find((entry) => entry.id === plugin.owner.id),
+        plugin.owner,
+      )
+    ) {
       return undefined;
     }
 
     // A silent connection is verified no more, and the page is still read in it: what was retained of it, and what it lent, stays.
-    const { named } = page.connection;
-    const kept = named !== undefined && silent.has(connectionKey(plugin.owner.id, named)) ? named : undefined;
-    const key = waitingForConnections ? undefined : page.connection.verified ?? kept;
-    const connection = key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
-    return foreground?.tabId === tabId && foreground.visit === visit && foreground.location === location &&
-      foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId, visit, location, plugin, connection };
+    const { readIn } = page.connection;
+    const kept =
+      readIn !== undefined && silent.has(connectionKey(plugin.owner.id, readIn))
+        ? readIn
+        : undefined;
+    const key = waitingForConnections ? undefined : (page.connection.verified ?? kept);
+    const connection =
+      key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
+    return foreground?.tabId === tabId &&
+      foreground.visit === visit &&
+      foreground.location === location &&
+      foreground.plugin === plugin &&
+      foreground.connection === connection
+      ? foreground
+      : { tabId, visit, location, plugin, connection };
   }
 
   /** Keeps what the page on screen last said in sight, as it goes out of it: what it publishes from then on was not seen. */
@@ -415,7 +516,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     for (const contributor of contributorLeases.values()) {
       const { pluginID } = contributor.provider;
       if (pluginID !== on.owner.id && !borrowedLeases.has(contributor)) {
-        borrowedLeases.set(contributor, { on, release: runtime.store.retain({ pluginID, route: on.target.route, owner: on.owner.id }) });
+        borrowedLeases.set(contributor, {
+          on,
+          release: runtime.store.retain({ pluginID, route: on.target.route, owner: on.owner.id }),
+        });
       }
     }
   }
@@ -429,12 +533,15 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
     const type = typeSubjectOf(page.type);
     const instance = page.instanceSubject;
-    const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
-      tabId: live.tabId,
-      visit: live.visit,
-      ...(type === undefined ? {} : { type }),
-      ...(instance === undefined ? {} : { instance }),
-    });
+    const value: ActionEvidence | undefined =
+      type === undefined && instance === undefined
+        ? undefined
+        : Object.freeze({
+            tabId: live.tabId,
+            visit: live.visit,
+            ...(type === undefined ? {} : { type }),
+            ...(instance === undefined ? {} : { instance }),
+          });
     projectedEvidence = { foreground: live, type: page.type, instance: page.instance, value };
     return value;
   }
@@ -442,7 +549,13 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   /** What the page on screen says now: its publication, while the document shows and the page says it is current. */
   function liveEvidence(): ActionEvidence | undefined {
     const page = publication;
-    if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined)) {
+    if (
+      page === undefined ||
+      foreground === undefined ||
+      page.foreground !== foreground ||
+      readForeground() !== foreground ||
+      (page.type === undefined && page.instance === undefined)
+    ) {
       return undefined;
     }
 
@@ -457,7 +570,11 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     }
 
     const active = facts()?.active;
-    if (active?.tabId !== covered.value.tabId || active.visit !== covered.value.visit || active.location !== covered.location) {
+    if (
+      active?.tabId !== covered.value.tabId ||
+      active.visit !== covered.value.visit ||
+      active.location !== covered.location
+    ) {
       covered = undefined;
     }
 
@@ -466,8 +583,12 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
   function livePage(place: ActionPagePlace): Foreground | undefined {
     const current = foreground;
-    if (current?.tabId !== place.tabId || current.location !== place.location ||
-      current.connection?.target.route.connection !== place.connection || !sameCatalogOwner(current.plugin.owner, place.entry)) {
+    if (
+      current?.tabId !== place.tabId ||
+      current.location !== place.location ||
+      current.connection?.target.route.connection !== place.connection ||
+      !sameCatalogOwner(current.plugin.owner, place.entry)
+    ) {
       return undefined;
     }
 
@@ -513,7 +634,12 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         }
 
         // A silent one is wanted while the window has it, whatever it says of its state, and only what was retained of it.
-        if (owner && (silent.has(id) ? connectionLeases.has(id) : state === 'connected' && busy === undefined && !blocked.has(id))) {
+        if (
+          owner &&
+          (silent.has(id)
+            ? connectionLeases.has(id)
+            : state === 'connected' && busy === undefined && !blocked.has(id))
+        ) {
           wanted.set(id, { owner, connection: key });
         }
       }
@@ -599,13 +725,16 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
       const abort = () => {
         update(() => {
-          retireContributor(lease); 
-        }); 
+          retireContributor(lease);
+        });
       };
 
-      const lease: ContributorLease = { provider, stop: () => {
-        signal.removeEventListener('abort', abort); 
-      } };
+      const lease: ContributorLease = {
+        provider,
+        stop: () => {
+          signal.removeEventListener('abort', abort);
+        },
+      };
       contributorLeases.set(pluginID, lease);
       signal.addEventListener('abort', abort, { once: true });
       const release = runtime.store.retain({ pluginID, route: { connection: '' } });
@@ -638,7 +767,13 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     }
   }
 
-  let hosted: { readonly foreground: readonly ActionItemV1[]; readonly host: readonly ActionItemV1[]; readonly items: readonly ActionItemV1[] } | undefined;
+  let hosted:
+    | {
+        readonly foreground: readonly ActionItemV1[];
+        readonly host: readonly ActionItemV1[];
+        readonly items: readonly ActionItemV1[];
+      }
+    | undefined;
 
   /** What the foreground offers, and the host's own entries beside it. The entries are the host's: they are in the list on every page, and on none. */
   function active(): readonly ActionItemV1[] {
@@ -661,7 +796,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return EMPTY;
     }
 
-    const page = publication?.foreground === current && publication.evidence.current() ? publication : undefined;
+    const page =
+      publication?.foreground === current && publication.evidence.current()
+        ? publication
+        : undefined;
     const targets = [current.plugin.target, current.connection?.target, page?.type, page?.instance];
     const store = runtime.store;
     const revision = store.snapshot();
@@ -672,8 +810,12 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
       const previous = projected[index];
       const evidence = index === 2 ? typeEvidence : index === 3 ? instanceEvidence : 0;
-      if (previous?.target === target && previous.evidence === evidence &&
-        (previous.version === revision || (previous.items.length > 0 && previous.items.every(store.current)))) {
+      if (
+        previous?.target === target &&
+        previous.evidence === evidence &&
+        (previous.version === revision ||
+          (previous.items.length > 0 && previous.items.every(store.current)))
+      ) {
         return previous;
       }
 
@@ -686,20 +828,27 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     });
     if (items === undefined || next.some((entry, i) => entry !== projected[i])) {
       projected = next;
-      items = next.flatMap(entry => entry?.items ?? EMPTY);
+      items = next.flatMap((entry) => entry?.items ?? EMPTY);
     }
 
     return items;
   }
 
-  function verifyPage(page: Publication | undefined, reference: ResourceReference | undefined): boolean {
+  function verifyPage(
+    page: Publication | undefined,
+    reference: ResourceReference | undefined,
+  ): boolean {
     if (page === undefined) {
       return false;
     }
 
     try {
-      return page.evidence.verify?.(reference) !== false && publication === page &&
-        readForeground() === page.foreground && page.evidence.current();
+      return (
+        page.evidence.verify?.(reference) !== false &&
+        publication === page &&
+        readForeground() === page.foreground &&
+        page.evidence.current()
+      );
     } catch {
       return false;
     }
@@ -741,7 +890,11 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       revision: String(++bindingRevision),
       // The press is verified against the version it was made on. What runs from it then holds to the place, and follows the object by itself.
       capture: () => {
-        if (binding(slot, scope) !== header || !verifyPage(publication, reference) || binding(slot, scope) !== header) {
+        if (
+          binding(slot, scope) !== header ||
+          !verifyPage(publication, reference) ||
+          binding(slot, scope) !== header
+        ) {
           return undefined;
         }
 
@@ -754,10 +907,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
   return {
     get store() {
-      return runtime.store; 
+      return runtime.store;
     },
     get runner() {
-      return runtime.runner; 
+      return runtime.runner;
     },
     snapshot: () => version,
     subscribe,
@@ -780,8 +933,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
       const key = connectionKey(pluginID, connection);
       const lease = connectionLeases.get(key);
-      return lease !== undefined && !blocked.has(key) &&
-        sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
+      return (
+        lease !== undefined &&
+        !blocked.has(key) &&
+        sameCatalogOwner(
+          plugins.getSnapshot().find((entry) => entry.id === pluginID),
+          lease.owner,
+        )
+      );
     },
     visit: livePage,
     pin,
@@ -816,7 +975,13 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       const page = publication;
       const subject = page?.instanceSubject;
       const live = foreground;
-      if (page === undefined || subject?.kind !== 'resource' || live === undefined || page.foreground !== live || !verifyPage(page, subject.reference)) {
+      if (
+        page === undefined ||
+        subject?.kind !== 'resource' ||
+        live === undefined ||
+        page.foreground !== live ||
+        !verifyPage(page, subject.reference)
+      ) {
         return undefined;
       }
 
@@ -824,27 +989,44 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       // a page that is reading it again and a covered window take nothing away.
       const stands = (): boolean => {
         const now = readPlace();
-        return now?.tabId === live.tabId && now.visit === live.visit && now.location === live.location && now.plugin === live.plugin && now.connection === live.connection;
+        return (
+          now?.tabId === live.tabId &&
+          now.visit === live.visit &&
+          now.location === live.location &&
+          now.plugin === live.plugin &&
+          now.connection === live.connection
+        );
       };
 
       /** The object that the page publishes now, where that is another than the admitted one. */
       const other = (): ResourceReference | undefined => {
         const shown = publication?.instanceSubject;
-        return stands() && shown?.kind === 'resource' && !sameReference(shown.reference, subject.reference) ? shown.reference : undefined;
+        return stands() &&
+          shown?.kind === 'resource' &&
+          !sameReference(shown.reference, subject.reference)
+          ? shown.reference
+          : undefined;
       };
 
       const { instance } = page;
       return Object.freeze({
-        tabId: live.tabId, visit: live.visit, subject,
+        tabId: live.tabId,
+        visit: live.visit,
+        subject,
         baseAt: (revision: string) => {
           // A page that publishes the object of an action publishes the record it shows of it with it (`pages.ts`).
           const record = (instance as { readonly record?: ResourceRecord } | undefined)?.record;
-          return record?.sourceRevision === revision && record.coverage.kind === 'complete' ? exactBody(record) : undefined;
+          return record?.sourceRevision === revision && record.coverage.kind === 'complete'
+            ? exactBody(record)
+            : undefined;
         },
         current: () => stands() && other() === undefined,
         replaced: () => {
           const shown = other();
-          return shown !== undefined && addressKey(shown.address) === addressKey(subject.reference.address);
+          return (
+            shown !== undefined &&
+            addressKey(shown.address) === addressKey(subject.reference.address)
+          );
         },
       });
     },
@@ -866,18 +1048,38 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
           releasePage();
         }
 
-        const exact = (target: ActionTargetV1 | undefined) => target?.pluginID === place.entry.id && target.route.connection === place.connection ? target : undefined;
+        const exact = (target: ActionTargetV1 | undefined) =>
+          target?.pluginID === place.entry.id && target.route.connection === place.connection
+            ? target
+            : undefined;
         const nextType = exact(evidence.type);
         const nextInstance = exact(evidence.instance);
         const wasCurrent = evidence.current();
         const type = sameTarget(previous?.type, nextType) ? previous?.type : nextType;
-        const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
+        const instance =
+          previous?.evidence.instanceRevision === evidence.instanceRevision &&
+          sameTarget(previous?.instance, nextInstance)
+            ? previous?.instance
+            : nextInstance;
         // The instance is admitted once, here: what the host later shows, runs or applies on is this copy, whatever the page does to its object afterwards.
-        const instanceSubject = instance === previous?.instance ? previous?.instanceSubject : instanceSubjectOf(instance);
-        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent, stood: wasCurrent };
+        const instanceSubject =
+          instance === previous?.instance ? previous?.instanceSubject : instanceSubjectOf(instance);
+        publication = {
+          slot,
+          foreground: visit,
+          type,
+          instance,
+          instanceSubject,
+          evidence,
+          wasCurrent,
+          stood: wasCurrent,
+        };
         const changedReadiness = wasCurrent !== previous?.wasCurrent;
         const changedType = changedReadiness || type !== previous?.type;
-        const changedInstance = changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision;
+        const changedInstance =
+          changedReadiness ||
+          instance !== previous?.instance ||
+          evidence.instanceRevision !== previous?.evidence.instanceRevision;
         if (changedType) {
           typeEvidence++;
           discardProjection(2);
@@ -916,30 +1118,39 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       attached = true;
       const lifecycle = runtime;
       const catalogsChanged = () => {
-        update(syncCatalogs); 
+        update(syncCatalogs);
       };
 
       const placeChanged = () => {
         // A read of the host's list that failed is owed again, and a person who goes to another page is a signal that needs no timer.
         lifecycle.store.retryHost();
-        update(syncForeground); 
+        update(syncForeground);
       };
 
-      const stops = [lifecycle.store.subscribe(changed), tabs.subscribe(placeChanged), plugins.subscribe(catalogsChanged), connections?.subscribe(catalogsChanged),
+      const stops = [
+        lifecycle.store.subscribe(changed),
+        tabs.subscribe(placeChanged),
+        plugins.subscribe(catalogsChanged),
+        connections?.subscribe(catalogsChanged),
         contributors?.subscribeCatalogue(() => {
-          update(syncContributors); 
-        })];
-      stops.push(Events.On('action/catalog-reset', ({ data, sender }) => {
-        if ((sender ?? '') === '' && typeof data === 'string') {
-          lifecycle.store.refreshAfterReset(data);
-        }
-      }));
+          update(syncContributors);
+        }),
+      ];
+      stops.push(
+        Events.On('action/catalog-reset', ({ data, sender }) => {
+          if ((sender ?? '') === '' && typeof data === 'string') {
+            lifecycle.store.refreshAfterReset(data);
+          }
+        }),
+      );
       // The event carries no data: the store reads the host's list again. It is listened to before the first read, so a change in between is not lost.
-      stops.push(Events.On(HOST_CATALOG_CHANGED, ({ sender }) => {
-        if ((sender ?? '') === '') {
-          lifecycle.store.readHost();
-        }
-      }));
+      stops.push(
+        Events.On(HOST_CATALOG_CHANGED, ({ sender }) => {
+          if ((sender ?? '') === '') {
+            lifecycle.store.readHost();
+          }
+        }),
+      );
       lifecycle.store.readHost();
       const retryCatalogs = () => {
         lifecycle.store.retryFailedDiscovery();
@@ -964,71 +1175,84 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         window.removeEventListener('online', retryCatalogs);
       });
       if (connections !== undefined) {
-        stops.push(Events.On('connection/status', ({ data, sender }) => {
-          if ((sender ?? '') !== '' || typeof data?.pluginID !== 'string' || typeof data.connectionID !== 'string' || typeof data.status !== 'string') {
+        stops.push(
+          Events.On('connection/status', ({ data, sender }) => {
+            if (
+              (sender ?? '') !== '' ||
+              typeof data?.pluginID !== 'string' ||
+              typeof data.connectionID !== 'string' ||
+              typeof data.status !== 'string'
+            ) {
+              return;
+            }
+
+            const key = connectionKey(data.pluginID, data.connectionID);
+            // Said only of a connection that had started: its server stopped answering, which is no end of it.
+            const wentSilent =
+              data.status === 'FAILED' &&
+              data.since != null &&
+              data.error != null &&
+              noAnswer(parseAppError(data.error).code);
+            const answersAgain = data.status === 'CONNECTED' && silent.has(key);
+            update(() => {
+              if (data.status === 'CONNECTED') {
+                blocked.delete(key);
+              } else {
+                blocked.add(key);
+                if (wentSilent) {
+                  silent.add(key);
+                } else {
+                  silent.delete(key);
+                }
+              }
+
+              // Neither going silent nor answering again after it retires what was offered: an open menu keeps its items.
+              const lease = connectionLeases.get(key);
+              if (lease && !wentSilent && !answersAgain) {
+                retireConnection(key, lease);
+              }
+
+              syncCatalogs();
+              if (answersAgain) {
+                runtime?.store.reread(data.pluginID, data.connectionID);
+              }
+
+              if (wentSilent || answersAgain) {
+                changed();
+              }
+            });
+          }),
+        );
+      }
+
+      stops.push(
+        observeEventsLink((link) => {
+          if (!attached || runtime !== lifecycle || (link === 'down') === eventsDown) {
             return;
           }
 
-          const key = connectionKey(data.pluginID, data.connectionID);
-          // Said only of a connection that had started: its server stopped answering, which is no end of it.
-          const wentSilent = data.status === 'FAILED' && data.since != null && data.error != null && noAnswer(parseAppError(data.error).code);
-          const answersAgain = data.status === 'CONNECTED' && silent.has(key);
-          update(() => {
-            if (data.status === 'CONNECTED') {
-              blocked.delete(key);
-            } else {
-              blocked.add(key);
-              if (wentSilent) {
-                silent.add(key);
-              } else {
-                silent.delete(key);
+          eventsDown = link === 'down';
+          const epoch = ++eventsEpoch;
+          waitingForConnections = connections !== undefined;
+          if (!eventsDown) {
+            // An event told while the connection was down is not replayed: the list is read again, as the connections' states are.
+            lifecycle.store.readHost();
+            blocked.clear();
+            silent.clear();
+            void connections?.changed().then(() => {
+              if (attached && runtime === lifecycle && eventsEpoch === epoch) {
+                waitingForConnections = false;
+                catalogsChanged();
               }
-            }
+            });
+          }
 
-            // Neither going silent nor answering again after it retires what was offered: an open menu keeps its items.
-            const lease = connectionLeases.get(key);
-            if (lease && !wentSilent && !answersAgain) {
-              retireConnection(key, lease);
-            }
-
+          update(() => {
             syncCatalogs();
-            if (answersAgain) {
-              runtime?.store.reread(data.pluginID, data.connectionID);
-            }
-
-            if (wentSilent || answersAgain) {
-              changed();
-            }
+            syncContributors();
           });
-        }));
-      }
-
-      stops.push(observeEventsLink(link => {
-        if (!attached || runtime !== lifecycle || (link === 'down') === eventsDown) {
-          return;
-        }
-
-        eventsDown = link === 'down';
-        const epoch = ++eventsEpoch;
-        waitingForConnections = connections !== undefined;
-        if (!eventsDown) {
-          // An event told while the connection was down is not replayed: the list is read again, as the connections' states are.
-          lifecycle.store.readHost();
-          blocked.clear();
-          silent.clear();
-          void connections?.changed().then(() => {
-            if (attached && runtime === lifecycle && eventsEpoch === epoch) {
-              waitingForConnections = false;
-              catalogsChanged();
-            }
-          });
-        }
-
-        update(() => {
-          syncCatalogs();
-          syncContributors();
-        });
-      }));
+        }),
+      );
       update(() => {
         syncCatalogs();
         syncContributors();

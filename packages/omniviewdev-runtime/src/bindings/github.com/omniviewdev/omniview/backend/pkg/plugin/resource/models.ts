@@ -452,6 +452,12 @@ export class ConnectionState {
     "held"?: boolean;
 
     /**
+     * ListUnread: the host could not read the list of the plugin's connections. This one is known from before or was started since, and
+     * there may be others: one that is not said is not known to be gone. The same for every connection of the plugin.
+     */
+    "listUnread"?: boolean;
+
+    /**
      * Why the connection is not ready. For a connection whose last start failed it is the error of
      * that start, in the public form every provider error is given to a user (the class's own words,
      * and the provider's sentence only after it was cleaned); for a start that ended without an error
@@ -527,21 +533,21 @@ export class ConnectionState {
      */
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType4;
-        const $$createField8_0 = $$createType8;
-        const $$createField11_0 = $$createType9;
-        const $$createField12_0 = $$createType11;
+        const $$createField9_0 = $$createType8;
+        const $$createField12_0 = $$createType9;
+        const $$createField13_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
         }
         if ("readinessError" in $$parsedSource) {
-            $$parsedSource["readinessError"] = $$createField8_0($$parsedSource["readinessError"]);
+            $$parsedSource["readinessError"] = $$createField9_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField11_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField12_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField12_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField13_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }

@@ -1,8 +1,14 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ConnectionsHostV1, ContributionV1, PanelHostV1, ScopeDimensionV1, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ConnectionsHostV1,
+  ContributionV1,
+  PanelHostV1,
+  ScopeDimensionV1,
+  SidebarContextV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { Route } from '../../../shell';
-import { connectionOf, textParamsOf } from '../context/contributions';
+import { textParamsOf } from '../context/contributions';
 import type { Published } from '../context/published';
 import { useScope } from '../scopes/scopeHooks';
 import type { ScopeSelectionStore } from '../scopes';
@@ -25,7 +31,7 @@ export type SidebarHookProps = {
   readonly connections: ConnectionsHostV1;
   /** What the person chose in each connection, and the dimensions the plugin declared to narrow one by (SC1): the hook is told what was chosen in the connection of the route it is called for (`SidebarContextV1.scope`). Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
-  /** The connection the sidebar is read in (`panelConnectionOf`), none for a page that is read in no connection. What is chosen is read for it. */
+  /** The connection the sidebar is read in (its route's), none for a page that is read in no connection. The hook is told it, and what is chosen is read for it. */
   readonly readIn: string | undefined;
   readonly dimensions: readonly ScopeDimensionV1[] | undefined;
   /** Which tree the hook is of, by the key its open groups and its answer are held under: a pane's `paneKey`. Absent: the main tree, held under the plugin. */
@@ -40,15 +46,42 @@ const NONE_OPEN: readonly string[] = [];
  * Its route is the route of the page it is called for, with that route's own parameters as text (KL7: they were none, so a navigator could not tell which of the places of a page was on screen, nor carry what the page keeps in its route to the place an entry opens). The context is the same
  * object for as long as the plugin, the page, the connection, the parameters (by their text), the connections handle, the open groups and what is chosen in the connection (SC1) are the same, and the open groups are the same list until the set of them changes, so a hook may use either as a dependency.
  */
-export function useSidebarContext(plugin: string, route: Route, open: Published<readonly string[]>, panelHost: PanelHostV1, graph: GraphHostV1, connections: ConnectionsHostV1, selection: ScopeSelectionStore | undefined, dimensions: readonly ScopeDimensionV1[] | undefined, readIn: string | undefined, tree = plugin): SidebarContextV1 {
+export function useSidebarContext(
+  plugin: string,
+  route: Route,
+  open: Published<readonly string[]>,
+  panelHost: PanelHostV1,
+  graph: GraphHostV1,
+  connections: ConnectionsHostV1,
+  selection: ScopeSelectionStore | undefined,
+  dimensions: readonly ScopeDimensionV1[] | undefined,
+  readIn: string | undefined,
+  tree = plugin,
+): SidebarContextV1 {
   const page = route.contribution;
-  const connection = connectionOf(route);
-  // The route a hook is called for is the tab's, or the one the plugin was last shown at, or its first page made anew on every render: the parameters are the same object while their text is, so none of them runs the hook again.
+  // The route a hook is called for is the tab's, or, beside an extension view, a first page made anew on every render: the parameters are the same object while their text is, so none of them runs the hook again.
   const paramsText = JSON.stringify(textParamsOf(route));
-  const params = useMemo(() => (paramsText === '{}' ? NO_PARAMS : (JSON.parse(paramsText) as Readonly<Record<string, string>>)), [paramsText]);
+  const params = useMemo(
+    () =>
+      paramsText === '{}'
+        ? NO_PARAMS
+        : (JSON.parse(paramsText) as Readonly<Record<string, string>>),
+    [paramsText],
+  );
   const expanded = useSyncExternalStore(open.subscribe, () => open.get(tree) ?? NONE_OPEN);
   const chosen = useScope(selection, plugin, readIn, dimensions);
-  return useMemo<SidebarContextV1>(() => ({ plugin, graph, route: { page, connection, params }, panel: panelHost, open: expanded, connections, ...(chosen === undefined ? {} : { scope: chosen }) }), [plugin, graph, page, connection, params, panelHost, expanded, connections, chosen]);
+  return useMemo<SidebarContextV1>(
+    () => ({
+      plugin,
+      graph,
+      route: { page, connection: readIn, params },
+      panel: panelHost,
+      open: expanded,
+      connections,
+      ...(chosen === undefined ? {} : { scope: chosen }),
+    }),
+    [plugin, graph, page, readIn, params, panelHost, expanded, connections, chosen],
+  );
 }
 
 /** What was said of each load of a plugin's sidebar, by its pages, which another load makes anew: a hook answers again and again, and each sentence is for its author once. */
@@ -57,7 +90,11 @@ const saidOfSidebar = new WeakMap<ContributionV1['pages'], Set<string>>();
 const MAX_SAID_OF_SIDEBAR = 20;
 
 /** Says to a plugin's author what is wrong with its sidebar. `where` begins with the plugin's id. */
-export function tellAuthor(where: string, problems: readonly string[], pages: ContributionV1['pages']): void {
+export function tellAuthor(
+  where: string,
+  problems: readonly string[],
+  pages: ContributionV1['pages'],
+): void {
   const said = saidOfSidebar.get(pages) ?? new Set<string>();
   saidOfSidebar.set(pages, said);
   for (const problem of problems) {

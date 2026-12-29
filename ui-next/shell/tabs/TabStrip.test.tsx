@@ -13,7 +13,11 @@ import { TabCard } from './TabCard';
 
 const PAGES = ['alpha', 'beta', 'gamma'] as const;
 
-type Extras = { readonly onNewTab?: () => void; readonly pages?: readonly string[]; readonly active?: number };
+type Extras = {
+  readonly onNewTab?: () => void;
+  readonly pages?: readonly string[];
+  readonly active?: number;
+};
 
 /** A shell over a model that holds one tab for each of `pages` (cloud pages: Alpha, Beta, Gamma), the one at `active` (from 0) on screen. */
 function mount({ onNewTab, pages = PAGES, active = 0 }: Extras = {}) {
@@ -23,13 +27,26 @@ function mount({ onNewTab, pages = PAGES, active = 0 }: Extras = {}) {
     h.store.goto(active + 1);
   }
 
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ id }) => <p>{`page of ${id}`}</p>} empty={<p>Nothing open</p>} onNewTab={onNewTab} />);
+  render(
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={h.store}
+      renderPage={({ id }) => <p>{`page of ${id}`}</p>}
+      empty={<p>Nothing open</p>}
+      onNewTab={onNewTab}
+    />,
+  );
   return { h, ids, user: userEvent.setup() };
 }
 
 const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
-const names = () => screen.queryAllByRole('tab').map((element) => element.getAttribute('aria-label'));
-const selected = () => screen.getAllByRole('tab').filter((element) => element.getAttribute('aria-selected') === 'true').map((element) => element.getAttribute('aria-label'));
+const names = () =>
+  screen.queryAllByRole('tab').map((element) => element.getAttribute('aria-label'));
+const selected = () =>
+  screen
+    .getAllByRole('tab')
+    .filter((element) => element.getAttribute('aria-selected') === 'true')
+    .map((element) => element.getAttribute('aria-label'));
 
 /** The close control of the tab with this title: the one button of its face that assistive technology does not see. */
 const closeOf = (title: string): HTMLElement => {
@@ -47,11 +64,15 @@ afterEach(() => {
 });
 
 describe('roles and names', () => {
-  it('is a tablist named Open tabs with one tab for each of the model\'s, in order, and one of them selected', () => {
+  it("is a tablist named Open tabs with one tab for each of the model's, in order, and one of them selected", () => {
     mount({ active: 1 });
 
     const list = screen.getByRole('tablist', { name: 'Open tabs' });
-    expect(within(list).getAllByRole('tab').map((element) => element.textContent)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(
+      within(list)
+        .getAllByRole('tab')
+        .map((element) => element.textContent),
+    ).toEqual(['Alpha', 'Beta', 'Gamma']);
     expect(names()).toEqual(['Alpha', 'Beta', 'Gamma']);
     expect(selected()).toEqual(['Beta']);
   });
@@ -126,7 +147,14 @@ describe('roles and names', () => {
 
   it('shows a dot on the close control of a tab with unsaved changes, and on no other', () => {
     const { h, ids } = mount();
-    const marks = () => screen.getAllByRole('tab').map(tab => tab.parentElement?.querySelector('button[aria-hidden="true"] [data-ov-glyph="dot"]') != null);
+    const marks = () =>
+      screen
+        .getAllByRole('tab')
+        .map(
+          (tab) =>
+            tab.parentElement?.querySelector('button[aria-hidden="true"] [data-ov-glyph="dot"]') !=
+            null,
+        );
     expect(marks()).toEqual([false, false, false]);
 
     act(() => {
@@ -135,13 +163,25 @@ describe('roles and names', () => {
 
     expect(marks()).toEqual([true, false, false]);
     // The cross is still there: it takes the dot's place when the pointer is on the tab.
-    expect(screen.getAllByRole('tab')[0].parentElement?.querySelector('[data-ov-glyph="close"]')).not.toBeNull();
+    expect(
+      screen.getAllByRole('tab')[0].parentElement?.querySelector('[data-ov-glyph="close"]'),
+    ).not.toBeNull();
   });
 
   it('tells two tabs that read alike by the qualifier the model derives, in the name and in the face', () => {
     const h = boot({ home: false });
-    const [first, second] = [h.open(dest('compute', 'instances'), { how: 'new' }), h.open(dest('database', 'instances'), { how: 'new' })];
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => null} empty={null} />);
+    const [first, second] = [
+      h.open(dest('compute', 'instances'), { how: 'new' }),
+      h.open(dest('database', 'instances'), { how: 'new' }),
+    ];
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => null}
+        empty={null}
+      />,
+    );
 
     const [one, two] = screen.getAllByRole('tab');
     const identity = (id: string) => h.store.selectors.identity(h.state(), id);
@@ -165,17 +205,38 @@ describe('what tells two tabs apart: the connection by its name (the mock: a fac
           const key = route.params.connection === KEYS.north ? KEYS.north : KEYS.south;
           const connection = key === KEYS.north ? 'north' : 'south';
           const title = route.contribution === 'nodes' ? 'Nodes' : 'Services';
-          return { title, icon: 'box', pluginName: 'Acme', scope: { id: key, label: connection }, path: ['Acme', connection, title], facets: [], context: { plugin: { id: 'acme', name: 'Acme' }, connection: { id: key, name: connection } } };
+          return {
+            title,
+            icon: 'box',
+            pluginName: 'Acme',
+            scope: { id: key, label: connection },
+            path: ['Acme', connection, title],
+            facets: [],
+            context: {
+              plugin: { id: 'acme', name: 'Acme' },
+              connection: { id: key, name: connection },
+            },
+          };
         },
         home: () => undefined,
       },
     });
     for (const [page, connection] of opened) {
-      store.open({ route: { plugin: 'acme', contribution: page, params: { connection: KEYS[connection] } } }, { how: 'new' });
+      store.open(
+        { route: { plugin: 'acme', contribution: page, params: { connection: KEYS[connection] } } },
+        { how: 'new' },
+      );
     }
 
     store.goto(1);
-    render(<Shell registration={{ plugin: { name: 'Acme' } }} tabs={store} renderPage={() => null} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Acme' } }}
+        tabs={store}
+        renderPage={() => null}
+        empty={null}
+      />,
+    );
     const text = (index: number) => screen.getAllByRole('tab')[index]?.textContent;
     /** What the card of the tab at `index` says: the kit's tooltip over the tab's own record, as the window's hover host draws it. */
     const cardOf = (index: number) => {
@@ -190,32 +251,57 @@ describe('what tells two tabs apart: the connection by its name (the mock: a fac
   }
 
   it('says the connection of each of two tabs that read alike, by its name: the face draws it after the title, the accessible name carries it, and the key is in no text, name or tip', () => {
-    const { text, cardOf } = mountConnections([['nodes', 'north'], ['nodes', 'south']]);
+    const { text, cardOf } = mountConnections([
+      ['nodes', 'north'],
+      ['nodes', 'south'],
+    ]);
 
-    expect(screen.getAllByRole('tab').map((element) => element.getAttribute('aria-label'))).toEqual(['Nodes, north', 'Nodes, south']);
+    expect(screen.getAllByRole('tab').map((element) => element.getAttribute('aria-label'))).toEqual(
+      ['Nodes, north', 'Nodes, south'],
+    );
     expect([text(0), text(1)]).toEqual(['Nodesnorth', 'Nodessouth']);
-    const everything = [document.body.textContent, ...[...document.body.querySelectorAll('[aria-label], [data-ov-card]')].flatMap((element) => [element.getAttribute('aria-label'), element.getAttribute('data-ov-card')]), cardOf(0), cardOf(1)].join('\n');
+    const everything = [
+      document.body.textContent,
+      ...[...document.body.querySelectorAll('[aria-label], [data-ov-card]')].flatMap((element) => [
+        element.getAttribute('aria-label'),
+        element.getAttribute('data-ov-card'),
+      ]),
+      cardOf(0),
+      cardOf(1),
+    ].join('\n');
     expect(everything).not.toContain('57a082bd74');
     expect(everything).not.toContain('0f3c9d21aa');
     expect(cardOf(0)).toContain('north');
   });
 
   it('says nothing of the connection on a tab that reads like no other, in its face (a window has one connection, and the strip names none), and still carries it in its accessible name and its card', () => {
-    const { text, cardOf } = mountConnections([['nodes', 'north'], ['services', 'north']]);
+    const { text, cardOf } = mountConnections([
+      ['nodes', 'north'],
+      ['services', 'north'],
+    ]);
 
     expect([text(0), text(1)]).toEqual(['Nodes', 'Services']);
-    expect(screen.getAllByRole('tab').map((element) => element.getAttribute('aria-label'))).toEqual(['Nodes, north', 'Services, north']);
+    expect(screen.getAllByRole('tab').map((element) => element.getAttribute('aria-label'))).toEqual(
+      ['Nodes, north', 'Services, north'],
+    );
     expect(cardOf(0)).toBe('NodesAcmeConnectionnorthPathNodes');
   });
 
   it('tells only the twins apart: a third tab that reads like neither says no connection, whatever the others say', () => {
-    const { text } = mountConnections([['nodes', 'north'], ['nodes', 'south'], ['services', 'north']]);
+    const { text } = mountConnections([
+      ['nodes', 'north'],
+      ['nodes', 'south'],
+      ['services', 'north'],
+    ]);
 
     expect([text(0), text(1), text(2)]).toEqual(['Nodesnorth', 'Nodessouth', 'Services']);
   });
 
   it('takes the qualifier off a tab when its twin closes: a lone tab draws none', () => {
-    const { store, text } = mountConnections([['nodes', 'north'], ['nodes', 'south']]);
+    const { store, text } = mountConnections([
+      ['nodes', 'north'],
+      ['nodes', 'south'],
+    ]);
     expect(text(0)).toBe('Nodesnorth');
 
     act(() => {
@@ -237,7 +323,12 @@ describe('the roving tab stop', () => {
   it('gives a background-only view a keyboard stop without selecting or mounting it', async () => {
     const { h, user } = mount({ pages: [] });
     act(() => {
-      h.store.open({ route: { kind: 'extension-view', plugin: 'owner', point: 'tools', offer: 'peer/manager' } }, { how: 'background' });
+      h.store.open(
+        {
+          route: { kind: 'extension-view', plugin: 'owner', point: 'tools', offer: 'peer/manager' },
+        },
+        { how: 'background' },
+      );
     });
     const item = screen.getByRole('tab');
     expect(item).toHaveAttribute('tabindex', '0');
@@ -312,7 +403,7 @@ describe('keys on a focused tab', () => {
     expect(selected()).toEqual(['Beta']);
   });
 
-  it('selects the focused tab with Enter and with Space, the button\'s own click', async () => {
+  it("selects the focused tab with Enter and with Space, the button's own click", async () => {
     const { user } = mount();
     act(() => {
       tab('Beta').focus();
@@ -369,7 +460,9 @@ describe('keys on a focused tab', () => {
     });
 
     for (const modifier of ['Control', 'Alt', 'Meta', 'Shift']) {
-      await user.keyboard(`{${modifier}>}{ArrowRight}{ArrowLeft}{Home}{End}{Delete}{Backspace}{/${modifier}}`);
+      await user.keyboard(
+        `{${modifier}>}{ArrowRight}{ArrowLeft}{Home}{End}{Delete}{Backspace}{/${modifier}}`,
+      );
     }
 
     expect(tab('Beta')).toHaveFocus();
@@ -401,7 +494,17 @@ describe('keys on a focused tab', () => {
 });
 
 // jsdom lays nothing out: four faces 100 px wide at x = 0, 104, 213 and 317 (the separator of the two pinned tabs takes 5 px more) in a scroller 500 px wide and 32 px high from y = 4.
-const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 4, bottom: 36, height: 32, x: left, y: 4, toJSON: () => ({}) });
+const rect = (left: number, right: number) => () => ({
+  left,
+  right,
+  width: right - left,
+  top: 4,
+  bottom: 36,
+  height: 32,
+  x: left,
+  y: 4,
+  toJSON: () => ({}),
+});
 
 /** Alpha and Beta pinned, then Gamma and Delta, with notices so a move can be heard; `windows` is what the app gives the model (a browser tab gives none). */
 function mountDraggable(windows?: TabWindows) {
@@ -410,7 +513,15 @@ function mountDraggable(windows?: TabWindows) {
   h.store.pin(ids[0], true);
   h.store.pin(ids[1], true);
   const announcer = createNoticesAnnouncer();
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={windows === undefined ? h.store : { ...h.store, windows }} renderPage={() => null} empty={null} notices={{ store: makeNotices().store, announcer }} />);
+  render(
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={windows === undefined ? h.store : { ...h.store, windows }}
+      renderPage={() => null}
+      empty={null}
+      notices={{ store: makeNotices().store, announcer }}
+    />,
+  );
   const scroller = screen.getByRole('tablist');
   scroller.getBoundingClientRect = rect(0, 500);
   [0, 104, 213, 317].forEach((left, at) => {
@@ -467,7 +578,7 @@ describe('moving the focused tab with Alt and Shift (ch16 S45)', () => {
 });
 
 describe('the mouse', () => {
-  it('selects a tab on the press, as a browser\'s tabs do', async () => {
+  it("selects a tab on the press, as a browser's tabs do", async () => {
     const { user } = mount();
 
     await user.pointer({ keys: '[MouseLeft>]', target: tab('Gamma') });
@@ -489,19 +600,25 @@ describe('the mouse', () => {
   it('closes a tab on a middle click, and does not select it first', () => {
     const { h } = mount();
 
-    fireEvent(tab('Beta'), new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    fireEvent(
+      tab('Beta'),
+      new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
+    );
 
     expect(names()).toEqual(['Alpha', 'Gamma']);
     expect(selected()).toEqual(['Alpha']);
     expect(h.ids()).toHaveLength(2);
   });
 
-  it('stops the middle button\'s autoscroll on the press, and leaves the other buttons alone', () => {
+  it("stops the middle button's autoscroll on the press, and leaves the other buttons alone", () => {
     mount();
 
     expect(fireEvent.mouseDown(tab('Beta'), { button: 1 })).toBe(false);
     expect(fireEvent.mouseDown(tab('Beta'), { button: 0 })).toBe(true);
-    fireEvent(tab('Beta'), new MouseEvent('auxclick', { button: 2, bubbles: true, cancelable: true }));
+    fireEvent(
+      tab('Beta'),
+      new MouseEvent('auxclick', { button: 2, bubbles: true, cancelable: true }),
+    );
     expect(names()).toHaveLength(3);
   });
 
@@ -517,7 +634,7 @@ describe('the mouse', () => {
     expect(selected()).toEqual(['Gamma']);
   });
 
-  it('runs the host\'s new-tab action from the New tab control', async () => {
+  it("runs the host's new-tab action from the New tab control", async () => {
     const onNewTab = vi.fn();
     const { user } = mount({ onNewTab });
 
@@ -527,7 +644,14 @@ describe('the mouse', () => {
 });
 
 describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
-  const pointer = (x: number, y = 20) => ({ pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: x, clientY: y });
+  const pointer = (x: number, y = 20) => ({
+    pointerId: 1,
+    isPrimary: true,
+    pointerType: 'mouse',
+    button: 0,
+    clientX: x,
+    clientY: y,
+  });
   const nextFrame = async () => {
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -549,12 +673,14 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
     fireEvent.pointerUp(screen.getByRole('tablist'), pointer(x, y));
   };
 
-  it('moves a tab where it is dropped and only then: the order is the model\'s own until the release, the tab keeps the focus and the move is said', async () => {
+  it("moves a tab where it is dropped and only then: the order is the model's own until the release, the tab keeps the focus and the move is said", async () => {
     const { h, told } = mountDraggable();
 
     await drag(/^Alpha/, 50, 300);
     expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
-    expect(document.querySelector('[data-shell-part="window"]')).toHaveAttribute('data-tab-dragging');
+    expect(document.querySelector('[data-shell-part="window"]')).toHaveAttribute(
+      'data-tab-dragging',
+    );
     release(300);
 
     expect(h.titles()).toEqual(['Beta', 'Gamma', 'Alpha', 'Delta']);
@@ -563,9 +689,30 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
   });
 
   it.each([
-    ['inside the pinned tabs pins it', /^Delta/, 367, 120, ['Alpha', 'Delta', 'Beta', 'Gamma'], 'Delta moved to position 2 of 4, pinned'],
-    ['on the pinned side of the separator pins it', /^Delta/, 367, 206, ['Alpha', 'Beta', 'Delta', 'Gamma'], 'Delta moved to position 3 of 4, pinned'],
-    ['on the other side of the separator unpins the last pinned tab', /^Beta/, 154, 211, ['Alpha', 'Beta', 'Gamma', 'Delta'], 'Beta moved to position 2 of 4, unpinned'],
+    [
+      'inside the pinned tabs pins it',
+      /^Delta/,
+      367,
+      120,
+      ['Alpha', 'Delta', 'Beta', 'Gamma'],
+      'Delta moved to position 2 of 4, pinned',
+    ],
+    [
+      'on the pinned side of the separator pins it',
+      /^Delta/,
+      367,
+      206,
+      ['Alpha', 'Beta', 'Delta', 'Gamma'],
+      'Delta moved to position 3 of 4, pinned',
+    ],
+    [
+      'on the other side of the separator unpins the last pinned tab',
+      /^Beta/,
+      154,
+      211,
+      ['Alpha', 'Beta', 'Gamma', 'Delta'],
+      'Beta moved to position 2 of 4, unpinned',
+    ],
   ])('a drop %s', async (_case, title, from, to, order, said) => {
     const { h, told } = mountDraggable();
 
@@ -579,25 +726,48 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
   it.each([
     ['Escape', () => fireEvent.keyDown(screen.getByRole('tablist'), { key: 'Escape' })],
     ['the window losing the focus', () => fireEvent.blur(window)],
-    ['a cancelled pointer', () => fireEvent.pointerCancel(screen.getByRole('tablist'), pointer(300))],
-  ])('puts the tab back when %s ends the drag: the order, the window and the faces are as they were', async (_cause, end) => {
-    const { h } = mountDraggable();
+    [
+      'a cancelled pointer',
+      () => fireEvent.pointerCancel(screen.getByRole('tablist'), pointer(300)),
+    ],
+  ])(
+    'puts the tab back when %s ends the drag: the order, the window and the faces are as they were',
+    async (_cause, end) => {
+      const { h } = mountDraggable();
 
-    await drag(/^Alpha/, 50, 300);
-    expect(document.querySelector('[data-dragging]')).not.toBeNull();
-    expect(document.querySelector('[style*="translate"]')).not.toBeNull();
-    end();
-    release(300);
+      await drag(/^Alpha/, 50, 300);
+      expect(document.querySelector('[data-dragging]')).not.toBeNull();
+      expect(document.querySelector('[style*="translate"]')).not.toBeNull();
+      end();
+      release(300);
 
-    expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
-    expect(document.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"], [style*="translate"]')).toBeNull();
-  });
+      expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
+      expect(
+        document.querySelector(
+          '[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"], [style*="translate"]',
+        ),
+      ).toBeNull();
+    },
+  );
 
   describe('with other windows to take a tab (S58)', () => {
     const windows = () => {
-      const way = { move: vi.fn<(x: number, y: number) => void>(), drop: vi.fn<(x: number, y: number) => void>(), cancel: vi.fn<() => void>() };
+      const way = {
+        move: vi.fn<(x: number, y: number) => void>(),
+        drop: vi.fn<(x: number, y: number) => void>(),
+        cancel: vi.fn<() => void>(),
+      };
       const stop = vi.fn();
-      return { way, stop, others: () => [], moveUnavailable: () => undefined, moveToNew: vi.fn<TabWindows['moveToNew']>(() => ({ status: 'done' })), moveTo: vi.fn<TabWindows['moveTo']>(() => ({ status: 'noop' })), dragOut: vi.fn<TabWindows['dragOut']>(() => way), receive: vi.fn<TabWindows['receive']>(() => stop) };
+      return {
+        way,
+        stop,
+        others: () => [],
+        moveUnavailable: () => undefined,
+        moveToNew: vi.fn<TabWindows['moveToNew']>(() => ({ status: 'done' })),
+        moveTo: vi.fn<TabWindows['moveTo']>(() => ({ status: 'noop' })),
+        dragOut: vi.fn<TabWindows['dragOut']>(() => way),
+        receive: vi.fn<TabWindows['receive']>(() => stop),
+      };
     };
 
     it('takes a tab out through them: asked for the way out when the pointer leaves the strip, told where it goes and where it is released, and the tab stays where it is until a window has it', async () => {
@@ -612,7 +782,9 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
 
       expect(given.way.drop.mock.calls).toEqual([[300, 70]]);
       expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
-      expect(document.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]')).toBeNull();
+      expect(
+        document.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]'),
+      ).toBeNull();
     });
 
     it('keeps the tab and hides the drop outline when the window refuses to take it out', async () => {
@@ -622,7 +794,9 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
 
       await drag(/^Alpha/, 50, 300, 70);
       const visible = document.querySelectorAll('[data-shell-part="tabDrag"] > :not([hidden])');
-      expect([...visible].map((part) => part.getAttribute('data-shell-part'))).toEqual(['tabGhost']);
+      expect([...visible].map((part) => part.getAttribute('data-shell-part'))).toEqual([
+        'tabGhost',
+      ]);
       release(300, 70);
       expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
     });
@@ -647,7 +821,9 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
 
 describe('layout it cannot see', () => {
   it('reveals the tab on screen without throwing or scrolling when nothing has a layout (jsdom has none)', () => {
-    const { h, ids } = mount({ pages: Array.from({ length: 14 }, (_item, index) => `page-${String(index)}`) });
+    const { h, ids } = mount({
+      pages: Array.from({ length: 14 }, (_item, index) => `page-${String(index)}`),
+    });
     const scroller = screen.getByRole('tablist');
 
     expect(() => {
@@ -663,7 +839,17 @@ describe('layout it cannot see', () => {
   it('reveals a tab that is cut off, by the distance it is out of the strip', () => {
     const { h, ids } = mount();
     const scroller = screen.getByRole('tablist');
-    const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 0, bottom: 32, height: 32, x: left, y: 0, toJSON: () => ({}) });
+    const rect = (left: number, right: number) => () => ({
+      left,
+      right,
+      width: right - left,
+      top: 0,
+      bottom: 32,
+      height: 32,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    });
     scroller.getBoundingClientRect = rect(0, 200);
     const face = scroller.querySelector('[data-tab-id="' + ids[2] + '"]')!;
     (face as HTMLElement).getBoundingClientRect = rect(260, 400);
@@ -679,19 +865,25 @@ describe('layout it cannot see', () => {
     let resized: (() => void) | undefined;
     const observe = vi.fn();
     const disconnect = vi.fn();
-    vi.stubGlobal('ResizeObserver', class {
-      observe = observe;
-      unobserve = vi.fn();
-      disconnect = disconnect;
-      constructor(callback: () => void) {
-        resized = callback;
-      }
-    });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe;
+        unobserve = vi.fn();
+        disconnect = disconnect;
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+      },
+    );
     try {
       mount({ active: 2 });
       const scroller = screen.getByRole('tablist');
       vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 32));
-      vi.spyOn(tab('Gamma'), 'getBoundingClientRect').mockReturnValue(new DOMRect(180, 0, 96, 32));
+      vi.spyOn(
+        tab('Gamma').closest('[data-shell-part="tab"]')!,
+        'getBoundingClientRect',
+      ).mockReturnValue(new DOMRect(180, 0, 96, 32));
       expect(observe).toHaveBeenCalledWith(scroller);
       resized?.();
       expect(scroller.scrollLeft).toBe(76);
@@ -711,8 +903,16 @@ describe('pinned and preview tabs (ch16 S23, S24)', () => {
     const pinned = h.open(cloudPage('volumes'), { how: 'new' });
     const preview = h.open(stackPage('services'), { source: 'search' });
     h.store.pin(pinned, true);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ id }) => <p>{`page of ${id}`}</p>} empty={null} />);
-    const face = (id: string) => document.querySelector<HTMLElement>(`[data-shell-part="tab"][data-tab-id="${id}"]`)!;
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ id }) => <p>{`page of ${id}`}</p>}
+        empty={null}
+      />,
+    );
+    const face = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-shell-part="tab"][data-tab-id="${id}"]`)!;
     return { h, plain, pinned, preview, face, user: userEvent.setup() };
   }
 
@@ -723,14 +923,20 @@ describe('pinned and preview tabs (ch16 S23, S24)', () => {
     expect(face(preview)).toHaveAttribute('data-preview');
     expect(face(plain)).not.toHaveAttribute('data-pinned');
     expect(face(plain)).not.toHaveAttribute('data-preview');
-    const glyphs = (id: string) => [...face(id).querySelectorAll('[data-ov-glyph]')].map((svg) => svg.getAttribute('data-ov-glyph'));
+    const glyphs = (id: string) =>
+      [...face(id).querySelectorAll('[data-ov-glyph]')].map((svg) =>
+        svg.getAttribute('data-ov-glyph'),
+      );
     expect(glyphs(pinned)).toContain('pin');
     expect(glyphs(preview)).toContain('eye');
     expect(glyphs(plain)).not.toContain('pin');
     expect(glyphs(plain)).not.toContain('eye');
   });
 
-  const previewed = () => screen.getAllByRole('tab').some((element) => element.getAttribute('aria-label')?.includes('preview'));
+  const previewed = () =>
+    screen
+      .getAllByRole('tab')
+      .some((element) => element.getAttribute('aria-label')?.includes('preview'));
 
   it('makes a preview tab permanent on a double-click on it', async () => {
     const { h, preview, user } = mountMarked();
