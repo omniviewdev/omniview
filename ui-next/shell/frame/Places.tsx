@@ -267,7 +267,11 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   };
   const lost = worstOf(gone.flatMap(({ places: held }) => held));
   const nav = useRef<HTMLElement>(null);
-  useSlide(nav, JSON.stringify([shown.map(({ id }) => [id, fit.folded.has(id)]), gone.length > 0]));
+  useSlide(nav, {
+    items: '[data-slide]',
+    nameOf: (item) => item.dataset.slide,
+    arrangement: JSON.stringify([shown.map(({ id }) => [id, fit.folded.has(id)]), gone.length > 0]),
+  });
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
     <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
