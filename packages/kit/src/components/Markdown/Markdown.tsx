@@ -11,7 +11,7 @@ export type MarkdownProps = {
   readonly label?: string | undefined;
   /** The text is still being written: a mark that is not closed yet at its end is drawn as if it were, or not until it is. */
   readonly streaming?: boolean | undefined;
-  /** Handles absolute HTTP(S) links. When supplied, only the callback can open a destination. Otherwise a link is an [ExternalLink] where the host opens addresses, and opens in a new tab elsewhere. */
+  /** Handles absolute HTTP(S) links. When supplied, only the callback can open a destination. Otherwise a link is an [ExternalLink] inside a `LinkProvider`, and opens in a new tab elsewhere. */
   readonly onOpenLink?: ((url: string) => void) | undefined;
   /** The web address that relative links are read against. Without it they are text. */
   readonly baseUrl?: string | undefined;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { lazy, useId, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LinkProvider } from '../Link';
 import { Markdown } from './Markdown';
 import { useMarkdownHeadings, useMarkdownOutline, type MarkdownOutline } from './outline';
 import type { MarkdownCode, MarkdownRenderers } from './types';
@@ -120,6 +121,17 @@ describe('Markdown', () => {
     });
     expect(screen.getByRole('link', { name: docs }).textContent).toBe(docs);
     expect(screen.getByRole('link', { name: api }).textContent).toBe(api);
+  });
+
+  it('draws no anchor in an app that cannot open an address: its menu, a drag or a middle click would go around the host', async () => {
+    const { container } = render(
+      <LinkProvider handler={{ hrefOf: () => '#', onOpen: () => undefined }}>
+        <Markdown source="[Guide](https://example.com/guide)" />
+      </LinkProvider>,
+    );
+    const guide = await screen.findByText('Guide');
+    expect(container.querySelector('a')).toBeNull();
+    expect(guide.closest('[data-ov-tip="https://example.com/guide"]')).not.toBeNull();
   });
 
   it('delegates activation without exposing a native navigation destination', async () => {
