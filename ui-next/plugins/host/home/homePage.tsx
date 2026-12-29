@@ -12,7 +12,7 @@ import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } f
 import { homeEntriesOf, homeModelOf, rowKeeper } from './homeModel';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
-import type { OrganizationState } from '../organization/types';
+import type { OrganizationState } from '../../../shell/organization/types';
 import type { HostProblems } from '../problems/store';
 import { useReadAgain } from './readAgain';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from '../hostPages';

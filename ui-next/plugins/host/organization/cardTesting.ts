@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { OrganizationStore } from './store';
-import type { CardResult, SaidCard, SaidField } from './types';
+import type { CardResult, SaidCard, SaidField } from '../../../shell/organization/types';
 
 // Test support only: nothing in the host imports this file. A card as the host says it, and a host that keeps one.
 

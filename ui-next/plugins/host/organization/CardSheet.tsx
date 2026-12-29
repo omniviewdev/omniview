@@ -65,7 +65,13 @@ import {
 } from './cardWords';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from './store';
-import type { CardChange, CardConflict, CardResult, SaidCard, SaidRow } from './types';
+import type {
+  CardChange,
+  CardConflict,
+  CardResult,
+  SaidCard,
+  SaidRow,
+} from '../../../shell/organization/types';
 
 // The sheet that edits the card of one connection. The host holds the card and judges every change: this draws what it says, and sends what the person changed in ONE change. The card is followed while the sheet is open, so what another window saves shows through wherever nothing was changed here.
 //

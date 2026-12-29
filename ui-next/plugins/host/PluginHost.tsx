@@ -268,7 +268,7 @@ import { CardPlace } from './organization/CardPlace';
 import { createCards } from './organization/cards';
 import { createRemoveFromHome } from './organization/removeFromHome';
 import { createOrganization } from './organization/store';
-import type { OrganizationState } from './organization/types';
+import type { OrganizationState } from '../../shell/organization/types';
 import {
   ConnectionQuestion,
   createConnectionActions,

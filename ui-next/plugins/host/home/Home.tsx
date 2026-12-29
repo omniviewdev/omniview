@@ -31,7 +31,7 @@ import { CutName } from '../../../shell/CutName';
 import type { HomeModel } from './homeModel';
 import { asOfWords } from './asOf';
 import { useLongStart } from '../pages/longStart';
-import type { SaidAsk } from '../organization/types';
+import type { SaidAsk } from '../../../shell/organization/types';
 import styles from './Home.module.css';
 
 // The Home page (HM1, HM2; ch16 S8, S9, S34): what needs an answer, the favourites, the folders, the connections opened last, what was left open and what resolved; and beside them every connection, by app, and the plugins you can open. The host says which

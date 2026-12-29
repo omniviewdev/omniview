@@ -14,7 +14,12 @@ import type { PluginSource } from '../../loader/pluginSource';
 import type { Cards } from '../organization/cards';
 import { cardCalls } from '../organization/cardTesting';
 import type { OrganizationStore } from '../organization/store';
-import type { OrganizationState, SaidFolder, SaidHome, SaidRow } from '../organization/types';
+import type {
+  OrganizationState,
+  SaidFolder,
+  SaidHome,
+  SaidRow,
+} from '../../../shell/organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { addListener } from '../../../listen';
 

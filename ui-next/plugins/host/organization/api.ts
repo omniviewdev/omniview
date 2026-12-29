@@ -3,7 +3,7 @@ import { openWhenFree } from '../../../../packages/omniviewdev-runtime/src/viewd
 // The service and the view are the host's own, and not exported from the runtime that plugins import.
 import * as Organization from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/organization/desktop/service';
 import type { OrganizationApi } from './store';
-import type { CardResult, SaidCard, SaidPage } from './types';
+import type { CardResult, SaidCard, SaidPage } from '../../../shell/organization/types';
 
 /** Follows the answer of one binding. */
 function follow<T>(

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CardSheet, type CardSheetProps } from './CardSheet';
 import { card, cardHost, refusal, set } from './cardTesting';
-import type { CardResult, SaidCard } from './types';
+import type { CardResult, SaidCard } from '../../../shell/organization/types';
 
 // The sheet of a card (CardSheet.tsx), over a host that a test speaks for: what it sends, what it says of a change of another window, and what becomes of a change that got no answer.
 
