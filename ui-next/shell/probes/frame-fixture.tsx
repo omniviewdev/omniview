@@ -5,6 +5,7 @@
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { createRoot } from 'react-dom/client';
 import { Shell, type ShellRegistration } from '..';
 import { addListener, tellAll } from '../../listen';
@@ -23,7 +24,7 @@ const place = (name: string): Place => ({
   id: name,
   name,
   app: 'Kubernetes',
-  identity: { visual: `conn:kubernetes/${name}`, name },
+  identity: connectionIdentity({ plugin: 'kubernetes', key: name, name }),
   kept: false,
 });
 const folder = (name: string, ...of: readonly string[]): PlaceUnit => ({
