@@ -23,6 +23,7 @@ import { page } from './page';
 import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
+import { withoutLongTargets } from './targets';
 import { cutAt as cutText } from './text';
 import { cutName, slugOf, Slugs } from './slug';
 
@@ -344,8 +345,9 @@ function plainDefinitions({
   return links;
 }
 
-const isLiteral = ({ kind, plain }: Pick<Block, 'kind' | 'plain'>) =>
-  plain || kind === 'fence' || kind === 'indented' || kind === 'rule';
+const isCode = (kind: BlockKind) => kind === 'fence' || kind === 'indented' || kind === 'rule';
+
+const isLiteral = ({ kind, plain }: Pick<Block, 'kind' | 'plain'>) => plain || isCode(kind);
 
 /** Whether the parser has to say which headings a block holds. */
 function mayHoldHeading(block: Block): boolean {
@@ -734,9 +736,22 @@ export class MarkdownDocument {
   }
 
   #draft(cut: Cut, id: number, isLast: boolean, follows: boolean): Draft {
-    const { kind, plain, ordinal, loose, marks, table } = cut;
+    const { kind, ordinal, loose, table } = cut;
+    let { plain, marks } = cut;
     let text = this.#text.slice(cut.start, cut.end);
     const head = table === undefined || table.start === cut.start ? '' : table.head;
+    const short = isCode(kind) ? text : withoutLongTargets(text);
+    if (short !== text) {
+      // The limits are those of what is left.
+      const left = plain ? cutAt(head + short, 0, { start: -1, at: 0 }) : undefined;
+      const isRead =
+        left?.kind === kind && !left.plain && left.end >= (head + short).trimEnd().length;
+      if (left === undefined || isRead) {
+        text = short;
+        plain = false;
+        marks = left?.marks ?? marks;
+      }
+    }
 
     if (isLast && this.#live && !plain) {
       text = settle(text, kind);
@@ -768,7 +783,7 @@ export class MarkdownDocument {
       follows,
       loose,
       slugs: [],
-      names: isLiteral(cut) || kind === 'html' ? [] : namesIn(text),
+      names: isLiteral({ kind, plain }) || kind === 'html' ? [] : namesIn(text),
       // The rows that were parsed stay so while the table grows.
       ...(former?.rows === undefined ? {} : { rows: former.rows }),
     };

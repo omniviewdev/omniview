@@ -169,10 +169,10 @@ describe('what a document reads before it is drawn', () => {
     expect(document.stampOf(block!)).not.toBe(stamp);
   });
 
-  it('defines no address that is longer than a browser takes', () => {
+  it('defines a name whose address is longer than a browser takes as one that leads nowhere', () => {
     const document = new MarkdownDocument();
     document.read(`[a]: https://a.test/${'a'.repeat(8192)}\n[b]: https://b.test/`, false);
-    expect(document.linkOf('a')).toBeUndefined();
+    expect(document.linkOf('a')).toBe('data:,');
     expect(document.linkOf('b')).toBe('https://b.test/');
   });
 

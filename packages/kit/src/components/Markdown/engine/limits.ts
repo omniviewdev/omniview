@@ -34,7 +34,7 @@ export const MOST_ON_LINE = 1000;
 /** The characters and the tags of an HTML block. It is read without the parser. */
 export const LONGEST_HTML = 128 * 1024;
 export const MOST_TAGS = 6000;
-/** The characters of an address. Browsers and servers refuse longer ones. */
+/** The characters of an address. Browsers and servers refuse longer ones. They do not count in a block (`targets.ts`). */
 export const LONGEST_ADDRESS = 8 * 1024;
 /** The coloured pieces of one code. Each is an element of the page, and what follows them is plain. */
 export const MOST_PIECES = 10_000;
