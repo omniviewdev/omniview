@@ -1,8 +1,8 @@
-import * as ResourceVisuals from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals';
-import type { VisualCatalog, VisualEngineClient, VisualPreview } from './model/visualRules';
+import * as ResourceVisuals from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals';
+import type { VisualCatalog, VisualEngineClient, VisualPreview } from './rules';
 
 /**
- * The visual engine's editing calls, for the host's own Settings only: the catalog of what it knows, the preview of a draft rule and the upload of an image. Plugin code runs in this realm and imports
+ * The visual engine's editing calls, for the host's own page only: the catalog of what it knows, the preview of a draft rule and the upload of an image. Plugin code runs in this realm and imports
  * `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: these are not exported from them, and are imported from here. This keeps the calls out of the
  * shared modules; it is not an access check.
  *
@@ -16,4 +16,5 @@ export const visualEngine: VisualEngineClient = {
       draft as unknown as Parameters<typeof ResourceVisuals.Preview>[0],
     )) as unknown as VisualPreview,
   putAsset: async (name, base64) => ResourceVisuals.PutAsset(name, base64),
+  putPicture: async (name, base64) => ResourceVisuals.PutPicture(name, base64),
 };

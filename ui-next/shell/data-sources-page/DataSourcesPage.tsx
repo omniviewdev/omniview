@@ -58,7 +58,7 @@ import type { Page, Way } from './page';
 import { createKept, offered, useAnswers, type Found, type Kept } from './found';
 import { draftOf } from './parts/adding';
 import { Scroller } from './parts/Scroller';
-import { Workbench } from './workbench/Workbench';
+import { SourceWorkbench } from './workbench/SourceWorkbench';
 import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
@@ -623,7 +623,13 @@ function DataSourcesView({
     );
   } else if (beside) {
     body = (
-      <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />
+      <SourceWorkbench
+        page={page}
+        actionsFor={actionsFor}
+        onAdd={add}
+        onSaved={onSaved}
+        late={waited}
+      />
     );
   } else if (adding) {
     body = <Wizard page={page} onSaved={onSaved} />;

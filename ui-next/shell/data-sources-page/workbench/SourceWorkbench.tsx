@@ -1,4 +1,4 @@
-import { Button, RovingGroup, SearchField, Stack, Text } from '@omniviewdev/kit';
+import { RovingGroup, SearchField, Stack, Text, Workbench } from '@omniviewdev/kit';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Native, nativeOf } from '../cards/Overview';
 import { SourceView } from '../cards/SourceView';
@@ -18,13 +18,12 @@ import { takeFocus } from '../parts/focus';
 import { FoundRest, FoundView, placeOf, saysFound, titleOf, useFirst } from '../parts/Found';
 import { Notices } from '../parts/Notices';
 import { Scroller } from '../parts/Scroller';
-import { useNarrow } from '../parts/narrow';
 import { SourceMark } from '../parts/SourceMark';
 import type { UsedByActions } from '../parts/UsedBy';
 import { forgetSecrets } from '../state';
 import type { Datasource, Target } from '../types';
 import { Setup } from './Setup';
-import styles from './Workbench.module.css';
+import styles from './SourceWorkbench.module.css';
 
 /** The sources from which a search is offered. */
 const SEARCH_FROM = 10;
@@ -37,10 +36,9 @@ type Props = {
 };
 
 /** The sources as a list on the left and the one chosen beside it, changed in place; a new source is a row of the list from its first step. */
-export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
+export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
   const { state, store, sources } = page;
   const { view, draft, edits } = state;
-  const { ref, narrow } = useNarrow();
   const adding = view.kind === 'wizard' && draft !== undefined;
   const drafted = page.products.find((each) => each.key === draft?.product);
   const native = view.kind === 'native' ? view.plugin : undefined;
@@ -153,9 +151,11 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
   const first = useFirst(page.found);
 
   return (
-    <div ref={ref} className={styles.split}>
-      {narrow === undefined || (narrow && chosen) ? null : (
-        <div ref={list} className={narrow ? styles.only : styles.list}>
+    <Workbench
+      grows="detail"
+      chosen={chosen}
+      list={
+        <div ref={list} className={styles.list}>
           {sources.length < SEARCH_FROM ? null : (
             <div className={styles.search}>
               <SearchField
@@ -239,60 +239,55 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
             </RovingGroup>
           </Scroller>
         </div>
-      )}
-      {narrow === undefined || (narrow && !chosen) ? null : (
-        <div className={styles.detail}>
-          {narrow && (adding || native !== undefined) ? (
-            <div className={styles.back}>
-              <Button
-                variant="ghost"
-                icon="arrow-left"
-                onClick={() => {
-                  forgetSecrets(store);
-                  store.set(() => ({
-                    view: { kind: 'overview', from: adding ? 'new' : `own-${native ?? ''}` },
-                  }));
-                }}
-              >
-                Sources
-              </Button>
-            </div>
-          ) : null}
-          {adding ? (
-            <Setup page={page} onSaved={onSaved} />
-          ) : offer !== undefined ? (
-            <Scroller store={store} at={`found:${offer.key}`} className={styles.body}>
-              <FoundView page={page} found={offer} />
-            </Scroller>
-          ) : (
-            <Scroller
-              store={store}
-              at={source === undefined ? `native:${native ?? ''}` : `source:${source.key}`}
-              className={styles.body}
-            >
-              <Stack gap={12}>
-                <Notices page={page} late={late} />
-                {source === undefined && page.refused !== undefined ? (
-                  <Text tone="muted">{page.refused}</Text>
-                ) : null}
-                {native === undefined ? null : (
-                  <Native page={page} actionsFor={actionsFor} only={native} />
-                )}
-                {source === undefined ? null : (
-                  <SourceView
-                    key={source.key}
-                    page={page}
-                    source={source}
-                    actions={actionsFor(source.keeper.target, source.datasource.id)}
-                    takes={narrow}
-                    keeps
-                  />
-                )}
-              </Stack>
-            </Scroller>
-          )}
-        </div>
-      )}
-    </div>
+      }
+      back={
+        adding || native !== undefined
+          ? {
+              label: 'Sources',
+              onBack: () => {
+                forgetSecrets(store);
+                store.set(() => ({
+                  view: { kind: 'overview', from: adding ? 'new' : `own-${native ?? ''}` },
+                }));
+              },
+            }
+          : undefined
+      }
+      detail={(alone) =>
+        adding ? (
+          <Setup page={page} onSaved={onSaved} />
+        ) : offer !== undefined ? (
+          <Scroller store={store} at={`found:${offer.key}`} className={styles.body}>
+            <FoundView page={page} found={offer} />
+          </Scroller>
+        ) : (
+          <Scroller
+            store={store}
+            at={source === undefined ? `native:${native ?? ''}` : `source:${source.key}`}
+            className={styles.body}
+          >
+            <Stack gap={12}>
+              <Notices page={page} late={late} />
+              {source === undefined && page.refused !== undefined ? (
+                <Text tone="muted">{page.refused}</Text>
+              ) : null}
+              {native === undefined ? null : (
+                <Native page={page} actionsFor={actionsFor} only={native} />
+              )}
+              {source === undefined ? null : (
+                <SourceView
+                  key={source.key}
+                  page={page}
+                  source={source}
+                  actions={actionsFor(source.keeper.target, source.datasource.id)}
+                  takes={alone}
+                  keeps
+                />
+              )}
+            </Stack>
+          </Scroller>
+        )
+      }
+    />
   );
 }

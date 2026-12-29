@@ -438,7 +438,7 @@ func TestAReaderDeniedALinkedTypeIsNotServedItBecauseAnotherReaderOfTheSessionMa
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target, engine, _ := visualFixture(t)
 		rule := `{"id":"user/owner","target":{"provider":%q,"type":%q},"propagate":true,"style":{"identity":"web"}}`
-		engine.ApplySettings(`{"version":2,"revision":2,"rules":[`+fmt.Sprintf(rule, target.Target.Provider, visualOwnerType)+`]}`, false)
+		engine.ApplySettings(`{"version":2,"revision":2,"rules":[`+fmt.Sprintf(rule, target.Target.Provider, visualOwnerType)+`]}`, "", false)
 		gate := newReaderGate()
 		ctrl.boundary = invocation.NewBoundary(gate)
 		a, b := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)

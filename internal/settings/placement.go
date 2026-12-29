@@ -165,6 +165,7 @@ const (
 	settingBell                  = "bell"
 	settingBindings              = "bindings"
 	settingConfiguration         = "configuration"
+	settingOverrides             = "overrides"
 	settingCopyOnSelect          = "copyOnSelect"
 	settingCursorBlink           = "cursorBlink"
 	settingCursorStyle           = "cursorStyle"
@@ -402,6 +403,7 @@ func resourceVisualsRows() []row {
 	return []row{
 		newRow(settingRemoteArtwork, "artwork"),
 		newRow(settingConfiguration, groupRules).withEditor("host:resource-visuals"),
+		newRow(settingOverrides, groupRules).withEditor("host:resource-visuals"),
 	}
 }
 

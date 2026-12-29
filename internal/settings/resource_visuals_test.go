@@ -81,7 +81,7 @@ func TestVisualGuardRefusesStaleNewlyInvalidAndMissingAssets(t *testing.T) {
 		return `{"id":"user/art","target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"asset":"` + id + `"}}`
 	}
 	require.Equal(t, codes.InvalidArgument, status.Code(guard(stored, visualDocumentOf(5, withAsset(missing)))))
-	asset, err := assets.Put(t.Context(), "art.png", visualPNG(t))
+	asset, err := assets.Put(t.Context(), "art.png", visualPNG(t), visualassets.Side)
 	require.NoError(t, err)
 	require.NoError(t, guard(stored, visualDocumentOf(5, withAsset(asset.ID))))
 }
@@ -173,4 +173,31 @@ func TestVisualMigrationSalvagesADamagedV2Envelope(t *testing.T) {
 		require.False(t, changed, unreadable)
 		require.Equal(t, unreadable, values["configuration"])
 	}
+}
+
+// What a release before the overrides does with them is to leave them: they are a setting it does not know, and nothing of them is in the rules document, which it would mend.
+func TestVisualOverridesAreASettingOfTheirOwn(t *testing.T) {
+	assets := openAssets(t)
+	guard := GuardVisualOverrides(assets)
+	document := func(types string) string {
+		return `{"version":1,"types":[` + types + `],"packs":[{"rule":"kubernetes/kinds/a","off":true}]}`
+	}
+	const good, bad = `{"target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"tone":"red"}}`, `{"target":{"provider":"kubernetes","type":"k8s:/nodes"},"style":{}}`
+	require.True(t, validateVisualOverrides(visualDefaultOverrides).Valid)
+	require.NoError(t, guard(visualDefaultOverrides, document(good)))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), document(good+","+bad))))
+	require.NoError(t, guard(document(bad), document(bad+","+good)), "an entry that was invalid already never blocks a change")
+	missing := `{"target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"asset":"` + strings.Repeat("a", 64) + `"}}`
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), document(missing))))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), `{"version":1,"later":1}`)))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), 7)))
+	// A damaged one is kept, so that it can be said, and another can be written over it.
+	require.True(t, validateVisualOverrides("{").Valid)
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), "{")))
+	require.NoError(t, guard("{", document(good)))
+
+	values := map[string]any{"configuration": visualDocumentOf(4, validVisualRule), "overrides": document(good)}
+	_, changed := MigrateResourceVisuals(assets)(values)
+	require.False(t, changed)
+	require.False(t, validateVisualDocument(`{"version":2,"revision":1,"rules":[],"types":[]}`).Valid, "the rules document holds what every release reads")
 }

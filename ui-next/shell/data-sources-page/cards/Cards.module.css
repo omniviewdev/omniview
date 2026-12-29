@@ -189,15 +189,16 @@
     min-height: 0;
   }
 
-  /* The view in the panel stands where the frame's own child did, and needs what the frame gave it: it fills, as a column, and what it holds does not shrink. A view's own class says otherwise where it does. */
-  :where(.tabBody > div > *) {
+  /* The view in the panel stands where the frame's own child did, and needs what the frame gave it: it fills, as a column, and what it holds does not shrink. A view's own class says otherwise where it does; the kit's
+     workbench lays itself out, in a layer under this one. */
+  :where(.tabBody > div > :not([data-ov-part='workbench'])) {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
   }
 
-  :where(.tabBody > div > * > *) {
+  :where(.tabBody > div > :not([data-ov-part='workbench']) > *) {
     flex-shrink: 0;
   }
 

@@ -166,7 +166,7 @@ func TestFolderRulesResolveOnFolderKeys(t *testing.T) {
 		return ParseFolders(documents[plugin])
 	})
 	h.engine.ApplySettings(userDocument(`{"id":"user/prod","target":{"folder":{"plugin":"kubernetes"}},`+
-		`"when":[{"field":"name","op":"eq","value":"Production"}],"style":{"tone":"red","identity":"production"}}`), false)
+		`"when":[{"field":"name","op":"eq","value":"Production"}],"style":{"tone":"red","identity":"production"}}`), "", false)
 	prod, dev := FolderKeyPrefix+"kubernetes/prod", FolderKeyPrefix+"kubernetes/dev"
 	if reads != 0 {
 		t.Fatal("folders were read before the plugin reported connections")
@@ -233,7 +233,7 @@ func TestDescribeReadsHeldAndUnheldRecords(t *testing.T) {
 func TestPreviewRefusesADraftWithoutAUserID(t *testing.T) {
 	draft := visuals.Rule{ID: "fixture/pods", Target: visuals.Target{Provider: "fixture", Type: "pods"}, Style: visuals.Style{Tone: visuals.ToneRed}}
 
-	got := NewEngine(Options{}).Preview(draft)
+	got := NewEngine(Options{}).Preview(PreviewDraft{Rules: []visuals.Rule{draft}})
 
 	if len(got.Issues) != 1 || got.Issues[0].ID != "fixture/pods" {
 		t.Fatalf("issues %+v", got.Issues)
@@ -259,8 +259,8 @@ func (*askedArtwork) Subscribe(func(string, visualassets.Asset)) func() { return
 func TestArtworkLearnsThatItIsOffWithNothingShown(t *testing.T) {
 	artwork := &askedArtwork{asked: nil}
 	engine := NewEngine(Options{Artwork: artwork})
-	engine.ApplySettings("", true)
+	engine.ApplySettings("", "", true)
 	require.Empty(t, artwork.asked)
-	engine.ApplySettings("", false)
+	engine.ApplySettings("", "", false)
 	require.Equal(t, []string{""}, artwork.asked)
 }

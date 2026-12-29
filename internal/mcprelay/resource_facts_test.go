@@ -61,7 +61,7 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	}
 	engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+
 		rule("user/gold", `{"field":"tier","op":"eq","value":"gold"}`, "gold")+","+
-		rule("user/first", `{"field":"name","op":"eq","value":"0"}`, "first")+`]}`, false)
+		rule("user/first", `{"field":"name","op":"eq","value":"0"}`, "first")+`]}`, "", false)
 
 	value, err := laneCall(t, ctrl, get, map[string]any{"reference": laneReference(get, "opaque/items")})
 	require.NoError(t, err)
