@@ -2577,6 +2577,30 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('keeps the focus on a link that the same update moves and makes room for', () => {
+    const fact = { value: 100 };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? fact.value : 260);
+    });
+    const facts = (names: string[]) => names.map((id) => ({ id, text: id, to: { page: id } }));
+    const { rerender } = render(provided(facts(['alpha', 'beta', 'gamma', 'delta'])));
+    const link = screen.getByRole('link', { name: 'alpha' });
+    link.focus();
+    fact.value = 30;
+    rerender(provided(facts(['beta', 'gamma', 'alpha', 'delta'])));
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('gives the focus of the last link to a Copy that stays in the line', () => {
+    const copy = { text: 'abc', copy: { label: 'id', onCopy: () => undefined } };
+    const { rerender } = render(provided([copy, { id: 'one', text: 'one', to: { page: 'one' } }]));
+    screen.getByRole('link', { name: 'one' }).focus();
+    rerender(provided([copy]));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy id' }));
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,

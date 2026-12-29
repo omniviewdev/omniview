@@ -209,6 +209,11 @@
     flex: 1 1 0;
   }
 
+  /* A tight line stops drawing its plain Copy buttons: it keeps their height, else it would resize what its `ResizeObserver` watches. */
+  .facts[data-ov-linked]:has(> .fact > button) {
+    min-height: var(--ov-control-height);
+  }
+
   /* The lane clips: a fact's Copy draws its ring inside itself. */
   .facts button:focus-visible,
   .facts a:focus-visible {
