@@ -8,8 +8,12 @@
     line-height: var(--ov-lh-20);
   }
 
-  /* The browser's own anchoring and the window's would each correct the same change. */
   .document[data-ov-windowed] {
+    --_height: 0;
+
+    /* Inside a size container WebKit lays the page out once without the groups that come into view, and moves the scroll position into what is left. */
+    min-block-size: var(--_height);
+    /* The browser's own anchoring and the window's would each correct the same change. */
     overflow-anchor: none;
   }
 
