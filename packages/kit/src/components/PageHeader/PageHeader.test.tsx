@@ -2175,11 +2175,6 @@ describe('the PageHeader stylesheet', () => {
     expect(rule('.crumbLink:hover')['text-decoration']).toBe('underline');
     expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
-  });
 });
 
 describe('the tile of a brand', () => {

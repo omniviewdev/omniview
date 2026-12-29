@@ -476,6 +476,12 @@ jobs:
       - name: Test the Vite plugin's path comparisons
         run: pnpm --filter @omniviewdev/vite-plugin exec tsx --test scripts/paths.test.ts
 
+      # bench/log/patches.test.mjs is left out: its wrapped-list site no longer exists in the built kit.
+      - name: Test the build, bench and probe scripts
+        run: |
+          node --test bench/app/*.test.mjs bench/log/{analyze,counts-checks,lib,mixedText,order,wrapFigures}.test.mjs bench/table/corpus/*.test.mjs \
+            build/*.test.mjs build/darwin/*.test.mjs internal/wkperf/boot.test.mjs ui-next/shell/probes/terminal-host.test.mjs
+
       - name: Check React compiler source admission
         run: node --test scripts/react-compiler.test.mjs
 

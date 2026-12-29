@@ -74,10 +74,10 @@ test('a push, different desktop ref or fork cannot supply a feature override', t
   }
 });
 
-test('an override of the removed window\'s UI is refused by name', t => {
+test('an override of anything but the SDK is refused before any output', t => {
   const cwd = workspace(t);
   const result = dispatch(cwd, { ui: { branch: 'feature/buttons', sha: '1'.repeat(40) } });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /removed window/);
+  assert.match(result.stderr, /invalid build override/);
   assert.equal(existsSync(join(cwd, 'outputs')), false);
 });
