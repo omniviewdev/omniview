@@ -200,8 +200,26 @@ const colorSources = {
 const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] =>
   Object.keys(sources) as Role[];
 
+/**
+ * The fills of an identity tile (`Avatar`), one for each visual tone, and the ink on them. They are of one luminance, 4.8:1 with the ink and 3:1 or more on every
+ * island, so a connection has one colour in every theme; the two high-contrast themes set their own, at 7:1. `identity.test.ts` holds both.
+ */
+const identityDefaults = {
+  'identity-ink': '#FFFFFF',
+  'identity-blue': '#3670CF',
+  'identity-purple': '#845BCD',
+  'identity-teal': '#0F7F7C',
+  'identity-pink': '#BE4487',
+  'identity-neutral': '#6D727D',
+  'identity-orange': '#AE5D17',
+  'identity-green': '#398041',
+  'identity-red': '#C94348',
+} as const;
+
+const elevationDefaults = { 'shadow-color': '#000000' } as const;
+
 /** These roles can be omitted even in a parentless variant. */
-export const COLOR_ROLE_DEFAULTS = { 'shadow-color': '#000000' } as const;
+export const COLOR_ROLE_DEFAULTS = { ...identityDefaults, ...elevationDefaults } as const;
 
 /** Canonical roles by group, in the order the generated CSS declares them. Every palette defines every role. */
 export const COLOR_ROLE_GROUPS = {
@@ -212,13 +230,21 @@ export const COLOR_ROLE_GROUPS = {
   data: roleKeys(colorSources.data),
   graph: roleKeys(colorSources.graph),
   diff: roleKeys(colorSources.diff),
-  elevation: roleKeys(COLOR_ROLE_DEFAULTS),
+  identity: roleKeys(identityDefaults),
+  elevation: roleKeys(elevationDefaults),
 } as const;
 
 export type ColorRoleGroup = keyof typeof COLOR_ROLE_GROUPS;
 export type ColorRole = (typeof COLOR_ROLE_GROUPS)[ColorRoleGroup][number];
 
 export const COLOR_ROLES: readonly ColorRole[] = Object.values(COLOR_ROLE_GROUPS).flat();
+const hostRoles: ReadonlySet<string> = new Set(COLOR_ROLE_GROUPS.identity);
+
+/** Whether a theme family may set the role. The identity fills are the kit's in every theme: a connection keeps its colour, and the fills their contrast, whatever theme a person installs. */
+export const isThemeColorRole = (role: ColorRole): boolean => !hostRoles.has(role);
+
+/** What a theme family may set, and all that the plugin SDK knows. */
+export const THEME_COLOR_ROLES: readonly ColorRole[] = COLOR_ROLES.filter(isThemeColorRole);
 export const REQUIRED_COLOR_ROLES = COLOR_ROLES.filter(
   (role) => !Object.hasOwn(COLOR_ROLE_DEFAULTS, role),
 );

@@ -84,15 +84,15 @@ export function OlderDetailsRow({
       {view.shared.length === 0 ? null : (
         <span className={styles.shared} role="group" aria-label={OLDER.sameHistory}>
           <Badge icon="database" label={OLDER.sameHistory} detail={OLDER.sameHistoryDetail} />
-          {view.shared.map((name) => (
+          {view.shared.map((one) => (
             <Chip
-              key={name}
-              icon="server"
+              key={one.visual}
+              identity={one}
               tone="muted"
               tip={OLDER.sameHistoryDetail}
               data-ov-prose="data"
             >
-              {name}
+              {one.name}
             </Chip>
           ))}
         </span>

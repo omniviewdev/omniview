@@ -26,6 +26,31 @@ describe('normaliseSubject', () => {
     expect(Object.isFrozen(subject)).toBe(true);
   });
 
+  it('keeps the identity of a connection, checked and frozen, and tells two apart by it', () => {
+    const identity = { visual: ' conn:acme/north ', name: 'north', extra: 'leaks' };
+    const subject = normaliseSubject({ identity });
+    expect(subject).toEqual({ identity: { visual: 'conn:acme/north', name: 'north' } });
+    expect(Object.isFrozen(subject?.identity)).toBe(true);
+    for (const wrong of [
+      'conn:acme/north',
+      { visual: 'conn:acme/north' },
+      { visual: 'conn:a\nb', name: 'north' },
+      { visual: 'conn:acme/north', name: 7 },
+    ]) {
+      expect(normaliseSubject({ identity: wrong, type: 'type:p/t' })).toEqual({ type: 'type:p/t' });
+    }
+
+    expect(sameSubject(subject, normaliseSubject({ identity }))).toBe(true);
+    for (const other of [
+      { visual: 'conn:acme/south', name: 'north' },
+      { visual: 'conn:acme/north', name: 'South' },
+    ]) {
+      expect(sameSubject(subject, normaliseSubject({ identity: other }))).toBe(false);
+    }
+
+    expect(sameSubject(subject, normaliseSubject({ visual: 'conn:acme/north' }))).toBe(false);
+  });
+
   it('drops a member that is not a line within its bound and keeps the others', () => {
     const subject = normaliseSubject({
       visual: `res:${'x'.repeat(SUBJECT_LIMITS.key)}`,

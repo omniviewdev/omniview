@@ -89,6 +89,28 @@ export type Given = {
   /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true;
 };
 
+const TILE_TONES = ['blue', 'purple', 'teal', 'pink', 'neutral', 'orange', 'green', 'red'] as const;
+
+/** How the host draws a connection, from its own record of it: access.ConnectionTile. No plugin and no caller says it. */
+export type ConnectionTile = {
+  readonly letters: string;
+  readonly icon?: string;
+  /** A picture that the host stored, as the data URL of a PNG; `mask` says that it is a glyph. */
+  readonly src?: string;
+  readonly mask?: true;
+  readonly tone?: (typeof TILE_TONES)[number];
+};
+
+const isTile = (value: unknown): value is ConnectionTile =>
+  isJsonObject(value) &&
+  hasOnly(value, ['letters', 'icon', 'src', 'mask', 'tone']) &&
+  isText(value.letters) &&
+  isOptionalText(value.icon) &&
+  (value.src === undefined ||
+    (isText(value.src) && /^data:image\/png;base64,[\w+/=]+$/u.test(value.src))) &&
+  (value.mask === undefined || value.mask === true) &&
+  (value.tone === undefined || TILE_TONES.some((tone) => tone === value.tone));
+
 /** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
 export type Fact = {
   readonly label: string;
@@ -99,13 +121,16 @@ export type Fact = {
     readonly help?: string;
     readonly warn?: string;
     readonly address?: true;
+    /** The text names a connection. */
+    readonly tile?: ConnectionTile;
   }>;
 };
 
 function isFactValue(value: unknown): boolean {
   return (
     isJsonObject(value) &&
-    hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address']) &&
+    hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address', 'tile']) &&
+    (value.tile === undefined || isTile(value.tile)) &&
     isText(value.text) &&
     isOptionalText(value.was) &&
     isOptionalText(value.note) &&
@@ -197,6 +222,8 @@ type BaseConfirmation = Readonly<Record<(typeof requestFields)[number], string>>
   readonly target: Target;
   /** Only the host's own questions have one: the relay's and the settings' do not. */
   readonly subject?: Subject;
+  /** The connection of the question, as the host draws it. Absent: the host does not list it. */
+  readonly connectionTile?: ConnectionTile;
   /** The title in its parts, where it has a value: `value` marks one, and `name` is the parameter it is of. `title` is the same as one text. */
   readonly titleParts?: readonly TitlePart[];
   /** The type that an action on a type is about, where the target names no object: its name for a person, and the dimension of its scope that selects objects by their id. */
@@ -292,6 +319,8 @@ export type EndedOperation = {
   readonly state: string;
   readonly plugin: string;
   readonly where?: string;
+  /** `where` as the host draws it. */
+  readonly tile?: ConnectionTile;
 };
 
 export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
@@ -378,7 +407,8 @@ const isTitlePart = (part: unknown) =>
 
 const isEndedOperation = (value: unknown): value is EndedOperation =>
   isJsonObject(value) &&
-  hasOnly(value, ['title', 'state', 'plugin', 'where']) &&
+  hasOnly(value, ['title', 'state', 'plugin', 'where', 'tile']) &&
+  (value.tile === undefined || isTile(value.tile)) &&
   isText(value.title) &&
   isText(value.state) &&
   value.state !== '' &&
@@ -722,6 +752,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     (data.origin !== undefined && origin === undefined) ||
     (data.context !== undefined && context === undefined) ||
     (marksID !== undefined && marksID !== true) ||
+    (data.connectionTile !== undefined && !isTile(data.connectionTile)) ||
     (data.titleParts !== undefined &&
       !(
         Array.isArray(data.titleParts) &&

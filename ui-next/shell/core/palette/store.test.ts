@@ -208,10 +208,16 @@ describe('an empty query (S73)', () => {
     f.palette.record({
       route: { plugin: 'acme', contribution: 'item' },
       title: 'orders-api',
-      subject: { visual: 'res:a', type: 'type:acme/old', fallback: 'server' },
+      subject: {
+        identity: { visual: 'conn:acme/n', name: 'North' },
+        visual: 'res:a',
+        type: 'type:acme/old',
+        fallback: 'server',
+      },
     });
     f.palette.open();
     expect(rows(f)[0]?.tile?.subject).toEqual({
+      identity: { visual: 'conn:acme/n', name: 'North' },
       visual: 'res:a',
       type: 'type:acme/items',
       fallback: 'server',

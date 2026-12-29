@@ -1292,7 +1292,8 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 	c.Target.Provider, c.Target.Connection, c.Target.Action = ending.Scope.PluginID, ending.Scope.ConnectionID, "end"
 	c.Operations = make([]access.EndedOperation, len(running))
 	for i, op := range running {
-		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where}
+		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where,
+			Connection: access.ConnectionRef{Plugin: cmp.Or(op.run.owner, op.run.plugin), Connection: op.run.connection}, Tile: nil}
 	}
 	word(&c, running)
 	return c

@@ -9,7 +9,7 @@ import {
   type MenuItem,
 } from '@omniviewdev/kit';
 import type { GraphHistoryConnectionClear } from '@omniviewdev/runtime/models';
-import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GraphHistoryClearClient } from './clearClient';
 import { ClearChoice, type ChoiceConnection } from './ClearChoice';
@@ -323,12 +323,17 @@ export function useClearing(
     return held?.gone === true && held.name !== '' ? held.name : connection;
   };
 
-  const named = (plugin: string, connection: string): ChoiceConnection => ({
-    key: keyOf(plugin, connection),
-    name: labelOf(plugin, connection),
-    id: connection,
-    gone: goneOf(plugin, connection),
-  });
+  const named = (plugin: string, connection: string): ChoiceConnection => {
+    const gone = goneOf(plugin, connection);
+    const name = labelOf(plugin, connection);
+    return {
+      key: keyOf(plugin, connection),
+      name,
+      id: connection,
+      gone,
+      identity: gone ? undefined : connectionIdentity({ plugin, key: connection, name }),
+    };
+  };
   const removed = [...entries.values()]
     .filter(({ pluginID, connection }) => goneOf(pluginID, connection))
     .map(({ pluginID, connection, name }): RemovedConnection => ({

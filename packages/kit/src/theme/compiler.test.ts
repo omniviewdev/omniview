@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { COLOR_ROLES, type ColorRole } from '../generated/tokenNames.js';
+import { isThemeColorRole } from '../../tokens/manifest.js';
 import { THEME_PALETTES } from '../generated/themePalettes.js';
 import type { ThemeFamilyVariantInput } from '../../tokens/family.js';
 import {
@@ -32,7 +33,7 @@ const darkPaints: Partial<Record<ColorRole, true>> = {
   'icon-active': true,
 };
 const darkColors = Object.fromEntries<`#${string}`>(
-  COLOR_ROLES.map((role) => [
+  COLOR_ROLES.filter(isThemeColorRole).map((role) => [
     role,
     darkPaints[role]
       ? '#000000'
@@ -314,9 +315,25 @@ describe('compileThemeVariant', () => {
     );
   });
 
+  it('refuses a fill of an identity, which no theme sets', () => {
+    const { errors } = failure(
+      compileThemeVariant(
+        family([{ ...root, colors: { ...darkColors, 'identity-blue': '#112233' } }]),
+        'root',
+        context,
+      ),
+    );
+    expect(errors).toEqual([
+      expect.objectContaining({ code: 'role_unknown', role: 'identity-blue' }),
+    ]);
+  });
+
   it('compiles a complete parentless contract 3 palette without inheriting a built-in', () => {
     const { definition, report } = success(compileThemeVariant(family([root]), 'root', context));
-    expect(definition.colors).toEqual(darkColors);
+    expect(definition.colors).toMatchObject(darkColors);
+    expect(definition.colors['identity-blue'], "the fills of an identity are the kit's own").toBe(
+      '#3670CF',
+    );
     expect(report.roles['brand-orange']).toEqual({
       kind: 'authored',
       variantId: 'root',

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   BrandMark,
   Button,
@@ -262,8 +263,8 @@ function UsedBy({
   };
 
   const rows: readonly ListRow[] = [
-    ...row.usedBy.map((use, index) =>
-      lineOf(
+    ...row.usedBy.map((use, index) => ({
+      ...lineOf(
         `c${String(index)}:${use.connection}:${use.slot}`,
         use.name,
         use.face,
@@ -274,7 +275,8 @@ function UsedBy({
         select,
         asideOf(use),
       ),
-    ),
+      identity: connectionIdentity({ plugin: row.plugin, key: use.connection, name: use.name }),
+    })),
     ...row.readBy.map((reader, index) =>
       lineOf(
         `r${String(index)}:${reader.key}:${reader.input}`,

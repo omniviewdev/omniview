@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -289,6 +290,27 @@ func (s *ServiceWrapper) RemoveConnectionInUse(ctx context.Context, pluginID str
 }
 func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
 	return s.Ctrl.RenameConnection(s.realmContext(ctx), pluginID, connectionID, name)
+}
+func (s *ServiceWrapper) GetConnectionLook(ctx context.Context, pluginID string, connectionID string, name string) (ConnectionLookState, error) {
+	identities, err := connectionIdentitiesOf(s.Ctrl)
+	if err != nil {
+		return ConnectionLookState{}, err
+	}
+	return identities.Look(s.realmContext(ctx), pluginID, connectionID, name)
+}
+func (s *ServiceWrapper) SetConnectionIdentity(ctx context.Context, pluginID string, connectionID string, change ConnectionIdentityChange) (*ConnectionLookState, error) {
+	identities, err := connectionIdentitiesOf(s.Ctrl)
+	if err != nil {
+		return nil, err
+	}
+	return identities.SetIdentity(s.realmContext(ctx), pluginID, connectionID, change)
+}
+func (s *ServiceWrapper) OfferConnectionTone(ctx context.Context, pluginID string, connectionID string, tone visuals.Tone) (bool, error) {
+	identities, err := connectionIdentitiesOf(s.Ctrl)
+	if err != nil {
+		return false, err
+	}
+	return identities.OfferTone(s.realmContext(ctx), pluginID, connectionID, tone)
 }
 func (s *ServiceWrapper) GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error) {
 	return s.Ctrl.GetSourceStates(s.realmContext(ctx), pluginID, route)

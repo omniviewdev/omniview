@@ -1,3 +1,4 @@
+import type { IdentityRef } from '../../shared/identityRef';
 import type { VisualRef } from '../../shared/visualRef';
 import type { FacetVisual } from '../FacetLabel';
 import type { StatusIndicator } from '../Status/roles';
@@ -20,6 +21,10 @@ export type MenuEntry = {
   readonly icon?: IconName | undefined;
   /** The visual of the thing the item stands for (a resource or one of its parts), drawn in place of `icon`, which stays its fallback. */
   readonly visual?: VisualRef | undefined;
+  /** The connection the item stands for: its tile, in place of `icon` and `visual`. */
+  readonly identity?: IdentityRef | undefined;
+  /** A dot on that tile says that the connection is connected. */
+  readonly connected?: boolean | undefined;
   /** The id of the brand the item stands for (`BRAND_MARK_IDS`): its mark is drawn in place of `icon` and `visual`. An id the kit has no mark for is no brand. */
   readonly brand?: string | undefined;
   /** Whose the item is, where it is another's than the menu's: that owner's mark, in place of `icon`, `visual` and `brand`. */
@@ -201,6 +206,7 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     icon ||=
       entry.icon !== undefined ||
       entry.visual !== undefined ||
+      entry.identity !== undefined ||
       entry.brand !== undefined ||
       entry.mark !== undefined;
     arrow ||= typeof action !== 'function';

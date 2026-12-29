@@ -10,8 +10,8 @@ import {
 import {
   COLOR_ROLE_DEFAULTS,
   COLOR_ROLE_GROUPS,
-  COLOR_ROLES,
   REQUIRED_COLOR_ROLES,
+  THEME_COLOR_ROLES,
 } from './manifest.ts';
 import type { ThemeDefinition, ThemeScheme } from './schema.ts';
 
@@ -29,8 +29,8 @@ export function renderThemeVocabulary(themes: readonly ThemeDefinition[]): strin
       schemaURL: THEME_FAMILY_SCHEMA_ID,
       currentContract: THEME_FAMILY_CONTRACT,
       bases: Object.fromEntries(themes.map(({ id, scheme }) => [id, scheme])),
-      currentRoles: COLOR_ROLES,
-      additiveRoles: Object.keys(COLOR_ROLE_DEFAULTS),
+      currentRoles: THEME_COLOR_ROLES,
+      additiveRoles: THEME_COLOR_ROLES.filter((role) => Object.hasOwn(COLOR_ROLE_DEFAULTS, role)),
       authorURLPattern,
       syntaxRoles: COLOR_ROLE_GROUPS.syntax,
       syntaxStyles: THEME_SYNTAX_STYLES,
@@ -112,7 +112,7 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
           extends: { type: 'string' },
           colors: {
             type: 'object',
-            propertyNames: { enum: COLOR_ROLES },
+            propertyNames: { enum: THEME_COLOR_ROLES },
             additionalProperties: { $ref: '#/$defs/colorInput' },
           },
           syntaxStyle: {

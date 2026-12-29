@@ -175,6 +175,7 @@ export const tileOf = (style: VisualStyle | null | undefined): TileVisual | unde
         mode: style.mode,
         tone: style.tone,
         identity: style.identity,
+        letters: style.letters,
       };
 
 /** How the pack that ships an image draws it: a mask in the tone, or as it is. */

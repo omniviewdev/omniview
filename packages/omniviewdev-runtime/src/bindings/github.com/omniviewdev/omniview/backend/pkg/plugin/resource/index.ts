@@ -25,6 +25,8 @@ export {
     ColumnLabelState,
     Concealed,
     ConnectionHeldPayload,
+    ConnectionIdentityChange,
+    ConnectionLookState,
     ConnectionProfile,
     ConnectionProfileCredentials,
     ConnectionProfileResult,

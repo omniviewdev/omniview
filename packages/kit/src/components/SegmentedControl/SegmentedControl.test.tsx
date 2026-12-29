@@ -132,4 +132,27 @@ describe('SegmentedControl', () => {
     );
     expect(screen.getByRole('radio', { name: 'Cards' })).toBeTruthy();
   });
+
+  it('is unavailable as a whole for a reason: nothing is chosen, and the group says why', () => {
+    const chosen = vi.fn();
+    render(
+      <SegmentedControl
+        label="Shows"
+        options={[
+          { value: 'a', label: 'A' },
+          { value: 'b', label: 'B' },
+        ]}
+        value="a"
+        onValueChange={chosen}
+        disabledReason="Saving"
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: 'B' }));
+    expect(chosen).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'B' }).getAttribute('aria-disabled')).toBe('true');
+    expect(
+      document.getElementById(screen.getByRole('radiogroup').getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    ).toBe('Saving');
+  });
 });

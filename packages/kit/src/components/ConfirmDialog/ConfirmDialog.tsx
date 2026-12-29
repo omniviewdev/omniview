@@ -1,5 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import type { ButtonTone } from '../Button';
 import { Field } from '../Field';
 import { FormActions } from '../FormActions';
@@ -13,6 +15,8 @@ import styles from './ConfirmDialog.module.css';
 export type ConfirmSubject = {
   /** Its name, in bold. With the destructive tier it is the text to type. */
   readonly name: string;
+  /** The connection it is: its tile stands before the name. */
+  readonly identity?: IdentityRef | undefined;
   /** What it is ("Connection"): the first words of a muted line under the name. */
   readonly kind?: string | undefined;
   /** More about it, after the kind in the same line: "Region 1 · production". */
@@ -170,6 +174,9 @@ export function ConfirmDialog({
       <div className={styles.body} data-ov-part="content">
         {subject === undefined ? null : (
           <div className={styles.identity} data-ov-part="subject">
+            {subject.identity === undefined ? null : (
+              <Avatar identity={subject.identity} size={28} />
+            )}
             <div className={styles.who}>
               <strong className={styles.name}>{subject.name}</strong>
               {kindLine === '' ? null : <span className={styles.kind}>{kindLine}</span>}

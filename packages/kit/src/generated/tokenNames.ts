@@ -218,6 +218,15 @@ export type ColorRole =
   | 'diff-removed-bg'
   | 'diff-added-fg'
   | 'diff-removed-fg'
+  | 'identity-ink'
+  | 'identity-blue'
+  | 'identity-purple'
+  | 'identity-teal'
+  | 'identity-pink'
+  | 'identity-neutral'
+  | 'identity-orange'
+  | 'identity-green'
+  | 'identity-red'
   | 'shadow-color';
 export const COLOR_ROLES = [
   'bg-window',
@@ -360,6 +369,15 @@ export const COLOR_ROLES = [
   'diff-removed-bg',
   'diff-added-fg',
   'diff-removed-fg',
+  'identity-ink',
+  'identity-blue',
+  'identity-purple',
+  'identity-teal',
+  'identity-pink',
+  'identity-neutral',
+  'identity-orange',
+  'identity-green',
+  'identity-red',
   'shadow-color',
 ] as const satisfies readonly ColorRole[];
 
@@ -553,6 +571,15 @@ export type TokenName =
   | '--ov-diff-removed-bg'
   | '--ov-diff-added-fg'
   | '--ov-diff-removed-fg'
+  | '--ov-identity-ink'
+  | '--ov-identity-blue'
+  | '--ov-identity-purple'
+  | '--ov-identity-teal'
+  | '--ov-identity-pink'
+  | '--ov-identity-neutral'
+  | '--ov-identity-orange'
+  | '--ov-identity-green'
+  | '--ov-identity-red'
   | '--ov-shadow-color'
   | '--ov-border-rest'
   | '--ov-surface-backdrop'
@@ -756,6 +783,15 @@ export const TOKEN_NAMES = [
   '--ov-diff-removed-bg',
   '--ov-diff-added-fg',
   '--ov-diff-removed-fg',
+  '--ov-identity-ink',
+  '--ov-identity-blue',
+  '--ov-identity-purple',
+  '--ov-identity-teal',
+  '--ov-identity-pink',
+  '--ov-identity-neutral',
+  '--ov-identity-orange',
+  '--ov-identity-green',
+  '--ov-identity-red',
   '--ov-shadow-color',
   '--ov-border-rest',
   '--ov-surface-backdrop',

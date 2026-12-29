@@ -4,6 +4,8 @@ import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 // The credential service's binding is the host's own, not exported from the runtime that plugins import: it is imported by its path, as the Credentials page imports it (`shell/credentials-page/service.ts`).
 import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { openExternal } from '../../../shell/openExternal';
+import type { ConnectionLooksApi } from './identityEdits';
+import { productionLooks } from './looksApi';
 import { clearOffered } from './history';
 import {
   SIGN_IN_EVENTS,
@@ -127,6 +129,8 @@ export type ConnectionsApi = SignInSource & {
   readonly onSync: (plugin: string, listener: () => void) => () => void;
   /** The history of a connection that a removal may clear. Absent: a removal offers nothing of it. */
   readonly history?: ConnectionHistoryApi | undefined;
+  /** How each connection looks (`identityEdits.ts`). Absent: the host keeps no looks. */
+  readonly looks?: ConnectionLooksApi | undefined;
 };
 
 /** What the host says of sign-ins (`credential/sign_in_prompted`, `credential/sign_in_ended`), read by `signInNoticeOf`. */
@@ -179,6 +183,7 @@ export const productionApi: ConnectionsApi = {
     Events.On(`${plugin}/connection/sync`, () => {
       listener();
     }),
+  looks: productionLooks,
   history: {
     offer: async (plugin, key) =>
       clearOffered(await GraphHistoryAdminClient.ListClearable(), plugin, key),

@@ -214,7 +214,7 @@ describe('what tells two tabs apart: the connection by its name (the mock: a fac
             facets: [],
             context: {
               plugin: { id: 'acme', name: 'Acme' },
-              connection: { id: key, name: connection },
+              connection: { id: key, name: connection, visual: `conn:acme/${key}` },
             },
           };
         },

@@ -1,11 +1,22 @@
-import { Chip, EmptyState, Line, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
+import {
+  Chip,
+  EmptyState,
+  Line,
+  Notice,
+  StaleIndicator,
+  Stack,
+  Text,
+  tip,
+  Avatar,
+  type IdentityRef,
+} from '@omniviewdev/kit';
 import { GraphHistoryAdminClient } from '@omniviewdev/runtime/api';
 import type {
   GraphHistoryConnectionOlderDetails,
   GraphHistoryOlderDetails as OlderDetails,
   GraphHistoryOlderDetailsDecision,
 } from '@omniviewdev/runtime/models';
-import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
   runtimeConnections,
@@ -288,14 +299,16 @@ function Editor({
   const connectionName = (pluginID: string, id: string): string =>
     plugins.find(({ plugin }) => plugin === pluginID)?.connections.find((one) => one.id === id)
       ?.name ?? id;
-  /** The other connections whose history this is, once each, by name. */
-  const sharedWith = (types: readonly OlderDetails[]): readonly string[] => {
-    const others = new Map<string, string>();
+  const identityOf = (plugin: string, key: string): IdentityRef =>
+    connectionIdentity({ plugin, key, name: connectionName(plugin, key) });
+  /** The other connections whose history this is, once each. */
+  const sharedWith = (types: readonly OlderDetails[]): readonly IdentityRef[] => {
+    const others = new Map<string, IdentityRef>();
     for (const { also } of types) {
       for (const other of also) {
         others.set(
           `${other.pluginID}\u0000${other.connection}`,
-          connectionName(other.pluginID, other.connection),
+          identityOf(other.pluginID, other.connection),
         );
       }
     }
@@ -313,7 +326,7 @@ function Editor({
     choice === undefined
       ? undefined
       : {
-          name: connectionName(choice.entry.pluginID, choice.entry.connection),
+          connection: identityOf(choice.entry.pluginID, choice.entry.connection),
           shared: sharedWith(choice.types),
         };
   return (
@@ -346,6 +359,7 @@ function Editor({
           return (
             <li key={`${entry.pluginID}\u0000${entry.connection}`} className={styles.group}>
               <Line as="div" gap={8}>
+                <Avatar identity={identityOf(entry.pluginID, entry.connection)} size={16} />
                 <Text as="p" variant="title" data-ov-prose="data">
                   {name}
                 </Text>
@@ -404,7 +418,7 @@ function Editor({
       {choice === undefined || asked === undefined ? null : (
         <OlderDetailsChoice
           choice={choice}
-          connection={asked.name}
+          connection={asked.connection}
           shared={asked.shared}
           saving={saving === 'dialog'}
           error={failure}

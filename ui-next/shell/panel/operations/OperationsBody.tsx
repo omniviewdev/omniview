@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   ActivityTrack,
   Button,
@@ -6,12 +7,14 @@ import {
   ErrorBody,
   Icon,
   IconButton,
+  RichSelect,
   SearchField,
   SegmentedControl,
   Select,
   tip,
   useAge,
   type DataTableColumn,
+  Avatar,
 } from '@omniviewdev/kit';
 import {
   createContext,
@@ -262,6 +265,14 @@ function PlaceCell({ row }: { readonly row: Operation }) {
 
   return (
     <span className={styles.place}>
+      <Avatar
+        identity={connectionIdentity({
+          plugin: connection.plugin,
+          key: connection.connection,
+          name: target,
+        })}
+        size={16}
+      />
       <button
         type="button"
         tabIndex={0}
@@ -901,12 +912,24 @@ export function OperationsBody({
                 />
               )}
               {targets.length < 2 && filters.target === '' ? null : (
-                <Select
+                <RichSelect
                   label="Connection"
                   value={filters.target}
                   options={[
                     { value: '', label: 'All connections' },
-                    ...targets.map((name) => ({ value: name, label: name })),
+                    ...targets.map(({ name, connection }) => ({
+                      value: name,
+                      label: name,
+                      ...(connection === undefined
+                        ? {}
+                        : {
+                            identity: connectionIdentity({
+                              plugin: connection.plugin,
+                              key: connection.connection,
+                              name,
+                            }),
+                          }),
+                    })),
                   ]}
                   onValueChange={(target) => {
                     set({ target });

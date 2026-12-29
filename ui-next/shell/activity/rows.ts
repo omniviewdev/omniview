@@ -217,7 +217,26 @@ export const pluginsOf = (
   [...new Map(runs.map(({ source }) => [source.id, source.name === '' ? 'Omniview' : source.name]))]
     .map(([value, label]) => ({ value, label }))
     .sort((a, b) => a.label.localeCompare(b.label));
-export const targetsOf = (runs: readonly Operation[]): readonly string[] =>
-  [...new Set(runs.flatMap(({ target }) => (target === undefined ? [] : [target])))].sort((a, b) =>
-    a.localeCompare(b),
-  );
+
+/** What the filter of connections offers: the names the runs have, in order, each with the connection it is the name of. */
+export function targetsOf(
+  runs: readonly Operation[],
+): ReadonlyArray<{ readonly name: string; readonly connection: Operation['connection'] }> {
+  const found = new Map<string, Operation['connection']>();
+  for (const { target, connection } of runs) {
+    if (target === undefined) {
+      continue;
+    }
+
+    // One name that two connections have is an entry for both, and is told as neither.
+    const known = found.get(target);
+    const one =
+      !found.has(target) ||
+      (known?.plugin === connection?.plugin && known?.connection === connection?.connection);
+    found.set(target, one ? connection : undefined);
+  }
+
+  return [...found]
+    .map(([name, connection]) => ({ name, connection }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}

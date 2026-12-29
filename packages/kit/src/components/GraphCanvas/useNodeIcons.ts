@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { isIconName } from '../Icon';
 import { isLocalSource, type TileVisual } from '../KindTile/KindTile';
-import { useVisualSource, type VisualSource } from '../ResourceGlyph/ResourceGlyph';
+import { chosenVisual, useVisualSource, type VisualSource } from '../ResourceGlyph/ResourceGlyph';
 import type { GraphSceneIcon } from './engine';
 import type { GraphModel } from './model';
 import { kindOf } from './scene';
@@ -15,11 +15,14 @@ const lastHeld = new WeakMap<readonly string[], Held>();
 /** What `source` holds for each of `keys`: the same map while no visual of them changed (a source answers the same object until a key's visual does), so that React can tell a change from none. */
 function heldOf(source: VisualSource | undefined, keys: readonly string[]): Held {
   const before = lastHeld.get(keys);
-  if (before !== undefined && keys.every((key) => before.get(key) === source?.get(key))) {
+  if (
+    before !== undefined &&
+    keys.every((key) => before.get(key) === chosenVisual(source?.get(key)))
+  ) {
     return before;
   }
 
-  const next: Held = new Map(keys.map((key) => [key, source?.get(key)]));
+  const next: Held = new Map(keys.map((key) => [key, chosenVisual(source?.get(key))]));
   lastHeld.set(keys, next);
   return next;
 }

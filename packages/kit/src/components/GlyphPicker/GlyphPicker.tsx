@@ -39,6 +39,8 @@ export type GlyphPickerProps = {
   readonly search?: string | undefined;
   /** Commands beside the search field ("Add SVG…"). */
   readonly actions?: ReactNode;
+  /** Why nothing of it can be chosen. It stays reachable, `aria-disabled`, with this as its description. */
+  readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 type Cell = {
@@ -90,13 +92,14 @@ export function GlyphPicker({
   tone,
   search,
   actions,
+  disabledReason,
   ...rest
 }: GlyphPickerProps) {
   const control = useFieldControl({
     label,
     invalid: undefined,
     readOnly: undefined,
-    disabledReason: undefined,
+    disabledReason,
   });
   const base = useId();
   const [query, setQuery] = useState('');
@@ -218,6 +221,11 @@ export function GlyphPicker({
             </button>
           );
         })}
+        {control.reasonId === undefined ? null : (
+          <span id={control.reasonId} hidden>
+            {control.reason}
+          </span>
+        )}
       </div>
       <span className={styles.none} role="status">
         {cells.length === 0 ? 'No matches' : null}

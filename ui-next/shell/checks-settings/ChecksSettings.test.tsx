@@ -727,10 +727,8 @@ describe('the page', () => {
     const { user } = await open(host);
     host.answers({ listed: { checks: [checkOf({ title: 'South check' })] } });
 
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Connection' }),
-      'South (fixture-plugin)',
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Connection' }));
+    await user.click(screen.getByRole('option', { name: 'South (fixture-plugin)', hidden: true }));
 
     await screen.findByText('South check');
     expect(screen.queryByText('Widget has failed')).toBeNull();
@@ -752,10 +750,8 @@ describe('the page', () => {
     await act(async () => {
       host.change();
     });
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Connection' }),
-      'South (fixture-plugin)',
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Connection' }));
+    await user.click(screen.getByRole('option', { name: 'South (fixture-plugin)', hidden: true }));
     await act(async () => {
       gates[0]('A late North check');
     });

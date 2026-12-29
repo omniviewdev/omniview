@@ -1,3 +1,4 @@
+import { ConnectionLabel } from '../../ConnectionLabel';
 import type { MouseEvent } from 'react';
 import { Button, Icon, IconButton, tip, useAge, type IconName } from '@omniviewdev/kit';
 import styles from './LeftOpenRow.module.css';
@@ -63,9 +64,7 @@ export function LeftOpenRow({ entry, offReason, onOpen, onRun, onDismiss }: Left
   const age = useAge(state === 'open' ? entry.at : undefined, ageOf);
   const unread = useAge(state === 'not_read' ? entry.since : undefined, sinceOf);
   const by = who.label ?? KINDS[who.kind];
-  const place = [connection.name, object.scope.map(({ value }) => value).join(' / ')]
-    .filter((part) => part !== '')
-    .join(' / ');
+  const scope = object.scope.map(({ value }) => value).join(' / ');
   return (
     <div className={styles.row} {...tip(by)}>
       <Icon name={GLYPHS[state]} />
@@ -94,7 +93,14 @@ export function LeftOpenRow({ entry, offReason, onOpen, onRun, onDismiss }: Left
           {object.name}
         </button>
       )}
-      <span className={styles.muted}>{place}</span>
+      <span className={styles.muted}>
+        {connection.name === '' ? null : (
+          <ConnectionLabel
+            connection={{ plugin: entry.plugin, key: connection.id, name: connection.name }}
+          />
+        )}
+        {connection.name === '' || scope === '' ? scope : ` / ${scope}`}
+      </span>
       <span className={styles.muted}>
         {state === 'not_known' ? 'Not known' : state === 'not_read' ? unread : age}
       </span>

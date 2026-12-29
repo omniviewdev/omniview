@@ -559,7 +559,7 @@ func main() {
 	var pluginManager plugin.Manager
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
-	})
+	}, resource.ConnectionTiles(resourceController, visualAssets.Small))
 	presenter, openQuestions := quit.CountQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
@@ -569,6 +569,10 @@ func main() {
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
+	// Before a plugin starts: the image store collects nothing until it knows which pictures connections have.
+	if picturesErr := resource.KeepConnectionPictures(resourceController, stateDir.Plugins()); picturesErr != nil {
+		log.Warnw(context.Background(), "saved connection looks could not all be read; no stored image is collected until they can be, which is tried every hour", "errorClass", telemetryutil.ErrorClass(picturesErr))
+	}
 	windowLog := invocation.WithLogger(log.Named("window-realm"))
 	var resourceUIRealm *invocation.WindowRealm
 	if browserSockets == nil {
