@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const world = vi.hoisted(() => ({
   open: vi.fn<(address: string) => Promise<{ opened: boolean; reason?: string }>>(),
 }));
-vi.mock('./bindings/github.com/omniviewdev/omniview/appservice', () => ({
+vi.mock('./bindings/github.com/omniviewdev/omniview/backend/pkg/opener/service', () => ({
   OpenExternalURL: world.open,
 }));
 

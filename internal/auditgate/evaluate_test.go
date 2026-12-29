@@ -15,7 +15,7 @@ import (
 const (
 	pluginPkg = "github.com/omniviewdev/omniview/backend/pkg/plugin"
 
-	fqnAllowed        = "main.AppService.GetSharing"
+	fqnAllowed        = "github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing"
 	fqnAllowedLogs    = pluginPkg + "/logs.ServiceWrapper.CreateSession"
 	fqnDeniedTerminal = pluginPkg + "/exec.ServiceWrapper.CreateTerminal"
 
@@ -288,15 +288,15 @@ func TestEvaluateRuntimeMethodSelection(t *testing.T) {
 		{"inventory attach by id", callByID(inventoryAttach, "[]"), ReasonMethodDenied, inventoryAttach},
 		{"denied method with malformed arguments is still denied",
 			callWith(byID(deniedID), `"args":7`), ReasonMethodDenied, fqnDeniedTerminal},
-		{"unknown name", callWith(byName("main.AppService.Nope"), noArgs), ReasonUnknownMethod, ""},
-		{"name differing in case", callWith(byName("main.appservice.getinstanceinfo"), noArgs), ReasonUnknownMethod, ""},
+		{"unknown name", callWith(byName("github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.Nope"), noArgs), ReasonUnknownMethod, ""},
+		{"name differing in case", callWith(byName("github.com/omniviewdev/omniview/internal/telemetry.telemetrybinding.getsharing"), noArgs), ReasonUnknownMethod, ""},
 		{"name with surrounding space", callWith(byName(" "+fqnAllowed), noArgs), ReasonMethodName, ""},
 		{"empty name", callWith(`"methodName":""`, noArgs), ReasonMethodName, ""},
 		{"null name", callWith(`"methodName":null`, noArgs), ReasonMethodName, ""},
 		{"numeric name", callWith(`"methodName":5`, noArgs), ReasonMethodName, ""},
 		{"overlong name", callWith(byName(strings.Repeat("a", maxMethodNameBytes+1)), noArgs), ReasonMethodName, ""},
 		{"non-ascii name", callWith(`"methodName":"`+fqnAllowed+`\u00e9"`, noArgs), ReasonMethodName, ""},
-		{"control character in name", callWith(`"methodName":"main.AppService.Get\tInstanceInfo"`, noArgs),
+		{"control character in name", callWith(`"methodName":"github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.Get\tSharing"`, noArgs),
 			ReasonMethodName, ""},
 		{"lone surrogate in name", callWith(`"methodName":"`+fqnAllowed+`\ud800"`, noArgs), ReasonMethodName, ""},
 		{"unknown id", callWith(`"methodID":1`, noArgs), ReasonUnknownMethodID, ""},
@@ -731,7 +731,7 @@ func TestVerdictsNeverEchoRequestText(t *testing.T) {
 	const marker = "SECRET-MARKER-7f3a"
 	for _, body := range []string{
 		callWith(byName(marker), noArgs),
-		callWith(byName("main.AppService.Nope"), `"args":["`+marker+`"]`),
+		callWith(byName("github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.Nope"), `"args":["`+marker+`"]`),
 		`{"object":0,"method":0,"args":{"call-id":"` + marker + `","methodID":1,"args":[]}}`,
 		`{"object":0,"` + marker + `":1}`,
 		`{"object":9,"method":0,"args":{"url":"` + marker + `"}}`,

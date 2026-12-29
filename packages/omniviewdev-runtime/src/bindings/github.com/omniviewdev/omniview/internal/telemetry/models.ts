@@ -166,6 +166,34 @@ export class Ping {
 }
 
 /**
+ * Sharing is what this build can send to the Omniview team: usage data (errors and performance) and crash reports. A page asks for nothing else.
+ */
+export class Sharing {
+    "telemetry": boolean;
+    "reports": boolean;
+
+    /** Creates a new Sharing instance. */
+    constructor($$source: Partial<Sharing> = {}) {
+        if (!("telemetry" in $$source)) {
+            this["telemetry"] = false;
+        }
+        if (!("reports" in $$source)) {
+            this["reports"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Sharing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Sharing {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Sharing($$parsedSource as Partial<Sharing>);
+    }
+}
+
+/**
  * WebviewNotice is the data of [WebviewNoticeEvent]. It carries the kind and nothing else; the
  * page words the notice.
  */

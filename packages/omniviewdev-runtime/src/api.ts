@@ -70,7 +70,7 @@ export * as DevServerManager from './bindings/github.com/omniviewdev/omniview/ba
 export {
   SaveFileDialog,
   WriteFileContent,
-} from './bindings/github.com/omniviewdev/omniview/appservice';
+} from './bindings/github.com/omniviewdev/omniview/backend/window/saveservice';
 export { ExternalURLRefusedError, openExternalURL } from './openExternal';
 // The host's window installs its own span recorder once and seals it before any plugin loads (ui-next/telemetry/start.ts). Not part of `ui/v2`: a plugin never reaches either.
 export { sealFrontendSpanRecorder, setFrontendSpanRecorder } from './telemetry/frontendSpans';

@@ -89,7 +89,7 @@ In a trusted scenario bundled with the app, await normal probe attachment and wr
 import { Call } from '@wailsio/runtime';
 
 const report = await window.__omniviewWKPerf.traceWailsCalls(async () => {
-  await Call.ByName('main.AppService.GetSharing');
+  await Call.ByName('github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing');
 });
 ```
 
