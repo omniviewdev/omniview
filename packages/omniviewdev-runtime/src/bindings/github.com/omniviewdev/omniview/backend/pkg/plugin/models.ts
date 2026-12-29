@@ -2727,6 +2727,11 @@ export class PluginUpdate {
     "waitsFor"?: number;
     "waitsForTabs"?: number;
 
+    /**
+     * WaitsForOthers is what else it waits for, in the words of the host: "1 terminal, 2 port forwards".
+     */
+    "waitsForOthers"?: string;
+
     /** Creates a new PluginUpdate instance. */
     constructor($$source: Partial<PluginUpdate> = {}) {
         if (!("pluginID" in $$source)) {
