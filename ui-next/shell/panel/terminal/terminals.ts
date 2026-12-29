@@ -12,6 +12,7 @@ import {
   type SessionId,
 } from '../../core/panel';
 import type { PanelCard, PanelEmpty, PanelNewSession } from '../host';
+import { releaseKeyboard } from '../bodyFocus';
 import { focusTab } from '../focus';
 import { terminalCardOf } from './card';
 import { ClosePrompt } from './ClosePrompt';
@@ -553,6 +554,7 @@ export function createTerminals(
     newSession: {
       label: NEW_TERMINAL,
       start: () => {
+        releaseKeyboard();
         sessions.open(options.target?.() ?? localShellTarget(), { focus: true });
       },
       menu: { label: CHOOSE_SHELL, subscribe: shells.subscribe, getSnapshot: menuItems },
