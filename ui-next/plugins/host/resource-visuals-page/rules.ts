@@ -6,11 +6,14 @@ import {
 } from '../../../shell/settings/model/types';
 
 // The person's visual rules as the Resource Visuals page edits them: one versioned document among the host's settings (`resourceVisuals.configuration`, version 2) that the backend's visual
-// engine reads, and the engine's own account of what it knows (the catalog) and of what a draft would do (the preview). The host refuses a commit whose revision is not the
+// engine reads, a second one of what they change of the packs beside it, and the engine's own account of what it knows (the catalog) and of what a draft would do (the preview). The host refuses a commit whose revision is not the
 // stored one plus one (another window wrote first), a rule the commit makes invalid, and an image it does not hold. A stored rule that no longer validates is skipped and
 // reported, and it never blocks a change to another rule: the host compares its text, so the editor writes such a rule back exactly as it is stored.
 
 export const VISUAL_SETTING = 'resourceVisuals.configuration';
+
+/** What the person changes of the packs beside their rules (`resourceVisuals.overrides`, version 1): a release that knows only the rules leaves a setting it does not know as it is. */
+export const OVERRIDES_SETTING = 'resourceVisuals.overrides';
 
 /** The category of the host's settings that holds it: the store asks the host again for a commit that wrote to it, and for none other. */
 const CATEGORY = 'resourceVisuals';
@@ -110,10 +113,35 @@ export type VisualTypeRule = {
 /** A type style of the stored document, kept as a rule is: by its text. */
 export type StoredType = { readonly text: string; readonly rule: VisualTypeRule | undefined };
 
+/** What the person changes of one rule of a pack: it is off, or the resource's visual is its own and not that of what it owns. */
+export type VisualPackChange = {
+  readonly rule: string;
+  readonly off?: boolean | undefined;
+  readonly own?: boolean | undefined;
+  /** `false`: kept, and in no force. */
+  readonly enabled?: boolean | undefined;
+};
+
+export type StoredChange = { readonly text: string; readonly rule: VisualPackChange | undefined };
+
+/** What the person has of one entry, as they saw it. */
+export type Seen = {
+  readonly rules: readonly StoredRule[];
+  readonly changes: readonly StoredChange[];
+  readonly type: StoredType | undefined;
+};
+
+export const UNSEEN: Seen = Object.freeze({
+  rules: Object.freeze([]),
+  changes: Object.freeze([]),
+  type: undefined,
+});
+
 export type VisualDocument = {
   readonly revision: number;
   readonly rules: readonly StoredRule[];
   readonly types: readonly StoredType[];
+  readonly changes: readonly StoredChange[];
   readonly disabledPacks: readonly string[];
 };
 
@@ -121,6 +149,7 @@ export const EMPTY_VISUAL_DOCUMENT: VisualDocument = Object.freeze({
   revision: 0,
   rules: Object.freeze([]),
   types: Object.freeze([]),
+  changes: Object.freeze([]),
   disabledPacks: Object.freeze([]),
 });
 
@@ -173,8 +202,10 @@ export type VisualPackRule = {
   readonly order?: number | undefined;
   /** The stored id of the image the style draws. */
   readonly asset?: string | undefined;
-  /** How many things the group matches. */
-  readonly matches: number;
+  /** How many things the group matches among what is read, null where nothing was read that it targets. */
+  readonly matches: number | null;
+  /** On the first rule of a group of more: how many things met each set of its rules, a bit for each in their order. */
+  readonly hits?: ReadonlyArray<{ readonly rules: number; readonly matches: number }> | undefined;
 };
 
 /** The style a pack gives the types a target covers. */
@@ -183,7 +214,7 @@ export type VisualPackType = {
   readonly label?: string | undefined;
   readonly style: VisualStyle | null;
   readonly asset?: string | undefined;
-  readonly matches: number;
+  readonly matches: number | null;
 };
 
 export type VisualPack = {
@@ -202,7 +233,7 @@ export type VisualCatalog = {
   readonly folders: readonly VisualCatalogNamed[];
   readonly packs: readonly VisualPack[];
   /** What the person's rules match, by group. */
-  readonly userMatches: Readonly<Record<string, number>>;
+  readonly userMatches: Readonly<Record<string, number | null>>;
   readonly userIssues: readonly VisualIssue[];
 };
 
@@ -210,6 +241,10 @@ export type VisualCatalog = {
 export type VisualPreviewDraft = {
   readonly rules?: readonly VisualRule[] | undefined;
   readonly types?: readonly VisualTypeRule[] | undefined;
+  /** The rules of a pack it stands over, each as the draft has it. */
+  readonly packs?: readonly VisualPackChange[] | undefined;
+  /** The stored rules it leaves out. */
+  readonly drops?: readonly string[] | undefined;
 };
 
 /** One thing a draft matches: what it shows now and what it would show. */
@@ -228,6 +263,8 @@ export type VisualPreview = {
   readonly matches: number;
   readonly items: readonly VisualMatch[];
   readonly issues: readonly VisualIssue[];
+  /** `false`: nothing was read that the draft targets. */
+  readonly read: boolean;
 };
 
 export type VisualAsset = { readonly id: string; readonly src: string };
@@ -302,6 +339,10 @@ function typeRuleOf(value: unknown): VisualTypeRule | undefined {
     : undefined;
 }
 
+function changeOf(value: unknown): VisualPackChange | undefined {
+  return isObject(value) && isText(value.rule) ? (value as VisualPackChange) : undefined;
+}
+
 /** Where the JSON string that opens at `at` ends: the index of its closing quote. */
 function stringEnd(text: string, at: number): number {
   let index = at + 1;
@@ -313,7 +354,7 @@ function stringEnd(text: string, at: number): number {
 }
 
 /** The text of each element of the top-level array `list` of a JSON document that parses, as it is written there. */
-export function storedTexts(text: string, list: 'rules' | 'types'): readonly string[] {
+export function storedTexts(text: string, list: 'rules' | 'types' | 'packs'): readonly string[] {
   const texts: string[] = [];
   let depth = 0;
   let expectKey = false;
@@ -341,7 +382,11 @@ export function storedTexts(text: string, list: 'rules' | 'types'): readonly str
     } else if (char === '{' || char === '[') {
       depth++;
       expectKey = depth === 1;
-      inside ||= depth === 2 && char === '[' && member === list;
+      if (depth === 2 && member === list) {
+        // Of a member that is there twice the last counts, as it does for a parser.
+        texts.length = 0;
+        inside = char === '[';
+      }
     } else if (char === '}' || char === ']') {
       if (inside && depth === 2) {
         if (start >= 0) {
@@ -365,30 +410,43 @@ export function storedTexts(text: string, list: 'rules' | 'types'): readonly str
   return texts;
 }
 
-/** The document a stored value holds. Throws when it is not a version 2 document. */
-export function documentOf(text: string): VisualDocument {
+/** The elements of the list `member` of a document, each with its text. */
+function listOf<T>(
+  text: string,
+  value: Readonly<Record<string, unknown>>,
+  member: 'rules' | 'types' | 'packs',
+  read: (element: unknown) => T | undefined,
+): ReadonlyArray<{ readonly text: string; readonly rule: T | undefined }> {
+  const list = value[member];
+  if (!Array.isArray(list)) {
+    return [];
+  }
+
+  const texts = storedTexts(text, member);
+  return list.map((element: unknown, at) => ({
+    text: texts[at] ?? JSON.stringify(element),
+    rule: read(element),
+  }));
+}
+
+/** The document the two stored values hold. Throws when the first is not a version 2 document. Overrides of another version are none that this editor reads. */
+export function documentOf(text: string, overrides = ''): VisualDocument {
   const value: unknown = JSON.parse(text);
   if (!isObject(value) || value.version !== 2) {
     throw new Error('The visual rules are not a version 2 document.');
   }
 
-  const { revision, rules, types, packs } = value;
-  const stored = Array.isArray(rules) ? rules : [];
-  const texts = storedTexts(text, 'rules');
-  const typeTexts = storedTexts(text, 'types');
+  const others: unknown = overrides === '' ? undefined : JSON.parse(overrides);
+  const known = isObject(others) && others.version === 1 ? others : {};
+  const { revision, packs } = value;
   return {
     revision:
       typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
         ? revision
         : 0,
-    rules: stored.map((rule: unknown, at) => ({
-      text: texts[at] ?? JSON.stringify(rule),
-      rule: ruleOf(rule),
-    })),
-    types: (Array.isArray(types) ? types : []).map((rule: unknown, at) => ({
-      text: typeTexts[at] ?? JSON.stringify(rule),
-      rule: typeRuleOf(rule),
-    })),
+    rules: listOf(text, value, 'rules', ruleOf),
+    types: listOf(overrides, known, 'types', typeRuleOf),
+    changes: listOf(overrides, known, 'packs', changeOf),
     disabledPacks:
       isObject(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
   };
@@ -401,12 +459,22 @@ export function documentText(held: VisualDocument, revision: number): string {
     `"revision":${String(revision)}`,
     `"rules":[${held.rules.map((rule) => rule.text).join(',')}]`,
   ];
+  if (held.disabledPacks.length > 0) {
+    members.push(`"packs":${JSON.stringify({ disabled: held.disabledPacks })}`);
+  }
+
+  return `{${members.join(',')}}`;
+}
+
+/** The text of what `held` changes of the packs. */
+export function overridesText(held: VisualDocument): string {
+  const members = ['"version":1'];
   if (held.types.length > 0) {
     members.push(`"types":[${held.types.map((rule) => rule.text).join(',')}]`);
   }
 
-  if (held.disabledPacks.length > 0) {
-    members.push(`"packs":${JSON.stringify({ disabled: held.disabledPacks })}`);
+  if (held.changes.length > 0) {
+    members.push(`"packs":[${held.changes.map((rule) => rule.text).join(',')}]`);
   }
 
   return `{${members.join(',')}}`;
@@ -415,115 +483,169 @@ export function documentText(held: VisualDocument, revision: number): string {
 /** A rule the person wrote, as the document stores it. */
 export const storedRule = (rule: VisualRule): StoredRule => ({ text: JSON.stringify(rule), rule });
 
-/** The rules with each one the editor may rewrite numbered by its place: the place in the list is the order among rules that match as specifically. A rule it cannot read, or one the engine skips, keeps its text. */
-export function numbered(
-  rules: readonly StoredRule[],
-  skipped: ReadonlySet<string>,
-): readonly StoredRule[] {
-  return rules.map((stored, order) =>
-    stored.rule === undefined || skipped.has(stored.rule.id) || stored.rule.order === order
-      ? stored
-      : storedRule({ ...stored.rule, order }),
-  );
-}
+const CHANGED = 'This rule was changed in another window. Review it and try again.';
+
+type Stored<T> = { readonly text: string; readonly rule: T | undefined };
 
 /**
- * Where the rule the person saw stands in `held`, the document the host holds now: the rule of its id, or for a rule the editor cannot read the same text. Another window may have written since the
- * person saw it, so a rule that is gone, or whose text is not what they saw, is not touched: the change fails and says why.
+ * `held` with `next` in place of `seen`, what the person saw of one entry, as one action. The host may hold another document by now. What the person saw must still be there as they saw it, and what they write must not be there
+ * unless they saw it: the change fails otherwise, and says why. One with the id of one that was seen takes its place, one that has no successor goes, and the others go after them.
  */
-function placeOf(held: VisualDocument, seen: StoredRule): number {
-  const id = seen.rule?.id;
-  const at = held.rules.findIndex((stored) =>
-    id === undefined
-      ? stored.rule === undefined && stored.text === seen.text
-      : stored.rule?.id === id,
-  );
-  if (at < 0) {
-    throw new Error('This rule was deleted in another window.');
+function replaced<T>(
+  held: ReadonlyArray<Stored<T>>,
+  next: readonly T[],
+  seen: ReadonlyArray<Stored<T>>,
+  idOf: (rule: T) => string,
+): ReadonlyArray<Stored<T>> {
+  if (next.length + seen.length === 0) {
+    return held;
   }
 
-  if (held.rules[at]?.text !== seen.text) {
-    throw new Error('This rule was changed in another window. Review it and try again.');
+  const places = new Map<number, string | undefined>();
+  for (const stored of seen) {
+    const id = stored.rule === undefined ? undefined : idOf(stored.rule);
+    const at = held.findIndex(({ text }, index) => text === stored.text && !places.has(index));
+    if (at < 0) {
+      throw new Error(
+        id !== undefined && held.some(({ rule }) => rule !== undefined && idOf(rule) === id)
+          ? CHANGED
+          : 'This rule was deleted in another window.',
+      );
+    }
+
+    places.set(at, id);
   }
 
-  return at;
-}
+  const left = new Map(next.map((rule) => [idOf(rule), { text: JSON.stringify(rule), rule }]));
+  const end = places.size === 0 ? held.length : Math.max(...places.keys()) + 1;
+  const out: Array<Stored<T>> = [];
+  let behind = 0;
+  held.forEach((stored, at) => {
+    const id = stored.rule === undefined ? undefined : idOf(stored.rule);
+    const mine = id === undefined ? undefined : left.get(id);
+    if (places.has(at)) {
+      if (mine !== undefined && id !== undefined) {
+        out.push(mine);
+        left.delete(id);
+      }
+    } else {
+      if (mine !== undefined && id !== undefined) {
+        // It is there already: what an earlier try of the same change wrote, or another window's.
+        if (mine.text !== stored.text) {
+          throw new Error(CHANGED);
+        }
 
-/**
- * `held` with `next` in place of `seen`, the rules of one entry as the person saw them: one action, whether the entry is a rule for a resource alone or for each of its parts too. A rule with the id of one that was seen
- * stands where that one stood, one that has no successor goes, and the others go after the last rule. `ranked`: a rule that comes to the list takes its place in it as its order.
- */
-export function withRules(
-  held: VisualDocument,
-  next: readonly VisualRule[],
-  seen: readonly StoredRule[],
-  ranked: boolean,
-): VisualDocument {
-  const places = new Set(seen.map((stored) => placeOf(held, stored)));
-  const left = new Map(next.map((rule) => [rule.id, rule]));
-  const take = (id: string): VisualRule | undefined => {
-    const rule = left.get(id);
-    left.delete(id);
-    return rule;
-  };
+        left.delete(id);
+      }
 
-  const rules = held.rules.flatMap((stored, at) => {
-    // The id also finds what an earlier save of the same draft already wrote.
-    const rule = stored.rule === undefined ? undefined : take(stored.rule.id);
-    return rule !== undefined
-      ? [storedRule(ranked && rule.order === undefined ? { ...rule, order: at } : rule)]
-      : places.has(at)
-        ? []
-        : [stored];
+      out.push(stored);
+    }
+
+    if (at < end) {
+      behind = out.length;
+    }
   });
-  for (const rule of left.values()) {
-    rules.push(storedRule(ranked ? { ...rule, order: rules.length } : rule));
-  }
-
-  return { ...held, rules };
+  return out.toSpliced(behind, 0, ...left.values());
 }
 
-/** `held` with the rules of one entry moved before the entry above it, or after the one under it: `other` are that entry's. `skipped` are the rules the engine skips, which keep their text. */
+const NO_CHANGES: readonly VisualPackChange[] = [];
+
+/** `held` with the rules and the changes of a pack that one entry has. `ranked`: an entry without an order yet comes after every other. */
+export function withEntry(
+  held: VisualDocument,
+  next: {
+    readonly rules: readonly VisualRule[];
+    readonly changes?: readonly VisualPackChange[] | undefined;
+  },
+  seen: Seen,
+  ranked = false,
+): VisualDocument {
+  const order = 1 + Math.max(-1, ...held.rules.map(({ rule }) => rule?.order ?? 0));
+  const rules = ranked
+    ? next.rules.map((rule) => (rule.order === undefined ? { ...rule, order } : rule))
+    : next.rules;
+  return {
+    ...held,
+    rules: replaced(held.rules, rules, seen.rules, ({ id }) => id),
+    changes: replaced(held.changes, next.changes ?? NO_CHANGES, seen.changes, ({ rule }) => rule),
+  };
+}
+
+/**
+ * `held` with the entry of the person's own at `at` moved one place up or down. `entries` are those entries in their order, each with its rules. The rules of one entry have one order, and only the orders of these entries
+ * change. `skipped` are the rules the engine skips, which keep their text.
+ */
 export function moved(
   held: VisualDocument,
-  seen: readonly StoredRule[],
-  other: readonly StoredRule[],
+  entries: ReadonlyArray<readonly StoredRule[]>,
+  at: number,
   step: -1 | 1,
   skipped: ReadonlySet<string>,
 ): VisualDocument {
-  const from = new Set(seen.map((stored) => placeOf(held, stored)));
-  const beside = other.map((stored) => placeOf(held, stored));
-  const to = step < 0 ? Math.min(...beside) : Math.max(...beside) + 1;
-  const mine = held.rules.filter((_, at) => from.has(at));
-  const rest = (at: number): boolean => !from.has(at);
-  const rules = [
-    ...held.rules.slice(0, to).filter((_, at) => rest(at)),
-    ...mine,
-    ...held.rules.slice(to).filter((_, at) => rest(at + to)),
-  ];
-  return { ...held, rules: numbered(rules, skipped) };
+  const [mine, other] = [entries[at], entries[at + step]];
+  if (mine === undefined || other === undefined) {
+    return held;
+  }
+
+  // Both are as the person saw them, or the change fails.
+  replaced(held.rules, [], [...mine, ...other], ({ id }) => id);
+  const next = entries.with(at, other).with(at + step, mine);
+  const placeOf = new Map(
+    next.flatMap((stored, place) => stored.map(({ text }) => [text, place] as const)),
+  );
+  const slots = held.rules.flatMap(({ text }, index) => (placeOf.has(text) ? [index] : []));
+  const listed = slots
+    .map((index) => held.rules[index])
+    .toSorted((a, b) => (placeOf.get(a.text) ?? 0) - (placeOf.get(b.text) ?? 0));
+  const rules = [...held.rules];
+  slots.forEach((slot, index) => {
+    const stored = listed[index];
+    const order = placeOf.get(stored.text);
+    rules[slot] =
+      stored.rule === undefined || skipped.has(stored.rule.id) || stored.rule.order === order
+        ? stored
+        : storedRule({ ...stored.rule, order });
+  });
+  return { ...held, rules };
 }
 
-/** `held` with the person's style of the types `target` covers, or without one. `seen` is the style as the person saw it. */
+/** `held` with the person's style of the types `target` covers, or without one. */
 export function withType(
   held: VisualDocument,
   target: VisualTypeRule['target'],
   style: VisualRuleStyle | undefined,
   seen: StoredType | undefined,
 ): VisualDocument {
-  const at = held.types.findIndex(
-    ({ rule }) => rule?.target.provider === target.provider && rule.target.type === target.type,
-  );
-  const stored = held.types[at];
-  if (seen !== undefined && stored?.text !== seen.text) {
-    throw new Error('This visual was changed in another window. Review it and try again.');
-  }
-
-  const rule = style === undefined ? undefined : { target, style };
-  const next = rule === undefined ? [] : [{ text: JSON.stringify(rule), rule }];
   return {
     ...held,
-    types: at < 0 ? [...held.types, ...next] : held.types.toSpliced(at, 1, ...next),
+    types: replaced(
+      held.types,
+      style === undefined ? [] : [{ target, style }],
+      seen === undefined ? [] : [seen],
+      (rule) => `${rule.target.provider}\n${rule.target.type}`,
+    ),
+  };
+}
+
+/** `seen` after a change of this window's, which made `after` of `before`: what the person saw there is what the change made of it, so their draft stands on it. */
+export function followed(seen: Seen, before: VisualDocument, after: VisualDocument): Seen {
+  const follow = <T>(
+    stored: Stored<T>,
+    was: ReadonlyArray<Stored<T>>,
+    is: ReadonlyArray<Stored<T>>,
+    idOf: (rule: T) => string,
+  ): Stored<T> => {
+    const { rule } = stored;
+    return rule === undefined || !was.some(({ text }) => text === stored.text)
+      ? stored
+      : (is.find((each) => each.rule !== undefined && idOf(each.rule) === idOf(rule)) ?? stored);
+  };
+  return {
+    rules: seen.rules.map((each) => follow(each, before.rules, after.rules, ({ id }) => id)),
+    changes: seen.changes.map((each) =>
+      follow(each, before.changes, after.changes, ({ rule }) => rule),
+    ),
+    type: seen.type,
   };
 }
 
@@ -544,14 +666,19 @@ export function visualProblem(error: unknown, fallback: string): string {
     : fallback;
 }
 
-function storedText(snapshot: HostSnapshot): string {
-  const setting = snapshot.categories.resourceVisuals?.settings.configuration;
-  const raw = setting?.value ?? setting?.default;
-  if (typeof raw !== 'string') {
+/** The two stored texts. */
+function storedText(snapshot: HostSnapshot): readonly [rules: string, overrides: string] {
+  const settings = snapshot.categories.resourceVisuals?.settings;
+  const textOf = (id: 'configuration' | 'overrides'): string | undefined => {
+    const raw = settings?.[id]?.value ?? settings?.[id]?.default;
+    return typeof raw === 'string' ? raw : undefined;
+  };
+  const rules = textOf('configuration');
+  if (rules === undefined) {
     throw new Error('The visual rules are unavailable.');
   }
 
-  return raw;
+  return [rules, textOf('overrides') ?? ''];
 }
 
 export type VisualDocumentState = {
@@ -563,15 +690,18 @@ export type VisualDocumentStore = {
   readonly getSnapshot: () => VisualDocumentState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly refresh: () => Promise<void>;
-  /** Writes `update` of the document the host holds now as its next revision. One change at a time; a change that changes nothing writes nothing. */
-  readonly change: (update: (current: VisualDocument) => VisualDocument) => Promise<void>;
+  /** Writes `update` of the document the host holds now as its next revision. One change at a time; a change that changes nothing writes nothing. Told what it made of what, before it is shown. */
+  readonly change: (
+    update: (current: VisualDocument) => VisualDocument,
+    made?: (before: VisualDocument, after: VisualDocument) => void,
+  ) => Promise<void>;
 };
 
 /** The stored document, read while something listens, and written one change at a time over what the host holds then. */
 export function createVisualDocumentStore(client: VisualSettingsClient): VisualDocumentStore {
   const listeners = new Set<() => void>();
   let state: VisualDocumentState = { phase: 'loading', document: EMPTY_VISUAL_DOCUMENT };
-  let held: string | undefined;
+  let held: readonly [string, string] | undefined;
   let reads = 0;
   let writing: Promise<unknown> = Promise.resolve();
   let stops: ReadonlyArray<() => void> = [];
@@ -586,24 +716,25 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
   };
 
   /** The document of a stored text: the one held when the text is the same, so a read that finds nothing new draws nothing. */
-  const remember = (text: string): VisualDocument => {
-    if (text !== held) {
-      held = text;
-      return documentOf(text);
-    }
-
-    return state.document;
+  const read = (texts: readonly [string, string]): VisualDocument =>
+    held !== undefined && texts[0] === held[0] && texts[1] === held[1]
+      ? state.document
+      : documentOf(...texts);
+  const remember = (texts: readonly [string, string]): VisualDocument => {
+    const document = read(texts);
+    held = texts;
+    return document;
   };
 
   const refresh = async (): Promise<void> => {
-    const read = ++reads;
+    const turn = ++reads;
     try {
-      const text = storedText(await client.snapshot(HOST_SCOPE));
-      if (read === reads) {
-        publish('ready', remember(text));
+      const texts = storedText(await client.snapshot(HOST_SCOPE));
+      if (turn === reads) {
+        publish('ready', remember(texts));
       }
     } catch {
-      if (read === reads) {
+      if (turn === reads) {
         publish('failed');
       }
     }
@@ -642,10 +773,10 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
       };
     },
     refresh,
-    change: async (update) => {
+    change: async (update, made) => {
       const write = writing.then(async () => {
-        const text = storedText(await client.snapshot(HOST_SCOPE));
-        const current = text === held ? state.document : documentOf(text);
+        const texts = storedText(await client.snapshot(HOST_SCOPE));
+        const current = read(texts);
         const next = update(current);
         if (next === current) {
           return;
@@ -656,11 +787,19 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
         }
 
         const written = documentText(next, current.revision + 1);
-        if (new TextEncoder().encode(written).byteLength > DOCUMENT_LIMIT) {
+        const overrides = overridesText(next);
+        const encoder = new TextEncoder();
+        if ([written, overrides].some((text) => encoder.encode(text).length > DOCUMENT_LIMIT)) {
           throw new Error('The visual rules are too large.');
         }
 
-        const result = await client.commit(HOST_SCOPE, { [VISUAL_SETTING]: written });
+        // The rules are written with every change: their revision orders the changes of both.
+        const result = await client.commit(HOST_SCOPE, {
+          [VISUAL_SETTING]: written,
+          ...(next.types === current.types && next.changes === current.changes
+            ? {}
+            : { [OVERRIDES_SETTING]: overrides }),
+        });
         if (!result.applied || result.uncertain) {
           throw new Error(
             result.message === '' ? 'The visual rules could not be saved.' : result.message,
@@ -668,7 +807,9 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
         }
 
         ++reads;
-        publish('ready', remember(storedText(result.snapshot)));
+        const after = remember(storedText(result.snapshot));
+        made?.(current, after);
+        publish('ready', after);
       });
       writing = write.catch(() => undefined);
       return write;

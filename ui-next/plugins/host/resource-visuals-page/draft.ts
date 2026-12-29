@@ -4,17 +4,18 @@ import {
   modesOf,
   overlaid,
   overrideId,
+  seenOf,
   type Item,
   type OwnItem,
   type RuleItem,
 } from './items';
 import {
-  type StoredRule,
-  type StoredType,
+  type Seen,
   type VisualCatalog,
   type VisualDocument,
   type VisualFactField,
   type VisualFactKind,
+  type VisualPackChange,
   type VisualPackRule,
   type VisualPreviewDraft,
   type VisualRule,
@@ -22,12 +23,13 @@ import {
   type VisualScalar,
   type VisualSelector,
   type VisualTarget,
-  withRules,
+  withEntry,
   withType,
 } from './rules';
 
 // What a person is changing of one entry, and the rules it becomes. Over a pack's rule only what differs is written: a property the person did not touch stays the pack's, its image and its identity among them, and follows the pack when it changes.
-// Only where the conditions are others are the pack's own values written too, because the rule then covers things the pack's does not.
+// Only where the conditions are others are the pack's own values written too, because the rule then stands in place of the pack's and covers things that one does not. What no rule can say is written as a change of the pack's rule itself: for a part that
+// is left out it is off, and for a resource with a visual of its own it hands nothing down.
 
 /** A condition as the form has it. `fields`: the fact it reads, by part, because a pack's rule for a part reads a fact of another name. No values: the fact is present. */
 export type Condition = {
@@ -46,10 +48,10 @@ export type Draft = {
   readonly conditions: readonly Condition[];
   /** What it is for: `''` the resource itself, and the categories of its parts. */
   readonly parts: readonly string[];
-  readonly propagate: boolean;
-  /** The person's stored rules or type style as they were when the draft began: a save fails when another window changed them since. */
-  readonly seen: readonly StoredRule[];
-  readonly seenType: StoredType | undefined;
+  /** Whether what the resource owns has the same visual. `pack`: it has the pack's own, which a rule written before this could be changed leaves so. */
+  readonly propagate: boolean | 'pack';
+  /** What the person had of the entry when the draft began: a save fails when another window changed it since. */
+  readonly seen: Seen;
 };
 
 let conditionIds = 0;
@@ -170,8 +172,23 @@ const wholeStyle = (item: Exclude<Item, OwnItem>): VisualRuleStyle =>
     identity: item.base.identity,
   });
 
+/** What the resource of a pack's rule hands to what it owns, as the person has it. */
+function handedDown(item: RuleItem): Draft['propagate'] {
+  const lead = item.rules.find((rule) => rule.part === undefined);
+  const mine = item.mine.find(({ rule }) => rule?.part === undefined)?.rule;
+  const change = item.changes.find(({ rule }) => rule?.rule === lead?.id)?.rule;
+  if (lead === undefined || mine?.propagate === true) {
+    return lead !== undefined;
+  }
+
+  return inherits(item.rules) && change?.own !== true && change?.off !== true
+    ? mine === undefined || 'pack'
+    : false;
+}
+
 /** The draft an entry starts from: what the person has of it already. */
 export function draftOf(item: Item): Draft {
+  const seen = seenOf(item);
   if (item.kind === 'type') {
     return {
       name: item.name,
@@ -180,26 +197,37 @@ export function draftOf(item: Item): Draft {
       conditions: [],
       parts: [''],
       propagate: false,
-      seen: [],
-      seenType: item.mine,
+      seen,
     };
   }
 
-  const seen = item.kind === 'rule' ? item.mine : item.stored;
-  const mine = seen.flatMap(({ rule }) => (rule === undefined ? [] : [rule]));
-  const from: readonly Conditional[] = mine.length > 0 || item.kind === 'own' ? mine : item.rules;
+  const mine = seen.rules.flatMap(({ rule }) => (rule === undefined ? [] : [rule]));
+  if (item.kind === 'own') {
+    return {
+      name: item.name,
+      target: mine[0]?.target,
+      style: changedStyle(item, mine[0]?.style ?? {}),
+      conditions: conditionsOf(mine),
+      parts: mine.length === 0 ? [''] : partsOf(mine),
+      propagate: mine.some((rule) => rule.propagate === true),
+      seen,
+    };
+  }
+
+  const covered = new Set(partsOf(mine));
+  const off = new Set(item.changes.flatMap(({ rule }) => (rule?.off === true ? [rule.rule] : [])));
   return {
     name: item.name,
-    target: mine[0]?.target ?? (item.kind === 'rule' ? item.rules[0]?.target : undefined),
+    target: item.rules[0]?.target,
     style: changedStyle(item, mine[0]?.style ?? {}),
-    conditions: conditionsOf(from),
-    parts: from.length === 0 ? [''] : partsOf(from),
-    propagate:
-      item.kind === 'rule' && mine.length === 0
-        ? inherits(item.rules)
-        : mine.some((rule) => rule.propagate === true),
+    // A part without a rule of the person's reads the fact that the pack's does.
+    conditions: conditionsOf([
+      ...mine,
+      ...item.rules.filter((rule) => !covered.has(rule.part ?? '')),
+    ]),
+    parts: partsOf(item.rules.filter((rule) => covered.has(rule.part ?? '') || !off.has(rule.id))),
+    propagate: handedDown(item),
     seen,
-    seenType: undefined,
   };
 }
 
@@ -269,36 +297,55 @@ export function resetField(item: Item, draft: Draft, field: keyof Changed): Draf
   }
 }
 
-const any = (changed: Changed): boolean => Object.values(changed).includes(true);
+type Written = {
+  readonly rules: readonly VisualRule[];
+  readonly changes: readonly VisualPackChange[];
+};
 
-function packRules(item: RuleItem, draft: Draft): readonly VisualRule[] {
-  const changed = changesOf(item, draft);
-  // Fewer parts and nothing else is the pack's own visual on some of them: there is nothing to write.
-  if (!any({ ...changed, parts: false })) {
-    return [];
-  }
+const OFF = { enabled: false } as const;
+const ON = {} as const;
 
+function packWritten(item: RuleItem, draft: Draft): Written {
   const style = changedStyle(item, draft.style);
-  const whole = changed.conditions || Object.keys(style).length === 0;
-  const kept = new Map(draft.seen.map(({ rule }) => [rule?.part ?? '', rule]));
-  return item.rules
-    .filter((rule) => draft.parts.includes(rule.part ?? ''))
-    .map((rule) => {
-      const part = rule.part ?? '';
-      const own = kept.get(part);
-      return {
-        id: own?.id ?? overrideId(rule.id) ?? `user/${idOf(rule.id)}`,
-        ...(own?.label === undefined ? {} : { label: own.label }),
-        target: rule.target,
-        ...(draft.conditions.length === 0
-          ? {}
-          : { when: draft.conditions.map((condition) => selectorOf(condition, part)) }),
-        ...(part === '' ? {} : { part }),
-        style: whole ? laidOver(item, style) : style,
-        ...(part === '' && draft.propagate ? { propagate: true } : {}),
-        ...((own?.order ?? rule.order) === undefined ? {} : { order: own?.order ?? rule.order }),
-      };
-    });
+  const { conditions } = changesOf(item, draft);
+  const plain = Object.keys(style).length === 0;
+  const has = (part: string): boolean => draft.parts.includes(part);
+  const inheriting = inherits(item.rules);
+  // Its own rule says it where the pack's does not hand down by itself.
+  const handing = has('') && draft.propagate === true && !inheriting;
+  const needed = !plain || conditions || handing;
+  const kept = new Map(draft.seen.rules.map(({ rule }) => [rule?.part ?? '', rule]));
+  const { label, enabled: on = draft.seen.changes[0]?.rule?.enabled } =
+    draft.seen.rules[0]?.rule ?? {};
+  const enabled = on === false ? OFF : ON;
+  const order = draft.seen.rules[0]?.rule?.order ?? item.rules[0]?.order;
+  return {
+    rules: item.rules
+      .filter((rule) => needed && has(rule.part ?? ''))
+      .map((rule) => {
+        const part = rule.part ?? '';
+        return {
+          id: kept.get(part)?.id ?? overrideId(rule.id),
+          ...(label === undefined ? {} : { label }),
+          ...enabled,
+          target: rule.target,
+          ...(draft.conditions.length === 0
+            ? {}
+            : { when: draft.conditions.map((condition) => selectorOf(condition, part)) }),
+          ...(part === '' ? {} : { part }),
+          style: conditions || plain ? laidOver(item, style) : style,
+          ...(part === '' && draft.propagate === true ? { propagate: true } : {}),
+          ...(order === undefined ? {} : { order }),
+        };
+      }),
+    changes: item.rules.flatMap((rule): readonly VisualPackChange[] =>
+      conditions || !has(rule.part ?? '')
+        ? [{ rule: rule.id, off: true, ...enabled }]
+        : rule.part === undefined && inheriting && draft.propagate === false
+          ? [{ rule: rule.id, own: true, ...enabled }]
+          : [],
+    ),
+  };
 }
 
 /** Everything the entry draws with `style` in its place: a glyph takes the pack's image away, and an image its glyph. */
@@ -309,23 +356,14 @@ const laidOver = (item: Exclude<Item, OwnItem>, style: VisualRuleStyle): VisualR
     : { ...without({ tone: whole.tone, identity: whole.identity }), ...style };
 };
 
-/** A short stable id for a rule of a pack whose own is too long to carry. */
-function idOf(text: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(text)) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-  }
-
-  return hash.toString(16).padStart(16, '0');
-}
-
 function ownRules(item: OwnItem, draft: Draft): readonly VisualRule[] {
   const { target } = draft;
   if (target === undefined) {
     return [];
   }
 
-  const kept = new Map(draft.seen.map(({ rule }) => [rule?.part ?? '', rule]));
+  const kept = new Map(draft.seen.rules.map(({ rule }) => [rule?.part ?? '', rule]));
+  const { order, enabled } = draft.seen.rules[0]?.rule ?? {};
   const resource = 'provider' in target;
   const name = draft.name.trim();
   return (resource ? draft.parts : ['']).map((part) => {
@@ -333,22 +371,24 @@ function ownRules(item: OwnItem, draft: Draft): readonly VisualRule[] {
     return {
       id: own?.id ?? (part === '' ? item.id : `${item.id}/${part}`),
       ...(name === '' ? {} : { label: name }),
-      ...(item.enabled ? {} : { enabled: false }),
+      ...(enabled === false ? OFF : ON),
       target,
       ...(draft.conditions.length === 0
         ? {}
         : { when: draft.conditions.map((condition) => selectorOf(condition, part)) }),
       ...(part === '' ? {} : { part }),
       style: changedStyle(item, draft.style),
-      ...(resource && part === '' && draft.propagate ? { propagate: true } : {}),
-      ...(own?.order === undefined ? {} : { order: own.order }),
+      ...(resource && part === '' && draft.propagate === true ? { propagate: true } : {}),
+      ...(order === undefined ? {} : { order }),
     };
   });
 }
 
-/** What the draft writes: none over a pack means that nothing differs from it. */
-export const rulesOf = (item: Item, draft: Draft): readonly VisualRule[] =>
-  item.kind === 'own' ? ownRules(item, draft) : item.kind === 'rule' ? packRules(item, draft) : [];
+/** What the draft writes: nothing over a pack means that nothing differs from it. */
+export const written = (item: Item, draft: Draft): Written =>
+  item.kind === 'rule'
+    ? packWritten(item, draft)
+    : { rules: item.kind === 'own' ? ownRules(item, draft) : [], changes: [] };
 
 /** `held` with the draft of an entry written, as one change. */
 export function saved(held: VisualDocument, item: Item, draft: Draft): VisualDocument {
@@ -358,12 +398,30 @@ export function saved(held: VisualDocument, item: Item, draft: Draft): VisualDoc
       held,
       item.type.target,
       Object.keys(style).length === 0 ? undefined : style,
-      draft.seenType,
+      draft.seen.type,
     );
   }
 
-  return withRules(held, rulesOf(item, draft), draft.seen, item.kind === 'own');
+  return withEntry(held, written(item, draft), draft.seen, item.kind === 'own');
 }
+
+/** `held` with what the person has of an entry turned on or off. */
+export function turned(held: VisualDocument, item: Item, on: boolean): VisualDocument {
+  const seen = seenOf(item);
+  const set = <T extends { readonly enabled?: boolean | undefined }>(
+    list: ReadonlyArray<{ readonly rule: T | undefined }>,
+  ): readonly T[] =>
+    list.flatMap(({ rule }) =>
+      rule === undefined ? [] : [{ ...rule, enabled: on ? undefined : false }],
+    );
+  return withEntry(held, { rules: set(seen.rules), changes: set(seen.changes) }, seen);
+}
+
+/** `held` without what the person has of an entry. */
+export const removed = (held: VisualDocument, item: Item): VisualDocument =>
+  item.kind === 'type'
+    ? withType(held, item.type.target, undefined, item.mine)
+    : withEntry(held, { rules: [] }, seenOf(item));
 
 /** What to ask the engine for the matches of an entry: of its draft, or of the entry as it stands. */
 export function questionOf(item: Item, draft: Draft | undefined): VisualPreviewDraft | undefined {
@@ -375,29 +433,34 @@ export function questionOf(item: Item, draft: Draft | undefined): VisualPreviewD
   }
 
   if (item.kind === 'type') {
-    return {
-      types: [{ target: item.type.target, style: laidOver(item, changedStyle(item, of.style)) }],
-    };
-  }
-
-  const rules = rulesOf(item, of);
-  if (rules.length > 0 || item.kind === 'own') {
-    return rules.length === 0 || rules.some((rule) => Object.keys(rule.style).length === 0)
+    const style = laidOver(item, changedStyle(item, of.style));
+    return Object.keys(style).length === 0
       ? undefined
-      : { rules };
+      : { types: [{ target: item.type.target, style }] };
   }
 
-  // Nothing is changed: what the pack's own rules match, said as rules of the person's.
+  const { rules, changes } = written(item, of);
+  if (
+    item.kind === 'own' &&
+    (rules.length === 0 || rules.some((rule) => Object.keys(rule.style).length === 0))
+  ) {
+    return undefined;
+  }
+
+  const left = new Set(rules.map(({ id }) => id));
   return {
-    rules: item.rules.map((rule) => ({
-      id: overrideId(rule.id) ?? `user/${idOf(rule.id)}`,
-      target: rule.target,
-      ...(rule.when === undefined ? {} : { when: rule.when }),
-      ...(rule.part === undefined ? {} : { part: rule.part }),
-      style: wholeStyle(item),
-      ...(rule.part === undefined && inherits(item.rules) ? { propagate: true } : {}),
-      ...(rule.order === undefined ? {} : { order: rule.order }),
-    })),
+    // What is off is asked about as it would be on.
+    rules: rules.map(({ enabled: _, ...rule }) => rule),
+    drops: of.seen.rules.flatMap(({ rule }) =>
+      rule === undefined || left.has(rule.id) ? [] : [rule.id],
+    ),
+    packs:
+      item.kind === 'own'
+        ? []
+        : item.rules.map(({ id }) => {
+            const change = changes.find(({ rule }) => rule === id);
+            return { rule: id, off: change?.off, own: change?.own };
+          }),
   };
 }
 

@@ -1,6 +1,7 @@
 import { category, setting } from '../../../shell/settings/model/testing';
 import type { HostCommit, HostSnapshot } from '../../../shell/settings/model/types';
 import {
+  OVERRIDES_SETTING,
   VISUAL_SETTING,
   type VisualCatalog,
   type VisualPack,
@@ -85,35 +86,58 @@ export const CATALOG: VisualCatalog = {
 export const documentText = (revision: number, ...rules: readonly VisualRule[]): string =>
   JSON.stringify({ version: 2, revision, rules });
 
-export function hostWith(initial: string) {
+export function hostWith(initial: string, others = '{"version":1}') {
   let stored = initial;
+  let overrides = others;
   const commits: string[] = [];
+  const held: { wait: Promise<unknown> | undefined } = { wait: undefined };
+  const changed = new Set<Parameters<VisualSettingsClient['onChanged']>[0]>();
   const snapshot = (): HostSnapshot => ({
     categories: {
       resourceVisuals: category('resourceVisuals', 'Resource Visuals', '', 'paintbrush', [
         setting('configuration', 'text', 'Resource visual rules', '', stored),
+        setting('overrides', 'text', 'Changed packs', '', overrides),
       ]),
     },
   });
   const client: VisualSettingsClient = {
     snapshot: async () => snapshot(),
     commit: async (_scope, values): Promise<HostCommit> => {
-      const text = values[VISUAL_SETTING];
+      await held.wait;
+      const [text, changes] = [values[VISUAL_SETTING], values[OVERRIDES_SETTING]];
       if (typeof text === 'string') {
         commits.push(text);
         stored = text;
       }
 
+      if (typeof changes === 'string') {
+        overrides = changes;
+      }
+
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
-    onChanged: () => () => undefined,
+    onChanged: (listener) => {
+      changed.add(listener);
+      return () => {
+        changed.delete(listener);
+      };
+    },
   };
   return {
     client,
     commits,
-    /** Another window writes. */
-    elsewhere: (text: string) => {
+    /** The overrides as the host has them. */
+    overrides: () => overrides,
+    /** Holds the commits until the promise settles. */
+    holding: held,
+    /** Another window writes, and this one is told unless `quietly`. */
+    elsewhere: (text: string, quietly = false) => {
       stored = text;
+      if (!quietly) {
+        for (const listener of changed) {
+          listener({ kind: 'host', categories: ['resourceVisuals'] });
+        }
+      }
     },
   };
 }

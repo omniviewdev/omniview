@@ -15,15 +15,27 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import type { ConnectionsStore } from '../connections';
+import { HOST_PLUGIN } from '../hostPages';
 import type { PluginSource } from '../context/contributions';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { Detail, type Actions } from './Detail';
-import { draftOf, drawnBy, questionOf, resetField, saved, type Draft } from './draft';
-import { createDrafts, DraftsContext } from './drafts';
+import {
+  draftOf,
+  drawnBy,
+  questionOf,
+  removed,
+  resetField,
+  saved,
+  turned,
+  type Draft,
+} from './draft';
+import { createDrafts, DraftsContext, kept, standingOf, type Drafting } from './drafts';
+import { createFocusNext, FocusNextContext } from './focus';
 import {
   createRows,
   groupBy,
@@ -34,6 +46,7 @@ import {
   type Item,
   type OwnItem,
 } from './items';
+import { base64Of, IMAGE_LIMIT } from './image';
 import { createSearch, SearchContext } from './Marked';
 import { Matches } from './Matches';
 import styles from './ResourceVisualsPage.module.css';
@@ -42,10 +55,9 @@ import {
   EMPTY_VISUAL_DOCUMENT,
   moved,
   skippedRules,
+  UNSEEN,
   visualProblem,
   withPack,
-  withRules,
-  withType,
   type VisualCatalog,
   type VisualDocument,
   type VisualEngineClient,
@@ -62,6 +74,14 @@ const YOURS = 'yours';
 
 const newId = (): string =>
   `user/${Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) => part.toString(16).padStart(8, '0')).join('')}`;
+
+/** Whether no control has the focus, or one that a finished step takes away. */
+const focusIsFree = (): boolean => {
+  const { activeElement } = document;
+  return (
+    activeElement === document.body || activeElement?.closest('[data-visual-commands]') != null
+  );
+};
 
 const NO_ITEMS: readonly Item[] = [];
 
@@ -153,6 +173,7 @@ export function ResourceVisualsPage({
   const [search] = useState(createSearch);
   const [drafts] = useState(createDrafts);
   const [rowsOf] = useState(createRows);
+  const [focusNext] = useState(createFocusNext);
   const drafting = useSyncExternalStore(drafts.subscribe, drafts.getSnapshot);
   // The field keeps up with the typing: the list follows when there is time for it.
   const needle = useDeferredValue(query.trim().toLowerCase());
@@ -160,31 +181,35 @@ export function ResourceVisualsPage({
     search.set(needle);
   }, [search, needle]);
 
-  const [first] = drafting.values();
+  // What there is to lose marks the tab: a close, a quit and the cap of the pages ask or wait for it.
+  const unsaved = [...drafting.values()].filter(({ touched }) => touched);
+  const [first] = unsaved;
   useHeldDraft(
     first === undefined
       ? undefined
-      : drafting.size === 1
+      : unsaved.length === 1
         ? first.item.kind === 'own' && first.draft.name.trim() !== ''
           ? first.draft.name
           : first.item.name
-        : `${String(drafting.size)} visuals`,
+        : `${String(unsaved.length)} visuals`,
+    HOST_PLUGIN,
   );
 
   const known = useMemo(
     () => (catalog === undefined ? NO_ITEMS : itemsOf(catalog, document)),
     [catalog, document],
   );
-  // The keys of new rules alone: a key typed in a form changes the drafts and not the list.
-  const fresh = [...drafting.values()]
-    .filter(({ item }) => item.kind === 'own' && item.stored.length === 0)
-    .map(({ item }) => item.key)
-    .join('\n');
-  const items = useMemo((): readonly Item[] => {
+  // The entries that are there for their draft alone: new rules, and those that are gone since. By their keys, so that a key typed in a form changes the drafts and not the list.
+  const alone = useMemo(() => {
     const held = new Set(known.map((item) => item.key));
-    const made = fresh === '' ? [] : fresh.split('\n').filter((id) => !held.has(id));
-    return made.length === 0 ? known : [...made.map(freshItem), ...known];
-  }, [known, fresh]);
+    return [...drafting.keys()].filter((key) => !held.has(key)).join('\n\n');
+  }, [known, drafting]);
+  const items = useMemo((): readonly Item[] => {
+    const held = drafts.getSnapshot();
+    const left =
+      alone === '' ? [] : alone.split('\n\n').flatMap((key) => held.get(key)?.item ?? []);
+    return left.length === 0 ? known : [...left, ...known];
+  }, [known, alone, drafts]);
   const found = useMemo(
     () => (needle === '' ? items : items.filter((item) => item.text.includes(needle))),
     [items, needle],
@@ -194,7 +219,7 @@ export function ResourceVisualsPage({
     () =>
       here.filter(
         (item) =>
-          (!filters.used || item.matches > 0) && (!filters.overridden || isOverridden(item)),
+          (!filters.used || (item.matches ?? 0) > 0) && (!filters.overridden || isOverridden(item)),
       ),
     [here, filters],
   );
@@ -207,63 +232,151 @@ export function ResourceVisualsPage({
   );
   const answer = usePreview(engine, item?.key ?? '', question, catalog);
 
-  const change = async (update: (held: VisualDocument) => VisualDocument): Promise<void> =>
-    store.change(update);
-  const put = (of: Item, draft: Draft): void => {
-    if (catalog !== undefined) {
-      drafts.set(of.key, { item: of, draft, tile: drawnBy(of, draft, catalog) });
+  const standing =
+    current === undefined
+      ? 'same'
+      : standingOf(
+          current,
+          known.find(({ key }) => key === item?.key),
+        );
+
+  const change = async (update: (held: VisualDocument) => VisualDocument): Promise<void> => {
+    try {
+      // The drafts of this window stand on what it writes itself.
+      await store.change(update, drafts.follow);
+    } catch (error) {
+      // What is there now says why, where another window wrote.
+      void store.refresh();
+      throw error;
     }
   };
+  const drawn = (of: Item, draft: Draft) => drawnBy(of, draft, catalog!);
   const skipped = skippedRules(catalog?.userIssues ?? []);
   const own = known.filter((each): each is OwnItem => each.kind === 'own');
   const at = own.findIndex(({ key }) => key === item?.key);
+  const selectedNow = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    selectedNow.current = item?.key;
+  });
   const actions: Actions = {
     begin: (of, field) => {
-      const draft = draftOf(of);
-      put(of, field === undefined ? draft : resetField(of, draft, field));
+      const draft = field === undefined ? draftOf(of) : resetField(of, draftOf(of), field);
+      focusNext.ask('form');
+      drafts.begin(of.key, {
+        item: of,
+        draft,
+        tile: drawn(of, draft),
+        touched: field !== undefined,
+      });
     },
-    change: put,
-    cancel: (of) => {
-      drafts.set(of.key, undefined);
-    },
-    save: async (of, draft) => {
-      await change((held) => saved(held, of, draft));
-      drafts.set(of.key, undefined);
-    },
-    reset: async (of) => {
-      await change((held) =>
-        of.kind === 'rule'
-          ? withRules(held, [], of.mine, false)
-          : of.kind === 'type'
-            ? withType(held, of.type.target, undefined, of.mine)
-            : held,
+    change: (of, draft) => {
+      drafts.update(of.key, (held) =>
+        held.busy === 'saving' ? held : { ...held, draft, tile: drawn(of, draft), touched: true },
       );
     },
-    enable: async (of, enabled) => {
-      if (of.kind === 'own') {
-        await change((held) =>
-          withRules(
-            held,
-            of.stored.flatMap(({ rule }) =>
-              rule === undefined ? [] : [{ ...rule, enabled: enabled ? undefined : false }],
-            ),
-            of.stored,
-            false,
-          ),
+    image: (of, file) => {
+      if (file.size > IMAGE_LIMIT) {
+        drafts.update(of.key, (held) => ({ ...held, problem: 'The image is larger than 256 KB.' }));
+        return;
+      }
+
+      drafts.update(of.key, (held) => ({ ...held, busy: 'uploading', problem: undefined }));
+      const mine = drafts.getSnapshot().get(of.key)?.draft.seen;
+      const answered = (more: Partial<Drafting>, style?: Draft['style']): void => {
+        // A draft that was cancelled meanwhile, and one begun since, is not the one that asked.
+        drafts.update(of.key, (held) => {
+          if (held.busy !== 'uploading' || held.draft.seen !== mine) {
+            return held;
+          }
+
+          const draft =
+            style === undefined
+              ? held.draft
+              : { ...held.draft, style: { ...held.draft.style, ...style } };
+          return {
+            ...held,
+            ...more,
+            busy: undefined,
+            draft,
+            tile: drawn(of, draft),
+            touched: true,
+          };
+        });
+      };
+      base64Of(file)
+        .then(async (data) => engine.putAsset(file.name, data))
+        .then(
+          ({ id }) => {
+            answered({}, { asset: id, icon: undefined });
+          },
+          (error: unknown) => {
+            answered({ problem: visualProblem(error, 'The image could not be added.') });
+          },
         );
+    },
+    cancel: (of) => {
+      drafts.end(of.key);
+      if (known.some(({ key }) => key === of.key)) {
+        focusNext.ask('commands');
+      } else {
+        focusNext.ask('list');
+        setSelected(undefined);
+        setOpened(false);
       }
     },
-    move: async (of, step) => {
-      const other = own[own.findIndex(({ key }) => key === of.key) + step];
-      if (of.kind === 'own' && other !== undefined) {
-        await change((held) => moved(held, of.stored, other.stored, step, skipped));
+    save: (of) => {
+      const draft = drafts.getSnapshot().get(of.key)?.draft;
+      if (draft === undefined) {
+        return;
       }
+
+      drafts.update(of.key, (held) => ({ ...held, busy: 'saving', problem: undefined }));
+      change((held) => saved(held, of, draft)).then(
+        () => {
+          // The person may be elsewhere by now.
+          if (selectedNow.current === of.key && focusIsFree()) {
+            focusNext.ask('commands');
+          }
+
+          drafts.end(of.key);
+        },
+        (error: unknown) => {
+          drafts.update(of.key, (held) => ({
+            ...held,
+            busy: undefined,
+            problem: visualProblem(error, 'The visual rules could not be saved.'),
+          }));
+        },
+      );
+    },
+    keep: (of) => {
+      const now = known.find(({ key }) => key === of.key);
+      focusNext.ask('form');
+      drafts.update(of.key, (held) => kept(held, now));
+    },
+    reset: async (of) => {
+      await change((held) => removed(held, of));
+      focusNext.ask('commands');
+    },
+    enable: async (of, enabled) => change((held) => turned(held, of, enabled)),
+    move: async (of, step) => {
+      const from = own.findIndex(({ key }) => key === of.key);
+      await change((held) =>
+        moved(
+          held,
+          own.map(({ stored }) => stored),
+          from,
+          step,
+          skipped,
+        ),
+      );
     },
     remove: async (of) => {
-      if (of.kind === 'own') {
-        await change((held) => withRules(held, [], of.stored, false));
-        drafts.set(of.key, undefined);
-      }
+      await change((held) => removed(held, of));
+      focusNext.ask('list');
+      drafts.end(of.key);
+      setSelected(undefined);
+      setOpened(false);
     },
   };
 
@@ -291,33 +404,38 @@ export function ResourceVisualsPage({
         label: pack.name,
         visual: { fallback: 'package' as const },
         count: countIn(pack.id),
-        toggle: {
-          checked: pack.enabled,
-          label: `Use ${pack.name}`,
-          disabledReason: blocked,
-          onCheckedChange: (enabled: boolean) => {
-            setProblem(undefined);
-            change((held) => withPack(held, pack.id, enabled)).catch((error: unknown) => {
-              setProblem(visualProblem(error, 'The pack could not be changed.'));
-            });
-          },
-        },
+        ...(pack.broken
+          ? { status: { role: 'attention' as const, label: 'Could not be read' } }
+          : {
+              toggle: {
+                checked: pack.enabled,
+                label: `Use ${pack.name}`,
+                disabledReason: blocked,
+                onCheckedChange: (enabled: boolean) => {
+                  setProblem(undefined);
+                  change((held) => withPack(held, pack.id, enabled)).catch((error: unknown) => {
+                    setProblem(visualProblem(error, 'The pack could not be changed.'));
+                  });
+                },
+              },
+            }),
       })),
     })),
   ];
   const issues = catalog?.packs.find((pack) => pack.id === place)?.issues ?? [];
   const start = (): void => {
     const of = freshItem(newId());
-    put(of, {
+    const draft: Draft = {
       name: '',
       target: undefined,
       style: {},
       conditions: [],
       parts: [''],
       propagate: false,
-      seen: [],
-      seenType: undefined,
-    });
+      seen: UNSEEN,
+    };
+    focusNext.ask('form');
+    drafts.begin(of.key, { item: of, draft, tile: drawn(of, draft), touched: false });
     setPlace(YOURS);
     setQuery('');
     setFilters({ used: false, overridden: false });
@@ -380,6 +498,7 @@ export function ResourceVisualsPage({
         back={{
           label: 'Visuals',
           onBack: () => {
+            focusNext.ask('list');
             setOpened(false);
           },
         }}
@@ -414,7 +533,7 @@ export function ResourceVisualsPage({
               query={query}
               shown={listed.length}
               counts={{
-                used: here.filter((each) => each.matches > 0).length,
+                used: here.filter((each) => (each.matches ?? 0) > 0).length,
                 overridden: here.filter(isOverridden).length,
               }}
               filters={filters}
@@ -428,14 +547,15 @@ export function ResourceVisualsPage({
             />
           </div>
         }
-        detail={
+        detail={(alone) =>
           item === undefined ? null : (
             <Detail
               key={item.key}
               item={item}
               drafting={current}
+              standing={standing}
+              alone={alone}
               catalog={catalog}
-              engine={engine}
               packs={new Map(names.map((pack) => [pack.id, pack.name]))}
               neighbours={{ above: at > 0, below: at >= 0 && at < own.length - 1 }}
               blocked={blocked}
@@ -461,7 +581,9 @@ export function ResourceVisualsPage({
   return (
     <>
       <SearchContext value={search}>
-        <DraftsContext value={drafts}>{body}</DraftsContext>
+        <DraftsContext value={drafts}>
+          <FocusNextContext value={focusNext}>{body}</FocusNextContext>
+        </DraftsContext>
       </SearchContext>
       {resetting === undefined ? null : (
         <ConfirmDialog
@@ -478,15 +600,14 @@ export function ResourceVisualsPage({
           onConfirm={() => {
             setResetting({ busy: true });
             change((held) =>
-              held.rules.length + held.types.length + held.disabledPacks.length === 0
+              [held.rules, held.types, held.changes, held.disabledPacks].every(
+                (list) => list.length === 0,
+              )
                 ? held
                 : EMPTY_VISUAL_DOCUMENT,
             ).then(
               () => {
-                for (const key of drafts.getSnapshot().keys()) {
-                  drafts.set(key, undefined);
-                }
-
+                drafts.clear();
                 setResetting(undefined);
               },
               (error: unknown) => {

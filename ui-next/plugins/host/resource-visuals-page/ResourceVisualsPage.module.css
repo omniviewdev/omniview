@@ -102,8 +102,20 @@
     color: var(--ov-fg-muted);
   }
 
+  /* A block: an inline box would stand on the line and grow the row. */
   .replaces {
-    display: inline-flex;
+    display: flex;
+  }
+
+  .form {
+    display: contents;
+  }
+
+  .commands {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
   }
 
   .space {

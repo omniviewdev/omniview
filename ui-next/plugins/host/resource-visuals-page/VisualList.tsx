@@ -9,7 +9,8 @@ import {
 } from '@omniviewdev/kit';
 import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { DraftsContext } from './drafts';
-import { foldable, isOverridden, tileOf, type Item, type OwnItem, type Row } from './items';
+import { useFocusPlace } from './focus';
+import { foldable, isOn, isOverridden, tileOf, type Item, type OwnItem, type Row } from './items';
 import { Marked } from './Marked';
 import styles from './ResourceVisualsPage.module.css';
 
@@ -44,7 +45,7 @@ function Name({ item }: { readonly item: Item }) {
   const drafts = useContext(DraftsContext);
   const name = useSyncExternalStore(drafts.subscribe, () => drafts.nameOf(item.key));
   return (
-    <span className={styles.name} data-off={item.kind === 'own' && !item.enabled ? '' : undefined}>
+    <span className={styles.name} data-off={isOn(item) ? undefined : ''}>
       <KindTile icon="box" size={20} visual={drafted ?? item.shown} />
       <span className={styles.clip} data-ov-clip="">
         <Marked text={name === undefined || name === '' ? item.name : name} />
@@ -115,8 +116,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     align: 'end',
     cell: (row) =>
       row.kind === 'item' ? (
-        <span className={styles.number} data-none={row.item.matches === 0 ? '' : undefined}>
-          {row.item.matches}
+        <span className={styles.number} data-none={(row.item.matches ?? 0) === 0 ? '' : undefined}>
+          {row.item.matches ?? '\u2014'}
         </span>
       ) : null,
   },
@@ -183,6 +184,7 @@ export function VisualList({
       },
     };
   }, [rows, shut]);
+  const table = useFocusPlace<HTMLDivElement>('list', '[aria-current="true"]', '[data-ov-index]');
   return (
     <>
       <div className={styles.bar}>
@@ -213,7 +215,7 @@ export function VisualList({
           Overridden
         </Chip>
       </div>
-      <div className={styles.table}>
+      <div ref={table} className={styles.table} tabIndex={-1}>
         {rows.length === 0 ? (
           <EmptyState icon="search" title="No visuals" />
         ) : (

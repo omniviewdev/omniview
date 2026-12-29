@@ -17,7 +17,7 @@ import {
   type TileVisual,
 } from '@omniviewdev/kit';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import {
   changesOf,
   draftOf,
@@ -30,16 +30,23 @@ import {
   type Condition,
   type Draft,
 } from './draft';
-import { factName, isOverridden, partName, tileOf, typeWords, type Item } from './items';
+import {
+  factName,
+  isOn,
+  isOverridden,
+  partName,
+  styledWords,
+  tileOf,
+  typeWords,
+  type Item,
+} from './items';
 import {
   assetSource,
   MAX_CONDITION_VALUES,
   MAX_CONDITIONS,
   NAMED_FACTS,
   VISUAL_TONES,
-  visualProblem,
   type VisualCatalog,
-  type VisualEngineClient,
   type VisualFactField,
   type VisualTarget,
 } from './rules';
@@ -74,21 +81,8 @@ const PACK = 'the pack’s';
 const OWN = 'the person’s';
 const CHOOSE = 'another image';
 
-/** The largest image the host takes. */
-const IMAGE_LIMIT = 256 * 1024;
-
 const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 const TONES = VISUAL_TONES.map((color) => ({ color, label: capital(color) }));
-
-async function base64Of(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = '';
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-
-  return btoa(binary);
-}
 
 /** A field: its name, a mark while it differs from the pack, its value or its control, and the way back. */
 function Line({
@@ -305,19 +299,19 @@ export function EditForm({
   draft,
   tile,
   catalog,
-  engine,
+  uploading,
   onDraft,
-  onProblem,
+  onImage,
 }: {
   readonly item: Item;
   readonly draft: Draft;
   readonly tile: TileVisual;
   readonly catalog: VisualCatalog;
-  readonly engine: VisualEngineClient;
+  /** An image the person chose is on its way to the store. */
+  readonly uploading: boolean;
   readonly onDraft: (draft: Draft) => void;
-  readonly onProblem: (problem: string | undefined) => void;
+  readonly onImage: (file: File) => void;
 }) {
-  const [uploading, setUploading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const changed = changesOf(item, draft);
   const base = item.kind === 'own' ? undefined : item.base;
@@ -330,33 +324,6 @@ export function EditForm({
   const style = (next: Partial<Draft['style']>): void => {
     onDraft({ ...draft, style: { ...draft.style, ...next } });
   };
-  // The upload answers later than it was asked: it changes the draft as it is then.
-  const latest = useRef(style);
-  useLayoutEffect(() => {
-    latest.current = style;
-  });
-  const upload = async (chosen: File | undefined): Promise<void> => {
-    if (chosen === undefined) {
-      return;
-    }
-
-    if (chosen.size > IMAGE_LIMIT) {
-      onProblem('The image is larger than 256 KB.');
-      return;
-    }
-
-    setUploading(true);
-    onProblem(undefined);
-    try {
-      const { id } = await engine.putAsset(chosen.name, await base64Of(chosen));
-      latest.current({ asset: id, icon: undefined });
-    } catch (error) {
-      onProblem(visualProblem(error, 'The image could not be added.'));
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const picked =
     draft.style.asset !== undefined
       ? OWN
@@ -420,7 +387,11 @@ export function EditForm({
             aria-label="Image"
             accept="image/png,.png,image/svg+xml,.svg"
             onChange={(event) => {
-              void upload(event.currentTarget.files?.[0]);
+              const chosen = event.currentTarget.files?.[0];
+              if (chosen !== undefined) {
+                onImage(chosen);
+              }
+
               // The same file can be chosen again.
               event.currentTarget.value = '';
             }}
@@ -516,7 +487,7 @@ export function EditForm({
             <Line label="Owned objects" changed={changed.propagate} onReset={reset('propagate')}>
               <Toggle
                 label="Owned objects"
-                checked={draft.propagate}
+                checked={draft.propagate === true}
                 onCheckedChange={(propagate) => {
                   onDraft({ ...draft, propagate });
                 }}
@@ -583,7 +554,7 @@ export function Facts({
       (item.kind === 'rule' && 'provider' in held.target && held.target.type === '*') ? null : (
         <Line label="Applies to">
           {'provider' in held.target ? (
-            <span className={styles.code}>{typeWords(held.target.type)}</span>
+            <span className={styles.code}>{styledWords(held.target.type)}</span>
           ) : 'connection' in held.target ? (
             `Connections of ${held.target.connection.plugin}`
           ) : (
@@ -621,7 +592,11 @@ export function Facts({
       'provider' in held.target &&
       held.parts.includes('') ? (
         <Line label="Owned objects" changed={changed.propagate} onReset={reset('propagate')}>
-          {held.propagate ? 'Same visual' : 'Own visual'}
+          {held.propagate === true
+            ? 'Same visual'
+            : held.propagate === 'pack'
+              ? 'Pack visual'
+              : 'Own visual'}
         </Line>
       ) : null}
     </>
@@ -644,7 +619,8 @@ export function Precedence({
   /** The pack that styles them. */
   readonly typesName: string;
 }) {
-  const yours = drafted || (item.kind === 'own' ? item.enabled : isOverridden(item));
+  const has = item.kind === 'own' || isOverridden(item);
+  const yours = drafted || (has && isOn(item));
   const pack = item.kind === 'own' ? undefined : item.pack;
   const line = (wins: boolean, glyph: ReactNode, name: string, what: ReactNode, end = '') => (
     <li className={styles.standing} aria-current={wins ? 'true' : undefined}>
@@ -668,8 +644,8 @@ export function Precedence({
             <Icon name="circle-minus" size={16} />
           ),
           'Yours',
-          item.kind === 'own' || yours ? '' : 'None',
-          drafted ? 'Not saved' : item.kind === 'own' && !item.enabled ? 'Off' : '',
+          has || yours ? '' : 'None',
+          drafted ? 'Not saved' : has && !yours ? 'Off' : '',
         )}
         {pack === undefined || item.kind === 'own'
           ? null
@@ -678,7 +654,7 @@ export function Precedence({
               <KindTile icon="box" size={20} visual={tileOf(item.base)} />,
               pack.name,
               <span className={styles.code}>
-                {item.kind === 'rule' ? item.id : typeWords(item.type.target.type)}
+                {item.kind === 'rule' ? item.id : styledWords(item.type.target.type)}
               </span>,
               pack.enabled ? '' : 'Off',
             )}

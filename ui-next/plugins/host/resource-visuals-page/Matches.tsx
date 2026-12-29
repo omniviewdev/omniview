@@ -114,9 +114,11 @@ export function Matches({
   const count =
     found === undefined
       ? undefined
-      : chosen !== ALL || found.items.length < found.matches
-        ? `${String(listed.length)} of ${found.matches.toLocaleString('en-US')}`
-        : String(found.matches);
+      : !found.read
+        ? '\u2014'
+        : chosen !== ALL || found.items.length < found.matches
+          ? `${String(listed.length)} of ${found.matches.toLocaleString('en-US')}`
+          : String(found.matches);
   return (
     <section className={styles.matches} aria-label="Matches">
       <div className={styles.matchesHead}>
@@ -144,7 +146,7 @@ export function Matches({
             {issue.message}
           </Text>
         ))}
-        {found?.matches === 0 && found.issues.length === 0 ? (
+        {found?.matches === 0 && found.read && found.issues.length === 0 ? (
           <Text tone="muted">No matches</Text>
         ) : null}
         {groups.map((group) => {

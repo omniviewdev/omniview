@@ -1,5 +1,6 @@
 import {
   Button,
+  ConfirmDialog,
   IconButton,
   KindTile,
   menuTrigger,
@@ -10,32 +11,64 @@ import {
   type MenuItem,
 } from '@omniviewdev/kit';
 import { addressOfKey } from '@omniviewdev/runtime/api';
-import { useMemo, useState } from 'react';
-import { problemOf, type Changed, type Draft } from './draft';
-import type { Drafting } from './drafts';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { changesOf, draftOf, problemOf, type Changed, type Draft } from './draft';
+import type { Drafting, Standing } from './drafts';
 import { EditForm, Facts, Precedence } from './Editor';
-import { isOverridden, type Item } from './items';
+import { useFocusPlace } from './focus';
+import { isOn, isOverridden, type Item } from './items';
 import styles from './ResourceVisualsPage.module.css';
-import {
-  visualProblem,
-  type VisualCatalog,
-  type VisualEngineClient,
-  type VisualPreview,
-} from './rules';
+import { visualProblem, type VisualCatalog, type VisualPreview } from './rules';
 
 // The entry beside the list: what it is called and what can be done to it, its fields, and whose word stands.
 
 export type Actions = {
   readonly begin: (item: Item, field?: keyof Changed) => void;
   readonly change: (item: Item, draft: Draft) => void;
+  readonly image: (item: Item, file: File) => void;
   readonly cancel: (item: Item) => void;
-  readonly save: (item: Item, draft: Draft) => Promise<void>;
-  /** Takes the person's rules over a pack's away. */
+  readonly save: (item: Item) => void;
+  /** Goes on with a draft whose entry another window changed or deleted. */
+  readonly keep: (item: Item) => void;
+  /** Takes what the person has over a pack away. */
   readonly reset: (item: Item) => Promise<void>;
   readonly enable: (item: Item, enabled: boolean) => Promise<void>;
   readonly move: (item: Item, step: -1 | 1) => Promise<void>;
   readonly remove: (item: Item) => Promise<void>;
 };
+
+const WORDS: Readonly<Record<keyof Changed, string>> = {
+  visual: 'Visual',
+  tone: 'Color',
+  identity: 'Spoken as',
+  conditions: 'Conditions',
+  parts: 'On',
+  propagate: 'Owned objects',
+};
+
+/** What a reset takes away that is worth a question: a picture of the person's own, or more than one thing. */
+function lostBy(item: Item): readonly string[] {
+  const draft = draftOf(item);
+  const lost = Object.entries(changesOf(item, draft)).flatMap(([field, changed]) =>
+    changed ? [WORDS[field as keyof Changed]] : [],
+  );
+  return lost.length > 1 || draft.style.asset !== undefined ? lost : [];
+}
+
+const SAID: Readonly<Record<Exclude<Standing, 'same'>, string>> = {
+  changed: 'This rule was changed in another window.',
+  gone: 'This rule was deleted in another window.',
+  lost: 'This rule is no longer in its pack.',
+};
+
+/** The second press of a double click is of what stood there before. */
+const once =
+  (call: () => void) =>
+  (event: MouseEvent): void => {
+    if (event.detail < 2) {
+      call();
+    }
+  };
 
 const typesOf = (answer: VisualPreview | string | undefined) => {
   const types = new Map<string, { readonly provider: string; readonly type: string }>();
@@ -68,8 +101,9 @@ const typesPack = (
 export function Detail({
   item,
   drafting,
+  standing,
+  alone,
   catalog,
-  engine,
   packs,
   neighbours,
   blocked,
@@ -78,8 +112,11 @@ export function Detail({
 }: {
   readonly item: Item;
   readonly drafting: Drafting | undefined;
+  /** What became of the entry since the draft began. */
+  readonly standing: Standing;
+  /** It stands in the list's place. */
+  readonly alone: boolean;
   readonly catalog: VisualCatalog;
-  readonly engine: VisualEngineClient;
   readonly packs: ReadonlyMap<string, string>;
   /** Whether a rule of the person's has another above it and under it. */
   readonly neighbours: { readonly above: boolean; readonly below: boolean };
@@ -90,6 +127,23 @@ export function Detail({
 }) {
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<readonly string[]>();
+  const root = useRef<HTMLDivElement>(null);
+  const commands = useFocusPlace<HTMLSpanElement>(
+    'commands',
+    '[data-ov-variant="primary"]',
+    'button',
+  );
+  const form = useFocusPlace<HTMLDivElement>(
+    'form',
+    'input:not([type="file"]), [role="radio"][tabindex="0"], button',
+  );
+  // The list went, and the pressed row with it.
+  useLayoutEffect(() => {
+    if (alone && document.activeElement === document.body) {
+      root.current?.focus();
+    }
+  }, [alone, root]);
   const draft = drafting?.draft;
   const types = useMemo(() => typesOf(answer), [answer]);
   const tile = drafting?.tile ?? item.shown;
@@ -120,24 +174,55 @@ export function Detail({
       void run(call);
     },
   });
+  const has = item.kind === 'own' ? item.stored.length > 0 : isOverridden(item);
+  const reset = async (): Promise<void> => {
+    const lost = lostBy(item);
+    if (lost.length > 0) {
+      setAsking(lost);
+    } else {
+      await actions.reset(item);
+    }
+  };
+  const turn = action('enable', isOn(item) ? 'Turn off' : 'Turn on', async () =>
+    actions.enable(item, !isOn(item)),
+  );
+  const end = { kind: 'separator', id: 'end' } as const;
+  const saving = drafting?.busy === 'saving';
   const more: MenuItem[] =
-    item.kind !== 'own' || item.stored.length === 0
+    !has || saving || standing === 'gone' || standing === 'lost'
       ? []
-      : [
-          ...(unreadable
-            ? []
-            : [
-                action('enable', item.enabled ? 'Turn off' : 'Turn on', async () =>
-                  actions.enable(item, !item.enabled),
-                ),
-                action('up', 'Move up', async () => actions.move(item, -1), !neighbours.above),
-                action('down', 'Move down', async () => actions.move(item, 1), !neighbours.below),
-                { kind: 'separator', id: 'end' } as const,
-              ]),
-          { ...action('delete', 'Delete', async () => actions.remove(item)), destructive: true },
-        ];
+      : item.kind === 'own'
+        ? [
+            ...(unreadable
+              ? []
+              : [
+                  turn,
+                  action('up', 'Move up', async () => actions.move(item, -1), !neighbours.above),
+                  action('down', 'Move down', async () => actions.move(item, 1), !neighbours.below),
+                  end,
+                ]),
+            { ...action('delete', 'Delete', async () => actions.remove(item)), destructive: true },
+          ]
+        : [
+            ...(item.kind === 'rule' ? [turn] : []),
+            // While it is changed, each field goes back by itself.
+            ...(draft === undefined
+              ? [
+                  ...(item.kind === 'rule' ? [end] : []),
+                  { ...action('reset', 'Reset…', reset), destructive: true },
+                ]
+              : []),
+          ];
   const menu = useMenu(more);
-  const wrong = draft === undefined ? undefined : problemOf(item, draft);
+  const wrong =
+    draft === undefined
+      ? undefined
+      : standing !== 'same'
+        ? SAID[standing]
+        : drafting?.busy === 'uploading'
+          ? 'Adding the image'
+          : (problemOf(item, draft) ??
+            (drafting?.touched === true ? undefined : 'Nothing changed'));
   const begin = (field?: keyof Changed): void => {
     setProblem(undefined);
     actions.begin(item, field);
@@ -145,6 +230,7 @@ export function Detail({
 
   return (
     <div
+      ref={root}
       className={styles.detail}
       role="region"
       aria-label={item.name}
@@ -166,74 +252,83 @@ export function Detail({
           </Text>
         </div>
         <span className={styles.space} />
-        {more.length === 0 ? null : (
-          <IconButton
-            icon="ellipsis"
-            label={`Actions for ${item.name}`}
-            variant="ghost"
-            aria-haspopup="menu"
-            {...menuTrigger(menu)}
-          />
-        )}
-        {draft !== undefined ? (
-          <>
-            <Button
-              onClick={() => {
-                setProblem(undefined);
-                actions.cancel(item);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              busy={busy}
-              disabledReason={blocked ?? wrong}
-              onClick={() => {
-                void run(async () => actions.save(item, draft));
-              }}
-            >
-              Save
-            </Button>
-          </>
-        ) : unreadable ? null : item.kind !== 'own' && !isOverridden(item) ? (
-          <Button
-            variant="primary"
-            disabledReason={blocked}
-            onClick={() => {
-              begin();
-            }}
-          >
-            Override
-          </Button>
-        ) : (
-          <>
-            {item.kind === 'own' ? null : (
+        <span ref={commands} className={styles.commands} data-visual-commands="">
+          {drafting !== undefined ? (
+            <>
               <Button
-                busy={busy}
-                disabledReason={blocked}
+                key="cancel"
+                disabledReason={saving ? 'Saving' : undefined}
                 onClick={() => {
-                  void run(async () => actions.reset(item));
+                  setProblem(undefined);
+                  actions.cancel(item);
                 }}
               >
-                Reset
+                Cancel
               </Button>
-            )}
-            <Button
-              disabledReason={blocked}
-              onClick={() => {
-                begin();
-              }}
-            >
+              <Button
+                key="save"
+                variant="primary"
+                busy={saving}
+                disabledReason={blocked ?? wrong}
+                onClick={once(() => {
+                  actions.save(item);
+                })}
+              >
+                Save
+              </Button>
+            </>
+          ) : unreadable ? null : has ? (
+            <Button key="edit" busy={busy} disabledReason={blocked} onClick={once(begin)}>
               Edit
             </Button>
-          </>
-        )}
+          ) : (
+            <Button
+              key="override"
+              variant="primary"
+              busy={busy}
+              disabledReason={blocked}
+              onClick={once(begin)}
+            >
+              Override
+            </Button>
+          )}
+          {more.length === 0 ? null : (
+            <IconButton
+              key="more"
+              icon="ellipsis"
+              label={`Actions for ${item.name}`}
+              variant="ghost"
+              aria-haspopup="menu"
+              {...menuTrigger(menu)}
+            />
+          )}
+        </span>
       </header>
-      {problem === undefined ? null : (
-        <Notice tone="error" live="alert">
-          {problem}
+      {standing === 'same' ? null : (
+        <Notice
+          tone="warning"
+          live="alert"
+          actions={
+            standing === 'lost' ? undefined : (
+              <Button
+                onClick={() => {
+                  actions.keep(item);
+                }}
+              >
+                Keep mine
+              </Button>
+            )
+          }
+        >
+          {SAID[standing]}
         </Notice>
+      )}
+      {[problem, standing === 'same' ? drafting?.problem : undefined].map((message, at) =>
+        message === undefined ? null : (
+          <Notice key={at} tone="error" live="alert">
+            {message}
+          </Notice>
+        ),
       )}
       {item.kind === 'own' && item.issue !== undefined ? (
         <Notice tone="warning">{item.issue}</Notice>
@@ -243,17 +338,21 @@ export function Detail({
           <Facts item={item} tile={tile} onReset={begin} />
         )
       ) : (
-        <EditForm
-          item={item}
-          draft={drafting.draft}
-          tile={drafting.tile}
-          catalog={catalog}
-          engine={engine}
-          onDraft={(next) => {
-            actions.change(item, next);
-          }}
-          onProblem={setProblem}
-        />
+        <div ref={form} className={styles.form} inert={saving}>
+          <EditForm
+            item={item}
+            draft={drafting.draft}
+            tile={drafting.tile}
+            catalog={catalog}
+            uploading={drafting.busy === 'uploading'}
+            onDraft={(next) => {
+              actions.change(item, next);
+            }}
+            onImage={(file) => {
+              actions.image(item, file);
+            }}
+          />
+        </div>
       )}
       {unreadable ? null : (
         <Precedence
@@ -262,6 +361,21 @@ export function Detail({
           drafted={draft !== undefined}
           types={types}
           typesName={typesPack(catalog, types, packs)}
+        />
+      )}
+      {asking === undefined ? null : (
+        <ConfirmDialog
+          title={`Reset ${item.name}?`}
+          message={`This deletes your changes: ${asking.join(', ')}.`}
+          confirmLabel="Reset"
+          tone="danger"
+          onCancel={() => {
+            setAsking(undefined);
+          }}
+          onConfirm={() => {
+            setAsking(undefined);
+            void run(async () => actions.reset(item));
+          }}
         />
       )}
     </div>
