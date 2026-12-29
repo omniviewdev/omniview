@@ -71,6 +71,7 @@ const table = {
     onPress: () => undefined,
   },
   pending: false,
+  pendingRows: 8,
   groupStart: (row: Item) => row.key === 'b',
   onDrawnRows: () => undefined,
   layout,

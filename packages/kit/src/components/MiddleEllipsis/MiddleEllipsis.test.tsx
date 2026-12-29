@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -333,7 +333,9 @@ describe('the MiddleEllipsis stylesheet', () => {
   it("draws the halves from their attribute only while the name is cut, and the name itself otherwise: a halves' text is generated, the name is real and selects whole under them", () => {
     expect(rule('.head::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.tail::before')).toMatchObject({ content: 'attr(data-ov-text)' });
-    expect(rule('.root:not([data-ov-cut]) > [aria-hidden]')).toEqual({ display: 'none' });
+    expect(rule(".root[data-ov-shape='split']:not([data-ov-cut]) > [aria-hidden]")).toEqual({
+      display: 'none',
+    });
     expect(rule('.name').position).toBeUndefined();
     expect(rule('.root[data-ov-cut] > .name')).toMatchObject({
       position: 'absolute',
@@ -348,13 +350,15 @@ describe('the MiddleEllipsis stylesheet', () => {
   });
 
   it('takes the type of the context it sits in: it declares no font, no colour and no spacing', () => {
-    // But for the name that lies unseen over its halves.
+    // But for the name that lies unseen over its halves, and the quiet stem that siblings share.
     const declared = new Set(
-      cssRules(css).flatMap((entry) =>
-        Object.entries(entry.declarations)
-          .filter(([property, value]) => property !== 'color' || value !== 'transparent')
-          .map(([property]) => property),
-      ),
+      cssRules(css)
+        .filter((entry) => !entry.selector.includes('.stem'))
+        .flatMap((entry) =>
+          Object.entries(entry.declarations)
+            .filter(([property, value]) => property !== 'color' || value !== 'transparent')
+            .map(([property]) => property),
+        ),
     );
     for (const property of [
       'font-family',
@@ -488,6 +492,215 @@ describe('MiddleEllipsis while it is cut', () => {
     Object.defineProperty(root, 'clientHeight', { configurable: true, value: 100 });
     size(100);
     expect(root.hasAttribute('data-ov-cut')).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('names that share a stem', () => {
+  it('give it way together when one does not fit, keep it given while their room is the same, and say the whole name in a tip', async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    // Only the target of an entry is read.
+    const deliver = (targets: Element[]) => {
+      notify!(
+        targets.map((target) => Object.assign(Object.create(null), { target })),
+        observer,
+      );
+    };
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    const scroll = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.getAttribute('data-ov-full') === 'omni-a-long-name' ? 200 : 100;
+    });
+    const view = render(
+      <div data-ov-stem-group="">
+        <MiddleEllipsis stem="omni-">omni-a-long-name</MiddleEllipsis>
+        <MiddleEllipsis stem="omni-">omni-b</MiddleEllipsis>
+      </div>,
+    );
+    const [long, short] = [...view.container.querySelectorAll('[data-ov-stem]')];
+    deliver([long!, short!]);
+    await waitFor(() => {
+      expect(short!.hasAttribute('data-ov-cut')).toBe(true);
+    });
+    expect(short!.getAttribute('data-ov-tip')).toBe('omni-b');
+
+    // The long one scrolls out of a windowed table: the room is the same, so the stem stays given.
+    view.rerender(
+      <div data-ov-stem-group="">
+        {null}
+        <MiddleEllipsis stem="omni-">omni-b</MiddleEllipsis>
+      </div>,
+    );
+    const left = view.container.querySelector('[data-ov-stem]')!;
+    deliver([left]);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(left.hasAttribute('data-ov-cut')).toBe(true);
+
+    width.mockReturnValue(300);
+    deliver([left]);
+    await waitFor(() => {
+      expect(left.hasAttribute('data-ov-cut')).toBe(false);
+    });
+    expect(left.hasAttribute('data-ov-tip')).toBe(false);
+    width.mockRestore();
+    scroll.mockRestore();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('a stem in names as wide as their text, and in a name with a tip', () => {
+  const observed = () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    return async (targets: Element[]) => {
+      notify!(
+        targets.map((target) => Object.assign(Object.create(null), { target })),
+        observer,
+      );
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+  };
+  const sized = (element: Element) => (element.textContent ?? '').length * 7;
+
+  it('stays given while the cell is as wide, whatever the width of the names left in it', async () => {
+    const deliver = observed();
+    let cell = 220;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.tagName === 'TD' ? cell : Math.min(sized(this), cell);
+    });
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return sized(this);
+    });
+    const long = `omni-${'x'.repeat(60)}`;
+    const table = (names: readonly string[]) => (
+      <table data-ov-stem-group="">
+        <tbody>
+          {names.map((name) => (
+            <tr key={name}>
+              <td>
+                <MiddleEllipsis stem="omni-">{name}</MiddleEllipsis>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+    const view = render(table([long, 'omni-ab']));
+    await deliver([...view.container.querySelectorAll('[data-ov-stem]')]);
+    view.rerender(table(['omni-abcdef']));
+    const left = view.container.querySelector('[data-ov-stem]')!;
+    await deliver([left]);
+    expect(left.hasAttribute('data-ov-cut')).toBe(true);
+
+    cell = 600;
+    await deliver([left]);
+    expect(left.hasAttribute('data-ov-cut')).toBe(false);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('leaves the tip its caller gave', async () => {
+    const deliver = observed();
+    let width = 10;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+    const view = render(
+      <div data-ov-stem-group="">
+        <MiddleEllipsis stem="omni-" data-ov-tip="More words">
+          omni-abc
+        </MiddleEllipsis>
+      </div>,
+    );
+    const name = view.container.querySelector('[data-ov-stem]')!;
+    await deliver([name]);
+    expect(name.getAttribute('data-ov-tip')).toBe('More words');
+    width = 200;
+    await deliver([name]);
+    expect(name.getAttribute('data-ov-tip')).toBe('More words');
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('the stem on a selected row', () => {
+  it('takes the text colour of the row, however the row says it is selected', () => {
+    for (const attribute of ["[aria-selected='true']", '[data-ov-selected]']) {
+      expect(rule(`:global(${attribute}) .stem`).color).toBe('inherit');
+    }
+  });
+});
+
+describe('a stem name given an undefined tip, and the group it is in', () => {
+  it('still takes its whole name as a tip, and watches the table and the column head', async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    let width = 10;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+    const view = render(
+      <table data-ov-stem-group="">
+        <thead>
+          <tr>
+            <th>Name</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <MiddleEllipsis stem="omni-" data-ov-tip={undefined}>
+                omni-abc
+              </MiddleEllipsis>
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    const table = view.container.querySelector('table')!;
+    const head = view.container.querySelector('th')!;
+    const name = view.container.querySelector('[data-ov-stem]')!;
+    expect(observer.observe).toHaveBeenCalledWith(table);
+    expect(observer.observe).toHaveBeenCalledWith(head);
+    const deliver = async (target: Element) => {
+      notify!([Object.assign(Object.create(null), { target })], observer);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+    await deliver(name);
+    expect(name.getAttribute('data-ov-tip')).toBe('omni-abc');
+
+    // The column widens: only its head says so.
+    width = 200;
+    await deliver(head);
+    expect(name.hasAttribute('data-ov-cut')).toBe(false);
+    view.unmount();
+    expect(observer.unobserve).toHaveBeenCalledWith(table);
+    expect(observer.unobserve).toHaveBeenCalledWith(head);
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 });

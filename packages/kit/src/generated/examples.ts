@@ -39,10 +39,12 @@ import * as eventListModule from '../components/EventList/EventList.examples';
 import * as externalLinkModule from '../components/ExternalLink/ExternalLink.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
+import * as fieldPathModule from '../components/FieldPath/FieldPath.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
 import * as gaugeModule from '../components/Gauge/Gauge.examples';
+import * as glyphPickerModule from '../components/GlyphPicker/GlyphPicker.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as groupHeaderModule from '../components/GroupHeader/GroupHeader.examples';
 import * as guideModule from '../components/Guide/Guide.examples';
@@ -87,6 +89,7 @@ import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
 import * as panelBodyModule from '../components/PanelBody/PanelBody.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
+import * as pictureModule from '../components/Picture/Picture.examples';
 import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
 import * as pipelineTreeModule from '../components/PipelineTree/PipelineTree.examples';
 import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
@@ -124,6 +127,7 @@ import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicat
 import * as statModule from '../components/Stat/Stat.examples';
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
+import * as stepStripModule from '../components/StepStrip/StepStrip.examples';
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
 import * as tabTooltipModule from '../components/TabTooltip/TabTooltip.examples';
 import * as tabsModule from '../components/Tabs/Tabs.examples';
@@ -140,6 +144,7 @@ import * as toolbarModule from '../components/Toolbar/Toolbar.examples';
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
 import * as treeModule from '../components/Tree/Tree.examples';
 import * as treemapModule from '../components/Treemap/Treemap.examples';
+import * as valueChangeModule from '../components/ValueChange/ValueChange.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
 import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
@@ -185,10 +190,12 @@ export const partExamples = {
   ExternalLink: externalLinkModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,
+  FieldPath: fieldPathModule,
   FileButton: fileButtonModule,
   FilterList: filterListModule,
   FormActions: formActionsModule,
   Gauge: gaugeModule,
+  GlyphPicker: glyphPickerModule,
   GraphCanvas: graphCanvasModule,
   GroupHeader: groupHeaderModule,
   Guide: guideModule,
@@ -233,6 +240,7 @@ export const partExamples = {
   PanelBody: panelBodyModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
+  Picture: pictureModule,
   Pipeline: pipelineModule,
   PipelineTree: pipelineTreeModule,
   PluginIcon: pluginIconModule,
@@ -270,6 +278,7 @@ export const partExamples = {
   Stat: statModule,
   Status: statusModule,
   StatusSummary: statusSummaryModule,
+  StepStrip: stepStripModule,
   SwatchPicker: swatchPickerModule,
   TabTooltip: tabTooltipModule,
   Tabs: tabsModule,
@@ -286,6 +295,7 @@ export const partExamples = {
   TooltipHost: tooltipHostModule,
   Tree: treeModule,
   Treemap: treemapModule,
+  ValueChange: valueChangeModule,
   ValuePicker: valuePickerModule,
   ViewFrame: viewFrameModule,
   WizardSteps: wizardStepsModule,

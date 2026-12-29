@@ -162,6 +162,14 @@ export const entries = {
       'Give a row parts instead of a value to split its bar, such as errors then warnings: each part has a label, an amount and a tone, the row’s amount is their total, and its bar is named by each part’s words and figure. Put the figures in your words in valueText, such as “2 · 3”.',
     ],
   },
+  StepStrip: {
+    summary: 'Steps in the order they ran, each with a glyph, a count, a word and a name.',
+    guidance: [
+      'Give one to six steps a name that is unique, a count and a word for what became of them; give of when the count is a part, as in 1 of 6.',
+      'Give a role so that a failed step has its own glyph and word as well as color. Give icon for a step that has no verdict.',
+      'The strip wraps between steps and never inside one. For stages with their own details use Pipeline.',
+    ],
+  },
   StackBar: {
     summary:
       'The parts of a whole in one segmented bar, with an optional key under it: capacity by kind, placement by zone.',
@@ -169,6 +177,7 @@ export const entries = {
       'Name the bar with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText, such as “62 tasks”.',
       'By default the parts fill the track in their proportions. Pass max for a scale of your own, such as the desired count, and the rest of the track stays empty. A part of zero has no segment and keeps its item in the key.',
       'The bar is one image named by its label and each part’s words, figure and share, which add up to 100; each segment’s tip says the same. Ask for the key with legend: row under a card’s bar, column for one item a row with its figure at the end.',
+      'Use legend line, and pending while the parts are read, where the bar stands above other content: it then has one height from the first frame, whatever it holds.',
       'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
     ],
   },
@@ -290,7 +299,8 @@ export const entries = {
     guidance: [
       'Give each item the label of what its mark stands for and the tone its series or part is drawn in; the words name the item, so the key never relies on colour alone. Add the figure in value when the key also counts, such as “6.8 TB”.',
       'Choose the mark by what it keys: square for a part (the default), circle for a point, line for a series, dashed for a forecast or a limit, ring for a threshold.',
-      'Use layout column beside a chart, with each figure at the end of its row. Give label when the heading of what it explains does not name it. It is not interactive. StackBar draws its own key with legend.',
+      'Use layout column beside a chart, with each figure at the end of its row, and layout line where nothing under the key may move: it is one line whatever it holds, and the words give way before the figures. Give label when the heading of what it explains does not name it. StackBar draws its own key with legend.',
+      'Pass onSelect and selected for a key that also filters what it explains: each item is then a toggle.',
     ],
   },
   KeyHint: {

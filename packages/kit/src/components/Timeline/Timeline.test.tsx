@@ -5,6 +5,8 @@ import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { contrastRatio } from '../../../tokens/contrast.ts';
+import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider } from '../ResourceGlyph';
@@ -1272,5 +1274,78 @@ describe('the Timeline stylesheet', () => {
     expect(declarationsOf(css, '.cadence')['background-image']).toMatch(
       /^repeating-linear-gradient\(/u,
     );
+  });
+});
+
+describe('Timeline, a pending row', () => {
+  it('keeps its label and value, draws none of its spans or marks and says it is loading', () => {
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[
+          {
+            id: 'a',
+            label: 'api',
+            value: '1/1',
+            pending: true,
+            spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }],
+            marks: [{ id: 'm', at: 2, label: 'Restart' }],
+          },
+        ]}
+      />,
+    );
+    const row = screen.getByRole('button', { name: 'api: Loading; 1/1' });
+    expect(row.querySelector('[data-ov-part="pending"]')).not.toBeNull();
+    expect(row.querySelector('[data-ov-part="span"], [data-ov-part="mark"]')).toBeNull();
+  });
+});
+
+describe('the Timeline stylesheet, a row lead', () => {
+  it('paints the lead in the tone it was given', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, '.lead').color).toBe('var(--_lead)');
+    expect(declarationsOf(css, '.diamond')['background-color']).toBe('var(--_lead)');
+  });
+
+  it('draws a gap as a gap even with words or still going on', () => {
+    const { container } = render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[
+          {
+            id: 'a',
+            label: 'api',
+            spans: [
+              { from: 0, to: 5, label: 'Not recorded', shape: 'gap', text: 'no', open: true },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(container.querySelector('[data-ov-part="words"], [data-ov-part="tail"]')).toBeNull();
+  });
+});
+
+describe('a lead on a selected row', () => {
+  it('reads at 3:1 or better against the selection in every theme, whatever its tone', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    const ink = declarationsOf(css, ".row[data-ov-selected='true'] .lead")['--_lead'];
+    const role = /^var\(--ov-([a-z-]+)\)$/.exec(ink ?? '')?.[1] as 'fg';
+    expect(role).toBeDefined();
+    for (const theme of THEME_DEFINITIONS) {
+      expect(
+        contrastRatio(
+          theme.colors[role],
+          theme.colors['selection-active'],
+          theme.colors['bg-island'],
+        ),
+        theme.id,
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 });

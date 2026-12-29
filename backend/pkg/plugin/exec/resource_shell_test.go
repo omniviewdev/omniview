@@ -37,9 +37,13 @@ type shellTestResources struct {
 	// rootError is what the launch row's witness answers once a test sets it: the provider's Get is asked again after the attach, and says NOT_FOUND for a row that is gone, FORBIDDEN for one the person may no longer read.
 	rootError  error
 	guardCalls int
+	admitting  func() // Runs while the launch row is admitted, before anything of the shell is made.
 }
 
 func (r *shellTestResources) AdmitExtensionRoot(_ context.Context, owner string, p resource.ExtensionRootProof) (resourcev2.ResourceReference, resourcev2.AccessRoute, func(context.Context) error, error) {
+	if r.admitting != nil {
+		r.admitting()
+	}
 	if !r.rootCurrent || owner != r.proof.Owner || !reflect.DeepEqual(p, r.proof) {
 		return resourcev2.ResourceReference{}, resourcev2.AccessRoute{}, nil, resourcev2.NewError("FORBIDDEN", "Wrong launch row.")
 	}

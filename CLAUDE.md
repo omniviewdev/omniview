@@ -47,4 +47,5 @@ npm trusted publishers must target the calling workflow filename: `release.yaml`
 
 ## Commits
 
+- Submitting: commit on a branch, then run `node scripts/submit.mjs`. It formats, checks and says what is left, up to the command that opens the pull request.
 - Do not add `Co-Authored-By` or any Claude attribution to commits or PRs.
