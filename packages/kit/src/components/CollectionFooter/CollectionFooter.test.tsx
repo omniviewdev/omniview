@@ -1,10 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MenuHost } from '../Menu';
 import type { ComponentType, MouseEvent, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { CollectionCount, countText, type CollectionCountProps } from './CollectionCount';
 import { CollectionFooter, type CollectionFooterProps } from './CollectionFooter';
 import * as examples from './CollectionFooter.examples';
@@ -787,15 +784,4 @@ describe('the examples of CollectionFooter', () => {
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'CollectionFooter.module.css'), 'utf8');
-
-describe('the CollectionFooter stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
 });

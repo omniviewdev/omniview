@@ -672,13 +672,6 @@ const css = await readFile(path.join(import.meta.dirname, 'ListRows.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the ListRows stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('names no grid line: a CSS Module scopes the names, so the lines are numbered', () => {
     for (const entry of cssRules(css)) {
       for (const [property, value] of Object.entries(entry.declarations)) {

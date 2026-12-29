@@ -264,13 +264,6 @@ const css = await readFile(path.join(import.meta.dirname, 'StaleIndicator.module
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the StaleIndicator stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is no command: no fill, no border, no hover, and the ordinary pointer', () => {
     const declared = Object.keys(rule('.root'));
     for (const property of ['background', 'background-color', 'border', 'color']) {

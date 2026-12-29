@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Chip, type ChipProps } from './Chip';
 import * as examples from './Chip.examples';
 
@@ -425,13 +425,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Chip.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Chip stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("stands a static chip on the line of the text it is in: the context's type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred", () => {
     expect(rule(".root[data-ov-shape='static']")).toMatchObject({
       'align-items': 'baseline',

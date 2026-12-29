@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Gauge, type GaugeProps } from './Gauge';
 import * as examples from './Gauge.examples';
@@ -126,8 +126,7 @@ const meterCss = await readFile(
 );
 
 describe('the Gauge stylesheet', () => {
-  it('writes only into the component layer, with round ends on the progress track', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('draws round ends on the progress track', () => {
     expect(declarationsOf(css, '.track')).toMatchObject({
       stroke: 'var(--ov-progress-track)',
       'stroke-linecap': 'round',

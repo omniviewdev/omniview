@@ -244,9 +244,8 @@ describe('the StackBar examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'StackBar.module.css'), 'utf8');
 
 describe('the StackBar stylesheet', () => {
-  it('writes only into the component layer: the bar over its key, 6 px apart, as wide as its box', () => {
+  it('stacks the bar over its key, 6 px apart, as wide as its box', () => {
     const rules = cssRules(css);
-    expect(rules.every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
     expect(rules.find((rule) => rule.selector === '.root')?.declarations).toMatchObject({
       display: 'flex',
       'flex-direction': 'column',

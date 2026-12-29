@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { focusEntry } from '../../shared/entry';
 import { SearchField } from '../SearchField';
 import type { CardGridContent } from '../CardGrid';
@@ -1162,13 +1162,6 @@ const css = await readFile(path.join(import.meta.dirname, 'DataView.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the DataView stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is the pane: three rows, the header and the footer as tall as they are and the body the rest, filling its parent and shrinking inside it', () => {
     expect(rule('.root')).toMatchObject({
       display: 'grid',

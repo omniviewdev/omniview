@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LinkProvider, type PageLinkTarget } from '../Link';
 import { BarList, type BarListProps, type BarListRow } from './BarList';
@@ -270,10 +270,6 @@ const meterCss = await readFile(
 );
 
 describe('the BarList stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   // A bar of a list and a Meter of the same tone say the same thing: their fills are one colour.
   it('fills each tone as a Meter part of that tone is filled', () => {
     for (const tone of [

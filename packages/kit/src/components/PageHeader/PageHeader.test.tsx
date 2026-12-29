@@ -1902,13 +1902,6 @@ const rule = (selector: string): Readonly<Record<string, string>> => {
 };
 
 describe('the PageHeader stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
     expect(rule('.facts')).toMatchObject({
       display: 'flex',

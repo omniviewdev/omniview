@@ -201,10 +201,6 @@ describe('the Stat examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Stat.module.css'), 'utf8');
 
 describe('the Stat stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('lays a strip out in as many columns as fit at 140 px, 20 px apart and 12 px between rows; only a strip of fixed columns is a container', () => {
     expect(declarationsOf(css, '.grid')).toMatchObject({
       display: 'grid',

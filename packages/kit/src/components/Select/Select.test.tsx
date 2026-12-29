@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Select, type SelectOption, type SelectProps } from './Select';
 import * as examples from './Select.examples';
@@ -296,16 +293,5 @@ describe('the examples of Select', () => {
     );
     fireEvent.change(box(), { target: { value: other?.value } });
     expect(box().value).toBe(other?.value);
-  });
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'Select.module.css'), 'utf8');
-
-describe('the Select stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
   });
 });

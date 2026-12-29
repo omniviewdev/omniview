@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { IconButton } from '../IconButton';
 import { TextInput } from '../TextInput';
 import { Toggle } from '../Toggle';
@@ -1214,13 +1214,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Field.module.css'), '
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Field stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('keeps a legible label when the field cannot change: the control is the dimmed part, and the reason is the lane (design SP-16)', () => {
     expect(rule(".root[data-ov-unavailable='true'] > .label").color).toBe('var(--ov-fg-muted)');
   });

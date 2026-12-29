@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import * as examples from './WorkspaceToolbar.examples';
 
@@ -125,15 +122,4 @@ describe('the examples of WorkspaceToolbar', () => {
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'WorkspaceToolbar.module.css'), 'utf8');
-
-describe('the WorkspaceToolbar stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
 });

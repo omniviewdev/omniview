@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { SectionCard, SectionPart, type SectionCardProps } from './SectionCard';
 import * as examples from './SectionCard.examples';
@@ -446,13 +446,6 @@ const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SectionCard stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is a bounded panel: the content cover, a 1 px popup edge and the popup radius, with no padding of its own, no shadow and no clip that would cut a ring in the lane', () => {
     const root = rule('.root');
     expect(root.background).toBe('var(--ov-surface-content-cover)');

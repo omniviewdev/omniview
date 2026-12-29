@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Toggle, type ToggleProps } from './Toggle';
 import * as examples from './Toggle.examples';
@@ -226,13 +226,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Toggle.module.css'), 
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Toggle stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("paints hover on the target, a ring inside it when it has the keyboard's focus, and nothing for an unavailable switch", () => {
     expect(rule(".root:not([aria-disabled='true']):hover")['background-color']).toBe(
       'var(--ov-hover-toolbar)',

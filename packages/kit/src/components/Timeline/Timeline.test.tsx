@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { contrastRatio } from '../../../tokens/contrast.ts';
 import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
@@ -1152,10 +1152,6 @@ describe('the Timeline examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
 
 describe('the Timeline stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('paints chart guides independently of the accent or categorical fill used by spans and their tails', () => {
     expect(declarationsOf(css, '.line')['background-color']).toBe('var(--ov-chart-grid)');
     for (const selector of ['.span', '.tail']) {

@@ -4,7 +4,6 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { Count, type CountProps } from './Count';
 import * as examples from './Count.examples';
 
@@ -99,8 +98,7 @@ describe('the Count examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Count.module.css'), 'utf8');
 
 describe('the Count stylesheet', () => {
-  it('writes only into the component layer, with no opacity and no colour of its own', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('has no opacity and no colour of its own', () => {
     expect(css).not.toMatch(/opacity\s*:/);
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
   });

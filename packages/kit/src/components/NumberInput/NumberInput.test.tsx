@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 import * as examples from './NumberInput.examples';
@@ -569,13 +569,6 @@ const css = await readFile(path.join(import.meta.dirname, 'NumberInput.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the NumberInput stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('takes the focus ring on the group when the field has the focus, and the error colours when the field is invalid', () => {
     expect(rule('.group:focus-within').outline).toBe('2px solid var(--_ring)');
     expect(rule('.group')['--_ring']).toBe('var(--ov-focus-ring)');

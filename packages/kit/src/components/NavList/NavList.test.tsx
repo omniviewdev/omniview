@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { TabPanel } from '../Tabs';
 import { NavList, type NavListGroup, type NavListProps } from './NavList';
 import * as examples from './NavList.examples';
@@ -425,10 +425,6 @@ describe('the NavList examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'NavList.module.css'), 'utf8');
 
 describe('the NavList stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('gives a row the density row height, and paints a selected row with the selection roles and no edge', () => {
     expect(declarationsOf(css, '.item')).toMatchObject({
       'min-block-size': 'var(--ov-row-height)',

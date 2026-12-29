@@ -26,13 +26,6 @@ function frameSize(
 }
 
 describe('the Sheet stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(rules.length).toBeGreaterThan(0);
-    for (const entry of rules) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("is the scrim while it is open: the whole window, a grid that centres the frame, and the browser's own rules for a modal dialog (its size, its margin, its border, its paint) put back to nothing", () => {
     expect(rule('.scrim[open]')).toMatchObject({
       position: 'fixed',

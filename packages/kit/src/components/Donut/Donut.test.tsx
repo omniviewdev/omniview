@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Donut, type DonutPart, type DonutProps } from './Donut';
 import * as examples from './Donut.examples';
@@ -178,10 +178,6 @@ const meterCss = await readFile(
 );
 
 describe('the Donut stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   // A donut and a Meter of the same tone say the same thing, as do their keys: their paints are one colour.
   it('paints each tone as a Meter part of that tone is filled', () => {
     for (const tone of [

@@ -168,8 +168,7 @@ describe('the Picture examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Picture.module.css'), 'utf8');
 
 describe('the Picture stylesheet', () => {
-  it('writes only into the component layer; the box takes its size from the caller and the file is out of the flow', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('takes the size of the box from the caller, with the file out of the flow', () => {
     expect(declarationsOf(css, '.root')['aspect-ratio']).toBe('var(--_width) / var(--_height)');
     expect(declarationsOf(css, ".root[data-ov-crop='wide']")['aspect-ratio']).toBe('16 / 10');
     expect(

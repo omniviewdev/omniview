@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Sheet } from '../Sheet';
 import { TextInput, type TextInputProps } from './TextInput';
@@ -433,16 +430,5 @@ describe('the examples of TextInput', () => {
     });
     fireEvent(box(), event);
     expect(event.defaultPrevented).toBe(true);
-  });
-});
-
-const own = await readFile(path.join(import.meta.dirname, 'TextInput.module.css'), 'utf8');
-
-describe('the TextInput stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(own.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(own)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
   });
 });

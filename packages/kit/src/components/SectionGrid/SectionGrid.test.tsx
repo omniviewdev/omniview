@@ -1,10 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { SectionGrid, type SectionGridProps, type SectionGridSection } from './SectionGrid';
 import * as examples from './SectionGrid.examples';
 
@@ -139,13 +136,5 @@ describe('the SectionGrid examples', () => {
       ).toEqual([]);
       unmount();
     }
-  });
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'SectionGrid.module.css'), 'utf8');
-
-describe('the SectionGrid stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 });

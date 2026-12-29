@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Activity, Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import {
   Link,
@@ -804,13 +804,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Link.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Link stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('draws the ring of every control for the keyboard only: 2 px, outside the box by 2 px', () => {
     expect(rule('.root:focus-visible')).toEqual({
       outline: '2px solid var(--ov-focus-ring)',

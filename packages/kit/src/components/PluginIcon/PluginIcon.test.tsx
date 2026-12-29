@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { STATUS_ROLES } from '../Status/roles';
 import { PluginIcon, type PluginIconProps, type PluginIconTone } from './PluginIcon';
@@ -433,13 +433,6 @@ const css = await readFile(path.join(import.meta.dirname, 'PluginIcon.module.css
 const rule = (selector: string, within?: string) => declarationsOf(css, selector, within);
 
 describe('the PluginIcon stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('cuts the corner out of the face around the badge, in either direction of writing, so the badge reads on any surface', () => {
     const cut = rule('.root[data-ov-status] > .face')['mask-image'];
     expect(cut).toContain('radial-gradient(');

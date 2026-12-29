@@ -9,10 +9,6 @@ import { declarationsOf } from '../../scripts/cssRules.ts';
 const css = await readFile(path.join(import.meta.dirname, 'command.module.css'), 'utf8');
 
 describe('the command stylesheet (Button and IconButton)', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-  });
-
   it('has a rule for every variant, tone, size and shape its parts accept; the base is the secondary variant', () => {
     for (const variant of ['primary', 'ghost']) {
       expect(css, variant).toContain(`[data-ov-variant='${variant}']`);

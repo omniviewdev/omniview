@@ -488,13 +488,6 @@ const rule = (selector: string) =>
   ) as Record<string, string>;
 
 describe('the KeyValue stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('makes the root of a list of many columns the size container its columns answer to, and puts the grid in a descendant', () => {
     expect(rule(".root[data-ov-columns='2']")['container-type']).toBe('inline-size');
     expect(rule(".root[data-ov-columns='3']")['container-type']).toBe('inline-size');

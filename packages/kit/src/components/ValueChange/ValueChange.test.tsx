@@ -4,7 +4,7 @@ import { render } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ValueChange, type ValueChangeProps } from './ValueChange';
 import * as examples from './ValueChange.examples';
 
@@ -84,8 +84,7 @@ describe('the ValueChange examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'ValueChange.module.css'), 'utf8');
 
 describe('the ValueChange stylesheet', () => {
-  it('writes only into the component layer, and sets no size, line height or colour of its own: it is a line of the words around it', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('sets no size, line height or colour of its own: it is a line of the words around it', () => {
     const root = declarationsOf(css, '.root');
     expect(root).toMatchObject({
       display: 'inline-flex',

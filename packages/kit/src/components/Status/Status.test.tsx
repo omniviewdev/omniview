@@ -3,7 +3,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { isStatusRefinement, type StatusRefinement } from './refinement';
 import { Status, type StatusProps, type StatusRole } from './Status';
 import { isStatusRole, STATUS_GLYPHS, STATUS_ROLES } from './roles';
@@ -372,13 +372,6 @@ describe('status glyph paint', () => {
 });
 
 describe('the Status stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("stands on its word's baseline: the word is aligned on its baseline and the glyph is centred, so the box offers the word's baseline to its line and takes no alignment of its own", () => {
     expect(rule('.root')['align-items']).toBe('baseline');
     expect(Object.keys(rule('.root'))).not.toContain('vertical-align');

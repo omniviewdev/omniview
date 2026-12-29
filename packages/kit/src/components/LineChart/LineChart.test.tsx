@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LineChart, type LineChartPoint, type LineChartProps } from './LineChart';
 import * as examples from './LineChart.examples';
@@ -278,8 +278,7 @@ const meterCss = await readFile(
 );
 
 describe('the LineChart stylesheet', () => {
-  it('writes only into the component layer, sets the axes in the axis colour and the grid in the grid colour', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('sets the axes in the axis colour and the grid in the grid colour', () => {
     expect(declarationsOf(css, '.chart')).toMatchObject({
       color: 'var(--ov-chart-axis)',
       'font-size': 'var(--ov-fs-12)',

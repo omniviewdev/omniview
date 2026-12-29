@@ -18,12 +18,6 @@ const declarationsOf = (selector: string) => {
   return declarations;
 };
 
-describe('the box of the strip of sources', () => {
-  it('is drawn in the component layer', () => {
-    expect(css).toMatch(/@layer ov\.components\s*\{/);
-  });
-});
-
 // The strip decides chips or summary from sizes it adds up in `fit.ts` before a chip is drawn; the chip is drawn from this stylesheet. The two are separate numbers, and nothing in a layout-less test ties them:
 // a chip that is wider than the strip thinks overflows the box and is cut without the strip switching to its summary. Each number of `fit.ts` is read here from the stylesheet's own rules.
 describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draws', () => {

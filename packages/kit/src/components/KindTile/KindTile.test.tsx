@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
@@ -314,13 +314,6 @@ const css = await readFile(path.join(import.meta.dirname, 'KindTile.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the KindTile stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
     expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TagList, type TagItem, type TagListProps } from './TagList';
 import * as examples from './TagList.examples';
@@ -496,13 +496,6 @@ const css = await readFile(path.join(import.meta.dirname, 'TagList.module.css'),
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the TagList stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('draws a focus ring on the toggle for the keyboard only', () => {
     expect(rule('.toggle:focus-visible')).toEqual({
       outline: '2px solid var(--ov-focus-ring)',

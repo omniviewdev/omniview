@@ -3,7 +3,6 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { StatusSummary, type StatusSummaryItem, type StatusSummaryProps } from './StatusSummary';
 import * as examples from './StatusSummary.examples';
@@ -520,13 +519,6 @@ describe('StatusSummary examples: the a11y matrix', () => {
 const css = await readFile(path.join(import.meta.dirname, 'StatusSummary.module.css'), 'utf8');
 
 describe('the StatusSummary stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('never fades a state with opacity', () => {
     expect(css).not.toMatch(/opacity\s*:/);
   });

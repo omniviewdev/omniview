@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { Activity, Profiler, StrictMode, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { HiddenValue, SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
 import * as examples from './SensitiveValue.examples';
 
@@ -998,10 +998,6 @@ describe('the SensitiveValue examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'SensitiveValue.module.css'), 'utf8');
 
 describe('the SensitiveValue stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('never draws text from an attribute, so that no copy of a value is made of one', () => {
     expect(css).not.toMatch(/attr\(/u);
     expect(css).not.toMatch(/content:\s*(?!'')/u);

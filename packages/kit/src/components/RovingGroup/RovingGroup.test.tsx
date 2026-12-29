@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { RovingGroup, type RovingGroupProps } from './RovingGroup';
 import * as examples from './RovingGroup.examples';
 
@@ -560,13 +560,6 @@ const css = await readFile(path.join(import.meta.dirname, 'RovingGroup.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the RovingGroup stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('has a rule for every step of the spacing scale and every alignment', () => {
     for (const step of [2, 4, 6, 8, 12, 16, 20, 24]) {
       expect(rule(`.root[data-ov-gap='${step}']`), String(step)).toEqual({

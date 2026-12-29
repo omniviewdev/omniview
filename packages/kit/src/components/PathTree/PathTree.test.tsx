@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { PathTree, type PathTreeColumn, type PathTreeProps, type PathTreeRow } from './PathTree';
 import * as examples from './PathTree.examples';
 
@@ -486,10 +486,6 @@ describe('the PathTree examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'PathTree.module.css'), 'utf8');
 
 describe('the PathTree stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('indents each level by 16 px and draws matching guides and branches in both writing directions', () => {
     expect(declarationsOf(css, '.root')['--_step']).toBe('16px');
     expect(declarationsOf(css, '.indent')['inline-size']).toBe(

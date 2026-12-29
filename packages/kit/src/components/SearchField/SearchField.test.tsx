@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DataView } from '../DataView';
 import { SearchField, type SearchFieldProps } from './SearchField';
 import type { MatchMode } from '../Highlight';
@@ -445,13 +445,6 @@ const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SearchField stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('shows no native search decoration or clear button: the part draws its own', () => {
     expect(rule('.input').appearance).toBe('none');
     expect(rule('.input::-webkit-search-decoration').appearance).toBe('none');

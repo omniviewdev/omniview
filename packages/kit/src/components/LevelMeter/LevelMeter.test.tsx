@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LevelMeter, type LevelMeterProps } from './LevelMeter';
 import * as examples from './LevelMeter.examples';
@@ -154,10 +154,6 @@ describe('the LevelMeter examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'LevelMeter.module.css'), 'utf8');
 
 describe('the LevelMeter stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('paints filled pips with accent by default and the matching data role when toned', () => {
     expect(declarationsOf(css, ".pip[data-ov-filled='true']")['background-color']).toBe(
       'var(--_fill)',

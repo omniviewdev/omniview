@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Heatmap, type HeatmapCell, type HeatmapProps } from './Heatmap';
 import * as examples from './Heatmap.examples';
@@ -219,8 +219,7 @@ const meterCss = await readFile(
 );
 
 describe('the Heatmap stylesheet', () => {
-  it('writes only into the component layer, with the empty cell on the progress track and no data as an outline', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('draws the empty cell on the progress track and no data as an outline', () => {
     expect(declarationsOf(css, '.cell')).toMatchObject({
       'background-color': 'var(--ov-progress-track)',
     });

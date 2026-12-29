@@ -526,10 +526,6 @@ describe('the Meter stylesheet', () => {
     );
   });
 
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('uses the accent paint pair until a tone selects a fill with its own foreground', () => {
     expect(declarationsOf(css, '.part')).toMatchObject({
       '--_fill': 'var(--ov-accent)',

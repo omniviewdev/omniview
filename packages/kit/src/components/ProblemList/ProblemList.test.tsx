@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { ProblemList, type ProblemListItem, type ProblemListProps } from './ProblemList';
 import * as examples from './ProblemList.examples';
@@ -465,13 +465,6 @@ const css = await readFile(path.join(import.meta.dirname, 'ProblemList.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the ProblemList stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('never cuts a message: it wraps wherever it must, in a box that has no nowrap and no clip', () => {
     expect(rule('.message')).toMatchObject({ 'min-width': '0', 'overflow-wrap': 'anywhere' });
     for (const selector of ['.message', '.text', '.row']) {

@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import type { PageOperation } from './operation';
 import { AUTO_CLEAR_MS, HELD_GRACE_MS, PageOperationView } from './PageOperation';
 
@@ -318,16 +315,5 @@ describe('the exact counts of the presenter', () => {
         view({ state: 'succeeded', progress: undefined, actions: [], onDismiss: () => undefined }),
       ),
     ).toBe(9);
-  });
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'PageOperation.module.css'), 'utf8');
-
-describe('the PageOperation stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
   });
 });

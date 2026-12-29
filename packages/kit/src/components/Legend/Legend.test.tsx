@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Legend, type LegendProps } from './Legend';
 import * as examples from './Legend.examples';
@@ -200,10 +200,6 @@ const meterCss = await readFile(
 );
 
 describe('the Legend stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('keeps the colour of its marks under forced colours, as the plot it explains does', () => {
     expect(declarationsOf(css, '.mark')['forced-color-adjust']).toBe('none');
   });

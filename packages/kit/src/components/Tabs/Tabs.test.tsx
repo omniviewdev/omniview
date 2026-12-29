@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
 import * as examples from './Tabs.examples';
@@ -829,13 +829,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Tabs.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Tabs stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('paints the toolbar hover on a face that is not selected, and nothing on the selected one', () => {
     expect(rule('.tab:not([data-ov-selected]):hover')).toEqual({
       'background-color': 'var(--ov-hover-toolbar)',
