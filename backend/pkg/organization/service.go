@@ -790,7 +790,7 @@ func (s *Service) Uninstalled(plugin string) {
 	s.learnInstalled(plugin, false)
 	if _, itself := s.around.Load().laid[plugin]; itself {
 		s.learn(func(k *known) {
-			k.laid[plugin] = laid{Rows: Rows{Words: nil, Marks: nil, Favourites: nil, Folders: nil, Opened: nil}, report: nil}
+			k.laid[plugin] = laid{Rows: Rows{Words: nil, Marks: nil, Favourites: nil, Folders: nil, Opened: nil}, report: nil, stale: false}
 		}) // What it kept went with it.
 	}
 	s.takeSkipped()
