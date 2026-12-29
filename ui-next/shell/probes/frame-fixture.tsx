@@ -33,6 +33,7 @@ const place = (name: string): Place => ({
   app: 'Kubernetes',
   identity: connectionIdentity({ plugin: 'kubernetes', key: name, name }),
   kept: false,
+  state: { role: 'healthy', word: 'Connected' },
   mark: MARKS[name],
 });
 const folder = (name: string, ...of: readonly string[]): PlaceUnit => ({

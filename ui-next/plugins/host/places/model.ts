@@ -1,5 +1,6 @@
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
-import { labelIn } from '../../../shell/connections/labels';
+import { labelOf } from '../../../shell/connections/labels';
+import { faceOf } from '../../../shell/connections/words';
 import type { HostConnection } from '../../../shell/connections/types';
 import { connectionArea, type AreaKey } from '../../../shell/core/tabs';
 import type { Place, PlaceMark, PlaceUnit, ShellPlaces } from '../../../shell/frame/types';
@@ -58,17 +59,16 @@ export function placesOf({ home, connections, open, here, app, markOf }: PlacesI
       return [];
     }
 
+    const live = connections.find(({ plugin, key }) => plugin === one.plugin && key === one.key);
     const name =
-      labelIn(connections, one.plugin, one.key) ??
-      names.get(id) ??
-      opened.get(id)?.name ??
-      'Unnamed connection';
+      (live && labelOf(live)) ?? names.get(id) ?? opened.get(id)?.name ?? 'Unnamed connection';
     const place: Place = {
       id,
       name,
       app: app(one.plugin).name,
       identity: connectionIdentity({ plugin: one.plugin, key: one.key, name }),
       kept: kept.has(id),
+      state: live && faceOf(live),
       mark: markOf(id),
     };
     drawn.set(id, place);

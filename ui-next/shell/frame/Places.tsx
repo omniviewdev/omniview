@@ -4,10 +4,13 @@ import {
   menuTrigger,
   PluginIcon,
   RovingGroup,
+  ScopePicker,
   StatusMark,
   tip,
   useMenu,
+  useScopePicker,
   type MenuItem,
+  type ScopePickerModel,
 } from '@omniviewdev/kit';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import type { ChromeSeat } from '../chrome/types';
@@ -169,6 +172,66 @@ const itemOf = (place: Place, choose: (id: string) => void): MenuItem => ({
   },
 });
 
+/** The way to the places that have no room: a list with a search over their names, folders and apps. */
+function More({
+  units,
+  count,
+  lost,
+  menu,
+  onChoose,
+}: {
+  readonly units: readonly PlaceUnit[];
+  readonly count: number;
+  readonly lost: ReturnType<typeof worstOf>;
+  readonly menu: string;
+  readonly onChoose: (id: string) => void;
+}) {
+  const picker: ScopePickerModel = {
+    title: 'More places',
+    placeholder: 'Search places',
+    empty: 'No places',
+    icon: 'package',
+    options: units.flatMap(({ folder, places }) =>
+      places.map((place) => ({
+        id: place.id,
+        label: place.name,
+        identity: place.identity,
+        detail: [folder?.name, place.name === place.app ? undefined : place.app]
+          .filter(Boolean)
+          .join(' · '),
+        state: place.state ?? {
+          role: 'info' as const,
+          word: place.identity === undefined ? 'App' : 'Not listed now',
+        },
+      })),
+    ),
+    current: undefined,
+    onChoose: (id) => {
+      control.popupProps?.onClose();
+      onChoose(id);
+    },
+  };
+  const control = useScopePicker(picker);
+  const { triggerProps, popupProps } = control;
+  return (
+    <>
+      <button
+        type="button"
+        tabIndex={0}
+        className={styles.more}
+        data-shell-part="morePlaces"
+        aria-label={`${String(count)} more places${lost === undefined ? '' : `, ${lost.name}: ${lost.mark.word}`}`}
+        {...triggerProps}
+      >
+        <Mark mark={lost?.mark} />
+        {count} more
+        <Icon name="chevron-down" size={12} />
+      </button>
+      {popupProps === null ? null : <ScopePicker {...popupProps} picker={picker} menu={menu} />}
+    </>
+  );
+}
+
 export type PlacesProps = {
   readonly places: PlacesSource;
   /** The way to the apps and the pages of the window, until Home lists them. */
@@ -228,16 +291,6 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   const ways = useMenu(homeMenu);
   const shown = units.filter(({ id }) => !fit.gone.has(id));
   const gone = units.filter(({ id }) => fit.gone.has(id));
-  const more = useMenu(
-    () =>
-      gone.map(({ id, folder, places: held }): MenuItem => ({
-        kind: 'group',
-        id: `group:${id}`,
-        label: folder?.name,
-        items: held.map((place) => itemOf(place, choose)),
-      })),
-    which,
-  );
   const members = useMenu(
     (key) => units.find(({ id }) => id === key)?.places.map((place) => itemOf(place, choose)),
     which,
@@ -383,18 +436,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
             );
           })}
           {count === 0 ? null : (
-            <button
-              type="button"
-              tabIndex={0}
-              className={styles.more}
-              data-shell-part="morePlaces"
-              aria-label={`${String(count)} more places${lost === undefined ? '' : `, ${lost.name}: ${lost.mark.word}`}`}
-              {...menuTrigger(more)}
-            >
-              <Mark mark={lost?.mark} />
-              {count} more
-              <Icon name="chevron-down" size={12} />
-            </button>
+            <More units={gone} count={count} lost={lost} menu={actions} onChoose={choose} />
           )}
           {chosen === undefined || seen || units.length === 0
             ? null

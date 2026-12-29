@@ -1,12 +1,21 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TabsProvider } from '../tabs/context';
 import { staticTabs } from '../testing';
 import { FrameTop } from './FrameTop';
 import type { Place, PlacesSource, PlaceUnit, ShellPlaces } from './types';
 
+// jsdom hides a `[popover]` that no rule shows, and what is hidden takes no focus.
+beforeEach(() => {
+  const shown = document.createElement('style');
+  shown.textContent = '[popover] { display: block !important; }';
+  document.head.append(shown);
+  return () => {
+    shown.remove();
+  };
+});
 afterEach(cleanup);
 
 const place = (name: string): Place => ({
@@ -106,8 +115,21 @@ describe('the rows at the top of the window', () => {
     await user.click(within(nav).getByRole('button', { name: 'Store' }));
     expect(drawn()).toEqual(['lab, Cloud']);
     await user.click(within(nav).getByRole('button', { name: 'Store, 2 places' }));
-    await user.click(screen.getByRole('menuitem', { name: /us/, hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: /us/ }));
     expect(choose).toHaveBeenCalledWith('us');
+  });
+
+  it('find a place that has no room by its folder', async () => {
+    const user = userEvent.setup();
+    const units = Array.from({ length: 12 }, (_, at) =>
+      folder(`Folder ${String(at)}`, `c${String(at)}`),
+    );
+    const { choose, nav } = mount({ units }, 1000);
+    await user.click(within(nav).getByRole('button', { name: /more places/ }));
+    await user.keyboard('folder 11{Enter}');
+
+    expect(choose.mock.calls).toEqual([['c11']]);
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('say in words what needs a look, also from a folder that is folded', async () => {
@@ -162,7 +184,7 @@ describe('the rows at the top of the window', () => {
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toHaveAccessibleName('us, Cloud');
     await user.pointer({ keys: '[MouseRight]', target: document.activeElement ?? nav });
-    await user.click(screen.getByRole('menuitem', { name: 'Close us', hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'Close us' }));
     expect(app).toHaveBeenCalledTimes(1);
   });
 
@@ -184,7 +206,7 @@ describe('the rows at the top of the window', () => {
     const user = userEvent.setup();
     const { app } = mount({ units: [] });
     await user.click(screen.getByRole('button', { name: 'Apps and pages' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Cloud', hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'Cloud' }));
     expect(app).toHaveBeenCalledTimes(1);
   });
 });

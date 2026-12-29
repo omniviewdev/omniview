@@ -1,4 +1,4 @@
-import type { IconName, IdentityRef, MenuItem } from '@omniviewdev/kit';
+import type { IconName, IdentityRef, MenuItem, StatusRole } from '@omniviewdev/kit';
 import type { AreaKey, TabId } from '../core/tabs';
 
 // What the host says of the places of the window: the connections a person works in, in the order that Home has them. The shell draws them and knows nothing of what a connection is.
@@ -24,6 +24,8 @@ export type Place = {
   readonly brand?: string | undefined;
   /** The person keeps it in the row: it gives way last. */
   readonly kept: boolean;
+  /** How its connection stands, in a word. Absent: it is none, or nothing lists it now. */
+  readonly state?: { readonly role: StatusRole; readonly word: string } | undefined;
   /** The worst of what it says. */
   readonly mark?: PlaceMark | undefined;
 };
