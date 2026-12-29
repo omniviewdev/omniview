@@ -7,6 +7,7 @@ import {
   CARD_ENTER_ATTRIBUTE,
 } from './card';
 import { place } from './placement';
+import { addListener } from '../../shared/listen';
 
 /**
  * The delegated hover card: ONE set of listeners on the document and the window serves every trigger in the application, however many are
@@ -951,12 +952,7 @@ export function createHoverCards<Preview = never>(
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => state,
     setAvailability: (next) => {
       has = next;

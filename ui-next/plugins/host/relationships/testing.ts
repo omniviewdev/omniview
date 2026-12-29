@@ -19,6 +19,7 @@ import type { RefreshLinksResult } from './graphLinksClient';
 import type { KindNames } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { RelationshipsRequest } from './read';
+import { addListener } from '../../../listen';
 
 // Test support for the Relationships section: invented resources (widgets, gadgets, sprockets), a port whose binding is made at once, and `useGraphBinding` as a double that says what the test says. Nothing but tests imports this.
 
@@ -148,12 +149,7 @@ export function createBindingDouble(
     refresh,
   };
   let info: Said<GraphHistoryInfo> = { data: undefined, state: stateOf(), generation: 0, refresh };
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const subscribe = (listener: () => void) => addListener(listeners, listener);
 
   const tell = () => {
     version += 1;
@@ -305,12 +301,7 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
           { cancel: () => undefined },
         ),
       weakLinks: {
-        subscribe: (listener) => {
-          listeners.add(listener);
-          return () => {
-            listeners.delete(listener);
-          };
-        },
+        subscribe: (listener) => addListener(listeners, listener),
         getSnapshot: () => weak,
       },
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away

@@ -62,6 +62,7 @@ import type {
   TabWindows,
   ViewWords,
 } from './types';
+import { addListener } from '../../../listen';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows
 // React. A selector from `selectors` applied to the snapshot gives each consumer its own slice.
@@ -232,12 +233,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     return result.result;
   };
 
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
+  const subscribe = (listener: () => void) => addListener(listeners, listener);
 
   const target = (id: TabId | undefined): TabId | null => id ?? state.active;
   const refreshNow = (plugin?: string): boolean => {

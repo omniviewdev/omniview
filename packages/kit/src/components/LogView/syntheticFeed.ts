@@ -14,6 +14,7 @@ import type {
   LogFeedState,
   LogFeedStats,
 } from '../../log/types';
+import { addListener } from '../../shared/listen';
 
 export type SyntheticFeedOptions = {
   /** Lines a second while `start()` has been called. Default 20. */
@@ -141,12 +142,8 @@ export class SyntheticFeed implements LogFeed {
 
   // ---- the LogFeed contract ----
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void): (() => void) =>
+    addListener(this.listeners, listener);
 
   readonly getSnapshot = (): LogFeedSnapshot => this.status;
 

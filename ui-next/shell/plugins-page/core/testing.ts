@@ -5,6 +5,7 @@ import { fakeEvents, type FakeEvents } from '../../../plugins/testing';
 import type { CatalogPlugin, RegistryClient, Release } from './catalog';
 import type { ActionFailure, PluginActions, PluginsModelDeps } from './model';
 import type { InventoryEntry } from './types';
+import { addListener } from '../../../listen';
 
 // Test support for the page's model: an invented inventory, the window's plugin store as a table a test sets, and the host's actions as spies. Nothing but tests imports this.
 
@@ -107,12 +108,7 @@ export function fakeEntries(initial: readonly PluginEntry[] = []): FakeEntries {
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => entries,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     set: (next) => {
       entries = next;
       for (const listener of [...listeners]) {

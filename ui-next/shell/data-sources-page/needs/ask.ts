@@ -1,5 +1,7 @@
 // The one channel between a page that needs a source and the Data sources page. Both are chunks of their own, so this is in neither the window's entry.
 
+import { addListener } from '../../../listen';
+
 /** What a page elsewhere in the window asks of this one: to add a source for a connection and go back after, or to open one. */
 export type Ask =
   | {
@@ -31,8 +33,5 @@ export function takeAsk(): Ask | undefined {
 }
 
 export function onAsk(listener: () => void): () => void {
-  heard.add(listener);
-  return () => {
-    heard.delete(listener);
-  };
+  return addListener(heard, listener);
 }

@@ -3,6 +3,7 @@ import { createContext } from 'react';
 import { draftOf, joined, type Draft } from './draft';
 import { itemsOf, seenOf, type Item, type RuleItem } from './items';
 import { followed, UNSEEN, type Seen, type VisualCatalog, type VisualDocument } from './rules';
+import { addListener } from '../../../listen';
 
 // What the person is changing, by entry: each entry keeps its own draft while another is shown. A draft is of the entry as the person saw it when they began (`Draft.seen`), and lives until they save it or cancel it, whatever becomes of the
 // entry. The list reads what a draft would draw from here, a cell at a time, so that a key typed in the form draws no row.
@@ -199,12 +200,7 @@ export function createDrafts(): Drafts {
     }
   };
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => held,
     tileOf: (key) => held.get(key)?.tile,
     nameOf: (key) => {

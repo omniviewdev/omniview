@@ -26,6 +26,7 @@ import { settle } from './settle';
 import { withoutLongTargets } from './targets';
 import { cutAt as cutText } from './text';
 import { cutName, slugOf, Slugs } from './slug';
+import { addListener } from '../../../shared/listen';
 
 /** The levels of a heading. */
 type Level = MarkdownHeading['level'];
@@ -454,12 +455,7 @@ export class MarkdownDocument {
   #notes: readonly Note[] = [];
   readonly #listeners = new Set<() => void>();
 
-  readonly subscribe = (listener: () => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void) => addListener(this.#listeners, listener);
 
   /** Tells the blocks on screen that what they refer to may have changed. */
   publish() {

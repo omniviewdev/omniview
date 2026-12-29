@@ -66,6 +66,7 @@ import {
   type PanelVisit,
   type ResourcePanelsProps,
 } from './ResourcePanels';
+import { addListener } from '../../../listen';
 
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
@@ -516,12 +517,7 @@ function usePanelVisit(of: string | undefined): PanelVisit {
           });
         }
       },
-      subscribe: (notify) => {
-        told.add(notify);
-        return () => {
-          told.delete(notify);
-        };
-      },
+      subscribe: (notify) => addListener(told, notify),
     };
   }, [of]); // oxlint-disable-line react/exhaustive-deps
 }

@@ -92,6 +92,7 @@ import {
 } from './logSessionWire';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 import { observeFrontendOperation } from './telemetry/frontendSpans';
+import { addListener } from './listen';
 
 /** The lines wanted for the whole view when the request says neither a tail budget nor a Since (HLT-20): a view must not start with an unbounded history read. A request with a Since has none: the range is read whole, and the view's buffer is the bound. */
 const DEFAULT_TAIL_BUDGET = 1000;
@@ -1085,10 +1086,7 @@ export function openLogSession(
       if (closed) {
         return () => undefined;
       }
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot: () => snapshot,
     read,

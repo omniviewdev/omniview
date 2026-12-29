@@ -55,6 +55,7 @@ import { createGuard, createVisuals, isOpening, retryingOf, stalledOf } from '..
 import type { SignalFrame, SignalLabel, SignalSource } from './frame';
 import { admitSignals, admitSubject, own, type SignalSubjectRequest } from './request';
 import { openSession, type SessionEvent, type SessionPayload, type SessionState } from './session';
+import { addListener } from '../listen';
 
 /** What to read, and how. What cannot change (follow, tail, since, previous) is fixed for the life of the session. */
 export interface SignalLogRequest {
@@ -912,10 +913,7 @@ export function openSignalLogs(
       if (closed) {
         return () => undefined;
       }
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot: () => snapshot,
     read,

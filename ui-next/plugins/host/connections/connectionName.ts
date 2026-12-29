@@ -9,6 +9,7 @@ import {
   type ShellScopePicker,
 } from '../../../shell';
 import { besideApp, labelOf } from './labels';
+import { addListener } from '../../../listen';
 
 // The ONE place a route's connection KEY becomes something a person reads (C1g). A route carries a connection by a key: the plugin's own id for it (`kind-kind-57a082bd74`), which the tab model compares and a plugin's
 // calls use and which nobody is meant to read. The NAME a person knows the connection by is what the plugin's page says in its scope lane (`FrameV1.scope`). The shell says the name, and where no name is known it says
@@ -315,10 +316,7 @@ export class ConnectionNames {
       listener();
     };
 
-    this.renamed.add(subscription);
-    return () => {
-      this.renamed.delete(subscription);
-    };
+    return addListener(this.renamed, subscription);
   }
 
   /** Remembers the name a page's lane says (the latest is the one), unless the host has given the connection one. Those who `subscribe` are told when what is remembered changed: a name learned again as it is, once clipped to `NAME_MAX`, is no change. */
@@ -347,10 +345,7 @@ export class ConnectionNames {
       listener();
     };
 
-    this.listeners.add(subscription);
-    return () => {
-      this.listeners.delete(subscription);
-    };
+    return addListener(this.listeners, subscription);
   }
 
   /** Whether the plugin's list was read and does not have the connection, as `resolveConnection` has it. A page may then say the name of another: one that takes the plugin's first connection for a key it does not know. */

@@ -5,6 +5,7 @@ import type { ActivityFeed, ActivityRecordLike } from '../../../shell/panel/acti
 import type { Operation, Operations } from '../../../shell/panel/operations/types';
 import { sameReference } from '../actions/availability';
 import { sameTypeTarget } from '../actions/project/operations';
+import { addListener } from '../../../listen';
 
 // A page's `stopRun`: it stops a run of the page's own plugin on one object as Stop in Activity does, whatever its connection is in, since a stop needs the plugin and not what the connection reaches. The records are the host's, and so are
 // the question and the rights (`StopRun`): a page can ask for nothing here that a person cannot do in Activity, and it says yes to nothing.
@@ -160,12 +161,7 @@ export function createPageStops(
     // What a page names is not typed for the host: a target that names nothing stops nothing.
     ask: async (place, target) => ask(place, target).catch(() => 'failed'),
     getSnapshot: () => open,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     close: () => {
       // The answer is a press of the person's too, and not one for the page to ask again.
       used = lastPress();

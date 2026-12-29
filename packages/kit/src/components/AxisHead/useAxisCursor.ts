@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { resolveZone } from '../TimeAxis/zone';
+import { addListener } from '../../shared/listen';
 
 /**
  * The time under the pointer, or set by keys, on the axis of a table column. It is held outside React: read it with `value`, be told of
@@ -38,10 +39,7 @@ export function createAxisCursor(start: number, end: number, timeZone: string): 
       }
     },
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
   };
 }

@@ -6,6 +6,7 @@ import {
   type LayoutSnapshot,
   type LayoutSwap,
 } from './store';
+import { addListener } from '../../listen';
 
 // A stand-in for the host's layout document, for the tests of the layout store and of what draws from it. It is what the host's document is as far as the layout store reads it: a snapshot (`phase`, `value`, `revision`) that changes
 // when the document is read again, and a compare-and-swap that answers after the document was read again. The host's document is its own (`host`), and nothing reads it until the test says the host answered (`answer`),
@@ -103,12 +104,7 @@ export function fakeBackend(stored?: unknown): FakeBackend {
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => snapshot,
     swap: async (expected, value) => {
       swaps.push({ expected, value: copy(value) });

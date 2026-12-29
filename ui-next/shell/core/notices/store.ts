@@ -45,6 +45,7 @@ import {
   type ToastStack,
 } from './types';
 import type { Activity, Bell, Counts } from './types';
+import { addListener } from '../../../listen';
 
 // One immutable snapshot and subscription for notices and their history. Durable activity supplies live operations separately.
 //
@@ -1739,10 +1740,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         notified = getSnapshot();
       }
 
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     subscribeTo: (select, listener, equals = Object.is) => {
       let previous = select(getSnapshot());
@@ -1761,10 +1759,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
           notified = getSnapshot();
         }
 
-        listeners.add(handle);
-        return () => {
-          listeners.delete(handle);
-        };
+        return addListener(listeners, handle);
       })();
       return () => {
         stop();

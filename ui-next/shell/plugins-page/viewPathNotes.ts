@@ -1,5 +1,7 @@
 // The paths of view files that the schema of their type does not have, of the plugins that are being written: found when the page of an object is opened, said on the plugin's page of the Plugins page. It holds names of the author's own files and nothing of an object.
 
+import { addListener } from '../../listen';
+
 export type ViewPathNote = {
   readonly plugin: string;
   readonly type: string;
@@ -32,8 +34,5 @@ export function noteViewPaths(plugin: string, type: string, paths: readonly stri
 export const viewPathNotes = (): readonly ViewPathNote[] => held;
 
 export function onViewPathNotes(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return addListener(listeners, listener);
 }

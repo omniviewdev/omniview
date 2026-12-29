@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import type { FormStore } from '../../core/fields';
 import type { FieldState, Scalar } from '../../core/fields';
 import type { ScopeSession } from '../model/session';
+import { addListener } from '../../../listen';
 
 /** Where a page slot draws on its page: instead of the generic sections, above them, below them, or beside the title. */
 export type SlotPosition = 'replace' | 'before-rows' | 'after-rows' | 'title-aside';
@@ -148,12 +149,7 @@ export function createSlotRegistry(): SlotRegistry {
     registerEditor: (slot) => add(editors, slot),
     registerPolicy: (policy) => add(policies, policy),
     registerGroup: (slot) => add(groups, slot),
-    registerResolver: (resolver) => {
-      resolvers.add(resolver);
-      return () => {
-        resolvers.delete(resolver);
-      };
-    },
+    registerResolver: (resolver) => addListener(resolvers, resolver),
     fence: (pluginIds) => {
       for (const resolver of [...resolvers]) {
         resolver.fence?.(pluginIds);

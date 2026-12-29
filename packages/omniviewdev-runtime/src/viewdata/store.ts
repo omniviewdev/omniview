@@ -46,6 +46,7 @@ import {
   type SyncReason,
   type SyncSpan,
 } from './trace';
+import { addListener } from '../listen';
 
 export interface SourceViewSnapshot {
   viewGeneration?: string;
@@ -1479,10 +1480,7 @@ async function startView(
       return opened.mode;
     },
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot() {
       writable = undefined;

@@ -8,6 +8,7 @@ import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './mo
 import { createSession, runtimeWindowClient } from './runtime';
 import { WorkspacePagesContext } from './workspacePages';
 import { WindowSurface } from './view/WindowSurface';
+import { addListener } from '../../listen';
 
 // Settings as the content of its own window: the lazy chunk the entry loads when the window it is in is of kind `settings` (`WindowKindScreen`). The window is the host's, recycled for the life of the app: created hidden once the main window
 // has painted, opened and hidden, never destroyed, so this component, its session and the page it is on are kept while it is hidden and nothing in it runs (no timer, no poll). The host's requests reach it as `settings/state` events: a new
@@ -26,12 +27,7 @@ function createLifetime(client: SettingsClient | undefined) {
   const listeners = new Set<() => void>();
   return {
     get: () => session,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener: () => void) => addListener(listeners, listener),
     start: () => {
       const made = createSession(client);
       session = made;

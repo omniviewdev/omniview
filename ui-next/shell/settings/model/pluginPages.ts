@@ -1,6 +1,7 @@
 import type { ScopeSession } from './session';
 import { pluginPageId } from './target';
 import type { SettingsClient } from './types';
+import { addListener } from '../../../listen';
 
 export type PluginPage = {
   readonly id: string;
@@ -164,19 +165,10 @@ export function createPluginPages(
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener: () => void) => addListener(listeners, listener),
     refresh,
-    onReloaded: (listener: (pluginIds: readonly string[]) => void) => {
-      refreshed.add(listener);
-      return () => {
-        refreshed.delete(listener);
-      };
-    },
+    onReloaded: (listener: (pluginIds: readonly string[]) => void) =>
+      addListener(refreshed, listener),
     changed: (pluginId: string) => scopes.get(pluginId)?.changed(),
     dispose: () => {
       disposed = true;

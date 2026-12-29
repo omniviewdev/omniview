@@ -10,6 +10,7 @@ import {
   type MenuRow,
   type MenuSource,
 } from './items';
+import { addListener } from '../../shared/listen';
 
 const MENU = 'data-ov-menu';
 const MODE = 'data-ov-menu-mode';
@@ -1454,10 +1455,7 @@ export function createMenuController(rootId: string): MenuController {
   return {
     attach,
     subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     snapshot(): MenuView | null {
       return session?.view ?? null;

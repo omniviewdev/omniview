@@ -28,6 +28,7 @@ import { createActionRunner, type ActionRunner } from './run';
 import { sameObject, sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
+import { addListener } from '../../../listen';
 
 /**
  * What the page on screen published as action targets: the one projection of the foreground that a reader outside the action code may take. It carries the tab and the visit it is for, and no lease, runner, callback or target: `type` is a type subject and
@@ -318,10 +319,7 @@ export function createActionHost({
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
   function subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    return addListener(listeners, listener);
   }
 
   function services() {

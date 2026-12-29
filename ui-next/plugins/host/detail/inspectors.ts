@@ -1,4 +1,5 @@
 import type { AdmittedRecord } from './inspectRecord';
+import { addListener } from '../../../listen';
 
 // The quick view each tab's custom page shows (LH4c, `CustomPageContextV1.inspector`): at most one for a tab, held for the page instance that showed it. The window reads the one of the tab on screen and draws it in the shell's right region (`QuickView`, `PluginHost`); nothing here
 // knows what a record says. Framework-free, like `published.ts`: React reads it through `useSyncExternalStore`. A record holds the page's own callbacks, so it is never compared by content: a record shown again is a new one, and a held reference that is not the one on screen is a callback a
@@ -20,12 +21,7 @@ export class Inspectors {
   /** The quick view of the tab, if it has one. The same object until it is replaced or dropped. */
   get = (tab: string): QuickViewHeld | undefined => this.#held.get(tab);
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void): (() => void) => addListener(this.#listeners, listener);
 
   /** Holds `record` for the tab, in place of the one it had. `owner` is the page instance that shows it: only that page can drop it. */
   show(tab: string, owner: symbol, record: AdmittedRecord): void {

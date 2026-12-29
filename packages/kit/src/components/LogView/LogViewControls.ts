@@ -7,6 +7,7 @@ import type {
 } from '../../log/logViewModel';
 import type { LogSourceCounts } from '../../log/sourceCounts';
 import type { LogTimestamps } from '../../log/types';
+import { addListener } from '../../shared/listen';
 
 export type { LogSourceCounts, LogViewCopy, LogViewRow, LogViewRows, LogViewState };
 
@@ -66,12 +67,7 @@ export function createLogViewControls(): LogViewControls {
   };
 
   const controls: LogViewControls = {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => state,
     follow: (on) => {
       if (on) {
@@ -89,12 +85,7 @@ export function createLogViewControls(): LogViewControls {
     copy: (timestamps) => model?.copyLines(timestamps),
     rows: () => model?.rows(),
     sourceCounts: (id) => model?.sourceCounts(id),
-    subscribeCounts: (listener) => {
-      countsListeners.add(listener);
-      return () => {
-        countsListeners.delete(listener);
-      };
-    },
+    subscribeCounts: (listener) => addListener(countsListeners, listener),
   };
 
   bindings.set(controls, (next) => {

@@ -2,6 +2,7 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { useInsertionEffect } from 'react';
 import { draftLost, takeAgreed } from '../shell/core/drafts';
 import { useHeldDraft } from '../shell/useHeldDraft';
+import { addListener } from '../listen';
 
 /**
  * `useUnsaved` of the curated entry for one load of a plugin, a page's (`loader/importBundle.ts`) or a contributor's (`host/extensions/extensionRuntime.ts`): what it holds is that plugin's, whatever calls it and wherever in the window. `load` ends with the load.
@@ -39,10 +40,7 @@ export function unsavedHook(
         return undefined;
       }
 
-      holding.add(id);
-      return () => {
-        holding.delete(id);
-      };
+      return addListener(holding, id);
     }, [holds, id]);
   };
 }

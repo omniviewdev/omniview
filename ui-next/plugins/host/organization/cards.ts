@@ -5,6 +5,7 @@ import type { ConnectionsStore } from '../connections';
 import { labelOf } from '../connections/labels';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from './store';
+import { addListener } from '../../../listen';
 
 // The cards of the window's connections: whether one can be edited here, which one is open (`CardSheet.tsx`), the notice after a change with its Undo, and the favourites that a row's menu changes. Home, the menu of the connection and the palette ask this one part.
 
@@ -135,12 +136,7 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
 
   return {
     getSnapshot: () => open,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     where,
     edit: (plugin, key) => {
       if (where(plugin) !== 'here') {

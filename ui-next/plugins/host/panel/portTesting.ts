@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { EndFeed } from '../../../shell/panel/ports/ends';
 import type { LedgerDeps } from './portLedger';
+import { addListener } from '../../../listen';
 
 // Test support for the forwards a window counts (`portLedger.ts`): the host's word that a forward is closed, and the window's word on which plugins run, as a test controls them, in the order the test chooses. Nothing in the
 // product imports this file.
@@ -54,34 +55,18 @@ export function ledgerWorld(): LedgerWorld {
       ends: {
         list,
         connected: (_, connection) => !away.has(connection),
-        onEnded: (listener) => {
-          endListeners.add(listener);
-          return () => {
-            endListeners.delete(listener);
-          };
-        },
-        onReconnect: (listener) => {
-          reconnectListeners.add(listener);
-          return () => {
-            reconnectListeners.delete(listener);
-          };
-        },
+        onEnded: (listener) => addListener(endListeners, listener),
+        onReconnect: (listener) => addListener(reconnectListeners, listener),
       },
       onClosed: (listener) => {
         made.closed += 1;
-        closedListeners.add(listener);
-        return () => {
-          closedListeners.delete(listener);
-        };
+        return addListener(closedListeners, listener);
       },
       plugins: {
         running: (plugin) => !gone.has(plugin),
         subscribe: (listener) => {
           made.plugins += 1;
-          pluginListeners.add(listener);
-          return () => {
-            pluginListeners.delete(listener);
-          };
+          return addListener(pluginListeners, listener);
         },
       },
     },

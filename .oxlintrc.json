@@ -155,6 +155,21 @@
     },
     {
       "files": [
+        "ui-next/**/*.{ts,tsx}",
+        "consent-ui/**/*.{ts,tsx}",
+        "packages/{kit,omniviewdev-runtime}/src/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "ui-next/listen.ts",
+        "packages/kit/src/shared/listen.ts",
+        "packages/omniviewdev-runtime/src/listen.ts"
+      ],
+      "rules": { "layout/hand-written-listener": "error" }
+    },
+    {
+      "files": [
         "**/*.test.*",
         "**/*.spec.*",
         "**/*.stories.*",
@@ -598,6 +613,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "../tabs/state",
               "../tabs/store",
               "../tabs/types",
@@ -635,7 +651,10 @@
       "files": ["ui-next/shell/core/fields/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "rules": {
-        "kit/closed-imports": ["error", { "allow": ["../tabs/json", "../tabs/types"] }],
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../../../listen", "../tabs/json", "../tabs/types"] }
+        ],
         "typescript/no-restricted-types": [
           "error",
           { "types": { "HTMLElement": "A model has no DOM." } }
@@ -716,6 +735,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "../tabs/json",
               "../tabs/persist",
               "../tabs/route",
@@ -780,6 +800,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "../tabs/json",
               "../tabs/persist",
               "../tabs/route",
@@ -841,6 +862,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "@omniviewdev/kit/splitter",
               "../tabs/context",
               "../tabs/json",
@@ -881,7 +903,7 @@
       "files": ["ui-next/shell/core/tabs/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "rules": {
-        "kit/closed-imports": ["error", { "allow": ["../saver", "../title"] }],
+        "kit/closed-imports": ["error", { "allow": ["../../../listen", "../saver", "../title"] }],
         "typescript/no-restricted-types": [
           "error",
           { "types": { "HTMLElement": "A model has no DOM." } }
@@ -995,7 +1017,7 @@
       "rules": {
         "kit/closed-imports": [
           "error",
-          { "allow": ["../../core/fields", "../../core/fields/testing"] }
+          { "allow": ["../../../listen", "../../core/fields", "../../core/fields/testing"] }
         ],
         "typescript/no-restricted-types": [
           "error",

@@ -14,6 +14,7 @@ import {
 } from './failure';
 import { telemetryBlockOf } from './pageTelemetry';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
+import { addListener } from '../../listen';
 
 // What the host knows about each installed plugin's interface: loading, ready with its contribution, or failed with why. Framework-free (React reads it
 // through `useSyncExternalStore`), and the loader is injected, so the rules here (bounded parallel loads, one load per plugin at a time, a retry that
@@ -248,12 +249,7 @@ export class PluginStore {
     }
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void): (() => void) => addListener(this.listeners, listener);
 
   /**
    * Tells the store where the host's rail puts each plugin: `order` is the ids in the order the host keeps them. An entry carries its place (`PluginEntry.place`), also for a plugin that is not here yet when it arrives, and
@@ -370,12 +366,8 @@ export class PluginStore {
   }
 
   /** Told of each plugin that is uninstalled, for what the window keeps of it beside its entry: what its views wrote in the addresses of tabs. */
-  onUninstalled = (listener: (id: string) => void): (() => void) => {
-    this.uninstalls.add(listener);
-    return () => {
-      this.uninstalls.delete(listener);
-    };
-  };
+  onUninstalled = (listener: (id: string) => void): (() => void) =>
+    addListener(this.uninstalls, listener);
 
   /**
    * The plugin stopped serving the window or could not start (`plugin/unloaded`, `lifecycle.ts`): what it drew goes through the paths that already know a plugin with no contribution, in the same transaction, and its modules

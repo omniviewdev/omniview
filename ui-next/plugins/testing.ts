@@ -10,6 +10,7 @@ import type { InstalledPlugin } from './host/window/inventory';
 import type { EventSource } from './loader/lifecycle';
 import type { PluginEntry } from './loader/pluginStore';
 import { railOf } from '../shell/pluginRail';
+import { addListener } from '../listen';
 
 // Test support: a good contribution of an invented plugin (Acme, widgets), built the way a bundle builds its own. Nothing but tests imports this.
 
@@ -187,10 +188,7 @@ export function fakeEvents(): FakeEvents {
     On: (name, callback) => {
       const set = handlers.get(name) ?? new Set<EventHandler>();
       handlers.set(name, set);
-      set.add(callback);
-      return () => {
-        set.delete(callback);
-      };
+      return addListener(set, callback);
     },
   };
   return {

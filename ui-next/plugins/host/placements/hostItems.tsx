@@ -2,6 +2,7 @@ import type { PopoverWidth } from '@omniviewdev/kit';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { sameFace } from './face';
 import type { BarFace, ItemPlacement } from './itemResult';
+import { addListener } from '../../../listen';
 
 // The host's own items of the bars (the profiling indicator, a theme preview, and in time the connection's identity and what an agent was shown): not offers of a source in the extension authority, so they are not on the Extensions page, no switch or cap
 // of extensions applies to them, and no module is read for them. A component of the window that has the state says the item with `useHostBarItem`, and the item controller merges these with what plugins offer (`items.ts`). A person
@@ -84,12 +85,7 @@ export function createHostItems(): HostItemStore {
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     items: (point) => {
       let list = lists.get(point);
       if (list === undefined) {

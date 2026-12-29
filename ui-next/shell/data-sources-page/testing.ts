@@ -16,6 +16,7 @@ import type {
   Target,
   TestResult,
 } from './types';
+import { addListener } from '../../listen';
 
 // The host's signals service kept in memory, for the page's tests and its browser checks: invented plugins and sources.
 
@@ -310,24 +311,9 @@ export function world(over: World = {}) {
         hidden.add(`${keyOf(target)}/${each.type}/${each.where}`);
       }
     }),
-    onQuestion: (listener: (open: boolean) => void) => {
-      questioned.add(listener);
-      return () => {
-        questioned.delete(listener);
-      };
-    },
-    onPlugins: (listener: () => void) => {
-      changing.add(listener);
-      return () => {
-        changing.delete(listener);
-      };
-    },
-    onHealth: (listener: () => void) => {
-      listening.add(listener);
-      return () => {
-        listening.delete(listener);
-      };
-    },
+    onQuestion: (listener: (open: boolean) => void) => addListener(questioned, listener),
+    onPlugins: (listener: () => void) => addListener(changing, listener),
+    onHealth: (listener: () => void) => addListener(listening, listener),
   } satisfies DatasourcesClient;
   return {
     client,
@@ -370,12 +356,7 @@ export function tabStrip() {
         unsaved = value;
       },
       getSnapshot: () => state,
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener: () => void) => addListener(listeners, listener),
     },
     close: () => {
       state = { order: [], tabs: {} };

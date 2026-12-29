@@ -22,6 +22,7 @@ import {
 } from './reads';
 import { sessionStateOf } from './state';
 import { followedAgain, LOGS_RELOADED, LOGS_TOOL_ID } from './tool';
+import { addListener } from '../../../listen';
 
 // The registry of the feeds of the Logs tool, beside the panel model (framework-free: no React, no DOM). A plugin hands the host a TARGET (`open(target)`, the one entry point: a plugin's page or command
 // today, a registry and a picker one day, decision A20) and the registry makes the session in the panel and owns the feed from then on, until the session goes:
@@ -781,12 +782,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       released: new AbortController(),
     };
     entry.status = {
-      subscribe: (listener) => {
-        watchers.add(listener);
-        return () => {
-          watchers.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(watchers, listener),
       getSnapshot: () => viewOf(entries.get(id), entry.feed.getSnapshot()),
     };
     entries.set(id, entry);
@@ -980,12 +976,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
     statusOf: (session) => entries.get(session)?.status,
 
-    subscribeFeeds: (listener) => {
-      feedListeners.add(listener);
-      return () => {
-        feedListeners.delete(listener);
-      };
-    },
+    subscribeFeeds: (listener) => addListener(feedListeners, listener),
 
     reopen: (session, change) => {
       const entry = entries.get(session);

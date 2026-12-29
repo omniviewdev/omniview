@@ -1,5 +1,6 @@
 import { line } from '../../../shell/core/notices/text';
 import type { ExtensionBinding } from './extensionAuthority';
+import { addListener } from '../../../listen';
 
 // What the window records of each contribution it runs, so that a failure, a refusal or a slow render is attributed to `<plugin>/<offer>` at `<owner>/<point>` and is not lost (EX4). The authority owns one of these for the window and
 // answers `describe`; the places that run a contribution (the role loader, the feature call, the related read, the view's boundary) write into it, and the Problems tool and the Extensions page read it. It holds data and words
@@ -108,12 +109,8 @@ export class ExtensionDiagnostics {
   readonly getSnapshot = (): ExtensionDiagnosticsSnapshot => this.#snapshot;
 
   /** Called after every change; answers the function that stops it. */
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void): (() => void) =>
+    addListener(this.#listeners, listener);
 
   /** A step took `ms`: it is the latest time of that step, the step is not failing any more, and the record says `slow` while a load or a render is over its limit. */
   timed(binding: ExtensionBinding, stage: ExtensionStage, ms: number): void {

@@ -1,4 +1,5 @@
 import type { PanelStore, SessionId } from '../core/panel';
+import { addListener } from '../../listen';
 
 // Where the keyboard goes when a session's body comes on screen (ch16 S116 and S116a; the mock's `focusPanel`).
 //
@@ -79,10 +80,7 @@ export function subscribeBodyFocus(store: PanelStore, onChange: () => void): () 
     listeners.set(store.getSnapshot, watching);
   }
 
-  watching.add(onChange);
-  return () => {
-    watching?.delete(onChange);
-  };
+  return addListener(watching, onChange);
 }
 
 /** Tells the bodies of this panel that its asks changed, and counts the change: a body reads the count, because a take that spends an ask changes no other state, so a level would look unchanged to the next ask. */

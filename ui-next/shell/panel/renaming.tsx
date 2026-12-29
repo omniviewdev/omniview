@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { SessionId } from '../core/panel';
+import { addListener } from '../../listen';
 
 // Who is renaming which session tab: a person asks from the Terminal tool's toolbar (Rename session) or on the tab itself, and the strip of the tool draws the field in the tab. UI state of one window, never saved.
 
@@ -35,12 +36,7 @@ export function createRenaming(): Renaming {
     clear: () => {
       set(null);
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
   };
 }
 

@@ -9,6 +9,7 @@ import {
   type VisualRule,
   type VisualSettingsClient,
 } from './rules';
+import { addListener } from '../../../listen';
 
 // Test support: a pack as the engine sends one, and a host that stores the document in memory. Invented names (Acme, widgets).
 
@@ -126,12 +127,7 @@ export function hostWith(initial: string, others = '{"version":1}') {
 
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
-    onChanged: (listener) => {
-      changed.add(listener);
-      return () => {
-        changed.delete(listener);
-      };
-    },
+    onChanged: (listener) => addListener(changed, listener),
   };
   return {
     client,
