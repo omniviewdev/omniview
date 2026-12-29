@@ -157,7 +157,7 @@ func TestUnicodeCursorsAndRanges(t *testing.T) {
 		assert.Equal(t, Range{Start: start, End: end, Unit: UnitUTF8Byte}, response.Context.Replace)
 		assert.Equal(t, cursor, end)
 		// 😀 is four bytes and two UTF-16 units, 雪 three bytes and one unit.
-		assert.Equal(t, utf8.RuneCountInString(source[:start])+1, len(utf16Encode(source[:start])), "one extra unit for the supplementary character")
+		assert.Len(t, utf16Encode(source[:start]), utf8.RuneCountInString(source[:start])+1, "one extra unit for the supplementary character")
 		assert.NotEqual(t, start, len(utf16Encode(source[:start])), "byte offsets are not editor offsets")
 		assert.Equal(t, `resource.tags["😀雪"].startsWith("")`, mustApply(t, source, response.Items[0].Edit))
 	})
