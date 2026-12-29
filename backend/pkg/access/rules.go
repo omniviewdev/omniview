@@ -37,19 +37,6 @@ func extentOf(kind invocation.Kind) extent {
 	return readsNothing
 }
 
-// readsHost says whether a kind of caller reads what the host records of itself: the populations of the host environment, which no plugin
-// serves. The host and the person at a window of the host read them; a plugin, an agent and an automation never do, whatever connections they
-// read and whatever the policy for agents says of the host's own source. The switch names every kind, as extentOf does, so that a kind added to the invocation package without a case here reads none of it.
-func readsHost(kind invocation.Kind) bool {
-	switch kind {
-	case invocation.KindHost, invocation.KindWindow:
-		return true
-	case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent, invocation.KindAutomation:
-		return false
-	}
-	return false
-}
-
 // rule says which connections one caller may read: the extent of its kind, and the facts of the caller that the extent
 // needs.
 type rule struct {
@@ -61,7 +48,9 @@ type rule struct {
 	// session is the session of an agent: the unit the policy for agents is asked about.
 	session string
 	agents  AgentPolicy
-	// host says that the caller reads what the host records of itself (see [readsHost]).
+	// host says that the caller reads what the host records of itself: the populations of the host environment, which no plugin serves. The
+	// host and the person at a window of the host read them; a plugin, an agent and an automation never do, whatever connections they read
+	// and whatever the policy for agents says of the host's own source.
 	host bool
 	// anchors says that the caller may name one anchor in a call (see [Anchors]).
 	anchors bool
@@ -76,7 +65,7 @@ func ruleOf(caller invocation.Principal, agents AgentPolicy) (rule, error) {
 		return none, ErrDenied
 	}
 	_, plugin, connection := caller.Grant()
-	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, session: caller.Session(), agents: agents, host: readsHost(kind), anchors: Anchors(kind)}, nil
+	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, session: caller.Session(), agents: agents, host: kind.HostOrWindow(), anchors: Anchors(kind)}, nil
 }
 
 // permits says whether the rule lets its caller read a connection, or the host's own source when the key is [HostKey]. It is asked before the host is, so it says
