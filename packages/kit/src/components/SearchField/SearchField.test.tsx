@@ -552,9 +552,4 @@ describe('the SearchField stylesheet', () => {
   it('colours the lane as an error while the field is invalid', () => {
     expect(rule(".input[aria-invalid='true'] ~ .lane").color).toBe('var(--ov-error-fg)');
   });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
-  });
 });

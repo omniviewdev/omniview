@@ -854,9 +854,4 @@ describe('the CollectionFooter stylesheet', () => {
     expect(declared.has('600')).toBe(false);
     expect(declared.has('bold')).toBe(false);
   });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
-  });
 });

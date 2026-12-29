@@ -32,6 +32,7 @@ const MODES_ON = {
   kitty_keyboard: [],
 };
 const timeout = { timeout: 30_000 };
+const IDLE = { state: 'idle', cause: 'idle' };
 const WRITER = 'a1'.repeat(16);
 const OTHER = 'b2'.repeat(16);
 
@@ -1684,12 +1685,12 @@ test(
   timeout,
   async () => {
     const { host, made, page } = await marked();
-    assert.deepEqual(await host.call('ChannelTerminalBusy', [made.cap]), { state: 'idle' });
+    assert.deepEqual(await host.call('ChannelTerminalBusy', [made.cap]), IDLE);
     host.type('t', 'loop\r');
     await page.until('the start', () => page.marks.some((mark) => mark.kind === 'command-start'));
     assert.deepEqual(
       await host.call('ChannelTerminalBusy', [made.cap]),
-      { state: 'busy' },
+      { state: 'busy', cause: 'command' },
       'a builtin loop: the shell holds the foreground and the shell said a command runs',
     );
     const record = await host.call('ChannelTerminalCommands', [made.cap]);
@@ -1699,7 +1700,7 @@ test(
     assert.equal(again.ready.busy.state, 'busy', 'a page that attaches while it runs is told so');
     host.type('t', '\u0003');
     await again.until('the end', () => again.marks.some((mark) => mark.kind === 'command-end'));
-    assert.deepEqual(await host.call('ChannelTerminalBusy', [made.cap]), { state: 'idle' });
+    assert.deepEqual(await host.call('ChannelTerminalBusy', [made.cap]), IDLE);
     // The other half: a start nobody proved (no nonce\'d line before it).
     host.append(
       't',
@@ -1708,7 +1709,7 @@ test(
     await again.until('the forged start', () =>
       again.bytes().toString('latin1').includes('printed a start'),
     );
-    assert.deepEqual(await host.call('ChannelTerminalBusy', [made.cap]), { state: 'idle' });
+    assert.deepEqual(await host.call('ChannelTerminalBusy', [made.cap]), IDLE);
   },
 );
 

@@ -173,9 +173,6 @@ function nativeConsentBuild(): Plugin {
 const componentTests = [
   'ui-next/**/*.{spec,test}.{ts,tsx}',
   'consent-ui/**/*.{spec,test}.{ts,tsx}',
-  'packages/omniviewdev-runtime/src/telemetry/**/*.{spec,test}.{ts,tsx}',
-  'packages/omniviewdev-runtime/src/hooks/connection/useConnectionMetadata.test.tsx',
-  'packages/omniviewdev-runtime/src/hooks/connection/useConnections.test.tsx',
 ];
 
 // The files that stay in the `forks` pool, each with its reason. Vitest starts the files of a project in the order of the project names, so these start before everything in `vm`.
@@ -197,10 +194,6 @@ const domainTests = [
   'ui-next/shell/core/**/*.test.ts',
   'ui-next/shell/*/core/**/*.test.ts',
   'ui-next/plugins/contract/**/*.test.ts',
-  'packages/omniviewdev-runtime/src/ui/bundle/**/*.test.ts',
-  'packages/omniviewdev-runtime/scripts/contract-index.test.ts',
-  'packages/omniviewdev-runtime/scripts/css-tokens.test.ts',
-  'packages/omniviewdev-runtime/scripts/surface.test.ts',
 ];
 const browserSetup = ['./ui-next/test-setup.ts'];
 

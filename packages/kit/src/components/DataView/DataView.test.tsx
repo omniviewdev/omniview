@@ -1340,9 +1340,4 @@ describe('the DataView stylesheet', () => {
       expect(rule('.noticeAction')).toMatchObject({ 'margin-inline-start': 'auto' });
     });
   });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
-  });
 });

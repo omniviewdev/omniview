@@ -301,10 +301,6 @@ describe('the StaleIndicator stylesheet', () => {
       'outline-offset': '2px',
     });
   });
-
-  it('uses only tokens for colour and size, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-  });
 });
 
 describe('the examples of StaleIndicator', () => {

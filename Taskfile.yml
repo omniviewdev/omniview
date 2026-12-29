@@ -591,8 +591,8 @@ tasks:
   check:ui-lint:
     cmds:
       - pnpm lint
-      # The plugin-vocabulary guard of decision A13: it runs in CI inside the kit's whole test run, and here alone so that a lint run says so before a push.
-      - pnpm --filter @omniviewdev/kit exec vitest run lint/vocabulary.test.mjs
+      # The plugin-vocabulary guard of decision A13: a pull request runs it once, inside the kit's whole test run; here it runs alone, so that a local lint run says so before a push.
+      - test "$GITHUB_ACTIONS" = true || pnpm --filter @omniviewdev/kit exec vitest run lint/vocabulary.test.mjs
 
   check:ui-typecheck:
     cmds:

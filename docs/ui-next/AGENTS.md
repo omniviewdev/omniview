@@ -60,6 +60,7 @@ task dev:native-next PLUGIN_DIRS=<plugin checkout>   # macOS: the native app wit
 pnpm test ui-next                           # vitest on ui-next/**/*.{spec,test}.{ts,tsx} (5 tests); needs the kit built
 pnpm test                                   # what CI runs (146 files, 1,746 tests, 30 s)
 pnpm --filter @omniviewdev/kit run test    # the kit's own vitest, Vite 8 (140 tests); CI step "Kit contracts"
+pnpm --filter @omniviewdev/runtime run test  # the runtime's own vitest, the only run of its tests but the corpus one; CI job "C02 error transport corpus and runtime contract"
 
 # typecheck: what CI runs; `pnpm build` runs tsc on a root config that checks nothing
 pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.test.json --noEmit && pnpm --filter @omniviewdev/kit run typecheck   # task check:ui-typecheck (3 s)
