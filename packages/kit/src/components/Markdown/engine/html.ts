@@ -341,6 +341,10 @@ const PHRASING = new Set([
 export const isPhrasing = (node: DocumentNode): node is PhrasingContent =>
   PHRASING.has(node.type) || (node.type === 'element' && TAGS[node.tag] === 'inline');
 
+/** The tables that stand in each other. The words of one further inside stay, without its rows. */
+const MOST_TABLES = 2;
+const OF_TABLE = /^(?:caption|t(?:head|body|foot|r|h|d))$/;
+
 /**
  * The nodes with each `html` node among them turned into elements that hold what stands between their tags. `inline`: they stand in a line of
  * text, where only a tag that can stand in one is an element and the content of any other is drawn without it.
@@ -354,6 +358,8 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     | undefined;
   /** The columns that are taken in the row of each table that is open, and the cells of rows above that reach into it. */
   const grids: Array<{ used: number; reaching: Array<{ columns: number; rows: number }> }> = [];
+  /** The tables in it that are left out: a browser measures the words of a cell again for each table around it. */
+  let skipped = 0;
   const into = () => open.at(-1)?.children ?? root;
   const closeTo = (index: number) => {
     for (const { tag } of open.splice(index)) {
@@ -472,6 +478,16 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
   };
 
   const start = (name: string, source: string) => {
+    if (name === 'table' && grids.length >= MOST_TABLES) {
+      skipped += 1;
+      return;
+    }
+
+    if (skipped > 0 && OF_TABLE.test(name)) {
+      add({ type: 'text', value: ' ' });
+      return;
+    }
+
     const isCell = name === 'td' || name === 'th';
     if (isCell && (grids.at(-1)?.used ?? 0) >= WIDEST) {
       // What the row holds beyond its last column goes on in that column.
@@ -565,6 +581,8 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
         } else {
           start(token.name, token.source);
         }
+      } else if (skipped > 0 && (token.name === 'table' || OF_TABLE.test(token.name))) {
+        skipped -= token.name === 'table' ? 1 : 0;
       } else {
         const index = open.findLastIndex(({ tag }) => tag === token.name);
         if (index >= 0) {

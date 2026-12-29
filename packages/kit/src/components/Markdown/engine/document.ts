@@ -584,10 +584,12 @@ export class MarkdownDocument {
     }
 
     for (const key of [name, name.toLowerCase()]) {
-      const id = cutName(key);
-      const heading = this.#index.places.get(id) ?? this.#tail.places.get(id);
-      if (heading !== undefined) {
-        return { key: `h-${id}`, block: heading };
+      // A second heading of a long name has one that is longer than the cut.
+      for (const id of [key, cutName(key)]) {
+        const heading = this.#index.places.get(id) ?? this.#tail.places.get(id);
+        if (heading !== undefined) {
+          return { key: `h-${id}`, block: heading };
+        }
       }
 
       const element = this.#index.names.get(key) ?? this.#tail.names.get(key);

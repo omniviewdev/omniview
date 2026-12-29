@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MarkdownDocument, type Block, type Snapshot } from './document';
-import { namesIn, walk } from './parse';
+import type { DocumentNode } from './html';
+import { namesIn, textOf, walk } from './parse';
 import { settle } from './settle';
 
 const blocksOf = ({ groups }: Snapshot): readonly Block[] =>
@@ -365,8 +366,29 @@ it('parses blocks that are drawn together as it does each alone', () => {
 it('finds a heading with a long name by that name, and no element with one', () => {
   const name = 'a'.repeat(400);
   const document = new MarkdownDocument();
-  document.read(`# ${name}\n\n<a name="b${name}">x</a>\n\n<a name="c">y</a>`, false);
+  const { headings } = document.read(
+    `# ${name}\n\n<a name="b${name}">x</a>\n\n<a name="c">y</a>\n\n# ${name}`,
+    false,
+  );
+  expect(document.placeOf(headings[1]!.id)).toEqual({ key: `h-${headings[1]!.id}`, block: 3 });
   expect(document.placeOf(name)).toEqual({ key: `h-${'a'.repeat(256)}`, block: 0 });
   expect(document.placeOf(`b${name}`)).toBeUndefined();
   expect(document.placeOf('c')?.key).toBe('n-c');
+});
+
+it('draws two tables in each other, and only the words of one further inside', () => {
+  const document = new MarkdownDocument();
+  const table = (inside: string) => `<table><tr><td>a${inside}</td><td>b</td></tr></table>`;
+  const [block] = blocksOf(document.read(`${table(table(table(table(''))))} end`, false));
+  const nodes = document.nodesOf(block!);
+  const count = (some: readonly DocumentNode[], tag: string): number =>
+    some.reduce(
+      (sum, node) =>
+        sum +
+        (node.type === 'element' && node.tag === tag ? 1 : 0) +
+        ('children' in node ? count(node.children, tag) : 0),
+      0,
+    );
+  expect([count(nodes, 'table'), count(nodes, 'td')]).toEqual([2, 4]);
+  expect(textOf(nodes).replaceAll(/\s+/g, ' ')).toBe('aa a a b bbb end');
 });
