@@ -1449,6 +1449,7 @@ describe('whether two routes are one page, with other filters at most', () => {
           all: custom({ scope: 'plugin', layout: 'pane' }),
           unsaid: custom({ scope: 'plugin', layout: 'frame' }),
           about: custom({ scope: 'plugin', subject: 'id' }),
+          several: custom({ layout: 'pane', pageParams: ['kind'] }),
           object: custom({
             definition: {
               kind: 'Cog',
@@ -1473,6 +1474,24 @@ describe('whether two routes are one page, with other filters at most', () => {
       ['unsaid', { a: '1' }],
       ['unsaid', { a: '2' }],
       false,
+    ],
+    [
+      'two lists of a page that has several',
+      ['several', { ...north, kind: 'a' }],
+      ['several', { ...north, kind: 'b' }],
+      false,
+    ],
+    [
+      'the first list of a page that has several, which its address need not name, and another',
+      ['several', north],
+      ['several', { ...north, kind: 'b' }],
+      false,
+    ],
+    [
+      'one of its lists and a filter of it',
+      ['several', { ...north, kind: 'a' }],
+      ['several', { ...north, kind: 'a', q: 'x' }],
+      true,
     ],
     ['two connections that a page is about', ['about', { id: 'a' }], ['about', { id: 'b' }], false],
     ['one of them', ['about', { id: 'a' }], ['about', { id: 'a', tab: 'x' }], true],

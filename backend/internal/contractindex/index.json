@@ -1733,12 +1733,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 29,
+      "revision": 30,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:0afc74b0ef2818819d40a601558b4f8594102e53070a6b23fbe2d18d80f33020",
+      "digest": "sha256:561d8b2428008678190118a4339b35e479bfecd2b5ef0f80a80e859f7edd1ebc",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",

@@ -302,8 +302,8 @@ export function placeOf(plugins: PluginSource, route: Route): string | undefined
 }
 
 /**
- * Whether two routes are one page of a plugin in one connection, about one thing, so that only its filters or the part of it that is shown differ (`Context.samePage` of the tab model). A page says what it is about with its `definition` or its `subject`; the host's schema pages are
- * about the type and the object that their route names. Of a page that says neither, the parameters are filters where it is a list: a custom page is one where it fills its pane as a data view does (`layout: 'pane'`). Of any other nobody knows what its parameters name, so it is never said to be the same. A page of the host, and one of a plugin that has not loaded, is never said to be the same.
+ * Whether two routes are one page of a plugin in one connection, about one thing, so that only its filters or the part of it that is shown differ (`Context.samePage` of the tab model). A page says what it is about with its `definition`, its `subject` or its `pageParams`; the host's schema pages are
+ * about the type and the object that their route names. Of a page that says none of them, the parameters are filters where it is a list: a custom page is one where it fills its pane as a data view does (`layout: 'pane'`). Of any other nobody knows what its parameters name, so it is never said to be the same. A page of the host, and one of a plugin that has not loaded, is never said to be the same.
  */
 export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boolean {
   if (
@@ -335,6 +335,7 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
     page.kind === 'custom' &&
     page.definition === undefined &&
     about === undefined &&
+    page.pageParams === undefined &&
     page.layout !== 'pane'
   ) {
     return false;
@@ -342,7 +343,10 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
 
   return (
     placeOf(plugins, a) === placeOf(plugins, b) &&
-    (about === undefined || a.params[about] === b.params[about])
+    (about === undefined || a.params[about] === b.params[about]) &&
+    (page.kind !== 'custom' ||
+      page.pageParams === undefined ||
+      page.pageParams.every((name) => a.params[name] === b.params[name]))
   );
 }
 

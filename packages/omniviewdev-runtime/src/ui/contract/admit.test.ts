@@ -1657,7 +1657,7 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     const definitionOf: Loose = { ...(widget.definition as Loose) };
     const owned: ReadonlyArray<readonly [object, readonly string[]]> = [
       [read, ['pages', 'home', 'landing']],
-      [widgets, ['kind', 'scope', 'subject', 'resourceType', 'definition']],
+      [widgets, ['kind', 'scope', 'subject', 'pageParams', 'resourceType', 'definition']],
       [widget.definition as object, ['identity', 'list']],
       [definitionOf.identity as object, ['name', 'facets']],
     ];
@@ -2297,6 +2297,7 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
         widgets: page(),
         landing: customPage(),
         about: customPage({ title: 'Connection settings', subject: 'id' }),
+        several: customPage({ title: 'Gateways', layout: 'pane', pageParams: ['kind'] }),
         settings: customPage({ scope: 'connection', title: 'Settings', layout: 'pane' }),
       },
       landing: 'landing',
@@ -2516,6 +2517,16 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
   ])('refuses %s, in the words of its own member', (_name, landing, expected) => {
     expect(problemsOf(contribution({ pages: { widgets: page(), landing } }))).toEqual([expected]);
   });
+
+  it.each([[[]], [['list', '']], ['list'], [['connection']]])(
+    'refuses a custom page whose pageParams are %j: they name parameters of the route, and the connection is none',
+    (pageParams) => {
+      const landing = customPage({ pageParams });
+      expect(problemsOf(contribution({ pages: { widgets: page(), landing } }))).toEqual([
+        'pages.landing.pageParams is not a list of names of route parameters',
+      ]);
+    },
+  );
 
   it.each([
     ['a page the plugin does not have', 'gadgets', 'landing "gadgets" is not one of the pages'],
