@@ -3,6 +3,7 @@ import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { DataTable } from './DataTable';
+import { KERNED, NAME_CHARACTERS } from './faceWidths';
 import type { DataTableColumn } from './types';
 
 type Item = { readonly id: string; readonly name: string };
@@ -166,35 +167,50 @@ describe('the stems of a column that says its texts', () => {
   });
 });
 
-// A name the estimate calls 231 px wide at 13 px, in a column of 200: what a canvas says of it is asked then, and only then.
+// A name the cautious estimate calls 231 px wide at 13 px, in a column of 200.
 const NEAR = `omni-${'n'.repeat(24)}`;
 
-// jsdom has no canvas and no fonts: a canvas of so many px a character, and a face that has arrived or not.
+// jsdom has no canvas and no fonts: a canvas of so many px a character, which sets `rf` further apart, and the kit's face, arrived or
+// not. Each test has a fallback of its own in the family list, so that none reads what another measured.
 const canvas = {
   perCharacter: 6,
+  kern: 0,
   font: '',
-  measureText: vi.fn<(text: string) => { width: number }>(),
+  measureText: vi.fn<(this: { font: string }, text: string) => { width: number }>(),
 };
-canvas.measureText.mockImplementation((text) => ({ width: text.length * canvas.perCharacter }));
-
-// The table measures other words with its canvas too (its headers): these are the names.
+canvas.measureText.mockImplementation((text) => ({
+  width: text.length * canvas.perCharacter + (text === 'rf' ? canvas.kern : 0),
+}));
+let tests = 0;
+/** The calls that read a face: one character or one pair. The table measures its headers with its canvas too. */
 const asked = () =>
-  canvas.measureText.mock.calls.map(([text]) => text).filter((text) => text.startsWith('omni-'));
+  canvas.measureText.mock.calls.filter(
+    ([text]) => (text.length === 1 && NAME_CHARACTERS.includes(text)) || KERNED.includes(text),
+  ).length;
 
 function measured({
-  ready = true,
+  status = 'loaded',
+  perCharacter = 6,
+  kern = 0,
   style = {},
-}: { ready?: boolean; style?: Record<string, string> } = {}) {
-  const face = { ready };
-  // jsdom says every element is in a monospace face.
-  const layout = laid({ fontFamily: 'Some Sans', ...style });
-  canvas.perCharacter = 6;
+}: { status?: string; perCharacter?: number; kern?: number; style?: Record<string, string> } = {}) {
+  // A test may lay out more than once: the spies of the last one go first.
+  vi.restoreAllMocks();
+  tests += 1;
+  const face = { family: '"Int UI Inter"', weight: '400', style: 'normal', status };
+  const layout = laid({
+    fontFamily: `"Int UI Inter", f${tests}`,
+    fontWeight: '400',
+    fontStyle: 'normal',
+    ...style,
+  });
+  Object.assign(canvas, { perCharacter, kern });
   canvas.measureText.mockClear();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as never);
   Object.defineProperty(document, 'fonts', {
     configurable: true,
     value: {
-      check: () => face.ready,
+      [Symbol.iterator]: () => [face][Symbol.iterator](),
       load: vi.fn().mockResolvedValue([]),
       ready: new Promise(vi.fn()),
       addEventListener: vi.fn(),
@@ -204,76 +220,102 @@ function measured({
   return { ...layout, face };
 }
 
-describe('the stems of a column near its room', () => {
+const cutOf = (names: readonly string[]) => {
+  const { container, unmount } = render(table(rowsOf(names)));
+  const cut = stems(container).every(Boolean);
+  unmount();
+  return cut;
+};
+
+describe("the stems of a column in the kit's face", () => {
   afterEach(() => {
     Reflect.deleteProperty(document, 'fonts');
   });
 
-  it('stay when the canvas says the widest name fits, though the estimate does not', () => {
+  it('stay when the sum of its characters fits, though the cautious estimate does not', () => {
     measured();
-    const { container } = render(table(rowsOf([NEAR, 'omni-a'])));
-    expect(stems(container)).toEqual([false, false]);
-    expect(asked()).toEqual([NEAR]);
+    expect(cutOf([NEAR, 'omni-a'])).toBe(false);
   });
 
-  it('give way when the name is within 3 px of the room, so that canvas and drawn text may differ', () => {
-    measured();
-    // 29 characters: 197 px fits a room of 200, 198.5 does not.
-    canvas.perCharacter = 198.5 / NEAR.length;
-    const { container } = render(table(rowsOf([`${NEAR.slice(0, -1)}m`, 'omni-a'])));
-    expect(stems(container)).toEqual([true, true]);
+  it('give way within 1.02 px of the room, and by a pair the face sets further apart', () => {
+    measured({ perCharacter: 196.5 / NEAR.length });
+    expect(cutOf([NEAR])).toBe(false);
+    measured({ perCharacter: 197.5 / NEAR.length });
+    expect(cutOf([NEAR])).toBe(true);
+    measured({ kern: 30 });
+    expect(cutOf([NEAR])).toBe(false);
+    expect(cutOf([`${NEAR.slice(0, -2)}rf`])).toBe(true);
   });
 
-  it('measure nothing for a name far too wide, or when more than 64 names would have to be', () => {
-    measured();
-    const far = render(table(rowsOf([`omni-${'n'.repeat(60)}`])));
-    expect(stems(far.container)).toEqual([true]);
-    far.unmount();
+  it('are decided by the widest name alone, however many rows come and go', () => {
+    const { room, resized } = measured();
+    const names = (count: number) =>
+      rowsOf(
+        Array.from({ length: count }, (_, index) => `omni-settlement-cron-28943-${1000 + index}`),
+      );
+    const { container, rerender } = render(table(names(62)));
+    const widths = new Set<boolean>();
+    for (let width = 150; width < 260; width += 1) {
+      room.width = width;
+      resized();
+      const decided = [62, 66, 62].map((count) => {
+        rerender(table(names(count)));
+        return stems(container)[0]!;
+      });
+      expect(new Set(decided).size).toBe(1);
+      widths.add(decided[0]!);
+    }
 
-    const many = render(
-      table(rowsOf(Array.from({ length: 65 }, (_, index) => `${NEAR.slice(0, -2)}${10 + index}`))),
-    );
-    expect(stems(many.container)).not.toContain(false);
-    expect(asked()).toEqual([]);
+    expect(widths.size).toBe(2);
   });
 
-  it('keep the estimate while the face has not arrived, until the width changes', () => {
-    const { face, room, resized } = measured({ ready: false });
-    const { container, rerender } = render(table(rowsOf([NEAR])));
+  it('use a face that arrives late from the next change of the width or the rows, and not before', () => {
+    const { face, room, resized } = measured({ status: 'loading' });
+    const rows = rowsOf([NEAR]);
+    const { container, rerender } = render(table(rows));
     expect(stems(container)).toEqual([true]);
-    face.ready = true;
+    expect(asked()).toBe(0);
+    face.status = 'loaded';
     resized();
-    rerender(table(rowsOf([NEAR, 'omni-a'])));
-    expect(stems(container)).toEqual([true, true]);
-    expect(asked()).toEqual([]);
+    expect(stems(container)).toEqual([true]);
 
     room.width = 210;
     resized();
+    expect(stems(container)).toEqual([false]);
+
+    room.width = 200;
+    rerender(table(rowsOf([NEAR, 'omni-a'])));
+    resized();
     expect(stems(container)).toEqual([false, false]);
   });
 
-  it('keep the estimate in a code face and with tabular figures', () => {
-    const faces: ReadonlyArray<Record<string, string>> = [
-      { fontFamily: 'Some Mono' },
+  it('keep the cautious estimate for a name with any other character', () => {
+    measured();
+    expect(cutOf([NEAR.replace('nn', '->')])).toBe(true);
+    expect(cutOf([`${NEAR.slice(0, -1)}é`])).toBe(true);
+    expect(cutOf([`${NEAR.slice(0, -1)}N`])).toBe(false);
+  });
+
+  it('keep it in any other family, a code face and tabular figures', () => {
+    const others: ReadonlyArray<Record<string, string>> = [
+      { fontFamily: 'Arial, "Int UI Inter"' },
+      { fontFamily: '"Int UI Mono", monospace' },
       { fontVariantNumeric: 'tabular-nums' },
     ];
-    for (const style of faces) {
+    for (const style of others) {
       measured({ style });
-      const { container, unmount } = render(table(rowsOf([`${NEAR.slice(0, -6)}`, NEAR])));
-      expect(stems(container)).toEqual([true, true]);
-      expect(asked()).toEqual([]);
-      unmount();
-      vi.restoreAllMocks();
-      vi.unstubAllGlobals();
+      expect(cutOf([NEAR])).toBe(true);
+      expect(asked()).toBe(0);
     }
   });
 
-  it('measure a name once, however the rows are patched', () => {
+  it('measure each character once for a face, and no name', () => {
     measured();
-    const first = `${NEAR.slice(0, -1)}a`;
-    const { container, rerender } = render(table(rowsOf([first, 'omni-a'])));
-    rerender(table(rowsOf([first, 'omni-b', `${NEAR.slice(0, -1)}b`])));
+    const { container, rerender } = render(table(rowsOf([NEAR])));
+    const once = asked();
+    expect(once).toBe(NAME_CHARACTERS.length + KERNED.length);
+    rerender(table(rowsOf([NEAR, 'omni-b', `${NEAR}b`])));
     expect(stems(container)).toEqual([false, false, false]);
-    expect(asked()).toEqual([first, `${NEAR.slice(0, -1)}b`]);
+    expect(asked()).toBe(once);
   });
 });

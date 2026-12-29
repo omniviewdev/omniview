@@ -3,26 +3,26 @@ import { nameEms } from '../MiddleEllipsis/nameWidth';
 import { NO_CUTS, type StemCuts } from '../MiddleEllipsis/stemCuts';
 import type { DataTableColumn } from './types';
 import type { NestEntry } from './useNestRows';
-import { allFit, faceOf, type Face, type Over } from './stemExact';
+import { advancesOf, faceOf, summedWidth, type Advances, type Face } from './faceWidths';
 import type { SortedRow } from './useRowModel';
 
 /** The levels a nested table indents (`Row.tsx`). */
 const INDENTS = 6;
 
+/** How a column's names are reckoned: by the sums of a face, or, without them, by the cautious estimate at a size. */
+type Reckoning = {
+  readonly size: number;
+  readonly code: boolean;
+  readonly advances: Advances | undefined;
+};
+
 type Widest = {
   readonly id: string;
   /** The cell's place in its row. */
   readonly slot: number;
-  /** By levels of indent: the widest name, in ems, in a proportional face and in a code face. */
-  readonly ems: ReadonlyArray<readonly [ui: number, code: number]>;
+  /** By levels of indent: the widest name in px. Worked out once for a reckoning, in one pass over the rows. */
+  readonly widths: (by: Reckoning) => readonly number[];
   readonly declared: number;
-  /** The names a canvas could be asked about: those the estimate puts over `room`, at most `most` of them. Undefined with more, or for names of several runs, which may have faces of their own. */
-  readonly over: (
-    room: number,
-    size: number,
-    step: number,
-    most: number,
-  ) => readonly Over[] | undefined;
 };
 
 /** What a column's room hangs on beside its width, read once from a drawn cell for a size of text. */
@@ -34,23 +34,26 @@ type Chrome = {
   /** The widest of what stands beside a name. */
   readonly mark: number;
   readonly step: number;
-  /** The names' face, where all drawn names have one that a canvas can be told of. */
+  /** The names' face, where all drawn names have one whose sums hold. */
   readonly face: Face | undefined;
 };
 
-type Estimate = { readonly name: string; readonly ui: number; readonly code: number };
+type Width = { readonly name: string; readonly by: Reckoning; readonly width: number };
 
-/** The estimate of a row's name, by the row: a patch of a long list works out the names that changed and no other. */
-type Estimates = Map<string, WeakMap<WeakKey, Estimate>>;
+/** The width of a row's name, by the row: a patch of a long list works out the names that changed and no other. */
+type Known = Map<string, WeakMap<WeakKey, Width>>;
 
-/** The widest name of each column that says its texts, in one pass over all its rows. */
+const widthOf = (name: string, { size, code, advances }: Reckoning) =>
+  (advances === undefined ? undefined : summedWidth(name, advances)) ?? nameEms(name, code) * size;
+
+/** Each column that says its texts, and how its widest name is found. */
 function widestOf<TRow>(
   columns: ReadonlyArray<DataTableColumn<TRow>>,
   rows: ReadonlyArray<SortedRow<TRow>>,
   nest: ReadonlyArray<NestEntry<TRow>> | undefined,
   identity: number,
   lead: number,
-  estimates: Estimates,
+  names: Known,
 ): readonly Widest[] {
   const widest: Widest[] = [];
   columns.forEach((column, position) => {
@@ -59,64 +62,45 @@ function widestOf<TRow>(
       return;
     }
 
-    const ems: Array<[number, number]> = [];
-    let known = estimates.get(column.id);
+    let known = names.get(column.id);
     if (known === undefined) {
-      estimates.set(column.id, (known = new WeakMap()));
+      names.set(column.id, (known = new WeakMap()));
     }
 
-    const levelOf = (index: number) =>
-      Math.min((position === identity ? (nest?.[index]?.level ?? 1) : 1) - 1, INDENTS);
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index]!.original;
-      const said = read(row);
-      const name = typeof said === 'string' ? said : said.map((run) => run.text).join(' ');
-      const keyed = typeof row === 'object' && row !== null ? (row as WeakKey) : undefined;
-      let estimate = keyed === undefined ? undefined : known.get(keyed);
-      if (estimate?.name !== name) {
-        estimate = { name, ui: nameEms(name), code: nameEms(name, true) };
-        if (keyed !== undefined) {
-          known.set(keyed, estimate);
-        }
-      }
-
-      const under = levelOf(index);
-      const held = (ems[under] ??= [0, 0]);
-      held[0] = Math.max(held[0], estimate.ui);
-      held[1] = Math.max(held[1], estimate.code);
-    }
-
+    let last: readonly [Reckoning, readonly number[]] | undefined;
     widest.push({
       id: column.id,
       slot: position + lead,
-      ems,
       declared: (column.lead ?? 0) + (column.trail ?? 0),
-      over: (room, size, step, most) => {
-        const names: Over[] = [];
-        for (let index = 0; index < rows.length; index += 1) {
-          const row = rows[index]!.original;
-          const under = levelOf(index);
-          // The pass above kept the estimate of every row that is an object.
-          const kept = typeof row === 'object' && row !== null ? known.get(row) : undefined;
-          if (kept !== undefined && kept.ui * size + under * step <= room) {
-            continue;
-          }
-
-          const said = read(row);
-          if (typeof said !== 'string') {
-            return undefined;
-          }
-
-          if (nameEms(said) * size + under * step > room) {
-            if (names.length === most) {
-              return undefined;
-            }
-
-            names.push({ name: said, under });
-          }
+      widths: (by) => {
+        if (last?.[0] === by) {
+          return last[1];
         }
 
-        return names;
+        const widths: number[] = [];
+        for (let index = 0; index < rows.length; index += 1) {
+          const row = rows[index]!.original;
+          const said = read(row);
+          // Runs may have faces of their own, which no sum of one face holds for.
+          const runs = typeof said !== 'string';
+          const name = runs ? said.map((run) => run.text).join(' ') : said;
+          const keyed = typeof row === 'object' && row !== null ? (row as WeakKey) : undefined;
+          let found = keyed === undefined ? undefined : known.get(keyed);
+          if (found?.name !== name || found.by !== by) {
+            const width = runs ? nameEms(name, by.code) * by.size : widthOf(name, by);
+            found = { name, by, width };
+            if (keyed !== undefined) {
+              known.set(keyed, found);
+            }
+          }
+
+          const level = position === identity ? (nest?.[index]?.level ?? 1) : 1;
+          const under = Math.min(level - 1, INDENTS);
+          widths[under] = Math.max(widths[under] ?? 0, found.width);
+        }
+
+        last = [by, widths];
+        return widths;
       },
     });
   });
@@ -232,17 +216,19 @@ export function useStemCuts<TRow>(
   lead: number,
   drawn: boolean,
 ): StemCuts {
-  const [estimates] = useState<Estimates>(() => new Map());
+  const [names] = useState<Known>(() => new Map());
+  // One object for each way of reckoning, so that what was worked out for it is known to hold.
+  const [reckonings] = useState(() => new Map<Advances | string, Reckoning>());
   const widest = useMemo(
-    () => widestOf(columns, rows, nest, identity, lead, estimates),
-    [columns, rows, nest, identity, lead, estimates],
+    () => widestOf(columns, rows, nest, identity, lead, names),
+    [columns, rows, nest, identity, lead, names],
   );
   const [cuts, setCuts] = useState(NO_CUTS);
   const latest = useRef(widest);
   const chrome = useRef(new Map<string, Chrome>());
   const widths = useRef(new Map<string, number>());
-  /** The width and size of text at which a column was judged before its face had arrived: there the estimate stands. */
-  const early = useRef(new Map<string, string>());
+  /** Where a column was judged before its face had arrived: there, and for those rows, the cautious answer stands. */
+  const early = useRef(new Map<string, readonly [at: string, rows: Widest]>());
   const judge = useRef((_resized: boolean): StemCuts | undefined => undefined);
 
   // Declared first, so that the effects below judge by this render's columns.
@@ -254,7 +240,8 @@ export function useStemCuts<TRow>(
       }
 
       const next = new Map<string, boolean>();
-      for (const { id, slot, ems, declared, over } of latest.current) {
+      for (const column of latest.current) {
+        const { id, slot, declared } = column;
         let width = resized ? undefined : widths.current.get(id);
         if (width === undefined) {
           width = region.querySelector(`thead th:nth-child(${slot + 1})`)?.clientWidth ?? 0;
@@ -275,21 +262,27 @@ export function useStemCuts<TRow>(
 
         const room = width - read.inset - Math.max(read.mark, declared);
         const { size, step, code, face } = read;
-        let widest = 0;
-        ems.forEach(([ui, mono], under) => {
-          widest = Math.max(widest, (code ? mono : ui) * size + under * step);
-        });
-        let cut = widest > room;
-        if (cut && face !== undefined) {
+        let advances = face === undefined ? undefined : advancesOf(face);
+        if (face !== undefined) {
           const at = `${width}/${size}`;
-          if (!document.fonts?.check(face.font)) {
-            early.current.set(id, at);
-          } else if (early.current.get(id) !== at) {
-            cut = !allFit((most) => over(room, size, step, most), widest, room, step, face);
+          const held = early.current.get(id);
+          if (advances === undefined) {
+            early.current.set(id, [at, column]);
+          } else if (held?.[0] === at && held[1] === column) {
+            advances = undefined;
           }
         }
 
-        next.set(id, cut);
+        const key = advances ?? `${size} ${code}`;
+        let by = reckonings.get(key);
+        if (by === undefined) {
+          reckonings.set(key, (by = { size, code, advances }));
+        }
+
+        next.set(
+          id,
+          column.widths(by).some((name, under) => name + under * step > room),
+        );
       }
 
       return next;
