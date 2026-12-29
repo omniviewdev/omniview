@@ -52,7 +52,8 @@ const FIELDS = {
 // Each names another change.
 const LINKS = ['fixes', 'replaces', 'removes'];
 
-const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// The second part names devices: Windows makes no file of that name.
+const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 // The line names a picture by its bytes and never holds one: "time.webp 1500x941 78514 sha256:8b8d…"
 const MEDIA = /^([\w-]+\.webp) (\d+)x(\d+) (\d+) sha256:([0-9a-f]{64})$/;
@@ -132,18 +133,37 @@ const OTHER_MARKDOWN = [
   [/^#{1,6}\s/m, 'a heading'],
   [/^\s*(?:```|~~~)/m, 'a code block'],
   [/^\s*[|>]/m, 'a table or a quote'],
-  [/\]\(/, 'a link or a picture'],
+  [/^(?: {4}|\t)\S/m, 'a line that is moved in, which is a code block'],
+  [/^\s*(?:(?:[-_*]\s*){3,}|=+)$/m, 'a line of marks'],
+  [/\]\(|\]\[|^\s*\[[^\]\n]+\]:|\bhttps?:\/\//im, 'a link or a picture'],
+];
+// The same, looked for outside of `code`.
+const OTHER_MARKS = [
+  [/(?:^|[^*\w])\*[^*\s](?:[^*\n]*[^*\s])?\*(?![*\w])/, 'words in *one star*'],
+  [/(?:^|[^\w])_[^_\s](?:[^_\n]*[^_\s])?_(?!\w)|__/, 'words in _underscores_'],
+  [/~~|(?:^|[^\w~])~[^~\s](?:[^~\n]*[^~\s])?~(?![\w~])/, 'struck words'],
+  [/\bwww\.\w|[\w.+-]+@[\w-]+\.\w/i, 'an address, which GitHub makes a link'],
+  [/\\[!-/:-@[-`{-~]/, 'a \\, which GitHub takes away'],
+  [/&(?:#x?[\da-f]+|[a-z]\w+);/i, 'an HTML entity'],
 ];
 function prose(name, text) {
   const words = text.replace(/`[^`\n]+`/g, '');
-  const found = OTHER_MARKDOWN.find(([rule]) => rule.test(text))?.[1];
+  const found =
+    OTHER_MARKDOWN.find(([rule]) => rule.test(text))?.[1] ??
+    OTHER_MARKS.find(([rule]) => rule.test(words))?.[1];
   return [
     ...(found
       ? [`${name} has ${found}: write sentences, with names in **bold** and \`code\``]
       : []),
+    ...(/\*\*[^*\n]*`[^*\n]*\*\*/.test(text.replace(/\*\*[^*\n`]*\*\*/g, ''))
+      ? [`${name} has \`code\` in **bold**: write one of them`]
+      : []),
     ...(words.includes('`') ? [`${name} has a \` that is not closed`] : []),
     ...((words.match(/\*\*/g) ?? []).length % 2 === 1
       ? [`${name} has a ** that is not closed`]
+      : []),
+    ...(/(?:^|[^\w`/.])@[a-z\d]/im.test(words)
+      ? [`${name} has an "@": GitHub would tell that person. Put it in backticks`]
       : []),
     ...(/<[a-z!/]/i.test(words)
       ? [`${name} has "<": GitHub reads it as HTML. Put it in backticks`]
@@ -157,7 +177,7 @@ export function lint(entry, areas) {
   const title = entry.title ?? '';
   const words = [title, entry.body, entry.action, entry.instead].filter(Boolean).join('\n');
   if (!NAME.test(entry.id))
-    out.push('the file name is lowercase words with hyphens, such as topology-history.md');
+    out.push('the name is lowercase words with hyphens, such as topology-history');
   for (const key of ['kind', 'area', 'title']) if (!entry[key]) out.push(`${key} is missing`);
   if (areas && entry.area && !Object.hasOwn(areas, entry.area))
     out.push(
@@ -170,8 +190,11 @@ export function lint(entry, areas) {
   if (title.endsWith('.')) out.push('title has no full stop');
   if (COMMIT_SUBJECT.test(title))
     out.push('title reads as a commit subject: name the feature as the app does');
-  for (const key of ['title', 'body', 'action', 'instead'])
+  for (const key of ['title', 'body', 'action', 'instead', 'alt', 'metric'])
     if (entry[key]) out.push(...prose(key === 'body' ? 'the text' : key, entry[key]));
+  // A key can be a backtick or a bracket.
+  if (/\]\(|<[a-z!/]|\bhttps?:|\bwww\./i.test(entry.keys ?? ''))
+    out.push('keys are keys, such as "⌘⇧F / Ctrl+Shift+F"');
   if (/[*`]/.test(title)) out.push('title is plain words, with no ** and no `');
   if (/#\d{2,}\b/.test(words))
     out.push('leave pull request numbers out: people who use Omniview do not know them');
@@ -263,6 +286,11 @@ export function load(dir) {
       continue;
     }
     const about = join(dir, version, 'release.json');
+    if (version !== 'next' && !existsSync(about))
+      problems.push({
+        where: join(dir, version),
+        text: 'was not made by a release: `node scripts/changes.mjs prepare` does that. Move its files to next/',
+      });
     let release = {};
     try {
       release = readRelease(about);
@@ -274,7 +302,7 @@ export function load(dir) {
     for (const file of readdirSync(join(dir, version)).sort()) {
       const where = join(dir, version, file);
       // next/.gitkeep keeps the folder when a release takes all of it: without it Git reads that as a rename, and puts the next change into the release that is out.
-      if (file === 'release.json' || file.startsWith('.')) continue;
+      if (file === 'release.json' || (file.startsWith('.') && !file.endsWith('.md'))) continue;
       if (!file.endsWith('.md')) {
         problems.push({
           where,
@@ -299,7 +327,7 @@ export function load(dir) {
       if (before)
         problems.push({
           where: join(dir, version, `${name}.md`),
-          text: `"${name}" is already the name of a change in ${before}: take another`,
+          text: `"${name}" was told in ${before}. If this is the same change, delete this file. If not, give it another name`,
         });
     }
   }
@@ -319,7 +347,7 @@ export function load(dir) {
 // --- does a change say what it is? -------------------------------------------------------------------------------------
 
 // A type that says a person notices nothing. With `!` it does ask: somebody has to do something.
-const QUIET_TYPE = /^(?:test|docs|build|ci|chore|refactor|style|revert)(?:\([^)]*\))?:/;
+const QUIET_TYPE = /^(?:test|docs|build|ci|chore|refactor|style)(?:\([^)]*\))?:/;
 // Paths of the project itself: whatever changes there, nobody who uses Omniview or writes a plugin notices.
 const QUIET_PATH = [
   /^(?:\.github|\.agents|\.claude|docs|scripts|bench|perf|fixtures|evidence|build\/ci)\//,

@@ -7,8 +7,17 @@
 //
 // Repo guard runs `check` and `size` with nothing installed but Node and Git.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
@@ -112,7 +121,20 @@ async function pullRequest(env) {
   return pull;
 }
 
-function add(root, name, fields) {
+/** `since` names a release, and the next one is none yet: a fix of a fault that no release had is told to nobody. */
+function notOut(root, releases, change) {
+  const { since } = change;
+  const latest = newest(releases);
+  if (since === undefined || latest === '<version>' || !/^\d+\.\d+\.\d+/.test(since)) return [];
+  return compareVersions(since, latest) <= 0 || isOut(root, since)
+    ? []
+    : [
+        `since is the first release that had the fault, and ${since} is not out: the newest is ${latest}. If no release had it, it is no news`,
+      ];
+}
+
+function add(root, given, fields) {
+  const name = given.replace(/\.md$/, '');
   const dir = join(root, '.changes');
   const { body = '', ...front } = fields;
   const file = join(dir, 'next', `${name}.md`);
@@ -129,6 +151,7 @@ function add(root, name, fields) {
   const all = [
     ...problems,
     ...(entry ? lint(entry, readAreas(dir)) : []),
+    ...(entry ? notOut(root, releases, entry) : []),
     ...(told ? [`"${name}" is already the name of a change in ${told}: take another`] : []),
     ...['fixes', 'replaces', 'removes']
       .filter((key) => entry?.[key] && !names.has(entry[key]))
@@ -154,7 +177,8 @@ function intoReleased(root, base) {
     git(root, ['diff', '--name-status', '--no-renames', '-z', base, 'HEAD', '--', '.changes']),
   );
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [, version, name] = /^\.changes\/(\d[^/]*)\/([^/]+)\.md$/.exec(fields[i + 1]) ?? [];
+    const [, version, name] =
+      /^\.changes\/(\d[^/]*)\/([^/]+\.md|release\.json)$/.exec(fields[i + 1]) ?? [];
     if (version !== undefined)
       touched.set(version, [...(touched.get(version) ?? []), { name, status: fields[i] }]);
   }
@@ -168,10 +192,10 @@ function intoReleased(root, base) {
       revision(readFileSync(join(root, about), 'utf8')) >
         revision(git(root, ['show', `${base}:${about}`]));
     return files.flatMap(({ name, status }) => {
-      const file = `.changes/${version}/${name}.md`;
+      const file = `.changes/${version}/${name}`;
       if (status === 'A')
         return [
-          `${file}: ${version} is out, so this would be told to nobody: git mv ${file} .changes/next/${name}.md`,
+          `${file}: ${version} is out, so this would be told to nobody: git mv ${file} .changes/next/${name}`,
         ];
       return raised
         ? []
@@ -182,11 +206,49 @@ function intoReleased(root, base) {
   });
 }
 
-async function check(root, { base }, env) {
+/** Everything that is wrong with the change files, one line each. */
+function problemsOf(root) {
   const { releases, problems } = load(join(root, '.changes'));
-  for (const { where, text } of problems)
-    console.error(`${where.replace(`${root}/`, '')}: ${text}`);
-  if (problems.length > 0) return 1;
+  const waiting = releases.find(({ version }) => version === 'next')?.changes ?? [];
+  return {
+    releases,
+    problems: [
+      ...problems.map(({ where, text }) => `${where.replace(`${root}/`, '')}: ${text}`),
+      ...waiting.flatMap((change) =>
+        notOut(root, releases, change).map((text) => `.changes/next/${change.id}.md: ${text}`),
+      ),
+    ],
+  };
+}
+
+/** What was wrong in `base` already: two pull requests that are right alone can break main together, and the next one is not to blame. */
+function problemsBefore(root, base) {
+  const copy = mkdtempSync(join(tmpdir(), 'changes-'));
+  try {
+    for (const path of list(
+      git(root, ['ls-tree', '-r', '-z', '--name-only', base, '--', '.changes']),
+    )) {
+      mkdirSync(dirname(join(copy, path)), { recursive: true });
+      writeFileSync(join(copy, path), git(root, ['show', `${base}:${path}`]));
+    }
+    return new Set(problemsOf(copy).problems);
+  } catch {
+    return new Set();
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+async function check(root, { base }, env) {
+  const { releases, problems } = problemsOf(root);
+  const before = problems.length > 0 && base !== undefined ? problemsBefore(root, base) : new Set();
+  const own = problems.filter((problem) => !before.has(problem));
+  for (const problem of own) console.error(plain(problem));
+  if (own.length > 0) return 1;
+  for (const problem of problems)
+    console.log(
+      `::warning title=Change files::Not from this change, but it stops the next release. ${plain(problem)}`,
+    );
   const count = releases.reduce((sum, { changes }) => sum + changes.length, 0);
   console.log(`changes: ok (${count} in ${releases.length} releases)`);
   const pull = await pullRequest(env);
@@ -250,6 +312,11 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
     } else if (flag[2] !== undefined) fields[flag[1]] = flag[2];
     else fields[flag[1]] = rest[(i += 1)] ?? '';
   }
+  const usage = `usage: ${CLI} add <name> --kind ... | check [--base <ref>] | size --base <ref>`;
+  if (command !== 'add' && 'help' in fields) {
+    console.log(usage);
+    return 0;
+  }
   const at = fields.root ? resolve(fields.root) : root;
   delete fields.root;
   try {
@@ -268,9 +335,9 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
     }
     if (command === 'check') return await check(at, fields, env);
     if (command === 'size') return size(at, fields);
-    throw new Error(
-      `usage: ${CLI} add <name> --kind ... | check [--base <ref>] | size --base <ref>`,
-    );
+    if (command !== 'help' && command !== '--help') throw new Error(usage);
+    console.log(usage);
+    return 0;
   } catch (error) {
     console.error(error.message);
     return 1;

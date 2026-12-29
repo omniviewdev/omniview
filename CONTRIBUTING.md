@@ -107,7 +107,7 @@ The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.
 - **Say "new" or "added" only if the last stable release didn't have it.** List a bug fix only if people on that release could have the bug.
 - **List each removed feature with its alternative**, and each breaking change with what to do about it.
 - **Spell names of pages, buttons and settings as the app does.**
-- **Put pictures in `.github/release-notes/<tag>/`**, with invented data and alt text. Link them by the raw URL of the tag, so that they keep working. The links work once the tag exists.
+- **Put pictures in `.github/release-notes/<tag>/`**, with invented data and alt text. Link them by the raw URL of the tag, so that they keep working. The links work once the tag exists. Repo guard counts them as large files: give each a line in `.changes/large-files.json` with the reason.
 - **Link the full changelog** at the top: `https://github.com/omniviewdev/omniview/compare/<previous tag>...<tag>`.
 
 Check every sentence against the build that is released.

@@ -43,7 +43,7 @@ const DESCRIPTION = (
 ${change === undefined ? '' : `\nChange: ${change}\n`}`;
 
 /** The checks for what changed, most of them too slow to run here. Each is a rule of AGENTS.md or docs/ui-next/AGENTS.md. `has` says whether a folder is there and has tests. */
-export function checksFor(paths, has = () => true) {
+export function checksFor(paths, has = () => true, moduleOf = () => undefined) {
   const any = (rule) => paths.some((path) => rule.test(path) && !path.endsWith('.md'));
   const folder = (path) => path.split('/').slice(0, -1).join('/');
   const packages = new Set(
@@ -53,6 +53,12 @@ export function checksFor(paths, has = () => true) {
       .filter((at) => has(at, 'go')),
   );
   const out = [];
+  // A module of its own is no package of this one.
+  const modules = new Set([...packages].map((at) => moduleOf(at)).filter(Boolean));
+  for (const at of modules) {
+    out.push(`(cd ${sh(at)} && GOWORK=off GOTOOLCHAIN=local go test -short ./...)`);
+    for (const inside of packages) if (moduleOf(inside) === at) packages.delete(inside);
+  }
   if (packages.size > 0)
     out.push(
       `GOWORK=off GOTOOLCHAIN=local go test -short ${packages.size > 8 ? './...' : [...packages].map((at) => `./${at}`).join(' ')}`,
@@ -84,6 +90,11 @@ const uncommitted = (root) =>
   records(git(root, ['status', '--porcelain', '--no-renames', '--untracked-files=all', '-z'])).map(
     (line) => ({ path: line.slice(3), untracked: line.startsWith('??') }),
   );
+
+const isRef = (root, name) =>
+  spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', name]).status === 0;
+/** What a pull request goes into. In the clone of a fork, `origin` is the fork, and may be behind. */
+const mainOf = (root) => (isRef(root, 'upstream/main') ? 'upstream/main' : 'origin/main');
 
 /** The branch below this one, where it stands on another that is not in `base`: a stacked pull request is compared with that. */
 function below(root, branch, base) {
@@ -128,13 +139,14 @@ function read(root, base, pending) {
         'HEAD',
       ]),
     );
+  // A commit that is folded into the one before it has no title of its own.
   const subjects = lines(
     git(root, ['log', '--reverse', '--no-merges', '--format=%s', `${from}..HEAD`]),
-  );
+  ).filter((title) => !/^(?:fixup|squash|amend)! /.test(title));
   const paths = changed('ACDMRT');
   const added = changeNames(changed('AM'));
   if (pending !== undefined) {
-    subjects.push(pending.title);
+    if (pending.title !== undefined) subjects.push(pending.title);
     const waiting = uncommitted(root).map(({ path }) => path);
     paths.push(...waiting);
     added.push(...changeNames(waiting));
@@ -202,7 +214,15 @@ function tidy(root, files, added) {
     const scripts = files.filter((path) =>
       /^(?:ui-next|consent-ui|bench|packages)\/.*\.(?:[cm]?[jt]sx?)$/.test(path),
     );
-    const failed = over(scripts, (some) => start(root, tool('oxlint'), ['--quiet', '--', ...some]));
+    const failed = over(scripts, (some) =>
+      start(root, tool('oxlint'), [
+        '--quiet',
+        // Generated files are not linted, and a change can have no others.
+        '--no-error-on-unmatched-pattern',
+        '--',
+        ...some,
+      ]),
+    );
     if (failed) todo.push(`Fix what the linter says:\n${said(failed)}`);
   }
   const go = files.filter((path) => path.endsWith('.go')).map((path) => `./${path}`);
@@ -222,9 +242,14 @@ function tidy(root, files, added) {
 }
 
 export function submit(root, { base: given } = {}) {
-  const base = given ?? 'origin/main';
-  if (spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', base]).status !== 0) {
-    console.log(`${base} is not here: git fetch origin ${sh(base.replace(/^origin\//, ''))}`);
+  const base = given ?? mainOf(root);
+  if (!isRef(root, base)) {
+    // A clone of one branch keeps no other one, so the fetch names where it goes. One with a part of the history can't say where a branch left main.
+    const isShallow = git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
+    const name = base.replace(/^origin\//, '');
+    console.log(
+      `${base} is not here: git fetch ${isShallow ? '--unshallow ' : ''}origin ${sh(name === base ? base : `+${name}:refs/remotes/${base}`)}`,
+    );
     return 1;
   }
   const state = read(root, base);
@@ -245,7 +270,7 @@ export function submit(root, { base: given } = {}) {
   const lower = given === undefined ? below(root, state.branch, base) : undefined;
   if (lower !== undefined) {
     console.log(
-      `${state.branch} stands on ${lower}, which is not in main. If that is a pull request of its own: ${SELF} --base ${sh(lower)}. If all of it is one pull request: ${SELF} --base origin/main`,
+      `${state.branch} stands on ${lower}, which is not in main. If that is a pull request of its own: ${SELF} --base ${sh(lower)}. If all of it is one pull request: ${SELF} --base ${base}`,
     );
     return 1;
   }
@@ -265,7 +290,13 @@ export function submit(root, { base: given } = {}) {
   const size = run(['size', '--base', state.from]);
   if (size.status !== 0) todo.push(said(size));
   const notes = run(['check', '--base', state.from]);
-  if (notes.status !== 0) todo.push(`Repair the change files:\n${said(notes)}`);
+  // What somebody else has open in this checkout is not of this change.
+  const theirs = uncommitted(root).filter(({ path }) => !state.paths.includes(path));
+  const wrong = said(notes)
+    .split('\n')
+    .filter((line) => !theirs.some(({ path }) => line.startsWith(`${path}: `)));
+  if (notes.status !== 0 && wrong.length > 0)
+    todo.push(`Repair the change files:\n${wrong.join('\n')}`);
 
   // The first commit can be the test that failed: the title is of what people notice.
   const title = state.subjects.find((subject) => !isQuietTitle(subject)) ?? state.subjects[0];
@@ -300,7 +331,12 @@ export function submit(root, { base: given } = {}) {
       /\.test\.tsx?$/.test(path),
     );
   };
-  const checks = checksFor(state.paths, has);
+  const moduleOf = (at) => {
+    for (let part = at; part !== ''; part = part.split('/').slice(0, -1).join('/'))
+      if (existsSync(join(root, part, 'go.mod'))) return part;
+    return undefined;
+  };
+  const checks = checksFor(state.paths, has, moduleOf);
   if (UNWRITTEN.test(state.body)) {
     const run =
       checks.length > 0
@@ -319,7 +355,10 @@ export function submit(root, { base: given } = {}) {
     );
     return 1;
   }
-  const target = base.replace(/^origin\//, '');
+  const remote = ['origin', 'upstream', ...lines(git(root, ['remote']))].find((name) =>
+    base.startsWith(`${name}/`),
+  );
+  const target = base.slice(remote === undefined ? 0 : remote.length + 1);
   console.log(
     `${[
       `Ready: this change ${verdict.said}. It is ${ahead === 1 ? 'one commit' : `${ahead} commits`} on ${base}.`,
@@ -331,9 +370,21 @@ export function submit(root, { base: given } = {}) {
   return 0;
 }
 
+/** The words without those that say where the output goes: `>/dev/null`, `2> log`, and what is left of `2>&1`. */
+const redirected = (words) =>
+  words.filter(
+    (word, i) => !/^\d*[<>]/.test(word) && !(i > 0 && /^\d*(?:>>?|<)$/.test(words[i - 1])),
+  );
+
 /** The simple commands of a shell line, each as its words: `a "b c" && d` is [['a', 'b c'], ['d']]. What stands in quotes or in a here-document is no command. */
 export function commandsOf(line) {
-  const text = line.replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n\s*\2(?=\n|$)|$)/g, '$3');
+  const text = line
+    // "$(cat <<'EOF' … EOF)", as agents write the message of a commit, is the text in it.
+    .replace(
+      /"\$\(cat <<-?[ \t]*(["']?)(\w+)\1[ \t]*\n([\s\S]*?)\n[ \t]*\2[ \t]*\n?[ \t]*\)"/g,
+      (_, mark, end, body) => `'${body.replaceAll("'", `'\\''`)}'`,
+    )
+    .replace(/<<-?[ \t]*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n[ \t]*\2(?=\n|$)|$)/g, '$3');
   const commands = [[]];
   let word;
   const end = () => {
@@ -341,25 +392,66 @@ export function commandsOf(line) {
     word = undefined;
   };
   for (const [part] of text.matchAll(
-    /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[;&|()\n]|[ \t]+|[^\s\\'";&|()]+|["']/g,
+    /(?<=^|[\s;&|()])#[^\n]*|\\[\s\S]|\$(?=')|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[;&|()\n]|[ \t]+|[^\s\\'";&|()]+|["']/g,
   )) {
+    if (part.startsWith('#') && word === undefined) continue;
     if (/^[;&|()\n]$/.test(part)) {
       end();
       if (commands.at(-1).length > 0) commands.push([]);
     } else if (/^[ \t]/.test(part)) end();
-    else if (part === '\\\n') continue;
+    else if (part === '\\\n' || part === '$') continue;
     else if (part.startsWith('\\')) word = (word ?? '') + part.slice(1);
     else if (/^["']./s.test(part))
       word = (word ?? '') + part.slice(1, -1).replace(/\\(["\\$`])/g, '$1');
     else word = (word ?? '') + part;
   }
   end();
-  return commands.filter((words) => words.length > 0);
+  return commands.map(redirected).filter((words) => words.length > 0);
 }
 
 // Options of git, before its command, that take a word of their own.
 const WITH_WORD = ['-C', '-c', '--git-dir', '--work-tree', '--namespace'];
-const NOT_FOR_REVIEW = ['--delete', '-d', '--tags', '--dry-run', '-n', '--help', '-h'];
+const NOT_FOR_REVIEW = ['--delete', '-d', '--dry-run', '-n', '--help', '-h'];
+
+// What can stand before a command and leaves it what it is.
+const BEFORE =
+  /^(?:\w+=.*|env|command|sudo|time|nohup|exec|if|elif|then|else|do|while|until|!|\{)$/s;
+function bare(words) {
+  let i = 0;
+  while (i < words.length)
+    if (words[i] === 'timeout') {
+      i += 1;
+      while (words[i]?.startsWith('-'))
+        i += /^(?:-[ks]|--signal|--kill-after)$/.test(words[i]) ? 2 : 1;
+      i += 1;
+    } else if (BEFORE.test(words[i])) i += 1;
+    else break;
+  return words.slice(i);
+}
+
+/** Whether `gh` opens a pull request in this repository. */
+function opensHere(args) {
+  const at = args.findIndex((arg) => /^(?:--repo|-R)(?:=|$)/.test(arg));
+  const inOne = args[at]?.split('=')[1];
+  const repository = inOne ?? args[at + 1];
+  const verbs = at < 0 ? args : args.toSpliced(at, inOne === undefined ? 2 : 1);
+  return (
+    verbs[0] === 'pr' &&
+    ['create', 'new'].includes(verbs[1]) &&
+    !verbs.some((arg) => ['--help', '-h'].includes(arg)) &&
+    (at < 0 || /(?:^|\/)omniview$/.test(repository ?? ''))
+  );
+}
+
+/** The first line of the message a commit is given, or nothing where only the shell or a file knows it. */
+function titleOf(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const [, given] = /^(?:--message=|-[a-ln-zA-Z]*m)(.*)$/s.exec(args[i]) ?? [];
+    const text = args[i] === '--message' || given === '' ? args[i + 1] : given;
+    if (text !== undefined) return /^\s*$|[$`]/.test(text) ? undefined : text.trim().split('\n')[0];
+  }
+  return undefined;
+}
 
 /**
  * What a command pushes for review, or nothing: `{ from, refs, pending }`. `from` is the directory: agents work in worktrees, `cd ../worktrees/x && git push` or `git -C`. `refs` are the branches it names.
@@ -370,10 +462,7 @@ export function pushedFrom(command, cwd) {
   let pending;
   let branch;
   for (const all of commandsOf(command)) {
-    const words = all.slice(
-      all.findIndex((word) => !/^(?:\w+=.*|env|command|sudo|time)$/s.test(word)),
-    );
-    const [name, ...args] = words;
+    const [name, ...args] = bare(all);
     const program = name?.split('/').at(-1);
     if (program === 'cd' || program === 'pushd') {
       // A directory that only the shell knows: the hook looks where the session is.
@@ -382,8 +471,8 @@ export function pushedFrom(command, cwd) {
     } else if (['bash', 'sh', 'zsh'].includes(program) && args.some((arg) => /^-\w*c$/.test(arg))) {
       const inner = pushedFrom(args[args.findIndex((arg) => /^-\w*c$/.test(arg)) + 1] ?? '', at);
       if (inner !== undefined) return inner;
-    } else if (program === 'gh' && args[0] === 'pr' && args[1] === 'create') {
-      return { from: at, refs: [], pending };
+    } else if (program === 'gh') {
+      if (opensHere(args)) return { from: at, refs: [], pending };
     } else if (program === 'git') {
       let i = 0;
       let from = at;
@@ -395,20 +484,13 @@ export function pushedFrom(command, cwd) {
       const after = (...flags) => rest[rest.findIndex((arg) => flags.includes(arg)) + 1];
       if (['checkout', 'switch'].includes(verb) && rest.some((arg) => /^-[bBcC]$/.test(arg)))
         branch = after('-b', '-B', '-c', '-C');
-      if (verb === 'commit') {
-        const flag = rest.findIndex((arg) => /^(?:-\w*m|--message)$/.test(arg));
-        const inline = rest.find((arg) => arg.startsWith('--message='))?.slice(10);
-        pending = {
-          title: (inline ?? (flag < 0 ? '' : (rest[flag + 1] ?? ''))).split('\n')[0],
-          branch,
-        };
-      }
+      if (verb === 'commit') pending = { title: titleOf(rest), branch };
       if (verb !== 'push' || rest.some((arg) => NOT_FOR_REVIEW.includes(arg))) continue;
       const [, ...refs] = rest.filter((arg) => !arg.startsWith('-'));
       const forReview = refs.filter(
         (ref) => !/^(?::|v\d|refs\/tags\/)|:refs\/tags\/|(?:^|:|\/heads\/)wip\//.test(ref),
       );
-      if (refs.length > 0 && forReview.length === 0) continue;
+      if (forReview.length === 0 && (refs.length > 0 || rest.includes('--tags'))) continue;
       return { from, refs: forReview.map((ref) => ref.replace(/^\+/, '').split(':')[0]), pending };
     }
   }
@@ -424,11 +506,15 @@ export function hook(input) {
   if (!existsSync(join(root, 'scripts/submit.mjs'))) return 0;
   const here = push.pending?.branch ?? git(root, ['branch', '--show-current']).trim();
   if (/^(?:wip\/|main$|release\/|$)/.test(here)) return 0;
-  if (push.refs.length > 0 && !push.refs.some((ref) => ref === 'HEAD' || ref.endsWith(here)))
-    return 0;
+  // A name that the shell works out is this branch: `git push origin "$(git branch --show-current)"`.
+  const isHere = (ref) =>
+    /^(?:HEAD|@)$|[$`]/.test(ref) || ref.replace(/^refs\/heads\//, '') === here;
+  if (push.refs.length > 0 && !push.refs.some(isHere)) return 0;
   const pending = push.pending && { ...push.pending, branch: here };
-  const { paths, verdict } = read(root, below(root, here, 'origin/main') ?? 'origin/main', pending);
-  if (paths.length === 0 || verdict.ok) return 0;
+  const main = mainOf(root);
+  const { paths, verdict } = read(root, below(root, here, main) ?? main, pending);
+  // No title that is known, or nothing changed: there is nothing to ask about.
+  if (paths.length === 0 || (verdict?.ok ?? true)) return 0;
   const seen = resolve(root, git(root, ['rev-parse', '--git-path', 'submit-asked']).trim());
   const asked = existsSync(seen) ? lines(readFileSync(seen, 'utf8')) : [];
   if (asked.includes(here)) return 0;

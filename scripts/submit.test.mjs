@@ -136,6 +136,43 @@ test('it works on the files of the change alone, and only names what else is ope
   assert.match(submit().said, /Commit what is not committed .*\n +ui-next\/a\.ts/);
 });
 
+test('files that the linter leaves out are no reason to stop', () => {
+  const { root, given, submit } = branch('fix(terminal): x', 'ui-next/a.ts');
+  submit();
+  assert.match(given('oxlint'), /--no-error-on-unmatched-pattern/);
+  assert.ok(root);
+});
+
+test('a change file that somebody else has open does not stop this change', () => {
+  const { root, write, submit } = branch('refactor(terminal): x');
+  write('.changes/next/half.md', '---\nkind: new\n---\n');
+  submit();
+  fill(root, '');
+  const { status, said } = submit();
+  assert.equal(status, 0, said);
+  assert.match(said, /not part of this change:\n\.changes\/next\/half\.md/);
+});
+
+test('in the clone of a fork, a change is compared with the repository it goes into', () => {
+  const { root, git, submit } = branch('refactor(terminal): x');
+  git('remote', 'add', 'upstream', '/nowhere');
+  git('update-ref', 'refs/remotes/upstream/main', 'refs/remotes/origin/main');
+  git('update-ref', '-d', 'refs/remotes/origin/main');
+  submit();
+  fill(root, '');
+  for (const base of [[], ['--base', 'upstream/main']])
+    assert.match(submit(...base).said, /gh pr create --base main /);
+});
+
+test('a commit that is folded into another is not what the change is called', () => {
+  const { root, write, commit, submit } = branch('refactor(terminal): x');
+  write('ui/terminal/b.ts', 'y');
+  commit('fixup! refactor(terminal): x');
+  submit();
+  fill(root, '');
+  assert.match(submit().said, /--title 'refactor\(terminal\): x'/);
+});
+
 test('it only says how it is called when it does not know an option', () => {
   const { root, submit, given } = branch('chore: x');
   assert.equal(submit('--help').status, 0);
@@ -309,10 +346,88 @@ test('which commands push a branch, and from where', () => {
     assert.equal(from(command), undefined, command);
 });
 
+test('what a shell writes around a push does not hide it', () => {
+  for (const command of [
+    'git push >/dev/null 2>&1',
+    'git push --quiet',
+    'git push > push.log',
+    'timeout -k 5 60 git push',
+    'nohup git push',
+    '{ git push; }',
+    'if git push; then echo ok; fi',
+    'for i in 1 2; do git push && break; done',
+    'gh pr new',
+    'gh -R omniviewdev/omniview pr create --fill',
+  ])
+    assert.deepEqual(pushedFrom(command, '/r')?.refs, [], command);
+});
+
+test('what only speaks of a push, or opens a pull request elsewhere, is none', () => {
+  for (const command of [
+    'git status && gh issue create --title "It stops gh pr create when offline"',
+    'gh pr create --help',
+    'gh pr create --repo other/thing --title x',
+    'gh pr list -R a/omniview --search "pr create"',
+    "git fetch # don't; git push yet",
+  ])
+    assert.equal(pushedFrom(command, '/r'), undefined, command);
+  for (const command of [
+    'gh pr create -R omniviewdev/omniview --fill',
+    'gh --repo=omniviewdev/omniview pr new',
+    'git push origin a#b',
+    "git fetch # don't\ngit push",
+  ])
+    assert.notEqual(pushedFrom(command, '/r'), undefined, command);
+});
+
+test('a clone of one branch is told how to get the other', () => {
+  const { root, submit } = branch('fix(terminal): x');
+  const clone = mkdtempSync(path.join(tmpdir(), 'one-branch-'));
+  made.push(clone);
+  spawnSync('git', ['clone', '-q', '--depth=1', `file://${root}`, clone]);
+  const again = () =>
+    spawnSync(process.execPath, [script], { cwd: clone, encoding: 'utf8' }).stdout;
+  const [, command] = /is not here: (git fetch .*)/.exec(again()) ?? [];
+  assert.match(command, /--unshallow/);
+  assert.equal(submit().status, 1);
+  assert.equal(spawnSync('sh', ['-c', command], { cwd: clone }).status, 0);
+  assert.doesNotMatch(again(), /is not here/);
+});
+
+test('a push of tags beside a branch is one of the branch', () => {
+  assert.deepEqual(pushedFrom('git push origin fix/a --tags', '/r')?.refs, ['fix/a']);
+  assert.equal(pushedFrom('git push --tags', '/r'), undefined);
+});
+
+test('the title of what is about to be committed is read as agents write it, and not guessed', () => {
+  const titleOf = (commit) => pushedFrom(`${commit} && git push`, '/r').pending.title;
+  const heredoc = (mark, text) => `git commit -m "$(cat <<${mark}\n${text}\nEOF\n)"`;
+  assert.equal(titleOf(heredoc("'EOF'", "refactor: it's x\n\nBody.")), "refactor: it's x");
+  assert.equal(titleOf(heredoc('EOF', 'refactor: x')), 'refactor: x');
+  assert.equal(titleOf('git commit -am"refactor: x"'), 'refactor: x');
+  assert.equal(titleOf("git commit -m $'refactor: x'"), 'refactor: x');
+  assert.equal(titleOf('git commit --message="refactor: x"'), 'refactor: x');
+  for (const unknown of ['--amend --no-edit', '-F -', '-C HEAD', '--fixup HEAD', '-m "$TITLE"'])
+    assert.equal(titleOf(`git commit ${unknown}`), undefined, unknown);
+});
+
+test('the hook asks by the commits that are there where the new title is not known', () => {
+  const quiet = branch('refactor(terminal): x');
+  assert.equal(quiet.hook('git commit --amend --no-edit && git push -f').status, 0);
+  const loud = branch('fix(terminal): x');
+  assert.equal(loud.hook('git commit --amend --no-edit && git push -f').status, 2);
+});
+
+test('a branch that the shell names is this one', () => {
+  for (const ref of ['"$(git branch --show-current)"', '$(git branch --show-current)', '@'])
+    assert.equal(branch('fix(terminal): x').hook(`git push -u origin ${ref}`).status, 2, ref);
+});
+
 test('a push of another branch is not asked', () => {
   const { hook } = branch('fix(terminal): x');
   assert.equal(hook('git push origin other').status, 0);
-  assert.equal(hook('git push origin fix/prompt').status, 2);
+  assert.equal(hook('git push origin my-fix/prompt').status, 0);
+  assert.equal(hook('git push origin refs/heads/fix/prompt').status, 2);
 });
 
 test('a line is taken apart as a shell does', () => {
@@ -325,6 +440,17 @@ test('a line is taken apart as a shell does', () => {
   const began = performance.now();
   assert.equal(pushedFrom(long, '/w').from, '/w/x');
   assert.ok(performance.now() - began < 2000);
+});
+
+test('a Go module of its own is tested in its folder', () => {
+  const inside = (at) => (at.startsWith('tools/x') ? 'tools/x' : undefined);
+  assert.deepEqual(
+    checksFor(['tools/x/a/a.go', 'internal/b.go'], () => true, inside),
+    [
+      '(cd tools/x && GOWORK=off GOTOOLCHAIN=local go test -short ./...)',
+      'GOWORK=off GOTOOLCHAIN=local go test -short ./internal',
+    ],
+  );
 });
 
 test('the checks follow what changed', () => {

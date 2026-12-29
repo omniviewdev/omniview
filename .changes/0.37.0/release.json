@@ -1,1 +1,7 @@
-{ "date": "2026-12-28", "headline": "A new interface" }
+{
+  "date": "2026-12-28",
+  "base": "0.36.0",
+  "handwritten": true,
+  "headline": "A new interface",
+  "summary": "Omniview 0.37 introduces a new interface, which replaces the old one entirely. It ships together with version 0.22.0 of the Kubernetes plugin, rebuilt for the new interface."
+}

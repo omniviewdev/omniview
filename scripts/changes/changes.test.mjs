@@ -1,7 +1,15 @@
 // The command itself, in a throwaway repository, and the change files of this one.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -69,6 +77,41 @@ test('add writes a file that check accepts, says what is wrong otherwise, and ne
   assert.match(readFileSync(path.join(root, '.changes/next/prompt.md'), 'utf8'), /since: 0\.37\.0/);
   assert.match(run(args).said, /there already/);
   assert.equal(run(['check']).status, 0);
+});
+
+test('add takes the name of the file as it takes the name', () => {
+  const { root, run } = repository();
+  const args = ['--kind', 'new', '--area', 'terminal', '--title', 'The prompt', '--body', 'x.'];
+  assert.equal(run(['add', 'prompt.md', ...args]).status, 0);
+  assert.ok(existsSync(path.join(root, '.changes/next/prompt.md')));
+});
+
+test('a fault that began in a release that is not out is refused, because nobody would be told', () => {
+  const { write, tag, run } = repository();
+  const args = ['add', 'prompt', ...ADD, '--body', 'It was covered.', '--since'];
+  assert.match(run([...args, '0.38.0']).said, /0\.38\.0 is not out: the newest is 0\.37\.0/);
+  write('.changes/next/b.md', FILE.replace('new', 'fixed\nsince: 9.9.9'));
+  assert.match(run(['check']).said, /next\/b\.md: since .* 9\.9\.9 is not out/);
+  // Out, and its notes are not here yet.
+  tag('v9.9.9');
+  assert.equal(run(['check']).status, 0);
+});
+
+test('a pull request is not failed for what was wrong before it', () => {
+  const { write, commit, run } = repository();
+  write('.changes/next/b.md', FILE.replace('kind: new', 'kind: new\nfixes: gone'));
+  commit();
+  write('ui/terminal/a.ts', '2');
+  commit();
+  const { status, said } = run(['check', '--base', 'HEAD^1']);
+  assert.equal(status, 0, said);
+  assert.match(said, /::warning title=Change files::Not from this change.*fixes names "gone"/);
+  assert.equal(run(['check']).status, 1);
+  write('.changes/next/c.md', FILE.replace('kind: new', 'kind: new\nfixes: lost'));
+  commit();
+  const own = run(['check', '--base', 'HEAD^1']);
+  assert.equal(own.status, 1);
+  assert.doesNotMatch(own.said, /"gone"/);
 });
 
 test('a pull request that says nothing is told the three ways, with its area, and is not failed yet', () => {
@@ -141,6 +184,13 @@ test('nothing is put into a release that is out, and what it told is corrected w
   write('.changes/0.37.0/release.json', '{"revision":2}');
   commit();
   assert.equal(check().status, 0);
+  // The words of the release itself are told too.
+  write('.changes/0.37.0/release.json', '{"revision":2,"headline":"Other"}');
+  commit();
+  assert.match(check().said, /release\.json: 0\.37\.0 is out.*raise "revision"/);
+  write('.changes/0.37.0/release.json', '{"revision":3,"headline":"Other"}');
+  commit();
+  assert.equal(check().status, 0);
   // The folder of a release that was made on its own branch comes as a whole.
   write('.changes/0.38.0/release.json', '{}');
   write('.changes/0.38.0/b.md', FILE);
@@ -202,16 +252,44 @@ test('text has only what the window and GitHub both draw', () => {
     ['**Note: a', /\*\* that is not closed/],
     ['Set `a', /` that is not closed/],
     ['Pods in <namespace> are shown.', /"<"/],
+    ['An *important* thing', /one star/],
+    ['An _important_ thing', /underscores/],
+    ['An __important__ thing', /underscores/],
+    ['A ~~struck~~ thing', /struck/],
+    ['a &lt; b', /HTML entity/],
+    ['Above\n---', /a line of marks/],
+    ['Above\n===', /a line of marks/],
+    ['Above\n\n    moved in', /moved in/],
+    ['See https://a.b.', /a link/],
+    ['See [this][1].', /a link/],
+    ['Thanks to @somebody.', /"@"/],
+    ['Press **`Save`**.', /in \*\*bold\*\*/],
+    ['A ~struck~ thing', /struck/],
+    ['See HTTPS://a.b.', /a link/],
+    ['Above.\n\n[docs]: www.a.b', /a link/],
+    ['See www.a.b.', /an address/],
+    ['Write to a@b.c.', /an address/],
+    ['Delete %USERPROFILE%\\.omniview.', /GitHub takes away/],
   ])
     assert.match(told(FRONT, body).join(), problem, body);
   assert.deepEqual(
     told(FRONT, 'Files such as `**/*.yaml` and `<name>` in **Settings**, 3 < 4.\n\nMore.'),
     [],
   );
-  assert.match(
-    told(`${FRONT}\nbreaking: true\naction: Read [this](x)`).join(),
-    /action has a link/,
-  );
+  for (const right of [
+    '**Save** and `a` and **Open** and `b`',
+    'Set `a_b_c` or snake_case_name, 2 * 3 * 4, `a@b.c` and `@scope/x`, ~5 of ~10, `C:\\.a` and C:\\Users; R&D; x *y',
+    'The pods of `kube-*` and `app-*`.',
+  ])
+    assert.deepEqual(told(FRONT, right), [], right);
+  for (const [field, problem] of [
+    ['action: Read [this](x)', /action has a link/],
+    ['alt: <img src=x>', /alt has "<"/],
+    ['metric: [a](https://b) | 4 | 1 | s', /metric has a link/],
+    ['keys: ⌘F](https://a.b), Ctrl+F', /keys are keys/],
+  ])
+    assert.match(told(`${FRONT}\nbreaking: true\n${field}`).join(), problem, field);
+  assert.doesNotMatch(told(`${FRONT}\nkeys: ⌘[, Ctrl+\``).join(), /keys/);
 });
 
 test('since is a version, and a change does not name itself', () => {
@@ -230,6 +308,10 @@ test('what an editor or the system leaves is not read, and a file one folder too
   write('.changes/next/.DS_Store', 'x');
   write('.changes/.DS_Store', 'x');
   assert.equal(run(['check']).status, 0, run(['check']).said);
+  write('.changes/next/.a.md', FILE);
+  assert.match(run(['check']).said, /next\/\.a\.md: the name is lowercase words/);
+  write('.changes/0.38.0/b.md', FILE);
+  assert.match(run(['check']).said, /\.changes\/0\.38\.0: was not made by a release/);
   write('.changes/a.md', FILE);
   assert.match(
     run(['check']).said,
@@ -248,7 +330,7 @@ test('one line of releases tells a change once, and two lines can both tell it',
   write('.changes/next/other.md', FILE);
   assert.match(
     run(['check']).said,
-    /next\/other\.md: "other" is already the name of a change in 0\.38\.0/,
+    /next\/other\.md: "other" was told in 0\.38\.0\. If this is the same change, delete/,
   );
 });
 

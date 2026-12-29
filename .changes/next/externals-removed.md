@@ -4,7 +4,7 @@ area: sdk
 title: omniviewExternals()
 audience: plugin-author
 breaking: true
-action: Use omniviewBundleV1(), and remove @omniviewdev/providers from your dependencies.
+action: Use `omniviewBundleV1()`, and remove `@omniviewdev/providers` from your dependencies.
 instead: omniviewBundleV1()
 ---
 
