@@ -91,6 +91,16 @@ describe('the places of the window', () => {
     expect(unread.row()).toEqual([['a']]);
   });
 
+  it('stay at a connection whose last tab was closed', () => {
+    const { tabs, places, row } = world();
+    tabs.open(pods('a'), { how: 'new' });
+    const only = doneId(tabs.open(pods('g'), { how: 'new' }));
+    tabs.close(only);
+    expect(tabs.getSnapshot().active).toBeNull();
+    expect(places.getSnapshot().chosen?.name).toBe('g');
+    expect(row()).toEqual([['a'], ['g']]);
+  });
+
   it('say what their tabs hold unsaved, under what is worse of the connection', () => {
     const { tabs, places, connections } = world();
     const id = doneId(tabs.open(pods('g'), { how: 'new' }));

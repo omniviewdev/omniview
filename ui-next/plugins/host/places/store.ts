@@ -9,7 +9,7 @@ import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type { ConnectionsRead } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
-import { appArea, HOME_AREA, shownConnectionOf } from '../context/contributions';
+import { appArea, areaConnectionOf, HOME_AREA } from '../context/contributions';
 import { connectionMark, SHELL, UNSAVED } from './marks';
 import { placesOf, type AppFace, type OpenPlace } from './model';
 
@@ -46,8 +46,14 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
   };
 
   const here = (): AreaKey => {
-    const { active } = tabs.getSnapshot();
-    return active === null ? HOME_AREA : of(active);
+    const { active, left } = tabs.getSnapshot();
+    if (active !== null) {
+      return of(active);
+    }
+
+    // The last tab of a connection was closed: the window is there still.
+    const connection = left && areaConnectionOf(plugins.getSnapshot(), left);
+    return connection === undefined ? HOME_AREA : connectionArea(connection.plugin, connection.key);
   };
 
   const app = (plugin: string): AppFace => {
@@ -75,20 +81,11 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       }
 
       const { route } = tab.location;
-      const { context } = tab.face;
-      const shown = shownConnectionOf(plugins.getSnapshot(), route);
-      const named =
-        context?.plugin === undefined || context.connection === undefined
-          ? undefined
-          : {
-              plugin: context.plugin.id,
-              key: context.connection.id,
-              name: context.connection.name,
-            };
-      const one = [named, shown, keys.get(area)].find(
+      const name = tab.face.context?.connection?.name;
+      const one = [areaConnectionOf(plugins.getSnapshot(), route), keys.get(area)].find(
         (known) => known !== undefined && connectionArea(known.plugin, known.key) === area,
       );
-      found.set(area, { area, plugin: route.plugin, ...one });
+      found.set(area, { area, plugin: route.plugin, name, ...one });
     }
 
     return [...found.values()];
@@ -155,11 +152,12 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
   };
 
   const update = (): void => {
-    const { tabs: open_, order, active } = tabs.getSnapshot();
+    const { tabs: all, order, active, left } = tabs.getSnapshot();
     const inputs = [
-      open_,
+      all,
       order,
       active,
+      left,
       organization?.getSnapshot(),
       connections?.getSnapshot(),
       plugins.getSnapshot(),
