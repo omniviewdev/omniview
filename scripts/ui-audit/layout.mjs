@@ -195,13 +195,18 @@ const setCall = (node, name) =>
 // What a removal function does, when it does only one thing.
 function onlyExpression(body) {
   const only = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0] : undefined;
-  const expression = only?.type === 'ExpressionStatement' ? only.expression : body;
-  return expression.type === 'UnaryExpression' && expression.operator === 'void'
-    ? expression.argument
-    : expression;
+  let expression = only?.type === 'ExpressionStatement' ? only.expression : body;
+  if (expression.type === 'UnaryExpression' && expression.operator === 'void') {
+    expression = expression.argument;
+  }
+
+  // `set?.delete(x)`
+  return expression.type === 'ChainExpression' ? expression.expression : expression;
 }
 
 // `set.add(x); return () => { set.delete(x) }`: a subscription written by hand. A removal that does more (stops work when the set empties) is not reported.
+// The helper is not for every such pair: it takes a `Set` (not a `WeakSet`), its removal returns nothing (not `delete`'s boolean), and it keeps the set it was
+// given (not a field that is replaced later, where the hand-written removal reads the new one). A place that needs one of these disables the rule on its line and says why.
 const handWrittenListener = {
   create(context) {
     const text = (node) => context.sourceCode.getText(node);
@@ -210,7 +215,11 @@ const handWrittenListener = {
         const [added, returned] = node.body.slice(-2);
         const add = added?.type === 'ExpressionStatement' && setCall(added.expression, 'add');
         const remove = returned?.type === 'ReturnStatement' ? returned.argument : undefined;
-        if (!add || remove?.type !== 'ArrowFunctionExpression' || remove.params.length > 0) {
+        if (
+          !add ||
+          (remove?.type !== 'ArrowFunctionExpression' && remove?.type !== 'FunctionExpression') ||
+          remove.params.length > 0
+        ) {
           return;
         }
 
