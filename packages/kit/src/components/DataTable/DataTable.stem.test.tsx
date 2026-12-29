@@ -170,7 +170,11 @@ describe('the stems of a column that says its texts', () => {
 const NEAR = `omni-${'n'.repeat(24)}`;
 
 // jsdom has no canvas and no fonts: a canvas of so many px a character, and a face that has arrived or not.
-const canvas = { perCharacter: 6, font: '', measureText: vi.fn<(text: string) => { width: number }>() };
+const canvas = {
+  perCharacter: 6,
+  font: '',
+  measureText: vi.fn<(text: string) => { width: number }>(),
+};
 canvas.measureText.mockImplementation((text) => ({ width: text.length * canvas.perCharacter }));
 
 // The table measures other words with its canvas too (its headers): these are the names.
@@ -246,7 +250,11 @@ describe('the stems of a column near its room', () => {
   });
 
   it('keep the estimate in a code face and with tabular figures', () => {
-    for (const style of [{ fontFamily: 'Some Mono' }, { fontVariantNumeric: 'tabular-nums' }]) {
+    const faces: ReadonlyArray<Record<string, string>> = [
+      { fontFamily: 'Some Mono' },
+      { fontVariantNumeric: 'tabular-nums' },
+    ];
+    for (const style of faces) {
       measured({ style });
       const { container, unmount } = render(table(rowsOf([`${NEAR.slice(0, -6)}`, NEAR])));
       expect(stems(container)).toEqual([true, true]);
@@ -263,9 +271,6 @@ describe('the stems of a column near its room', () => {
     const { container, rerender } = render(table(rowsOf([first, 'omni-a'])));
     rerender(table(rowsOf([first, 'omni-b', `${NEAR.slice(0, -1)}b`])));
     expect(stems(container)).toEqual([false, false, false]);
-    expect(asked()).toEqual([
-      first,
-      `${NEAR.slice(0, -1)}b`,
-    ]);
+    expect(asked()).toEqual([first, `${NEAR.slice(0, -1)}b`]);
   });
 });
