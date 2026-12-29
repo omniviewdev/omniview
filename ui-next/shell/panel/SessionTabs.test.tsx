@@ -93,19 +93,22 @@ describe('the name of a session tab: the head gives way, the tail stays whole', 
     expect(part(twin, 'sessionTail')?.textContent).toBe('-f8q4m (2)');
   });
 
-  it('draws a short connection whole, and the layout never cuts one: the part that it cut could be the one that tells two apart', () => {
-    mount([
-      session('orders', {
-        context: {
-          plugin: { id: 'acme', name: 'Acme' },
-          connection: { id: 's', name: 'eks-prod-eu' },
-        },
-      }),
-    ]);
+  it('draws the tile of the connection for its name, and the name of one that has none', () => {
+    const at = (visual?: string) => ({
+      plugin: { id: 'acme', name: 'Acme' },
+      connection: { id: 's', name: 'eks-prod-eu', ...(visual === undefined ? {} : { visual }) },
+    });
+    mount([session('orders', { context: at() })]);
     expect(part(document, 'sessionScope')?.textContent).toBe('eks-prod-eu');
-    expect(part(part(document, 'sessionScope')!, 'cutHead')).toBeNull();
-    expect(rule('.sessionScope')).toEqual({ flex: '0 0 auto' });
-    expect(rule('.sessionItem')).not.toHaveProperty('max-inline-size');
+    cleanup();
+    mount([session('orders', { context: at('connection:acme/s') })]);
+    expect(part(document, 'sessionScope')).toBeNull();
+    expect(part(document, 'sessionTab')?.querySelector('[data-ov-part="avatar"]')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: 'orders · eks-prod-eu' })).toBeInTheDocument();
+  });
+
+  it('gives every tab one width, whatever it says and however it stands', () => {
+    expect(rule('.sessionItem')).toMatchObject({ flex: '0 0 150px', 'min-inline-size': '0' });
   });
 
   it('keeps of long names the part in which they differ, bounds the tab, and has the whole name for what reads it', () => {
@@ -137,7 +140,7 @@ describe('the name of a session tab: the head gives way, the tail stays whole', 
     ).toEqual(names.map((name) => `zsh · ${name}`));
   });
 
-  it('keeps of long titles the part in which they differ too, and leaves the only long one to the layout', () => {
+  it('keeps of long titles the part in which they differ too', () => {
     const titles = ['payments-worker-blue-api-0', 'payments-worker-gray-api-0'];
     mount(titles.map((title) => session(title)));
     const tabs = [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"]')];
@@ -146,18 +149,6 @@ describe('the name of a session tab: the head gives way, the tail stays whole', 
       'gray-api-0',
     ]);
     expect(tabs.map((tab) => part(tab, 'sessionLabel')?.textContent)).toEqual(titles);
-    expect(tabs.map((tab) => tab.hasAttribute('data-lone'))).toEqual([false, false]);
-    cleanup();
-
-    mount([session(titles[0]), session('zsh')]);
-    expect(
-      [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map((tab) =>
-        tab.hasAttribute('data-lone'),
-      ),
-    ).toEqual([true, false]);
-    expect(sheet).toMatch(
-      /\.sessionItem:is\(\[data-lone\], :has\(\.sessionRename\)\) \{\s*max-inline-size: 208px;/,
-    );
   });
 
   it('never shrinks the tail, and gives way with an ellipsis in the head', () => {
@@ -189,7 +180,7 @@ describe('the connection of a session under the page on screen', () => {
       (one) => [one.textContent, one.getAttribute('aria-label')],
     );
 
-  it('is named while the page is in another connection, and follows the tab that is shown', () => {
+  it('is the same whatever page is on screen: a tab does not change when a person goes to another page', () => {
     const tabs = staticTabs([page('demo'), page('staging-cluster')]);
     const panel = staticPanel({
       tools: [{ id: 'terminal', label: 'Terminal', icon: 'terminal' }],
@@ -197,7 +188,7 @@ describe('the connection of a session under the page on screen', () => {
       sessions: [session('orders', { context: context('demo') })],
     });
     render(<StaticShell registration={registration} tabs={tabs} panel={panel} />);
-    expect(drawn()).toEqual([['orders', 'orders']]);
+    expect(drawn()).toEqual([['orders demo', 'orders · demo']]);
     act(() => {
       tabs.next();
     });
@@ -205,7 +196,7 @@ describe('the connection of a session under the page on screen', () => {
     act(() => {
       tabs.previous();
     });
-    expect(drawn()).toEqual([['orders', 'orders']]);
+    expect(drawn()).toEqual([['orders demo', 'orders · demo']]);
   });
 });
 
@@ -224,7 +215,7 @@ describe('the list of all sessions', () => {
     const user = userEvent.setup();
     mount([session('orders'), session('payments', { state: 'ended' })]);
     await user.click(await screen.findByRole('button', { name: 'All Terminal sessions' }));
-    const list = await screen.findByRole('list', { name: 'All Terminal sessions' });
+    const list = await screen.findByRole('list', { name: 'This computer' });
     const row = (name: string) => within(list).getByRole('button', { name });
     expect(row('orders')).toHaveAttribute('aria-current', 'page');
     await user.click(row('payments, ended'));
@@ -244,11 +235,8 @@ describe('the list of all sessions', () => {
 });
 
 describe('the close control of a session tab', () => {
-  it('keeps its slot laid out whether it is shown or not, as the mock does, so a tab never moves when the control appears; the pointer reveals it', () => {
-    expect(rule('.sessionClose')).toMatchObject({ flex: '0 0 24px', opacity: '0' });
-    expect(sheet).toMatch(
-      /\.sessionItem:is\(\[data-selected\], :hover, :focus-within\) > \.sessionClose\s*\{\s*opacity: 1;/,
-    );
+  it('comes over the end of the tab under the pointer and takes no room of it', () => {
+    expect(rule('.sessionClose')).toMatchObject({ position: 'absolute', opacity: '0' });
   });
 });
 
@@ -301,6 +289,7 @@ describe('the menu of a session tab', () => {
       'Close other sessions',
       'Close sessions to the right',
       'Close sessions to the left',
+      'Close ended sessions',
     ]);
     expect(
       within(menu)
@@ -333,6 +322,7 @@ describe('the menu of a session tab', () => {
       'Close other sessions',
       'Close sessions to the right',
       'Close sessions to the left',
+      'Close ended sessions',
     ]);
     expect(
       within(menu)

@@ -13,8 +13,11 @@
     color: var(--ov-fg);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- a word in capitals beside a name of 12 px: at the scale's 12 it reads louder than the name */
     font-size: calc(9px * var(--ov-text-scale));
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters of a plate of 13 px */
     font-weight: 700;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters of a plate of 13 px */
     letter-spacing: 0.06em;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters of a plate of 13 px */
     line-height: 11px;
     text-overflow: ellipsis;
     text-transform: uppercase;

@@ -1,17 +1,16 @@
-/* The panel's header (ch16 S113). 41 px, a 12 px start and 8 px end inset, 8 px between its parts:
-   the tool tabs, a 1 x 16 px separator, the session tabs with the `+`, and the trailing actions. Host composition, so every rule sits in ov.shell. The 41, 28, 26 and 24 px are the
-   chapter's own metrics. */
+/* The panel's header (ch16 S113): one row of 34 px with the tools, a separator, the sessions of the tool on screen, and at its end, in places of their own, the list of all sessions, the `+` and what maximizes and hides the panel. Host composition, so every rule
+   sits in ov.shell. */
 @layer ov.shell {
   .header {
     display: flex;
-    flex: 0 0 41px;
+    flex: 0 0 34px;
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 41px;
-    min-block-size: 41px;
-    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
+    block-size: 34px;
+    min-block-size: 34px;
+    padding-inline: var(--ov-spacing-6) var(--ov-spacing-8);
     color: var(--ov-fg);
   }
 
@@ -24,7 +23,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
-    padding-block: var(--ov-spacing-4);
+    block-size: 34px;
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -34,6 +33,24 @@
   .toolTabs::-webkit-scrollbar,
   .sessionList::-webkit-scrollbar {
     display: none;
+  }
+
+  /* The tools keep their room, and the sessions take what is left. */
+  .toolTabs {
+    flex: 0 1 auto;
+    max-inline-size: 60%;
+  }
+
+  /* Whole tabs alone: 150 px each and 4 between them. A step of the wheel ends on one too, but while a tab is dragged the strip moves with the pointer. */
+  .sessionList {
+    flex: 0 0 auto;
+    inline-size: calc(round(down, 100% + 4px, 154px) - 4px);
+    min-inline-size: 150px;
+    scroll-snap-type: x mandatory;
+  }
+
+  :global([data-tab-dragging]) .sessionList {
+    scroll-snap-type: none;
   }
 
   /* A tool tab: a 28 px capsule, radius 6, the selected one filled like a document tab; 12 px to its text, a 16 px glyph and a 4 px gap. */
@@ -46,7 +63,7 @@
     box-sizing: border-box;
     min-block-size: 28px;
     margin: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid transparent;
     border-radius: var(--ov-radius-tab);
     background-color: transparent;
@@ -58,6 +75,10 @@
 
   .toolTab:not([aria-selected='true']):hover {
     background-color: var(--ov-hover-toolbar);
+  }
+
+  .toolTab:active {
+    background-color: var(--ov-pressed);
   }
 
   .toolTab[aria-selected='true'] {
@@ -80,6 +101,13 @@
     text-overflow: ellipsis;
   }
 
+  /* In a narrow window the word of a tool that is not in the first line of work goes: the glyph and the number stay, and the tip and the name say the word. */
+  @media (max-width: 1099px) {
+    .toolLabel[data-yields] {
+      display: none;
+    }
+  }
+
   .separator {
     flex: 0 0 1px;
     inline-size: 1px;
@@ -90,29 +118,41 @@
   /* The session tabs and the `+`: the strip takes what the tool tabs and the actions leave, and a face keeps its width (SCT1: a strip squeezed to a minimum width is illegible), so it scrolls. */
   .sessions {
     display: flex;
-    flex: 1 1 0;
+    flex: 1 0 150px;
     align-items: center;
-    gap: var(--ov-spacing-4);
-    min-inline-size: 96px;
+    min-inline-size: 0;
+    overflow: hidden;
   }
 
-  /* A session tab has the box of a closable document tab: 28 px high (a 1 px transparent border, radius 6), the button inside it 26 px with a 7 px inset, then the close control, which is always laid
-     out so a tab never moves when it is revealed. A tab is as wide as what it says; the one long name of a strip gives way past 208 px, the width of a document tab. Its selection is the in-page tabs' underline. */
+  /* A session tab: 28 px high and one width, whatever it says and however it stands, so that nothing beside it moves. Its selection is the in-page tabs' underline. */
   .sessionItem {
     position: relative;
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 0 150px;
     align-items: center;
     box-sizing: border-box;
+    min-inline-size: 0;
     min-block-size: 28px;
     border: 1px solid transparent;
     border-radius: var(--ov-radius-tab);
     color: var(--ov-fg);
+    scroll-snap-align: start;
   }
 
-  /* The model cuts a long name and a long place (`SessionItem.short`, `cut`) so that no two tabs read alike: the layout cuts neither again, and the two bound the tab. It cuts the one long name of a strip, and holds the field of a rename. */
-  .sessionItem:is([data-lone], :has(.sessionRename)) {
-    max-inline-size: 208px;
+  /* The window's choice of glyphs alone. */
+  .sessionItem[data-labels='icon'] {
+    flex-basis: 52px;
+  }
+
+  /* Where the sessions of another connection begin: a line in the gap before the tab, which takes no room. */
+  .sessionItem[data-leads]::before {
+    content: '';
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: -3px;
+    inline-size: 1px;
+    background-color: var(--ov-border-subtle);
+    pointer-events: none;
   }
 
   .sessionItem:not([data-selected]):hover {
@@ -123,12 +163,12 @@
     color: var(--ov-fg-muted);
   }
 
-  /* On the strip's bottom edge, under the list's 4 px inset and the item's 1 px border. */
+  /* On the strip's bottom edge, under the list's 3 px inset and the item's 1 px border. */
   .sessionItem[data-selected]::after {
     content: '';
     position: absolute;
     inset-inline: -1px;
-    bottom: calc(-1px - var(--ov-spacing-4));
+    bottom: -4px;
     border-block-end: 2px solid var(--ov-accent);
     pointer-events: none;
   }
@@ -151,7 +191,7 @@
     margin: 0;
     padding-block: var(--ov-spacing-4);
     /* The lead sits 8 px in from the capsule's edge, where a document tab's does: the capsule's 1 px border, this 1 px and 6 of padding (the mock's 7). */
-    padding-inline: var(--ov-spacing-6) 0;
+    padding-inline: var(--ov-spacing-6) var(--ov-spacing-4);
     border: 0;
     border-inline-start: 1px solid transparent;
     border-start-start-radius: var(--ov-radius-tab);
@@ -169,6 +209,18 @@
   .sessionTab:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+
+  /* How the session stands, at the end of its tab: the name gives it its room, and the tab keeps its width. */
+  .sessionSlot {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    min-block-size: 16px;
+  }
+
+  .sessionSlot > * {
+    margin-inline-end: var(--ov-spacing-2);
   }
 
   /* What a tool puts on a session's tab beyond its name (a bell rang in a terminal that is not shown): a 6 px dot in the state role, after the name, one 4 px gap away like every part of the tab. Still: nothing animates, and the
@@ -253,37 +305,42 @@
   }
 
   .sessionScope {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-inline-size: 3ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .sessionClose {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-end: 1px;
     display: grid;
-    flex: 0 0 24px;
     place-items: center;
     box-sizing: border-box;
-    inline-size: 24px;
-    block-size: 24px;
-    margin-block: 0;
-    margin-inline: var(--ov-spacing-4) var(--ov-spacing-2);
+    inline-size: 20px;
+    block-size: 20px;
+    margin: 0;
     padding: 0;
     border: 0;
     border-radius: var(--ov-radius-control);
-    background-color: transparent;
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg);
     opacity: 0;
     cursor: default;
   }
 
-  .sessionItem:is([data-selected], :hover, :focus-within) > .sessionClose {
+  /* Over the end of the tab under the pointer, on the ground of the panel, so that the words under it are not read through it. */
+  .sessionItem:is(:hover, :has(:focus-visible)) > .sessionClose {
     opacity: 1;
   }
 
   .sessionClose:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-image: linear-gradient(var(--ov-hover-toolbar), var(--ov-hover-toolbar));
   }
 
   .sessionClose:active {
-    background-color: var(--ov-pressed);
+    background-image: linear-gradient(var(--ov-pressed), var(--ov-pressed));
   }
 
   .add {
@@ -292,25 +349,9 @@
     align-items: center;
   }
 
-  /* The trailing actions show on hover and focus within, their width reserved; the header is the target (ch03 71). */
   .actions {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    margin-inline-start: auto;
-  }
-
-  .actions button {
-    opacity: 0;
-  }
-
-  .header:is(:hover, :focus-within) .actions button {
-    opacity: 1;
-  }
-
-  @media (hover: none) {
-    .actions button {
-      opacity: 1;
-    }
   }
 }

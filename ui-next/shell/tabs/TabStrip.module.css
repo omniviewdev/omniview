@@ -439,6 +439,12 @@
     block-size: 28px;
   }
 
+  /* With the number of the tabs that have no room: one width, so that the number moves nothing. */
+  .allSeat[data-counted] {
+    flex-basis: 76px;
+    inline-size: 76px;
+  }
+
   .allRoot {
     display: flex;
     flex-direction: column;

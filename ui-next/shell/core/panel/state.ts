@@ -1,3 +1,4 @@
+import { connectionGroup } from '../tabs/context';
 import { RATIO_EPSILON } from './ratios';
 import {
   HOST,
@@ -108,17 +109,30 @@ export function sessionVisible(state: PanelState, session: Session): boolean {
   );
 }
 
-/** The visible sessions of a tool, in the strip's order. */
+/** The connection a session stands with in its strip; none for one of no connection (a shell of this computer). */
+export const groupOf = (session: Session): string =>
+  session.context === undefined ? '' : (connectionGroup(session.context) ?? '');
+
+/**
+ * The visible sessions of a tool, in the strip's order: those of no connection, then those of each connection together, in the order in which each connection first came, and in a connection in the order of `order`. The order that is kept is one list for
+ * all: what stands together is read from it here.
+ */
 export function visibleSessions(state: PanelState, tool: ToolId): Session[] {
-  const out: Session[] = [];
+  const groups = new Map<string, Session[]>([['', []]]);
   for (const id of state.order) {
     const session = own(state.sessions, id);
     if (session?.tool === tool && sessionVisible(state, session)) {
-      out.push(session);
+      const group = groupOf(session);
+      const beside = groups.get(group);
+      if (beside === undefined) {
+        groups.set(group, [session]);
+      } else {
+        beside.push(session);
+      }
     }
   }
 
-  return out;
+  return [...groups.values()].flat();
 }
 
 /** The tool on screen: the one the user chose while it is visible, else the first visible one. */

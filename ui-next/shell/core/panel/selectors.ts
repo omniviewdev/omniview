@@ -59,16 +59,27 @@ const sameToolItem = (item: ToolItem, tool: Tool): boolean =>
 type Face = {
   readonly ordinal: string;
   readonly scope: string;
+  readonly qualifier: string;
   /** The connection that the scope names, by its key. */ readonly connection?: Place['connection'];
 };
 
 /** The longest place and the longest title a tab draws whole: together they are the greatest width of a tab. */
 const PLACE_MAX = 24;
-export const TITLE_MAX = 18;
+export const TITLE_MAX = 16;
 /** The longest part of a place of several, a connection and what stands beside it. */
 const PART_MAX = 14;
 
 const placeLimit = (count: number): number => (count === 1 ? PLACE_MAX : PART_MAX);
+
+/** The most of the end of a title that a tab has room for beside a beginning, and how much of the beginning there is at least then. */
+const END_MAX = 12;
+const BEGINNING = 5;
+
+/** What the layout surely draws of a title: its first letters and its end. */
+function endsOf(title: string): string {
+  const [head, end] = splitTitle(title, SESSION_RULE);
+  return `${head.slice(0, BEGINNING)}\u0000${end}`;
+}
 
 type Cuts = {
   readonly short: ReadonlyMap<string, readonly string[]>;
@@ -92,7 +103,22 @@ function cutsOf(titles: ReadonlyMap<SessionId, string>, faces: ReadonlyMap<Sessi
       { title: titles.get(id) ?? '', ordinal },
     ]),
   );
-  const cut = cutNames(new Map(Array.from(titles.values(), (title) => [title, title])), TITLE_MAX);
+  const cut = new Map(
+    cutNames(new Map(Array.from(titles.values(), (title) => [title, title])), TITLE_MAX),
+  );
+  // The beginning and the end say more than the part that differs. A title that no other is like in both is left to the layout, which cuts it before its end.
+  const like = new Map<string, number>();
+  for (const title of new Set(titles.values())) {
+    const ends = endsOf(title);
+    like.set(ends, (like.get(ends) ?? 0) + 1);
+  }
+
+  for (const title of cut.keys()) {
+    if (like.get(endsOf(title)) === 1 && splitTitle(title, SESSION_RULE)[1].length <= END_MAX) {
+      cut.delete(title);
+    }
+  }
+
   if (
     cut.size === 0 ||
     (cut.size === 1 && Array.from(faces.values()).every((face) => face.scope === ''))
@@ -212,6 +238,7 @@ function facesOf(
     faces.set(session.id, {
       ordinal: ordinalOf(number),
       scope,
+      qualifier,
       ...(id === undefined || connection === '' ? {} : { connection: { id, names: [connection] } }),
     });
   }
@@ -231,6 +258,7 @@ function itemOf(session: Session, face: Face, cuts: Cuts): SessionItem {
     tail: end + face.ordinal,
     ...(short === undefined ? {} : { short }),
     scope: face.scope,
+    qualifier: face.qualifier,
     name: nameOf(session.title, face.ordinal, face.scope),
     state: session.state,
     since: session.since,
@@ -303,6 +331,7 @@ const sameItem = (a: SessionItem, b: SessionItem): boolean =>
   a.tail === b.tail &&
   a.short?.join('\u0000') === b.short?.join('\u0000') &&
   a.scope === b.scope &&
+  a.qualifier === b.qualifier &&
   a.cut?.join('\u0000') === b.cut?.join('\u0000') &&
   a.name === b.name &&
   a.state === b.state &&
@@ -380,7 +409,7 @@ export function createSelectors(): Selectors {
       const cuts = cutsOf(new Map(sessions.map((session) => [session.id, session.title])), faces);
       for (const session of sessions) {
         const before = last?.items.get(session.id);
-        const face = faces.get(session.id) ?? { ordinal: '', scope: '' };
+        const face = faces.get(session.id) ?? { ordinal: '', scope: '', qualifier: '' };
         const item = itemOf(session, face, cuts);
         items.set(session.id, before !== undefined && sameItem(before, item) ? before : item);
       }

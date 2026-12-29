@@ -166,3 +166,13 @@ export const statusBarText = (): string =>
     .map((one) => one.textContent)
     .filter((one) => one !== '')
     .join(' · ');
+
+/** What opens a closed panel on the tool it was last on, or hides one that is open: the control of the status bar that has the chord. */
+export function panelSwitch(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-shell-part="panelToggle"]');
+  if (found === null) {
+    throw new Error('the status bar has nothing of a panel');
+  }
+
+  return found;
+}

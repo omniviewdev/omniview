@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
@@ -289,7 +290,7 @@ const toolNames = (): string[] =>
 const tabNames = (): string[] => names(screen.getByRole('tablist', { name: 'Open tabs' }), 'tab');
 
 async function openPanel(user: UserEvent): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
 }
 
 async function search(user: UserEvent, query: string): Promise<HTMLElement> {

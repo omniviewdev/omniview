@@ -94,6 +94,12 @@ export function pageContextOf(tabs: TabsStore): TabContext | undefined {
   return state.active === null ? undefined : tabs.selectors.face(state, state.active)?.context;
 }
 
+/** A session as its tab draws it: the same whatever page is beside it, so that a tab does not change when a person goes to another page. */
+export function useTabItem(id: SessionId): SessionItem | undefined {
+  const { store } = usePanel();
+  return usePanelSelector((state) => store.selectors.sessionItem(state, id));
+}
+
 /** What a session's tab draws under the page on screen: it follows the panel and the tabs, and renders only when the item itself changed. */
 export function useSessionItem(id: SessionId): SessionItem | undefined {
   const { store } = usePanel();

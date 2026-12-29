@@ -13,6 +13,7 @@ const item = (extra: Partial<SessionItem> = {}): SessionItem => ({
   head: 'zsh',
   tail: '',
   scope: '',
+  qualifier: '',
   name: 'zsh',
   state: 'running',
   since: 1,

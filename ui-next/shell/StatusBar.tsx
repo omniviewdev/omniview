@@ -76,14 +76,7 @@ export function StatusBar({
     >
       {panel === null ? null : (
         <div className={styles.panelSide} data-shell-part="panelSide">
-          <div
-            className={styles.items}
-            role="toolbar"
-            aria-label="Panel"
-            data-shell-part="panelToggles"
-          >
-            <StatusToggle platform={platform} />
-          </div>
+          <StatusToggle platform={platform} />
           <StatusSeat />
         </div>
       )}

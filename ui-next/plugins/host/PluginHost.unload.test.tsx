@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import {
   act,
   cleanup,
@@ -221,7 +222,7 @@ const faces = () =>
     .map((tab) => tab.textContent);
 const phases = (store: PluginStore) =>
   store.getSnapshot().map((entry) => `${entry.id}:${entry.phase}`);
-const toggle = () => screen.getByRole('button', { name: 'Panel' });
+const toggle = () => panelSwitch();
 const toolNames = () =>
   screen.getAllByRole('tab', { name: /^(Logs|Streams)$/ }).map((one) => one.textContent);
 

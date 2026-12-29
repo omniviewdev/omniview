@@ -27,7 +27,7 @@ import { makeNotices, type Fixture } from '../../../shell/core/notices/testing';
 import type { TabsStore } from '../../../shell/core/tabs';
 import { installPopover, teardown } from '../../../shell/notices/testing';
 import type { PanelBindings } from '../../../shell/panel/host';
-import { staticPanel } from '../../../shell/panel/testing';
+import { staticPanel, panelSwitch } from '../../../shell/panel/testing';
 import type { ShellRegistration } from '../../../shell/registration';
 import { Shell } from '../../../shell/Shell';
 import { staticTabs } from '../../../shell/testing';
@@ -1535,7 +1535,7 @@ describe('the way to Customize layout by keyboard', () => {
     await until(() => world.bar.hasAttribute('data-ov-menu'), "the bar's menu");
     expect(toolbar(world.bar)).toBeNull();
 
-    const control = within(world.bar).getByRole('button', { name: 'Panel' });
+    const control = panelSwitch();
     control.focus();
     fireEvent.keyDown(control, { key: 'ContextMenu' });
     expect(

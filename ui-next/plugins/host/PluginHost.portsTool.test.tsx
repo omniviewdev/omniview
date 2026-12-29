@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +86,7 @@ const body = (): HTMLElement | null =>
 
 /** Opens the panel with its toggle and puts the Ports tool on screen. */
 async function showPorts(user: UserEvent): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
   await user.click(tab('Ports'));
 }
 
@@ -104,7 +105,7 @@ afterEach(() => {
 describe('the Ports tool in the window', () => {
   it("is in the strip of the panel whatever the plugins are: after the host's Terminal and Logs and before its Problems and Operations, by the mock's orders", async () => {
     const { user } = mount();
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     expect(
       within(screen.getByRole('tablist', { name: 'Panel tools' }))
         .getAllByRole('tab')
@@ -115,7 +116,7 @@ describe('the Ports tool in the window', () => {
   it("asks the host for nothing and listens to nothing until it is on screen: the window's idle cost of the tool is none", async () => {
     const { fake, user } = mount();
     expect(fake.listed()).toBe(0);
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     expect(fake.listed()).toBe(0);
     expect(fake.on()).toBe(0);
     await user.click(tab('Ports'));
@@ -220,7 +221,7 @@ describe('the Ports tool in the window', () => {
       },
     };
     const { user } = mount({ ports: { ...given(fake), events: broken } });
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await user.click(tab('Ports'));
     expect(screen.getByText("Couldn't show Ports")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();

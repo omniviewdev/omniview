@@ -196,7 +196,7 @@ describe('the list of all tabs', () => {
       within(popover())
         .getAllByRole('list')
         .map((list) => [
-          list.getAttribute('aria-label'),
+          document.getElementById(list.getAttribute('aria-labelledby') ?? '')?.textContent,
           within(list).getAllByRole('listitem').length,
         ]);
     expect(groups()).toEqual([

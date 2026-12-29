@@ -254,6 +254,8 @@ export type SessionItem = {
   readonly short?: readonly string[] | undefined;
   /** The muted qualifier the tab draws after its name: the connection, the plugin's scope, both (`north · blue`), or empty. */
   readonly scope: string;
+  /** The part of `scope` that is the plugin's own word, for a tab that draws the connection as its tile. */
+  readonly qualifier: string;
   /** `scope` in the parts of `cutNames`, where it is too long to be drawn whole beside the others of the strip. */
   readonly cut?: readonly string[] | undefined;
   /** The whole name, before any cut: title, ordinal and the scope the tab draws. No two tabs of a tool have one name. The tab's accessible name adds the state. */

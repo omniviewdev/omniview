@@ -12,6 +12,7 @@ import {
   unchanged,
   visibleSessions,
   type Step,
+  groupOf,
 } from './state';
 import { paneKey } from './sidebarPanes';
 import {
@@ -269,8 +270,7 @@ export function revealSession(state: PanelState, id: SessionId): Step<PanelResul
 }
 
 /**
- * Moves a session to an index of its tool's strip, kept within it (the mock's `reorderSession`, shell-panel.js:1023). The strip is the visible sessions of the tool in `order`, so the tool's sessions take its places in that
- * order in the new sequence and every other session, of another tool or hidden, stays where it was.
+ * Moves a session to an index of its tool's strip, kept within the sessions of its connection, which stand together (`visibleSessions`). They take their own places in `order` in the new sequence, and every other session stays where it was.
  */
 export function reorderSession(state: PanelState, id: SessionId, to: number): Step<PanelResult> {
   const session = own(state.sessions, id);
@@ -278,8 +278,11 @@ export function reorderSession(state: PanelState, id: SessionId, to: number): St
     return refuse(state, 'missing', `There is no session ${id}.`);
   }
 
-  const strip = visibleSessions(state, session.tool).map((one) => one.id);
-  const target = Math.min(Math.max(to, 0), strip.length - 1);
+  const all = visibleSessions(state, session.tool);
+  const group = groupOf(session);
+  const strip = all.filter((one) => groupOf(one) === group).map((one) => one.id);
+  const first = all.findIndex((one) => groupOf(one) === group);
+  const target = Math.min(Math.max(to - first, 0), strip.length - 1);
   if (target === strip.indexOf(id)) {
     return unchanged(state);
   }
