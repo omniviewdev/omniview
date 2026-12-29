@@ -90,6 +90,7 @@ type resourceShell struct {
 	route                   resourcev2.AccessRoute
 	target                  string                      // what the plugin calls the target in the resource, empty where it names none
 	connection              string                      // the connection's name when it was launched
+	elsewhere               string                      // what is said of a move of the connection where the resource controller has no words for it: the person had answered already
 	guard                   func(context.Context) error // cheap route generation/authority check, independent of the launch view
 	provider                Provider
 	input                   chan sdkexec.StreamInput
@@ -240,7 +241,7 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		Command:        nil,
 		TTY:            true,
 	}
-	s, err := c.reserveShell(owner, starting, r.ID, pc.Connection.Name, closes, routeCurrent, &opts)
+	s, err := c.reserveShell(owner, starting, r.ID, pc.Connection, closes, routeCurrent, &opts)
 	if err != nil {
 		// A move that was found meanwhile says so itself.
 		if moved := c.notMoved(plugin, route.Connection); moved != nil {
@@ -434,7 +435,8 @@ func shellRefused(reason *ResourceShellReason) error {
 }
 
 func (c *controller) reserveShell(
-	owner shellOwner, starting *startingShell, id, connection string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
+	owner shellOwner, starting *startingShell, id string, connection *sdktypes.Connection, closes uint64, guard func(context.Context) error,
+	opts *sdkexec.SessionOptions,
 ) (*resourceShell, error) {
 	plugin := starting.plugin
 	process := resourceProcessPrefix + id + "/" + uuid.NewString()
@@ -447,7 +449,7 @@ func (c *controller) reserveShell(
 	}
 	if c.closes[[2]string{plugin, opts.Route.Connection}] != closes {
 		// The shells of the connection were ended since this one was admitted. From here on, that end finds it.
-		return nil, resourcev2.NewError("CONFLICT", shellMovedWords)
+		return nil, resourcev2.NewError("CONFLICT", resource.MovedSentence(*connection))
 	}
 	if len(c.resourceShells) >= resourceShellLimit {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many resource shell attachments.")
@@ -483,7 +485,8 @@ func (c *controller) reserveShell(
 		reference:  *opts.Reference,
 		route:      *opts.Route,
 		target:     opts.Params[handler.TargetBuilder.LabelSelector],
-		connection: connection,
+		connection: connection.Name,
+		elsewhere:  resource.MovedSentence(*connection),
 		guard:      guard,
 		provider:   provider,
 		input:      input,

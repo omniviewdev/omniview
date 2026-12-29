@@ -18,6 +18,7 @@ import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../../../shell/connections/contracts';
+import { movedElsewhere } from '../../../shell/connections/words';
 import type { PageContextSource } from '../context/context';
 import type { PluginSource } from '../../loader/pluginSource';
 import type { ExtensionActionProvider, ExtensionAuthority } from '../extensions/extensionAuthority';
@@ -366,6 +367,7 @@ export function createActionHost({
         const now = listed();
         return now !== undefined && (now.moved !== undefined || now.latest !== found);
       },
+      sentence: () => movedElsewhere(listed()?.reaches),
       watch: (notify: () => void) => connections?.subscribe(notify) ?? (() => undefined),
     };
   }

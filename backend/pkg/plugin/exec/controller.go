@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -624,13 +625,13 @@ func (c *controller) closesOf(pluginID, connectionID string) uint64 {
 }
 
 // sameSystem refuses a connection that was found to reach another system since closes was read. A person may have answered that move already.
-func (c *controller) sameSystem(pluginID, connectionID string, closes uint64) error {
+func (c *controller) sameSystem(pluginID, connectionID string, connection *sdktypes.Connection, closes uint64) error {
 	// Asked first: the host notes a move before it closes the sessions of the connection.
 	if err := c.notMoved(pluginID, connectionID); err != nil {
 		return err
 	}
 	if c.closesOf(pluginID, connectionID) != closes {
-		return resourcev2.NewError("CONFLICT", shellMovedWords)
+		return resourcev2.NewError("CONFLICT", resource.MovedSentence(*connection))
 	}
 	return nil
 }
@@ -649,9 +650,6 @@ func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
 	if c.moved != nil {
 		words = c.moved(pluginID, connectionID)
 	}
-	if words == "" {
-		words = shellMovedWords
-	}
 	c.mu.Lock()
 	if c.closes == nil {
 		c.closes = map[[2]string]uint64{}
@@ -662,7 +660,7 @@ func (c *controller) CloseSessionsOf(pluginID, connectionID string) {
 			continue
 		}
 		// The cause stays with the shell: the person may have answered the move by the time its window reads the last frame.
-		s.moved = words
+		s.moved = cmp.Or(words, s.elsewhere)
 		if s.created.IsZero() {
 			// Its launch finds it gone, and ends what it made.
 			c.forgetResourceShellLocked(s)

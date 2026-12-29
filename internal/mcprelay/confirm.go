@@ -86,7 +86,7 @@ func (failure consentError) message() string {
 	case errConsentUnavailable:
 		return errQuestionUnshown.Error()
 	case errConsentMoved:
-		return "the connection now points at another cluster, so a yes can no longer work"
+		return movedQuestionError{why: "", reaches: "cluster"}.message()
 	case errConsentBusy:
 		return "too many confirmations are waiting; nobody was asked"
 	case errConsentUnseen:
@@ -235,11 +235,22 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	}
 }
 
-// movedQuestionError is a question that was closed because its connection now reaches another system; why is what is said of the move.
-type movedQuestionError struct{ why string }
+// movedQuestionError is a question whose connection now reaches another system, which reaches is the host's word for. why is what is said of a
+// move that closed the question, empty where the move was found after the yes.
+type movedQuestionError struct{ why, reaches string }
 
-func (q movedQuestionError) Error() string { return q.why + " A yes can no longer work." }
+func (q movedQuestionError) Error() string {
+	if q.why == "" {
+		return q.message()
+	}
+	return q.why + " A yes can no longer work."
+}
 func (q movedQuestionError) Unwrap() error { return errConsentMoved }
+
+// message is what the agent is told.
+func (q movedQuestionError) message() string {
+	return "the connection now points at another " + q.reaches + ", so a yes can no longer work"
+}
 
 // stageExact is the stage of a question about the change itself, and not whether a group may look for it.
 const stageExact = "exact"
@@ -250,7 +261,7 @@ const agentLeft = "Agent left before the answer"
 // whyConsentEnded is what the activity of a run says of a question that ended with no answer; empty where its state says enough.
 func whyConsentEnded(err error) string {
 	var moved movedQuestionError
-	if errors.As(err, &moved) {
+	if errors.As(err, &moved) && moved.why != "" {
 		return moved.why
 	}
 	switch {
@@ -297,5 +308,5 @@ func (r *Relay) ConnectionMoved(pluginID, connectionID, why string) {
 	if why == "" {
 		return
 	}
-	r.requests.moved(pluginID, connectionID, movedQuestionError{why: why})
+	r.requests.moved(pluginID, connectionID, movedQuestionError{why: why, reaches: r.reachedNoun(pluginID, connectionID)})
 }

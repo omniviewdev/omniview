@@ -50,6 +50,8 @@ export type StateRecord = {
   readonly moveID?: string | undefined;
   /** What the host knows of a move that waits (`ConnectionState.moveCause`): `replaced` or `unchecked`; none where only what the connection reaches differs. */
   readonly moveCause?: string | undefined;
+  /** What the connection reaches, in the host's word: `cluster`, `account` or `system` (`ConnectionState.reaches`). */
+  readonly reaches?: string | undefined;
   /** The host could not read the plugin's list (`ConnectionState.listUnread`): the plugin's records are only those the host knows, and there may be more. */
   readonly listUnread?: boolean | undefined;
 };
@@ -69,8 +71,12 @@ export type ConnectionHistoryApi = {
   readonly clear: (plugin: string, key: string) => Promise<unknown>;
 };
 
-/** What a window had told its person of one connection's moves: the move it had seen (none of one still to tell), and the address it last knew as that connection's. */
-export type SeenMove = { readonly seen: string; readonly at?: string | undefined };
+/** What a window had told its person of one connection's moves: the move it had seen (none of one still to tell), and the address it last knew as that connection's, or the account (`account`). */
+export type SeenMove = {
+  readonly seen: string;
+  readonly at?: string | undefined;
+  readonly account?: true | undefined;
+};
 
 /** What a window's record holds, and whether another window made this one: what it lists first then counts as seen. */
 export type SeenRecord = {

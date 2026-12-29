@@ -110,7 +110,7 @@ func (h actionHost) ConsentConnectionLabel(pluginID, connectionID string) (strin
 // ConnectionMoved refuses a connection that points at another system than a person last had it connected to.
 func (h actionHost) ConnectionMoved(pluginID, connectionID string) error {
 	if connectionID != "" && h.ctrl.targetMoved(pluginID, connectionID) {
-		return connectionMoved()
+		return systemWords{h.ctrl}.moved(pluginID, connectionID)
 	}
 	return nil
 }

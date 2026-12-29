@@ -9,7 +9,11 @@ const readOne = (value: unknown): SeenMove | undefined => {
     return undefined;
   }
 
-  return { seen: value.seen, at: 'at' in value && typeof value.at === 'string' ? value.at : undefined };
+  return {
+    seen: value.seen,
+    at: 'at' in value && typeof value.at === 'string' ? value.at : undefined,
+    ...('account' in value && value.account === true ? { account: true as const } : {}),
+  };
 };
 
 /** `made` says that another window made this one (its tabs came from there): it has nothing to tell of what that one saw, and keeps what it lists as seen from the start. */

@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -52,6 +54,8 @@ type connectionTargets struct {
 	// listed is what each connection last said it reaches, native what the plugin last read of it itself, accepted what a
 	// person last had it connected to: by plugin and connection. accepted is read from a plugin's store when first asked for.
 	listed, native, accepted map[string]map[string]string
+	// silent are the connections of which the last listing said no target: listed is then what was said before, which may be over.
+	silent map[[2]string]bool
 	// answered is the last answered move of each connection, by plugin and connection, read from a plugin's store when first asked for.
 	answered map[string]map[string]string
 	// moves are the moves that wait for a person, by plugin and connection.
@@ -123,8 +127,43 @@ func (c *controller) OnMoveAnswered(note func(pluginID, connectionID string) err
 	c.targets.mu.Unlock()
 }
 
-func connectionMoved() error {
-	return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+// systemWords says what a connection reaches, by what the host last heard of it.
+type systemWords struct{ c *controller }
+
+// moved is the refusal of what is asked of a connection that moved.
+func (w systemWords) moved(pluginID, connectionID string) error {
+	return resourcev2.NewError("CONFLICT", MovedSentence(w.known(pluginID, connectionID)))
+}
+
+// MovedSentence is what is said of a connection that moved where its name is not said.
+func MovedSentence(connection types.Connection) string {
+	return "This connection now points at another " + reachedNoun(connection) + "."
+}
+
+// connectionKindLabel is the label by which a plugin says what its connections reach.
+const connectionKindLabel = "connection.kind"
+
+// reachedNoun is the host's word for what a connection reaches: none of the plugin's own text is said.
+func reachedNoun(connection types.Connection) string {
+	switch connection.Labels[connectionKindLabel] {
+	case nil, "", "cluster":
+		return "cluster"
+	case "cloud-account":
+		return "account"
+	default:
+		return "system"
+	}
+}
+
+// known is the connection as the host last heard of it, empty for one that it does not know.
+func (w systemWords) known(pluginID, connectionID string) types.Connection {
+	w.c.connsMu.RLock()
+	defer w.c.connsMu.RUnlock()
+	var known types.Connection
+	if at := slices.IndexFunc(w.c.connections[pluginID], func(one types.Connection) bool { return one.ID == connectionID }); at >= 0 {
+		known = w.c.connections[pluginID][at]
+	}
+	return known
 }
 
 // rereadTargets has the accepted targets of a plugin read from its store again: an uninstall takes the store away. What could not be written
@@ -159,12 +198,28 @@ func (c *controller) noteTargets(pluginID string, native, listed []types.Connect
 	defer c.targets.mu.Unlock()
 	known := noted(&c.targets.listed, pluginID)
 	before := noted(&c.targets.native, pluginID)
+	if c.targets.silent == nil {
+		c.targets.silent = map[[2]string]bool{}
+	}
+	for _, connection := range slices.Concat(native, listed) {
+		c.targets.silent[[2]string{pluginID, connection.ID}] = now[connection.ID] == "" && read[connection.ID] == ""
+	}
+	for i := range native {
+		if native[i].Target == "" {
+			delete(before, native[i].ID) // What it reads next is news, also where it read the same before.
+		}
+	}
 	for id, target := range read {
 		if before[id] != target {
 			known[id], before[id] = target, target
 		}
 	}
 	maps.Copy(known, now)
+	for id, accepted := range c.acceptedLocked(pluginID) {
+		if left, unstated := strings.CutPrefix(accepted, unstatedTarget); unstated && known[id] != left {
+			c.acceptTargetLocked(pluginID, id, known[id])
+		}
+	}
 	if c.targets.unsaved[pluginID] {
 		c.saveAcceptedLocked(pluginID)
 	}
@@ -336,7 +391,7 @@ var ErrPluginKeepsStopping = resourcev2.NewError("CONNECTION_ERROR", PluginKeeps
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
 	if c.targetMoved(pluginID, connectionID) {
-		return connectionMoved()
+		return systemWords{c}.moved(pluginID, connectionID)
 	}
 	if !c.connectionHeld(pluginID, connectionID) {
 		return nil
@@ -353,8 +408,18 @@ func (c *controller) mayStart(pluginID, connectionID string) error {
 type connectionMove struct{ target, id, cause string }
 
 // unknownTarget stands for where a connection was, after the file that said it could not be read or another system was found behind its
-// address: it is no digest of a target.
+// address: it is no digest of a target. After the mark stands the target that was stated last, as after unstatedTarget.
 const unknownTarget = "?"
+
+// unstatedTarget stands for what a connection reaches that a person answered for while its plugin stated no target. The next one it states is
+// taken for that, as a new connection's first is: the plugin named nothing that it could be compared with. After the mark stands the target
+// that the plugin stated before, which the person left with their answer: that one is asked about.
+const unstatedTarget = "!"
+
+// statedLast is the target that a plugin stated last, of what is kept of a connection: empty where it is not known.
+func statedLast(accepted string) string {
+	return strings.TrimLeft(accepted, unknownTarget+unstatedTarget)
+}
 
 // AcceptConnectionTarget is a person's answer to the notice of a moved connection: it accepts the move that the notice named, and no later one.
 // One that another window has answered already is accepted.
@@ -429,8 +494,14 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 			return resourcev2.NewError("CONNECTION_ERROR", "The answer could not be saved. Try again.")
 		}
 	}
+	reached := c.targets.listed[pluginID][connectionID]
+	if reached == "" || c.targets.replaced[key] && c.targets.silent[key] {
+		// What was stated before is no word of what was found and answered for.
+		reached = unstatedTarget + cmp.Or(reached, statedLast(c.acceptedLocked(pluginID)[connectionID]))
+		delete(c.targets.listed[pluginID], connectionID)
+	}
 	delete(c.targets.replaced, key)
-	c.acceptTargetLocked(pluginID, connectionID, c.targets.listed[pluginID][connectionID])
+	c.acceptTargetLocked(pluginID, connectionID, reached)
 	// Answered: the id stays, for the windows that have not dismissed it, and the next move is a new one, also one to the same target.
 	c.answeredLocked(pluginID)[connectionID] = id
 	delete(c.targets.moves, key)
@@ -475,7 +546,7 @@ func (c *controller) noteReplaced(pluginID, connectionID string, checked error) 
 	}
 	c.targets.replaced[key] = true
 	// Written as not known, so that quitting is no answer: the next run compares what is listed with this.
-	c.acceptTargetLocked(pluginID, connectionID, unknownTarget)
+	c.acceptTargetLocked(pluginID, connectionID, unknownTarget+statedLast(c.acceptedLocked(pluginID)[connectionID]))
 	c.targets.mu.Unlock()
 	if !known {
 		c.endMovedConnections(pluginID)
@@ -504,7 +575,7 @@ func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 		was := accepted[connectionID]
 		if was != "" && was != now {
 			mark = now
-			if was == unknownTarget {
+			if strings.HasPrefix(was, unknownTarget) {
 				cause = moveUnchecked
 			}
 		}
@@ -538,7 +609,7 @@ func (c *controller) moveCause(pluginID, connectionID string) string {
 
 // MovedWords is what is said of a connection that waits for a person, in one sentence; nothing of another.
 func (c *controller) MovedWords(pluginID, connectionID string) string {
-	name := c.connectionNameOf(pluginID, connectionID)
+	name, noun := c.connectionNameOf(pluginID, connectionID), reachedNoun(systemWords{c}.known(pluginID, connectionID))
 	if name == "" {
 		name = connectionID
 	}
@@ -548,9 +619,9 @@ func (c *controller) MovedWords(pluginID, connectionID string) string {
 		return ""
 	}
 	if c.targets.moves[[2]string{pluginID, connectionID}].cause == moveUnchecked {
-		return "Could not check whether " + name + " is the same cluster."
+		return "Could not check whether " + name + " is the same " + noun + "."
 	}
-	return name + " now points at another cluster."
+	return name + " now points at another " + noun + "."
 }
 
 // listedTarget is what the connection says it reaches now.
@@ -561,15 +632,9 @@ func (c *controller) listedTarget(pluginID, connectionID string) string {
 }
 
 // ConnectionReach says which system a connection reaches and how it signs in there, by what its last start or listing said. Each is a digest, for
-// the host alone to compare, and empty where the plugin says nothing.
-func (c *controller) ConnectionReach(pluginID, connectionID string) (string, string) {
-	c.connsMu.RLock()
-	at := slices.IndexFunc(c.connections[pluginID], func(one types.Connection) bool { return one.ID == connectionID })
-	var held types.Connection
-	if at >= 0 {
-		held = c.connections[pluginID][at]
-	}
-	c.connsMu.RUnlock()
+// the host alone to compare, and empty where the plugin says nothing. The third is the word for what it reaches: cluster, account or system.
+func (c *controller) ConnectionReach(pluginID, connectionID string) (string, string, string) {
+	held := systemWords{c}.known(pluginID, connectionID)
 	system := targetsOf([]types.Connection{held})[held.ID]
 	if system == "" {
 		system = c.listedTarget(pluginID, connectionID)
@@ -581,7 +646,7 @@ func (c *controller) ConnectionReach(pluginID, connectionID string) (string, str
 			login = hex.EncodeToString(sum[:16])
 		}
 	}
-	return system, login
+	return system, login, reachedNoun(held)
 }
 
 // keepFirstTarget keeps what a connection reached when it was first started, as what a person has it connected to. Only their

@@ -59,18 +59,22 @@ export type HostConnection = {
   readonly latest?: string | undefined;
   /** What the host knows of the move that waits (`StateRecord.moveCause`). */
   readonly cause?: string | undefined;
+  /** The host's word for what it reaches (`StateRecord.reaches`), for the sentences of a move: a cluster where it says none. */
+  readonly reaches?: string | undefined;
   /** A word and role in the place of the state's: of one that moved. */
   readonly face?: StateFace | undefined;
   /** What this window still has to tell of a move, until its person dismisses it: no page of the connection is drawn meanwhile. It stays when another window reconnected. */
   readonly notice?: MoveNotice | undefined;
 };
 
-/** A move of a connection, as a window tells it: the address it had and the one it has, where its plugin says one (`addressOf`), and whether a draft was discarded for it. */
+/** A move of a connection, as a window tells it: the address or the account it had and the one it has, where its plugin says one (`systemOf`), and whether a draft was discarded for it. */
 export type MoveNotice = {
   readonly id: string;
   readonly from?: string | undefined;
   readonly to?: string | undefined;
   readonly discarded?: true | undefined;
+  /** It took the place of a notice that nobody had answered, and its names may not tell it from that one. */
+  readonly again?: true | undefined;
   /** `HostConnection.cause` as it was when the move was last read waiting. */
   readonly cause?: string | undefined;
 };

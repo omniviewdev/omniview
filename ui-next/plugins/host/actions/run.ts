@@ -240,7 +240,6 @@ export type ActionRunner = {
 const stale = 'This action is no longer available for the current target.';
 const remade = 'The connection changed. Open the action again.';
 export const changedPage = 'This page changed.';
-const elsewhereNow = 'This connection now points at another cluster.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced:
@@ -1189,11 +1188,15 @@ export type Asked = {
 };
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
-/** A connection as a form found it: whether it has since come to reach another system, and a way to hear that it may have. */
+/** A connection as a form found it: whether it has since come to reach another system, what is said of that, and a way to hear that it may have. */
 export type Moves = (
   pluginID: string,
   connection: string,
-) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
+) => {
+  readonly moved: () => boolean;
+  readonly sentence: () => string;
+  readonly watch: (notify: () => void) => () => void;
+};
 
 /** `native`: the window is the app's own, which the host answers with a question; a page served to a browser is asked in the host's window. */
 export function createActionRunner(
@@ -1979,7 +1982,7 @@ export function createActionRunner(
           stands: current,
           why: () => {
             look();
-            return move?.moved() === true ? elsewhereNow : lapse?.message;
+            return move?.moved() === true ? move.sentence() : lapse?.message;
           },
         });
         looked = () => {
