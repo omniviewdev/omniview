@@ -13,7 +13,7 @@ import {
   TextInput,
 } from '@omniviewdev/kit';
 import { useState } from 'react';
-import type { HostConnection } from '../../../plugins/host/connections';
+import type { HostConnection } from '../../../plugins/host/connections/types';
 import { keyOf, nameOf, toldOf, typeOf } from '../model';
 import type { Routes, Snapshot } from '../reader';
 import type { Binding, Claim, Target } from '../types';

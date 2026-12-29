@@ -7,13 +7,8 @@ import type {
   ListPageDefinition,
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage, ListPage } from '../../../page';
-import {
-  createConnectionsStore,
-  faceOf,
-  loginActOf,
-  type ConnectionsApi,
-  type HostConnections,
-} from '../connections';
+import { createConnectionsStore, type ConnectionsApi, type HostConnections } from '../connections';
+import { faceOf, loginActOf } from '../connections/words';
 import type { StateRecord } from '../connections/api';
 import { HeldPage } from './HeldPage';
 import { unusedVerbs } from '../home/homeTesting';

@@ -7,11 +7,10 @@ import { createRoot } from 'react-dom/client';
 import type {
   ActionResult,
   ConnectionActions,
-  ConnectionState,
   ConnectionsStore,
-  HostConnection,
   HostConnections,
 } from '../connections';
+import type { ConnectionState, HostConnection } from '../connections/types';
 import type { ConnectionsState } from '../connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HomeContent } from '../home/homePage';

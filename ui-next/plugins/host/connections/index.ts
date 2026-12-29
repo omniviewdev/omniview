@@ -19,17 +19,8 @@ export { SignInPrompt } from './SignInPrompt';
 export { editIdentityItem, pickerOf } from './picker';
 export { createConnectionsStore } from './store';
 export type { ConnectionsStore } from './store';
-export type { ConnectionsState } from './types';
-export type {
-  ConnectOutcome,
-  ConnectionBusy,
-  ConnectionState,
-  HostConnection,
-  StateFace,
-} from './types';
 export { createConnectionVerbs } from './verbs';
 export type { ConnectionVerbs } from './verbs';
-export { faceOf, isCredentialRefusal, loginActOf } from './words';
 
 /** What the window has to know and do about the connections of its plugins: the store (what they are and where they stand), the organization (what a person said of them, and which were opened last: the host's) and the actions (what choosing one does). Absent from a window with no connection API (a test of another part). */
 export type HostConnections = {

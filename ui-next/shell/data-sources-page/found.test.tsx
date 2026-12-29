@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { HostConnection } from '../../plugins/host/connections';
+import type { HostConnection } from '../../plugins/host/connections/types';
 import { connection, createTwin, fakeConnections, filled } from '../credentials-page/testing';
 import { createDataSourcesPage } from './DataSourcesPage';
 import { source, tabStrip, world, type World } from './testing';

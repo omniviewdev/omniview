@@ -26,7 +26,8 @@ import {
 import { triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
-import type { ConnectionActions, ConnectionsStore, HostConnection } from '../connections';
+import type { ConnectionActions, ConnectionsStore } from '../connections';
+import type { HostConnection } from '../connections/types';
 import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE } from '../context/contributions';

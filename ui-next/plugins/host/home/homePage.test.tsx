@@ -1,7 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { HostConnection } from '../connections';
+import type { HostConnection } from '../connections/types';
 import { homePage } from './homePage';
 import {
   connection,

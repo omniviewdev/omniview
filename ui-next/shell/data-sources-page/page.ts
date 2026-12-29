@@ -1,6 +1,6 @@
 import type { NamedConnection } from '@omniviewdev/runtime/ui/v2';
 import type { Found } from './found';
-import type { HostConnection } from '../../plugins/host/connections';
+import type { HostConnection } from '../../plugins/host/connections/types';
 import type { CredentialsSnapshot } from '../credentials-page/store';
 import type { Product, Source, Standing } from './model';
 import type { Snapshot } from './reader';
