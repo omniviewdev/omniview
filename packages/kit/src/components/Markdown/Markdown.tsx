@@ -17,7 +17,7 @@ export type MarkdownProps = {
   readonly baseUrl?: string | undefined;
   /** Gives the web address of a link that is not one itself, in place of `baseUrl`. A link is text when there is no answer, when the function fails, and when the answer is no web address or has a login in it. Keep it the same function between renders. */
   readonly resolveLink?: ((href: string) => string | undefined) | undefined;
-  /** Chooses the address that a picture is loaded from: a web address without a login, a `blob:` or a `data:` picture. Without it, or without such an answer, a picture is its alternative text and nothing is loaded. Keep it the same function between renders. */
+  /** Chooses the address that a picture is loaded from: a web address without a login, a `blob:` or a `data:` picture. Without it, or without such an answer, a picture is its alternative text and nothing is loaded. So is one with an address of more than 8 KB, such as its own data, which it is not asked about. Keep it the same function between renders. */
   readonly resolveImage?: ((image: MarkdownImage) => string | undefined) | undefined;
   /** Components that draw kinds of blocks in another way. What they are given is the text of a stranger, of any length: a browser can take minutes to lay some of it out, so draw it through `standard`, or cut it. Keep it the same object between renders. */
   readonly renderers?: MarkdownRenderers | undefined;

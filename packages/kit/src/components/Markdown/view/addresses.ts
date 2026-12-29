@@ -1,5 +1,6 @@
 import { externalURL } from '../../../shared/externalURL';
 import { LONGEST_ADDRESS } from '../engine/limits';
+import { NOTHING } from '../engine/targets';
 import type { MarkdownProps } from '../Markdown';
 
 const PICTURE = /^(?:blob:|data:image\/(?:png|gif|jpeg|webp|avif)[;,])/i;
@@ -33,6 +34,10 @@ function kept(answer: (key: string) => string) {
   };
 }
 
+/** No caller is asked about these: one that puts its own address in front would make them lead somewhere. */
+const isNowhere = (address: string) =>
+  address === '' || address === NOTHING || address.length > LONGEST_ADDRESS;
+
 export type Addresses = {
   /** The web address of a link, or '' for one that leads nowhere this part may open. */
   readonly link: (href: string) => string;
@@ -50,7 +55,7 @@ export function createAddresses({
     typeof address !== 'string' || address.length > LONGEST_ADDRESS ? '' : externalURL(address);
   const absolute = (address: string) =>
     web(address) ||
-    (baseUrl === undefined || address === '' || address.length > LONGEST_ADDRESS
+    (baseUrl === undefined || isNowhere(address)
       ? ''
       : web(ask(() => new URL(address, baseUrl).href)));
   const picture = kept((key) => {
@@ -60,11 +65,11 @@ export function createAddresses({
   });
   return {
     link: kept((href) =>
-      resolveLink === undefined || href === ''
+      resolveLink === undefined || isNowhere(href)
         ? absolute(href)
         : web(href) || web(ask(() => resolveLink(href))),
     ),
     picture: (src, alt) =>
-      resolveImage === undefined || src === '' ? '' : picture(JSON.stringify([src, alt])),
+      resolveImage === undefined || isNowhere(src) ? '' : picture(JSON.stringify([src, alt])),
   };
 }

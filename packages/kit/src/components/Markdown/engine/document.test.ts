@@ -392,3 +392,14 @@ it('draws two tables in each other, and only the words of one further inside', (
   expect([count(nodes, 'table'), count(nodes, 'td')]).toEqual([2, 4]);
   expect(textOf(nodes).replaceAll(/\s+/g, ' ')).toBe('aa a a b bbb end');
 });
+
+it('keeps the grid of a table behind tables in each other that are never closed', () => {
+  const document = new MarkdownDocument();
+  const source = `<div>${'<table><tr><td>a'.repeat(3)}</div><table><tr><td>b</td><td>c</td></tr></table>`;
+  const [block] = blocksOf(document.read(source, false));
+  const last = document.nodesOf(block!).at(-1);
+  expect(last).toMatchObject({ type: 'element', tag: 'table' });
+  expect(
+    [...walk([last!])].filter((node) => node.type === 'element' && node.tag === 'td'),
+  ).toHaveLength(2);
+});

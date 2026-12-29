@@ -3,10 +3,10 @@
 import { LONGEST_ADDRESS } from './limits';
 
 /** What stands in their place: an address that nothing is loaded from. */
-const NOTHING = 'data:,';
+export const NOTHING = 'data:,';
 
 /** The target of a link or a picture, of a definition, and of a tag. It goes over each character once. */
-const TARGET = /(\]\(\s*<?|\]:\s*<?|\b(?:src|href)\s*=\s*["']?)([^\s<>"'()]+)/g;
+const TARGET = /(\]\(\s*<?|\]:\s*<?|\b(?:src|href)\s*=\s*["']?)([^\s<>"'()]+)/gi;
 /** Code that is no span: a fence in a list or a quote, and the tags for code. */
 const HAS_CODE =
   /(?:^|\n)(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*(?:`{3}|~{3})|<(?:pre|code|script|style)\b/i;

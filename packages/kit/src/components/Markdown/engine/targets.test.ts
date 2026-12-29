@@ -36,6 +36,7 @@ const SOURCES: ReadonlyArray<readonly [name: string, source: string, picture: st
   ['by a name that is defined at the end', `# a\n\n![Logo][l]\n\n[l]: ${DATA}`, 'imageReference'],
   ['by a name in angle brackets', `![Logo][l]\n\n[l]: <${DATA}>`, 'imageReference'],
   ['by a tag in a paragraph', `Before <img alt="Logo" src="${DATA}"> after.`, 'img'],
+  ['by a tag in capitals', `Before <IMG ALT="Logo" SRC="${DATA}"> after.`, 'img'],
   ['in a heading', `# ![Logo](${DATA})`, 'image'],
   ['in a list, beside others', `- a\n- ![Logo](${DATA})\n- b`, 'image'],
   ['in a quote', `> ![Logo](${DATA})`, 'image'],
