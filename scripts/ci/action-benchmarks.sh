@@ -248,6 +248,25 @@ compile_package() {
   rm -- "$evidence/compile.txt"
 }
 
+# A process that still executes the program after its run would share the machine with the next sample, and Linux does not write
+# over a program that runs. It is named, given a moment to end by itself, and ended. Without /proc nothing is found.
+end_leftovers() {
+  local program=$1 link pid tries
+  for link in /proc/[0-9]*/exe; do
+    [[ $link -ef $program ]] || continue
+    pid=${link#/proc/}
+    pid=${pid%/exe}
+    printf 'action-benchmarks: pid %s still executed the program after its run: %s\n' \
+      "$pid" "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" >&2
+    for ((tries = 0; tries < 5; tries++)); do
+      [[ $link -ef $program ]] || continue 2
+      sleep 0.1
+    done
+    printf 'action-benchmarks: ending it\n' >&2
+    kill -KILL "$pid" 2>/dev/null || true
+  done
+}
+
 # One run of a test executable, `count` samples of each row, into `raw`. It starts in an empty directory, with the same
 # arguments and environment each time: no benchmark may pick up checkout-local files or the caller's fixtures.
 run_executable() {
@@ -272,6 +291,7 @@ run_executable() {
     cat -- "$stderr" >&2
   fi
   rm -- "$stderr"
+  end_leftovers "$executable"
 }
 
 # The raw output of a package's samples, checked and kept as evidence for each directory named.
@@ -326,6 +346,8 @@ measure_pair() {
       else
         directory=$candidate fixture=$candidate_fixture
       fi
+      # A new file: the last one may be executed by a process that the look through /proc does not see.
+      rm -f -- "$work/benchmark.test"
       cp -- "$work/$side.bin" "$work/benchmark.test"
       started=$SECONDS
       run_executable "$work/benchmark.test" "$import_path" "$fixture" "$selection" "$skip" 1 "$directory/package.$round.txt"

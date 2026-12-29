@@ -68,7 +68,7 @@ case "$*" in
     [[ -s $report ]]
     {
       printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail'
-      printf 'package=%q\\nreport=%q\\nrun_log=%q\\nfixture_log=%q\\n' "$package" "$report" "$RUN_LOG" "$FIXTURE_LOG"
+      printf 'package=%q\\nreport=%q\\nrun_log=%q\\nfixture_log=%q\\nSCENARIO=%q\\n' "$package" "$report" "$RUN_LOG" "$FIXTURE_LOG" "$SCENARIO"
       cat <<'TEST_PROGRAM'
 arguments=" $* "
 [[ "$arguments" == *' -test.benchtime=500ms '* &&
@@ -85,6 +85,11 @@ done
 # Five samples from one run, or one of them from each of five runs.
 [[ $count == 5 || $count == 1 ]]
 [[ -n $selection ]]
+if [[ \${SCENARIO-} == held ]]; then
+  # A process that goes on executing the program of this round.
+  cp -- "$(type -P sleep)" "$0.held" && mv -f -- "$0.held" "$0"
+  "$0" 30 </dev/null >/dev/null 2>&1 &
+fi
 printf '%s %s\\n' "$package" "\${report##*/}" >> "$run_log"
 if [[ $package == backend/pkg/plugin/resource ]]; then
   cat -- "$OMNIVIEW_ACTION_BASELINE_CATALOG" >> "$fixture_log"
@@ -318,7 +323,8 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
   for (const [module, pkg, names] of packages) {
     const packageDir = path.join(reports, pkg);
     mkdirSync(packageDir, { recursive: true });
-    const seeded = pkg === registryPackage && (scenario === 'regression' || scenario === 'new-row');
+    const seeded =
+      pkg === registryPackage && ['regression', 'new-row', 'held'].includes(scenario);
     // `new-row`: the candidate has a benchmark that the baseline's binary does not run yet.
     const older =
       seeded && scenario === 'new-row'
@@ -560,6 +566,18 @@ test('a changed executable gets independent samples and exposes the seeded regre
     /BenchmarkRegistryLookup: median ns\/op 100 -> 111 \(\+11\.00%; limit \+10%\)/,
   );
 });
+
+// Only Linux refuses to write a program that a process executes, and tells which process does.
+test(
+  'a program that is still executed after its round is ended and named, and the rounds go on',
+  { skip: process.platform !== 'linux' },
+  (t) => {
+    const run = runScenario(t, 'held', { paired: true, status: 0 });
+    assert.match(run.stderr, /pid \d+ still executed the program after its run: .*benchmark\.test 30/);
+    assert.match(run.stderr, /action-benchmarks: ending it/);
+    assert.equal(run.runsOf(registryPackage).length, 10);
+  },
+);
 
 test('a changed catalog prevents reuse for the resource package even with the same executable', (t) => {
   const run = runScenario(t, 'changed-catalog', { paired: true, status: 0 });
