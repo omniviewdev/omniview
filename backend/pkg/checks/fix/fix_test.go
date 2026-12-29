@@ -741,8 +741,8 @@ func requireAllowedCalls(t *testing.T, calledBy map[string]map[string]bool, dir,
 // alone: RunFix is the hub's one way to it, and WithOrigin, which names the check on a run, is called by the hub.
 func TestOnlyTheWindowServiceAppliesAFix(t *testing.T) {
 	const module, self = "github.com/omniviewdev/omniview/", "backend/pkg/checks/fix"
-	// main composes the coordinator, and the window service alone asks it: no agent, rule or timer reaches it.
-	openedBy := map[string]bool{".": true, "backend/pkg/checks/desktop": true}
+	// backend/host composes the coordinator, and the window service alone asks it: no agent, rule or timer reaches it.
+	openedBy := map[string]bool{"backend/host": true, "backend/pkg/checks/desktop": true}
 	calledBy := map[string]map[string]bool{
 		"RunFix":     {self: true},
 		"WithOrigin": {"backend/pkg/actions": true},
