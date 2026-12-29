@@ -1,3 +1,4 @@
+import { MOST_PIECES } from '../engine/limits';
 import { rulesOf, type Role, type Rule } from './languages';
 
 export type Token = { readonly role: Role | undefined; readonly text: string };
@@ -11,8 +12,6 @@ export type Run = {
 export type Scan = { readonly read: (code: string) => readonly Run[] };
 
 const RUN = 64;
-/** The coloured pieces of one code. Each is an element of the page; what follows them is plain. */
-const MOST_TOKENS = 10_000;
 const compiled = new Map<readonly Rule[], RegExp>();
 
 /** One pattern for all rules, tried in order, and then a character that is nothing. */
@@ -77,7 +76,7 @@ export function scanOf(language: string): Scan | undefined {
         }
       };
 
-      const isFull = () => next.length * RUN >= MOST_TOKENS;
+      const isFull = () => next.length * RUN >= MOST_PIECES;
       let at = start;
       pattern.lastIndex = at;
       while (!isFull()) {

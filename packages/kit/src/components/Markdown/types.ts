@@ -23,8 +23,8 @@ export type MarkdownAlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caut
 /** What a renderer is given for each kind of block. `content` is the inside of the block as the part draws it. Every string is the text of whoever wrote the document: draw it as text, never as HTML. */
 export type MarkdownBlocks = {
   readonly heading: MarkdownHeading & {
-    /** The `id` for the element that is drawn, unless it holds the standard. Links and the outline find the heading by it. `id` is only its name in the document. */
-    readonly elementId: string;
+    /** The `id` for the element that is drawn, unless it holds the standard. Links and the outline find the heading by it. `id` is only its name in the document. Both are missing, and `id` empty, for a heading that the outline does not list. */
+    readonly elementId: string | undefined;
     readonly content: ReactNode;
   };
   readonly paragraph: { readonly content: ReactNode };

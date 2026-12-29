@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MarkdownDocument, type Block, type Snapshot } from './document';
 import { namesIn, walk } from './parse';
+import { settle } from './settle';
 
 const blocksOf = ({ groups }: Snapshot): readonly Block[] =>
   groups.flatMap(({ items }) =>
@@ -56,6 +57,7 @@ describe('the blocks of a document', () => {
     ['quotes in quotes', '>'.repeat(17), '>'.repeat(16)],
     ['items in items', '1. '.repeat(17), '1. '.repeat(16)],
     ['items in items, line by line', nested(17), nested(16)],
+    ['items in items of a quote, line by line', nested(16, '> '), nested(15, '> ')],
     ['notes in notes', `> ${'[^a]: '.repeat(16)}x`, `> ${'[^a]: '.repeat(15)}x`],
     ['marks in a paragraph', ']'.repeat(1001), ']'.repeat(1000)],
     ['marks in a heading', `# ${'*a'.repeat(1001)}`, `# ${'*a'.repeat(1000)}`],
@@ -77,10 +79,24 @@ describe('the blocks of a document', () => {
 
   it('never cuts a table that is too wide, and shares the heading of one that it cuts', () => {
     expect(blocksOf(read(`${table(121)}\n${'a\n'.repeat(50)}`))).toHaveLength(1);
-    const parts = blocksOf(read(`${table(120)}\n${'a\n'.repeat(50)}`));
+    const parts = blocksOf(read(`${table(120)}\n${'a\n'.repeat(2000)}`));
     expect(parts.length).toBeGreaterThan(2);
     expect(parts.slice(1).every(({ head }) => head === `${table(120)}\n`)).toBe(true);
     expect(parts.slice(1).every(({ text }) => /^(?:a\n)+$/.test(text))).toBe(true);
+  });
+
+  it('ends a part of a list before an item that does not fit in it', () => {
+    const parts = blocksOf(read(`${'- a\n'.repeat(900)}- ${'[a]'.repeat(490)}\n- b`));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(
+      parts.every(({ plain, marks, text }) => !plain && marks <= 1000 && text.length <= 16_384),
+    ).toBe(true);
+    const plain = blocksOf(read(`1. a\n1. ${'[a]'.repeat(600)}\n1. b`));
+    expect(plain.map((part) => [part.plain, part.ordinal])).toEqual([
+      [false, 1],
+      [true, 2],
+      [false, 3],
+    ]);
   });
 
   it('goes on with the number and the spacing of a list in its next part', () => {
@@ -110,8 +126,8 @@ function table(columns: number, letters = 1) {
   return `|${`${'a'.repeat(letters)}|`.repeat(columns)}\n|${'-|'.repeat(columns)}`;
 }
 
-function nested(depth: number) {
-  return Array.from({ length: depth }, (_, at) => `${'  '.repeat(at)}- a`).join('\n');
+function nested(depth: number, before = '') {
+  return Array.from({ length: depth }, (_, at) => `${before}${'  '.repeat(at)}- a`).join('\n');
 }
 
 describe('what a document reads before it is drawn', () => {
@@ -120,6 +136,18 @@ describe('what a document reads before it is drawn', () => {
     expect(headings).toHaveLength(9000);
     expect(headings[0]?.text).toBe('a');
     expect(headings.at(-1)?.text).toBe('`a`');
+  });
+
+  it('stands for a long address by a number, which stays while the text grows', () => {
+    const document = new MarkdownDocument();
+    const source = `[a] [b]\n\n[a]: https://a.test/${'a'.repeat(4000)}\n`;
+    const [block] = blocksOf(document.read(source, true));
+    const stamp = block === undefined ? '' : document.stampOf(block);
+    expect(stamp.length).toBeLessThan(20);
+    document.read(`${source}[c]: https://c.test\n`, true);
+    expect(document.stampOf(block!)).toBe(stamp);
+    document.read(`${source}[c]: https://c.test\n[b]: https://b.test\n`, true);
+    expect(document.stampOf(block!)).not.toBe(stamp);
   });
 
   it('defines no address that is longer than a browser takes', () => {
@@ -198,11 +226,22 @@ describe('a text that grows', () => {
     ['> [!NO', '> '],
     ['2 * 3', '2 * 3'],
     ['snake_case', 'snake_case'],
+    ['[Tip]: use the fast path', '[Tip]: use the fast path'],
+    ['text\n[1]: word more words', 'text\n[1]: word more words'],
+    ['[a]: x\u2028y', '[a]: x\u2028y'],
     ['- ```\n  **a', '- ```\n  **a'],
   ])('reads the end of %j as %j', (source, settled) => {
     expect(blocksOf(read(source, true))[0]?.text).toBe(settled);
     expect(blocksOf(read(source))[0]?.text).toBe(source);
   });
+});
+
+it.each([
+  ['[a]: https://a.test "a ti', '[a]: https://a.test'],
+  ['[a]: https://a.test "a title"', '[a]: https://a.test "a title"'],
+  ['[a]: x\n[b]:', '[a]: x\n'],
+])('holds back the end of the definition %j', (source, settled) => {
+  expect(settle(source, 'paragraph')).toBe(settled);
 });
 
 describe('the window of a document', () => {
@@ -223,9 +262,9 @@ describe('the window of a document', () => {
   });
 
   it('opens on a short text that is drawn with more elements than a page can hold', () => {
-    const cells = `${table(100)}\n${'a\n'.repeat(700)}`;
-    expect(read(cells).isWindowed).toBe(true);
-    expect(read(cells.slice(0, 800)).isWindowed).toBe(false);
+    const items = `${'- + '.repeat(8)}a\n\n`;
+    expect(read(items.repeat(2000)).isWindowed).toBe(true);
+    expect(read(items.repeat(200)).isWindowed).toBe(false);
   });
 });
 

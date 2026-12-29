@@ -45,8 +45,9 @@ export function createAddresses({
   resolveLink,
   resolveImage,
 }: Pick<MarkdownProps, 'baseUrl' | 'resolveLink' | 'resolveImage'>): Addresses {
-  const web = (address: string | undefined) =>
-    address === undefined || address.length > LONGEST_ADDRESS ? '' : externalURL(address);
+  // A caller without types can answer anything.
+  const web = (address: unknown) =>
+    typeof address !== 'string' || address.length > LONGEST_ADDRESS ? '' : externalURL(address);
   const absolute = (address: string) =>
     web(address) ||
     (baseUrl === undefined || address === '' || address.length > LONGEST_ADDRESS
@@ -55,7 +56,7 @@ export function createAddresses({
   const picture = kept((key) => {
     const [src = '', alt = ''] = JSON.parse(key) as string[];
     const answer = ask(() => resolveImage?.({ src, url: absolute(src) || undefined, alt }));
-    return answer !== undefined && PICTURE.test(answer) ? answer : web(answer);
+    return typeof answer === 'string' && PICTURE.test(answer) ? answer : web(answer);
   });
   return {
     link: kept((href) =>

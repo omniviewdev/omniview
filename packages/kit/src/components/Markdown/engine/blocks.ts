@@ -40,8 +40,6 @@ export type Cut = {
   /** An empty line stands between items of the list. */
   readonly loose: boolean;
   readonly marks: number;
-  /** About how many elements it is drawn with. */
-  readonly elements: number;
   /** The table that this is a part of: the text of its heading, which all parts share, and its columns. */
   readonly table:
     | { readonly start: number; readonly head: string; readonly columns: number }
@@ -55,7 +53,9 @@ export type OpenMark = { start: number; at: number };
 
 const LIST_PART = 4 * 1024;
 const TABLE_PART = 24 * 1024;
-const TABLE_CELLS = 2400;
+/** The rows and the marks of a part of a table. */
+const TABLE_ROWS = 800;
+const TABLE_MARKS = 2400;
 const DEFINITIONS_PART = 4 * 1024;
 
 const FENCE = / {0,3}(`{3,}(?=[^`\n]*(?:\n|$))|~{3,})/y;
@@ -106,24 +106,33 @@ const isBlank = (source: string, at: number) => at >= source.length || source[at
 
 /** How many quotes, lists and notes a line can stand in, as far as the lines before it tell. */
 class Nesting {
-  /** The columns of the marks that are open. One that stands in another is further to the right. */
-  readonly #columns: number[] = [];
+  /** The marks that are open. One that stands in another is further to the right. */
+  readonly #open: Array<{ readonly column: number; readonly isQuote: boolean }> = [];
 
   /** Follows one line. The answer: it opens more than are drawn. */
   isTooDeep(source: string, start: number): boolean {
     let { columns, at } = indentAt(source, start);
+    let level = 0;
     for (;;) {
       const end = markEnd(source, at);
       if (end === undefined) {
         return false;
       }
 
-      while ((this.#columns.at(-1) ?? -1) >= columns) {
-        this.#columns.pop();
+      const isQuote = source[at] === '>';
+      while ((this.#open[level]?.column ?? Infinity) < columns) {
+        level += 1;
       }
 
-      this.#columns.push(columns);
-      if (this.#columns.length > DEEPEST) {
+      const same = this.#open[level];
+      // A quote goes on with every line that has its mark, and what is open in it stays so. Any other mark begins something.
+      if (!isQuote || same?.isQuote !== true || same.column !== columns) {
+        this.#open.length = level;
+        this.#open.push({ column: columns, isQuote });
+      }
+
+      level += 1;
+      if (this.#open.length > DEEPEST) {
         return true;
       }
 
@@ -135,7 +144,7 @@ class Nesting {
 }
 
 /** The place after a mark that opens a quote, an item or a note. */
-function markEnd(source: string, at: number): number | undefined {
+export function markEnd(source: string, at: number): number | undefined {
   if (source[at] === '>') {
     return at + 1;
   }
@@ -422,8 +431,6 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
       next: undefined,
       loose: false,
       marks,
-      // Code has a button and its glyph, and a colour for each of its words.
-      elements: kind === 'fence' ? 16 + Math.min((end - start) / 4, 10_000) : 1 + marks,
       table: undefined,
       continues: false,
     };
@@ -454,6 +461,8 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
   let itemNumber = continued === undefined ? numberOf(item?.[3]) : continued.next?.ordinal;
   const ordinal = itemNumber;
   let isLoose = continued?.loose ?? false;
+  /** Where the part can end when the item that is read now does not fit. */
+  let beforeItem = { last: start, marks: 0, itemMark, itemNumber, isLoose };
   let width = kind === 'list' ? Infinity : 4;
   let gap = false;
   let loose = false;
@@ -507,6 +516,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
           break;
         }
 
+        beforeItem = { last, marks, itemMark, itemNumber, isLoose };
         const own = markOf(item);
         if (own !== itemMark) {
           itemMark = own;
@@ -569,7 +579,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
         if (
           table !== undefined &&
           !isTooWide &&
-          (at - start >= TABLE_PART || count * table.columns >= TABLE_CELLS)
+          (at - start >= TABLE_PART || count >= TABLE_ROWS || marks >= TABLE_MARKS)
         ) {
           continues = true;
           break;
@@ -593,6 +603,13 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
         ? own > MOST_TAGS || next - ownStart > LONGEST_HTML
         : kind !== 'indented' &&
           (own > MOST_MARKS || next - ownStart > LONGEST || nesting.isTooDeep(source, at));
+    if (kind === 'list' && count > 1 && (isPlain || marks > MOST_MARKS || next - start > LONGEST)) {
+      ({ last, marks, itemMark, itemNumber, isLoose } = beforeItem);
+      isPlain = false;
+      continues = true;
+      break;
+    }
+
     gap = false;
     last = next;
     at = next;
@@ -607,7 +624,6 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
     next: kind === 'list' ? { ordinal: itemNumber, mark: itemMark } : undefined,
     loose: isLoose,
     marks,
-    elements: marks + count * (table?.columns ?? 1) + 1,
     table,
     continues,
   };

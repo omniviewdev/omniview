@@ -211,23 +211,29 @@ export function useWindow(
   root: RefObject<HTMLElement | null>,
   { isWindowed: enabled, groups }: Snapshot,
   groupTakesFocus: (group: Group) => boolean,
+  version: number,
 ) {
   const [controls] = useState(() => new Controls(root));
   const estimateSize = (index: number) => groups[index]?.height ?? 0;
-  const rangeExtractor = useMemo(() => {
-    const known = new WeakMap<Group, boolean>();
-    return (range: Range) =>
+  // What is known of a group holds while the text grows, until a name is defined or `groupTakesFocus` is another one.
+  const known = useMemo(
+    () => ({ of: groupTakesFocus, version, groups: new WeakMap<Group, boolean>() }),
+    [groupTakesFocus, version],
+  );
+  const rangeExtractor = useMemo(
+    () => (range: Range) =>
       controls.extract(range, (index) => {
         const group = groups[index];
         if (group === undefined) {
           return false;
         }
 
-        const takes = known.get(group) ?? groupTakesFocus(group);
-        known.set(group, takes);
+        const takes = known.groups.get(group) ?? known.of(group);
+        known.groups.set(group, takes);
         return takes;
-      });
-  }, [controls, groups, groupTakesFocus]);
+      }),
+    [controls, groups, known],
+  );
   const { virtualItems, totalSize, measureElement } = useVirtualizerSnapshot<Element, Element>({
     count: enabled ? groups.length : 0,
     // Without a window there is nothing to watch, and to ask for a size costs a layout.

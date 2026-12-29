@@ -4,7 +4,8 @@ import { Fragment, memo, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../Icon';
 import { notePlace, type Block, type Note, type NotePlace } from '../engine/document';
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
-import { identifierOf, isClosed, textOf } from '../engine/parse';
+import { identifierOf, textOf } from '../engine/parse';
+import { isClosed } from '../engine/parser';
 import styles from '../Markdown.module.css';
 import type { MarkdownAlertKind, MarkdownCode, MarkdownHeading } from '../types';
 import { custom } from './Custom';
@@ -295,14 +296,14 @@ function drawHeading(
   const id = drawing.ids.get(node) ?? '';
   const content = drawAll(node.children, drawing);
   const align = node.type === 'element' ? node.attributes.align : undefined;
-  const elementId = `${settings.prefix}h-${id}`;
+  const elementId = id === '' ? undefined : `${settings.prefix}h-${id}`;
   return (
     <Fragment key={key}>
       {custom(
         settings.renderers?.heading,
         { id, elementId, level, text: textOf(node.children).trim(), content },
         node,
-        <Tag id={id === '' ? undefined : elementId} data-ov-align={align}>
+        <Tag id={elementId} data-ov-align={align}>
           {content}
         </Tag>,
       )}
@@ -505,15 +506,16 @@ const Row = memo(function Row({
   const settings = useSettings();
   const Cell = heading ? 'th' : 'td';
   const drawing: Drawing = { settings, ids: NO_IDS };
-  // A row that names more cells than the heading keeps them.
-  const width = Math.max(align?.length ?? 0, row.children.length);
+  // A row that names more cells than the heading keeps them. For those it does not name one is enough, however many they are.
+  const missing = (align?.length ?? 0) - row.children.length;
   return (
     <tr>
-      {Array.from({ length: width }, (_, at) => (
+      {row.children.map((cell, at) => (
         <Cell key={at} data-ov-align={align?.[at] ?? undefined}>
-          {drawAll(row.children[at]?.children ?? [], drawing)}
+          {drawAll(cell.children, drawing)}
         </Cell>
       ))}
+      {missing > 0 ? <Cell colSpan={missing} /> : null}
     </tr>
   );
 });

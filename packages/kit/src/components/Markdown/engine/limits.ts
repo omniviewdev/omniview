@@ -3,7 +3,8 @@
 //   - Every pass over the text (the cut, the names, the outline, the end of a text that grows, the colours) looks at a character a fixed number
 //     of times. A pattern is used only where it cannot go back over what it has read; anything else is a loop.
 //   - The Markdown parser takes the square of the marks in what it is given, and the stack of the browser is finite. So it is only ever given
-//     a unit: a text within the limits below. There is no kind of block that is exempt. A block past them is shown as it is written.
+//     a unit: a text within the limits below, counted with whatever is written in front of it, in the one place that calls it (`parser.ts`).
+//     There is no kind of block that is exempt. A block past them is shown as it is written.
 //   - What is parsed before it is drawn, for the outline and the notes, has a budget for the whole document.
 //   - A text that many parts share, such as the heading of a table, is one string that they refer to.
 
@@ -22,6 +23,8 @@ export const LONGEST_HTML = 128 * 1024;
 export const MOST_TAGS = 6000;
 /** The characters of an address. Browsers and servers refuse longer ones. */
 export const LONGEST_ADDRESS = 8 * 1024;
+/** The coloured pieces of one code. Each is an element of the page, and what follows them is plain. */
+export const MOST_PIECES = 10_000;
 /**
  * A document within these is mounted whole, so that selecting, copying, finding and the Tab key reach all of it. Of a longer one only what is
  * near the view is mounted. The characters are those a person can count; the elements are a guess that keeps a short text of nothing but

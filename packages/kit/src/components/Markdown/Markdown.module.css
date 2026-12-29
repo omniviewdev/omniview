@@ -80,8 +80,14 @@
     margin-block-start: 0;
   }
 
-  .root :is(:not(pre) > code, kbd, blockquote, .alert) {
+  .root :is(blockquote, .alert) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+  /* More than this beside a word reads as a space. */
+  .root :is(:not(pre) > code, kbd) {
+    padding: var(--ov-spacing-2) var(--ov-spacing-4);
+  }
+  .root :is(:not(pre) > code, kbd, blockquote, .alert) {
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }
@@ -92,6 +98,7 @@
   }
   /* Inside a box of the same colour, which in some themes is that of the editor as well. */
   .root :is(blockquote, .alert) :is(:not(pre) > code, kbd) {
+    padding-inline: var(--ov-spacing-2);
     border: 1px solid var(--ov-border-subtle);
     background-color: var(--ov-bg-editor);
   }

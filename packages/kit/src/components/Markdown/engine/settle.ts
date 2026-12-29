@@ -10,6 +10,8 @@ const MARKS_ALONE = /(^|\n)[ \t>]*(?:[-=*+_#`~|:]{1,3}|\d{1,9}[.)]?)[ \t]*$/;
 const BOX = /((?:^|\n)[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+)\[[ xX]?\]?[ \t]*$/;
 const ALERT = /((?:^|\n)[ \t]*>[ \t]*)\[!?[a-z]*\]?$/i;
 
+const BEGINS_DEFINITION = /^ {0,3}\[[^\][\n]+\]:/;
+
 /** The start of the last run of lines. */
 const lastRun = (text: string) => {
   const empty = text.lastIndexOf('\n\n');
@@ -200,15 +202,31 @@ export function settle(text: string, kind: BlockKind): string {
     ? text
     : text.replace(MARKS_ALONE, '$1').replace(BOX, '$1').replace(ALERT, '$1');
   const line = kept.lastIndexOf('\n') + 1;
-  const definition = /^ {0,3}\[[^\][\n]+\]:[ \t]*(\S*)(.*)$/.exec(kept.slice(line));
-  if (kind === 'paragraph' && definition !== null) {
+  const definition = /^ {0,3}\[[^\][\n]+\]:[ \t]*(\S*)([^]*)$/.exec(kept.slice(line));
+  if (
+    kind === 'paragraph' &&
+    definition !== null &&
+    // Only what stands among definitions is one.
+    kept
+      .slice(0, line)
+      .split('\n')
+      .every((before) => before === '' || BEGINS_DEFINITION.test(before))
+  ) {
     // It draws nothing when it is whole. Until then its title, which makes a paragraph of it, waits.
-    const [whole, address = '', title = ''] = definition;
-    return address === ''
-      ? kept.slice(0, line)
-      : /^[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\))?[ \t]*$/.test(title)
-        ? kept
-        : kept.slice(0, line) + whole.slice(0, whole.length - title.length);
+    const [whole, address = '', rest = ''] = definition;
+    if (address === '') {
+      return kept.slice(0, line);
+    }
+
+    const title = rest.trim();
+    if (title === '') {
+      return kept;
+    }
+
+    const close = title.startsWith('(') ? ')' : title.charAt(0);
+    if (/^["'(]/.test(title) && !title.includes(close, 1)) {
+      return kept.slice(0, line) + whole.slice(0, whole.length - rest.length);
+    }
   }
 
   const table = settleTable(kept);

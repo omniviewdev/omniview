@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useId, useState, type ReactNode } from 'react';
+import { lazy, useId, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
 import { useMarkdownHeadings, useMarkdownOutline, type MarkdownOutline } from './outline';
@@ -586,6 +586,35 @@ describe('Markdown', () => {
     rerender(<Markdown source={`${source}\n> \`\`\``} streaming {...props} />);
     expect(screen.getByText('A drawn')).toBeDefined();
     logged.mockRestore();
+  });
+
+  it('draws the standard while a component of the caller is loading, and leaves the rest alone', async () => {
+    let finish: ((module: { default: () => ReactNode }) => void) | undefined;
+    const fences = {
+      diagram: lazy(
+        async () =>
+          new Promise<{ default: () => ReactNode }>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    };
+    render(<Markdown source={'Text\n\n```diagram\nA\n```'} fences={fences} />);
+    expect((await screen.findByText('A')).tagName).toBe('CODE');
+    expect(screen.getByText('Text')).toBeDefined();
+    await act(async () => {
+      finish?.({ default: () => <output>Drawn</output> });
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Drawn')).toBeDefined();
+  });
+
+  it('takes any answer of a resolver that is no address for none', async () => {
+    const nothing = () => null as never;
+    const { container } = render(
+      <Markdown source="[A](a) ![B](b)" resolveLink={nothing} resolveImage={nothing} />,
+    );
+    await screen.findByText(/A B/);
+    expect(container.querySelector('a, img')).toBeNull();
   });
 
   it('finds a heading that a caller draws by the id it was given', async () => {

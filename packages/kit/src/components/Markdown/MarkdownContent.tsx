@@ -263,6 +263,7 @@ export default function MarkdownContent({
     root,
     snapshot,
     groupTakesFocus,
+    document.version,
   );
   const arrived = useArrival(snapshot);
   const jump = useRef<() => void>(undefined);
