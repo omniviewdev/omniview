@@ -10,12 +10,12 @@ import type {
   CoverageAnswer,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import { withLimit } from '../problems/reading';
+import { withLimit } from '../../../shell/core/reading';
 import type { HostProblems } from '../problems/store';
-import type { FindingApi } from './api';
-import { unjudged } from './coverage';
+import type { FindingApi } from '../../../shell/checks/api';
+import { unjudged } from '../../../shell/checks/coverage';
 import { followed, readSubject, sharedViews } from './subject';
-import { FINDING_KEY } from './words';
+import { FINDING_KEY } from '../../../shell/checks/words';
 
 // What a plugin's page is told of the findings of one of its own objects (`ctx.findings`): what the Findings section of the object's page reads, narrowed to the checks of the plugin. An answer is made of the members it names and nothing else of a row,
 // and a finding's detail, which holds its evidence, is never asked for.

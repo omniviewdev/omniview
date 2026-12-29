@@ -1,19 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Contributions, type Route, type TabsStore } from '../../shell';
 import { acme } from '../testing';
-import { createContributions, type PluginSource } from './context/contributions';
+import { createContributions } from './context/contributions';
+import { type PluginSource } from '../loader/pluginSource';
 import {
   allHostPages,
-  HOST_PLUGIN,
   hostPageOf,
   openHostPage,
   railBadgesOf,
   railPages,
   registerHostPage,
   type HostPageDefinition,
-  type RailBadge,
-  type RailBadgeSource,
 } from './hostPages';
+import { HOST_PLUGIN, type RailBadge, type RailBadgeSource } from '../../shell/hostPage';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette/palette';
 import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './context/published';

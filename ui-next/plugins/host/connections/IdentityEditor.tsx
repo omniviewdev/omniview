@@ -28,9 +28,9 @@ import type {
 } from './identityEdits';
 import styles from './IdentityEditor.module.css';
 import { PictureChoice, PictureCrop } from './PictureCrop';
-import type { HostConnection } from './types';
+import type { HostConnection } from '../../../shell/connections/types';
 import { Late, within } from '../within';
-import { isLost, verbFailure } from './words';
+import { isLost, verbFailure } from '../../../shell/connections/words';
 
 // The editor of how a connection looks: its name, its colour, and its letters, a glyph or a picture. What it draws on the left is the tile itself, at every size it is drawn at and in a row, on this theme and on the other. The default (the
 // letters and the colour with nothing chosen) is the host's to say, for the name as it is typed; nothing here works one out. Nothing is stored before Save, which stores only what differs from the default.

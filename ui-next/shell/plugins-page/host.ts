@@ -2,7 +2,6 @@ import { DevServerManager, PluginManager, ResourceClient } from '@omniviewdev/ru
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
 import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
-import { INVENTORY_KEY } from '../../plugins/host/window/useInstalledPlugins';
 import { windowViewFiles } from './viewFiles';
 import { isNativeWindow } from '../core/native';
 import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
@@ -19,6 +18,9 @@ import type { DevelopmentClient } from './Development';
 import type { PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page over the real host (the runtime's bound `PluginManager` and `Events`). Everything the page does to the host goes through these functions, so a test or a probe gives the page others (`PluginsPageDeps`).
+
+/** The query of the host's inventory, which the window reads too (`useInstalledPlugins`). */
+export const INVENTORY_KEY = ['plugins'] as const;
 
 /** The host's inventory: every plugin it holds, in no order (a Go map). */
 const read = async (): Promise<readonly InventoryEntry[]> =>

@@ -9,7 +9,7 @@ import type {
 import { RESOLVED_LABEL } from '../../../shell/panel/problems/words';
 import { conditionOfRow, sourceNameOf } from './condition';
 import { resolved as fromHost } from './historyApi';
-import { reading } from './reading';
+import { reading } from '../../../shell/core/reading';
 import type { HostProblems } from './store';
 
 // What resolved, as the host's list keeps it, and when its connections were not read: one page, read again when the host says something changed, while somebody shows it. Every text is made when it is read, and no

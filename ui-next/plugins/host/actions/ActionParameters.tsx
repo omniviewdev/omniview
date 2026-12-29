@@ -23,7 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { pointerOf } from './pointer';
+import { pointerOf } from '../../../shell/core/actions/pointer';
 import type { FormStateSource } from './run';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
@@ -32,7 +32,7 @@ import {
   readParameters,
   requiresSourceRevision,
   type ParameterIssue,
-} from './parameters';
+} from '../../../shell/core/actions/parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
 import {
   chosenOnly,
@@ -47,9 +47,9 @@ import {
 } from './formState';
 import { createHeld } from './held';
 import { ActionSheet, useActionTitle } from './ActionPlace';
-import type { ConnectionNames } from '../connections/connectionName';
+import type { ConnectionNames } from '../../../shell/connections/connectionName';
 import { actionVerb } from './title';
-import { defaultOf, schemaAdditional, schemaFields } from './schemaModel';
+import { defaultOf, schemaAdditional, schemaFields } from '../../../shell/core/actions/schemaModel';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { worded } from '../../../consent/words';
 import type { ActionItemV1 } from './types';

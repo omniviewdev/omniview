@@ -10,7 +10,7 @@ import {
 import type { PaletteCandidate } from '../../../shell';
 import { LIMITS } from '../../../shell/core/palette/types';
 import { recordsConnection } from '../../../shell/settings/model/recordedConnections';
-import type { HostConnection } from '../connections/types';
+import type { HostConnection } from '../../../shell/connections/types';
 import { IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import type { ObservedTarget, ResolveTarget } from './resourceSearch';
 

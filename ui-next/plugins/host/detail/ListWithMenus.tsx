@@ -25,7 +25,7 @@ import { pinActionReadiness } from '../actions/readiness';
 import { places, sameAction } from '../actions/places';
 import { triggerAction, type Followed, type Typed } from '../actions/run';
 import { addressInActionType } from '../actions/target';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { placeNow, unverified, type PlaceHost } from './detailScope';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';

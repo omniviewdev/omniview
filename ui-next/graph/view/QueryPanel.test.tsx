@@ -7,12 +7,10 @@ import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import { createTabsStore, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
-import {
-  HOST_PLUGIN,
-  registerHostPage,
-  type HostPageDefinition,
-} from '../../plugins/host/hostPages';
+import { createContributions } from '../../plugins/host/context/contributions';
+import { type PluginSource } from '../../plugins/loader/pluginSource';
+import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN } from '../../shell/hostPage';
 import { createLinkHandler } from '../../plugins/host/pages/links';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { Published } from '../../plugins/host/context/published';

@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createPanelStore } from '../../../shell/core/panel';
 import type { TabContext } from '../../../shell/core/tabs';
 import { acme } from '../../testing';
-import { ConnectionNames } from './connectionName';
+import { ConnectionNames } from '../../../shell/connections/connectionName';
 import { connection, connectionStore } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { contextResolver } from '../pages/tabContext';
-import { labelled, labelOf } from './labels';
+import { labelled, labelOf } from '../../../shell/connections/labels';
 import { pickerOf } from './picker';
-import type { HostConnection } from './types';
+import type { HostConnection } from '../../../shell/connections/types';
 
 const row = (key: string, name: string, detail?: string): HostConnection =>
   connection('acme', key, name, 'connected', detail === undefined ? {} : { detail });

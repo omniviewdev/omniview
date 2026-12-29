@@ -4,7 +4,7 @@ import type {
   CoverageAnswer,
   Suppression,
 } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import { reading } from '../../plugins/host/problems/reading';
+import { reading } from '../core/reading';
 import type { ChecksSettingsApi } from './api';
 
 // What the Checks page knows. It reads one connection at a time, again at each change the host tells, and changes nothing itself: an action is run, which the host asks the person about, and what holds then is read.

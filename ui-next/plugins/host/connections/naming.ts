@@ -8,8 +8,8 @@ import {
   inOnlyConnection,
   routeKey,
   type PluginChoice,
-  type PluginSource,
 } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 
 // A tab may be at a page before the window knows the connections of its plugin, and then its route names none. The window writes the only connection into the route as soon as it knows it, once: from then on the tab says where it is, and is `gone` when that connection is, and
 // never read in another. The page that was drawn meanwhile is the same page, and what was typed on it is on it still, so what tells pages and drafts apart in that tab goes on without the name.

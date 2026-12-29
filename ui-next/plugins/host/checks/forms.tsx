@@ -1,5 +1,5 @@
 import { Field, Select, TextInput } from '@omniviewdev/kit';
-import { REASONS, SNOOZE_ENDS, SUPPRESS_ENDS } from './words';
+import { REASONS, SNOOZE_ENDS, SUPPRESS_ENDS } from '../../../shell/checks/words';
 
 // What a person chooses before a finding is suppressed or snoozed. The choices are held by the sheet, so a question that is refused leaves them as they were.
 

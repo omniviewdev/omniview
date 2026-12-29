@@ -19,7 +19,7 @@ import {
 import { identityName, rowName } from '../../../page/rowName';
 import type { ListSelectionAction, ListSelectionBatch } from '../../../page/selection';
 import type { ActivityFeed } from '../../../shell/panel/activity';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { namedBy, placeNow, type PlaceHost } from '../detail/detailScope';
 import { bindingLabel } from '../detail/detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding } from '../extensions/extensionAuthority';

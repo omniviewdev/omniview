@@ -34,7 +34,7 @@ import {
   type ApplyRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { withBase } from '../pages/pageApply';
-import { pointerOf } from '../actions/pointer';
+import { pointerOf } from '../../../shell/core/actions/pointer';
 import {
   DRAFT_TEXT_LIMIT,
   holdsComment,

@@ -66,7 +66,7 @@ func (c *corpusCoverage) host() CheckConnectionCoverage {
 	return coverage
 }
 
-// The findings section of a resource decides by the same two rules (ui-next/plugins/host/checks/coverage.ts), and its
+// The findings section of a resource decides by the same two rules (ui-next/shell/checks/coverage.ts), and its
 // test reads the same cases.
 func TestCoverageIsDecidedAsTheFindingsSectionDecidesIt(t *testing.T) {
 	data, err := os.ReadFile("testdata/check_coverage_corpus.json")

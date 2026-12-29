@@ -1,7 +1,7 @@
 import { isIconName, type MenuItem } from '@omniviewdev/kit';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import type { OfferedRowButton } from '../../../../page/rowButtons';
-import { needsParameters } from '../parameters';
+import { needsParameters } from '../../../../shell/core/actions/parameters';
 import { canPreview, isListedAction, isOfferedToPeople, type ActionItemV1 } from '../types';
 
 type RowMenuSections = {

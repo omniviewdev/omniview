@@ -1,6 +1,6 @@
 import { FormActions, KeyValue, Notice, Text } from '@omniviewdev/kit';
 import { useId } from 'react';
-import type { ConnectionNames } from '../connections/connectionName';
+import type { ConnectionNames } from '../../../shell/connections/connectionName';
 import { ActionParameters } from './ActionParameters';
 import { ActionSheet, useActionTitle } from './ActionPlace';
 import { QuestionDialog } from './QuestionDialog';

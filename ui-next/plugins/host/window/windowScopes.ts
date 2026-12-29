@@ -1,5 +1,8 @@
 import { READ_DEADLINE_MS, type WindowState } from '../../../shell/session';
-import type { ListedConnection, ListedConnections } from '../connections/connectionName';
+import type {
+  ListedConnection,
+  ListedConnections,
+} from '../../../shell/connections/connectionName';
 import {
   createScopeSelection,
   loadScopes,

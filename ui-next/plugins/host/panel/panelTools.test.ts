@@ -16,14 +16,9 @@ import { acme } from '../../testing';
 import { unloadedFailure } from '../../loader/failure';
 import type { ActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
-import {
-  createConnectionActions,
-  type ActionResult,
-  type ConnectOutcome,
-  type ConnectionsState,
-  type ConnectionsStore,
-  type HostConnection,
-} from '../connections';
+import { createConnectionActions, type ActionResult, type ConnectionsStore } from '../connections';
+import { type ConnectOutcome, type HostConnection } from '../../../shell/connections/types';
+import { type ConnectionsState } from '../../../shell/connections/types';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';
 import {

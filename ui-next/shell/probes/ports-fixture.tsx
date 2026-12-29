@@ -32,7 +32,7 @@ import '../../global.css';
 import { isIconName, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { PluginSource } from '../../plugins/host/context/contributions';
+import type { PluginSource } from '../../plugins/loader/pluginSource';
 import { PluginHost } from '../../plugins/host/PluginHost';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import type { PortsDeps } from '../panel/ports';

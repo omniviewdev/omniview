@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HostConnection } from '../../../plugins/host/connections';
+import type { HostConnection } from '../../connections/types';
 import { keyOf, productsOf, type Keeper } from '../model';
 import type { Routes, Snapshot } from '../reader';
 import { source, TYPED } from '../testing';

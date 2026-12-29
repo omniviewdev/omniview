@@ -19,7 +19,8 @@ import type {
   OverviewPageV1,
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { HOME_PAGE_ID, HOST_PLUGIN, registerHostPage } from './hostPages';
+import { HOME_PAGE_ID, registerHostPage } from './hostPages';
+import { HOST_PLUGIN } from '../../shell/hostPage';
 import { pluginSource } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

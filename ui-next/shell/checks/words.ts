@@ -1,5 +1,5 @@
 import type { Uncovered } from './coverage';
-import type { Absent } from './store';
+import type { Absent } from './coverage';
 
 // The words of a finding's sheet. What the host says in words of its own (a cause, a reason, a step) is put in a sentence here; a word this window does not know is said as it is.
 

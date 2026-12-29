@@ -39,7 +39,7 @@ import {
   resolvedWords,
   stepWords,
   timeWords,
-} from './words';
+} from '../../../shell/checks/words';
 
 // The sheet of one finding: what is wrong, the evidence, what the check says of itself, what happened to it, and what a person may do about it. Every text of a finding and of a check is drawn as text; a check's
 // documentation is Markdown through the kit's part, which runs nothing and fetches nothing. The sheet stays while the finding leaves the list, and says what became of it. What a person does is asked by the host in

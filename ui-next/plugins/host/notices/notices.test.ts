@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoticesStore, createTabsStore, type TabsStore } from '../../../shell';
 import type { FrameV1, PaletteCommandV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
-import { createContributions, type PluginSource } from '../context/contributions';
+import { createContributions } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import {
   contributorName,
   createHostNotices,

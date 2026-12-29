@@ -22,11 +22,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  HOST_PLUGIN,
-  type HostPageDefinition,
-  type HostPageProps,
-} from '../../plugins/host/hostPages';
+import { type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN } from '../hostPage';
 import { DATA_SOURCES_LAYOUTS } from '../../page/columnLayout/pageLayouts';
 import { usePageLayout } from '../../page/columnLayout/usePageLayout';
 import { BindSheet, type BindMode } from '../credentials-page/BindSheet';

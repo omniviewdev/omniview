@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/parseAppError';
-import type { HostConnection } from '../../plugins/host/connections';
+import type { HostConnection } from '../connections/types';
 import { addressOf, keyOf, nameOf, type Product, type Source } from './model';
 import { DELAYS, patient } from './patient';
 import { readUsed, writeUsed } from './used';

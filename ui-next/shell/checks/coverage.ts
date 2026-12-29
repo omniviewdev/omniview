@@ -1,4 +1,7 @@
-import type { CoverageAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { CoverageAnswer } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+
+/** Why the checks' findings are not there to read. */
+export type Absent = 'off' | 'unchecked' | 'forgotten';
 
 /** Why the checks of a connection do not cover a type: of the whole connection, or of the type alone. */
 export type Uncovered = { readonly of: 'connection' | 'type'; readonly reason: string };

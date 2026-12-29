@@ -45,7 +45,7 @@ import {
   EXPECTED_SOURCE_REVISION,
   needsParameters,
   requiresSourceRevision,
-} from './parameters';
+} from '../../../shell/core/actions/parameters';
 import {
   ACCESS_CHECKING,
   ACCESS_NOT_CHECKED,

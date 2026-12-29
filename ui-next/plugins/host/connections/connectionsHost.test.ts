@@ -2,7 +2,7 @@ import type { IdentityEdits } from './identityEdits';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionVerbs } from '.';
 import { createQuestions } from './questions';
-import { LOGGING_IN } from './words';
+import { LOGGING_IN } from '../../../shell/connections/words';
 import { connectionsHostsOf } from './connectionsHost';
 import { connection, connectionStore, hostConnections } from '../home/homeTesting';
 

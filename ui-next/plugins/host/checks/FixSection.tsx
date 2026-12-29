@@ -14,7 +14,7 @@ import {
   runWords,
   timeWords,
   unprovenWords,
-} from './words';
+} from '../../../shell/checks/words';
 
 // What may be done to mend a finding, in its sheet: each fix the host offers, with what it does and why it cannot be run; a preview of what it would change before it is run; and what became of the runs. The host asks
 // the person in its consent window before anything runs, and an apply names the offer that was previewed and nothing else. Every value is drawn as text.

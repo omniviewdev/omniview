@@ -1,4 +1,4 @@
-import { HOST_PLUGIN } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN } from '../hostPage';
 
 // The page's place in the window, apart from its code: the window names it at every start, and loads the page when it is opened.
 

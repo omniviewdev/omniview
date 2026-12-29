@@ -26,11 +26,13 @@ import {
 import { triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
-import type { ConnectionActions, ConnectionsStore, HostConnection } from '../connections';
+import type { ConnectionActions, ConnectionsStore } from '../connections';
+import type { HostConnection } from '../../../shell/connections/types';
 import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { HOME_PAGE, type PluginSource } from '../context/contributions';
-import { HOST_PLUGIN } from '../hostPages';
+import { HOME_PAGE } from '../../../shell/hostPage';
+import { type PluginSource } from '../../loader/pluginSource';
+import { HOST_PLUGIN } from '../../../shell/hostPage';
 import { resourceRoute } from '../pages/resources';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';

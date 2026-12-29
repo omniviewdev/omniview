@@ -7,7 +7,7 @@ import type {
   Catalog,
   ResourceAddress,
 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import { connectionNameOf, type ConnectionNames } from '../connections/connectionName';
+import { connectionNameOf, type ConnectionNames } from '../../../shell/connections/connectionName';
 import { drawnText } from '../../../consent/words';
 import { actionTitle, counted } from './title';
 import type { ActionItemV1 } from './types';

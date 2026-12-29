@@ -19,7 +19,7 @@ import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/res
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
 import type { PageContextSource } from '../context/context';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import type { ExtensionActionProvider, ExtensionAuthority } from '../extensions/extensionAuthority';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';

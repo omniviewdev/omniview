@@ -9,7 +9,7 @@ import {
 } from '@omniviewdev/runtime/ui/v2';
 import type { CodeEditorMarker } from '@omniviewdev/kit';
 import { Lexer, LineCounter, parseDocument, stringify } from 'yaml';
-import { pointerOf } from '../actions/pointer';
+import { pointerOf } from '../../../shell/core/actions/pointer';
 import { withheldOf, withholdWriteOnly } from './withheld';
 
 // The draft of an edit, as data: what the person typed read into an exact value, the places they changed, and those places put onto the latest record. Only the changed places travel, so that a draft based on an older revision takes what

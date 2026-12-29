@@ -1,7 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { HostConnection } from '../connections';
+import type { HostConnection } from '../../../shell/connections/types';
 import { homePage } from './homePage';
 import {
   connection,
@@ -14,7 +14,7 @@ import {
   type FakePlugins,
 } from './homeTesting';
 import { NoTabs } from '../pages/NoTabs';
-import { labelled } from '../connections/labels';
+import { labelled } from '../../../shell/connections/labels';
 
 // Home as the window makes it (homePage.tsx): what it reads of the plugins and the connections, what a choice does, the menu of a row, the Retry, and what it tells a person who cannot see it. The tab's page and the empty window are one
 // component (decision A17), so each thing here is held in both. What a page draws of the rows it is given is `Home.test.tsx`; what the rows are made of is `homeModel.test.ts`.

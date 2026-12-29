@@ -4,7 +4,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../graph/testing';
 import { heldDrafts } from '../../../shell/core/drafts';
-import type { HostConnection } from '../connections';
+import type { HostConnection } from '../../../shell/connections/types';
 import { ResourceVisualsPage } from './ResourceVisualsPage';
 import { type VisualEngineClient, type VisualPreviewDraft, type VisualRule } from './rules';
 import { CATALOG, documentText, hostWith } from './testing';

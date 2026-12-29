@@ -16,13 +16,11 @@ import { boot } from '../../shell/core/panel/testing';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { DrawnPageContext, type DrawnPage } from '../../shell/tabs/drawn';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
+import { createContributions } from '../../plugins/host/context/contributions';
+import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { createPageContext, PageContextSourceContext } from '../../plugins/host/context/context';
-import {
-  HOST_PLUGIN,
-  registerHostPage,
-  type HostPageDefinition,
-} from '../../plugins/host/hostPages';
+import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN } from '../../shell/hostPage';
 import { createLinkHandler } from '../../plugins/host/pages/links';
 import { Published } from '../../plugins/host/context/published';
 import { createGraphDouble } from '../../testing/graphDouble';

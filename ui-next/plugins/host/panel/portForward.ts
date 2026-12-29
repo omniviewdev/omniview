@@ -8,7 +8,7 @@ import type {
   PortForwardRequestV1,
   PortForwardSessionV1,
 } from '@omniviewdev/runtime/ui/pages/v1';
-import { isLost, plainLine } from '../connections/words';
+import { isLost, plainLine } from '../../../shell/connections/words';
 import type { PageLife } from '../pages/pageLife';
 import { encodeRequestJSON } from '../../../../packages/omniviewdev-runtime/src/resource/v2/requestJSON';
 import { madeAt, reasonWords, type EndFeed } from '../../../shell/panel/ports/ends';

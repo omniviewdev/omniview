@@ -3,10 +3,15 @@ import {
   isSilent,
   silentSentence,
 } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
-import { nameText } from './connectionName';
+import { nameText } from '../../../shell/connections/connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
-import type { ConnectionBusy, ConnectionState, ConnectOutcome, HostConnection } from './types';
+import type {
+  ConnectionBusy,
+  ConnectionState,
+  ConnectOutcome,
+  HostConnection,
+} from '../../../shell/connections/types';
 import {
   CONNECTING,
   detailOf,
@@ -24,8 +29,9 @@ import {
   sameLabels,
   stateOfReadiness,
   verbFailure,
-} from './words';
-import { labelled, labelOf, type Labelled } from './labels';
+} from '../../../shell/connections/words';
+import { labelled, labelOf, type Labelled } from '../../../shell/connections/labels';
+import type { ConnectionsState } from '../../../shell/connections/types';
 import { addListener } from '../../../listen';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
@@ -48,22 +54,6 @@ import { addListener } from '../../../listen';
 //
 // EVENTS. `attach` keeps the window in step with the host while it lives: the host says that something changed (`connection/status`, and `<plugin>/connection/sync` for each plugin), not what, so every event
 // asks for a read, and a burst of them asks for one, 100 ms after the first.
-
-/** The state of the window's connections. */
-export type ConnectionsState = {
-  /** A read has finished, whether it worked or not. Until then the list is empty because nothing was asked, not because there is nothing. */
-  readonly loaded: boolean;
-  /** The plugins whose connections the last read that worked said, also those that have none. What is said of no other plugin is not known: one that starts, or whose list the host could not read, is not among them. The same set until it changes. */
-  readonly read: ReadonlySet<string>;
-  /** The plugins whose first list the host does not have yet: they have no row, and that is no word of what they have (`isReading`). Absent: none. */
-  readonly reading?: readonly string[] | undefined;
-  /** The last read failed. The list is what the last read that worked said (empty before one). */
-  readonly failed: boolean;
-  /** Every plugin's connections as the host said them, sorted by plugin id, then name, then key, with a start of this window that is running shown as connecting. The same array until something in it changes. */
-  readonly connections: readonly HostConnection[];
-  /** The connections that left the list and that something open still names, with their labels. Absent: none. */
-  readonly gone?: readonly Labelled[] | undefined;
-};
 
 /** What `hold` answers: the connection is held until `release`, or the sentence of why it is not. */
 export type Hold =

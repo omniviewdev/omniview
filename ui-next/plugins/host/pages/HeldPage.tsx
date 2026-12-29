@@ -12,7 +12,7 @@ import {
 import { ConnectedContext, SignInContext } from '../../../page';
 import { PageSurfaceContext, useSuspendedModals } from '../../../shell/tabs/modals';
 import type { HostConnections } from '../connections';
-import { CONNECTING, LOGGING_IN, loginActOf } from '../connections/words';
+import { CONNECTING, LOGGING_IN, loginActOf } from '../../../shell/connections/words';
 import { useLongStart } from './longStart';
 import type HeldView from './Held';
 import type { HeldHeader } from './Held';

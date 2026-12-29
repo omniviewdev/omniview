@@ -72,18 +72,13 @@ import {
 } from '../actions/project/palette';
 import { followActive, triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
-import { laneNameOf, type ConnectionNames } from '../connections/connectionName';
+import { laneNameOf, type ConnectionNames } from '../../../shell/connections/connectionName';
 import { disconnectLabel } from '../connections/picker';
 import type { ConnectionVerbs, HostConnections } from '../connections';
-import type { HostConnection } from '../connections/types';
-import { faceOf } from '../connections/words';
-import {
-  connectionOf,
-  objectOf,
-  placeOf,
-  routeKey,
-  type PluginSource,
-} from '../context/contributions';
+import type { HostConnection } from '../../../shell/connections/types';
+import { faceOf } from '../../../shell/connections/words';
+import { connectionOf, objectOf, placeOf, routeKey } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from '../hostPages';
 import { layoutOn, PAGES_WITH_LAYOUTS } from '../../../page/columnLayout/pageLayouts';
@@ -111,7 +106,7 @@ import {
 } from './resourceSearch';
 import type { TabNavigation } from '../window/useViewNavigation';
 import { DATA_SOURCES_PAGE } from '../../../shell/data-sources-page/route';
-import { labelOf } from '../connections/labels';
+import { labelOf } from '../../../shell/connections/labels';
 import { clipText } from '../../../page/sectionClip';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
