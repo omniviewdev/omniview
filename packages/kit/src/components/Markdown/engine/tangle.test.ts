@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { hasEndlessLine, isTangled, piecesOf } from './tangle';
+import { hasEndlessLine, isTangled, piecesOf, withoutLooseSkin } from './tangle';
 
 it.each([
   ['letters of two directions', 'אa'.repeat(33)],
@@ -7,9 +7,10 @@ it.each([
   ['letters of the higher planes', '𞤀中'.repeat(33)],
   ['a mark that belongs to no letter', 'a\u05B0'.repeat(33)],
   ['marks on signs', ',\u0301'.repeat(33)],
+  ['colours of the skin that belong to no hand', '🏽'.repeat(33)],
   ['letters that join, among Latin ones', 'aक'.repeat(33)],
   ['letters that are written as entities', '&#1488;a'.repeat(33)],
-  ['short ones without an end', 'ا٠ا٠ '.repeat(600)],
+  ['short ones without an end', 'ا٠ا٠ '.repeat(1600)],
   ['characters that set the direction', '\u202E '.repeat(61)],
 ])('tells words of %s', (_, words) => {
   expect(isTangled(`a ${words}`)).toBe(true);
@@ -41,4 +42,10 @@ it('cuts a text at its lines, and never within a character', () => {
   expect(piecesOf('a'.repeat(9000))).toHaveLength(1);
   // What stands beside the beginning of a line is only the rest of it.
   expect(pieces.at(-1)).toEqual({ text: 'c\nd', endsLine: false });
+});
+
+it('leaves the colours of skin where they belong, and takes out many that belong nowhere', () => {
+  const real = '👍🏽 ✌🏽 '.repeat(100);
+  expect(withoutLooseSkin(`${real}🏽`)).toBe(`${real}🏽`);
+  expect(withoutLooseSkin(`${real}${'a🏽'.repeat(65)}`)).toBe(`${real}${'a\uFFFD'.repeat(65)}`);
 });

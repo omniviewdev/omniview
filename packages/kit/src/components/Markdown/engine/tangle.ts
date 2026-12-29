@@ -6,7 +6,7 @@
 /** Real words are shorter, and those that are not are seldom next to each other. */
 const LONGEST_WORD = 64;
 /** The characters of such words that are no letters from right to left. Whatever they are, they can be a run of their own. */
-const MOST_BETWEEN = 1000;
+const MOST_BETWEEN = 3000;
 /** Characters that set the direction. Browsers follow 125 of them into each other, and past that isolate nothing any more. */
 const MOST_CONTROLS = 60;
 /** The characters of a piece, and of a text or a line that has none. */
@@ -16,13 +16,16 @@ const WHOLE = 4 * PIECE;
 const FOREIGN = /[^\0-\u02FF]/;
 /** Letters that stand by themselves wherever they are. Any other character, or an entity that can stand for one, is one that may not. */
 const INVOLVED =
-  /[^\0-\u02FF\u0370-\u052F\u1E00-\u1FFF\u2010-\u2027\u2030-\u205E\u2070-\u20CF\u2100-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFF00-\uFFEF\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}]|&(?:#|[lr]lm)/u;
+  /[^\0-\u02FF\u0370-\u052F\u1E00-\u1FFF\u2010-\u2027\u2030-\u205E\u2070-\u20CF\u2100-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFF00-\uFFEF\u{1F000}-\u{1F3FA}\u{1F400}-\u{1FAFF}\u{20000}-\u{3FFFF}]|&(?:#|[lr]lm)/u;
 /** The blocks of Unicode for what goes from right to left, and the characters that set the direction. */
 const TURNING =
   /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]|&(?:#|[lr]lm)/u;
 const BETWEEN =
   /[^\p{L}]|[^\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/gu;
 const CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]|&(?:#|[lr]lm)/g;
+
+/** Whether a text has letters that join, stack or turn. */
+export const isInvolved = (text: string) => INVOLVED.test(text);
 
 /** Whether a text has letters of any other script than Latin. */
 export const isForeign = (text: string) => FOREIGN.test(text);
@@ -57,6 +60,22 @@ export const hasEndlessLine = (code: string) =>
   code.length > WHOLE &&
   FOREIGN.test(code) &&
   code.split('\n').some((line) => line.length > WHOLE && FOREIGN.test(line));
+
+const SKIN = /\uD83C[\uDFFB-\uDFFF]/;
+/** The colour of a skin behind something that is no picture. */
+const LOOSE_SKIN =
+  /(?<![\u261D\u26F9\u270A-\u270D\u{1F000}-\u{1F3FA}\u{1F400}-\u{1FAFF}]\uFE0F?)[\u{1F3FB}-\u{1F3FF}]/gu;
+const MOST_LOOSE = 64;
+
+/**
+ * A text without the colours of skin that belong to no picture, when it has many. Chromium looks through all fonts for each of them, and no
+ * way to draw them is quick. A text that explains them has a few.
+ */
+export function withoutLooseSkin(text: string): string {
+  return SKIN.test(text) && (text.match(LOOSE_SKIN)?.length ?? 0) > MOST_LOOSE
+    ? text.replaceAll(LOOSE_SKIN, '\uFFFD')
+    : text;
+}
 
 export type Piece = {
   readonly text: string;

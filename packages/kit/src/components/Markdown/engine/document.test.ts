@@ -262,6 +262,26 @@ it.each([
   expect(settle(source, 'paragraph')).toBe(settled);
 });
 
+it('draws a word that has no end as it is written, however it is marked', () => {
+  const drawn = (source: string) => {
+    const document = new MarkdownDocument();
+    const [block] = blocksOf(document.read(source, false));
+    return document.nodesOf(block!)[0]?.type;
+  };
+
+  expect(drawn('אa'.repeat(600))).toBe('written');
+  expect(drawn(`${'א'.repeat(300)}*${'a'.repeat(300)}*`.repeat(3))).toBe('written');
+  expect(drawn(`<p>${'אa<b>a</b>'.repeat(400)}`)).toBe('written');
+  expect(drawn(`<table>${'<tr><td>שלום</td></tr>'.repeat(400)}`)).toBe('element');
+  expect(
+    drawn(
+      `<table>${`<tr><td><a href="https://a.test/${'a'.repeat(100)}">✅</a></td></tr>`.repeat(500)}`,
+    ),
+  ).toBe('element');
+  expect(drawn('שלום '.repeat(600))).toBe('paragraph');
+  expect(drawn('a'.repeat(3000))).toBe('paragraph');
+});
+
 describe('the window of a document', () => {
   const words = (size: number) => 'word word word word\n\n'.repeat(Math.ceil(size / 21));
 

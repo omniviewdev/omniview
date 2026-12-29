@@ -122,8 +122,8 @@ function RegionView({ region }: { readonly region: Region }): ReactNode {
     false,
   );
   const slugs = members.flatMap((member) => (member.kind === 'html' ? member.slugs : []));
-  const written = members.map((member) => (member.kind === 'html' ? member.text : ''));
-  if (isTooMuch(nodes)) {
+  const written = members.map((member) => (member.kind === 'html' ? member.text : '')).join('\n');
+  if (isTooMuch(written, nodes)) {
     return members.map((member) => <BlockView key={member.id} block={member} />);
   }
 
@@ -135,7 +135,7 @@ function RegionView({ region }: { readonly region: Region }): ReactNode {
       return member === undefined ? null : <BlockView key={`block ${member.id}`} block={member} />;
     },
   });
-  return isTangled(written.join('\n')) ? <Tangled>{drawn}</Tangled> : drawn;
+  return isTangled(written) ? <Tangled>{drawn}</Tangled> : drawn;
 }
 
 /** Blocks that are mounted together. Its place is on the element, which is how the window measures it. */

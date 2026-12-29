@@ -3,7 +3,7 @@
 import type { FootnoteDefinition, FootnoteReference, Table, TableRow } from 'mdast';
 import { cutAt, type BlockKind, type Cut, type OpenMark } from './blocks';
 import { elementsOf } from './elements';
-import { decode, elementNamesIn, openAfter, weave, type DocumentNode } from './html';
+import { decode, elementNamesIn, openAfter, weave, type DocumentNode, isPhrasing } from './html';
 import {
   DEEPEST_DRAWN,
   LONGEST,
@@ -22,7 +22,7 @@ import { page } from './page';
 import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
-import { isForeign } from './tangle';
+import { isForeign, isInvolved, withoutLooseSkin } from './tangle';
 import { slugOf, Slugs } from './slug';
 
 /** The levels of a heading. */
@@ -117,8 +117,10 @@ const GROUP_HEIGHT = 600;
 const REGION_SIZE = 64 * 1024;
 const REGION_BLOCKS = 400;
 const ROWS = 16;
-/** The characters of an HTML block that has more than Latin letters. */
+/** The words of an HTML block that has more than Latin letters. */
 const MOST_FOREIGN = 64 * 1024;
+/** The characters of a word of letters that join, stack or turn. */
+const ENDLESS_WORD = 1024;
 /** After this long without more text, blocks are parsed again for the names that were defined meanwhile. */
 const REST = 500;
 /** The place of the first note among the blocks: behind every one of them. */
@@ -396,14 +398,56 @@ function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number
   return rest;
 }
 
-/** Whether nodes are drawn with more than a page can bear. */
-export const isTooMuch = (nodes: readonly DocumentNode[]) => leftOf(nodes, MOST_IN_BLOCK) < 0;
+/** Whether a word of involved letters goes on through the nodes of a line for longer than a browser can lay it out quickly. */
+function hasEndlessWord(nodes: readonly DocumentNode[]): boolean {
+  let length = 0;
+  let isWordInvolved = false;
+  const end = () => {
+    length = 0;
+    isWordInvolved = false;
+  };
+
+  const goesOn = (some: readonly DocumentNode[]): boolean =>
+    some.some((node) => {
+      if (node.type === 'text' || node.type === 'inlineCode') {
+        return [...node.value.matchAll(/\s+|\S+/g)].some(([part]) => {
+          if (/^\s/.test(part)) {
+            end();
+            return false;
+          }
+
+          length += part.length;
+          isWordInvolved ||= isInvolved(part);
+          return isWordInvolved && length > ENDLESS_WORD;
+        });
+      }
+
+      const isInLine = isPhrasing(node) && node.type !== 'break';
+      if (!isInLine) {
+        end();
+      }
+
+      const is = 'children' in node && goesOn(node.children);
+      if (!isInLine) {
+        end();
+      }
+
+      return is;
+    });
+  return goesOn(nodes);
+}
+
+const hasMuchForeign = (words: string) => words.length > MOST_FOREIGN && isForeign(words);
+
+/** Whether what a text was read to takes more than a page can bear. */
+export const isTooMuch = (text: string, nodes: readonly DocumentNode[]) =>
+  leftOf(nodes, MOST_IN_BLOCK) < 0 ||
+  (text.length > MOST_FOREIGN && hasMuchForeign(textOf(nodes))) ||
+  (text.length > ENDLESS_WORD && isInvolved(text) && hasEndlessWord(nodes));
 
 /** A block that is drawn with more than a page can bear is drawn as it is written. */
 const bounded = ({ head, text }: Block, nodes: readonly DocumentNode[]): readonly DocumentNode[] =>
-  isTooMuch(nodes) || (text.length > MOST_FOREIGN && isForeign(textOf(nodes)))
-    ? asWritten(head + text)
-    : nodes;
+  isTooMuch(text, nodes) ? asWritten(head + text) : nodes;
 
 function call(turns: Set<() => void>) {
   const all = [...turns];
@@ -1085,9 +1129,8 @@ export class MarkdownDocument {
   }
 
   #read(source: string, live: boolean) {
-    const text = (source.codePointAt(0) === 0xfeff ? source.slice(1) : source).replaceAll(
-      /\r\n?/g,
-      '\n',
+    const text = withoutLooseSkin(
+      (source.codePointAt(0) === 0xfeff ? source.slice(1) : source).replaceAll(/\r\n?/g, '\n'),
     );
     const former = this.#text;
     const isNew = !text.startsWith(former);
