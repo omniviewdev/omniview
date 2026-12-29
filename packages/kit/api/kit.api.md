@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { ComponentType } from 'react';
 import { JSX } from 'react';
 import { KeyboardEvent as KeyboardEvent_2 } from 'react';
 import { MemoExoticComponent } from 'react';
@@ -3436,11 +3437,91 @@ export type MarkCell = {
 export function Markdown(input: MarkdownProps): JSX.Element;
 
 // @public (undocumented)
+export type MarkdownAlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
+
+// @public
+export type MarkdownBlocks = {
+    readonly heading: MarkdownHeading & {
+        readonly elementId: string | undefined;
+        readonly content: ReactNode;
+    };
+    readonly paragraph: {
+        readonly content: ReactNode;
+    };
+    readonly code: MarkdownCode;
+    readonly quote: {
+        readonly content: ReactNode;
+    };
+    readonly alert: {
+        readonly kind: MarkdownAlertKind;
+        readonly content: ReactNode;
+    };
+    readonly list: {
+        readonly ordered: boolean;
+        readonly content: ReactNode;
+    };
+    readonly table: {
+        readonly head: readonly string[];
+        readonly rows: ReadonlyArray<readonly string[]>;
+    };
+};
+
+// @public
+export type MarkdownCode = {
+    readonly language: string;
+    readonly meta: string;
+    readonly text: string;
+    readonly complete: boolean;
+};
+
+// @public
+export type MarkdownFences = Readonly<Record<string, MarkdownRenderer<MarkdownCode>>>;
+
+// @public (undocumented)
+export type MarkdownHeading = {
+    readonly id: string;
+    readonly level: 1 | 2 | 3 | 4 | 5 | 6;
+    readonly text: string;
+};
+
+// @public (undocumented)
+export type MarkdownImage = {
+    readonly src: string;
+    readonly url: string | undefined;
+    readonly alt: string;
+};
+
+// @public
+export type MarkdownOutline = {
+    readonly headings: () => readonly MarkdownHeading[];
+    readonly current: () => string | undefined;
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly scrollTo: (id: string) => void;
+};
+
+// @public (undocumented)
 export type MarkdownProps = {
     readonly source: string;
     readonly label?: string | undefined;
+    readonly streaming?: boolean | undefined;
     readonly onOpenLink?: ((url: string) => void) | undefined;
+    readonly baseUrl?: string | undefined;
+    readonly resolveLink?: ((href: string) => string | undefined) | undefined;
+    readonly resolveImage?: ((image: MarkdownImage) => string | undefined) | undefined;
+    readonly renderers?: MarkdownRenderers | undefined;
+    readonly fences?: MarkdownFences | undefined;
+    readonly outline?: MarkdownOutline | undefined;
 } & DataAttributes;
+
+// @public
+export type MarkdownRenderer<Data> = ComponentType<Data & {
+    readonly standard: ReactNode;
+}>;
+
+// @public (undocumented)
+export type MarkdownRenderers = {
+    readonly [Kind in keyof MarkdownBlocks]?: MarkdownRenderer<MarkdownBlocks[Kind]> | undefined;
+};
 
 // @public
 export type Matcher = {
@@ -6671,6 +6752,15 @@ export const useField: () => FieldContextValue | undefined;
 
 // @public
 export function useHoverCard(content: HoverCardContent | undefined): HoverCardAttributes;
+
+// @public
+export function useMarkdownHeadings(outline: MarkdownOutline): {
+    readonly headings: readonly MarkdownHeading[];
+    readonly current: string | undefined;
+};
+
+// @public
+export function useMarkdownOutline(): MarkdownOutline;
 
 // @public
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 71,
+  "revision": 72,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f6ed40d15a4406a8ba2a608331898c6457a4fdf57cca78b49cc7c4e6a9e99b95",
+  "digest": "sha256:c4a43c667f35fd9ca6895cf26ef35fa581d92d34c8d840157579460a75a6ae09",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1798,8 +1798,44 @@
       "since": 0
     },
     {
+      "key": "export:MarkdownAlertKind",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownBlocks",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownCode",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownFences",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownHeading",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownImage",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownOutline",
+      "since": 72
+    },
+    {
       "key": "export:MarkdownProps",
       "since": 0
+    },
+    {
+      "key": "export:MarkdownRenderer",
+      "since": 72
+    },
+    {
+      "key": "export:MarkdownRenderers",
+      "since": 72
     },
     {
       "key": "export:MatchMode",
@@ -3852,6 +3888,14 @@
     {
       "key": "export:useHoverCard",
       "since": 0
+    },
+    {
+      "key": "export:useMarkdownHeadings",
+      "since": 72
+    },
+    {
+      "key": "export:useMarkdownOutline",
+      "since": 72
     },
     {
       "key": "export:useMenu",
@@ -10790,6 +10834,150 @@
       "since": 0
     },
     {
+      "key": "member:MarkdownBlocks.alert",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.alert.content",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.alert.kind",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.code",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.heading",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.content",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.elementId",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.id",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.level",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.text",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.list",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.list.content",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.list.ordered",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.paragraph",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.paragraph.content",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.quote",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.quote.content",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.table",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.table.head",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownBlocks.table.rows",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownCode.complete",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownCode.language",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownCode.meta",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownCode.text",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownHeading.id",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownHeading.level",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownHeading.text",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownImage.alt",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownImage.src",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownImage.url",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownOutline.current",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownOutline.headings",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownOutline.scrollTo",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownOutline.subscribe",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownProps.baseUrl",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownProps.fences",
+      "since": 72
+    },
+    {
       "key": "member:MarkdownProps.label",
       "since": 0
     },
@@ -10798,8 +10986,60 @@
       "since": 0
     },
     {
+      "key": "member:MarkdownProps.outline",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownProps.renderers",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownProps.resolveImage",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownProps.resolveLink",
+      "since": 72
+    },
+    {
       "key": "member:MarkdownProps.source",
       "since": 0
+    },
+    {
+      "key": "member:MarkdownProps.streaming",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderer.standard",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.alert",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.code",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.heading",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.list",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.paragraph",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.quote",
+      "since": 72
+    },
+    {
+      "key": "member:MarkdownRenderers.table",
+      "since": 72
     },
     {
       "key": "member:MatchMode.caseSensitive",
@@ -17772,6 +18012,14 @@
     {
       "key": "member:usageScale.().parts",
       "since": 19
+    },
+    {
+      "key": "member:useMarkdownHeadings.().current",
+      "since": 72
+    },
+    {
+      "key": "member:useMarkdownHeadings.().headings",
+      "since": 72
     }
   ]
 }
