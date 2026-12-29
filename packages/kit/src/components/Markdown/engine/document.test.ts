@@ -262,6 +262,12 @@ it.each([
   expect(settle(source, 'paragraph')).toBe(settled);
 });
 
+it('cuts the words of a heading in the outline, and keeps its id', () => {
+  const [heading] = read(`# ${'word '.repeat(100)}`).headings;
+  expect(heading?.text).toHaveLength(300);
+  expect(heading?.id.length).toBeGreaterThan(400);
+});
+
 it('draws a word that has no end as it is written, however it is marked', () => {
   const drawn = (source: string) => {
     const document = new MarkdownDocument();
@@ -278,6 +284,10 @@ it('draws a word that has no end as it is written, however it is marked', () => 
       `<table>${`<tr><td><a href="https://a.test/${'a'.repeat(100)}">✅</a></td></tr>`.repeat(500)}`,
     ),
   ).toBe('element');
+  expect(drawn('א٠\u00A0'.repeat(400))).toBe('written');
+  expect(drawn(`<p><img alt="${'א٠'.repeat(600)}">`)).toBe('written');
+  expect(drawn(`![${'א٠'.repeat(600)}](a)`)).toBe('written');
+  expect(drawn(`<p><img alt="${'a中 '.repeat(6000)}">`)).toBe('written');
   expect(drawn('שלום '.repeat(600))).toBe('paragraph');
   expect(drawn('a'.repeat(3000))).toBe('paragraph');
 });

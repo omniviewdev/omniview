@@ -79,6 +79,13 @@ export const PAIRS: Readonly<Record<string, (size: number) => string>> = {
   'short words of two directions': (size) => `<p>${repeat('אa ', Math.min(size, 120_000))}</p>`,
   'a region of links and paragraphs': (size) =>
     `<div>\n\n<a href=//b.c>x\n\n${repeat(`${'<p>c'.repeat(2500)}\n\n`, size)}</div>`,
+  'a language without an end': (size) => `~~~${repeat('𞤀中', size)}\na: 1\n~~~`,
+  'a picture of many words': (size) => `<p><img alt="${repeat('א٠', Math.min(size, 120_000))}">`,
+  'a picture of two fonts': (size) => `<p><img alt="${repeat('a中', Math.min(size, 120_000))}">`,
+  'words with spaces that do not break': (size) =>
+    `<p>${repeat('א٠\u00A0', Math.min(size, 60_000))}`,
+  'coloured lines from right to left': (size) =>
+    `\`\`\`js\n${repeat(`${'א٠'.repeat(2000)}\n`, Math.min(size, 60_000))}`,
   'lists of names': (size) =>
     `${names(size / 2, (one) => `[@${one}]: //b.c\n`)}\n${names(size / 2, (one) => `- [@${one}]\n`)}`,
   'quotes in quotes': (size) => repeat(`${'>'.repeat(16)}a\n\n`, size),

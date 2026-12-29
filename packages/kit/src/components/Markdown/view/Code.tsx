@@ -1,11 +1,15 @@
-import { Fragment, memo, startTransition, useEffect, useState, type ReactNode } from 'react';
+import { memo, startTransition, useEffect, useState, type ReactNode } from 'react';
 import hidden from '../../../shared/visuallyHidden.module.css';
 import { IconButton } from '../../IconButton';
 import type * as Highlighter from '../highlight/scan';
-import { MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
-import { hasEndlessLine, isTangled, piecesOf } from '../engine/tangle';
+import { LONGEST, MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
+import { hasEndlessLine, isInvolved, isTangled } from '../engine/tangle';
 import styles from '../Markdown.module.css';
 import type { MarkdownCode } from '../types';
+import { Words } from './words';
+
+/** What is longer is the name of no language, and no use as a label. */
+const LONGEST_LANGUAGE = 40;
 
 /** Past this, the elements of the colours cost more than they tell. */
 const MOST_COLOURED = 64 * 1024;
@@ -40,21 +44,6 @@ const RunView = memo(function RunView({ run }: { readonly run: Highlighter.Run }
   );
 });
 
-/** Text that can be of any length. */
-function Endless({ text }: { readonly text: string }): ReactNode {
-  const pieces = piecesOf(text);
-  return pieces.length === 1
-    ? text
-    : pieces.map((piece, at) => (
-        <Fragment key={at}>
-          <span className={styles.piece} data-ov-tangled={isTangled(piece.text) ? '' : undefined}>
-            {piece.text}
-          </span>
-          {piece.endsLine ? '\n' : null}
-        </Fragment>
-      ));
-}
-
 export function Written({ text }: { readonly text: string }): ReactNode {
   // Words that are not broken can be wider than the page.
   return isTangled(text) ? (
@@ -66,11 +55,11 @@ export function Written({ text }: { readonly text: string }): ReactNode {
       data-ov-scroll-region=""
       data-ov-tangled=""
     >
-      <Endless text={text} />
+      <Words text={text} />
     </pre>
   ) : (
     <pre className={styles.plain}>
-      <Endless text={text} />
+      <Words text={text} />
     </pre>
   );
 }
@@ -89,8 +78,11 @@ function Coloured({
   const pieces = runs.reduce((sum, { tokens }) => sum + tokens.length, 0);
   const most = Math.min(2 * MOST_IN_BLOCK, MOST_ON_LINE * text.split('\n').length);
   // Counted, whatever the highlighter was to stop at.
-  return runs.length === 0 || pieces > most || hasEndlessLine(text) ? (
-    <Endless text={text} />
+  return runs.length === 0 ||
+    pieces > most ||
+    hasEndlessLine(text) ||
+    (text.length > LONGEST && isInvolved(text)) ? (
+    <Words text={text} />
   ) : (
     runs.map((run) => <RunView key={run.start} run={run} />)
   );
@@ -125,7 +117,7 @@ function Highlighted({ language, text }: { readonly language: string; readonly t
   return wanted && highlighter !== undefined ? (
     <Coloured key={language} highlighter={highlighter} language={language} text={text} />
   ) : (
-    <Endless text={text} />
+    <Words text={text} />
   );
 }
 
@@ -180,7 +172,9 @@ export function CodeBlock({ code: { language, text } }: { readonly code: Markdow
       </pre>
       <div className={styles.codeBar} data-ov-selectable="none">
         {/* Painted by the stylesheet, so that it is no part of a text that is selected and copied. */}
-        {language === '' ? null : <span className={styles.language} data-ov-language={language} />}
+        {language === '' || language.length > LONGEST_LANGUAGE ? null : (
+          <span className={styles.language} data-ov-language={language} />
+        )}
         <CopyCode text={text} />
       </div>
     </div>

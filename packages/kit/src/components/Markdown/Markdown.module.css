@@ -122,7 +122,7 @@
     display: contents;
   }
   /* What isolates a text counts among what is open in each other, and is left out when that is too much. A box of its own is not in it. */
-  .root [data-ov-tangled] [data-ov-part='external-link'] :is(bdi, [data-ov-part='host']) {
+  .root [data-ov-tangled] :is(bdi, [data-ov-part='external-link'] [data-ov-part='host']) {
     display: inline-block;
     max-inline-size: 100%;
   }

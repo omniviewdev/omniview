@@ -4,7 +4,7 @@ import { Fragment, memo, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../Icon';
 import { notePlace, type Block, type Note, type NotePlace } from '../engine/document';
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
-import { identifierOf, textOf } from '../engine/parse';
+import { identifierOf, textOf, wordsOf } from '../engine/parse';
 import { isClosed } from '../engine/parser';
 import { isTangled } from '../engine/tangle';
 import styles from '../Markdown.module.css';
@@ -14,6 +14,7 @@ import { useReady } from './useReady';
 import { CodeBlock, Written } from './Code';
 import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
+import { drawWords, labelOf, nameOf } from './words';
 
 /** The ids that were given to nodes of the block beforehand, in reading order. */
 export type Ids = ReadonlyMap<DocumentNode, string>;
@@ -48,11 +49,11 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
   const { settings } = drawing;
   switch (node.type) {
     case 'text': {
-      return node.value;
+      return drawWords(node.value, key);
     }
 
     case 'inlineCode': {
-      return <code key={key}>{node.value}</code>;
+      return <code key={key}>{drawWords(node.value)}</code>;
     }
 
     case 'emphasis': {
@@ -88,7 +89,7 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
     case 'footnoteReference': {
       const place = settings.document.numberOf(node);
       return place === undefined ? (
-        `[^${node.label ?? node.identifier}]`
+        drawWords(wordsOf(node) ?? '', key)
       ) : (
         <Reference key={key} place={place} />
       );
@@ -229,14 +230,16 @@ function drawLink(
   const { settings } = drawing;
   const notes: DocumentNode[] = [];
   const words = holdsNote(children) ? withoutNotes(children, notes) : children;
+  const address = href.startsWith('#') ? '' : settings.addresses.link(href);
+  const isNamed = hasWords(words, settings);
+  const [first] = words;
+  // What the author wrote before an address does not turn it round.
+  const isAddress =
+    !isNamed || (words.length === 1 && first?.type === 'text' && first.value === href);
   return (
     <Fragment key={key}>
-      <DocumentLink href={href}>
-        {hasWords(words, settings)
-          ? drawAll(words, { ...drawing, inLink: true })
-          : href.startsWith('#')
-            ? null
-            : settings.addresses.link(href)}
+      <DocumentLink href={href} isAddress={isAddress}>
+        {isNamed ? drawAll(words, { ...drawing, inLink: true }) : address === '' ? null : address}
       </DocumentLink>
       {drawAll(notes, drawing)}
     </Fragment>
@@ -253,14 +256,14 @@ function Picture({
   readonly alt: string;
   readonly width?: number | undefined;
   readonly height?: number | undefined;
-}) {
+}): ReactNode {
   const address = useSettings().addresses.picture(src, alt);
   return address === '' ? (
-    alt
+    drawWords(alt)
   ) : (
     <img
       src={address}
-      alt={alt}
+      alt={labelOf(alt)}
       width={width}
       height={height}
       loading="lazy"
@@ -430,11 +433,11 @@ function drawItem(item: ListItem, loose: boolean, drawing: Drawing, key: number)
         type="checkbox"
         checked={item.checked}
         disabled
-        aria-label={
+        aria-label={labelOf(
           (first?.type === 'paragraph' ? taskText(first.children, drawing.settings) : '')
             .replaceAll(/\s+/g, ' ')
-            .trim() || 'Task'
-        }
+            .trim() || 'Task',
+        )}
       />
     );
   const content = item.children.map((child, at) => {
@@ -540,7 +543,7 @@ function Scroller({ children }: { readonly children: ReactNode }) {
   );
 }
 
-const wordsOf = ({ children }: TableRow) => children.map((cell) => textOf(cell.children));
+const cellsOf = ({ children }: TableRow) => children.map((cell) => textOf(cell.children));
 
 /** `split`: the table is a part of a longer one, and its columns have equal widths so that they meet those of the other parts. */
 export function drawTable(
@@ -573,7 +576,7 @@ export function drawTable(
   const { renderers } = settings;
   return renderers?.table === undefined
     ? standard
-    : custom(renderers.table, { head: wordsOf(head), rows: rows.map(wordsOf) }, node, standard);
+    : custom(renderers.table, { head: cellsOf(head), rows: rows.map(cellsOf) }, node, standard);
 }
 
 function Details({
@@ -609,8 +612,8 @@ function Details({
 function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNode {
   const { tag, attributes } = node;
   const { align } = attributes;
-  const id =
-    attributes.name === undefined ? undefined : `${drawing.settings.prefix}n-${attributes.name}`;
+  const name = nameOf(attributes.name);
+  const id = name === undefined ? undefined : `${drawing.settings.prefix}n-${name}`;
   if (tag === 'a') {
     const link =
       attributes.href === undefined

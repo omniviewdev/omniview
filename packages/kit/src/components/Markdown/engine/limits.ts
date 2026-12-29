@@ -48,6 +48,8 @@ export const MOST_IN_LINE = 200;
  */
 export const MOUNTED_WHOLE = 200 * 1024;
 export const MOST_ELEMENTS = 60_000;
+/** A part with fewer is mounted whole, whatever else the page has. */
+export const FEWEST_WINDOWED = 1000;
 /** What is mounted in one go behind the first screen: characters, and elements as far as what is mounted already tells how many there will be. */
 export const LONGEST_SLICE = 32 * 1024;
 export const MOST_IN_SLICE = 6000;

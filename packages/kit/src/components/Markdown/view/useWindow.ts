@@ -20,7 +20,7 @@ import {
 import { createStepRangeExtractor } from '../../../table/useVirtualRows';
 import { useVirtualizerSnapshot } from '../../../table/useVirtualizerSnapshot';
 import type { Group, MarkdownDocument, Snapshot } from '../engine/document';
-import { LONGEST_SLICE, MOST_IN_SLICE } from '../engine/limits';
+import { FEWEST_WINDOWED, LONGEST_SLICE, MOST_IN_SLICE } from '../engine/limits';
 import { page } from '../engine/page';
 import { endOf, offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller';
 
@@ -127,7 +127,8 @@ export function useArrival(
     }
 
     const elements = root.current.getElementsByTagName('*').length;
-    const isOver = page.mounts(root, elements);
+    // A small part beside a large one stays whole: nothing would be won.
+    const isOver = page.mounts(root, elements) && elements >= FEWEST_WINDOWED;
     if (!isOver && mounted === groups.length && before === 0) {
       return undefined;
     }

@@ -17,12 +17,12 @@ import {
   READ_TITLES,
   weightOf,
 } from './limits';
-import { definedIn, identifierOf, namesIn, noteReferencesIn, textOf, walk } from './parse';
+import { definedIn, identifierOf, namesIn, noteReferencesIn, textOf, walk, wordsOf } from './parse';
 import { page } from './page';
 import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
-import { isForeign, isInvolved, withoutLooseSkin } from './tangle';
+import { cutAt as cutText, isForeign, isInvolved, withoutLooseSkin } from './tangle';
 import { slugOf, Slugs } from './slug';
 
 /** The levels of a heading. */
@@ -121,6 +121,8 @@ const ROWS = 16;
 const MOST_FOREIGN = 64 * 1024;
 /** The characters of a word of letters that join, stack or turn. */
 const ENDLESS_WORD = 1024;
+/** The characters of a heading in the outline. */
+const cut = (heading: string) => cutText(heading, 300);
 /** After this long without more text, blocks are parsed again for the names that were defined meanwhile. */
 const REST = 500;
 /** The place of the first note among the blocks: behind every one of them. */
@@ -381,7 +383,8 @@ function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number
   let rest = left;
   for (const node of nodes) {
     // Only HTML has a longer text, and one of many fonts takes long to lay out.
-    if (node.type === 'text' && node.value.length > LONGEST && isForeign(node.value)) {
+    const words = wordsOf(node) ?? '';
+    if (words.length > LONGEST && isForeign(words)) {
       return -1;
     }
 
@@ -409,9 +412,11 @@ function hasEndlessWord(nodes: readonly DocumentNode[]): boolean {
 
   const goesOn = (some: readonly DocumentNode[]): boolean =>
     some.some((node) => {
-      if (node.type === 'text' || node.type === 'inlineCode') {
-        return [...node.value.matchAll(/\s+|\S+/g)].some(([part]) => {
-          if (/^\s/.test(part)) {
+      const words = wordsOf(node);
+      if (words !== undefined) {
+        // A browser breaks a line at these and at none of the other spaces.
+        return [...words.matchAll(/[\0- ]+|[^\0- ]+/g)].some(([part]) => {
+          if (part.charCodeAt(0) <= 32) {
             end();
             return false;
           }
@@ -437,12 +442,23 @@ function hasEndlessWord(nodes: readonly DocumentNode[]): boolean {
   return goesOn(nodes);
 }
 
-const hasMuchForeign = (words: string) => words.length > MOST_FOREIGN && isForeign(words);
+/** Whether there are more words than a browser lays out quickly in letters of many fonts. */
+function hasMuchForeign(nodes: readonly DocumentNode[]): boolean {
+  let length = 0;
+  let isSomeForeign = false;
+  for (const node of walk(nodes)) {
+    const words = wordsOf(node) ?? '';
+    length += words.length;
+    isSomeForeign ||= isForeign(words);
+  }
+
+  return isSomeForeign && length > MOST_FOREIGN;
+}
 
 /** Whether what a text was read to takes more than a page can bear. */
 export const isTooMuch = (text: string, nodes: readonly DocumentNode[]) =>
   leftOf(nodes, MOST_IN_BLOCK) < 0 ||
-  (text.length > MOST_FOREIGN && hasMuchForeign(textOf(nodes))) ||
+  (text.length > MOST_FOREIGN && hasMuchForeign(nodes)) ||
   (text.length > ENDLESS_WORD && isInvolved(text) && hasEndlessWord(nodes));
 
 /** A block that is drawn with more than a page can bear is drawn as it is written. */
@@ -912,7 +928,7 @@ export class MarkdownDocument {
     const slugs = headings.map(({ text }) => index.slugs.next(text));
     for (const [at, { level, text }] of headings.entries()) {
       const id = slugs[at]!;
-      index.headings.push({ id, level, text });
+      index.headings.push({ id, level, text: cut(text) });
       index.places.set(id, block.id);
     }
 
@@ -978,8 +994,8 @@ export class MarkdownDocument {
         for (const [at, { level, text }] of headingsIn(this.nodesOf(block)).entries()) {
           const former = headings[first + at];
           if (former !== undefined) {
-            headings[first + at] = { id: former.id, level, text };
-            this.#hasLateTitles ||= slugOf(text) !== slugOf(former.text);
+            headings[first + at] = { id: former.id, level, text: cut(text) };
+            this.#hasLateTitles ||= slugOf(cut(text)) !== slugOf(former.text);
           }
         }
       }

@@ -18,6 +18,7 @@ vi.mock('./engine/elements', () => ({ elementsOf: () => 0 }));
 vi.mock('./engine/limits', async (load) => ({
   ...(await load<typeof Limits>()),
   MOST_ELEMENTS: 1000,
+  FEWEST_WINDOWED: 100,
   MOST_IN_SLICE: 200,
   MOST_DRAWN_AT_ONCE: 20_000,
 }));
@@ -63,10 +64,11 @@ it('counts what is really drawn, and stops to mount a document that has more of 
 
 it('counts what all parts of a page draw, and takes back what one leaves', async () => {
   const part = (key: string) => <Markdown key={key} label={key} source={words.repeat(30)} />;
-  const { container, rerender } = render([part('a'), part('b')]);
+  const small = <Markdown key="small" source="*a*" />;
+  const { container, rerender } = render([part('a'), part('b'), small]);
   await quiet(container);
-  const [first, second] = container.querySelectorAll('section');
-  expect([isWindowed(first), isWindowed(second)]).toEqual([false, true]);
+  const parts = [...container.querySelectorAll('section')];
+  expect(parts.map(isWindowed)).toEqual([false, true, false]);
   rerender([part('b')]);
   rerender([part('c')]);
   await quiet(container);

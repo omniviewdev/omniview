@@ -24,14 +24,31 @@ const BETWEEN =
   /[^\p{L}]|[^\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/gu;
 const CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]|&(?:#|[lr]lm)/g;
 
+/** A picture with what belongs to it: how it is shown, the colour of its skin, and the pictures that it is joined with. A family has seven. */
+const PICTURE =
+  /\p{Extended_Pictographic}(?:\uFE0F|[\u{1F3FB}-\u{1F3FF}])?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|[\u{1F3FB}-\u{1F3FF}])?){0,7}|[#*\d]\uFE0F?\u20E3/gu;
+const withPlainPictures = (text: string) =>
+  INVOLVED.test(text) ? text.replaceAll(PICTURE, '\u263A') : text;
+
 /** Whether a text has letters that join, stack or turn. */
-export const isInvolved = (text: string) => INVOLVED.test(text);
+export const isInvolved = (text: string) => INVOLVED.test(withPlainPictures(text));
+
+/** The first characters of a text. */
+export function cutAt(text: string, most: number): string {
+  if (text.length <= most) {
+    return text;
+  }
+
+  const end = most - 1;
+  return `${text.slice(0, /[\uD800-\uDBFF]/.test(text.charAt(end - 1)) ? end - 1 : end)}\u2026`;
+}
 
 /** Whether a text has letters of any other script than Latin. */
 export const isForeign = (text: string) => FOREIGN.test(text);
 
 /** Whether the words of a text take a browser too long to break, or its characters turn the direction more often than it can follow. */
-export function isTangled(text: string): boolean {
+export function isTangled(source: string): boolean {
+  const text = withPlainPictures(source);
   if (!INVOLVED.test(text)) {
     return false;
   }

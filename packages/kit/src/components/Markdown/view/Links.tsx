@@ -60,9 +60,14 @@ function FragmentLink({
   );
 }
 
-type DocumentLinkProps = { readonly href: string; readonly children: ReactNode };
+type DocumentLinkProps = {
+  readonly href: string;
+  /** The words are the address itself. */
+  readonly isAddress: boolean;
+  readonly children: ReactNode;
+};
 
-export function DocumentLink({ href, children }: DocumentLinkProps): ReactNode {
+export function DocumentLink({ href, isAddress, children }: DocumentLinkProps): ReactNode {
   const { addresses, openLink } = useSettings();
   const leaves = useLinkHandler()?.external !== undefined;
   if (href.startsWith('#')) {
@@ -80,6 +85,7 @@ export function DocumentLink({ href, children }: DocumentLinkProps): ReactNode {
     return <ExternalLink address={address}>{children}</ExternalLink>;
   }
 
+  const words = isAddress ? <bdi dir="ltr">{children}</bdi> : children;
   if (openLink === undefined) {
     return (
       <a
@@ -89,7 +95,7 @@ export function DocumentLink({ href, children }: DocumentLinkProps): ReactNode {
         target="_blank"
         rel="noopener noreferrer"
       >
-        {children}
+        {words}
       </a>
     );
   }
@@ -114,7 +120,7 @@ export function DocumentLink({ href, children }: DocumentLinkProps): ReactNode {
       onClick={open}
       onAuxClick={open}
     >
-      {children}
+      {words}
     </button>
   );
 }

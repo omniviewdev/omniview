@@ -10,6 +10,7 @@ it.each([
   ['colours of the skin that belong to no hand', '🏽'.repeat(33)],
   ['letters that join, among Latin ones', 'aक'.repeat(33)],
   ['letters that are written as entities', '&#1488;a'.repeat(33)],
+  ['two that a space holds together', 'א٠\u00A0'.repeat(22)],
   ['short ones without an end', 'ا٠ا٠ '.repeat(1600)],
   ['characters that set the direction', '\u202E '.repeat(61)],
 ])('tells words of %s', (_, words) => {
@@ -21,6 +22,7 @@ it.each([
   ['Arabic with digits', 'كتب ٣ books (في) القاهرة، '],
   ['an isolated name', '\u2068שם\u2069 word word word '.repeat(10)],
   ['Chinese', '使用 API 调用,然后1个'.repeat(100)],
+  ['pictures', `⚠️1️⃣👨\u200D👩\u200D👧👍🏽${'使用'.repeat(200)}`],
   ['a long address', `https://example.com/${'a-1/'.repeat(1000)}`],
 ])('leaves %s alone, as people write it', (_, words) => {
   expect(isTangled(words.repeat(3))).toBe(false);
