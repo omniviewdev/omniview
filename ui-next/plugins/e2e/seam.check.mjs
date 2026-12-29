@@ -12830,6 +12830,8 @@ async function settingsWindow(c) {
     await show();
     await press();
     if (how === 'Escape') {
+      // The call of this Escape may still be on its way. The break goes in once the window is gone, or the call would land afterwards and hide the window that the broken Escape is to leave.
+      assert.ok(await shown(false), `${engine}: the window is gone before the break is put in`);
       await asserting(
         'settings-hide',
         async () => {

@@ -1027,7 +1027,7 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 	runs.mu.Lock()
 	defer runs.mu.Unlock()
 	if _, current := runs.pending[reservation]; !current || reservation.closing {
-		return unavailableAction()
+		return runs.noRunLocked()
 	}
 	if err := ctx.Err(); err != nil {
 		return err

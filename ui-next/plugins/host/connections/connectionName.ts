@@ -471,8 +471,11 @@ export function restoredFace(saved: Face, route: Route, names: ConnectionNames):
     !isScopeKey(scope.label, key) &&
     names.named(route.plugin, key) === undefined
   ) {
-    names.learn(route.plugin, key, scope.label);
-    return names.get(route.plugin, key) === undefined ? unnamed(face, scope.label) : face;
+    // The scope's label is clipped: the whole name is the last facet (`said`).
+    const last = face.facets.at(-1) ?? '';
+    const word = clip(last, LIMITS.scopeLabel) === scope.label ? last : scope.label;
+    names.learn(route.plugin, key, word);
+    return names.get(route.plugin, key) === undefined ? unnamed(face, word) : face;
   }
 
   if (called !== undefined || !isScopeKey(scope.label, key)) {

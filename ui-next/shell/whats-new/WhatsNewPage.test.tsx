@@ -111,6 +111,22 @@ describe('the page', () => {
     );
   });
 
+  it('gives highlights the room of a picture only where one has a picture', () => {
+    const { unmount } = show('0.37.0');
+    expect(screen.getByRole('region', { name: 'Highlights' })).not.toHaveAttribute('data-plain');
+    unmount();
+    show(
+      '0.37.0',
+      RELEASES.map((release) => ({
+        ...release,
+        changes: release.changes.map(({ media, ...one }) =>
+          media === undefined ? one : { ...one, keys: { mac: '⌘K', other: 'Ctrl+K' } },
+        ),
+      })),
+    );
+    expect(screen.getByRole('region', { name: 'Highlights' })).toHaveAttribute('data-plain');
+  });
+
   it('shows one highlight beside its words, and changes without a picture whole', () => {
     show('0.37.1');
     expect(screen.getByRole('region', { name: 'Highlight' })).toHaveTextContent('Fix all');

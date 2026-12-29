@@ -119,7 +119,7 @@ func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.pending[reservation]; !ok || reservation.closing {
-		return unavailableAction()
+		return r.noRunLocked()
 	}
 	if err := r.endingLocked(run.plugin, run.owner, run.connection); err != nil {
 		return err
@@ -146,7 +146,7 @@ func (r *Runs) refuses(plugin, owner, connection string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.blocked[plugin] {
-		return unavailableAction()
+		return r.noRunLocked()
 	}
 	return r.endingLocked(plugin, owner, connection)
 }
