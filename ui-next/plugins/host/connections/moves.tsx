@@ -15,15 +15,16 @@ import {
   pageOf,
   readsNoConnection,
   textParamsOf,
-  type PluginSource,
 } from '../context/contributions';
-import { HOST_PLUGIN } from '../hostPages';
+import { type PluginSource } from '../../loader/pluginSource';
+import { HOST_PLUGIN } from '../../../shell/hostPage';
 import { SelectionCleared } from '../pages/pageSelection';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { ConnectionsApi, SeenMove, SeenMoves } from './api';
 import type { Questions } from './questions';
-import type { ConnectionsState, ConnectionsStore } from './store';
+import type { ConnectionsStore } from './store';
+import type { ConnectionsState } from './types';
 import type { ConnectOutcome, HostConnection, MoveNotice } from './types';
 import { verbFailure } from './words';
 import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';

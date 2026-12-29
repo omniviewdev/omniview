@@ -6,7 +6,7 @@ import type { ChromeLayoutStore } from '../../../page/columnLayout';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import { makeNotices } from '../../../shell/core/notices/testing';
 import { staticTabs } from '../../../shell/testing';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type { ChromeStart } from './chrome';

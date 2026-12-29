@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Served } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outletTests';
 import type { View } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/models';
-import type { ConnectionsStore } from '../../plugins/host/connections';
+import type { ConnectionsRead } from '../../plugins/host/connections/types';
 import { selectorKey } from '../../plugins/host/extensions-page/model';
 import { servedWords } from '../../plugins/host/extensions-page/served';
 import { ReadCatalog } from '../../plugins/host/extensions-page/ServedTypes';
@@ -17,7 +17,7 @@ export default function ViewTypes({
   views,
   told,
 }: {
-  readonly connections: ConnectionsStore;
+  readonly connections: ConnectionsRead;
   readonly plugin: string;
   readonly views: readonly View[];
   readonly told: (unserved: readonly Unserved[]) => void;

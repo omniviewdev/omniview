@@ -10,7 +10,7 @@ import { createTerminalSessions } from '../../../shell/panel/terminal/TerminalSe
 import { TERMINAL_TOOL } from '../../../shell/panel/terminal/tool';
 import type { DetailPageV1, ResourceShellRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
-import type { ConnectionsState } from '../connections/store';
+import type { ConnectionsState } from '../connections/types';
 import { pluginSource } from '../home/homeTesting';
 import { createResourceShells } from './resourceShells';
 

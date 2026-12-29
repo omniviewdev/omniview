@@ -20,7 +20,7 @@ import { LIMITS } from '../../../shell/core/notices';
 import { line } from '../../../shell/core/notices/text';
 import type { ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { runBuiltinDelete, type DeleteActionHost } from '../actions/project/delete';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { placeNow, type PlaceHost } from './detailScope';
 import { addListener } from '../../../listen';
 

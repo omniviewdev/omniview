@@ -14,10 +14,11 @@ import {
   readsNoConnection,
   routeKey,
   type PluginChoice,
-  type PluginSource,
 } from './contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore } from '../home/homeTesting';
-import { HOME_ROUTE, HOST_PLUGIN, registerHostPage } from '../hostPages';
+import { HOME_ROUTE, registerHostPage } from '../hostPages';
+import { HOST_PLUGIN } from '../../../shell/hostPage';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from './published';
 

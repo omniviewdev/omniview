@@ -77,13 +77,8 @@ import { disconnectLabel } from '../connections/picker';
 import type { ConnectionVerbs, HostConnections } from '../connections';
 import type { HostConnection } from '../connections/types';
 import { faceOf } from '../connections/words';
-import {
-  connectionOf,
-  objectOf,
-  placeOf,
-  routeKey,
-  type PluginSource,
-} from '../context/contributions';
+import { connectionOf, objectOf, placeOf, routeKey } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from '../hostPages';
 import { layoutOn, PAGES_WITH_LAYOUTS } from '../../../page/columnLayout/pageLayouts';

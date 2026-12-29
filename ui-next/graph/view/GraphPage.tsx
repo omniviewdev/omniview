@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
-import { HOST_PLUGIN, type HostPageProps } from '../../plugins/host/hostPages';
+import { type HostPageProps } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN } from '../../shell/hostPage';
 import { usePageMemory } from '../../shell/pageMemory';
 import { followLiveStatus, type LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';

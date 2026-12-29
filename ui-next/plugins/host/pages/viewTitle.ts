@@ -1,7 +1,7 @@
 import type { LinkedResource } from '@omniviewdev/kit';
 import type { Contributions, ExtensionViewRoute, ViewWords } from '../../../shell/core/tabs';
 import { line } from '../../../shell/core/notices/text';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { resourceRoute } from './resources';
 
 /** The most of a view's words that a title holds. */

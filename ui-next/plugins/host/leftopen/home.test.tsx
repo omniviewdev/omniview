@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLeftOpen, type LeftOpenApi } from '../../../shell/activity/leftopen/model';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { Home } from '../home/Home';
 import { homeModelOf } from '../home/homeModel';
 import { HomeContent } from '../home/homePage';

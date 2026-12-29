@@ -3,7 +3,7 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { TabContext } from '../../../shell/core/tabs';
 import type { RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionNames } from '../connections/connectionName';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { fallbackGlyphOf } from '../../../shell/pluginRail';
 

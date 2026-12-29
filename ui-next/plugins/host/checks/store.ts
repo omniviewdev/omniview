@@ -14,15 +14,13 @@ import type { PreviewStep } from '../actions/ActionPreview';
 import { reading } from '../problems/reading';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
-import { uncovered } from './coverage';
+import { uncovered, type Absent } from './coverage';
 import { FINDING_KEY, FIXES_FORBIDDEN, OFFER_CHANGED, pausedWords } from './words';
 
 // What a sheet knows of one finding. It holds the finding's id and asks the host again at each change, so a finding that clears, or whose connection drops, is followed while its row has left the list. It changes
 // nothing here: an action is run, and what holds then is read.
 
 /** Why the host does not answer the finding: the connection's checks are off, the connection is not checked now, or the host holds it no more. */
-export type Absent = 'off' | 'unchecked' | 'forgotten';
-
 /** The fixes of a finding whose check declares some. */
 export type FixesRead = {
   /** The offers, and the runs that are remembered. */

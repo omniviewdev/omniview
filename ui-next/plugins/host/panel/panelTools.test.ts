@@ -20,10 +20,10 @@ import {
   createConnectionActions,
   type ActionResult,
   type ConnectOutcome,
-  type ConnectionsState,
   type ConnectionsStore,
   type HostConnection,
 } from '../connections';
+import { type ConnectionsState } from '../connections/types';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';
 import {

@@ -1,5 +1,5 @@
 import type { TabRoute } from '../../../shell/core/tabs';
-import type { ConnectionsState } from '../connections/store';
+import type { ConnectionsState } from '../connections/types';
 import type { PageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionOf, pageOf, readsNoConnection, type PluginChoice } from './contributions';
 import { isReading } from '../connections/words';

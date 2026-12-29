@@ -280,11 +280,11 @@ import {
   pickerOf,
   SignInPrompt,
   type ConnectionsApi,
-  type ConnectionsState,
   type ConnectionsStore,
   type ConnectionVerbs,
   type HostConnections,
 } from './connections';
+import { type ConnectionsState } from './connections/types';
 import { isReading } from './connections/words';
 import { connectionSettingsOf } from './connections/connectionSettings';
 import { connectionsHostsOf } from './connections/connectionsHost';
@@ -330,8 +330,8 @@ import {
   routeKey,
   textParamsOf,
   type PluginChoice,
-  type PluginSource,
 } from './context/contributions';
+import { type PluginSource } from '../loader/pluginSource';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
@@ -381,15 +381,14 @@ import { sourceGapOf } from './pages/sourceGap';
 import {
   HOME_PAGE_ID,
   HOME_ROUTE,
-  HOST_PLUGIN,
   hostPageOf,
   openHostPage,
   railBadgesOf,
   railPages,
   registerHostPage,
-  type RailBadge,
   type RailBadges,
 } from './hostPages';
+import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPage';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';

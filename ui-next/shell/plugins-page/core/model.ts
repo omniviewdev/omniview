@@ -1,7 +1,7 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { PageMemory } from '../../../page';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
-import type { PluginSource } from '../../../plugins/host/context/contributions';
+import type { PluginSource } from '../../../plugins/loader/pluginSource';
 import { readUnloaded, type EventSource } from '../../../plugins/loader/lifecycle';
 import type { PluginEntry } from '../../../plugins/loader/pluginStore';
 import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../pluginRail';

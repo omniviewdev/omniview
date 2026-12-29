@@ -18,7 +18,8 @@ export { IdentityEditing } from './IdentityEditing';
 export { SignInPrompt } from './SignInPrompt';
 export { editIdentityItem, pickerOf } from './picker';
 export { createConnectionsStore } from './store';
-export type { ConnectionsState, ConnectionsStore } from './store';
+export type { ConnectionsStore } from './store';
+export type { ConnectionsState } from './types';
 export type {
   ConnectOutcome,
   ConnectionBusy,

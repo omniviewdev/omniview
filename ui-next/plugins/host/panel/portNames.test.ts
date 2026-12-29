@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectionNames } from '../connections/connectionName';
-import type { ConnectionsState, ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../connections';
+import type { ConnectionsState } from '../connections/types';
 import { portNamesOf } from './portNames';
 
 // What the Ports tool reads of the window to name a forward's connection: the connections the window lists (their names, which the host's own records give), and the names the window learned from the pages it drew. Never the connection's id:

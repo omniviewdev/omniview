@@ -1,3 +1,4 @@
+import type { Labelled } from './labels';
 import type { StatusRole } from '@omniviewdev/kit';
 
 // What the window knows of the connections of its plugins (HM1). A plugin's connection is its own: the host reads what the SDK gives every plugin (a key, a name, a readiness) and nothing of what the connection is
@@ -88,3 +89,29 @@ export type ConnectOutcome =
 
 /** The word and the role a state is drawn with (`words.ts`). */
 export type StateFace = { readonly role: StatusRole; readonly word: string };
+
+/** The state of the window's connections. */
+export type ConnectionsState = {
+  /** A read has finished, whether it worked or not. Until then the list is empty because nothing was asked, not because there is nothing. */
+  readonly loaded: boolean;
+  /** The plugins whose connections the last read that worked said, also those that have none. What is said of no other plugin is not known: one that starts, or whose list the host could not read, is not among them. The same set until it changes. */
+  readonly read: ReadonlySet<string>;
+  /** The plugins whose first list the host does not have yet: they have no row, and that is no word of what they have (`isReading`). Absent: none. */
+  readonly reading?: readonly string[] | undefined;
+  /** The last read failed. The list is what the last read that worked said (empty before one). */
+  readonly failed: boolean;
+  /** Every plugin's connections as the host said them, sorted by plugin id, then name, then key, with a start of this window that is running shown as connecting. The same array until something in it changes. */
+  readonly connections: readonly HostConnection[];
+  /** The connections that left the list and that something open still names, with their labels. Absent: none. */
+  readonly gone?: readonly Labelled[] | undefined;
+};
+
+/** What a page below the plugin host reads of the connections store (`ConnectionsStore`). */
+export type ConnectionsRead = {
+  /** The state. The same object until something in it changes. */
+  readonly getSnapshot: () => ConnectionsState;
+  /** Called after every change of the state. Answers the function that stops it. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Reads the host's list now. Never rejects. */
+  readonly refresh: () => Promise<void>;
+};

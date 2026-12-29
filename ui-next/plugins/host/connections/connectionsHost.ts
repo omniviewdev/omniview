@@ -13,12 +13,12 @@ import {
   faceOf,
   isCredentialRefusal,
   PAGE_SOURCE,
-  type ConnectionsState,
   type ConnectionsStore,
   type ConnectionVerbs,
   type HostConnection,
   type HostConnections,
 } from '.';
+import { type ConnectionsState } from './types';
 import { isReading } from './words';
 
 // What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop, remove and rename (LH3b) a connection and read

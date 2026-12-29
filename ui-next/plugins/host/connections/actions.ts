@@ -10,12 +10,8 @@ import {
   type TabRoute,
 } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
-import {
-  connectionOf,
-  objectOf,
-  readsNoConnection,
-  type PluginSource,
-} from '../context/contributions';
+import { connectionOf, objectOf, readsNoConnection } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
 import type { AskDiscard } from '../window/useViewNavigation';

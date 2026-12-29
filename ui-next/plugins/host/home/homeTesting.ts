@@ -6,12 +6,12 @@ import type {
   ConnectionActions,
   ConnectionsApi,
   ConnectionState,
-  ConnectionsState,
   ConnectionsStore,
   HostConnection,
   HostConnections,
 } from '../connections';
-import type { PluginSource } from '../context/contributions';
+import type { ConnectionsState } from '../connections/types';
+import type { PluginSource } from '../../loader/pluginSource';
 import type { Cards } from '../organization/cards';
 import { cardCalls } from '../organization/cardTesting';
 import type { OrganizationStore } from '../organization/store';

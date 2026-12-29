@@ -10,7 +10,8 @@ import type {
   HomeFolder,
   HomeShelf,
 } from './Home';
-import { faceOf, loginActOf, type ConnectionsState, type HostConnection } from '../connections';
+import { faceOf, loginActOf, type HostConnection } from '../connections';
+import { type ConnectionsState } from '../connections/types';
 import { labelled, labelOf, type Labelled } from '../connections/labels';
 import type {
   HomePlace,

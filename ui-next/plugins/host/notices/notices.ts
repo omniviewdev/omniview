@@ -14,7 +14,8 @@ import {
 import { activePageIn } from '../../../shell/core/context';
 import { line } from '../../../shell/core/notices/text';
 import type { TabRoute } from '../../../shell/core/tabs';
-import { routeKey, type PluginSource } from '../context/contributions';
+import { routeKey } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { DEFAULT_RAIL_ICON, railOf } from '../../../shell/pluginRail';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';

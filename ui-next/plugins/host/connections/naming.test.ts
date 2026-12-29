@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkInvariants, createTabsStore, pressedAt, movedOn } from '../../../shell/core/tabs';
 import { acme } from '../../testing';
-import {
-  createContributions,
-  type PluginChoice,
-  type PluginSource,
-} from '../context/contributions';
+import { createContributions, type PluginChoice } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { draftPageOf } from '../pages/draftPageOf';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from '../context/published';

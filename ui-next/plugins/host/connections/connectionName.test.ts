@@ -24,7 +24,8 @@ import {
   said,
   type ScopeControls,
 } from './connectionName';
-import { createContributions, routeKey, type PluginSource } from '../context/contributions';
+import { createContributions, routeKey } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from '../context/published';

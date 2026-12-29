@@ -8,8 +8,8 @@ import {
   type ComponentProps,
   type ComponentType,
 } from 'react';
-import type { ConnectionsStore } from '../../plugins/host/connections';
-import type { PluginSource } from '../../plugins/host/context/contributions';
+import type { ConnectionsRead } from '../../plugins/host/connections/types';
+import type { PluginSource } from '../../plugins/loader/pluginSource';
 import { claimsDetail } from './claims';
 import type { ViewFiles } from './viewFiles';
 import { onViewPathNotes, viewPathNotes } from './viewPathNotes';
@@ -34,7 +34,7 @@ export function ViewFilesCard({
   readonly files: () => ViewFiles;
   readonly id: string;
   readonly plugins: PluginSource;
-  readonly connections?: ConnectionsStore | undefined;
+  readonly connections?: ConnectionsRead | undefined;
 }) {
   const held = files();
   const listing = useSyncExternalStore(held.subscribe, held.getSnapshot);
