@@ -215,10 +215,7 @@ describe('action availability evidence', () => {
     const covered = (op: 'present' | 'absent', ...field: string[]) =>
       actionDisabledReason(availability({ field, op }), {
         ...target,
-        record: {
-          ...record,
-          ...tellBody({ kind: 'map', value: { spec: { kind: 'null', value: null } } }),
-        },
+        record: { ...record, ...tellBody({ kind: 'map', value: { spec: { kind: 'null' } } }) },
         covered: ['/spec'],
       });
     for (const op of ['present', 'absent'] as const) {
