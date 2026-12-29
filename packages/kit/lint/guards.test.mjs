@@ -40,7 +40,13 @@ for (const file of ['oxlint.json', 'oxlint-strict.json']) {
   );
 }
 
-const GUARD = /^(?:kit\/|no-restricted-imports$)/;
+const GUARD = /^(?:kit\/|(?:typescript\/)?no-restricted-(?:imports|globals|properties|types)$)/;
+
+/** A diagnostic's code, `plugin(rule)`, as the config names the rule. */
+function ruleOf(code = 'parse') {
+  const [, plugin, rule] = /^(.+)\((.+)\)$/.exec(code) ?? [undefined, undefined, code];
+  return plugin === undefined || plugin === 'eslint' ? rule : `${plugin}/${rule}`;
+}
 
 /** The guards that report `code`, linted as `file`. */
 function rulesFired(code, file) {
@@ -53,10 +59,7 @@ function rulesFired(code, file) {
   });
   rmSync(absolute);
   return JSON.parse(result.stdout)
-    .diagnostics.map(({ code: id = 'parse' }) => {
-      const [, plugin, rule] = /^(.+)\((.+)\)$/.exec(id) ?? [undefined, undefined, id];
-      return plugin === undefined || plugin === 'eslint' ? rule : `${plugin}/${rule}`;
-    })
+    .diagnostics.map(({ code: id }) => ruleOf(id))
     .filter((id) => id === 'parse' || GUARD.test(id));
 }
 
@@ -372,5 +375,128 @@ describe('the published configs are the one place for their rules', () => {
     expect(bans.length).toBeGreaterThan(0);
     for (const { group } of bans)
       expect(group).toEqual([...retired, '@mui/**', '@emotion/**', '@material-ui/**']);
+  });
+});
+
+// The models of ui-next/shell are pure TypeScript (.oxlintrc.json, the overrides of kit/closed-imports): no framework, no DOM, no tree above them, no plugin. Each line of a probe
+// breaks one rule in one folder, and every line has to be reported; the lines a folder is allowed have to pass.
+const DOM = [
+  'document',
+  'window',
+  'navigator',
+  'location',
+  'localStorage',
+  'sessionStorage',
+  'requestAnimationFrame',
+  'HTMLElement',
+];
+const TIMERS = ['setTimeout', 'clearTimeout', 'setInterval', 'performance'];
+const CLOCKED = [...TIMERS, 'clearInterval', 'queueMicrotask', 'console'];
+const FRAMEWORK = [
+  "import a from 'react'; export { a };",
+  "export * from '../../tabs/store';",
+  "export const b = () => import('react');",
+  "export const c = require('react');",
+  "export type D = import('react').FC;",
+  'export type E = HTMLElement;',
+];
+const TEST_SUPPORT = "export * from './testing';";
+const NOW = 'export const now = Date.now();';
+const reads = (names) => names.map((name, i) => `export const g${i} = ${name};`);
+const named = (names) => names.map((name, i) => `export const p${i} = '${name}';`);
+
+const ABC = ['acme', 'beta', 'gamma'];
+const FIVE = ['acme', 'atlas', 'borealis', 'cirrus', 'delta-vault'];
+const MODELS = {
+  'core/context': [
+    ...reads([
+      ...DOM,
+      'self',
+      'globalThis',
+      'requestIdleCallback',
+      'setTimeout',
+      'setInterval',
+      'setImmediate',
+      'queueMicrotask',
+    ]),
+    ...named(['acme', 'widgets', 'gadgets', 'fixture-plugin']),
+  ],
+  'core/fields': [...reads([...DOM, ...TIMERS, 'console']), NOW],
+  'core/notices': [...reads([...DOM, ...TIMERS]), NOW, ...named(ABC)],
+  'core/palette': [
+    ...reads([...DOM, ...TIMERS]),
+    NOW,
+    ...named(ABC),
+    "export { Text } from '@omniviewdev/kit';",
+    "import * as kit from '@omniviewdev/kit'; export { kit };",
+  ],
+  'core/panel': [...reads(DOM), ...named(ABC)],
+  'core/tabs': [
+    ...reads(DOM),
+    "export { readViewParams } from '@omniviewdev/runtime/internal/extensions-v2';",
+  ],
+  'credentials-page/core': [...reads([...DOM, 'globalThis', ...CLOCKED]), NOW, ...named(FIVE)],
+  'dev-plugins-page/core': [...reads([...DOM, 'globalThis', ...CLOCKED]), NOW, ...named(FIVE)],
+  session: [...reads(DOM), ...named(ABC)],
+  'settings/model': [...reads([...DOM, ...TIMERS, 'queueMicrotask', 'console']), NOW],
+};
+
+const ALLOWED = {
+  'core/context/probe.ts': "export * from './types'; export * from '../tabs/store';",
+  'core/context/probe.test.ts': "export { a } from 'react'; export const w = window;",
+  'core/fields/store.ts': 'export const t = setTimeout;',
+  'core/notices/testing.ts': "export * from './testing'; export const p = 'acme';",
+  'core/palette/probe.ts':
+    "import { searchWords } from '@omniviewdev/kit'; // acme\nexport const o = { location: '', a: (s) => s.setTimeout() };",
+  'core/tabs/route.ts':
+    "import { readViewParams } from '@omniviewdev/runtime/internal/extensions-v2';",
+  'session/lifecycle.ts': 'export const w = window;',
+};
+
+describe('a model of the shell stays pure', () => {
+  const probes = Object.fromEntries(
+    Object.entries(MODELS).map(([folder, lines]) => [
+      `ui-next/shell/${folder}/probe.ts`,
+      [...FRAMEWORK, TEST_SUPPORT, ...lines],
+    ]),
+  );
+  /** The lines of each file that a guard reported. */
+  const reported = (files) => {
+    for (const [file, source] of Object.entries(files)) {
+      const absolute = path.join(sandbox, file);
+      mkdirSync(path.dirname(absolute), { recursive: true });
+      writeFileSync(absolute, source);
+    }
+    const result = spawnSync(process.execPath, [oxlint, '--format=json', ...Object.keys(files)], {
+      cwd: sandbox,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    for (const file of Object.keys(files)) rmSync(path.join(sandbox, file));
+    const lines = Object.fromEntries(Object.keys(files).map((file) => [file, new Set()]));
+    for (const { code, filename, labels } of JSON.parse(result.stdout).diagnostics) {
+      if (GUARD.test(ruleOf(code))) {
+        lines[filename].add(labels[0].span.line);
+      }
+    }
+    return lines;
+  };
+
+  it('every forbidden line is reported, in every folder', () => {
+    const found = reported(
+      Object.fromEntries(Object.entries(probes).map(([file, lines]) => [file, lines.join('\n')])),
+    );
+    const missed = Object.entries(probes).flatMap(([file, lines]) =>
+      lines.filter((_, i) => !found[file].has(i + 1)).map((line) => `${file}: ${line}`),
+    );
+    expect(missed).toEqual([]);
+  });
+
+  it('what a folder may do passes', () => {
+    const files = Object.fromEntries(
+      Object.entries(ALLOWED).map(([file, source]) => [`ui-next/shell/${file}`, source]),
+    );
+    const found = Object.entries(reported(files)).filter(([, lines]) => lines.size > 0);
+    expect(found.map(([file, lines]) => [file, [...lines]])).toEqual([]);
   });
 });

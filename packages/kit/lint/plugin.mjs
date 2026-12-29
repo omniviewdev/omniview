@@ -402,6 +402,91 @@ export const noHandMadeIdentity = {
   },
 };
 
+// A closed model (pure TypeScript under ui-next/shell) names every module it may take. `no-restricted-imports` cannot say "nothing but these": it lists what is refused, and does not see
+// `import()` or `require()`. A specifier that starts `./` is a sibling. `names` lets a module in for those names only. Test support is for `testing.ts`.
+export const closedImports = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Import only siblings and the listed modules' },
+    messages: {
+      foreign: '"{{specifier}}" is not on this folder\'s list of imports (.oxlintrc.json).',
+      testing: '"{{specifier}}" is test support, which only testing.ts imports.',
+    },
+    schema: [{ type: 'object' }],
+  },
+  create(context) {
+    const { allow = [], names = {} } = context.options[0] ?? {};
+    const isTestSupport = path.basename(context.filename) === 'testing.ts';
+
+    const check = (node, source, members) => {
+      const specifier =
+        source?.type === 'Literal'
+          ? String(source.value)
+          : source?.type === 'TemplateLiteral' && source.expressions.length === 0
+            ? source.quasis[0].value.cooked
+            : undefined;
+      // A specifier that is computed names no module to check, so it is refused.
+      if (specifier === undefined) {
+        context.report({ node, messageId: 'foreign', data: { specifier: 'a computed path' } });
+        return;
+      }
+      if (!isTestSupport && specifier.includes('testing')) {
+        context.report({ node, messageId: 'testing', data: { specifier } });
+      }
+      if (specifier.startsWith('./') || allow.includes(specifier)) return;
+      if (members?.length && members.every((member) => names[specifier]?.includes(member))) return;
+      context.report({ node, messageId: 'foreign', data: { specifier } });
+    };
+    const imported = (node) =>
+      node.specifiers.map((one) =>
+        one.type === 'ImportSpecifier' ? (one.imported.name ?? one.imported.value) : undefined,
+      );
+
+    return {
+      ImportDeclaration: (node) => check(node, node.source, imported(node)),
+      ExportNamedDeclaration: (node) => {
+        if (node.source) check(node, node.source);
+      },
+      ExportAllDeclaration: (node) => check(node, node.source),
+      ImportExpression: (node) => check(node, node.source),
+      TSImportType: (node) => check(node, node.source ?? node.argument?.literal ?? node.argument),
+      CallExpression: (node) => {
+        if (node.callee.type === 'Identifier' && node.callee.name === 'require')
+          check(node, node.arguments[0]);
+      },
+    };
+  },
+};
+
+// The models know no plugin: the words of the fixture plugins stand nowhere in them but in comments.
+export const noPluginNames = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Name no plugin in the code of a model' },
+    messages: { plugin: '"{{word}}" is a plugin\'s name: the model knows no plugin.' },
+    schema: [{ type: 'array', items: { type: 'string' } }],
+  },
+  create(context) {
+    const words = new RegExp(context.options[0].join('|'), 'gi');
+    return {
+      Program(node) {
+        const source = context.sourceCode;
+        let code = source.text;
+        for (const { range } of source.getAllComments()) {
+          code = code.slice(0, range[0]) + ' '.repeat(range[1] - range[0]) + code.slice(range[1]);
+        }
+        for (const found of code.matchAll(words)) {
+          const loc = {
+            start: source.getLocFromIndex(found.index),
+            end: source.getLocFromIndex(found.index + found[0].length),
+          };
+          context.report({ node, loc, messageId: 'plugin', data: { word: found[0] } });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'kit' },
   rules: {
@@ -411,5 +496,7 @@ export default {
     'no-runtime-style-write': noRuntimeStyleWrite,
     'no-raw-token-string': noRawTokenString,
     'no-hand-made-identity': noHandMadeIdentity,
+    'closed-imports': closedImports,
+    'no-plugin-names': noPluginNames,
   },
 };

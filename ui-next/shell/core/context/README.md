@@ -1,6 +1,6 @@
 # `ui-next/shell/core/context/`: the page context model
 
-What the person is looking at, as plain functions over data: one reader of the tab on screen, one per-tab store of what a page says it is focused on and what is selected in it, and one deriver of a bounded, serialisable record of the page on screen (`PageContextV1`). Pure TypeScript: no React, no DOM, no timer, no plugin host (`purity.test.ts` reads every source file). The window's wiring (the memoised value of the page on screen, the connection resolver, `usePageContext`) is `ui-next/plugins/host/context/context.ts`; this folder is what it stands on.
+What the person is looking at, as plain functions over data: one reader of the tab on screen, one per-tab store of what a page says it is focused on and what is selected in it, and one deriver of a bounded, serialisable record of the page on screen (`PageContextV1`). Pure TypeScript: no React, no DOM, no timer, no plugin host (`pnpm lint` holds that: `.oxlintrc.json`). The window's wiring (the memoised value of the page on screen, the connection resolver, `usePageContext`) is `ui-next/plugins/host/context/context.ts`; this folder is what it stands on.
 
 ## The record is a hint, not authority
 

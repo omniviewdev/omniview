@@ -589,6 +589,418 @@
           }
         ]
       }
+    },
+    {
+      "files": ["ui-next/shell/core/context/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/*.bench.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../tabs/state",
+              "../tabs/store",
+              "../tabs/types",
+              "../tabs/json",
+              "../../../../packages/omniviewdev-runtime/src/resource/v2/subject"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis",
+          "requestIdleCallback",
+          "setTimeout",
+          "setInterval",
+          "setImmediate",
+          "queueMicrotask"
+        ],
+        "kit/no-plugin-names": ["error", ["acme", "widgets", "gadgets", "fixture-plugin"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/fields/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": ["error", { "allow": ["../tabs/json", "../tabs/types"] }],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "console"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/fields/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/{store,testing,types}.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "console"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/fields/{store,testing}.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/notices/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../tabs/json",
+              "../tabs/persist",
+              "../tabs/route",
+              "../tabs/types",
+              "../tabs/disposition",
+              "../saver"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/notices/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": { "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]] }
+    },
+    {
+      "files": ["ui-next/shell/core/palette/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/palette/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../tabs/json",
+              "../tabs/persist",
+              "../tabs/route",
+              "../tabs/types",
+              "../tabs/disposition",
+              "../saver",
+              "../tabs/subject"
+            ],
+            "names": {
+              "@omniviewdev/kit": [
+                "highlightText",
+                "scoreExactTextMatch",
+                "scoreTextMatch",
+                "searchWords",
+                "splitMatchedText",
+                "TextMatchFields",
+                "TextMatchPart",
+                "TextMatchRange"
+              ]
+            }
+          }
+        ],
+        "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/{notices,palette}/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/{store,testing,types}.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/panel/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "@omniviewdev/kit/splitter",
+              "../tabs/context",
+              "../tabs/json",
+              "../tabs/persist",
+              "../tabs/route",
+              "../tabs/subject",
+              "../tabs/types",
+              "../title",
+              "../saver"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/panel/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": { "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]] }
+    },
+    {
+      "files": ["ui-next/shell/core/tabs/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": ["error", { "allow": ["../saver", "../title"] }],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/tabs/route.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": ["../saver", "../title"],
+            "names": {
+              "@omniviewdev/runtime/internal/extensions-v2": [
+                "isExtensionIdSegment",
+                "isExtensionOwnerId",
+                "readViewParams",
+                "VIEW_ADDRESS_BYTES",
+                "ViewParams"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/{credentials-page,dev-plugins-page}/core/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": ["error", { "allow": ["../../core/notices/text"] }],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "globalThis",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "clearInterval",
+          "queueMicrotask",
+          "console"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }],
+        "kit/no-plugin-names": ["error", ["acme", "atlas", "borealis", "cirrus", "delta-vault"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/session/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../core/tabs", "../core/panel", "../core/saver"] }
+        ],
+        "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/session/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/{lifecycle,testing}.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/settings/model/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../../core/fields", "../../core/fields/testing"] }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "queueMicrotask",
+          "console"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
     }
   ],
   "extends": [
