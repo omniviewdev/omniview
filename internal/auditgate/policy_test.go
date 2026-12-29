@@ -54,7 +54,7 @@ func TestDeniedMethodsRemainReachableByID(t *testing.T) {
 		require.True(t, ok, rule.FQN)
 		require.Equal(t, rule, byName)
 	}
-	_, ok := policy.Method("main.AppService.DoesNotExist")
+	_, ok := policy.Method("github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.DoesNotExist")
 	require.False(t, ok)
 	_, ok = policy.MethodByID(1)
 	require.False(t, ok)

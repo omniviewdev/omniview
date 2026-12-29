@@ -40,9 +40,9 @@ func servicePackage() string {
 func TestMethodID(t *testing.T) {
 	// The offset basis is the hash of the empty string.
 	require.Equal(t, uint32(0x811c9dc5), MethodID(""))
-	// Real IDs from the generated bindings of the host (appservice.ts).
-	require.Equal(t, uint32(678226073), MethodID("main.AppService.GetInstanceInfo"))
-	require.Equal(t, uint32(1706570792), MethodID("main.AppService.GetOperatingSystem"))
+	// Real IDs from the generated bindings of the host (telemetrybinding.ts, opener/service.ts).
+	require.Equal(t, uint32(3885452694), MethodID("github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing"))
+	require.Equal(t, uint32(2125833113), MethodID("github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenExternalURL"))
 }
 
 func TestBoundMethodFQNs(t *testing.T) {

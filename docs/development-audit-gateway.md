@@ -10,7 +10,7 @@ The host binds every exported method of its Go services to the page, and the pag
 
 | Table | Key | Meaning |
 |---|---|---|
-| `methods` | fully qualified name `PkgPath.Type.Method`, for example `main.AppService.GetSharing` | one row per Wails-bound Go method. Wails derives the ID from this name with FNV-1a 32, so the gateway can resolve `methodID` and `methodName` to the same row |
+| `methods` | fully qualified name `PkgPath.Type.Method`, for example `github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing` | one row per Wails-bound Go method. Wails derives the ID from this name with FNV-1a 32, so the gateway can resolve `methodID` and `methodName` to the same row |
 | `runtime` | Wails runtime object and method number | the non-bound calls of `POST /wails/runtime`. Only `Call`, `CancelCall`, three `Window` reads and three `System` reads are allowed; `Application.Quit`, `Browser.OpenURL`, `Events.Emit`, clipboard, dialogs and all other window control are denied by not being listed or by explicit rows |
 | `events` | exact name, prefix or suffix | which backend events a remote client may receive |
 

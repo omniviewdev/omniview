@@ -12,7 +12,7 @@ import { dirname, extname, join, relative, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// The page opens an address outside the app through the host's opener (`AppService.OpenExternalURL`, which checks the scheme, the user information, the host's own servers and the
+// The page opens an address outside the app through the host's opener (`opener.Service.OpenExternalURL`, which checks the scheme, the user information, the host's own servers and the
 // length), never through the runtime's own `Browser.OpenURL`, whose validator lets `vscode:`, `ms-msdt:` and `smb:` through and knows nothing of the host's servers.
 
 /** Only a source that holds one of these words can hold a finding, so the syntax tree is built for a handful of files, not the whole repo (the full parse took 3.8 s). */

@@ -48,22 +48,12 @@ func profilingBindingBuilt() bool {
 }
 
 // reflectedFQNs lists every bound method of boundServiceTypes under the names
-// the host binary reports. A test binary compiles package main under its
-// import path while the real binary reports "main", which is also what the
-// generated bindings hash.
+// the host binary reports. None of them is a type of package main, whose name
+// differs between a test binary and the real one.
 func reflectedFQNs(t testing.TB) []string {
 	t.Helper()
 	fqns, err := auditgate.BoundMethodFQNs(boundServiceTypes()...)
 	require.NoError(t, err)
-	if testPath := reflect.TypeFor[AppService]().PkgPath(); testPath != "main" {
-		prefix := testPath + "."
-		for i, fqn := range fqns {
-			if rest, ok := strings.CutPrefix(fqn, prefix); ok {
-				fqns[i] = "main." + rest
-			}
-		}
-		sort.Strings(fqns)
-	}
 	return fqns
 }
 
@@ -99,17 +89,9 @@ func TestEveryBoundMethodIsClassified(t *testing.T) {
 }
 
 // The hook that main runs before registering services must accept the real
-// services and refuse an unreviewed one. Main-package services are covered by
-// TestEveryBoundMethodIsClassified: under go test their names carry the import
-// path instead of "main".
+// services and refuse an unreviewed one.
 func TestStartupAuditCheckCoversRegisteredServices(t *testing.T) {
-	var others []any
-	for _, service := range boundServiceTypes() {
-		if reflect.TypeOf(service).Elem().PkgPath() != reflect.TypeFor[AppService]().PkgPath() {
-			others = append(others, service)
-		}
-	}
-	require.NoError(t, checkAuditPolicy(others...))
+	require.NoError(t, checkAuditPolicy(boundServiceTypes()...))
 
 	err := checkAuditPolicy(&unreviewedService{})
 	require.ErrorContains(t, err, "unreviewedService.Unreviewed")
@@ -335,9 +317,9 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.SwitchChannel",
 		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Download",
 		// Arbitrary file write and native dialogs on the host.
-		"main.AppService.WriteFileContent",
-		"main.AppService.OpenExternalURL",
-		"main.AppService.SaveFileDialog",
+		"github.com/omniviewdev/omniview/backend/window.SaveService.WriteFileContent",
+		"github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenExternalURL",
+		"github.com/omniviewdev/omniview/backend/window.SaveService.SaveFileDialog",
 		// Installing, linking and starting plugin executables.
 		plugin + ".ServiceWrapper.InstallPluginFromPath",
 		plugin + ".ServiceWrapper.InstallDevPluginFromPath",

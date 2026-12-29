@@ -1,4 +1,4 @@
-vi.mock('../bindings/github.com/omniviewdev/omniview/appservice', () => ({
+vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/opener/service', () => ({
   OpenExternalURL: vi.fn(),
 }));
 
