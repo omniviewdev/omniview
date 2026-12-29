@@ -59,15 +59,11 @@ describe('a table whose own width jumps', () => {
 describe('tables whose width and height jump together', () => {
   it('are rendered once, however many there are', async () => {
     let size = 900;
-    const observers: Array<{ tell: ResizeObserverCallback; seen: Element[] }> = [];
+    const observers: ResizeObserverCallback[] = [];
     vi.stubGlobal('ResizeObserver', function stub(tell: ResizeObserverCallback) {
-      const seen: Element[] = [];
-      observers.push({ tell, seen });
-      return {
-        observe: (element: Element) => seen.push(element),
-        unobserve: vi.fn(),
-        disconnect: vi.fn(),
-      };
+      observers.push(tell);
+
+      return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
     });
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => size);
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => size);
@@ -90,11 +86,8 @@ describe('tables whose width and height jump together', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
     size = 700;
     // As a browser does it: each observer's callback in turn, its microtasks after it.
-    for (const { tell, seen } of observers) {
-      tell(
-        seen.map((target) => ({ target }) as ResizeObserverEntry),
-        Object.create(null),
-      );
+    for (const tell of observers) {
+      tell([], Object.create(null));
       await Promise.resolve();
     }
 
