@@ -1,6 +1,6 @@
 # `ui-next/shell/session/`: the window's saved session
 
-What a window keeps across a restart, and how it is read back. Plain TypeScript over the two models (`../core/tabs`, `../core/panel`) and the shell's saver (`../core/saver.ts`): no React, no runtime (the host's binding is handed in), no other tree (`purity.test.ts` reads every source file). Tests first: `document.test.ts`, `session.test.ts`, `window.test.ts`, `lifecycle.test.ts`. The host that uses it is `ui-next/plugins/host/` (`PluginHost`, `PluginHostScreen`); the decisions and the evidence are in `docs/ui-next/status/S3a.md`.
+What a window keeps across a restart, and how it is read back. Plain TypeScript over the two models (`../core/tabs`, `../core/panel`) and the shell's saver (`../core/saver.ts`): no React, no runtime (the host's binding is handed in), no other tree (`pnpm lint` holds that: `.oxlintrc.json`). Tests first: `document.test.ts`, `session.test.ts`, `window.test.ts`, `lifecycle.test.ts`. The host that uses it is `ui-next/plugins/host/` (`PluginHost`, `PluginHostScreen`); the decisions and the evidence are in `docs/ui-next/status/S3a.md`.
 
 ## What is saved
 
