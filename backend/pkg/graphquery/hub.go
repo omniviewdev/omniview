@@ -341,7 +341,7 @@ func optionsOf(opts []Option) options {
 
 func (h *Hub) begin(operation string, principal invocation.Principal, target Target, chosen options) *call {
 	// A grant or agent policy can authorize the original read, never a cross-connection key join.
-	if !windowOrHost(principal.Kind()) {
+	if !principal.Kind().HostOrWindow() {
 		chosen.person, chosen.stubs = false, false
 	}
 	var grants uint64
@@ -591,7 +591,7 @@ func (c *call) noRecording() error {
 		return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request."))
 	}
 	err := NotRecorded(c.target.Route.Connection)
-	if windowOrHost(c.principal.Kind()) || c.principal.Kind() == invocation.KindAgent {
+	if c.principal.Kind().HostOrWindow() || c.principal.Kind() == invocation.KindAgent {
 		return noRecordError{words: err}
 	}
 	return err

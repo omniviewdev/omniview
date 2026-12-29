@@ -214,7 +214,7 @@ func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, ch
 			return nil, err
 		}
 	}
-	if windowOrHost(principal.Kind()) {
+	if principal.Kind().HostOrWindow() {
 		request, _ := invocation.FromContext(ctx)
 		n.admission = &request
 		if !permitsRoot(ctx, n.admission, changes.Root) {

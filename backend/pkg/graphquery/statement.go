@@ -77,7 +77,7 @@ func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, 
 	query := graphhistory.StatementQuery{
 		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: c.link != nil, Weak: c.link.weak(), Explain: true,
 		// The kind of the principal of this call decides it, and no member of a request does.
-		NoProcedures: !windowOrHost(c.principal.Kind()), MaxRows: request.MaxRows, Allow: c.reach.Allow(),
+		NoProcedures: !c.principal.Kind().HostOrWindow(), MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	}
 	plan, diagnostic, err := c.askStatement(ctx, query, request.Text)
 	if err != nil || diagnostic != nil || request.Explain {
