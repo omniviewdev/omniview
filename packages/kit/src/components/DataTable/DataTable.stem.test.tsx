@@ -5,12 +5,13 @@ import { DataTable } from './DataTable';
 import type { DataTableColumn } from './types';
 
 type Item = { readonly id: string; readonly name: string };
-const ROWS: readonly Item[] = Array.from({ length: 200 }, (_, index) => ({
-  id: String(index),
-  name: index === 150 ? `omni-${'long'.repeat(20)}` : `omni-n${index}`,
-}));
+const rowsOf = (names: readonly string[]) => names.map((name, id) => ({ id: String(id), name }));
+const ROWS = rowsOf(
+  Array.from({ length: 200 }, (_, index) =>
+    index === 150 ? `omni-${'long'.repeat(20)}` : `omni-n${index}`,
+  ),
+);
 const read = vi.fn<(row: Item) => string>((row) => row.name);
-const measured = vi.fn<(text: string) => void>();
 const columns: ReadonlyArray<DataTableColumn<Item>> = [
   {
     id: 'name',
@@ -27,58 +28,105 @@ const table = (rows: readonly Item[]) => (
   <DataTable label="T" rows={rows} getRowKey={getRowKey} columns={columns} maxHeight={240} />
 );
 
-// jsdom lays nothing out: a cell is 200 px, a character 7 px.
-function sized() {
+// jsdom lays nothing out: the column is `width` px, the text `size` px, and a resize is told by hand.
+function laid() {
+  const watched: ResizeObserverCallback[] = [];
+  const room = { width: 200, size: '13px' };
+  vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+    watched.push(callback);
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+  });
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
-    return this.tagName === 'TD' ? 200 : 600;
+    return this.tagName === 'TH' || this.tagName === 'TD' ? room.width : 600;
   });
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(240);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() =>
-    Object.assign(Object.create(null), {
-      font: '',
-      measureText: (text: string) => {
-        measured(text);
-        return { width: text.length * 7 };
-      },
-    }),
+  // The box of one em is as wide as the text's size.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() =>
+    DOMRect.fromRect({ width: Number.parseFloat(room.size) }),
   );
+  const style = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+    const declared = style(element);
+    return new Proxy(declared, {
+      get: (target, key) => {
+        if (key === 'fontSize') {
+          return room.size;
+        }
+
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  });
+  return {
+    room,
+    resized() {
+      act(() => {
+        for (const callback of watched) {
+          callback([], Object.create(null));
+        }
+      });
+    },
+  };
 }
 const stems = (container: Element) =>
   [...container.querySelectorAll('[data-ov-stem]')].map((name) => name.hasAttribute('data-ov-cut'));
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   read.mockClear();
-  measured.mockClear();
 });
 
 describe('the stems of a column that says its texts', () => {
-  it('give way before anything is scrolled to, from the longest name among all rows, and do not change with a scroll', () => {
-    sized();
+  it('give way before anything is scrolled to, from all the rows, and a scroll reads nothing', () => {
+    laid();
     const view = render(table(ROWS));
-    const first = stems(view.container);
-    expect(first.length).toBeGreaterThan(0);
-    expect(first).not.toContain(false);
-    expect(view.container.querySelector('[data-ov-stem]')?.getAttribute('data-ov-tip')).toBe(
-      'omni-n0',
-    );
+    expect(stems(view.container).length).toBeGreaterThan(0);
+    expect(stems(view.container)).not.toContain(false);
 
     read.mockClear();
-    measured.mockClear();
-    const region = view.container.querySelector('[role="region"]')!;
     act(() => {
-      fireEvent.scroll(region, { target: { scrollTop: 3000 } });
+      fireEvent.scroll(view.container.querySelector('[role="region"]')!, {
+        target: { scrollTop: 3000 },
+      });
     });
     expect(stems(view.container)).not.toContain(false);
-    expect(measured).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('are judged again for other rows: none give way once the long name is gone', () => {
-    sized();
-    const view = render(table(ROWS));
-    view.rerender(table(ROWS.filter((row) => row.id !== '150')));
+  it('are judged by the widest name, not the longest', () => {
+    laid();
+    const view = render(table(rowsOf([`omni-${'i'.repeat(34)}`, `omni-${'W'.repeat(14)}`])));
+    expect(stems(view.container)).not.toContain(false);
+  });
+
+  it('count a name that does not begin with the column stem', () => {
+    laid();
+    const view = render(table(rowsOf(['omni-a', 'other-'.repeat(8)])));
+    expect(stems(view.container)).not.toContain(false);
+  });
+
+  it('are judged again as the column is dragged and as the text grows', () => {
+    const page = laid();
+    const view = render(table(rowsOf(['omni-grafana', 'omni-operator'])));
     expect(stems(view.container)).not.toContain(true);
-    expect(view.container.querySelector('[data-ov-stem]')?.hasAttribute('data-ov-tip')).toBe(false);
+    page.room.width = 90;
+    page.resized();
+    expect(stems(view.container)).not.toContain(false);
+    page.room.width = 140;
+    page.resized();
+    expect(stems(view.container)).not.toContain(true);
+    page.room.size = '20px';
+    page.resized();
+    expect(stems(view.container)).not.toContain(false);
+  });
+
+  it('leave every name able to show itself whole when it is clipped', () => {
+    laid();
+    const view = render(table(rowsOf(['omni-grafana'])));
+    const name = view.container.querySelector('[data-ov-stem]')!;
+    expect(name.getAttribute('data-ov-clip')).toBe('');
+    expect(name.getAttribute('data-ov-full')).toBe('omni-grafana');
   });
 });

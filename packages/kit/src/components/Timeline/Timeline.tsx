@@ -14,13 +14,8 @@ import type { DataColor } from '../../theme/dataColor';
 import { Chip, type ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
-import {
-  NameStem,
-  NO_CUTS,
-  StemDecisions,
-  useFontsArrived,
-  type StemCuts,
-} from '../MiddleEllipsis/stemCuts';
+import { nameEms } from '../MiddleEllipsis/nameWidth';
+import { NameStem, NO_CUTS, StemDecisions, type StemCuts } from '../MiddleEllipsis/stemCuts';
 import { ResourceGlyph } from '../ResourceGlyph';
 import type { StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
@@ -699,55 +694,59 @@ const Lane = memo(function Lane({
 /** All labels of a timeline are one column of stems. */
 const LABELS = { id: 'label' } as const;
 
+/** What leads a label beside its indent, in px: the margin of a row that can be chosen, and a glyph or a lead with its gap. */
+const MARGIN = 6;
+const LEAD = 22;
+const INDENT = 12;
+
 /**
- * Whether the labels' stems give way: every row is drawn, so the longest label among those with a stem, found when the rows change,
- * says it for all of them, before they are painted.
+ * Whether the labels' stems give way: the widest label by arithmetic (`nameEms`), of all rows, against the room the label column's
+ * width leaves beside what leads it, decided before they are painted. Read from the DOM: the size of the text, when it changes.
  */
 function useLabelCuts(
-  root: RefObject<HTMLDivElement | null>,
+  probe: RefObject<HTMLElement | null>,
   rows: readonly TimelineRow[],
   labelWidth: number,
+  interactive: boolean,
 ): StemCuts {
-  let longest: TimelineRow | undefined;
-  let most = 0;
-  for (const row of rows) {
-    const length = row.stem === undefined ? 0 : row.label.length + (row.depth ?? 0) * 2;
-    if (length > most) {
-      most = length;
-      longest = row;
-    }
-  }
-
-  const id = longest?.id;
-  const label = longest?.label;
-  const face = useFontsArrived();
-  const [cuts, setCuts] = useState<StemCuts>(NO_CUTS);
+  const stemmed = rows.some((row) => row.stem !== undefined);
+  // The widest a label comes beside the room it has: how many ems of text it has, less what stands before it in px.
+  const needs = useMemo(
+    () =>
+      stemmed
+        ? rows.map((row) => ({
+            ems: nameEms(row.label),
+            before:
+              (interactive ? MARGIN : 0) +
+              (row.visual === undefined && row.lead === undefined ? 0 : LEAD) +
+              Math.min(row.depth ?? 0, 2) * INDENT,
+          }))
+        : [],
+    [stemmed, rows, interactive],
+  );
+  const [size, setSize] = useState(0);
   useLayoutEffect(() => {
-    const row = [...(root.current?.children ?? [])].find(
-      (child) => child.getAttribute('data-ov-row') === id,
-    );
-    const name = row?.querySelector('[data-ov-stem]');
-    if (name == null) {
-      return;
+    const element = probe.current;
+    if (element === null) {
+      return undefined;
     }
 
-    const judge = () => {
-      // A name with no width is not laid out yet, and says nothing.
-      if (name.clientWidth > 0) {
-        const cut = name.scrollWidth > name.clientWidth;
-        setCuts((held) => (held.get(LABELS.id) === cut ? held : new Map([[LABELS.id, cut]])));
-      }
+    const read = () => {
+      setSize(Number.parseFloat(getComputedStyle(element).fontSize) || 0);
     };
 
-    judge();
-    // And when it is given its width later, or another: this one box is watched for all of them.
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(judge);
-    observer?.observe(name);
+    read();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
+    observer?.observe(element);
     return () => {
       observer?.disconnect();
     };
-  }, [root, id, label, labelWidth, face]);
-  return cuts;
+  }, [probe, stemmed]);
+  const cut = needs.some(({ ems, before }) => ems * size > labelWidth - before);
+  return useMemo(
+    () => (stemmed && size > 0 ? new Map([[LABELS.id, cut]]) : NO_CUTS),
+    [stemmed, size, cut],
+  );
 }
 
 /**
@@ -802,7 +801,8 @@ export function Timeline({
       ? scale(playback.to) - scale(now.at)
       : 0;
   const travel = useTimelineTravel(playback?.clock, distance, rows, live);
-  const stemCuts = useLabelCuts(travel, rows, labelWidth);
+  const emRef = useRef<HTMLSpanElement>(null);
+  const stemCuts = useLabelCuts(emRef, rows, labelWidth, interactive);
 
   return (
     <div
@@ -845,6 +845,9 @@ export function Timeline({
             }
       }
     >
+      {rows.some((row) => row.stem !== undefined) ? (
+        <span ref={emRef} className={styles.em} aria-hidden="true" />
+      ) : null}
       <div className={styles.grid} data-ov-part="grid" aria-hidden="true">
         <span className={styles.lane}>
           {ticks.map((tick) => (

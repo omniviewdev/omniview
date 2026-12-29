@@ -296,6 +296,7 @@ export function EllipsisName({
         ref={root}
         className={styles.root}
         data-ov-shape="stem"
+        data-ov-clip={clip}
         data-ov-stem={stemmed}
         data-ov-stem-tip={
           decided === undefined && rest['data-ov-tip'] === undefined ? '' : undefined

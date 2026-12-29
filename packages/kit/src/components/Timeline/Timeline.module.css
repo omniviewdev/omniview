@@ -875,4 +875,12 @@
       border: 1px solid CanvasText;
     }
   }
+
+  /* One em of the labels' text: its size changes with the size of the text, which the labels' stems are judged by. */
+  .em {
+    position: absolute;
+    visibility: hidden;
+    inline-size: 1em;
+    block-size: 1em;
+  }
 }

@@ -415,16 +415,17 @@ export function DataTable<TRow>({
     [visible, fitted, plan.widths],
   );
 
+  const emRef = useRef<HTMLSpanElement>(null);
   const stemCuts = useStemCuts(
     regionRef,
+    emRef,
     visible,
     sorted,
     nested,
     identity,
     hasSelection ? 1 : 0,
-    // The widths and the density, which the room of a column hangs on, and whether there is a cell to read it from: none while the
-    // table is pending, before the window has its first rows, or while it has no width.
-    `${plan.widths.join()}|${rowHeight}|${width > 0}|${!placeholder && (items === undefined || items.length > 0)}`,
+    // There are cells to read: not while the table is pending, nor before the window has its first rows, nor without a width.
+    width > 0 && !placeholder && (items === undefined || items.length > 0),
   );
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
@@ -741,6 +742,9 @@ export function DataTable<TRow>({
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
+      {visible.some((column) => !!column.stem && column.text !== undefined) ? (
+        <span ref={emRef} className={styles.em} aria-hidden="true" />
+      ) : null}
       {placeholder ? (
         <span
           className={styles.hidden}

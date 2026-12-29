@@ -1,4 +1,4 @@
-import { createContext, useSyncExternalStore } from 'react';
+import { createContext } from 'react';
 
 // Where the stems of a column can be judged from the data (a table that says every row's text, a timeline that has every label), the
 // part that holds the column decides once for all of it, and the names are drawn as decided: none is judged by what happens to be in view.
@@ -15,22 +15,3 @@ export type StemCuts = ReadonlyMap<string, boolean>;
 export const NO_CUTS: StemCuts = new Map();
 
 export const StemDecisions = createContext<StemCuts>(NO_CUTS);
-
-let arrived = 0;
-
-const subscribe = (listener: () => void) => {
-  const heard = () => {
-    arrived += 1;
-    listener();
-  };
-
-  document.fonts?.addEventListener('loadingdone', heard);
-  // WebKit says nothing of a face a page's text asked for: that the faces are there is asked too.
-  void document.fonts?.ready.then(heard);
-  return () => {
-    document.fonts?.removeEventListener('loadingdone', heard);
-  };
-};
-
-/** Changes when a face arrives, after which a text is another width. */
-export const useFontsArrived = () => useSyncExternalStore(subscribe, () => arrived);

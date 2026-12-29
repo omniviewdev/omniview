@@ -1407,27 +1407,37 @@ describe('the Timeline stylesheet, hover', () => {
 });
 
 describe('the stems of a Timeline', () => {
-  it('give way from the longest label, before anything is measured name by name', () => {
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(100);
-    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
-      return (this.getAttribute('data-ov-full') ?? '').length > 12 ? 200 : 100;
+  it('give way for all rows from the widest label, by what leads each, with nothing measured of a name', () => {
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      const declared = style(element);
+      return new Proxy(declared, {
+        get: (target, key) => {
+          if (key === 'fontSize') {
+            return '13px';
+          }
+
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
     });
-    const view = render(
+    const shown = (names: readonly string[]) => (
       <Timeline
         label="Life"
         domain={[0, 10]}
         format={String}
-        rows={['omni-a', 'omni-much-longer-name'].map((name) => ({
-          id: name,
-          label: name,
-          stem: 'omni-',
-        }))}
-      />,
+        rows={names.map((name) => ({ id: name, label: name, stem: 'omni-' }))}
+      />
     );
-    const cut = [...view.container.querySelectorAll('[data-ov-stem]')].map((name) =>
-      name.hasAttribute('data-ov-cut'),
-    );
-    expect(cut).toEqual([true, true]);
+    const cut = (container: Element) =>
+      [...container.querySelectorAll('[data-ov-stem]')].map((name) =>
+        name.hasAttribute('data-ov-cut'),
+      );
+    const view = render(shown(['omni-a', `omni-${'W'.repeat(12)}`]));
+    expect(cut(view.container)).toEqual([true, true]);
+    view.rerender(shown(['omni-a', `omni-${'i'.repeat(12)}`]));
+    expect(cut(view.container)).toEqual([false, false]);
     vi.restoreAllMocks();
   });
 });
