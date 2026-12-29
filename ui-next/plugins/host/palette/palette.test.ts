@@ -2199,10 +2199,12 @@ describe('running a command by its id: what the app menu does', () => {
     expect(w.palette.run({ id: 'host.tab.next' })).toEqual({ ok: false, reason: 'There is no other tab.' });
   });
 
-  it('starts a terminal for host.terminal.new where the window has the Terminal tool, and knows no such command where it has none', () => {
+  it('starts a terminal for host.terminal.new where the window has the Terminal tool, and knows no such command where it has none', async () => {
     const newTerminal = vi.fn();
     expect(build({ newTerminal }).palette.run({ id: 'host.terminal.new' })).toBe(true);
-    expect(newTerminal).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(newTerminal).toHaveBeenCalledTimes(1);
+    });
     expect(build().palette.run({ id: 'host.terminal.new' })).toEqual(UNKNOWN);
   });
 

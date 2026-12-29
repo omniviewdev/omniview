@@ -208,6 +208,18 @@ function conditionReason(
   for (const condition of availability.when ?? []) {
     const value = exactAt(record, condition.field);
     const pointer = pointerOf(condition.field);
+    // The host put `null` in place of a value it covered. It covers only what is there, so the field itself is known to be present; what it is, and what is inside it, is not known.
+    const left = target.covered?.find((covered) => isWithin(pointer, covered));
+    if (left !== undefined) {
+      if (left !== pointer || (condition.op !== 'present' && condition.op !== 'absent')) {
+        incomplete = true;
+      } else if (condition.op === 'absent') {
+        return declared;
+      }
+
+      continue;
+    }
+
     // A field that is not in a cut record is one that the object lacks only if the reader named it. Otherwise it may have been cut.
     if (projectedFrom && value === undefined && !fields.some((field) => isWithin(pointer, field))) {
       incomplete = true;

@@ -186,6 +186,15 @@
     max-block-size: fit-content;
   }
 
+  /* What the field asks of its lane is 200 px, whatever its text stops before: WebKit adds the input's padding to it, so the first letter typed, which brings the count, wrapped a heading that had room. Only where the size can be said (Safari 17):
+     a contained field with none asks for nothing. */
+  @supports (contain-intrinsic-inline-size: 200px) {
+    .root[data-ov-size='row'] {
+      contain: inline-size;
+      contain-intrinsic-inline-size: 200px;
+    }
+  }
+
   .root[data-ov-size='row'] .input {
     height: var(--ov-row-target);
     min-height: var(--ov-row-target);

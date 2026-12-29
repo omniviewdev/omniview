@@ -170,6 +170,34 @@ describe("the menu's commands in a native window", () => {
     });
   });
 
+  it.each(['the menu', 'the palette'])(
+    'gives a new terminal the keyboard when %s starts it while a search field has it',
+    async (from) => {
+      const world = service();
+      const { loader } = mount(world.windows);
+      // A search field of the page, as Home and Connections have one.
+      const field = document.createElement('input');
+      field.type = 'search';
+      document.querySelector('[data-shell-region="island"]')?.append(field);
+      act(() => {
+        field.focus();
+      });
+      expect(field).toHaveFocus();
+
+      if (from === 'the menu') {
+        world.emit('host.terminal.new');
+      } else {
+        const user = userEvent.setup();
+        world.emit('host.search');
+        await user.type(await screen.findByRole('combobox'), '>new terminal{Enter}');
+      }
+
+      await waitFor(() => {
+        expect(loader.engines[0]?.focuses()).toBeGreaterThan(0);
+      });
+    },
+  );
+
   it('runs any other command of the host the same way: host.panel.toggle toggles the panel, host.search opens the palette', async () => {
     const world = service();
     const { panel } = mount(world.windows);

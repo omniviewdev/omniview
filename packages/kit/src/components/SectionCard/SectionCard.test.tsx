@@ -319,6 +319,13 @@ const MATRIX: Readonly<Record<string, Row>> = {
   WithCount: { headings: ['H2 Replicas'], count: '3', body: false },
   WithMarkAndCount: { headings: ['H2 Connections'], count: '5', body: false },
   WithMeta: { headings: ['H2 Usage'], meta: 'last 24 hours', body: false },
+  WithStatus: { headings: ['H2 Life'], body: false },
+  StatusInLittleRoom: {
+    headings: ['H2 Node pools of the group', 'H2 Life'],
+    count: '12',
+    meta: 'Acme Pools',
+    body: false,
+  },
   WithAction: { headings: ['H2 Usage'], buttons: ['Metrics'], body: false },
   WithCountAndAction: {
     headings: ['H2 Replicas'],
@@ -717,5 +724,61 @@ describe('the frame of a panel', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Expand Limits' })).toBeTruthy();
+  });
+});
+
+describe('SectionCard status', () => {
+  it('says the state after the title, with the glyph of its role', () => {
+    const { container } = render(
+      <SectionCard title="Life" status={{ role: 'healthy', label: 'All ready' }} />,
+    );
+    const status = screen.getByText('All ready');
+    expect(status.querySelector('[data-ov-glyph="status-success"]')).not.toBeNull();
+    const group = container.querySelector('[data-ov-part="group"]')!;
+    expect(group.textContent).toBe('LifeAll ready');
+  });
+});
+
+describe('SectionCard status in a narrow lane', () => {
+  it('keeps its width while the title and the meta give way, and is cut with a tip only when too long alone', () => {
+    const lane = ".lane > [data-ov-part='group']:has(> [data-ov-part='status'])";
+    expect(rule(lane).display).toBe('flex');
+    expect(rule(`${lane} > *`).flex).toBe('none');
+    expect(rule(`${lane} > .heading`)).toMatchObject({
+      flex: '1000 1 0%',
+      'max-width': 'max-content',
+    });
+    expect(rule(`${lane} > .meta`)).toMatchObject({ flex: '1 1 0%', 'max-width': 'max-content' });
+    expect(rule(`${lane} > [data-ov-part='status']`)).toMatchObject({
+      flex: '0 1000 auto',
+      'min-width': 'min(7ch, 100%)',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+    });
+    const { container } = render(
+      <SectionCard title="Life" status={{ role: 'attention', label: '2 not ready' }} />,
+    );
+    const status = container.querySelector('[data-ov-part="status"]')!;
+    expect(status.getAttribute('data-ov-clip')).toBe('');
+  });
+});
+
+describe('SectionCard beside a long status', () => {
+  const lane = ".lane > [data-ov-part='group']:has(> [data-ov-part='status'])";
+
+  it('keeps room for the title, and for the owner’s name beside a mark: the state is cut first beyond that', () => {
+    expect(rule(`${lane} > [data-ov-part='status']`)['max-width']).toBe(
+      'max(12ch, calc(100% - 7ch - var(--ov-spacing-8) - var(--_mark, 0px) - var(--_count, 0px) - var(--_meta, 0px)))',
+    );
+    // In the least room neither goes: a few characters of each stay.
+    expect(rule(`${lane} > [data-ov-part='status']`)['min-width']).toBe('min(7ch, 100%)');
+    expect(rule(`${lane} > .heading`)['min-width']).toBe('3ch');
+    expect(rule(`${lane}:has(> .mark)`)['--_mark']).toBe('calc(16px + var(--ov-spacing-8))');
+    expect(rule(`${lane}:has(> [data-ov-part='count-box'])`)['--_count']).toBeDefined();
+    expect(rule(`${lane}:has(> .mark):has(> .meta)`)['--_meta']).toBe(
+      'calc(7ch + var(--ov-spacing-8))',
+    );
+    // As a basis, not a minimum: in less than the least room it still yields, and nothing leaves the card.
+    expect(rule(`${lane}:has(> .mark) > .meta`)['flex-basis']).toBe('7ch');
   });
 });

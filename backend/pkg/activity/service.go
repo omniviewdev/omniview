@@ -82,8 +82,8 @@ type storedRecord struct {
 	NativeAction *storedNativeAction `json:"nativeAction,omitempty"`
 }
 
-// MarshalJSON writes a record to the file. A batch member's origin is not saved in 0.37, with the pre-image that needs
-// one: a 0.37.0 host sets a whole file that has one aside. The reader takes it, for a later line to write.
+// MarshalJSON writes a record to the file. A batch member's origin is not saved, with the pre-image that needs one: a
+// host whose reader does not take it sets the whole file aside. This reader takes it, for a later release to write.
 func (r storedRecord) MarshalJSON() ([]byte, error) {
 	type saved storedRecord
 	if r.NativeAction != nil && r.NativeAction.BatchChild {

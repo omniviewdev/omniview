@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 74,
+  "revision": 76,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ff1b0a4c0dc2914ba53b1f7427321a2e132a4ae8136a2c68f34833e547da81b7",
+  "digest": "sha256:0aa56ab5c300e4695751ff091fce732b42649075c4d461a38cd77878dad912cd",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5950,6 +5950,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.current",
+      "since": 74
+    },
+    {
       "key": "member:DataTableProps.getRowKey",
       "since": 0
     },
@@ -6196,6 +6200,10 @@
     {
       "key": "member:DataViewProps.table.columns",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.current",
+      "since": 74
     },
     {
       "key": "member:DataViewProps.table.getRowKey",
@@ -12291,7 +12299,7 @@
     },
     {
       "key": "member:PageHeaderFact.id",
-      "since": 74
+      "since": 76
     },
     {
       "key": "member:PageHeaderFact.mono",
@@ -12303,7 +12311,7 @@
     },
     {
       "key": "member:PageHeaderFact.to",
-      "since": 74
+      "since": 76
     },
     {
       "key": "member:PageHeaderProps.commands",
@@ -14970,6 +14978,18 @@
       "since": 60
     },
     {
+      "key": "member:SectionCardProps.status",
+      "since": 74
+    },
+    {
+      "key": "member:SectionCardProps.status.label",
+      "since": 74
+    },
+    {
+      "key": "member:SectionCardProps.status.role",
+      "since": 74
+    },
+    {
       "key": "member:SectionCardProps.title",
       "since": 0
     },
@@ -15076,6 +15096,10 @@
     {
       "key": "member:SelectProps.readOnly",
       "since": 0
+    },
+    {
+      "key": "member:SelectProps.size",
+      "since": 75
     },
     {
       "key": "member:SelectProps.value",
@@ -17312,6 +17336,10 @@
     {
       "key": "member:TimelineRow.value",
       "since": 0
+    },
+    {
+      "key": "member:TimelineRow.valueTip",
+      "since": 74
     },
     {
       "key": "member:TimelineRow.visual",

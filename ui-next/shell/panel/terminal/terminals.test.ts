@@ -1252,6 +1252,31 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     });
   });
 
+  it('does not bring back the tab of a terminal that was closed while it was looked for, and attaches nothing for it', async () => {
+    const [a, b] = [keyedFeed(), keyedFeed()];
+    const open = vi.fn(() => b);
+    let answer: (targets: readonly TerminalTarget[]) => void = () => undefined;
+    const r = reloaded(
+      {
+        restore: async () =>
+          new Promise<readonly TerminalTarget[]>((resolve) => {
+            answer = resolve;
+          }),
+      },
+      [zsh('term-a'), zsh('term-b')],
+    );
+    const stop = r.terminals.attach();
+    r.store.closeSession('term-b');
+
+    answer([found('term-a', a), { ...found('term-b', b), open }]);
+    await turns();
+
+    expect(Object.keys(r.store.getSnapshot().sessions)).toEqual(['term-a']);
+    expect(open).not.toHaveBeenCalled();
+    expect(r.terminals.sessions.feedOf('term-a')).toBe(a);
+    stop();
+  });
+
   it('asks the host for its terminals once, when the window attaches and not before, and gives each the saved tab of its id', async () => {
     const [a, b] = [keyedFeed(), keyedFeed()];
     const restore = vi.fn(async () => Promise.resolve([found('term-b', b), found('term-a', a)]));

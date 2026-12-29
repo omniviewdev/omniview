@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { MiddleEllipsis, type MiddleEllipsisProps } from './MiddleEllipsis';
 import * as examples from './MiddleEllipsis.examples';
+import { NameStem, StemDecisions } from './stemCuts';
 
 const NAME = 'report-renderer-7d8c6f49b-7x5nx';
 
@@ -701,6 +702,94 @@ describe('a stem name given an undefined tip, and the group it is in', () => {
     expect(observer.unobserve).toHaveBeenCalledWith(table);
     expect(observer.unobserve).toHaveBeenCalledWith(head);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('the stems of one table column', () => {
+  it('give way together whatever each stem is, as soon as one name does not fit, and another column keeps its own', async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return this.getAttribute('data-ov-full') === 'omni-a-long' ? 200 : 100;
+    });
+    const view = render(
+      <table data-ov-stem-group="">
+        <tbody>
+          <tr>
+            <td>
+              <MiddleEllipsis stem="omni-">omni-a-long</MiddleEllipsis>
+            </td>
+            <td>
+              <MiddleEllipsis stem="omni-">omni-b</MiddleEllipsis>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <MiddleEllipsis stem="omni-grafana-">omni-grafana-57f8</MiddleEllipsis>
+            </td>
+            <td>
+              <MiddleEllipsis stem="omni-">omni-c</MiddleEllipsis>
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    const names = [...view.container.querySelectorAll('[data-ov-stem]')];
+    notify!(
+      names.map((target) => Object.assign(Object.create(null), { target })),
+      observer,
+    );
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(names.map((name) => name.hasAttribute('data-ov-cut'))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    view.unmount();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('a name decided for its whole column', () => {
+  it('keeps the decision when a measurement asked for before it comes in after', async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    const shown = (cuts: ReadonlyMap<string, boolean>) => (
+      <NameStem.Provider value={{ id: 'name', stem: 'omni-' }}>
+        <StemDecisions.Provider value={cuts}>
+          <MiddleEllipsis>omni-abc</MiddleEllipsis>
+        </StemDecisions.Provider>
+      </NameStem.Provider>
+    );
+    const view = render(shown(new Map()));
+    const name = view.container.querySelector('[data-ov-stem]')!;
+    // Asked for while the column was not decided, answered in the next frame.
+    notify!([Object.assign(Object.create(null), { target: name })], observer);
+    view.rerender(shown(new Map([['name', true]])));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(name.hasAttribute('data-ov-cut')).toBe(true);
+    expect(name.getAttribute('data-ov-tip')).toBe('omni-abc');
+    view.unmount();
     vi.unstubAllGlobals();
   });
 });

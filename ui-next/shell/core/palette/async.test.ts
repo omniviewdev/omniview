@@ -685,6 +685,111 @@ describe('what is in memory first, what is searched below', () => {
     expect(f.ran).toEqual([]);
   });
 
+  /** A palette that shows the answer for `car`, then has `cart` typed: only the greyed rows of `car` are drawn. */
+  const greyed = async (sources: ReadonlyArray<(f: Fixture) => Provider> = [resources]) => {
+    const f = makePalette();
+    for (const source of sources) {
+      f.palette.registerProvider(source(f));
+    }
+
+    f.palette.open({ query: 'car' });
+    await f.clock.advance(450);
+    f.palette.setQuery('cart');
+    return f;
+  };
+  const opened = (f: Fixture): unknown[] =>
+    f.tabs.ids().map((id) => f.tabs.state().tabs[id]?.location.route.params?.name);
+
+  it.each([
+    ['Enter', false],
+    ['Mod+Enter', true],
+  ])(
+    'keeps %s pressed on greyed rows only, and opens the first row of the answer',
+    async (_name, ctrlKey) => {
+      const f = await greyed();
+      expect(rows(f).map((row) => row.stale)).toEqual([true, true]);
+      expect(f.palette.key({ key: 'Enter', ctrlKey })).toEqual({ handled: true });
+      expect(opened(f)).toEqual([]);
+
+      await f.clock.advance(450);
+      expect(opened(f)).toEqual(['cart-api']);
+      expect(state(f).open).toBe(false);
+    },
+  );
+
+  it.each([
+    ['Enter', false, false],
+    ['Mod+Enter', true, false],
+    ['Enter pressed before the index answered', false, true],
+  ])(
+    'runs no command with a kept %s that waited for a searched answer, and runs it with the next one',
+    async (_name, ctrlKey, indexed) => {
+      const searched = (f: Fixture): Provider =>
+        resources(f, {
+          rowsOf: (query) =>
+            query === 'car' ? [resource('car', 'car')] : [command('del', 'Cart: delete all')],
+        });
+      const f = await greyed(indexed ? [(one) => index(one, 5, () => []), searched] : [searched]);
+      f.palette.key({ key: 'Enter', ctrlKey });
+      await f.clock.advance(1000);
+      expect(f.ran).toEqual([]);
+      expect(state(f).open).toBe(true);
+
+      f.palette.key({ key: 'Enter' });
+      expect(f.ran.map(({ id }) => id)).toEqual(['del']);
+    },
+  );
+
+  it('keeps an Enter pressed before the index answered, when that leaves greyed rows only', async () => {
+    const f = await greyed([(one) => index(one, 5, () => []), resources]);
+    expect(state(f).frameCurrent).toBe(false);
+    f.palette.key({ key: 'Enter' });
+    await f.clock.advance(450);
+    expect(opened(f)).toEqual(['cart-api']);
+  });
+
+  it.each([
+    [
+      'the typing goes on',
+      (f: Fixture) => {
+        f.palette.setQuery('carts');
+      },
+    ],
+    [
+      'an arrow is pressed',
+      (f: Fixture) => {
+        f.palette.key({ key: 'ArrowDown' });
+      },
+    ],
+    [
+      'the palette is closed and opened again',
+      (f: Fixture) => {
+        f.palette.close();
+        f.palette.open({ query: 'cart' });
+      },
+    ],
+  ])('forgets an Enter kept for greyed rows when %s', async (_name, then) => {
+    const f = await greyed();
+    f.palette.key({ key: 'Enter' });
+    then(f);
+    await f.clock.advance(1000);
+    expect(opened(f)).toEqual([]);
+    expect(state(f).open).toBe(true);
+  });
+
+  it('forgets an Enter kept for greyed rows when the answer has nothing', async () => {
+    const f = await greyed([
+      (one) =>
+        resources(one, { rowsOf: (query) => (query === 'car' ? [resource('car', 'car')] : []) }),
+    ]);
+    f.palette.key({ key: 'Enter' });
+    await f.clock.advance(1000);
+    // The next answer is for other words, and the press is not for it.
+    f.palette.setQuery('car');
+    await f.clock.advance(1000);
+    expect(opened(f)).toEqual([]);
+  });
+
   it.each([5, 400])(
     "draws none of a source's old rows once its results are no longer to be shown, while it is asked again (%i ms)",
     async (ms) => {

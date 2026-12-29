@@ -49,7 +49,7 @@ export type DataViewProps<TRow> = {
   readonly header?: ReactNode;
   /**
    * A strip of counted filters before the toolbar, on its line when there is room. Their `data-*` reach the strip.
-   * @deprecated Goes with 0.38. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
+   * @deprecated Goes with 0.39. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
    */
   readonly quickFilters?: QuickFiltersProps | undefined;
   /**
@@ -125,6 +125,7 @@ function TableOf<TRow>({
       rowButtons={table.rowButtons}
       pending={pending}
       pendingRows={table.pendingRows}
+      current={table.current}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
       onDrawnRows={table.onDrawnRows}

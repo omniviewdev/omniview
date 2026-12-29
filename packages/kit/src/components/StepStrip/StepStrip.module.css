@@ -10,32 +10,30 @@
     list-style: none;
   }
 
+  /* A line is broken by the words alone: each step asks for no more than them. On a line the steps then share the room evenly, up to the
+     mock's 104 px and the chevron with its gap, and none is narrower than its words. */
   .item {
     display: flex;
-    flex: 0 1 auto;
+    flex: 1 1 0%;
     align-items: center;
     gap: var(--ov-spacing-8);
-    min-width: min(104px, 100%);
-    max-width: 100%;
+    min-width: fit-content;
+    max-width: 136px;
   }
 
-  /* The least width of a step is its item's (a percentage on the step would count for nothing there), with the chevron and its gap. The
-     step fills what the chevron leaves, so a short step's chevron stands where a longer one's would, and the next glyph never meets it. */
-  .item:not(:last-child) {
-    min-width: min(136px, 100%);
-  }
-
+  /* The 4 px each side of the chevron give way before a step wraps. */
   .next {
     display: inline-flex;
-    flex: none;
-    padding: 0 var(--ov-spacing-4);
+    flex: 1000 0 16px;
+    justify-content: center;
+    max-width: 24px;
     color: var(--ov-icon);
   }
 
   .step {
     display: grid;
     flex: auto;
-    grid-template-columns: 16px minmax(0, auto);
+    grid-template-columns: 16px minmax(0, max-content);
     justify-content: start;
     column-gap: var(--ov-spacing-6);
     align-items: center;

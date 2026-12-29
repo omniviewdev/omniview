@@ -2,7 +2,7 @@
   /* A section of a page as a bounded panel: the content fill with a 1 px popup edge, which bounds it on the page's own content colour in every theme. The heading lane is a band of the
      inline fill, 28 px at the least with a 6 px inset above and below the 16 px title line and a 1 px rule under it (29 px with a one-line title); the title is 13/16 at weight 600, the meta 12/16 muted after it on
      the title's baseline (the two are a `Line`), and the commands trail at the end, 8 px apart. The title starts 12 px in, where the cells of a flush table and of a list start. The group of commands takes the row
-     padding of a `row` size command back, so the lane keeps its height with such commands in both densities. A `Select` has one height, a control's, and makes the lane that much higher. */
+     padding of a `row` size command back, so the lane keeps its height with such commands in both densities. A `Select` that is not of the row size is a control high, and makes the lane that much higher. */
   .root {
     box-sizing: border-box;
     min-width: 0;
@@ -94,6 +94,60 @@
       );
   }
 
+  /* With a state the parts give way by rank: the title and the meta first, and the state only when it alone is too long, ending in an ellipsis. A grid's columns cannot say that, so the
+     line is a flex row; the mark and the count never give way. */
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']) {
+    display: flex;
+    align-items: baseline;
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']) > * {
+    flex: none;
+  }
+
+  /* The title and the meta ask for no room of their own: they share what the state leaves, the title first, up to their words. So the state is never shrunk while either has any. */
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']) > .heading {
+    min-width: 3ch;
+    flex: 1000 1 0%;
+    max-width: max-content;
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']) > .meta {
+    flex: 1 1 0%;
+    max-width: max-content;
+  }
+
+  /* Beside a mark the meta is the owner's name, and starts from a few letters of it. */
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> .mark) > .meta {
+    flex-basis: 7ch;
+  }
+
+  /* The room the state never takes: a title of up to 7 characters whole, a longer one at least that (in the least room, a few characters of title and state both), the mark, the count and, beside a mark, as much of the owner's name. Past that the state is cut. */
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> .mark) {
+    --_mark: calc(16px + var(--ov-spacing-8));
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> [data-ov-part='count-box']) {
+    --_count: calc(4ch + var(--ov-spacing-8));
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> .mark):has(> .meta) {
+    --_meta: calc(7ch + var(--ov-spacing-8));
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']) > [data-ov-part='status'] {
+    display: block;
+    flex: 0 1000 auto;
+    max-width: max(12ch, calc(100% - 7ch - var(--ov-spacing-8) - var(--_mark, 0px) - var(--_count, 0px) - var(--_meta, 0px)));
+    min-width: min(7ch, 100%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lane > [data-ov-part='group'] > [data-ov-part='status'] > svg {
+    margin-inline-end: var(--ov-spacing-4);
+  }
+
   /* A panel of a fixed height keeps its heading on one line, so that a command that comes does not make the card higher. */
   .root[data-ov-framed] > .lane {
     flex-wrap: nowrap;
@@ -149,7 +203,7 @@
 
   /* A choice in a heading is as wide as its words. The least width of a select of a settings row is a share of its place, which counts for nothing where the width of the commands is added up: they would
      be measured narrower than they are drawn, and wrap where there is room. */
-  .lane > .actions > [data-ov-part='select'] {
+  .actions > [data-ov-part='select'][data-ov-width] {
     min-width: 0;
   }
 
