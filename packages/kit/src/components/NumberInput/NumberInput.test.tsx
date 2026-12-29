@@ -569,6 +569,20 @@ const css = await readFile(path.join(import.meta.dirname, 'NumberInput.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the NumberInput stylesheet', () => {
+  it("is the mock's input group: one face of the control height, 4 px between the steppers, the field and the unit, 2 px inside the edge", () => {
+    const group = rule('.group');
+    expect(group.display).toBe('flex');
+    expect(group.width).toBe('fit-content');
+    expect(group['max-width']).toBe('100%');
+    expect(group['align-items']).toBe('center');
+    expect(group.gap).toBe('var(--ov-spacing-4)');
+    expect(group['padding-inline']).toBe('var(--ov-spacing-2)');
+    expect(group['min-height']).toBe('var(--ov-control-height)');
+    expect(group.border).toBe('1px solid var(--_border)');
+    expect(group['border-radius']).toBe('var(--ov-radius-control)');
+    expect(group['background-color']).toBe('var(--_bg)');
+    expect(group['--_border']).toBe('var(--ov-border-rest)');
+  });
   it('takes the focus ring on the group when the field has the focus, and the error colours when the field is invalid', () => {
     expect(rule('.group:focus-within').outline).toBe('2px solid var(--_ring)');
     expect(rule('.group')['--_ring']).toBe('var(--ov-focus-ring)');
@@ -590,5 +604,15 @@ describe('the NumberInput stylesheet', () => {
     expect(field.border).toBe('0');
     expect(field.background).toBe('transparent');
     expect(field.padding).toBe('0');
+  });
+
+  it('draws the steppers 24 px square whatever the density', () => {
+    const step = rule(".group > [data-ov-slot='decrease']");
+    expect(step.width).toBe('24px');
+    expect(step['min-width']).toBe('24px');
+    expect(step.height).toBe('24px');
+    expect(step['min-height']).toBe('24px');
+    expect(step.padding).toBe('0');
+    expect(step.flex).toBe('0 0 24px');
   });
 });

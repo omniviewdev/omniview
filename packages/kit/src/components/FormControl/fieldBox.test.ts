@@ -55,6 +55,19 @@ describe('the width a field names is the width of its box', () => {
     expect(declarationsOf(text.SecretInput, '.root')['max-width']).toBe('100%');
   });
 
+  it('is not written on the field inside a part that carries buttons: the field takes what the buttons leave', () => {
+    const field = declarationsOf(text.SecretInput, '.input');
+    expect(field.flex).toBe('1 1 auto');
+    expect(field['min-width']).toBe('0');
+    expect(field.width).toBeUndefined();
+    // The buttons are the fixed part of the box, so it is the field that gives way and the box that keeps the width it was told.
+    expect(declarationsOf(text.SecretInput, ".root > [data-ov-slot='show']").flex).toBe('0 0 auto');
+    expect(declarationsOf(text.SecretInput, ".root > [data-ov-slot='action']").flex).toBe(
+      '0 0 auto',
+    );
+    expect(declarationsOf(text.SecretInput, '.room').flex).toBe('0 0 var(--ov-control-height)');
+  });
+
   it('gives a secret of several lines the same box as a text area of the width', () => {
     const multiline = declarationsOf(text.SecretInput, ".root[data-ov-multiline='true']");
     expect(multiline.display).toBe('grid');

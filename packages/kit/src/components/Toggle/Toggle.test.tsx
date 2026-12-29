@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Toggle, type ToggleProps } from './Toggle';
 import * as examples from './Toggle.examples';
@@ -226,6 +226,34 @@ const css = await readFile(path.join(import.meta.dirname, 'Toggle.module.css'), 
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Toggle stylesheet', () => {
+  it("is the mock's switch button: 34 by 24 px, a transparent 4 px target around the track", () => {
+    const root = rule('.root');
+    expect(root.width).toBe('34px');
+    expect(root['min-width']).toBe('34px');
+    expect(root.height).toBe('24px');
+    expect(root['min-height']).toBe('24px');
+    expect(root.padding).toBe('0');
+    expect(root.border).toBe('0');
+    expect(root['border-radius']).toBe('var(--ov-radius-control)');
+    expect(root['background-color']).toBe('transparent');
+    expect(root.display).toBe('inline-flex');
+    expect(root['flex-shrink']).toBe('0');
+  });
+
+  it("is the mock's knob: 12 px, 2 px in, the icon role when off and the text over the accent when on, moved by a transform and not by layout", () => {
+    const knob = rule('.track::after');
+    expect(knob.width).toBe('12px');
+    expect(knob.height).toBe('12px');
+    expect(knob['border-radius']).toBe('50%');
+    expect(knob['background-color']).toBe('var(--ov-icon)');
+    expect(rule(".root[aria-checked='true'] .track::after").transform).toBe('translateX(10px)');
+    expect(rule(".root[aria-checked='true'] .track::after")['background-color']).toBe(
+      'var(--ov-fg-over-accent)',
+    );
+    for (const entry of cssRules(css)) {
+      expect(Object.keys(entry.declarations), entry.selector).not.toContain('transition');
+    }
+  });
   it("paints hover on the target, a ring inside it when it has the keyboard's focus, and nothing for an unavailable switch", () => {
     expect(rule(".root:not([aria-disabled='true']):hover")['background-color']).toBe(
       'var(--ov-hover-toolbar)',

@@ -9,6 +9,13 @@ import { DATA_COLORS } from '../../theme/dataColor';
 const css = await readFile(path.join(import.meta.dirname, 'LogView.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
 
+describe('the strip of sources in the filter row', () => {
+  it('goes to a line of its own where the row leaves it no room for the words of its button', () => {
+    expect(rule('.filters')['flex-wrap']).toBe('wrap');
+    expect(rule(".filters > [data-ov-part='source-chips']")).toEqual({ 'min-width': '160px' });
+  });
+});
+
 describe("the Source column (the mock's Logs table of a session with more than one source: shell-panel.css 103, base.css 1368 and 1585, shell-panel.js 332 and 1702)", () => {
   it('uses categorical hues for source swatches, independent of the ANSI text palette', () => {
     for (const hue of DATA_COLORS) {

@@ -178,6 +178,22 @@ const meterCss = await readFile(
 );
 
 describe('the Legend stylesheet', () => {
+  it('is exactly one line of its text in the line layout, and an item that is a toggle adds nothing to it', () => {
+    expect(declarationsOf(css, ".root[data-ov-layout='line']")).toMatchObject({
+      'grid-auto-flow': 'column',
+      'grid-auto-columns': 'minmax(0, max-content)',
+      'block-size': 'var(--ov-lh-16)',
+    });
+    expect(declarationsOf(css, '.toggle')).toMatchObject({
+      padding: '0',
+      border: '0',
+      gap: 'var(--ov-spacing-4)',
+    });
+    expect(declarationsOf(css, '.toggle::before')).toMatchObject({
+      position: 'absolute',
+      inset: 'calc(-1 * var(--ov-spacing-4))',
+    });
+  });
   it('keeps the colour of its marks under forced colours, as the plot it explains does', () => {
     expect(declarationsOf(css, '.mark')['forced-color-adjust']).toBe('none');
   });

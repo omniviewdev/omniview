@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import type { IconName } from '../Icon';
 import { LinkProvider } from '../Link';
 import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
@@ -1901,7 +1901,62 @@ const rule = (selector: string): Readonly<Record<string, string>> => {
   >;
 };
 
+const inContainer = (selector: string, query: string) => declarationsOf(css, selector, query);
+
 describe('the PageHeader stylesheet', () => {
+  it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, with the identity line directly under the title', () => {
+    expect(rule('.row')).toMatchObject({
+      display: 'grid',
+      'grid-template-columns': 'minmax(0, 1fr) auto',
+      'align-items': 'start',
+      'column-gap': 'var(--ov-spacing-12)',
+      'row-gap': '0',
+      'min-width': '0',
+    });
+    expect(rule('.row[data-ov-tile]')['grid-template-columns']).toBe('auto minmax(0, 1fr) auto');
+    expect(rule('.row[data-ov-slot-row]')['grid-template-columns']).toBe(
+      'minmax(0, 1fr) auto auto',
+    );
+    expect(rule('.row[data-ov-tile][data-ov-slot-row]')['grid-template-columns']).toBe(
+      'auto minmax(0, 1fr) auto auto',
+    );
+  });
+  it('puts the 20 px tile 4 px down, at the start of the row, and the title beside it', () => {
+    expect(rule('.row > [data-ov-header-tile]')).toMatchObject({
+      'grid-column': '1',
+      'grid-row': '1',
+      'align-self': 'start',
+      // 4 px at the text size 100, and the middle of the title's line at every other.
+      'margin-block-start': 'calc(var(--ov-spacing-4) + (var(--ov-lh-24) - 24px) / 2)',
+    });
+    expect(rule('.row[data-ov-tile] .title')['grid-column']).toBe('2');
+  });
+
+  it('puts the 32 px tile beside the title and the identity line both, centred on the two', () => {
+    expect(rule(".row[data-ov-tile='tall'] > [data-ov-header-tile]")).toMatchObject({
+      'grid-row': '1 / span 2',
+      'align-self': 'center',
+      'margin-block-start': '0',
+    });
+  });
+
+  it('is the identity line: ONE 28 px line that never wraps, 12/16 muted type, 8 px apart, whatever it holds', () => {
+    expect(rule('.meta')).toMatchObject({
+      display: 'flex',
+      'flex-wrap': 'nowrap',
+      'align-items': 'center',
+      gap: 'var(--ov-spacing-8)',
+      'min-width': '0',
+      'min-height': 'var(--ov-control-height)',
+      'grid-column': '1 / -1',
+      'grid-row': '2',
+      color: 'var(--ov-fg-muted)',
+      'font-size': 'var(--ov-fs-12)',
+      'line-height': 'var(--ov-lh-16)',
+    });
+    expect(rule(".meta[data-ov-line='plain']")['min-height']).toBe('var(--ov-lh-16)');
+    expect(rule('.row[data-ov-tile] .meta')['grid-column']).toBe('2 / -1');
+  });
   it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
     expect(rule('.facts')).toMatchObject({
       display: 'flex',
@@ -1934,6 +1989,25 @@ describe('the PageHeader stylesheet', () => {
   });
 
   describe('the operation slot', () => {
+    it('has no width at rest and no line of its own: it is a 28 px box of no width at the end of the line', () => {
+      expect(rule('.slot')).toMatchObject({
+        flex: '0 0 0px',
+        'inline-size': '0',
+        'min-inline-size': '0',
+        'min-block-size': 'var(--ov-control-height)',
+        'margin-inline-start': 'auto',
+      });
+    });
+
+    it('is 360 px while an operation shows, and 480 px from 1000 px of page width', () => {
+      expect(rule('.row')['--_op-size']).toBe('360px');
+      expect(rule('.slot[data-ov-open]')).toMatchObject({
+        flex: '0 1 var(--_op-size)',
+        'inline-size': 'auto',
+        'min-inline-size': 'min(240px, 100%)',
+      });
+      expect(inContainer('.row', '(width >= 1000px)')['--_op-size']).toBe('480px');
+    });
     it("takes no room beside the title at rest: the row has no column gap in this mode, and the 12 px are the slot's own margin (measured: a zero-width track still paid a gap to each neighbour, 12 px of the title)", () => {
       // 12 px between the title and the commands at rest, as a header with no slot has; 12 px on each side of the presenter while it shows.
       expect(rule('.row[data-ov-slot-row]')['column-gap']).toBe('0');
@@ -1948,6 +2022,43 @@ describe('the PageHeader stylesheet', () => {
         'var(--ov-spacing-12)',
       );
     });
+
+    it('takes the place of the facts that only say and of the reason below 1000 px of page width, while it shows, and fills the rest of the line', () => {
+      expect(
+        inContainer('.meta[data-ov-op] > .facts:not([data-ov-linked])', '(width < 1000px)').display,
+      ).toBe('none');
+      expect(inContainer('.meta[data-ov-op] > .reason', '(width < 1000px)').display).toBe('none');
+      expect(inContainer('.meta > .slot[data-ov-open]', '(width < 1000px)')).toMatchObject({
+        flex: '1 1 0px',
+        'min-inline-size': '0',
+        'margin-inline-start': '0',
+      });
+    });
+  });
+
+  it('draws the breadcrumb as the mock does: 12/16 muted text, 4 px apart, links in the link colour that underline on hover', () => {
+    expect(rule('.crumbs')).toMatchObject({
+      color: 'var(--ov-fg-muted)',
+      'font-size': 'var(--ov-fs-12)',
+      'line-height': 'var(--ov-lh-16)',
+    });
+    expect(rule('.crumbList')).toMatchObject({
+      display: 'flex',
+      'align-items': 'center',
+      'flex-wrap': 'wrap',
+      gap: 'var(--ov-spacing-4)',
+      margin: '0',
+      padding: '0',
+      'list-style': 'none',
+    });
+    expect(rule('.crumbLink')).toMatchObject({
+      color: 'var(--ov-link)',
+      background: 'none',
+      border: '0',
+      padding: '0',
+    });
+    expect(rule('.crumbLink:hover')['text-decoration']).toBe('underline');
+    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
 });
 

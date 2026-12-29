@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import type { PageOperation } from './operation';
 import { AUTO_CLEAR_MS, HELD_GRACE_MS, PageOperationView } from './PageOperation';
 
@@ -315,5 +318,20 @@ describe('the exact counts of the presenter', () => {
         view({ state: 'succeeded', progress: undefined, actions: [], onDismiss: () => undefined }),
       ),
     ).toBe(9);
+  });
+});
+
+const css = await readFile(path.join(import.meta.dirname, 'PageOperation.module.css'), 'utf8');
+const rule = (selector: string) => declarationsOf(css, selector);
+
+describe('the PageOperation stylesheet', () => {
+  it("is one 28 px line: the presenter's height never changes, whatever it says or offers", () => {
+    const notify = rule('.notify');
+    expect(notify['block-size']).toBe('var(--ov-control-height)');
+    expect(notify['min-block-size']).toBe('var(--ov-control-height)');
+    expect(notify.display).toBe('grid');
+    expect(notify['grid-template-columns']).toBe('minmax(0, 1fr) auto');
+    expect(notify['column-gap']).toBe('var(--ov-spacing-8)');
+    expect(notify['align-items']).toBe('center');
   });
 });

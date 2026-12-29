@@ -3,7 +3,7 @@ import path from 'node:path';
 import { render, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { MiddleEllipsis, type MiddleEllipsisProps } from './MiddleEllipsis';
 import * as examples from './MiddleEllipsis.examples';
 import { NameStem, StemDecisions } from './stemCuts';
@@ -291,6 +291,31 @@ describe('the MiddleEllipsis stylesheet', () => {
   it('gives the pointer to the root, not to the halves, so one hover lands on the box that holds the whole name', () => {
     expect(rule('.head')['pointer-events']).toBe('none');
     expect(rule('.tail')['pointer-events']).toBe('none');
+  });
+
+  it('takes the type of the context it sits in: it declares no font, no colour and no spacing', () => {
+    // But for the name that lies unseen over its halves, and the quiet stem that siblings share.
+    const declared = new Set(
+      cssRules(css)
+        .filter((entry) => !entry.selector.includes('.stem'))
+        .flatMap((entry) =>
+          Object.entries(entry.declarations)
+            .filter(([property, value]) => property !== 'color' || value !== 'transparent')
+            .map(([property]) => property),
+        ),
+    );
+    for (const property of [
+      'font-family',
+      'font-size',
+      'font-weight',
+      'line-height',
+      'color',
+      'padding',
+      'margin',
+      'letter-spacing',
+    ]) {
+      expect(declared.has(property), property).toBe(false);
+    }
   });
 });
 

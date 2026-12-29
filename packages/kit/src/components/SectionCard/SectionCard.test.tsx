@@ -423,6 +423,20 @@ describe('the SectionCard stylesheet', () => {
     expect(root['font-family']).toBe('var(--ov-font-ui)');
     expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
   });
+
+  it('lays the commands out 8 px apart at the end of the lane, on further lines where one does not hold them, and takes the row padding of its buttons back', () => {
+    expect(rule('.actions')).toMatchObject({
+      display: 'flex',
+      flex: '0 1 auto',
+      'flex-wrap': 'wrap',
+      'align-items': 'center',
+      gap: 'var(--ov-spacing-8)',
+      'min-width': '0',
+      'justify-content': 'flex-end',
+      'margin-inline-start': 'auto',
+      'margin-block': 'calc(-1 * var(--ov-row-pad))',
+    });
+  });
 });
 
 describe('the frame of a panel', () => {
@@ -638,5 +652,25 @@ describe('SectionCard status in a narrow lane', () => {
     );
     const status = container.querySelector('[data-ov-part="status"]')!;
     expect(status.getAttribute('data-ov-clip')).toBe('');
+  });
+});
+
+describe('SectionCard beside a long status', () => {
+  const lane = ".lane > [data-ov-part='group']:has(> [data-ov-part='status'])";
+
+  it('keeps room for the title, and for the owner’s name beside a mark: the state is cut first beyond that', () => {
+    expect(rule(`${lane} > [data-ov-part='status']`)['max-width']).toBe(
+      'max(12ch, calc(100% - 7ch - var(--ov-spacing-8) - var(--_mark, 0px) - var(--_count, 0px) - var(--_meta, 0px)))',
+    );
+    // In the least room neither goes: a few characters of each stay.
+    expect(rule(`${lane} > [data-ov-part='status']`)['min-width']).toBe('min(7ch, 100%)');
+    expect(rule(`${lane} > .heading`)['min-width']).toBe('3ch');
+    expect(rule(`${lane}:has(> .mark)`)['--_mark']).toBe('calc(16px + var(--ov-spacing-8))');
+    expect(rule(`${lane}:has(> [data-ov-part='count-box'])`)['--_count']).toBeDefined();
+    expect(rule(`${lane}:has(> .mark):has(> .meta)`)['--_meta']).toBe(
+      'calc(7ch + var(--ov-spacing-8))',
+    );
+    // As a basis, not a minimum: in less than the least room it still yields, and nothing leaves the card.
+    expect(rule(`${lane}:has(> .mark) > .meta`)['flex-basis']).toBe('7ch');
   });
 });

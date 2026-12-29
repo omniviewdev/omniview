@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { MenuHost } from '../Menu';
+import * as examples from './ObjectTree.examples';
 import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import {
   concealedValue,
@@ -1010,5 +1011,17 @@ describe('ObjectTree concealed values', () => {
     shown.rerender(<Harness value={{ password: secret('second') }} />);
     expect(held()).not.toContain('first');
     expect(held()).not.toContain('second');
+  });
+});
+
+describe('ObjectTree examples', () => {
+  // The guard over all examples runs axe without a menu host; here each example stands under one, as in the app.
+  it.each(Object.entries(examples))('draws a tree in the %s example', (_name, Example) => {
+    render(
+      <MenuHost>
+        <Example />
+      </MenuHost>,
+    );
+    expect(screen.getAllByRole('tree').length).toBeGreaterThan(0);
   });
 });

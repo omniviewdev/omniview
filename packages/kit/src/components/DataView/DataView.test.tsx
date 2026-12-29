@@ -1187,6 +1187,36 @@ describe('the DataView stylesheet', () => {
     });
   });
 
+  it('fits the controls in one wrapping line below the full-width title, leaving 8 px before the table', () => {
+    expect(rule('.header')).toMatchObject({
+      display: 'flex',
+      'flex-wrap': 'wrap',
+      'align-items': 'center',
+      gap: 'var(--ov-spacing-8) var(--ov-spacing-12)',
+      'padding-block-end': 'var(--ov-spacing-8)',
+    });
+    expect(rule('.top')['flex-basis']).toBe('100%');
+    expect(rule('.filters')).toMatchObject({ 'margin-inline-end': 'auto', 'max-width': '100%' });
+    expect(rule('.toolbar')).toMatchObject({
+      width: 'max-content',
+      'min-width': 'min(280px, 100%)',
+      'max-width': '100%',
+    });
+  });
+
+  it("keeps a lane that holds a search alone as wide as the search: it shares the strip's line down to 12 em, and is 280 px at most", () => {
+    expect(rule(".toolbar:has(input[type='search']):not(:has([data-ov-end]))")).toMatchObject({
+      flex: '1 1 12em',
+      'min-width': 'min(12em, 100%)',
+      'max-width': 'min(280px, 100%)',
+    });
+  });
+
+  it('lets a lane with an end group take what the strip leaves of the line, its search 280 px at most', () => {
+    expect(rule('.toolbar:has([data-ov-end])')).toMatchObject({ flex: '1 1 auto' });
+    expect(rule(".toolbar :has(> input[type='search'])")).toMatchObject({ 'max-width': '280px' });
+  });
+
   it("is a body that holds its table: it never scrolls itself, the table's region does", () => {
     expect(rule('.body')).toMatchObject({
       'min-width': '0',

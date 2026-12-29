@@ -222,6 +222,11 @@ describe('StackBar props', () => {
 const css = await readFile(path.join(import.meta.dirname, 'StackBar.module.css'), 'utf8');
 
 describe('the StackBar stylesheet', () => {
+  it("holds one line of the key's text while it waits", () => {
+    expect(cssRules(css).find((rule) => rule.selector === '.room')?.declarations).toMatchObject({
+      'block-size': 'var(--ov-lh-16)',
+    });
+  });
   it('stacks the bar over its key, 6 px apart, as wide as its box', () => {
     const rules = cssRules(css);
     expect(rules.find((rule) => rule.selector === '.root')?.declarations).toMatchObject({

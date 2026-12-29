@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { examples } from '../../examples';
 import { ChoiceCards, type ChoiceCardGroup } from './ChoiceCards';
 
 const GROUPS: readonly ChoiceCardGroup[] = [
@@ -482,6 +483,20 @@ describe('ChoiceCards', () => {
     );
     expect(document.querySelector('.x')).toBeNull();
     expect(document.querySelector('[style]')).toBeNull();
+  });
+});
+
+describe('ChoiceCards examples', () => {
+  // The guard over all examples reads whatever there is: a lost example is seen here.
+  it('are all of the examples the part has', () => {
+    expect(Object.keys(examples.ChoiceCards ?? {})).toEqual([
+      'NoneChosen',
+      'OneChosen',
+      'OneUnavailable',
+      'CallerMark',
+      'Searchable',
+      'NarrowContainer',
+    ]);
   });
 });
 

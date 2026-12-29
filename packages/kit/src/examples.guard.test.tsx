@@ -1,6 +1,6 @@
 import { fireEvent, render, type RenderResult } from '@testing-library/react';
 import axe from 'axe-core';
-import { createElement, type ComponentType } from 'react';
+import { createElement, Fragment, useId, type ComponentType } from 'react';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { rootWrites } from '../scripts/rootWrites.ts';
 import { examples } from './examples';
@@ -18,76 +18,120 @@ const AXE_EVERY_EXAMPLE = new Set(
   ).split(' '),
 );
 
-// Parts that promise `data-*` and that no example renders from the kit's entry: providers, and pieces another part draws. A new part that is
-// not rendered fails the run until it gets an example or a line here.
+// Parts that promise `data-*` and that no example renders from the kit's entry: pieces another part draws. Only QuickFilters and GraphViewToggle
+// have a `data-*` test of their own; the others have none. A new part that is not rendered fails the run until it gets an example or a line here.
 const NOT_IN_EXAMPLES = [
   'ChangeDensity',
   'CollectionCount',
   'CoverageTrack',
+  'GraphEdgeLabel',
+  'GraphEdgeShape',
   'GraphList',
+  'GraphNodeShape',
+  'GraphRingShape',
+  'GraphSlotShape',
   'GraphViewToggle',
-  'GuideHeading',
-  'GuideNote',
-  'GuideRow',
-  'HiddenValue',
-  'LinkProvider',
-  'PageLiveProvider',
-  'PageTileProvider',
-  'PopoverPanel',
   'QuickFilters',
-  'SectionPart',
   'TimeTicks',
-  'ToolbarSeparator',
-  'VisualSourceProvider',
 ];
 
-const { PASS_THROUGH, reached, hostile } = vi.hoisted(() => {
-  const PASS_THROUGH: Record<string, string> = {};
-  const reached = new Set<string>();
-  // The part as the examples use it, with what a caller that bypasses the types could add.
+// What a caller that bypasses the types could add, beside the class and the style.
+const { PASS_THROUGH, INNER, NOT_PROMISED, clicked, hostile } = vi.hoisted(() => {
+  const PASS_THROUGH: string[] = [];
+  // Parts whose `data-*` is deliberately on an element inside their root: the control of a field, the list of a tree, the face inside a link.
+  // For every other part it is on the root.
+  const INNER: Readonly<Record<string, string>> = {
+    Checkbox: 'input',
+    GraphControls: '[role="toolbar"]',
+    PathTree: 'ul',
+    ResourceChip: '[data-ov-guard]',
+    ResourceRef: '[data-ov-part="resource-ref"]',
+    RichSelect: 'button',
+    SearchField: 'input',
+    Select: 'select',
+    ValuePicker: 'button',
+  };
+  // Exports of a file that names the type, which take no `data-*` themselves.
+  const NOT_PROMISED = new Set(
+    (
+      'GuideHeading GuideNote GuideRow HiddenValue LinkProvider PageLiveProvider PageTileProvider PopoverPanel SectionPart ToolbarSeparator ' +
+      'VisualSourceProvider'
+    ).split(' '),
+  );
+  // Parts that declare one of the hostile names as a prop of their own, and so may show what is given under it.
+  const OWN_PROPS: Readonly<Record<string, readonly string[]>> = {
+    Button: ['onClick'],
+    Chip: ['onClick'],
+    IconButton: ['onClick'],
+    RailItem: ['onClick'],
+  };
+  const clicked: string[] = [];
   const hostile = (name: string, Part: ComponentType<Record<string, unknown>>) =>
     function Hostile(props: Record<string, unknown>) {
-      return createElement(Part, {
-        ...props,
-        'data-ov-guard': name,
-        className: 'restyled',
-        style: { color: 'red' },
-        lang: 'x-guard',
-        accessKey: '~',
-      });
+      const instance = `${name}${useId()}`;
+      const own = new Set([...Object.keys(props), ...(OWN_PROPS[name] ?? [])]);
+      const offered: Record<string, unknown> = {
+        id: 'x-guard',
+        title: 'x-guard',
+        role: 'x-guard',
+        tabIndex: -7,
+        onClick: () => clicked.push(name),
+      };
+      const extra = Object.fromEntries(Object.entries(offered).filter(([key]) => !own.has(key)));
+
+      // The markers on both sides tell which elements are this instance's own.
+      return createElement(
+        Fragment,
+        null,
+        createElement('template', { 'data-ov-before': instance }),
+        createElement(Part, {
+          ...extra,
+          ...props,
+          'data-ov-guard': instance,
+          className: 'restyled',
+          style: { color: 'red' },
+          lang: 'x-guard',
+          accessKey: '~',
+        }),
+        createElement('template', { 'data-ov-after': instance }),
+      );
     };
-  return { PASS_THROUGH, reached, hostile };
+  return { PASS_THROUGH, INNER, NOT_PROMISED, clicked, hostile };
 });
 
+const reached = new Set<string>();
+
 vi.mock('@omniviewdev/kit', async (importOriginal) => {
-  const kit = await importOriginal<Record<string, ComponentType<Record<string, unknown>>>>();
-  // The parts that promise `data-*`: those whose own file names the type. The promise is the type, so a part that stops passing them on stays listed.
+  const kit = await importOriginal<Record<string, unknown>>();
+  // The parts that promise `data-*`: the components exported by a file that names the type. The promise is the type, so a part that stops
+  // passing them on stays listed.
   const sources = import.meta.glob<string>(
     ['./components/**/*.tsx', '!**/*.test.tsx', '!**/*.examples.tsx'],
     { query: '?raw', import: 'default' },
   );
+  const wrapped: Record<string, unknown> = {};
   for (const read of Object.values(sources)) {
     const source = await read();
-    if (source.includes('DataAttributes')) {
-      for (const [, name] of source.matchAll(/^export function ([A-Z]\w*)/gm)) {
-        if (kit[name!] !== undefined) {
-          PASS_THROUGH[name!] = '*';
-        }
+    if (!source.includes('DataAttributes')) {
+      continue;
+    }
+
+    for (const [, name] of source.matchAll(/^export (?:function|const) ([A-Z]\w*)/gm)) {
+      const part = kit[name!] as { $$typeof?: symbol } | undefined;
+      const kind = part?.$$typeof?.description;
+      if (NOT_PROMISED.has(name!)) {
+        continue;
+      }
+
+      if (typeof part === 'function' || kind === 'react.memo' || kind === 'react.forward_ref') {
+        const Hostile = hostile(name!, part as ComponentType<Record<string, unknown>>);
+        wrapped[name!] = typeof part === 'function' ? Object.assign(Hostile, part) : Hostile;
+        PASS_THROUGH.push(name!);
       }
     }
   }
 
-  // Where `data-*` has to land on one element of several.
-  Object.assign(PASS_THROUGH, {
-    Button: 'button',
-    DataTable: '[role="region"]',
-    Icon: 'svg',
-    IconButton: 'button',
-    Link: 'a',
-    LogView: '[role="group"]',
-  });
-  const wrapped = Object.keys(PASS_THROUGH).map((name) => [name, hostile(name, kit[name]!)]);
-  return { ...kit, ...Object.fromEntries(wrapped) };
+  return { ...kit, ...wrapped };
 });
 
 // What jsdom does not have: a modal dialog, which opens as the attribute does, and an element's size observer.
@@ -108,34 +152,90 @@ globalThis.ResizeObserver ??= class {
   disconnect = () => undefined;
 };
 
-// What axe finds today and this change does not fix, by part. A rule leaves this list when the part is fixed.
+// What the guard finds today and this change does not fix, by part: the fault and its one element. An entry leaves this list when the part is fixed.
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
-  ThemeGallery: ['empty-table-header'],
-  Workbench: ['aria-valid-attr-value'],
+  // The two states that draw a notice instead of the form drop `data-*`.
+  SchemaForm: ['SchemaForm: data-* is not on its root'],
+  ThemeGallery: ['empty-table-header th[aria-label="Selection"]'],
+  Workbench: ['aria-valid-attr-value #shelves-tab-all'],
 };
 
+const HOSTILE: ReadonlyArray<readonly [string, string]> = [
+  ['id', 'x-guard'],
+  ['title', 'x-guard'],
+  ['role', 'x-guard'],
+  ['tabindex', '-7'],
+  ['lang', 'x-guard'],
+  ['accesskey', '~'],
+];
+
+/** What each instance of a part did with what it was given. `data-*` has to be on its own root; nothing else has to arrive at all. */
 function leaks(): string[] {
   const found: string[] = [];
-  for (const element of document.querySelectorAll<HTMLElement | SVGElement>('[data-ov-guard]')) {
-    const name = element.getAttribute('data-ov-guard')!;
-    if (element.matches(PASS_THROUGH[name]!)) {
-      reached.add(name);
-    } else {
-      found.push(`${name}: data-* is on <${element.localName}>, not on ${PASS_THROUGH[name]}`);
+  const marked = new Map<string, Element[]>();
+  for (const element of document.querySelectorAll('[data-ov-guard]')) {
+    const instance = element.getAttribute('data-ov-guard')!;
+    marked.set(instance, [...(marked.get(instance) ?? []), element]);
+  }
+
+  for (const before of document.querySelectorAll('[data-ov-before]')) {
+    const instance = before.getAttribute('data-ov-before')!;
+    const name = /^[A-Za-z]+/.exec(instance)![0];
+    const own: Element[] = [];
+    for (
+      let next = before.nextElementSibling;
+      next !== null && next.getAttribute('data-ov-after') !== instance;
+      next = next.nextElementSibling
+    ) {
+      own.push(next);
     }
 
-    for (const attribute of ['lang', 'accesskey']) {
-      if (element.hasAttribute(attribute)) {
-        found.push(`${name}: ${attribute} reaches the element`);
+    const given = marked.get(instance) ?? [];
+    const inner = INNER[name];
+    // A part that draws elsewhere (a portal) has no element of its own here, and is judged by where its `data-*` went.
+    const placed =
+      inner === undefined
+        ? own.length === 0 || own.some((element) => given.includes(element))
+        : own.length === 0 ||
+          (given.length > 0 && given.every((element) => element.matches(inner)));
+    if (!placed) {
+      found.push(`${name}: data-* is not on its ${inner ?? 'root'}`);
+    }
+
+    if (given.length > 0) {
+      reached.add(name);
+    }
+  }
+
+  for (const element of document.querySelectorAll<HTMLElement | SVGElement>('*')) {
+    const tag = element.localName;
+    for (const [attribute, value] of HOSTILE) {
+      if (element.getAttribute(attribute) === value) {
+        found.push(`<${tag}>: a caller's ${attribute} reaches the element`);
       }
     }
 
     if (element.classList.contains('restyled') || element.style.color === 'red') {
-      found.push(`${name}: className or style reaches the element`);
+      found.push(`<${tag}>: a caller's className or style reaches the element`);
     }
   }
 
   return found;
+}
+
+/** A click on each part's own element, once for each part and element name: a caller's `onClick` must not be on it. */
+function clickRoots(): string[] {
+  clicked.length = 0;
+  const pressed = new Set<string>();
+  for (const element of document.querySelectorAll('[data-ov-guard]')) {
+    const kind = `${/^[A-Za-z]+/.exec(element.getAttribute('data-ov-guard')!)![0]} ${element.localName}`;
+    if (!pressed.has(kind)) {
+      pressed.add(kind);
+      fireEvent.click(element);
+    }
+  }
+
+  return clicked.map((name) => `${name}: a caller's onClick is called`);
 }
 
 // One command of the example, by keyboard and pointer: enough for a write, or a part, that waits for a first use.
@@ -164,23 +264,29 @@ describe.each(Object.entries(examples))('the examples of %s', (part, set) => {
       const mounted = rootWrites(() => {
         view = render(<Example />);
       });
-      expect(leaks()).toEqual([]);
+      // Something was drawn: an example that renders nothing would pass every other line.
+      expect(
+        document.body.querySelector('body > :not(div), body > div > :not(template)') !== null ||
+          document.body.textContent !== '',
+      ).toBe(true);
+      expect(leaks().filter((found) => !KNOWN[part]?.includes(found))).toEqual([]);
       if (name === first || AXE_EVERY_EXAMPLE.has(part)) {
         const { violations } = await axe.run(document.body, {
           rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
         });
         expect(
-          violations
-            .filter(({ id }) => !KNOWN[part]?.includes(id))
-            .map(
-              ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`,
-            ),
+          violations.flatMap(({ id, nodes }) =>
+            nodes
+              .map((node) => `${id} ${node.target.join(' ')}`)
+              .filter((found) => !KNOWN[part]?.includes(found)),
+          ),
         ).toEqual([]);
       }
 
       let opened: string[] = [];
       const used = rootWrites(() => {
         opened = use();
+        opened.push(...clickRoots());
         view!.unmount();
       });
       expect(opened).toEqual([]);
@@ -190,6 +296,6 @@ describe.each(Object.entries(examples))('the examples of %s', (part, set) => {
 });
 
 afterAll(() => {
-  const unreached = Object.keys(PASS_THROUGH).filter((name) => !reached.has(name));
+  const unreached = PASS_THROUGH.filter((name) => !reached.has(name));
   expect(unreached.sort()).toEqual(NOT_IN_EXAMPLES);
 });

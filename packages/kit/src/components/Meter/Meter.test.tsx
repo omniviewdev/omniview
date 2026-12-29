@@ -533,6 +533,12 @@ describe('the Meter stylesheet', () => {
     }
   });
 
+  it('keeps a track at least 60 px long, and a value column that a longer value widens and never cuts', () => {
+    expect(declarationsOf(css, '.track')['min-inline-size']).toBe('60px');
+    expect(declarationsOf(css, ".value[data-ov-width='10']")['min-inline-size']).toBe('10ch');
+    expect(declarationsOf(css, '.value')['text-align']).toBe('end');
+  });
+
   it('hatches a derived part with stripes of its own fill, and never marks by colour alone', () => {
     expect(declarationsOf(css, ".part[data-ov-hatch='true']")['background-image']).toMatch(
       /^repeating-linear-gradient\(/u,

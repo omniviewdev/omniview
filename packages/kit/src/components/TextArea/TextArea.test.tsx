@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { TextArea, type TextAreaProps } from './TextArea';
 import * as examples from './TextArea.examples';
@@ -559,5 +562,18 @@ describe('the examples of TextArea', () => {
     expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe(
       '3 lines, 32 of 24 bytes, 8 over',
     );
+  });
+});
+
+const own = await readFile(path.join(import.meta.dirname, 'TextArea.module.css'), 'utf8');
+const rule = (selector: string) => declarationsOf(own, selector);
+
+describe('the TextArea stylesheet', () => {
+  it("gives the field the mock's three widths and the width of its place, never wider than that place", () => {
+    expect(rule(".root[data-ov-width='short']").width).toBe('var(--ov-field-width-short)');
+    expect(rule(".root[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
+    expect(rule(".root[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
+    expect(rule(".root[data-ov-width='fill']").width).toBe('100%');
+    expect(rule('.root')['max-width']).toBe('100%');
   });
 });

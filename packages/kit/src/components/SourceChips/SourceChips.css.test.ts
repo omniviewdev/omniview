@@ -18,6 +18,22 @@ const declarationsOf = (selector: string) => {
   return declarations;
 };
 
+describe('the box of the strip of sources', () => {
+  it('takes the room the row leaves, never sizes from its content, and cuts what does not fit', () => {
+    const box = declarationsOf('.box');
+    expect(box.flex).toBe('1 1 0');
+    expect(box['min-width']).toBe('0');
+    expect(box.overflow).toBe('hidden');
+  });
+
+  it('keeps every chip on the one line, and caps its width', () => {
+    const chip = declarationsOf('.chip');
+    expect(chip['white-space']).toBe('nowrap');
+    expect(chip.flex).toBe('0 0 auto');
+    expect(chip['max-width']).toBe('240px');
+  });
+});
+
 // The strip decides chips or summary from sizes it adds up in `fit.ts` before a chip is drawn; the chip is drawn from this stylesheet. The two are separate numbers, and nothing in a layout-less test ties them:
 // a chip that is wider than the strip thinks overflows the box and is cut without the strip switching to its summary. Each number of `fit.ts` is read here from the stylesheet's own rules.
 describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draws', () => {

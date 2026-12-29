@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Sheet } from '../Sheet';
 import { TextInput, type TextInputProps } from './TextInput';
@@ -430,5 +433,18 @@ describe('the examples of TextInput', () => {
     });
     fireEvent(box(), event);
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+const own = await readFile(path.join(import.meta.dirname, 'TextInput.module.css'), 'utf8');
+const rule = (selector: string) => declarationsOf(own, selector);
+
+describe('the TextInput stylesheet', () => {
+  it("gives the input the mock's three widths and the width of its place, never wider than that place", () => {
+    expect(rule(".input[data-ov-width='short']").width).toBe('var(--ov-field-width-short)');
+    expect(rule(".input[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
+    expect(rule(".input[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
+    expect(rule(".input[data-ov-width='fill']").width).toBe('100%');
+    expect(rule('.input')['max-width']).toBe('100%');
   });
 });

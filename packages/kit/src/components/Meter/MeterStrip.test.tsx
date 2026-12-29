@@ -1,6 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { MeterStrip, type MeterReference, type MeterStripItem } from '@omniviewdev/kit';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+
+import { declarationsOf } from '../../../scripts/cssRules';
+
+const css = await readFile(path.join(import.meta.dirname, 'MeterStrip.module.css'), 'utf8');
 
 const bounds: readonly MeterReference[] = [
   { role: 'target', name: 'Request', value: 128 },
@@ -63,5 +69,23 @@ describe('MeterStrip', () => {
   it('draws nothing without an item', () => {
     const { container } = render(<MeterStrip label="Usage" items={[]} />);
     expect(container.innerHTML).toBe('');
+  });
+
+  it('keeps the label one line, and the words too where the item is wide', () => {
+    expect(declarationsOf(css, '.label')).toMatchObject({
+      'white-space': 'nowrap',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'min-block-size': 'var(--ov-lh-16)',
+    });
+  });
+
+  it('wraps the words of a narrow item, in two lines that it holds whatever it says', () => {
+    expect(declarationsOf(css, '.item')).toMatchObject({ 'container-type': 'inline-size' });
+    expect(declarationsOf(css, '.words', '@container (width < 300px)')).toEqual({
+      'white-space': 'normal',
+      'overflow-wrap': 'anywhere',
+      'min-block-size': 'calc(2 * var(--ov-lh-16))',
+    });
   });
 });

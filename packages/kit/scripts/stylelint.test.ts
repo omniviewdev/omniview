@@ -438,6 +438,12 @@ describe('the stylelint config keeps a part inside the components layer', () => 
     }
   });
 
+  it('holds a plain stylesheet of a part to it too', async () => {
+    expect(
+      await layered('.a { color: var(--ov-fg); }', 'src/components/Probe/selection.css'),
+    ).toEqual(['ov/components-layer']);
+  });
+
   it('accepts comments, keyframes and everything inside the layer, and leaves examples alone', async () => {
     expect(
       await layered(

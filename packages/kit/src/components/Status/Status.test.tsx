@@ -339,6 +339,20 @@ describe('status glyph paint', () => {
 });
 
 describe('the Status stylesheet', () => {
+  it('is the state of the mock: the glyph, 4 px, the word at 13/16 regular in the plain text colour, one line, never clipped, never shrunk', () => {
+    expect(rule('.root')).toMatchObject({
+      display: 'inline-flex',
+      'flex-shrink': '0',
+      gap: 'var(--ov-spacing-4)',
+      'min-width': '0',
+      color: 'var(--ov-fg)',
+      'font-size': 'var(--ov-fs-13)',
+      'line-height': 'var(--ov-lh-16)',
+      'font-weight': '400',
+      'font-feature-settings': 'var(--ov-font-features)',
+      'white-space': 'nowrap',
+    });
+  });
   it("stands on its word's baseline: the word is aligned on its baseline and the glyph is centred, so the box offers the word's baseline to its line and takes no alignment of its own", () => {
     expect(rule('.root')['align-items']).toBe('baseline');
     expect(Object.keys(rule('.root'))).not.toContain('vertical-align');

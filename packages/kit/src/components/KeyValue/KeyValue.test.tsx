@@ -554,3 +554,13 @@ describe('a value that is cut', () => {
     expect(value.outerHTML).not.toContain('data-ov-tip');
   });
 });
+
+describe('the one line of a value', () => {
+  it('is only where there are two columns: in one, it wraps', () => {
+    const lines = cssRules(css).filter(
+      (entry) =>
+        entry.declarations['white-space'] === 'nowrap' && entry.selector.includes('data-ov-line'),
+    );
+    expect(lines.map((entry) => entry.context.at(-1))).toEqual(['@container (width >= 640px)']);
+  });
+});

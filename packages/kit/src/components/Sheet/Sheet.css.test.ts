@@ -78,6 +78,14 @@ describe('the Sheet stylesheet', () => {
     expect(frame['block-size']).toContain('var(--ov-spacing-24)');
   });
 
+  it('fills the rest of the frame with the body, which clips and has no padding: the consumer lays out its own columns and scrollers', () => {
+    const body = rule('.body');
+    expect(body).toMatchObject({ flex: '1 1 auto', 'min-height': '0', 'min-width': '0' });
+    for (const property of ['padding', 'padding-block', 'padding-inline', 'margin', 'border']) {
+      expect(body[property], property).toBeUndefined();
+    }
+  });
+
   it('has no z-index, no transition, no animation, no transform, no filter and no media query: the top layer needs no stacking, nothing moves, and reduced motion has nothing to change', () => {
     const properties: string[] = [];
     const atRules: string[] = [];

@@ -445,6 +445,22 @@ const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SearchField stylesheet', () => {
+  it("is the mock's field: the control height, a 1 px control border, the control radius, the inline fill, 13/16 type, the glyph's room at the start", () => {
+    const input = rule('.input');
+    expect(input.display).toBe('block');
+    expect(input.width).toBe('100%');
+    expect(input['min-height']).toBe('var(--ov-control-height)');
+    expect(input['box-sizing']).toBe('border-box');
+    expect(input.border).toBe('1px solid var(--_border)');
+    expect(input['--_border']).toBe('var(--ov-border-rest)');
+    expect(input['border-radius']).toBe('var(--ov-radius-control)');
+    expect(input['background-color']).toBe('var(--ov-bg-inline)');
+    expect(input.color).toBe('var(--ov-fg)');
+    expect(input['font-size']).toBe('var(--ov-fs-13)');
+    expect(input['line-height']).toBe('var(--ov-lh-16)');
+    // 9 px inset + the 16 px glyph + the 4 px gap
+    expect(input['padding-inline-start']).toBe('29px');
+  });
   it('shows no native search decoration or clear button: the part draws its own', () => {
     expect(rule('.input').appearance).toBe('none');
     expect(rule('.input::-webkit-search-decoration').appearance).toBe('none');

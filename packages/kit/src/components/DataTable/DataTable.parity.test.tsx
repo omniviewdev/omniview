@@ -187,6 +187,12 @@ describe('a header with no word to show', () => {
 });
 
 describe('a cell that holds a command (base.css 1317, 1612-1615: it gives back its block padding, so the row keeps its height)', () => {
+  it('takes no block padding when a button or a SensitiveValue is what it holds', () => {
+    expect(rule('.cell:has(> button)')).toMatchObject({ 'padding-block': '0' });
+    expect(rule(".cell:has(> [data-ov-part='sensitive-value'])")).toMatchObject({
+      'padding-block': '0',
+    });
+  });
   it('shows a value that is shown (SensitiveValue) as one line, cut with an ellipsis: a row is as tall as the table says', () => {
     expect(rule(".cell [data-ov-part='sensitive-value'] [data-ov-part='value']")).toMatchObject({
       'max-block-size': 'none',
@@ -215,6 +221,15 @@ describe('the sort button (base.css 1229, 1243: a 4 px control radius, the icon 
 });
 
 describe('the selection mark (base.css 1138-1139)', () => {
+  it("is a 16 px box with the radius of a control, the content surface's cover and the raised edge when off", () => {
+    expect(rule('.check::before')).toMatchObject({
+      width: '16px',
+      height: '16px',
+      border: '1px solid var(--ov-border-raised)',
+      'border-radius': 'var(--ov-radius-control)',
+      'background-color': 'var(--ov-surface-content-cover)',
+    });
+  });
   it('is painted with the disabled roles, as the Checkbox part paints its own, when the selection cannot be used: no hover, no opacity, and the box keeps its size', () => {
     expect(rule(".check[aria-disabled='true']")).toMatchObject({ cursor: 'default' });
     // One convention, the Checkbox part's: the hover rule leaves the unavailable box out, and nothing overrides it back.
@@ -248,5 +263,13 @@ describe('the selection mark (base.css 1138-1139)', () => {
             'height' in entry.declarations),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('the shade at an edge that has columns behind it', () => {
+  it('is fainter on a light theme, where the same ink is a hard band', () => {
+    expect(rule('.shade').opacity).toBe(
+      'var(--_ov-plugin-default-light, 0.12) var(--_ov-plugin-default-dark, 0.35)',
+    );
   });
 });

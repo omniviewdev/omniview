@@ -251,6 +251,19 @@ const css = await readFile(path.join(import.meta.dirname, 'StaleIndicator.module
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the StaleIndicator stylesheet', () => {
+  it('is a box of the control height with the glyph centred, so that it sits in a lane beside the icon commands, and it never shrinks', () => {
+    expect(rule('.root')).toMatchObject({
+      display: 'inline-grid',
+      'place-items': 'center',
+      'inline-size': 'var(--ov-control-height)',
+      'block-size': 'var(--ov-control-height)',
+      'flex-shrink': '0',
+    });
+  });
+
+  it("has the radius of a control, so that its focus ring is the shape of the icon commands' beside it", () => {
+    expect(rule('.root')).toMatchObject({ 'border-radius': 'var(--ov-radius-control)' });
+  });
   it('is no command: no fill, no border, no hover, and the ordinary pointer', () => {
     const declared = Object.keys(rule('.root'));
     for (const property of ['background', 'background-color', 'border', 'color']) {

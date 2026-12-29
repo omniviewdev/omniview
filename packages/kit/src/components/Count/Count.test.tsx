@@ -3,6 +3,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Count, type CountProps } from './Count';
 
 const box = (container: HTMLElement) =>
@@ -74,6 +75,12 @@ describe('Count', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Count.module.css'), 'utf8');
 
 describe('the Count stylesheet', () => {
+  it('paints from tokens: a quiet overlay that reads on any surface, the plain text colour, and a subtle edge that the high contrast themes show', () => {
+    const rule = declarationsOf(css, '.root');
+    expect(rule['background-color']).toBe('var(--ov-hover-toolbar)');
+    expect(rule.color).toBe('var(--ov-fg)');
+    expect(rule.border).toBe('1px solid var(--ov-border-subtle)');
+  });
   it('has no opacity and no colour of its own', () => {
     expect(css).not.toMatch(/opacity\s*:/);
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/iu);

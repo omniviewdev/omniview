@@ -147,6 +147,16 @@ describe('Picture', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Picture.module.css'), 'utf8');
 
 describe('the Picture stylesheet', () => {
+  it('shows the picture whole, or its top left corner; it cannot be squeezed and its words start at the first', () => {
+    expect(declarationsOf(css, '.image')['object-fit']).toBe('contain');
+    expect(declarationsOf(css, ".root[data-ov-crop='wide'] > .image")).toMatchObject({
+      'object-fit': 'cover',
+      'object-position': 'top left',
+    });
+    expect(declarationsOf(css, '.root').overflow).toBe('clip');
+    expect(declarationsOf(css, '.missing')['justify-content']).toBe('safe center');
+    expect(declarationsOf(css, '.open:focus-visible').outline).toContain('2px solid');
+  });
   it('takes the size of the box from the caller, with the file out of the flow', () => {
     expect(declarationsOf(css, '.root')['aspect-ratio']).toBe('var(--_width) / var(--_height)');
     expect(declarationsOf(css, ".root[data-ov-crop='wide']")['aspect-ratio']).toBe('16 / 10');

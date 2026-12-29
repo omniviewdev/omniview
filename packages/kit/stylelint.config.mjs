@@ -135,7 +135,7 @@ export default {
     },
     {
       // Every stylesheet of a part writes into the components layer (the examples below write into the plugin layer).
-      files: ['src/**/*.module.css'],
+      files: ['src/**/*.module.css', 'src/components/**/*.css'],
       rules: { 'ov/components-layer': true },
     },
     {

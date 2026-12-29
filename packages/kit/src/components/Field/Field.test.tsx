@@ -1218,6 +1218,21 @@ describe('the Field stylesheet', () => {
     expect(rule(".root[data-ov-unavailable='true'] > .label").color).toBe('var(--ov-fg-muted)');
   });
 
+  it('reserves the lane: one line of 12/16 muted text with a 16 px glyph slot, clipped to one line', () => {
+    const laneRule = rule('.lane');
+    expect(laneRule.display).toBe('flex');
+    expect(laneRule.height).toBe('var(--ov-lh-16)');
+    expect(laneRule['align-items']).toBe('center');
+    expect(laneRule.gap).toBe('var(--ov-spacing-4)');
+    expect(laneRule.color).toBe('var(--ov-fg-muted)');
+    expect(laneRule['font-size']).toBe('var(--ov-fs-12)');
+    expect(laneRule['line-height']).toBe('var(--ov-lh-16)');
+    const text = rule('.message');
+    expect(text['white-space']).toBe('nowrap');
+    expect(text['text-overflow']).toBe('ellipsis');
+    expect(text.overflow).toBe('hidden');
+  });
+
   it('reveals the loader after a second by the stylesheet (nothing is added to the page then), turns it, and holds it still under reduced motion', () => {
     const loader = ".lane > svg[data-ov-busy='true']";
     expect(rule(loader)).toMatchObject({

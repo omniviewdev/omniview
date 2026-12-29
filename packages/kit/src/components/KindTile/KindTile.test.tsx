@@ -301,6 +301,28 @@ const css = await readFile(path.join(import.meta.dirname, 'KindTile.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the KindTile stylesheet', () => {
+  it('lays nothing out that its art or its badge could change: a placed root, a positioned badge, fixed boxes for art', () => {
+    expect(rule('.root').position).toBe('relative');
+    expect(rule('.badge')).toMatchObject({
+      position: 'absolute',
+      'inset-block-end': '-2px',
+      'inset-inline-end': '-2px',
+      width: '8px',
+      height: '8px',
+      'box-sizing': 'content-box',
+      border: '1px solid var(--ov-surface-content-cover)',
+      'pointer-events': 'none',
+    });
+    expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });
+    expect(rule(".mask[data-ov-size='16']")).toEqual({ width: '16px', height: '16px' });
+    expect(rule(".mask[data-ov-size='20']")).toEqual({ width: '20px', height: '20px' });
+    expect(rule(".mask[data-ov-size='24']")).toEqual({ width: '24px', height: '24px' });
+    expect(rule('.mask')).toMatchObject({
+      'background-color': 'var(--_tone)',
+      'mask-image': 'var(--_mask, none)',
+      'mask-size': 'contain',
+    });
+  });
   it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
     expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');
