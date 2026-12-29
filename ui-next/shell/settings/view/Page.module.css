@@ -93,6 +93,14 @@
     min-block-size: 0;
   }
 
+  /* What stands for a page that was lost: off the rule under the title, also where the slot has no space of its own. */
+  .lost {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    padding-block-start: var(--ov-spacing-12);
+  }
+
   .aside {
     display: flex;
     align-items: center;
