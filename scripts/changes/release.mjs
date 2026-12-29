@@ -152,10 +152,10 @@ export function unfinished({ version, headline, summary, why, changes }) {
   return out;
 }
 
-/** The address of a picture that is in the repository at the tag, if its bytes are those the change names. */
+/** The address of a picture that is in the repository at the tag, if its bytes are those the change names. A candidate has the pictures of its release. */
 export function pictureInTag(root, version) {
   return ({ file, sha256 }) => {
-    const path = `.github/release-notes/v${version}/${file}`;
+    const path = `.github/release-notes/v${version.split('-')[0]}/${file}`;
     if (!existsSync(join(root, path))) return undefined;
     const same = createHash('sha256')
       .update(readFileSync(join(root, path)))
@@ -373,7 +373,7 @@ export function ready(root, version) {
       : []),
     ...lost.map(
       ({ id, media }) =>
-        `${id}: ${media.file} is not in .github/release-notes/v${version}/ with the bytes that the file names.`,
+        `${id}: ${media.file} is not in .github/release-notes/v${version.split('-')[0]}/ with the bytes that the file names.`,
     ),
     ...(isRelease(version) ? unfinished(release) : []),
     ...(written === notes(root, version)

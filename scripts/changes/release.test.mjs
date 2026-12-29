@@ -1,6 +1,7 @@
 // A release from the change files: the document, the notes and the folders.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -602,6 +603,22 @@ test('a pre-release tells what waits and moves nothing', () => {
   assert.match(text, /compare\/v0\.37\.0\.\.\.v0\.38\.0-rc\.1/);
   assert.equal(existsSync(at('.changes/0.38.0-rc.1')), false);
   assert.match(run('prepare', '0.38.0').said, /1 changes since 0\.37\.0/);
+});
+
+test('a candidate shows the pictures of its release, and its tag can go out', () => {
+  const { root, write, commit, run } = repository();
+  const bytes = 'a picture';
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  write('.github/release-notes/v0.38.0/search.webp', bytes);
+  const media = `search.webp 1500x900 ${bytes.length} sha256:${hash}`;
+  write('.changes/next/search.md', change({ highlight: 1, media, alt: 'Results' }));
+  assert.equal(run('prepare', '0.38.0-rc.1').status, 0, run('prepare', '0.38.0-rc.1').said);
+  commit('chore: 0.38.0-rc.1');
+  assert.deepEqual(ready(root, '0.38.0-rc.1'), []);
+  assert.match(
+    notes(root, '0.38.0-rc.1'),
+    /\/v0\.38\.0-rc\.1\/\.github\/release-notes\/v0\.38\.0\/search\.webp/,
+  );
 });
 
 test('versions that are none, or that have nothing before them, make no release', () => {

@@ -105,7 +105,7 @@ From 0.38 on, the file is made from the change files:
 2. Write what it asks for: a headline, a summary and the highlights. Edit the change files, not the notes, and run `node scripts/changes.mjs notes 0.38.0` again. If a fix comes after that, run `prepare` again: it adds what waits. The tag goes out once `node scripts/changes.mjs ready 0.38.0` says so.
 3. After the release, run `git fetch origin --tags` and `node scripts/changes.mjs settle 0.38.0` on `main`. It brings the folder back from the tag, and takes what the release told out of `.changes/next/`.
 
-A patch is made the same way on the branch of its minor release: cherry-pick each fix from `main` with its change file, then `prepare 0.38.1`. For a pre-release, `prepare 0.38.0-rc.1` writes notes of what waits and moves nothing.
+A patch is made the same way on the branch of its minor release: cherry-pick each fix from `main` with its change file, then `prepare 0.38.1`. For a pre-release, `prepare 0.38.0-rc.1` writes notes of what waits and moves nothing; its pictures are those of 0.38.0. Commit the notes before you tag: the tag is checked as that of a release is.
 
 The rules for the words are the same in a change file:
 
