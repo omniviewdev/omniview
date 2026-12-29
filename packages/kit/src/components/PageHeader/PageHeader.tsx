@@ -26,9 +26,16 @@ import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { Facts } from './Facts';
 import { laneMode } from './lane';
-import { HeaderLine, useLinePlace } from './line';
+import { HeaderLine, Turn, useLinePlace } from './line';
 import line from './line.module.css';
-import { LAST_GROUP, lineItems, overflowItems, withAdded, type OverflowEntry } from './overflow';
+import {
+  LAST_GROUP,
+  lineItems,
+  overflowItems,
+  withAdded,
+  type LineEntry,
+  type OverflowEntry,
+} from './overflow';
 import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
@@ -335,7 +342,7 @@ function Live({
 
 type OverflowProps = {
   readonly title: string;
-  readonly entries: readonly OverflowEntry[];
+  readonly entries: readonly LineEntry[];
   readonly visible: ReadonlySet<string>;
   readonly extend: PageHeaderProps['extendMenu'];
   readonly menuRevision: PageHeaderProps['menuRevision'];
@@ -431,10 +438,6 @@ const hasTargets = (
   command.menu !== undefined && command.menu.length > 0;
 
 const NO_TARGETS: readonly MenuItem[] = [];
-
-/** The danger command as an entry of the menu: the last of it. One that acts on one of several targets opens them. */
-const dangerEntry = (entry: OverflowEntry): OverflowEntry =>
-  entry.items === undefined ? { ...entry, destructive: true } : { ...entry, separatorBefore: true };
 
 /** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
 function Labelled({
@@ -553,6 +556,8 @@ export function PageHeader({
   const Heading = HEADINGS[level - 1] ?? 'h1';
   // An open overflow menu keeps its trigger, also while a newer version of the page has nothing for it.
   const [overflowOpen, setOverflowOpen] = useState(false);
+  // Whether the commands had the focus as the work took their place in the line, or the other way round.
+  const passed = useRef(false);
 
   const primary = commands?.primary;
   const danger = commands?.danger;
@@ -684,10 +689,12 @@ export function PageHeader({
       [primary, utility].flatMap((command) => (command === undefined ? [] : [command.id])),
     );
     const named = new Set([...secondary, danger].flatMap((command) => command?.id ?? []));
-    const all: OverflowEntry[] = [
+    const all: LineEntry[] = [
       ...secondary.map(inMenu),
       ...entries.slice(moved.length).filter((entry) => !named.has(entry.id)),
-      ...(danger === undefined || danger.gone === true ? [] : [dangerEntry(inMenu(danger))]),
+      ...(danger === undefined || danger.gone === true
+        ? []
+        : [{ ...inMenu(danger), destructive: true as const }]),
     ];
     const more =
       all.some((entry) => !buttons.has(entry.id)) || extendMenu?.present === true || overflowOpen;
@@ -725,11 +732,11 @@ export function PageHeader({
               </span>
               {readAt === undefined ? null : <ReadMark at={readAt} />}
               {runs ? (
-                <div className={line.operation}>
+                <Turn key="work" passedRef={passed} label={operation.title}>
                   <PageOperationView operation={operation} />
-                </div>
+                </Turn>
               ) : (
-                <>
+                <Turn key="commands" passedRef={passed}>
                   {primary === undefined ? null : (
                     <Labelled
                       command={{ ...holding(primary), tipReason: true }}
@@ -739,7 +746,7 @@ export function PageHeader({
                     />
                   )}
                   {liveControl}
-                </>
+                </Turn>
               )}
               {refresh}
               {more ? (

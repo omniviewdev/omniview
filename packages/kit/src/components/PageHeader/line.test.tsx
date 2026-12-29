@@ -7,7 +7,8 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataView } from '../DataView';
 import { MenuHost } from '../Menu';
@@ -505,5 +506,204 @@ describe('no command is lost', () => {
       return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ before, after }];
     });
     expect(different).toEqual([]);
+  });
+});
+
+describe('a frame whose parts come and go', () => {
+  const Typed = () => {
+    const [text, setText] = useState('');
+    return (
+      <input
+        type="search"
+        aria-label="Search items"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+        }}
+      />
+    );
+  };
+  const field = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search items' });
+  const listOf = (header: ReactNode, toolbar: ReactNode) =>
+    under(
+      <DataView<{ id: string }>
+        label="Items"
+        header={header}
+        toolbar={toolbar}
+        table={{ rows: [], getRowKey: ({ id }) => id, columns: [] }}
+        footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
+      />,
+    );
+  const search = (
+    <WorkspaceToolbar label="Search">
+      <Typed />
+    </WorkspaceToolbar>
+  );
+
+  it('keeps what is typed in a toolbar, and the focus, when its header comes and goes', () => {
+    const { rerender } = render(listOf(undefined, search));
+    const before = field();
+    before.focus();
+    fireEvent.change(before, { target: { value: 'ord' } });
+    for (const header of [<PageHeader key="h" title="Items" />, undefined]) {
+      rerender(listOf(header, search));
+      expect(field()).toBe(before);
+      expect(field().value).toBe('ord');
+      expect(document.activeElement).toBe(before);
+    }
+  });
+
+  it('keeps the commands of a header, and the focus, when its toolbar comes', () => {
+    const header = (
+      <PageHeader title="Items" commands={{ utility: command('refresh', 'Refresh') }} />
+    );
+    const { rerender } = render(listOf(header, undefined));
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    refresh.focus();
+    rerender(listOf(header, search));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBe(refresh);
+    expect(document.activeElement).toBe(refresh);
+  });
+
+  it('keeps the section and the tabs of an object when its header comes', () => {
+    const framed = (header: ReactNode) =>
+      under(
+        <ViewFrame
+          label="Item content"
+          header={header}
+          tabs={
+            <Tabs
+              label="Sections"
+              id="late"
+              selected="a"
+              onSelect={noop}
+              tabs={[{ id: 'a', label: 'Overview' }]}
+            />
+          }
+        >
+          <Typed />
+        </ViewFrame>,
+      );
+    const { rerender } = render(framed(undefined));
+    const [before, tab] = [field(), screen.getByRole('tab', { name: 'Overview' })];
+    before.focus();
+    rerender(framed(<PageHeader title="orders-api" />));
+    expect(field()).toBe(before);
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBe(tab);
+    expect(document.activeElement).toBe(before);
+  });
+
+  it.each([
+    ['of a list', (header: ReactNode) => listOf(header, search), 'searchbox'],
+    [
+      'of an object',
+      (header: ReactNode) =>
+        under(
+          <ViewFrame
+            label="Item content"
+            header={header}
+            tabs={
+              <Tabs
+                label="Sections"
+                id="own"
+                selected="a"
+                onSelect={noop}
+                tabs={[{ id: 'a', label: 'Overview' }]}
+              />
+            }
+          />,
+        ),
+      'tab',
+    ],
+  ] as const)(
+    'is as ever for a header of a page’s own %s: before the rest, and no line',
+    (_name, page, role) => {
+      render(page(<strong>Mine</strong>));
+      expect(document.querySelector('[data-ov-line]')).toBeNull();
+      expect(
+        screen.getByText('Mine').compareDocumentPosition(screen.getByRole(role)) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
+    },
+  );
+});
+
+describe('the focus when work starts from the line', () => {
+  const work = { title: 'Upgrade orders-api', text: 'Upgrading' };
+  it.each(FRAMES)('goes from the command to the work and back, in %s', (_name, page) => {
+    const commands = { primary: command('upgrade', 'Upgrade') };
+    const { rerender } = render(under(page({ commands, operation: null })));
+    screen.getByRole('button', { name: 'Upgrade' }).focus();
+    rerender(under(page({ commands, operation: { ...work, state: 'running' } })));
+    const focused = document.activeElement;
+    expect(focused).toBe(screen.getByRole('group', { name: work.title }));
+    expect(focused?.matches('article, article *')).toBe(false);
+    rerender(under(page({ commands, operation: null })));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Upgrade' }));
+  });
+
+  it('stays where the person is', () => {
+    const page = (running: boolean) =>
+      under(
+        <>
+          <input aria-label="Elsewhere" />
+          {list({
+            commands: { primary: command('upgrade', 'Upgrade') },
+            operation: running ? { ...work, state: 'running' } : null,
+          })}
+        </>,
+      );
+    const { rerender } = render(page(false));
+    const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
+    elsewhere.focus();
+    rerender(page(true));
+    rerender(page(false));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+describe('the small things of a line', () => {
+  it('a header is drawn on a server, where nothing asks for a line', () => {
+    expect(renderToString(<PageHeader title="orders-api" />)).toContain('orders-api');
+  });
+
+  it('leaves no empty header behind', () => {
+    render(under(object({ commands: { utility: command('refresh', 'Refresh') } })));
+    for (const header of document.querySelectorAll('header')) {
+      expect(header.textContent).not.toBe('');
+    }
+  });
+
+  it('has a Delete with targets last too, and its targets destroy', () => {
+    const target = { kind: 'action' as const, id: 'a', label: 'orders-api-a', onSelect: noop };
+    render(
+      under(
+        list({
+          commands: {
+            secondary: [command('one', 'One')],
+            danger: command('delete', 'Delete', { menu: [target] }),
+          },
+          extendMenu: {
+            present: true,
+            items: () => [{ kind: 'action', id: 'plus', label: 'Added', onSelect: noop }],
+          },
+        }),
+      ),
+    );
+    expect(menu('Items')).toEqual(['One', 'Added', 'Delete']);
+    expect(
+      screen
+        .getByRole('menuitem', { name: 'Delete', hidden: true })
+        .getAttribute('aria-description'),
+    ).toBe('Destructive action');
+  });
+
+  it('cuts a name between characters, never inside one', () => {
+    const family = '👩‍👩‍👧‍👦';
+    render(under(object({ title: `orders-api-of-the-${family}12` })));
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect([...heading.children].some(({ textContent }) => textContent.includes(family))).toBe(
+      true,
+    );
   });
 });

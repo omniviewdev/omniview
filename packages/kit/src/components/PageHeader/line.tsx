@@ -5,9 +5,11 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
@@ -26,7 +28,11 @@ type Seats = {
   readonly at: Readonly<Record<SeatName, HTMLElement>>;
   /** The line has the name of the page: elsewhere the tab says it, and the heading is read and not drawn. */
   readonly named: boolean;
-  /** The header that has the seats: the first that is there. */
+  readonly hold: Hold;
+};
+
+/** Who has the seats: the first header that is there. */
+type Hold = {
   readonly holder: () => symbol | undefined;
   readonly take: (header: symbol) => void;
   readonly leave: (header: symbol) => void;
@@ -67,30 +73,24 @@ export function NoPageLine({ children }: { readonly children?: ReactNode }) {
   return <Lined value={null}>{children}</Lined>;
 }
 
-/** The seats of a frame that has a header, under a `PageLineProvider`; `null` where the frame is drawn as ever. */
-export function useFrameSeats(named: boolean, offered: boolean): Seats | null {
-  const on = useContext(Lined) !== null && offered;
-  return useMemo(() => {
-    if (!on) {
-      return null;
-    }
+const seat = () => {
+  const element = document.createElement('div');
+  element.className = styles.seat ?? '';
+  return element;
+};
 
-    const seat = () => {
-      const element = document.createElement('div');
-      element.className = styles.seat ?? '';
-      return element;
-    };
-    let taken: symbol | undefined;
-    const heard = new Set<() => void>();
-    const give = (header: symbol | undefined) => {
-      taken = header;
-      for (const listener of heard) {
-        listener();
-      }
-    };
-    return {
-      at: { start: seat(), facts: seat(), end: seat(), lead: seat() },
-      named,
+function newSeats(): Omit<Seats, 'named'> {
+  let taken: symbol | undefined;
+  const heard = new Set<() => void>();
+  const give = (header: symbol | undefined) => {
+    taken = header;
+    for (const listener of heard) {
+      listener();
+    }
+  };
+  return {
+    at: { start: seat(), facts: seat(), end: seat(), lead: seat() },
+    hold: {
       holder: () => taken,
       take: (header) => {
         if (taken === undefined) {
@@ -103,12 +103,46 @@ export function useFrameSeats(named: boolean, offered: boolean): Seats | null {
         }
       },
       subscribe: (listener) => addListener(heard, listener),
-    };
-  }, [on, named]);
+    },
+  };
 }
 
-/** What a frame draws itself and its content in. */
-export const SeatsProvider = FrameSeats;
+/**
+ * The seats of a frame under a `PageLineProvider`; `null` where the frame is drawn as ever.
+ * The frame has them whether a header is there or not, so that nothing in it is made anew when one comes or goes: only `held` changes, and with it how the frame looks.
+ */
+export function useFrameSeats(named: boolean): {
+  readonly seats: Seats | null;
+  /** A page's header is in the seats. One of the page's own making takes none, and the frame looks as ever. */
+  readonly held: boolean;
+} {
+  const on = useContext(Lined) !== null;
+  const own = useMemo(() => (on ? newSeats() : null), [on]);
+  const [held, setHeld] = useState(false);
+  // A header takes the seats in its own layout effect, which runs before this one: the frame is right before the first paint.
+  useLayoutEffect(() => {
+    const read = () => {
+      setHeld(own?.hold.holder() !== undefined);
+    };
+    read();
+    return own?.hold.subscribe(read);
+  }, [own]);
+  return { seats: useMemo(() => own && { ...own, named }, [own, named]), held };
+}
+
+/** What a frame draws itself in under a `PageLineProvider`, always: its seats are for the header it was given and for a header in its content that waits for them. A frame with no header offers none, and one in its content is where it would be without the frame. */
+export function Seated({
+  seats,
+  offered,
+  children,
+}: {
+  readonly seats: Seats | null;
+  readonly offered: boolean;
+  readonly children: ReactNode;
+}) {
+  const outer = useContext(FrameSeats);
+  return <FrameSeats value={offered ? seats : outer}>{children}</FrameSeats>;
+}
 
 /** What the host puts first in the line of a list. */
 export function BeforeList() {
@@ -137,18 +171,23 @@ export function useLinePlace(level: number): LinePlace | undefined {
   const lined = useContext(Lined) !== null && level === 1;
   const seats = useContext(FrameSeats);
   const [me] = useState(() => Symbol('header'));
-  const holder = useSyncExternalStore(seats?.subscribe ?? NEVER, () => seats?.holder());
+  const hold = seats?.hold;
+  const holder = useSyncExternalStore(
+    hold?.subscribe ?? NEVER,
+    () => hold?.holder(),
+    () => undefined,
+  );
   // Taken before the paint: a second header is never seen in the seats of the first.
   useLayoutEffect(() => {
     if (lined) {
-      seats?.take(me);
+      hold?.take(me);
     }
-  }, [lined, seats, me, holder]);
+  }, [lined, hold, me, holder]);
   useLayoutEffect(
     () => () => {
-      seats?.leave(me);
+      hold?.leave(me);
     },
-    [lined, seats, me],
+    [lined, hold, me],
   );
   const late = lined && holder !== undefined && holder !== me;
   useEffect(() => {
@@ -174,22 +213,27 @@ const useWide = (): boolean =>
       };
     }, []),
     () => query()?.matches === true,
+    () => false,
   );
 
 /** The end of a name that stays when the name is cut: two names are often the same but for their end. */
 const TAIL = 8;
+const characters = new Intl.Segmenter();
 
 function Name({ title }: { readonly title: string }) {
-  if (title.length <= TAIL * 2) {
+  // Between two characters as a person sees them: one can be many code units.
+  const starts = Array.from(characters.segment(title), ({ index }) => index);
+  if (starts.length <= TAIL * 2) {
     return <span className={styles.head}>{title}</span>;
   }
 
+  const cut = starts.at(-TAIL);
   return (
     <>
       <span className={styles.head} data-ov-cut="">
-        {title.slice(0, -TAIL)}
+        {title.slice(0, cut)}
       </span>
-      <span className={styles.tail}>{title.slice(-TAIL)}</span>
+      <span className={styles.tail}>{title.slice(cut)}</span>
     </>
   );
 }
@@ -237,6 +281,43 @@ function Way({ path }: { readonly path: readonly PageHeaderCrumb[] }) {
   );
 }
 
+/** One of two that stand in one place of the line, by turns: the commands, and the work that one of them started. The focus goes from the one to the other instead of to nothing. The work is focused as a whole, beside its record and not in it: a record that ended does not clear while the focus is in it. */
+export function Turn({
+  passedRef,
+  label,
+  children,
+}: {
+  /** Whether the one that leaves had the focus. */
+  readonly passedRef: RefObject<boolean>;
+  /** The name of the work; the commands have none. */
+  readonly label?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const work = label !== undefined;
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (passedRef.current) {
+      passedRef.current = false;
+      (work ? element : element?.querySelector('button'))?.focus({ preventScroll: true });
+    }
+
+    // Before the element leaves the document.
+    return () => {
+      passedRef.current = element?.contains(element.ownerDocument.activeElement) === true;
+    };
+  }, [passedRef, work]);
+  return work ? (
+    <div ref={box} className={styles.operation} role="group" aria-label={label} tabIndex={-1}>
+      {children}
+    </div>
+  ) : (
+    <div ref={box} className={styles.turn}>
+      {children}
+    </div>
+  );
+}
+
 export type HeaderLineProps = {
   readonly place: LinePlace;
   readonly attributes: DataAttributes;
@@ -267,13 +348,11 @@ export function HeaderLine({
 }: HeaderLineProps) {
   const wide = useWide();
   const named = seats === null || seats.named;
-  const end = named ? (
+  const end = (
     <>
-      <BeforeList />
+      {named ? <BeforeList /> : null}
       {commands}
     </>
-  ) : (
-    commands
   );
   const shown = useContext(Lined)?.said !== title && named;
   const heading = (
@@ -336,12 +415,12 @@ export function HeaderLine({
   }
 
   return (
-    <header {...dataAttributes(attributes)} className={styles.away} data-ov-line="">
+    <div {...dataAttributes(attributes)} className={styles.away} data-ov-line="">
       {named ? null : heading}
       {createPortal(start, seats.at.start)}
       {createPortal(inLine ? facts : null, seats.at.facts)}
       {createPortal(end, seats.at.end)}
       {createPortal(lead, seats.at.lead)}
-    </header>
+    </div>
   );
 }

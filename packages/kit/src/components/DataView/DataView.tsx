@@ -6,9 +6,10 @@ import { CollectionFooter, type CollectionFooterProps } from '../CollectionFoote
 import { useSelectionHold } from '../CollectionFooter/selectionHold';
 import { DataTable, type DataTableProps } from '../DataTable';
 import type { FormAction } from '../FormActions';
-import { BeforeList, Seat, SeatsProvider, useFrameSeats } from '../PageHeader/line';
+import { BeforeList, Seat, Seated, useFrameSeats } from '../PageHeader/line';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
 import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
+import line from '../PageHeader/line.module.css';
 import styles from './DataView.module.css';
 import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
 
@@ -231,10 +232,9 @@ export function DataView<TRow>({
   // The footer leaves with the selection when the pane draws none, and takes its focused control with it, before it could hand the focus on: the pane does.
   const hold = useSelectionHold(root, holding, footer.selection?.onFocusLost, footless);
 
-  const seats = useFrameSeats(
-    false,
-    header != null && (toolbar != null || quickFilters !== undefined),
-  );
+  // With nothing in the lane but the header, the line says the name itself.
+  const alone = toolbar == null && quickFilters === undefined;
+  const { seats, held } = useFrameSeats(alone);
   const lanes = (
     <>
       {quickFilters === undefined ? null : (
@@ -260,7 +260,7 @@ export function DataView<TRow>({
       )}
     </>
   );
-  const view = (
+  const frame = (
     <div
       {...dataAttributes(rest)}
       ref={root}
@@ -272,11 +272,7 @@ export function DataView<TRow>({
       onBlur={hold.onBlur}
     >
       {hasHeader ? (
-        <div
-          className={styles.header}
-          data-ov-part="header"
-          data-ov-line={seats === null ? undefined : ''}
-        >
+        <div className={styles.header} data-ov-part="header" data-ov-line={held ? '' : undefined}>
           {header == null ? null : (
             <div className={styles.top} data-ov-block="top">
               {header}
@@ -286,9 +282,14 @@ export function DataView<TRow>({
             lanes
           ) : (
             <>
-              <div className={styles.lane} data-ov-part="page-line">
-                <BeforeList />
+              <div
+                className={held ? (alone ? line.line : styles.lane) : styles.free}
+                data-ov-part={held ? 'page-line' : undefined}
+              >
+                {held && !alone ? <BeforeList /> : null}
+                <Seat seats={seats} name="start" />
                 {lanes}
+                <Seat seats={seats} name="facts" />
                 <Seat seats={seats} name="end" />
               </div>
               <Seat seats={seats} name="lead" />
@@ -355,5 +356,11 @@ export function DataView<TRow>({
       )}
     </div>
   );
-  return seats === null ? view : <SeatsProvider value={seats}>{view}</SeatsProvider>;
+  return seats === null ? (
+    frame
+  ) : (
+    <Seated seats={seats} offered={header != null}>
+      {frame}
+    </Seated>
+  );
 }
