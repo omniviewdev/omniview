@@ -125,6 +125,7 @@ function TableOf<TRow>({
       rowButtons={table.rowButtons}
       pending={pending}
       pendingRows={table.pendingRows}
+      current={table.current}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
       onDrawnRows={table.onDrawnRows}

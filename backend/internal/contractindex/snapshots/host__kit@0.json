@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 73,
+  "revision": 74,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:4179659e9106e3ce79bae31507cea82fe268d593c537aeab76752fb97d907bad",
+  "digest": "sha256:9f85d8435b42096cc6e5a98aa6daff6141e8303c4bfa09d4de5ced4484c5b36c",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5950,6 +5950,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.current",
+      "since": 74
+    },
+    {
       "key": "member:DataTableProps.getRowKey",
       "since": 0
     },
@@ -6196,6 +6200,10 @@
     {
       "key": "member:DataViewProps.table.columns",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.current",
+      "since": 74
     },
     {
       "key": "member:DataViewProps.table.getRowKey",
@@ -14962,6 +14970,18 @@
       "since": 60
     },
     {
+      "key": "member:SectionCardProps.status",
+      "since": 74
+    },
+    {
+      "key": "member:SectionCardProps.status.label",
+      "since": 74
+    },
+    {
+      "key": "member:SectionCardProps.status.role",
+      "since": 74
+    },
+    {
       "key": "member:SectionCardProps.title",
       "since": 0
     },
@@ -17304,6 +17324,10 @@
     {
       "key": "member:TimelineRow.value",
       "since": 0
+    },
+    {
+      "key": "member:TimelineRow.valueTip",
+      "since": 74
     },
     {
       "key": "member:TimelineRow.visual",

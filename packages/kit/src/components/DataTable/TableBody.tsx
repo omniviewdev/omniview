@@ -41,6 +41,7 @@ type BodyProps<TRow> = {
   /** Draw placeholder rows in place of rows (`DataTableProps.pending`). */
   readonly placeholder: boolean;
   readonly placeholderRows: number | undefined;
+  readonly current: string | undefined;
   /** The lines of a nested table, those of `rows`, with what each says of its place. */
   readonly nest: ReadonlyArray<NestEntry<TRow>> | undefined;
   /** The column that draws a nested table's chevron and indent; -1 in a flat one. */
@@ -71,6 +72,7 @@ export function TableBody<TRow>({
   span,
   placeholder,
   placeholderRows = PLACEHOLDER_ROWS,
+  current,
   nest,
   identity,
   onClick,
@@ -159,6 +161,7 @@ export function TableBody<TRow>({
             row={row.original}
             index={index}
             selected={selection === undefined ? undefined : selection.selected.has(row.id)}
+            current={row.id === current ? true : undefined}
             selectLabel={selection === undefined ? '' : selection.label(row.original)}
             selectReason={reason}
             selectReasonId={reasonId}
