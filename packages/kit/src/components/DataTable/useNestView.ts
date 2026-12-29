@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { press, toggled } from '../../tree/tree';
 import type { NestEntry } from './useNestRows';
-import { controlsOf, focusAcross } from './useRowArrows';
+import { bringIntoView, controlsOf, focusAcross, rowAt } from './useRowArrows';
 import type { DataTableNest } from './types';
 
 export type NestKeys = {
@@ -13,8 +13,14 @@ export type NestKeys = {
   readonly onRegionKey: (event: KeyboardEvent) => void;
   /** The focus is on its way to the region: no one pressed or tabbed there. */
   readonly parking: boolean;
+  /** The click that is being heard was made by Enter, and is no press on the row. */
+  readonly entering: boolean;
+  /** Focuses the row in a place, as the arrows do. */
+  readonly focusRow: (index: number) => void;
 };
 
+/** The input a heading draws in the place of its name. */
+const NAME_FIELD = '[data-ov-part="heading-field"] input';
 /** How long after the last move of the person's the view is taken to be at rest, in ms. */
 const REST = 200;
 /** The keys that scroll a region or move along its rows. */
@@ -23,7 +29,39 @@ const PAGING = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'E
 type Line = Pick<NestEntry<unknown>, 'id' | 'parent' | 'up'>;
 
 /** Where the person is: a row, the control of it that had the focus (-1: the row itself) and where it stood. */
-type Place = { readonly line: Line; readonly index: number; readonly control: number };
+type Place = {
+  readonly line: Line;
+  readonly index: number;
+  readonly control: number;
+  /** The control is the name field of a heading. */
+  readonly field?: boolean;
+};
+
+/** The place of what is focused or pressed in a row; undefined for anything else. */
+function placeOf(
+  region: Element,
+  target: Element | null,
+  entries: readonly Line[] | undefined,
+): Place | undefined {
+  const row =
+    target !== null && region.contains(target)
+      ? target.closest<HTMLTableRowElement>('tr[data-ov-nest]')
+      : null;
+  const index = Number(row?.getAttribute('data-ov-index'));
+  const line = entries?.[index];
+  if (row === null || line === undefined) {
+    return undefined;
+  }
+
+  // A name field that goes leaves the focus to its heading, and not to the control that then has its place.
+  const field = target!.closest('[data-ov-part="heading-field"]') !== null;
+  return {
+    line,
+    index,
+    control: field ? -1 : controlsOf(row).indexOf(target as HTMLElement),
+    field,
+  };
+}
 
 const same = (a: Line | undefined, b: Line | undefined) =>
   a?.id === b?.id && a?.parent === b?.parent;
@@ -107,12 +145,15 @@ export function useNestView<TRow>(
     order,
     nest,
     activatable,
+    ticks,
   }: {
     readonly rowHeight: number;
     /** Names the sort: a new one is the person's own reorder, and the view stays where it is. */
     readonly order: string;
     readonly nest: DataTableNest<TRow> | undefined;
     readonly activatable: boolean;
+    /** Space ticks a row (`useRowRange`) and is not Enter. */
+    readonly ticks: boolean;
   },
 ): { readonly keysRef: RefObject<NestKeys | undefined>; readonly scrollTopRef: RefObject<number> } {
   const keysRef = useRef<NestKeys | undefined>(undefined);
@@ -125,6 +166,7 @@ export function useNestView<TRow>(
   // A row a key asked for that was not mounted: it takes the focus once the window has followed the scroll.
   const wanted = useRef<Line | undefined>(undefined);
   const parking = useRef(false);
+  const entering = useRef(false);
   // The person is scrolling (a write would also stop a wheel or momentum scroll in WebKit), and the position the table last wrote itself, whose event is not theirs.
   const scrolling = useRef(false);
   const wrote = useRef(-1);
@@ -221,13 +263,9 @@ export function useNestView<TRow>(
 
     const note = (event: Event) => {
       const target = event.target as Element;
-      const row = region.contains(target)
-        ? target.closest<HTMLTableRowElement>('tr[data-ov-nest]')
-        : null;
-      const index = Number(row?.getAttribute('data-ov-index'));
-      const line = last.current?.entries[index];
-      if (row !== null && line !== undefined) {
-        place.current = { line, index, control: controlsOf(row).indexOf(target as HTMLElement) };
+      const at = placeOf(region, target, last.current?.entries);
+      if (at !== undefined) {
+        place.current = at;
         wanted.current = undefined;
         returning.current = undefined;
       } else if (target !== region) {
@@ -292,10 +330,12 @@ export function useNestView<TRow>(
       }
     }
 
-    const drawn = (index: number) =>
-      region.querySelector<HTMLTableRowElement>(
-        `:scope > table > tbody > tr[data-ov-index="${index}"]`,
-      );
+    // A row that moved among the others was given its focus back while the change was made, and was then looked up among the old rows.
+    if (before !== undefined && before.entries !== entries) {
+      place.current = placeOf(region, region.ownerDocument.activeElement, entries) ?? place.current;
+    }
+
+    const drawn = (index: number) => rowAt(region, index);
     const park = () => {
       parking.current = true;
       region.focus({ preventScroll: true });
@@ -315,10 +355,7 @@ export function useNestView<TRow>(
       wanted.current = line;
       place.current = { line, index, control: -1 };
       park();
-      const top = index * rowHeight;
-      const head = region.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-      region.scrollTop =
-        top < region.scrollTop ? top : top + rowHeight + head - region.clientHeight;
+      bringIntoView(region, index, rowHeight);
     };
 
     // The focus follows its place: a row that left the window leaves it on the region, one that is gone on the row that held it.
@@ -334,6 +371,8 @@ export function useNestView<TRow>(
     } else if (held !== undefined && (activeElement === body || activeElement === region)) {
       let index = indexOfLine(entries, held.line);
       let { control } = held;
+      // Who was typing a name has asked for no other row: the region has the focus then, where Enter does nothing and the arrows go on from here.
+      const typing = held.field === true && index < 0;
       if (index < 0) {
         control = -1;
         // The nearest row that held it and is drawn; else the nearest there is, which takes the focus once it is drawn.
@@ -345,7 +384,7 @@ export function useNestView<TRow>(
         }
 
         index = index < 0 ? nearest : index;
-        if (activeElement === body && index >= 0 && drawn(index) === null) {
+        if (!typing && activeElement === body && index >= 0 && drawn(index) === null) {
           returning.current = entries[index];
         }
 
@@ -357,10 +396,14 @@ export function useNestView<TRow>(
       // Only a focus that this change took is given back: one that was parked stays where it is.
       if (activeElement === body) {
         const row = drawn(index);
-        if (row === null) {
+        if (row === null || typing) {
           park();
         } else {
-          (control < 0 ? row : (controlsOf(row)[control] ?? row)).focus({ preventScroll: true });
+          // A name field that only moved with its heading is still there.
+          const field = held.field === true ? row.querySelector<HTMLElement>(NAME_FIELD) : null;
+          (field ?? (control < 0 ? row : (controlsOf(row)[control] ?? row))).focus({
+            preventScroll: true,
+          });
         }
       }
     }
@@ -427,12 +470,14 @@ export function useNestView<TRow>(
         case 'Enter':
         case ' ':
           // On the region these are the browser's: nothing is activated that is not on screen.
-          if (row === null) {
+          if (row === null || (ticks && key === ' ')) {
             return false;
           }
 
           if (activatable) {
+            entering.current = true;
             row.click();
+            entering.current = false;
           } else if (entry.expandable) {
             nest.onOpenChange(toggled(nest.open, entry.id));
           }
@@ -472,6 +517,10 @@ export function useNestView<TRow>(
       get parking() {
         return parking.current;
       },
+      get entering() {
+        return entering.current;
+      },
+      focusRow: goTo,
     };
   });
 

@@ -975,6 +975,36 @@ export type DataTableDirection = 'ascending' | 'descending';
 export type DataTableFit = 'fixed' | 'flex' | 'id';
 
 // @public
+export type DataTableHandle = {
+    readonly reveal: (id: string, options?: {
+        readonly focus?: boolean | undefined;
+    }) => boolean;
+};
+
+// @public
+export type DataTableHeading = {
+    readonly name: string;
+    readonly picture?: ReactNode;
+    readonly to?: LinkTarget | undefined;
+    readonly onOpen?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
+    readonly count?: number | undefined;
+    readonly countLabel?: string | undefined;
+    readonly text?: ReactNode;
+    readonly commands?: ReactNode;
+    readonly field?: DataTableHeadingField | undefined;
+};
+
+// @public
+export type DataTableHeadingField = {
+    readonly label: string;
+    readonly value: string;
+    readonly onChange: (value: string) => void;
+    readonly error?: string | undefined;
+    readonly onConfirm: () => void;
+    readonly onCancel: () => void;
+};
+
+// @public
 export type DataTableLayout = {
     readonly order?: readonly string[] | undefined;
     readonly hidden?: readonly string[] | undefined;
@@ -987,6 +1017,7 @@ export type DataTableNest<TRow> = {
     readonly children: (row: TRow) => readonly TRow[] | 'loading' | undefined;
     readonly open: ReadonlySet<string>;
     readonly onOpenChange: (open: ReadonlySet<string>) => void;
+    readonly heading?: ((row: TRow) => DataTableHeading | undefined) | undefined;
 };
 
 // @public (undocumented)
@@ -1009,17 +1040,20 @@ export type DataTableProps<TRow> = {
     readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
     readonly selection?: DataTableSelection<TRow> | undefined;
     readonly onRowActivate?: ((row: TRow, event: MouseEvent_2<HTMLElement>) => void) | undefined;
-    readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
+    readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined, parent?: TRow) => void) | undefined;
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
-    readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+    readonly rowMenuKey?: ((row: TRow, parent: TRow | undefined) => string) | undefined;
+    readonly rowMenuLabel?: ((row: TRow, parent: TRow | undefined) => string) | undefined;
+    readonly rowMenuShown?: 'always' | 'near' | undefined;
     readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
     readonly pendingRows?: number | undefined;
     readonly current?: string | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
     readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
+    readonly handle?: Ref<DataTableHandle> | undefined;
 } & DataAttributes;
 
 // @public
@@ -1044,6 +1078,10 @@ export type DataTableSelection<TRow> = {
     readonly onToggle: (row: TRow) => void;
     readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
     readonly view?: string | undefined;
+    readonly selectable?: ((row: TRow) => boolean) | undefined;
+    readonly boxes?: 'always' | 'near' | undefined;
+    readonly keys?: 'space' | undefined;
+    readonly press?: 'row' | undefined;
     readonly label: (row: TRow) => string;
     readonly all?: {
         readonly state: boolean | 'mixed';
@@ -7062,7 +7100,7 @@ export type ZoneToggleProps = {
 
 // Warnings were encountered during analysis:
 //
-// dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/DataTable/types.d.ts:70:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PageHeader/PageHeader.d.ts:180:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:55:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:56:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts

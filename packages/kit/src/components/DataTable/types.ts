@@ -1,7 +1,8 @@
-import type { MouseEvent, ReactNode } from 'react';
+import type { MouseEvent, ReactNode, Ref } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
 import type { FacetVisual } from '../FacetLabel';
 import type { IconName } from '../Icon';
+import type { LinkTarget } from '../Link';
 import type { StatusIndicator } from '../Status/roles';
 import type { TextRun } from '../TableFit/sample';
 
@@ -121,6 +122,7 @@ export type DataTableSelection<TRow> = {
   /**
    * Shift took a range of the rows as they are shown: all of them are now `selected`, or none. With the pointer it runs from the last box used to the one now used, and takes what that box would
    * take; with the keys (Shift and an arrow) it grows and shrinks from the row where Shift began. Without it, Shift changes nothing.
+   * The box of a heading (`DataTableNest.heading`) tells the rows below it here, each once: a heading has no box without it. A heading is never one of the rows.
    */
   readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
   /**
@@ -128,7 +130,18 @@ export type DataTableSelection<TRow> = {
    * becomes the start. So does a start that is no longer checked or is not shown, and a range that would now hold a row that was not between its two ends when the start was taken.
    */
   readonly view?: string | undefined;
-  /** The accessible name of a row's checkbox: "Select" and the row's name. */
+  /** Whether a row can be ticked. One that cannot has no box (its place is kept), and Shift, a heading's box and the keys leave it out. Absent: every row can. Keep one function. */
+  readonly selectable?: ((row: TRow) => boolean) | undefined;
+  /**
+   * When a row draws its box. `always` (default), or `near`: under the pointer, with the focus in its row, and on every row once anything is selected; always on a screen without a pointer. Its place
+   * is kept, it is always there for the keyboard and assistive technology, and a press beside it in its cell ticks too. The header's box is always drawn.
+   */
+  readonly boxes?: 'always' | 'near' | undefined;
+  /** `space`: Space ticks the focused row (a row of a nested table, or the row of a focused link), and on a heading what is below it. Enter goes on activating. Absent: in a nested table Space does what Enter does. */
+  readonly keys?: 'space' | undefined;
+  /** `row`: once anything is selected, a press anywhere on a row ticks it, and `onRowActivate` hears Enter only. A control in the row keeps its press, and a heading folds. */
+  readonly press?: 'row' | undefined;
+  /** The accessible name of a row's checkbox: "Select" and the row's name. A heading's box is named by it too. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */
   readonly all?:
@@ -167,6 +180,43 @@ export type DataTableRowButtons<TRow> = {
   readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
 };
 
+/** A name field in the place of a heading's name. The caller owns the text. */
+export type DataTableHeadingField = {
+  /** What is typed: the accessible name of the field. */
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  /** Why the name is refused. It stands below the field, over the next row, and is read out. */
+  readonly error?: string | undefined;
+  /** Enter, Tab, or a press elsewhere, in the table or out of it. The two latter do not ask again for a text that was confirmed. The field stays until the caller takes it away. */
+  readonly onConfirm: () => void;
+  /** Escape. */
+  readonly onCancel: () => void;
+};
+
+/** What a heading draws, in this order: its box, the chevron, the picture, the name, the number, the text, and at the end the commands and the row's menu. */
+export type DataTableHeading = {
+  readonly name: string;
+  /** A glyph or a tile of 20 px at most. */
+  readonly picture?: ReactNode;
+  /** The name is a link there. A press on the rest of the heading folds it. */
+  readonly to?: LinkTarget | undefined;
+  /** The name is a button that does this. Ignored with `to`. With neither the name is text, and folds the heading as the rest of it does. */
+  readonly onOpen?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  readonly count?: number | undefined;
+  /** The number with what it counts ("3 connections"): said by assistive technology in place of the bare number. */
+  readonly countLabel?: string | undefined;
+  /** What stands after the number: words, or small parts of one line. It gives way first, cut with an ellipsis. */
+  readonly text?: ReactNode;
+  /** Buttons of the row's height at the end, before the menu's (`rowMenuLabel`), which every heading draws. */
+  readonly commands?: ReactNode;
+  /**
+   * A field in the place of the name. It takes the focus when it comes, with its text selected, and gives it to the heading when it goes. While it is there its row stays mounted wherever the table is scrolled, and a press
+   * elsewhere in the table confirms and does nothing else. A heading that is not in the window draws no field: bring it into view first (`DataTableHandle.reveal`).
+   */
+  readonly field?: DataTableHeadingField | undefined;
+};
+
 /**
  * A table whose rows have rows under them: an outline of levels, one column set. The identity column (the first with `fit: 'id'`, else the
  * first) draws the chevron, the indent and the guides; a cell still gets its row alone, and a column with nothing to say for a level
@@ -192,6 +242,23 @@ export type DataTableNest<TRow> = {
   /** The keys of the open rows. */
   readonly open: ReadonlySet<string>;
   readonly onOpenChange: (open: ReadonlySet<string>) => void;
+  /**
+   * Which rows are headings, and what each draws: one cell over all columns in place of a cell for each. `undefined` for any other row. A press on a heading, and Enter, open or close it; it is never activated or selected.
+   * With a selection that has `onRange` it has a box for all the rows below it, shown or not: ticked, not ticked or mixed, and mixed goes to all.
+   * No column's `cell` is asked for a heading, but `text` and `sortKey` are, as for every row: answer no text and `undefined`, and headings keep the order they are given in. `rowButtons` are not drawn on one.
+   * Keep one function while nothing it says changes: a new one draws the headings in view again.
+   */
+  readonly heading?: ((row: TRow) => DataTableHeading | undefined) | undefined;
+};
+
+/** Moves the table from outside. */
+export type DataTableHandle = {
+  /**
+   * Scrolls the row with this key into view, the table and what it stands in, no further than it must; with `focus` the row takes the focus (in a flat table its first control). Answers whether the row is in view.
+   * False for a row that is not shown (it is in a closed row, or not there: open what holds it, and ask again once that is drawn) and for one that no scroll brings in view (the table is hidden); it then takes no focus.
+   * Of a row that stands in two places the first is meant. What a page lays over the region that scrolls it (a sticky header) is not known here: give that region a `scroll-padding`, or the row may stop under it.
+   */
+  readonly reveal: (id: string, options?: { readonly focus?: boolean | undefined }) => boolean;
 };
 
 export type DataTableProps<TRow> = {
@@ -239,9 +306,11 @@ export type DataTableProps<TRow> = {
    * Reports the row and its existing key when a control takes focus or a mouse press lands in the row.
    * A focus or press elsewhere in the table reports `undefined` for both, except when a dialog restores focus to the region
    * that held a pressed row which is still mounted and unchanged. Leaving the table does not report.
-   * This does not activate or select the row and adds no Tab stops.
+   * This does not activate or select the row and adds no Tab stops. In a nested table `parent` is the row that holds it there, which tells the two places of a row under two headings apart.
    */
-  readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
+  readonly onRowFocus?:
+    | ((row: TRow | undefined, key: string | undefined, parent?: TRow) => void)
+    | undefined;
   /**
    * The caller never changes a row object after giving it: a changed row is a new object and an unchanged row keeps its identity, and sort
    * keys are pure. Then a sparse update costs near-linear sorting work instead of a full sort (about 10 times fewer comparisons).
@@ -256,10 +325,19 @@ export type DataTableProps<TRow> = {
    */
   readonly rowMenu?: string | undefined;
   /**
-   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). Every row draws it, it is a Tab stop, and its column
-   * stays at the end edge while the table scrolls sideways.
+   * With `rowMenu`: what the resolver is given for a row, in place of its `getRowKey`. In a nested table `parent` is the row that holds it there: a row under two headings then says which of the two its menu was opened in.
    */
-  readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+  readonly rowMenuKey?: ((row: TRow, parent: TRow | undefined) => string) | undefined;
+  /**
+   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). Every row draws it, it is a Tab stop, and its column
+   * stays at the end edge while the table scrolls sideways. `parent` is that of `rowMenuKey`.
+   */
+  readonly rowMenuLabel?: ((row: TRow, parent: TRow | undefined) => string) | undefined;
+  /**
+   * With `rowMenuLabel`: when a row draws its button and its `rowButtons`. `always` (default), or `near`: under the pointer, with the focus in its row, while the row is selected and while its menu is open; always on a heading
+   * and on a screen without a pointer. The place is kept, and the buttons are always there for the keyboard and assistive technology.
+   */
+  readonly rowMenuShown?: 'always' | 'near' | undefined;
   /** With `rowMenuLabel`: buttons before the menu's, in the same column, which takes its width from how many there are and never from a row. */
   readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
   /**
@@ -287,4 +365,6 @@ export type DataTableProps<TRow> = {
    * Keep one function: it is told of changes, not of itself.
    */
   readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
+  /** Receives the handle that moves the table from outside. */
+  readonly handle?: Ref<DataTableHandle> | undefined;
 } & DataAttributes;
