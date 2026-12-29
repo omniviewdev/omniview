@@ -2565,6 +2565,18 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(screen.queryByRole('menuitem', { name: 'Copy id' })).toBeNull();
   });
 
+  it('keeps a link, and the focus on it, when its target is written in another key order', () => {
+    const facts = (params: Record<string, string>) => [
+      { text: 'Failed', to: { page: 'list', params } },
+    ];
+    const { rerender } = render(provided(facts({ x: '1', y: '2' })));
+    const link = screen.getByRole('link', { name: 'Failed' });
+    link.focus();
+    rerender(provided(facts({ y: '2', x: '1' })));
+    expect(screen.getByRole('link', { name: 'Failed' })).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,

@@ -19,6 +19,14 @@ const CLICK = {
   altKey: false,
 } as const;
 
+/** A target as one string, whatever order its keys were written in; an array keeps its order. */
+const targetKey = (to: LinkTarget | undefined): string =>
+  JSON.stringify(to, (_key, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+
 /** A linked fact is the fact of its `id`, else of its target, whatever its words say now: a count that changes keeps the same link, and the focus on it. */
 function keysOf(facts: readonly PageHeaderFact[]): string[] {
   const seen = new Map<string, number>();
@@ -27,7 +35,7 @@ function keysOf(facts: readonly PageHeaderFact[]): string[] {
       return `${String(index)}:${fact.text}`;
     }
 
-    const name = fact.id === undefined ? `to:${JSON.stringify(fact.to)}` : `id:${fact.id}`;
+    const name = fact.id === undefined ? `to:${targetKey(fact.to)}` : `id:${fact.id}`;
     const times = seen.get(name) ?? 0;
     seen.set(name, times + 1);
     return `${name}:${String(times)}`;
