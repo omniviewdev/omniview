@@ -1,4 +1,4 @@
-// The submit command and the hook before an agent's push, in throwaway repositories. Run by Repo guard's `scripts/changes` step: it needs Node and Git only.
+// The submit command and the hook before an agent's push, in throwaway repositories. Run by Repo guard's step for changes: it needs Node and Git only.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {

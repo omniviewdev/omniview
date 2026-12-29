@@ -14,6 +14,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readProfile } from './profile.mjs';
+
 const KINDS = ['new', 'improved', 'changed', 'fixed', 'removed', 'deprecated', 'security', 'known'];
 
 // key: [type, allowed values]
@@ -203,7 +205,7 @@ export function lint(entry, areas, pages) {
     out.push('keys are keys, such as "⌘⇧F / Ctrl+Shift+F"');
   if (/[*`]/.test(title)) out.push('title is plain words, with no ** and no `');
   if (/#\d{2,}\b/.test(words))
-    out.push('leave pull request numbers out: people who use Omniview do not know them');
+    out.push('leave pull request numbers out: whoever reads this does not know them');
   if (words.includes('\u2014')) out.push('no em dash');
   if (entry.breaking && !entry.action) out.push('breaking needs action: what the person has to do');
   if (entry.kind === 'removed' && !entry.instead)
@@ -322,7 +324,7 @@ export function load(dir) {
     if (version !== 'next' && !existsSync(about))
       problems.push({
         where: join(dir, version),
-        text: 'was not made by a release: `node scripts/changes.mjs prepare` does that. Move its files to next/',
+        text: `was not made by a release: \`${readProfile(dir).command} prepare\` does that. Move its files to next/`,
       });
     let release = {};
     try {

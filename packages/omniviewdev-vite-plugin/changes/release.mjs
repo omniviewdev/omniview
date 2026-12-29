@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { documents } from './document.mjs';
 import { markdown } from './markdown.mjs';
 import { ancestry, isQuietTitle, load, VERSION } from './notes.mjs';
+import { notesFile, picturesFolder, readProfile } from './profile.mjs';
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -36,7 +37,7 @@ export function maintenance(git, tag) {
   const subjects = git(['log', '--format=%s', `${tag}..HEAD`])
     .split('\n')
     .filter(isQuietTitle);
-  const moved = ['go.mod', 'package.json'].flatMap((file) => {
+  const moved = ['go.mod', 'package.json', 'ui/package.json'].flatMap((file) => {
     const read = (ref) => {
       try {
         return dependencies(file, git(['show', `${ref}:${file}`]));
@@ -114,7 +115,6 @@ export function prepare(dir, version, { date, upkeep }) {
   }
   const changes = documents(dir).find((release) => release.version === 'next')?.changes ?? [];
   const base = before(dir, version);
-  if (base === undefined) throw new Error(`There is no release before ${version}.`);
   const names = files(next);
   if (isThere) {
     // A fix that came after the preparation, and is in the tag: the release tells it too.
@@ -132,7 +132,7 @@ export function prepare(dir, version, { date, upkeep }) {
 }
 
 /** What still has to be written by a person before the notes can go out. */
-export function unfinished({ version, headline, summary, why, changes }) {
+export function unfinished({ version, headline, summary, why, changes }, { highlights }) {
   const at = `.changes/${version}/release.json`;
   const people = changes.filter(({ audience }) => audience !== 'plugin-author');
   const out = [];
@@ -145,7 +145,7 @@ export function unfinished({ version, headline, summary, why, changes }) {
   }
   if (!headline) out.push(`${at}: write "headline", a few words that name the release.`);
   if (!summary) out.push(`${at}: write "summary", the first paragraph of the notes.`);
-  if (/\.0$/.test(version) && !people.some(({ highlight }) => highlight))
+  if (highlights && /\.0$/.test(version) && !people.some(({ highlight }) => highlight))
     out.push(
       `.changes/${version}/: choose the highlights. Give each "highlight: <1, 2, ...>" and something to see: media and alt, metric or keys.`,
     );
@@ -154,15 +154,16 @@ export function unfinished({ version, headline, summary, why, changes }) {
 
 /** The address of a picture that is in the repository at the tag, if its bytes are those the change names. A candidate has the pictures of its release. */
 export function pictureInTag(root, version) {
+  const profile = readProfile(join(root, '.changes'));
+  const folder = picturesFolder(profile, version);
+  const raw = profile.repository.replace('//github.com/', '//raw.githubusercontent.com/');
   return ({ file, sha256 }) => {
-    const path = `.github/release-notes/v${version.split('-')[0]}/${file}`;
+    const path = `${folder}/${file}`;
     if (!existsSync(join(root, path))) return undefined;
     const same = createHash('sha256')
       .update(readFileSync(join(root, path)))
       .digest('hex');
-    return same === sha256
-      ? `https://raw.githubusercontent.com/omniviewdev/omniview/v${version}/${path}`
-      : undefined;
+    return same === sha256 ? `${raw}/v${version}/${path}` : undefined;
   };
 }
 
@@ -184,7 +185,14 @@ export function notes(root, version) {
   const known = documents(dir)
     .find((one) => one.version === release.base)
     ?.changes.some(({ kind }) => kind === 'known');
-  return markdown(release, { previous: release.base, known, picture: pictureInTag(root, version) });
+  const { repository, downloads } = readProfile(dir);
+  return markdown(release, {
+    previous: release.base,
+    known,
+    repository,
+    downloads,
+    picture: pictureInTag(root, version),
+  });
 }
 
 // Written when a release is prepared, on its branch.
@@ -349,14 +357,16 @@ export function ready(root, version) {
   const dir = join(root, '.changes');
   const release = releaseOf(dir, version);
   if (release === undefined) return [];
-  const file = `.github/release-notes/v${version}.md`;
+  const profile = readProfile(dir);
+  const { command } = profile;
+  const file = notesFile(profile, version);
   const written = existsSync(join(root, file)) ? textOf(join(root, file)) : '';
   const late = isRelease(version) ? files(join(dir, 'next')) : [];
   if (release.handwritten)
     return [
       ...(late.length > 0
         ? [
-            `The tag would hold what .changes/next/ has, and tell none of it: ${late.join(', ')}. Run \`node scripts/changes.mjs prepare ${version}\`, and write it into ${file}.`,
+            `The tag would hold what .changes/next/ has, and tell none of it: ${late.join(', ')}. Run \`${command} prepare ${version}\`, and write it into ${file}.`,
           ]
         : []),
       ...(written === ''
@@ -368,16 +378,16 @@ export function ready(root, version) {
   return [
     ...(late.length > 0
       ? [
-          `The tag would hold what .changes/next/ has, and tell none of it: ${late.join(', ')}. Run \`node scripts/changes.mjs prepare ${version}\` again.`,
+          `The tag would hold what .changes/next/ has, and tell none of it: ${late.join(', ')}. Run \`${command} prepare ${version}\` again.`,
         ]
       : []),
     ...lost.map(
       ({ id, media }) =>
-        `${id}: ${media.file} is not in .github/release-notes/v${version.split('-')[0]}/ with the bytes that the file names.`,
+        `${id}: ${media.file} is not in ${picturesFolder(profile, version)}/ with the bytes that the file names.`,
     ),
-    ...(isRelease(version) ? unfinished(release) : []),
+    ...(isRelease(version) ? unfinished(release, profile) : []),
     ...(written === notes(root, version)
       ? []
-      : [`${file} is not what the change files say: node scripts/changes.mjs notes ${version}`]),
+      : [`${file} is not what the change files say: ${command} notes ${version}`]),
   ];
 }

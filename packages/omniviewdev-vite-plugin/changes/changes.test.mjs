@@ -15,10 +15,10 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { areasOf } from '../changes.mjs';
+import { areasOf } from './cli.mjs';
 import { ancestry, answer, lint, load, parse } from './notes.mjs';
 
-const script = fileURLToPath(new URL('../changes.mjs', import.meta.url));
+const script = fileURLToPath(new URL('cli.mjs', import.meta.url));
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
@@ -412,7 +412,7 @@ test('size reads what the change adds, and its message helps a pull request that
 });
 
 test('the change files of this repository are right', () => {
-  const dir = fileURLToPath(new URL('../../.changes', import.meta.url));
+  const dir = fileURLToPath(new URL('../../../.changes', import.meta.url));
   const { areas, problems } = load(dir);
   assert.deepEqual(problems, []);
   assert.deepEqual(areasOf(areas, ['ui-next/shell/palette/Palette.tsx']), ['palette']);

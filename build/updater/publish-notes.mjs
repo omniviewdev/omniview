@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { documents } from '../../scripts/changes/document.mjs';
-import { compareVersions } from '../../scripts/changes/notes.mjs';
+import { documents } from '../../packages/omniviewdev-vite-plugin/changes/document.mjs';
+import { compareVersions } from '../../packages/omniviewdev-vite-plugin/changes/notes.mjs';
 import { openEnvelope, signEnvelope } from './envelope.mjs';
 
 export const NOTES_SCHEMA = 'omniview-release-notes/v1';
