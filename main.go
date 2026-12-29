@@ -1215,7 +1215,7 @@ func main() {
 	// tells its plugins to profile.
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
-	reportService := reportwindow.New(reportwindow.Host{
+	reportService, err := reportwindow.New(reportwindow.Host{
 		StateRoot: profile.Descriptor.StateRoot, Channel: profile.Descriptor.Channel, Gateway: reportGateway,
 		Telemetry: telemetrySvc, Settings: coreSettings.CategoryValues, Literals: pluginManager.SensitiveLiterals, Slowness: slowness,
 		SaveDialog: func(name string) (string, error) {
@@ -1225,6 +1225,10 @@ func main() {
 			})
 		},
 	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
+		os.Exit(1)
+	}
 	// A quit on macOS asks only where something runs, and so does the restart for an update.
 	onlyRunning := runtime.GOOS == "darwin"
 	updateService := update.NewUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {

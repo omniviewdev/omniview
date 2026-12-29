@@ -37,7 +37,12 @@ type Host struct {
 
 // New makes the service of the Report a problem window (plan 05 section 2.8). It reads the same state directory as
 // `omniview diagnostics bundle`, and the live settings for the settings summary.
-func New(host Host) *report.Service {
+//
+// It refuses a host that gives no Literals: a bundle would leave the names the plugins have seen unhidden.
+func New(host Host) (*report.Service, error) {
+	if host.Literals == nil {
+		return nil, errors.New("the report window needs the texts the plugins have seen, to hide them")
+	}
 	// What connections that were removed long ago were known by is dropped here, also of a plugin that lists none any more.
 	knownnames.Prune(host.StateRoot, time.Now())
 	unavailable := func() string {
@@ -75,7 +80,7 @@ func New(host Host) *report.Service {
 		Capture:       host.Slowness.Capture,
 		ReportCreated: host.Slowness.ReportCreated,
 		Now:           nil,
-	})
+	}), nil
 }
 
 // bundleOptions are what the bundle of the report window and of the diagnostics endpoint have in common.

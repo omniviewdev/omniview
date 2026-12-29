@@ -8,6 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Without the texts the plugins have seen a bundle would leave their names unhidden, so there is no report window at all.
+func TestAHostThatCannotSayWhatToHideGetsNoReportWindow(t *testing.T) {
+	service, err := New(Host{StateRoot: t.TempDir()})
+	require.ErrorContains(t, err, "to hide them")
+	require.Nil(t, service)
+}
+
 func TestReportUploadPolicy(t *testing.T) {
 	const channel, origin = "feature-ui-next", "https://ingest.omniview.dev"
 	path := filepath.Join(t.TempDir(), "policy.json")
