@@ -1489,6 +1489,27 @@ describe('whether two routes are one page, with other filters at most', () => {
       true,
     ],
     [
+      'two objects of a schema page with one name in two bays',
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=shop' }],
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay' }],
+      false,
+    ],
+    [
+      'an object of a schema page that has one dimension more',
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a' }],
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay' }],
+      false,
+    ],
+    [
+      'two parts of an object of a schema page',
+      ['omniview.schema-object', { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay' }],
+      [
+        'omniview.schema-object',
+        { ...north, type: 'cogs', id: 'a', 'scope.bay': '=pay', tab: 'yaml' },
+      ],
+      true,
+    ],
+    [
       'two types of a schema page',
       ['omniview.schema-object', { ...north, type: 'cogs' }],
       ['omniview.schema-object', { ...north, type: 'pins' }],

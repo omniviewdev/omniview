@@ -13,6 +13,17 @@ export const SCHEMA_OBJECT_PAGE = 'omniview.schema-object';
 export const isSchemaPage = (page: string): boolean =>
   page === SCHEMA_LIST_PAGE || page === SCHEMA_OBJECT_PAGE;
 
+/** Whether the parameters of two routes of a schema page name one thing: the type and, for an object, its id and every dimension of its scope. */
+export function sameSchemaSubject(
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+): boolean {
+  return Object.keys({ ...a, ...b }).every(
+    (name) =>
+      (name !== 'type' && name !== 'id' && !name.startsWith('scope.')) || a[name] === b[name],
+  );
+}
+
 /**
  * Whether the query of an address of an object's page, as it came in, names one object: no parameter twice, and each dimension with a name and a value written after its `=`. It is read before the query is made a route, which keeps the first of a
  * name and drops an empty value.

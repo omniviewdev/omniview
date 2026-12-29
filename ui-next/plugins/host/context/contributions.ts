@@ -36,7 +36,7 @@ import type { PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOME_PAGE } from '../../../shell/hostPages';
 import type { Published } from './published';
-import { isSchemaPage } from '../schemaPages/routes';
+import { isSchemaPage, sameSchemaSubject } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
 import { entryOf } from '../../loader/pluginSource';
 
@@ -322,7 +322,7 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
   }
 
   if (isSchemaPage(a.contribution)) {
-    return a.params.type === b.params.type && a.params.id === b.params.id;
+    return sameSchemaSubject(a.params, b.params);
   }
 
   const page = entry.contribution.pages[a.contribution];
