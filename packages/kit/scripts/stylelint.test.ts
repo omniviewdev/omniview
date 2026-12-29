@@ -4,13 +4,15 @@ import { describe, expect, it } from 'vitest';
 
 const root = path.join(import.meta.dirname, '..');
 const configFile = path.join(root, 'stylelint.config.mjs');
+// The other cases write bare rules; the layer rule has its own cases.
+const otherRules = ({ rule }: { rule: string }) => rule !== 'ov/components-layer';
 
 async function lint(
   code: string,
   file = 'src/components/Probe/Probe.module.css',
 ): Promise<string[]> {
   const result = await stylelint.lint({ code, codeFilename: path.join(root, file), configFile });
-  return (result.results[0]?.warnings ?? []).map((warning) => warning.rule);
+  return (result.results[0]?.warnings ?? []).filter(otherRules).map((warning) => warning.rule);
 }
 
 describe('the stylelint config accepts a stylesheet that uses the closed scales and the tokens', () => {
@@ -273,7 +275,9 @@ describe('the stylelint config keeps text selection in one stylesheet', () => {
   const hint = 'put data-ov-selectable on it (Text: selectable)';
   const warnings = async (code: string, file = 'src/components/Probe/Probe.module.css') => {
     const result = await stylelint.lint({ code, codeFilename: path.join(root, file), configFile });
-    return (result.results[0]?.warnings ?? []).map(({ rule, text }) => ({ rule, text }));
+    return (result.results[0]?.warnings ?? [])
+      .filter(otherRules)
+      .map(({ rule, text }) => ({ rule, text }));
   };
 
   for (const [name, css] of [
@@ -318,7 +322,9 @@ describe('the stylelint config keeps text selection in one stylesheet', () => {
 describe('the stylelint config keeps a plane that has a material surface off backgrounds', () => {
   const text = async (code: string, file = 'src/components/Probe/Probe.module.css') => {
     const result = await stylelint.lint({ code, codeFilename: path.join(root, file), configFile });
-    return (result.results[0]?.warnings ?? []).map((warning) => `${warning.rule}: ${warning.text}`);
+    return (result.results[0]?.warnings ?? [])
+      .filter(otherRules)
+      .map((warning) => `${warning.rule}: ${warning.text}`);
   };
 
   const named =
@@ -412,5 +418,43 @@ describe('the stylelint config keeps a plane that has a material surface off bac
         generated,
       ),
     ).toContain('declaration-property-value-disallowed-list');
+  });
+});
+
+describe('the stylelint config keeps a part inside the components layer', () => {
+  const layered = async (code: string, file = 'src/components/Probe/Probe.module.css') => {
+    const result = await stylelint.lint({ code, codeFilename: path.join(root, file), configFile });
+    return (result.results[0]?.warnings ?? []).map(({ rule }) => rule);
+  };
+
+  it('rejects a rule, a media block or another layer outside it', async () => {
+    for (const code of [
+      '.a { color: var(--ov-fg); }',
+      '@layer ov.components { .a { color: var(--ov-fg); } } .b { color: var(--ov-fg); }',
+      '@media (forced-colors: active) { .a { color: var(--ov-fg); } }',
+      '@layer ov.base { .a { color: var(--ov-fg); } }',
+    ]) {
+      expect(await layered(code), code).toEqual(['ov/components-layer']);
+    }
+  });
+
+  it('holds a plain stylesheet of a part to it too', async () => {
+    expect(
+      await layered('.a { color: var(--ov-fg); }', 'src/components/Probe/selection.css'),
+    ).toEqual(['ov/components-layer']);
+  });
+
+  it('accepts comments, keyframes and everything inside the layer, and leaves examples alone', async () => {
+    expect(
+      await layered(
+        '/* a part */ @layer ov.components { @media (forced-colors: active) { .a { color: var(--ov-fg); } } } @keyframes spin { to { rotate: 1turn; } }',
+      ),
+    ).toEqual([]);
+    expect(
+      await layered(
+        '@layer ov.plugin { .a { color: var(--ov-fg); } }',
+        'src/components/Probe/Probe.examples.module.css',
+      ),
+    ).toEqual([]);
   });
 });

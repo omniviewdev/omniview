@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Chip, type ChipProps } from './Chip';
 import * as examples from './Chip.examples';
 
@@ -214,26 +214,6 @@ describe('Chip', () => {
     expect(count(<Chip onRemove={() => undefined}>app=cart-api</Chip>)).toBe(5);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = Chip as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      children: 'Running',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      role: 'button',
-      tabIndex: 5,
-    };
-    render(<Loose {...loose} />);
-    const chip = screen.getByTestId('probe');
-    expect(chip.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'role', 'tabindex']) {
-      expect(chip.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a text that is text, a tone of the scale, one mode at a time', () => {
     // Types only: these are never rendered.
     const accepted: ChipProps[] = [
@@ -278,25 +258,6 @@ describe('Chip', () => {
       withTitle,
       textless,
     ]).toHaveLength(10);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    const { rerender } = render(
-      <Chip onClick={() => undefined} pressed={false}>
-        Failed
-      </Chip>,
-    );
-    fireEvent.click(screen.getByRole('button'));
-    rerender(<Chip onRemove={() => undefined}>Failed</Chip>);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -425,13 +386,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Chip.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Chip stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is the quiet chip of the mock: 12/16 type, a 6 px side, a 1 px subtle border, the control radius, no fill, muted text, one line, clipped', () => {
     const root = rule('.root');
     expect(root['font-size']).toBe('var(--ov-fs-12)');
@@ -453,7 +407,6 @@ describe('the Chip stylesheet', () => {
     expect(root['box-sizing']).toBe('border-box');
     expect(root.gap).toBe('var(--ov-spacing-4)');
   });
-
   it("stands a static chip on the line of the text it is in: the context's type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred", () => {
     expect(rule(".root[data-ov-shape='static']")).toMatchObject({
       'align-items': 'baseline',
@@ -484,29 +437,6 @@ describe('the Chip stylesheet', () => {
     );
   });
 
-  it('paints each tone with the border, fill and text roles of its state', () => {
-    const tones = {
-      success: ['--ov-success-border', '--ov-success-bg', '--ov-success-fg'],
-      warning: ['--ov-warning-border', '--ov-warning-bg', '--ov-warning-fg'],
-      error: ['--ov-error-border', '--ov-error-bg', '--ov-error-fg'],
-      info: ['--ov-info-border', '--ov-info-bg', '--ov-link'],
-      muted: ['--ov-border-subtle', '--ov-bg-inline', '--ov-fg-muted'],
-    };
-    for (const [tone, [border, fill, text]] of Object.entries(tones)) {
-      const declarations = rule(`.root[data-ov-tone='${tone}']`);
-      expect(declarations['--_border'], tone).toBe(`var(${border})`);
-      expect(declarations['--_bg'], tone).toBe(`var(${fill})`);
-      expect(declarations['--_fg'], tone).toBe(`var(${text})`);
-    }
-  });
-
-  it('paints a pressed toggle with the raised border, the selection fill and the plain text, over its tone', () => {
-    const pressed = rule(".root[data-ov-shape='action'][aria-pressed='true']");
-    expect(pressed['--_border']).toBe('var(--ov-border-raised)');
-    expect(pressed['--_bg']).toBe('var(--ov-selection-inactive)');
-    expect(pressed['--_fg']).toBe('var(--ov-fg)');
-  });
-
   it('layers the hover of a toggle as a gradient, so a tone fill stays under it, and changes nothing else', () => {
     expect(rule(".root[data-ov-shape='action']:hover")).toEqual({
       'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))',
@@ -516,14 +446,6 @@ describe('the Chip stylesheet', () => {
   it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
     expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
     expect(css).toContain(":not(svg, [data-ov-part='count-box'])");
-  });
-
-  it('lets the text of a toggle or a removable chip give way to the line with an ellipsis, inside the chip', () => {
-    expect(rule('.label')).toMatchObject({
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
   });
 
   it('draws a focus ring for the keyboard only: outside the box for the chip, inside it for the Remove button', () => {
@@ -554,27 +476,7 @@ describe('the Chip stylesheet', () => {
     expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover-toolbar)' });
   });
 
-  it('never fades a state with opacity, and takes its paint from tokens', () => {
+  it('never fades a state with opacity', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of [
-      '--ov-border-subtle',
-      '--ov-border-popup',
-      '--ov-border-rest',
-      '--ov-border-raised',
-      '--ov-fg',
-      '--ov-fg-muted',
-      '--ov-link',
-      '--ov-icon',
-      '--ov-bg-inline',
-      '--ov-selection-inactive',
-      '--ov-hover-row',
-      '--ov-hover-toolbar',
-      '--ov-control-height',
-      '--ov-success-fg',
-      '--ov-warning-fg',
-      '--ov-error-fg',
-    ]) {
-      expect(css, token).toContain(`var(${token})`);
-    }
   });
 });

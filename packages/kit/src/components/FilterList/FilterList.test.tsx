@@ -1,15 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import axe from 'axe-core';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { FilterList, type FilterListGroup, type FilterListProps } from './FilterList';
-import * as examples from './FilterList.examples';
-
-const css = await readFile(path.join(import.meta.dirname, 'FilterList.module.css'), 'utf8');
 
 const GROUPS: readonly FilterListGroup[] = [
   {
@@ -180,24 +172,6 @@ describe('FilterList', () => {
     };
     expect([withClass, element]).toHaveLength(2);
   });
-
-  it('renders every example, and axe finds no violation in it', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('checkbox').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
 });
 
 describe('a FilterList choice with a mark', () => {
@@ -235,13 +209,5 @@ describe('a FilterList choice with a mark', () => {
         .hasAttribute('tabindex'),
     ).toBe(false);
     expect(box.getAttribute('aria-disabled')).toBe('true');
-  });
-});
-
-describe('the FilterList stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
   });
 });

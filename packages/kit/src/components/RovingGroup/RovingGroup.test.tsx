@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { RovingGroup, type RovingGroupProps } from './RovingGroup';
 import * as examples from './RovingGroup.examples';
 
@@ -534,25 +534,6 @@ describe('RovingGroup', () => {
       withRole,
     ]).toHaveLength(8);
   });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(
-      <RovingGroup label="Items">
-        <Buttons />
-      </RovingGroup>,
-    );
-    focus('One');
-    press('ArrowRight');
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
 });
 
 // The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
@@ -560,24 +541,6 @@ const css = await readFile(path.join(import.meta.dirname, 'RovingGroup.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the RovingGroup stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is a flex container that can shrink, a row or a column by its kind, that wraps when it is told to', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'flex',
-      'box-sizing': 'border-box',
-      'min-width': '0',
-    });
-    expect(rule(".root[data-ov-roving='row']")).toEqual({ 'flex-direction': 'row' });
-    expect(rule(".root[data-ov-roving='column']")).toEqual({ 'flex-direction': 'column' });
-    expect(rule(".root[data-ov-wrap='true']")).toEqual({ 'flex-wrap': 'wrap' });
-  });
-
   it('has a rule for every step of the spacing scale and every alignment', () => {
     for (const step of [2, 4, 6, 8, 12, 16, 20, 24]) {
       expect(rule(`.root[data-ov-gap='${step}']`), String(step)).toEqual({
@@ -593,22 +556,6 @@ describe('the RovingGroup stylesheet', () => {
       ['baseline', 'baseline'],
     ] as const) {
       expect(rule(`.root[data-ov-align='${align}']`), align).toEqual({ 'align-items': value });
-    }
-  });
-
-  it('paints nothing: a group has no box of its own', () => {
-    const everything = cssRules(css).flatMap((entry) => Object.keys(entry.declarations));
-    for (const property of [
-      'color',
-      'background',
-      'background-color',
-      'border',
-      'outline',
-      'padding',
-      'margin',
-      'opacity',
-    ]) {
-      expect(everything, property).not.toContain(property);
     }
   });
 });

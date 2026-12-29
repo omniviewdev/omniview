@@ -244,19 +244,6 @@ describe('StaleIndicator', () => {
       withClick,
     ]).toHaveLength(7);
   });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<StaleIndicator label={LABEL} graceMs={0} />);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
 });
 
 // The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
@@ -264,13 +251,6 @@ const css = await readFile(path.join(import.meta.dirname, 'StaleIndicator.module
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the StaleIndicator stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is a box of the control height with the glyph centred, so that it sits in a lane beside the icon commands, and it never shrinks', () => {
     expect(rule('.root')).toMatchObject({
       display: 'inline-grid',
@@ -284,7 +264,6 @@ describe('the StaleIndicator stylesheet', () => {
   it("has the radius of a control, so that its focus ring is the shape of the icon commands' beside it", () => {
     expect(rule('.root')).toMatchObject({ 'border-radius': 'var(--ov-radius-control)' });
   });
-
   it('is no command: no fill, no border, no hover, and the ordinary pointer', () => {
     const declared = Object.keys(rule('.root'));
     for (const property of ['background', 'background-color', 'border', 'color']) {

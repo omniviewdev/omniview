@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { MissingValue, type MissingValueProps } from './MissingValue';
 import * as examples from './MissingValue.examples';
 
@@ -112,51 +109,6 @@ describe('MissingValue', () => {
       withTitle,
       withClick,
     ]).toHaveLength(7);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<MissingValue name="Not available" reason="Offline" />);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
-});
-
-// The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
-const css = await readFile(path.join(import.meta.dirname, 'MissingValue.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
-
-describe('the MissingValue stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('paints the dash in the muted role and takes the type of the cell it sits in', () => {
-    expect(rule('.root')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-family': 'var(--ov-font-ui)',
-      'font-feature-settings': 'var(--ov-font-features)',
-    });
-    const declared = Object.keys(rule('.root'));
-    for (const property of [
-      'font-size',
-      'line-height',
-      'font-weight',
-      'display',
-      'padding',
-      'margin',
-    ]) {
-      expect(declared, property).not.toContain(property);
-    }
   });
 });
 

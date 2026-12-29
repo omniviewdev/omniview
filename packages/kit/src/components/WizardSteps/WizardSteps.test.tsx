@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { WizardSteps, type WizardStep, type WizardStepsProps } from './WizardSteps';
 import * as examples from './WizardSteps.examples';
 
@@ -155,8 +155,7 @@ describe('the WizardSteps examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'WizardSteps.module.css'), 'utf8');
 
 describe('the WizardSteps stylesheet', () => {
-  it("writes only into the component layer, and fills the current step's marker with the accent", () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it("fills the current step's marker with the accent", () => {
     expect(declarationsOf(css, ".step[data-ov-state='current'] .marker")).toMatchObject({
       'background-color': 'var(--ov-accent)',
       color: 'var(--ov-fg-over-accent)',

@@ -1,13 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Gauge, type GaugeProps } from './Gauge';
-import * as examples from './Gauge.examples';
 
 const fill = () => document.querySelector('[data-ov-part="fill"]');
 const reading = () => document.querySelector('[data-ov-part="reading"]')?.textContent;
@@ -99,26 +97,6 @@ describe('Gauge props', () => {
   });
 });
 
-describe('the Gauge examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'Gauge.module.css'), 'utf8');
 const meterCss = await readFile(
   path.join(import.meta.dirname, '../Meter/Meter.module.css'),
@@ -126,8 +104,7 @@ const meterCss = await readFile(
 );
 
 describe('the Gauge stylesheet', () => {
-  it('writes only into the component layer, with round ends on the progress track', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('draws round ends on the progress track', () => {
     expect(declarationsOf(css, '.track')).toMatchObject({
       stroke: 'var(--ov-progress-track)',
       'stroke-linecap': 'round',

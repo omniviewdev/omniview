@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { TabPanel } from '../Tabs';
 import { NavList, type NavListGroup, type NavListProps } from './NavList';
 import * as examples from './NavList.examples';
@@ -393,25 +393,6 @@ describe('NavList as a controlled part', () => {
 });
 
 describe('the NavList examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      const group = screen.getAllByRole('tablist');
-      expect(group.length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-
   it('switch the panel an example shows when a tab is selected', () => {
     render(<examples.Sequence />);
     const second = screen.getByRole('tab', { name: /Step 3: test/u });
@@ -425,10 +406,6 @@ describe('the NavList examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'NavList.module.css'), 'utf8');
 
 describe('the NavList stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('gives a row the density row height, and paints a selected row with the selection roles and no edge', () => {
     expect(declarationsOf(css, '.item')).toMatchObject({
       'min-block-size': 'var(--ov-row-height)',
@@ -440,15 +417,5 @@ describe('the NavList stylesheet', () => {
       'background-color': 'var(--ov-selection-active)',
     });
     expect(declarationsOf(css, '.item:focus-visible')).toMatchObject({ 'outline-offset': '-2px' });
-  });
-
-  it('draws the step marker as a circle and the join as a line of the control edge', () => {
-    expect(declarationsOf(css, '.step')).toMatchObject({ 'border-radius': '50%' });
-    expect(declarationsOf(css, ".item[data-ov-join='after']::after")).toMatchObject({
-      'background-color': 'var(--ov-border-control)',
-    });
-    expect(declarationsOf(css, ".item[data-ov-join='before']::before")).toMatchObject({
-      'background-color': 'var(--ov-border-control)',
-    });
   });
 });

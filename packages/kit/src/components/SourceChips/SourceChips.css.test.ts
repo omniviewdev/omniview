@@ -19,10 +19,6 @@ const declarationsOf = (selector: string) => {
 };
 
 describe('the box of the strip of sources', () => {
-  it('is drawn in the component layer', () => {
-    expect(css).toMatch(/@layer ov\.components\s*\{/);
-  });
-
   it('takes the room the row leaves, never sizes from its content, and cuts what does not fit', () => {
     const box = declarationsOf('.box');
     expect(box.flex).toBe('1 1 0');

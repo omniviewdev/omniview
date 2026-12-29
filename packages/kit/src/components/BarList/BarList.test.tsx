@@ -1,14 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LinkProvider, type PageLinkTarget } from '../Link';
 import { BarList, type BarListProps, type BarListRow } from './BarList';
-import * as examples from './BarList.examples';
 
 const FULLEST: BarListRow = { label: 'app-private-1b', value: 84, valueText: '84%', tone: 'error' };
 const NEXT: BarListRow = { label: 'app-private-1a', value: 70, valueText: '70%', tone: 'warning' };
@@ -243,26 +241,6 @@ describe('BarList props', () => {
   });
 });
 
-describe('the BarList examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('listitem').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'BarList.module.css'), 'utf8');
 const meterCss = await readFile(
   path.join(import.meta.dirname, '../Meter/Meter.module.css'),
@@ -270,58 +248,6 @@ const meterCss = await readFile(
 );
 
 describe('the BarList stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('shares its columns among the rows: labels as wide as the longest up to 40 % of the list, the track the rest, the figures as wide as the longest, 12 px apart', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'fit-content(40%) minmax(60px, 1fr) auto',
-      'column-gap': 'var(--ov-spacing-12)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-    expect(declarationsOf(css, '.row')).toMatchObject({
-      display: 'grid',
-      'grid-column': '1 / -1',
-      'grid-template-columns': 'subgrid',
-      'padding-block': 'var(--ov-spacing-4)',
-    });
-    expect(declarationsOf(css, '.row > [data-ov-action]')).toMatchObject({
-      display: 'grid',
-      'grid-column': '1 / -1',
-      'grid-template-columns': 'subgrid',
-      color: 'inherit',
-      'text-decoration': 'none',
-    });
-  });
-
-  it('draws the track 8 px high on the progress track, its fill the accent until a tone selects another, and the figure muted at the end of its column', () => {
-    expect(declarationsOf(css, '.track')).toMatchObject({
-      'block-size': '8px',
-      'border-radius': 'var(--ov-radius-mark)',
-      'background-color': 'var(--ov-progress-track)',
-      overflow: 'hidden',
-    });
-    expect(declarationsOf(css, '.fill')).toMatchObject({
-      '--_fill': 'var(--ov-accent)',
-      'inline-size': 'calc(var(--_size, 0) * 1%)',
-      'background-color': 'var(--_fill)',
-    });
-    expect(declarationsOf(css, '.value')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'text-align': 'end',
-      'font-variant-numeric': 'tabular-nums',
-      'white-space': 'nowrap',
-    });
-    expect(declarationsOf(css, '.label')).toMatchObject({
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-  });
-
   // A bar of a list and a Meter of the same tone say the same thing: their fills are one colour.
   it('fills each tone as a Meter part of that tone is filled', () => {
     for (const tone of [

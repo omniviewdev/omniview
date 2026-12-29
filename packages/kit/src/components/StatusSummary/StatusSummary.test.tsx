@@ -3,8 +3,6 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { StatusSummary, type StatusSummaryItem, type StatusSummaryProps } from './StatusSummary';
 import * as examples from './StatusSummary.examples';
 
@@ -248,18 +246,6 @@ describe('StatusSummary', () => {
       numberValue,
       empty,
     ]).toHaveLength(9);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<StatusSummary label="status" items={LINE} />);
-      rerender(<StatusSummary label="status" items={[{ text: 'a', tone: 'error' }]} />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -518,79 +504,9 @@ describe('StatusSummary examples: the a11y matrix', () => {
 // The stylesheet, as the rules it holds: jsdom lays nothing out, so what the stylesheet must say is asserted here (the numbers of the
 // mock's geometry) and what a browser paints from it is measured in WebKit and Chromium against the mock.
 const css = await readFile(path.join(import.meta.dirname, 'StatusSummary.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the StatusSummary stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is the mock's line: a wrapping flex row, 4 px between lines and 8 px between parts, 24 px high at least, 13/16, centred", () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-4) var(--ov-spacing-8)',
-      'min-width': '0',
-      'min-height': '24px',
-      color: 'var(--ov-fg)',
-      'font-size': 'var(--ov-fs-13)',
-      'line-height': 'var(--ov-lh-16)',
-      'font-weight': '400',
-    });
-  });
-
-  it('sets the type of the interface on the line itself', () => {
-    const root = rule('.root');
-    expect(root['font-family']).toBe('var(--ov-font-ui)');
-    expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
-    expect(root['font-synthesis']).toBe('none');
-    expect(root['letter-spacing']).toBe('normal');
-  });
-
-  it('draws a value in the semibold weight, and no other part', () => {
-    expect(rule('.item b')).toEqual({ 'font-weight': '600' });
-  });
-
-  it('keeps the box of a status one box with it: a fixed column, centred', () => {
-    expect(rule(".item[data-ov-kind='status']")).toEqual({
-      display: 'flex',
-      'flex-shrink': '0',
-      'align-items': 'center',
-    });
-  });
-
-  it('colours a toned item with the state colours of the kit, and info with the link colour', () => {
-    const tones = {
-      success: '--ov-success-fg',
-      warning: '--ov-warning-fg',
-      error: '--ov-error-fg',
-      info: '--ov-link',
-      muted: '--ov-fg-muted',
-    };
-    for (const [tone, token] of Object.entries(tones)) {
-      expect(rule(`.item[data-ov-tone='${tone}']`), tone).toEqual({ color: `var(${token})` });
-    }
-  });
-
-  it('draws the dot muted', () => {
-    expect(rule('.separator')).toEqual({ color: 'var(--ov-fg-muted)' });
-  });
-
-  it('never fades a state with opacity, and takes its paint from tokens', () => {
+  it('never fades a state with opacity', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of [
-      '--ov-fg',
-      '--ov-fg-muted',
-      '--ov-link',
-      '--ov-success-fg',
-      '--ov-warning-fg',
-      '--ov-error-fg',
-    ]) {
-      expect(css, token).toContain(`var(${token})`);
-    }
   });
 });

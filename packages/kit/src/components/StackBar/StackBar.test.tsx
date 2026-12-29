@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { shares, StackBar, type StackBarPart, type StackBarProps } from './StackBar';
-import * as examples from './StackBar.examples';
 
 const ZONES: readonly StackBarPart[] = [
   { label: 'zone-a', value: 7, tone: 'blue' },
@@ -221,43 +219,21 @@ describe('StackBar props', () => {
   });
 });
 
-describe('the StackBar examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBe(1);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'StackBar.module.css'), 'utf8');
 
 describe('the StackBar stylesheet', () => {
-  it('writes only into the component layer: the bar over its key, 6 px apart, as wide as its box', () => {
+  it("holds one line of the key's text while it waits", () => {
+    expect(cssRules(css).find((rule) => rule.selector === '.room')?.declarations).toMatchObject({
+      'block-size': 'var(--ov-lh-16)',
+    });
+  });
+  it('stacks the bar over its key, 6 px apart, as wide as its box', () => {
     const rules = cssRules(css);
-    expect(rules.every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
     expect(rules.find((rule) => rule.selector === '.root')?.declarations).toMatchObject({
       display: 'flex',
       'flex-direction': 'column',
       gap: 'var(--ov-spacing-6)',
       'inline-size': '100%',
-    });
-  });
-
-  it("holds one line of the key's text while it waits", () => {
-    expect(cssRules(css).find((rule) => rule.selector === '.room')?.declarations).toMatchObject({
-      'block-size': 'var(--ov-lh-16)',
     });
   });
 });

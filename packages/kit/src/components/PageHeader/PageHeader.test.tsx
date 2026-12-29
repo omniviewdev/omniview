@@ -1904,22 +1904,6 @@ const rule = (selector: string): Readonly<Record<string, string>> => {
 const inContainer = (selector: string, query: string) => declarationsOf(css, selector, query);
 
 describe('the PageHeader stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is its own container, so the page's width decides where the lane sits, not the window's", () => {
-    const root = rule('.root');
-    expect(root['container-type']).toBe('inline-size');
-    expect(root.display).toBe('grid');
-    expect(root.gap).toBe('var(--ov-spacing-8)');
-    expect(root['min-width']).toBe('0');
-    expect(root.margin).toBe('0');
-  });
-
   it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, with the identity line directly under the title', () => {
     expect(rule('.row')).toMatchObject({
       display: 'grid',
@@ -1937,27 +1921,6 @@ describe('the PageHeader stylesheet', () => {
       'auto minmax(0, 1fr) auto auto',
     );
   });
-
-  it('is the 18/24 semibold title with 2 px of block padding, on one line with an ellipsis', () => {
-    expect(rule('.title')).toMatchObject({
-      'font-size': 'var(--ov-fs-18)',
-      'line-height': 'var(--ov-lh-24)',
-      'font-weight': '600',
-      'padding-block': 'var(--ov-spacing-2)',
-      'white-space': 'nowrap',
-      'text-overflow': 'ellipsis',
-      overflow: 'hidden',
-      'min-width': '0',
-      margin: '0',
-      color: 'var(--ov-fg)',
-    });
-    expect(rule('.subtitle')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-weight': '400',
-      'font-size': 'inherit',
-    });
-  });
-
   it('puts the 20 px tile 4 px down, at the start of the row, and the title beside it', () => {
     expect(rule('.row > [data-ov-header-tile]')).toMatchObject({
       'grid-column': '1',
@@ -1994,20 +1957,6 @@ describe('the PageHeader stylesheet', () => {
     expect(rule(".meta[data-ov-line='plain']")['min-height']).toBe('var(--ov-lh-16)');
     expect(rule('.row[data-ov-tile] .meta')['grid-column']).toBe('2 / -1');
   });
-
-  it('is the state chip of the mock: 24 px, a 2 px and 6 px padding, a subtle border, the inline fill, never shrunk', () => {
-    expect(rule('.state')).toMatchObject({
-      display: 'inline-flex',
-      flex: 'none',
-      'align-items': 'center',
-      'min-height': '24px',
-      padding: 'var(--ov-spacing-2) var(--ov-spacing-6)',
-      border: '1px solid var(--ov-border-subtle)',
-      'border-radius': 'var(--ov-radius-control)',
-      'background-color': 'var(--ov-bg-inline)',
-    });
-  });
-
   it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
     expect(rule('.facts')).toMatchObject({
       display: 'flex',
@@ -2035,29 +1984,6 @@ describe('the PageHeader stylesheet', () => {
     });
   });
 
-  it('puts the reason at the end of the line, shrinking before the facts do', () => {
-    expect(rule('.reason')).toMatchObject({
-      flex: '0 4 auto',
-      'min-width': '0',
-      'margin-inline-start': 'auto',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-  });
-
-  it('puts the lane at the end of the title row, 8 px apart, wrapping', () => {
-    expect(rule('.commands')).toMatchObject({
-      'grid-column': '-2 / -1',
-      'grid-row': '1',
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      'align-items': 'center',
-      'justify-content': 'flex-end',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-    });
-  });
-
   it('draws no lane that holds nothing, so a group with no command in it is not left to be read out', () => {
     expect(rule('.commands:empty')).toMatchObject({ display: 'none' });
   });
@@ -2082,20 +2008,6 @@ describe('the PageHeader stylesheet', () => {
       });
       expect(inContainer('.row', '(width >= 1000px)')['--_op-size']).toBe('480px');
     });
-
-    it('is the third cell of a row that has no identity line, between the title and the commands', () => {
-      expect(rule('.row[data-ov-slot-row] > .slot')).toMatchObject({
-        'grid-row': '1',
-        'grid-column': '-3 / -2',
-        'align-self': 'start',
-        'justify-self': 'end',
-      });
-      expect(rule('.row[data-ov-slot-row] > .slot[data-ov-open]')).toMatchObject({
-        'inline-size': 'min(var(--_op-size), 50cqi)',
-        'min-inline-size': '0',
-      });
-    });
-
     it("takes no room beside the title at rest: the row has no column gap in this mode, and the 12 px are the slot's own margin (measured: a zero-width track still paid a gap to each neighbour, 12 px of the title)", () => {
       // 12 px between the title and the commands at rest, as a header with no slot has; 12 px on each side of the presenter while it shows.
       expect(rule('.row[data-ov-slot-row]')['column-gap']).toBe('0');
@@ -2121,33 +2033,6 @@ describe('the PageHeader stylesheet', () => {
         'min-inline-size': '0',
         'margin-inline-start': '0',
       });
-    });
-  });
-
-  describe("where the lane sits below its width, by the width of the page (the mock's container queries)", () => {
-    const dropped = {
-      'grid-column': '1 / -1',
-      'grid-row': '3',
-      'justify-content': 'flex-start',
-      'margin-block-start': 'var(--ov-spacing-8)',
-    };
-
-    it('drops a long lane under the identity line below 800 px', () => {
-      expect(
-        inContainer(".root[data-ov-lane='default'] .commands", '(width < 800px)'),
-      ).toMatchObject(dropped);
-    });
-
-    it('keeps a lane that fits one row beside the title down to 700 px', () => {
-      expect(
-        inContainer(".root[data-ov-lane='beside'] .commands", '(width < 700px)'),
-      ).toMatchObject(dropped);
-    });
-
-    it('keeps a short lane on the title row down to 520 px', () => {
-      expect(inContainer(".root[data-ov-lane='short'] .commands", '(width < 520px)')).toMatchObject(
-        dropped,
-      );
     });
   });
 

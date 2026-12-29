@@ -82,7 +82,6 @@ describe('RailItem paint', () => {
     expect(root['block-size']).toBe('40px');
     expect(root['place-items']).toBe('center');
   });
-
   it('paints the item whose place is shown in the accent, with no condition on the focus', () => {
     const open = cssRules(css).filter((entry) => entry.selector.includes("[aria-current='true']"));
     expect(open.length).toBeGreaterThan(0);

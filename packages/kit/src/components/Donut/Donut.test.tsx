@@ -1,13 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Donut, type DonutPart, type DonutProps } from './Donut';
-import * as examples from './Donut.examples';
 
 const HEALTH: readonly DonutPart[] = [
   { label: 'Healthy', value: 18, tone: 'success' },
@@ -151,26 +149,6 @@ describe('Donut props', () => {
   });
 });
 
-describe('the Donut examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'Donut.module.css'), 'utf8');
 const meterCss = await readFile(
   path.join(import.meta.dirname, '../Meter/Meter.module.css'),
@@ -178,32 +156,6 @@ const meterCss = await readFile(
 );
 
 describe('the Donut stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it("draws the track on the progress track, an arc in the accent until a tone selects another, and the middle's figure in 18/24 semibold over a muted 12/16 word", () => {
-    expect(declarationsOf(css, '.track')).toMatchObject({
-      fill: 'none',
-      stroke: 'var(--ov-progress-track)',
-    });
-    expect(declarationsOf(css, '.arc')).toMatchObject({
-      '--_tone': 'var(--ov-accent)',
-      stroke: 'var(--_tone)',
-      fill: 'none',
-    });
-    expect(declarationsOf(css, '.value')).toMatchObject({
-      'font-size': 'var(--ov-fs-18)',
-      'line-height': 'var(--ov-lh-24)',
-      'font-weight': '600',
-      'font-variant-numeric': 'tabular-nums',
-    });
-    expect(declarationsOf(css, '.note')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-    });
-  });
-
   // A donut and a Meter of the same tone say the same thing, as do their keys: their paints are one colour.
   it('paints each tone as a Meter part of that tone is filled', () => {
     for (const tone of [

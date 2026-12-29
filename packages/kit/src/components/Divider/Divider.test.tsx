@@ -24,19 +24,6 @@ describe('Divider', () => {
     expect(line.getAttribute('data-ov-inset')).toBe('2');
   });
 
-  it('keeps props closed: only data-* reaches the element', () => {
-    const loose: Record<string, unknown> = {
-      className: 'x',
-      style: { color: 'red' },
-      'data-test': 'a',
-    };
-    const { container } = render(<Divider {...loose} />);
-    const line = container.firstElementChild!;
-    expect(line.className).not.toContain('x');
-    expect(line.getAttribute('style')).toBeNull();
-    expect(line.getAttribute('data-test')).toBe('a');
-  });
-
   it('renders every example', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);

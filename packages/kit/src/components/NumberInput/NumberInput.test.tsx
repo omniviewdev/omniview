@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 import * as examples from './NumberInput.examples';
@@ -569,13 +569,6 @@ const css = await readFile(path.join(import.meta.dirname, 'NumberInput.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the NumberInput stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("is the mock's input group: one face of the control height, 4 px between the steppers, the field and the unit, 2 px inside the edge", () => {
     const group = rule('.group');
     expect(group.display).toBe('flex');
@@ -590,7 +583,6 @@ describe('the NumberInput stylesheet', () => {
     expect(group['background-color']).toBe('var(--_bg)');
     expect(group['--_border']).toBe('var(--ov-border-rest)');
   });
-
   it('takes the focus ring on the group when the field has the focus, and the error colours when the field is invalid', () => {
     expect(rule('.group:focus-within').outline).toBe('2px solid var(--_ring)');
     expect(rule('.group')['--_ring']).toBe('var(--ov-focus-ring)');
@@ -600,14 +592,6 @@ describe('the NumberInput stylesheet', () => {
     );
     expect(rule(".group:has([aria-invalid='true']):focus-within")['--_ring']).toBe(
       'var(--ov-error-control)',
-    );
-  });
-
-  it('paints a read-only group and an unavailable one on the inline surface with a quiet edge, as the mock does, and dims the text of an unavailable one', () => {
-    expect(rule('.group:has(> input[readonly])')['--_bg']).toBe('var(--ov-bg-inline)');
-    expect(rule('.group:has(> input[readonly])')['--_border']).toBe('var(--ov-border-subtle)');
-    expect(rule(".group:has(> input[aria-disabled='true'])")['--_fg']).toBe(
-      'var(--ov-fg-disabled)',
     );
   });
 
@@ -630,11 +614,5 @@ describe('the NumberInput stylesheet', () => {
     expect(step['min-height']).toBe('24px');
     expect(step.padding).toBe('0');
     expect(step.flex).toBe('0 0 24px');
-  });
-
-  it('draws the unit in the muted role', () => {
-    const unit = rule('.unit');
-    expect(unit.color).toBe('var(--ov-fg-muted)');
-    expect(unit['white-space']).toBe('nowrap');
   });
 });

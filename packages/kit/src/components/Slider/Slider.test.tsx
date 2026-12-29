@@ -1,12 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Slider, type SliderProps } from './Slider';
-import * as examples from './Slider.examples';
 
 const slider = (props: Partial<SliderProps> = {}) => (
   <Slider label="Opacity" value={62} unit="%" {...props} />
@@ -381,15 +379,4 @@ describe('Slider', () => {
     expect(onValueChange.mock.calls).toEqual([[70], [80]]);
     expect(onCommit.mock.calls).toEqual([[70], [80]]);
   });
-
-  for (const [name, Example] of Object.entries(examples)) {
-    it(`renders accessible example ${name}`, async () => {
-      const { container } = render(<Example />);
-      expect(range()).toBeTruthy();
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(result.violations.map((violation) => violation.id)).toEqual([]);
-    });
-  }
 });

@@ -26,11 +26,6 @@ describe('Pending', () => {
     expect(screen.getByText('Loading')).toBeDefined();
   });
 
-  it('passes data-* through and nothing else', () => {
-    const { container } = render(<Pending data-probe="x">Loading</Pending>);
-    expect(container.firstElementChild?.getAttribute('data-probe')).toBe('x');
-  });
-
   it('has closed props: children and data-*; no className, no style', () => {
     const accepted: PendingProps = { children: 'x', 'data-probe': 'x' };
     // @ts-expect-error a class name is not a prop

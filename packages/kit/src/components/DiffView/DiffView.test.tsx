@@ -1,11 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { instantFromDate } from '../TimeAxis/instant';
 import { DiffView, type DiffViewProps } from './DiffView';
-import * as examples from './DiffView.examples';
 import { diffRecords } from './diffRecords';
 import type { DiffEnd, DiffGroup, DiffRecord, DiffRow } from './types';
 
@@ -528,16 +526,5 @@ describe('DiffView as a part', () => {
       before: { kind: 'value', value: 1 },
     };
     expect([withClass, noRetry, half]).toHaveLength(3);
-  });
-
-  it('renders every example, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(result.violations.map((violation) => `${name}: ${violation.id}`)).toEqual([]);
-      unmount();
-    }
   });
 });

@@ -1,6 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import axe from 'axe-core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { examples } from '../../examples';
 import { ChoiceCards, type ChoiceCardGroup } from './ChoiceCards';
 
@@ -487,25 +486,10 @@ describe('ChoiceCards', () => {
   });
 });
 
-describe('the examples, by axe-core', () => {
-  beforeEach(() => {
-    // jsdom has no layout: an element that is not hidden is drawn.
-    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
-      return (this.closest('[hidden]') === null
-        ? [{ width: 1, height: 1 }]
-        : []) as unknown as DOMRectList;
-    });
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-  });
-
-  const entries = Object.entries(examples.ChoiceCards ?? {});
-
+describe('ChoiceCards examples', () => {
+  // The guard over all examples reads whatever there is: a lost example is seen here.
   it('are all of the examples the part has', () => {
-    expect(entries.map(([name]) => name)).toEqual([
+    expect(Object.keys(examples.ChoiceCards ?? {})).toEqual([
       'NoneChosen',
       'OneChosen',
       'OneUnavailable',
@@ -514,21 +498,6 @@ describe('the examples, by axe-core', () => {
       'NarrowContainer',
     ]);
   });
-
-  for (const [name, Example] of entries) {
-    it(`${name} has no violation`, async () => {
-      const { container } = render(<Example />);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-      ).toEqual([]);
-    });
-  }
 });
 
 describe('ChoiceCards names', () => {

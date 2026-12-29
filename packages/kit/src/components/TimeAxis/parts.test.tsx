@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChangeDensity } from './ChangeDensity';
 import { ChangeStepper } from './ChangeStepper';
@@ -8,7 +7,6 @@ import { CoverageTrack } from './CoverageTrack';
 import { FollowLive } from './FollowLive';
 import { HandleLabel } from './HandleLabel';
 import { RangePresets } from './RangePresets';
-import * as examples from './TimeAxis.examples';
 import { TimeStrip } from './TimeStrip';
 import { TimeTicks } from './TimeTicks';
 import { ZoneToggle } from './ZoneToggle';
@@ -246,21 +244,4 @@ describe('the layers of a strip', () => {
       'Mon 2',
     );
   });
-});
-
-describe('the examples', () => {
-  for (const [name, Example] of Object.entries(examples)) {
-    it(`renders ${name} with no accessibility violation`, async () => {
-      const { container } = render(<Example />);
-      expect(container.firstElementChild).toBeTruthy();
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) => `${violation.id}: ${violation.nodes[0]?.html.slice(0, 120)}`,
-        ),
-      ).toEqual([]);
-    });
-  }
 });

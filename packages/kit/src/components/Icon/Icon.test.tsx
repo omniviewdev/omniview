@@ -1,5 +1,4 @@
 import { fireEvent, render } from '@testing-library/react';
-import type { ComponentType } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -134,23 +133,6 @@ describe('Icon', () => {
     expect(dot?.hasAttribute('stroke')).toBe(false);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = Icon as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      name: 'check',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      onClick: () => undefined,
-      id: 'x',
-    };
-    const { getByTestId } = render(<Loose {...loose} />);
-    const svg = getByTestId('probe');
-    expect(svg.getAttribute('class')).not.toContain('restyled');
-    expect(svg.hasAttribute('style')).toBe(false);
-    expect(svg.hasAttribute('id')).toBe(false);
-  });
-
   it('has closed props: a glyph of the registry, a size of the scale, no className, no style', () => {
     // Types only: a glyph that is not in the registry has nothing to draw, so these are never rendered.
     const accepted: IconProps[] = [
@@ -171,19 +153,6 @@ describe('Icon', () => {
     // @ts-expect-error a glyph needs a name
     const nameless: IconProps = {};
     expect([accepted, unknownName, unknownSize, withClass, withStyle, nameless]).toHaveLength(6);
-  });
-
-  it('writes nothing to the document root', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<Icon name="refresh" />);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 
   it('has a stylesheet rule for each size, each role a glyph paints with, and no pointer events', async () => {

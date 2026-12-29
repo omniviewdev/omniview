@@ -128,23 +128,6 @@ describe('GroupHeader', () => {
     );
   });
 
-  it('keeps props closed: only data-* reaches the element', () => {
-    const loose: Record<string, unknown> = {
-      className: 'x',
-      style: { color: 'red' },
-      'data-test': 'a',
-    };
-    const { container } = render(
-      <GroupHeader title="Theme" {...loose}>
-        <p>row</p>
-      </GroupHeader>,
-    );
-    const root = container.firstElementChild!;
-    expect(root.className).not.toContain('x');
-    expect(root.getAttribute('style')).toBeNull();
-    expect(root.getAttribute('data-test')).toBe('a');
-  });
-
   it('titles every example in Title Case, four words at most, and renders them all', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);

@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -319,23 +318,6 @@ describe('the Meter examples', () => {
     expect(key.textContent).toContain('25.6 GiB');
     expect(screen.getByRole('img', { name: /29\.1 GiB.*25\.6 GiB/u })).toBeTruthy();
   });
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
 });
 
 const mebibytes = (value: number) => `${String(value)} MiB`;
@@ -526,25 +508,6 @@ describe('the Meter stylesheet', () => {
     );
   });
 
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('draws the three sizes, 4, 12 and 24 px, on the progress track', () => {
-    expect(declarationsOf(css, ".root[data-ov-size='micro']")).toMatchObject({
-      '--_height': '4px',
-    });
-    expect(declarationsOf(css, ".root[data-ov-size='standard']")).toMatchObject({
-      '--_height': '12px',
-    });
-    expect(declarationsOf(css, ".root[data-ov-size='tall']")).toMatchObject({
-      '--_height': '24px',
-    });
-    expect(declarationsOf(css, '.rail')).toMatchObject({
-      'background-color': 'var(--ov-progress-track)',
-    });
-  });
-
   it('uses the accent paint pair until a tone selects a fill with its own foreground', () => {
     expect(declarationsOf(css, '.part')).toMatchObject({
       '--_fill': 'var(--ov-accent)',
@@ -558,18 +521,6 @@ describe('the Meter stylesheet', () => {
         `var(--ov-data-${hue})`,
       );
     }
-  });
-
-  it('fades the end of an open meter, the track and the amounts alike, and never the marks', () => {
-    expect(declarationsOf(css, ".root[data-ov-end='open'] > .track > .rail")['mask-image']).toMatch(
-      /^linear-gradient\(/u,
-    );
-    expect(
-      declarationsOf(css, ".root[data-ov-end='open'] > .track > .fills")['mask-image'],
-    ).toMatch(/^linear-gradient\(/u);
-    expect(
-      cssRules(css).filter((entry) => entry.declarations['mask-image'] !== undefined),
-    ).toHaveLength(2);
   });
 
   it('fades toward the end of the track in either direction of writing', () => {

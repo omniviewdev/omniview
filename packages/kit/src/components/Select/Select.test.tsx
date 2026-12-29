@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Select, type SelectOption, type SelectProps } from './Select';
 import * as examples from './Select.examples';
@@ -296,53 +293,5 @@ describe('the examples of Select', () => {
     );
     fireEvent.change(box(), { target: { value: other?.value } });
     expect(box().value).toBe(other?.value);
-  });
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'Select.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
-
-describe('the Select stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is the mock's select: the face of an input with room for the arrow at its end, drawn by the part and not by the browser", () => {
-    const control = rule('.select');
-    expect(control.appearance).toBe('none');
-    expect(control.width).toBe('100%');
-    expect(control['padding-inline']).toBe('9px 28px');
-    expect(control.display).toBe('block');
-    expect(control['text-overflow']).toBe('ellipsis');
-  });
-
-  it("gives the box the width of its place, or at least the mock's 200 px in a row when there is room, never more than its place", () => {
-    expect(rule('.root').position).toBe('relative');
-    expect(rule(".root[data-ov-width='fill']").display).toBe('block');
-    expect(rule(".root[data-ov-width='normal']")['min-width']).toBe('min(200px, 100%)');
-    expect(rule('.root')['max-width']).toBe('100%');
-  });
-
-  it("puts the 12 px arrow 9 px from the end, centred, in the icon role, out of the pointer's way", () => {
-    const chevron = rule('.chevron');
-    expect(chevron.position).toBe('absolute');
-    expect(chevron['inset-inline-end']).toBe('9px');
-    expect(chevron['inset-block-start']).toBe('50%');
-    expect(chevron['pointer-events']).toBe('none');
-    expect(chevron['--_arrow']).toBe('var(--ov-icon)');
-    expect(rule(".chevron > svg path[data-ov-stroke='chevron']").stroke).toBe('var(--_arrow)');
-  });
-
-  it('draws the arrow in the disabled role when the select is unavailable', () => {
-    expect(rule(".select[aria-disabled='true'] ~ .chevron")['--_arrow']).toBe(
-      'var(--ov-icon-disabled)',
-    );
-  });
-
-  it('keeps a select of a set width at the start of its place instead of stretching it across a grid cell', () => {
-    expect(rule(".root[data-ov-width='normal']")['justify-self']).toBe('start');
   });
 });

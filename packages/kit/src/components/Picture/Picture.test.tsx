@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Picture, type PictureProps } from './Picture';
-import * as examples from './Picture.examples';
 
 const PNG = 'data:image/png;base64,AAAA';
 const box = (container: HTMLElement) =>
@@ -146,37 +144,9 @@ describe('Picture', () => {
   });
 });
 
-describe('the Picture examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(container.querySelectorAll('[data-ov-part="picture"]').length, name).toBeGreaterThan(
-        0,
-      );
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map((violation) => violation.id),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'Picture.module.css'), 'utf8');
 
 describe('the Picture stylesheet', () => {
-  it('writes only into the component layer; the box takes its size from the caller and the file is out of the flow', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-    expect(declarationsOf(css, '.root')['aspect-ratio']).toBe('var(--_width) / var(--_height)');
-    expect(declarationsOf(css, ".root[data-ov-crop='wide']")['aspect-ratio']).toBe('16 / 10');
-    expect(
-      cssRules(css).find((rule) => rule.selector.includes('.image,'))?.declarations,
-    ).toMatchObject({ position: 'absolute', inset: '0' });
-  });
-
   it('shows the picture whole, or its top left corner; it cannot be squeezed and its words start at the first', () => {
     expect(declarationsOf(css, '.image')['object-fit']).toBe('contain');
     expect(declarationsOf(css, ".root[data-ov-crop='wide'] > .image")).toMatchObject({
@@ -186,5 +156,12 @@ describe('the Picture stylesheet', () => {
     expect(declarationsOf(css, '.root').overflow).toBe('clip');
     expect(declarationsOf(css, '.missing')['justify-content']).toBe('safe center');
     expect(declarationsOf(css, '.open:focus-visible').outline).toContain('2px solid');
+  });
+  it('takes the size of the box from the caller, with the file out of the flow', () => {
+    expect(declarationsOf(css, '.root')['aspect-ratio']).toBe('var(--_width) / var(--_height)');
+    expect(declarationsOf(css, ".root[data-ov-crop='wide']")['aspect-ratio']).toBe('16 / 10');
+    expect(
+      cssRules(css).find((rule) => rule.selector.includes('.image,'))?.declarations,
+    ).toMatchObject({ position: 'absolute', inset: '0' });
   });
 });

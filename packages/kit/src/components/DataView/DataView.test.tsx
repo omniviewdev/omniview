@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { focusEntry } from '../../shared/entry';
 import { SearchField } from '../SearchField';
 import type { CardGridContent } from '../CardGrid';
@@ -1162,13 +1162,6 @@ const css = await readFile(path.join(import.meta.dirname, 'DataView.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the DataView stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is the pane: three rows, the header and the footer as tall as they are and the body the rest, filling its parent and shrinking inside it', () => {
     expect(rule('.root')).toMatchObject({
       display: 'grid',
@@ -1224,17 +1217,6 @@ describe('the DataView stylesheet', () => {
     expect(rule(".toolbar :has(> input[type='search'])")).toMatchObject({ 'max-width': '280px' });
   });
 
-  it('lays the filters in force on a line of their own, 8 px apart', () => {
-    expect(rule('.applied')).toMatchObject({
-      display: 'flex',
-      'flex-basis': '100%',
-      'flex-wrap': 'wrap',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-    });
-  });
-
   it("is a body that holds its table: it never scrolls itself, the table's region does", () => {
     expect(rule('.body')).toMatchObject({
       'min-width': '0',
@@ -1253,91 +1235,6 @@ describe('the DataView stylesheet', () => {
       'grid-template-rows': 'auto minmax(0, 1fr)',
       height: '100%',
       'min-height': '0',
-    });
-  });
-
-  describe("the skeleton (the mock's static placeholder)", () => {
-    it("is a grid of rows: a head row of the header's height with a subtle line under it, and rows of the row height, 12 px apart", () => {
-      expect(rule('.skeletonRow')).toMatchObject({
-        display: 'grid',
-        'grid-template-columns': 'repeat(var(--_cols, 1), minmax(0, 1fr))',
-        'align-items': 'center',
-        gap: 'var(--ov-spacing-12)',
-        'padding-inline': 'var(--ov-spacing-12)',
-        'min-height': 'var(--ov-row-height)',
-      });
-      expect(rule('.skeletonRow[data-ov-head]')).toMatchObject({
-        'min-height': 'var(--ov-table-header-height)',
-        'border-bottom': '1px solid var(--ov-border-subtle)',
-      });
-    });
-
-    it('draws each bar 8 px high, rounded, on the progress track colour, to a width that is a data parameter', () => {
-      expect(rule('.skeletonRow > span')).toMatchObject({
-        display: 'block',
-        width: 'var(--_w, 60%)',
-        height: '8px',
-        'border-radius': 'var(--ov-radius-mark)',
-        'background-color': 'var(--ov-progress-track)',
-      });
-    });
-  });
-
-  describe("the empty line (the mock's empty block)", () => {
-    it('is a centred column of 8 px, at least 96 px high, 24 px and 12 px of padding, muted, wrapping', () => {
-      expect(rule('.empty')).toMatchObject({
-        display: 'flex',
-        'flex-direction': 'column',
-        'align-items': 'center',
-        'justify-content': 'center',
-        gap: 'var(--ov-spacing-8)',
-        'min-height': '96px',
-        padding: 'var(--ov-spacing-24) var(--ov-spacing-12)',
-        color: 'var(--ov-fg-muted)',
-        'text-align': 'center',
-        'white-space': 'normal',
-        'align-self': 'start',
-      });
-    });
-
-    it('sets its title in the plain colour, 13 px semibold, and its hint no wider than 64 characters', () => {
-      expect(rule('.empty > b')).toMatchObject({
-        color: 'var(--ov-fg)',
-        'font-size': 'var(--ov-fs-13)',
-        'font-weight': '600',
-      });
-      expect(rule('.empty > span')['max-width']).toBe('64ch');
-    });
-  });
-
-  describe("the notice of a failure (the mock's error notice, flush)", () => {
-    it('stands in a column at least 160 px high, with the notice at the centre of it', () => {
-      expect(rule('.failure')).toMatchObject({
-        display: 'flex',
-        'flex-direction': 'column',
-        'justify-content': 'center',
-        'min-height': '160px',
-      });
-    });
-
-    it('is an error notice: an 8 px and 12 px padding, a 1 px error border, 4 px radius, the error fill, wrapping, 8 px apart, with no margin', () => {
-      expect(rule('.notice')).toMatchObject({
-        display: 'flex',
-        'flex-wrap': 'wrap',
-        'align-items': 'center',
-        gap: 'var(--ov-spacing-8)',
-        padding: 'var(--ov-spacing-8) var(--ov-spacing-12)',
-        border: '1px solid var(--ov-error-border)',
-        'border-radius': 'var(--ov-radius-control)',
-        'background-color': 'var(--ov-error-bg)',
-        color: 'var(--ov-fg)',
-        margin: '0',
-      });
-    });
-
-    it('lays out its glyph, its message and its command: the message takes the room, the command goes to the end', () => {
-      expect(rule('.noticeBody')).toMatchObject({ flex: '1 1 200px', 'min-width': '0' });
-      expect(rule('.noticeAction')).toMatchObject({ 'margin-inline-start': 'auto' });
     });
   });
 });

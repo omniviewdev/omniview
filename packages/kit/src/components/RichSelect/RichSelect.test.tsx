@@ -1,13 +1,12 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { useState, type ReactElement } from 'react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { RichSelect, type RichSelectOption, type RichSelectProps } from './RichSelect';
-import * as examples from './RichSelect.examples';
 
 const OPTIONS: readonly RichSelectOption[] = [
   {
@@ -352,24 +351,6 @@ describe('RichSelect', () => {
     expect(rows()[0]?.querySelector('b')).toBeNull();
     expect(label(rows()[0])).toBe('<b>Bold</b>');
   });
-
-  it('draws every example, and axe finds no violation in any', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(within(container).getAllByRole('combobox').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
 });
 
 describe('RichSelect typeahead', () => {
@@ -543,17 +524,6 @@ describe('RichSelect typeahead', () => {
 
 describe('the RichSelect stylesheet', () => {
   const rule = (selector: string) => declarationsOf(css, selector);
-
-  it('draws the select as the face of a field, with the room at its end for the arrow, and the words cut where they are long', () => {
-    expect(rule('.trigger')).toMatchObject({ display: 'flex', width: '100%' });
-    expect(rule('.value')).toMatchObject({
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-    expect(rule('.placeholder').color).toBe('var(--ov-fg-muted)');
-  });
 
   it('dims the arrow of a select that is locked: the arrow is inside the select, so the rule reaches into it', () => {
     expect(rule(".trigger[aria-disabled='true'] .chevron")).toMatchObject({

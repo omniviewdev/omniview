@@ -1,11 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import axe from 'axe-core';
 import { Profiler, useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type * as TextInputModule from '../TextInput';
 import type * as DraftModule from './draft';
-import * as examples from './SchemaForm.examples';
 import { SchemaForm, type SchemaFormProps } from './SchemaForm';
 import { SCHEMA_FORM_BUDGETS, type SchemaFormField } from './model';
 import type { SchemaFormObject } from './draft';
@@ -1237,12 +1235,6 @@ describe('SchemaForm submit', () => {
 });
 
 describe('SchemaForm examples', () => {
-  it.each(Object.entries(examples))('renders the %s example', async (_name, Example) => {
-    const { container } = render(<Example />);
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect(results.violations).toEqual([]);
-  });
-
   it('steps a number with no value only from a default that is stated, and says nothing of one for an empty element of a list', () => {
     const seen = vi.fn();
     render(

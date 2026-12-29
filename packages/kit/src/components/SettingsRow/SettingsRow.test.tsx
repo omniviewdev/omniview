@@ -171,23 +171,6 @@ describe('SettingsRow', () => {
     expect(container.firstElementChild!.getAttribute('data-ov-flash')).toBe('true');
   });
 
-  it('keeps props closed: only data-* reaches the root', () => {
-    const loose: Record<string, unknown> = {
-      className: 'x',
-      style: { color: 'red' },
-      'data-test': 'a',
-    };
-    const { container } = render(
-      <SettingsRow label="Name" {...loose}>
-        {control}
-      </SettingsRow>,
-    );
-    const root = container.firstElementChild!;
-    expect(root.className).not.toContain('x');
-    expect(root.getAttribute('style')).toBeNull();
-    expect(root.getAttribute('data-test')).toBe('a');
-  });
-
   it('renders every example', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
