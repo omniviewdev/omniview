@@ -3557,12 +3557,143 @@ describe('through the palette store', () => {
       stop();
     });
 
-    it('goes to the tab of the other connection when its name is typed', () => {
+    it('goes to the tab of the other connection when its name is typed and the tab is chosen', () => {
       const { w, ids, stop } = narrowed([['north', 'north']]);
       w.store.setQuery('north gadgets');
       expect(first(w)).toEqual(['tab', 'Gadgets']);
+      expect(w.store.getSnapshot().active).toBe('');
+      w.store.key({ key: 'ArrowDown' });
       w.store.activate();
       expect(w.tabs.getSnapshot().active).toBe(ids[0]);
+      stop();
+    });
+
+    it('takes the tab of a plugin view for one of the connection that the view is of', () => {
+      const { w, stop } = narrowed([]);
+      const [north, south] = ['north', 'south'].map((connection) => {
+        const opened = w.tabs.open(
+          {
+            route: {
+              kind: 'extension-view',
+              plugin: 'acme',
+              point: 'tools',
+              offer: 'beta/inspect',
+              connection,
+            },
+          },
+          { how: 'background' },
+        );
+        return opened.status === 'done' ? opened.id : undefined;
+      });
+      w.store.setKind('tabs');
+      const marks = new Map(
+        w.store
+          .getSnapshot()
+          .rows.map(({ action, elsewhere }) => [
+            action.type === 'activate' ? action.tab : undefined,
+            elsewhere,
+          ]),
+      );
+      expect(marks.get(north)).toBe(true);
+      expect(marks.has(south)).toBe(true);
+      expect(marks.get(south)).toBeUndefined();
+      stop();
+    });
+
+    /** The tab goes to Gadgets in north, as when the person or an answer moves it while the palette is open. */
+    const goesNorth = (w: World, id: string): void => {
+      nameConnection(w, routeAt('acme', 'gadgets', 'north'), 'north', 'Gadgets');
+      expect(w.tabs.navigate(id, at('acme', 'gadgets', 'north')).status).toBe('done');
+    };
+    const nothingOpens = (w: World): void => {
+      const before = w.tabs.getSnapshot();
+      w.store.key({ key: 'Enter' });
+      expect(w.tabs.getSnapshot()).toBe(before);
+      expect(w.store.getSnapshot().open).toBe(true);
+    };
+
+    it.each(['leads', 'was chosen by an arrow'])(
+      'lets go of a tab that %s once the tab is of another connection',
+      (how) => {
+        const { w, ids, stop } = narrowed([['south', 'south']]);
+        w.store.setKind('tabs');
+        w.store.setQuery('gadgets');
+        if (how !== 'leads') {
+          w.store.key({ key: 'ArrowDown' });
+        }
+
+        expect(w.store.getSnapshot()).toMatchObject({ activeIndex: 0, focused: how !== 'leads' });
+        goesNorth(w, ids[0]);
+        expect(w.store.getSnapshot().rows[0]).toMatchObject({ elsewhere: true });
+        expect(w.store.getSnapshot()).toMatchObject({ active: '', focused: false });
+        nothingOpens(w);
+        stop();
+      },
+    );
+
+    it('takes the pages for ones of the connection that they would open in, once the tab on screen is of another', () => {
+      const { w, stop } = narrowed([]);
+      const onScreen = w.tabs.getSnapshot().active!;
+      nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
+      w.tabs.navigate(onScreen, at('acme', 'widgets', 'north'));
+      w.store.setQuery('gadgets');
+      expect(w.store.getSnapshot().rows.map((row) => [row.kind, row.elsewhere])).toEqual([
+        ['page', true],
+      ]);
+      expect(w.store.getSnapshot().active).toBe('');
+      nothingOpens(w);
+      stop();
+    });
+
+    it.each(['search', 'match'] as const)(
+      'takes a row of a plugin (%s) for one of the connection that its route names',
+      async (mode) => {
+        const { w, stop } = narrowed([]);
+        const row = (connection: string): PaletteRowV1 => ({
+          id: connection,
+          label: `api of ${connection}`,
+          icon: 'box',
+          route: { page: 'gadgets', params: {}, connection },
+        });
+        const both = () => [row('north'), row('south')];
+        const palette: PaletteV1 = {
+          providers: {
+            things:
+              mode === 'match'
+                ? { kind: 'match', section: 'Things', match: both }
+                : { kind: 'search', section: 'Things', search: async () => both() },
+          },
+        };
+        w.set([ready('acme', 'Acme plugin', { palette })]);
+        w.store.setQuery('api of');
+        await vi.waitFor(() => {
+          expect(w.store.getSnapshot().rows).toHaveLength(2);
+        });
+        const { rows, active } = w.store.getSnapshot();
+        expect(rows.map((one) => [one.title.text, one.elsewhere])).toEqual([
+          ['api of south', undefined],
+          ['api of north', true],
+        ]);
+        expect(active).toBe(rows[0]?.id);
+        stop();
+      },
+    );
+
+    it('lists in Recent the places of that connection, and those of none', () => {
+      const { w, stop } = narrowed([]);
+      for (const key of ['north', 'south']) {
+        w.store.record({ route: routeAt('acme', 'gadgets', key) });
+      }
+
+      w.store.record({ route: { plugin: 'acme', contribution: 'gadgets' } });
+      const recent = () =>
+        w.store
+          .getSnapshot()
+          .sections.find((section) => section.id === 'recent')
+          ?.rows.map((row) => row.route?.params?.connection);
+      expect(recent()).toEqual([undefined, 'south']);
+      w.store.clearChips();
+      expect(recent()).toEqual([undefined, 'south', 'north']);
       stop();
     });
 

@@ -28,6 +28,8 @@ export type Answer = {
   readonly id: string;
   readonly source: AsyncSource;
   readonly state: SourceState;
+  /** It looks again by itself, for what changed since: the state that it had, which stands meanwhile. */
+  readonly stands: SourceState | undefined;
   /** The rows collected for this request. A pending refresh can still hold its previous rows. */
   readonly rows: readonly Cand[];
   readonly query: string;
@@ -106,6 +108,7 @@ const blank = (source: AsyncSource, query: string): Answer =>
     id: source.id,
     source,
     state: 'pending',
+    stands: undefined,
     rows: [],
     query,
     limited: 0,
@@ -429,6 +432,12 @@ export function createRunner(options: RunnerOptions): Runner {
   const enqueue = (previous: Answer, mode: Mode): void => {
     update(previous.id, {
       state: 'pending',
+      stands:
+        mode !== 'refresh'
+          ? undefined
+          : previous.state === 'pending'
+            ? previous.stands
+            : previous.state,
       attempts: previous.attempts + (mode === 'retry' ? 1 : 0),
     });
     queue.push({ previous, mode });

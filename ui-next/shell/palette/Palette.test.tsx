@@ -602,6 +602,66 @@ describe('opening a row', () => {
     },
   );
 
+  it('draws each row once where a tab of another connection stands under a scope that is searched, and the first row found in the place of the line that said so', async () => {
+    let found = [page('found', 'beta found')];
+    const m = mount({ register: false, isElsewhere: ({ tab }) => tab !== undefined });
+    m.store.registerProvider({
+      id: 'host:tabs',
+      plugin: 'host',
+      section: 'tabs',
+      match: () => [{ id: 'tab', kind: 'tab', title: 'beta', tab: m.h.ids()[0] }],
+    });
+    m.store.registerProvider({
+      id: 'cloud:lookup',
+      plugin: 'cloud',
+      pluginName: 'Cloud',
+      section: { id: 'lookup', title: 'Lookup' },
+      search: async () => found,
+    });
+    const south = {
+      kind: 'scope',
+      id: 'south',
+      label: 'south',
+      plugin: 'cloud',
+      noun: 'scope',
+      icon: '',
+    } as const;
+    const dialog = open(m, { query: 'beta', scope: [south] });
+    const groups = () =>
+      within(screen.getByRole('listbox'))
+        .getAllByRole('group')
+        .map((group) => [
+          document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent,
+          within(group)
+            .getAllByRole('option')
+            .map((row) => row.querySelector('[data-palette-part="text"]')?.textContent),
+        ]);
+    expect(groups()).toEqual([
+      ['Cloud \u00b7 Lookup', ['Searching\u2026']],
+      ['Other connections', ['beta']],
+    ]);
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+
+    await act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    expect(groups()).toEqual([
+      ['Cloud \u00b7 Lookup', ['beta found']],
+      ['Other connections', ['beta']],
+    ]);
+    expect(field()).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0]?.id);
+    expect(partOf(dialog, 'foot')).not.toHaveTextContent('Nothing');
+
+    found = [];
+    fireEvent.change(field(), { target: { value: 'bet' } });
+    await act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    expect(groups()).toEqual([['Other connections', ['beta']]]);
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    expect(partOf(dialog, 'foot')).toHaveTextContent(/^Nothing in south\.\s*\u2193.*to choose$/);
+  });
+
   it("keeps the list of the query before drawn and unusable while the host's index is asked, and does the Enter that was pressed", async () => {
     const m = mount({ register: false });
     m.store.registerProvider({

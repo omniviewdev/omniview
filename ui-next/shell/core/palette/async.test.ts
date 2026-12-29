@@ -1660,3 +1660,274 @@ describe('a plugin that leaves while it is being searched (PO1)', () => {
     expect(f.announced).toEqual([]);
   });
 });
+
+describe('a tab of another connection, while the scope is searched', () => {
+  /** Narrowed to south, with a tab of north that matches, and what south itself holds in memory. */
+  const narrowed = (own: readonly Candidate[] = []): Fixture => {
+    const f = makePalette({ isElsewhere: ({ route }) => route?.params?.connection === 'north' });
+    f.tabs.openAll(['instances', 'volumes']);
+    f.palette.registerProvider({
+      id: 'host:tabs',
+      plugin: 'host',
+      section: 'tabs',
+      title: 'Tabs',
+      match: () => [
+        {
+          id: f.tabs.ids()[0],
+          kind: 'tab',
+          title: 'orders-api',
+          context: 'north',
+          tab: f.tabs.ids()[0],
+          route: { plugin: 'stack', contribution: 'service', params: { connection: 'north' } },
+        },
+      ],
+    });
+    f.palette.registerProvider({
+      id: 'stack:pages',
+      plugin: 'stack',
+      section: 'goto',
+      title: 'Pages',
+      match: () => own,
+    });
+    return f;
+  };
+  const open = (f: Fixture, query = 'orders'): void => {
+    f.palette.open({
+      scope: seedChips({
+        plugin: 'stack',
+        pluginName: 'Stack',
+        scope: { id: 'south', label: 'south' },
+      }),
+    });
+    f.palette.setQuery(query);
+  };
+  const foreign = (f: Fixture): string => `tabs|host:tabs|${f.tabs.ids()[0]}`;
+  const ids = (f: Fixture): string[] => rows(f).map((row) => row.id);
+
+  it('stands last under a heading of its own, is not chosen, and has a line in front of it that says the scope is searched', async () => {
+    const f = narrowed();
+    f.palette.registerProvider(resources(f, { ms: 600 }));
+    open(f);
+    await f.clock.advance(300);
+    expect(state(f).sections.map(({ title }) => title)).toEqual([
+      'Stack · Resources',
+      'Other connections',
+    ]);
+    expect(rows(f)[0]).toMatchObject({ title: { text: 'Searching…' }, stale: true, inert: true });
+    expect(ids(f)[1]).toBe(foreign(f));
+    expect(state(f).active).toBe('');
+    expect(state(f).total).toBe(1);
+
+    await f.clock.advance(600);
+    expect(titles(f)).toEqual(['orders-api', 'orders-worker', 'orders-api']);
+    expect(state(f).active).toBe(ids(f)[0]);
+    expect(ids(f)[2]).toBe(foreign(f));
+    f.palette.key({ key: 'Enter' });
+    expect(f.tabs.active()).not.toBe(f.tabs.ids()[0]);
+    expect(state(f).open).toBe(false);
+  });
+
+  it('keeps an Enter for the answer of the scope, and drops it where the scope has none: the other tab is opened by an arrow and Enter', async () => {
+    const f = narrowed();
+    f.palette.registerProvider(resources(f, { ms: 600, rowsOf: () => [] }));
+    open(f);
+    await f.clock.advance(300);
+    f.palette.key({ key: 'Enter' });
+    await f.clock.advance(2000);
+    expect(f.tabs.active()).toBe(f.tabs.ids()[1]);
+    expect(state(f)).toMatchObject({ open: true, active: '' });
+    expect(ids(f)).toEqual([foreign(f)]);
+    f.palette.key({ key: 'Enter' });
+    expect(f.tabs.active()).toBe(f.tabs.ids()[1]);
+    f.palette.key({ key: 'ArrowDown' });
+    f.palette.key({ key: 'Enter' });
+    expect(f.tabs.active()).toBe(f.tabs.ids()[0]);
+  });
+
+  it('can be chosen by hand meanwhile, and stays the choice when the answer comes', async () => {
+    const f = narrowed();
+    f.palette.registerProvider(resources(f, { ms: 600 }));
+    open(f);
+    await f.clock.advance(300);
+    f.palette.key({ key: 'ArrowDown' });
+    expect(state(f).active).toBe(foreign(f));
+    await f.clock.advance(600);
+    expect(state(f)).toMatchObject({ active: foreign(f), focused: true });
+  });
+
+  const cannotRun = command('orders-pause', 'Pause orders', { unavailable: 'Not allowed' });
+  const searches: ReadonlyArray<readonly [string, ((f: Fixture) => Provider) | undefined]> = [
+    ['is not there', undefined],
+    ['runs', (f) => resources(f, { ms: 60_000 })],
+    ['found nothing', (f) => resources(f, { rowsOf: () => [] })],
+    [
+      'failed',
+      (f) => ({
+        ...resources(f),
+        search: async () => {
+          throw new Error('It is starting.');
+        },
+      }),
+    ],
+    ['timed out', (f) => resources(f, { ms: 60_000, honour: false })],
+  ];
+  it.each(
+    searches.flatMap(([what, source]) => [
+      { what, source, own: [] as readonly Candidate[], holds: 'nothing' },
+      { what, source, own: [cannotRun], holds: 'only a row that cannot run' },
+    ]),
+  )(
+    'is never what Enter opens where the search of the scope $what and the scope holds $holds; an arrow and Enter open it',
+    async ({ what, source, own }) => {
+      const f = narrowed(own);
+      if (source !== undefined) {
+        f.palette.registerProvider(source(f));
+      }
+
+      open(f);
+      await f.clock.advance(what === 'timed out' ? 10_000 : 2000);
+      expect(rows(f).at(-1)?.id).toBe(foreign(f));
+      // While the scope is searched an Enter waits for it; then the keys say how to take what there is.
+      const hints = what === 'runs' ? [] : [{ keys: 'ArrowDown', label: 'to choose' }];
+      expect(state(f)).toMatchObject({ active: '', hints });
+      const isKnown = own.length === 0 && (what === 'is not there' || what === 'found nothing');
+      expect(state(f).nothing).toBe(isKnown ? 'Nothing in south' : '');
+      expect(state(f).sections.at(-1)?.title).toBe('Other connections');
+      f.palette.key({ key: 'Enter' });
+      await f.clock.flush();
+      expect(state(f).open).toBe(true);
+      expect(f.tabs.active()).toBe(f.tabs.ids()[1]);
+
+      f.palette.key({ key: 'ArrowUp' });
+      expect(state(f).active).toBe(foreign(f));
+      f.palette.key({ key: 'Enter' });
+      expect(f.tabs.active()).toBe(f.tabs.ids()[0]);
+    },
+  );
+
+  it('says that the scope has nothing, and what other connections have, and says it of no scope whose source did not answer', async () => {
+    const f = narrowed();
+    let fails = false;
+    f.palette.registerProvider({
+      ...resources(f),
+      search: async () => {
+        if (fails) {
+          throw new Error('It is starting.');
+        }
+
+        return [];
+      },
+    });
+    open(f);
+    await f.clock.advance(3000);
+    expect(f.announced).toEqual([
+      'Nothing in south. 1 result in other connections. Down Arrow to choose',
+    ]);
+    fails = true;
+    f.palette.setQuery('orders-a');
+    await f.clock.advance(3000);
+    expect(f.announced[1]).toBe(
+      "1 result in other connections. 1 source didn't answer. Down Arrow to choose",
+    );
+  });
+
+  it('takes no place from a row of the scope, however many of them match and however well', async () => {
+    const many = (connection: string, count: number, name: string): Candidate[] =>
+      Array.from({ length: count }, (_, at) => {
+        const id = `${name}${String(at)}-${connection}`;
+        const route = { plugin: 'stack', contribution: 'service', params: { id, connection } };
+        return resource(id, id, { route });
+      });
+    const f = narrowed([...many('north', 20, 'orders'), ...many('south', 1, 'late orders')]);
+    const found = [...many('north', 15, 'orders'), ...many('south', 1, 'older orders')];
+    f.palette.registerProvider(resources(f, { rowsOf: () => found }));
+    open(f);
+    await f.clock.advance(1000);
+    const isAway = rows(f).map((row) => row.elsewhere === true);
+    const results = rows(f).filter((row) => row.kind !== 'more');
+    expect(results.slice(0, 2).map((row) => row.title.text)).toEqual([
+      'late orders0-south',
+      'older orders0-south',
+    ]);
+    expect(isAway.indexOf(true)).toBeGreaterThan(isAway.lastIndexOf(false));
+    expect(state(f).active).toBe(ids(f)[0]);
+  });
+
+  it('says only in All that the scope has nothing: a filter shows a part of what it has', () => {
+    const f = narrowed([page('orders-list', 'All orders')]);
+    open(f);
+    expect(titles(f)).toEqual(['All orders', 'orders-api']);
+    f.palette.setKind('tabs');
+    expect(ids(f)).toEqual([foreign(f)]);
+    expect(state(f)).toMatchObject({
+      nothing: '',
+      hints: [{ keys: 'ArrowDown', label: 'to choose' }],
+      sentence: '1 result in other connections. Down Arrow to choose',
+    });
+  });
+
+  it('is not chosen in the list of the tabs alone', () => {
+    const f = narrowed();
+    open(f);
+    f.palette.setKind('tabs');
+    expect(ids(f)).toEqual([foreign(f)]);
+    expect(state(f).sections.map(({ title }) => title)).toEqual(['Other connections']);
+    expect(state(f).active).toBe('');
+  });
+
+  it('stands under what the scope has in memory too, with no line for what is searched', async () => {
+    const f = narrowed([page('orders-list', 'All orders')]);
+    f.palette.registerProvider(resources(f, { ms: 600 }));
+    open(f);
+    await f.clock.advance(300);
+    expect(titles(f)).toEqual(['All orders', 'orders-api']);
+    expect(state(f).active).toBe(ids(f)[0]);
+  });
+
+  it('is not chosen when a source failed, nor while it is asked again, nor once it has answered', async () => {
+    let fails = true;
+    const f = narrowed();
+    f.palette.registerProvider({
+      ...resources(f),
+      search: async (query) => {
+        await after(f.clock, 300, undefined);
+        if (fails) {
+          throw new Error('It is starting.');
+        }
+
+        return [resource('a', `${query}-of-south`)];
+      },
+    });
+    open(f);
+    await f.clock.advance(1000);
+    expect(state(f).active).toBe('');
+    fails = false;
+    f.palette.retry('stack:names');
+    expect(state(f).active).toBe('');
+    expect(rows(f)[0]).toMatchObject({ title: { text: 'Searching…' } });
+    await f.clock.advance(1000);
+    expect(titles(f)).toEqual(['orders-of-south', 'orders-api']);
+    expect(state(f).active).toBe(ids(f)[0]);
+  });
+
+  it("stays as it is while the host's index looks again by itself, and gives way to what that finds", async () => {
+    let found: readonly Candidate[] = [];
+    const f = narrowed();
+    f.palette.registerProvider({
+      ...resources(f, { id: 'host:seen', plugin: 'host' }),
+      local: true,
+      search: async () => after(f.clock, 20, found),
+    });
+    open(f);
+    await f.clock.advance(1000);
+    expect(state(f).active).toBe('');
+    found = [resource('a', 'orders-of-south')];
+    f.palette.refreshSource('host:seen');
+    expect(ids(f)).toEqual([foreign(f)]);
+    expect(state(f).active).toBe('');
+    expect(state(f).nothing).toBe('Nothing in south');
+    await f.clock.advance(1000);
+    expect(titles(f)).toEqual(['orders-of-south', 'orders-api']);
+    expect(state(f).active).toBe(ids(f)[0]);
+  });
+});
