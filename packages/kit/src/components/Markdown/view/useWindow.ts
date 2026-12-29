@@ -28,6 +28,8 @@ import { endOf, offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller'
 const FALLBACK = 1000;
 /** Without an event for this long, the scrolling has ended. */
 const SETTLED = 150;
+/** A key scrolls within this long, or something else took it. */
+const ANSWERED = 500;
 
 /** The groups whose height is read in the frame that mounts them. */
 const MEASURED_AT_ONCE = 12;
@@ -154,6 +156,12 @@ type Engine = Virtualizer<Element, Element>;
 
 type Goal = 'start' | 'end';
 
+/** The way from where the page is to an end of it. A part of a pixel is none. */
+function wayTo(scroller: Element, goal: Goal): number {
+  const way = (goal === 'end' ? endOf(scroller) : 0) - scroller.scrollTop;
+  return Math.abs(way) <= 1 ? 0 : way;
+}
+
 /** The end of the page that a key goes to, if it goes to one. In a field it moves in the text. */
 function goalOf({ key, metaKey, target, defaultPrevented }: KeyboardEvent): Goal | undefined {
   if (
@@ -190,6 +198,8 @@ class Controls {
   #look: (() => void) | undefined;
   /** Where the last key goes to. WebKit animates that, and stops when the position is corrected on the way. */
   #goal: Goal | undefined;
+  /** Until when that has to begin. A later scroll has nothing to do with the key. */
+  #due = 0;
 
   constructor(root: RefObject<HTMLElement | null>) {
     this.#root = root;
@@ -279,7 +289,9 @@ class Controls {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const page = root.ownerDocument;
     const pressed = (event: KeyboardEvent) => {
-      this.#goal = goalOf(event);
+      const goal = goalOf(event);
+      this.#goal = goal === undefined || wayTo(scroller, goal) === 0 ? undefined : goal;
+      this.#due = performance.now() + ANSWERED;
     };
 
     const taken = () => {
@@ -298,6 +310,11 @@ class Controls {
     };
 
     const scrolled = () => {
+      if (performance.now() > this.#due) {
+        this.#goal = undefined;
+      }
+
+      this.#due = Infinity;
       this.#ends.add(endOf(scroller));
       tell(true);
       clearTimeout(timer);
@@ -477,11 +494,11 @@ class Controls {
       return;
     }
 
-    const end = goal === 'end' ? endOf(scroller) : 0;
-    if (Math.abs(scroller.scrollTop - end) <= 1) {
+    const way = wayTo(scroller, goal);
+    if (way === 0) {
       this.#goal = undefined;
     } else {
-      scroller.scrollTop = end;
+      scroller.scrollTop += way;
     }
   }
 }

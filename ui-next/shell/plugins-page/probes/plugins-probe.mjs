@@ -891,6 +891,21 @@ async function readmeSection(browser, engine, viewportName, viewport, origin) {
     if (missing > 2) fail('readme.key', where, `${key} stopped ${missing} px before it`);
   }
 
+  // A key that has nowhere to go says nothing of a later scroll by the page itself.
+  await page.keyboard.press('End');
+  await sleep(700);
+  const moved = await panel.evaluate(async (element) => {
+    let scroller = element.querySelector('[aria-label="README"]');
+    while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    scroller.scrollTop = 30_000;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return scroller.scrollTop;
+  });
+  count('readme.key');
+  if (Math.abs(moved - 30_000) > 1000)
+    fail('readme.key', where, `after End at the end, a scroll to 30000 is at ${moved}`);
+
   // Whoever turns the wheel after that is not brought to the end after all.
   await page.keyboard.press('Home');
   await sleep(1500);
