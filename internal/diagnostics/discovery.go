@@ -3,16 +3,22 @@ package diagnostics
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
 // HTTPOptions selects one profile. Diagnostics never writes control discovery.
-type HTTPOptions struct{ RuntimeDirectory, WorkspaceID, StateRoot, Source string }
+type HTTPOptions struct {
+	RuntimeDirectory, WorkspaceID, StateRoot, Source string
+	// listen opens the endpoint's listener; nil is net.Listen. A test gives one that fails.
+	listen func(network, address string) (net.Listener, error)
+}
 
 // EndpointIdentity is public identity proof; it contains no credential references.
 type EndpointIdentity struct {
