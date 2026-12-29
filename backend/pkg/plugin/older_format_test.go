@@ -19,7 +19,7 @@ func TestAPackageOfAnOlderPluginFormatIsRefusedInPlainWords(t *testing.T) {
 	var problem *apperror.AppError
 	require.ErrorAs(t, incompatibleManifestError(err), &problem)
 	assert.Equal(t, "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", problem.Code)
-	assert.Equal(t, "No version for Omniview 0.37 yet", problem.Title)
+	assert.Equal(t, "No version for Omniview 0.38 yet", problem.Title)
 	assert.Contains(t, problem.Detail, "theme")
 
 	_, err = decodePluginManifest([]byte("id: acme\nname: Acme\nversion: 1.0.0\ngadget: 1\n"))

@@ -17,7 +17,7 @@ UI code is linted by Oxlint only. Silence a rule with `oxlint-disable-next-line`
 | `oxlint.json`        | Rules that find bugs, for every plugin: type-aware TypeScript, React hooks and React Compiler, the view guards (native select controls, background fetches that replace readable content), and a ban on the retired `@omniviewdev` UI libraries and on deep imports of the kit. |
 | `oxlint-strict.json` | The host's house style on top, if you want it: `curly`, `type` over `interface`, array, member and parameter style, naming and member order, exhaustive switches, and the like.                                                                                                 |
 
-Both files come with `@omniviewdev/vite-plugin` 0.37.1 or later; an earlier one holds only a few correctness rules, and lint still passes with it. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later, add `.oxlintrc.json` beside the plugin's `tsconfig.json`, and set `"lint": "oxlint src"`:
+Both files come with `@omniviewdev/vite-plugin` 0.38.0 or later; an earlier one holds only a few correctness rules, and lint still passes with it. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later, add `.oxlintrc.json` beside the plugin's `tsconfig.json`, and set `"lint": "oxlint src"`:
 
 ```json
 {
@@ -47,7 +47,7 @@ The host's layout, WebKit and kit guards are not published: they hold the host's
 
 ### Formatting a plugin
 
-The same package holds the host's [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) rules in `oxfmt.json`: 100 columns, single quotes, semicolons, trailing commas, one layout for objects. Using them is opt-in; nothing in the build asks for them. It comes with `@omniviewdev/vite-plugin` 0.37.1 or later.
+The same package holds the host's [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) rules in `oxfmt.json`: 100 columns, single quotes, semicolons, trailing commas, one layout for objects. Using them is opt-in; nothing in the build asks for them. It comes with `@omniviewdev/vite-plugin` 0.38.0 or later.
 
 Install `oxfmt` 0.84.0, the version the host pins (another version may lay out some code differently), and add `oxfmt.config.ts` beside the plugin's `tsconfig.json`. Oxfmt's JSON config cannot extend another file, so the file is imported:
 

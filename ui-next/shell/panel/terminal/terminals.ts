@@ -12,6 +12,7 @@ import {
   type SessionId,
 } from '../../core/panel';
 import type { PanelCard, PanelEmpty, PanelNewSession } from '../host';
+import { releaseKeyboard } from '../bodyFocus';
 import { focusTab } from '../focus';
 import { terminalCardOf } from './card';
 import { ClosePrompt } from './ClosePrompt';
@@ -327,7 +328,9 @@ export function createTerminals(
       const held =
         target.sessionId !== undefined &&
         Object.hasOwn(store.getSnapshot().sessions, target.sessionId);
-      if (target.ended === true && !held) {
+      // A saved tab that is gone was closed while the host was asked: it gets no new one. Its terminal is not held, so the host ends it with its lease.
+      const closed = !held && target.sessionId !== undefined && sought.includes(target.sessionId);
+      if (closed || (target.ended === true && !held)) {
         continue;
       }
 
@@ -553,6 +556,7 @@ export function createTerminals(
     newSession: {
       label: NEW_TERMINAL,
       start: () => {
+        releaseKeyboard();
         sessions.open(options.target?.() ?? localShellTarget(), { focus: true });
       },
       menu: { label: CHOOSE_SHELL, subscribe: shells.subscribe, getSnapshot: menuItems },

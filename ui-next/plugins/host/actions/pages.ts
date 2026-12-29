@@ -163,6 +163,7 @@ function instanceAt(
         route: { connection: place.connection },
         reference,
         record,
+        covered: displayed.covered,
       },
       version: JSON.stringify([
         key,

@@ -191,7 +191,7 @@ func kitLinked(host string) bool {
 
 const providersPackage = "packages/omniviewdev-providers"
 
-// providersLinked is whether the host still holds the providers package, which it removed in 0.37.1. The manifest of a host that has it asks for it from the workspace, so the install needs it as a target.
+// providersLinked is whether the host still holds the providers package, which it removed in 0.38.0. The manifest of a host that has it asks for it from the workspace, so the install needs it as a target.
 func providersLinked(host string) bool {
 	_, err := os.Lstat(filepath.Join(host, providersPackage, "package.json")) //nolint:gosec // host is the selected host checkout; a redirected directory is refused by ownedLinkDirectory below
 	return err == nil

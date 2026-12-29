@@ -1,46 +1,16 @@
 import { Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { TabId, TabsState } from '../core/tabs';
-import { useTabLabels, type TabLabels } from '../labels';
+import { useTabLabels } from '../labels';
 import { useTabs } from './context';
 import { useTabIds, useTabsSelector } from './hooks';
-import styles from './AllTabs.module.css';
+// Its rules are in the strip's stylesheet: a chunk with one of its own cannot be read again by a window that was offline (WebKit never asks again; Chromium takes the list without its style).
+import styles from './TabStrip.module.css';
 import { TabGlyph } from './Tab';
+import { useOverflow } from './useOverflow';
 import { tabName } from './words';
 
 const snapshot = (state: TabsState) => state;
-
-/**
- * Whether some face of the strip would be out of view in the room the strip has WITHOUT the button: the button's own room is counted back in, so its coming cannot send it away again. Read again when the
- * strip's room changes, and when its tabs or their labels do.
- */
-function useOverflow(scroller: RefObject<HTMLElement | null>, ids: readonly TabId[], labels: TabLabels): boolean {
-  const [overflows, setOverflows] = useState(false);
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const read = () => {
-      // The button's width and the strip's 4 px gap before it.
-      const button = element.parentElement?.querySelector<HTMLElement>('[data-all-tabs]');
-      setOverflows(element.scrollWidth > element.clientWidth + (button ? button.offsetWidth + 4 : 0) + 1);
-    };
-
-    read();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const resize = new ResizeObserver(read);
-    resize.observe(element);
-    return () => {
-      resize.disconnect();
-    };
-  }, [scroller, ids, labels]);
-  return overflows;
-}
 
 /** The list of all tabs (ch16 S49), behind a button at the end of the strip while some face is out of view. The faces are at their narrowest by then, so its coming takes room from the scroller and none from a face. */
 export default function AllTabs({ scroller }: { readonly scroller: RefObject<HTMLElement | null> }) {
@@ -63,7 +33,7 @@ function Button({ open, onOpenChange }: { readonly open: boolean; readonly onOpe
     };
   }, []);
   return (
-    <span ref={seat} className={styles.seat} data-all-tabs="">
+    <span ref={seat} className={styles.allSeat} data-all-tabs="">
       <Popover label="All tabs" face={<Icon name="chevron-down" />} iconOnly width="wide" align="end" open={open} onOpenChange={onOpenChange}>
         <List onDone={() => {
           onOpenChange(false);
@@ -145,25 +115,25 @@ function List({ onDone }: { readonly onDone: () => void }) {
   };
 
   return (
-    <div ref={root} className={styles.root} onKeyDown={onKeyDown}>
+    <div ref={root} className={styles.allRoot} onKeyDown={onKeyDown}>
       <SearchField label="Search tabs" placeholder="Search tabs" value={query} onValueChange={setQuery} onSubmit={() => {
         if (rows[0]) {
           go(rows[0].id);
         }
       }} />
       {rows.length === 0 ? <Text tone="muted">No tab matches</Text> : null}
-      <ul className={styles.list} aria-label="All tabs">
+      <ul className={styles.allList} aria-label="All tabs">
         {rows.map(({ id, item, where }, at) => (
-          <li key={id} className={styles.row}>
-            <button type="button" tabIndex={0} className={styles.go} data-tab-row="" aria-label={tabName(item)} aria-description={item.note} {...tip(item.note)} aria-current={id === state.active ? 'page' : undefined} onClick={() => {
+          <li key={id} className={styles.allRow}>
+            <button type="button" tabIndex={0} className={styles.allGo} data-tab-row="" aria-label={tabName(item)} aria-description={item.note} {...tip(item.note)} aria-current={id === state.active ? 'page' : undefined} onClick={() => {
               go(id);
             }}>
               <TabGlyph item={item} />
-              <span className={styles.title} dir="auto"><Text>{item.identity.title}</Text></span>
-              {where === '' ? null : <span className={styles.where} dir="auto"><Text variant="caption" tone="muted">{where}</Text></span>}
+              <span className={styles.allTitle} dir="auto"><Text>{item.identity.title}</Text></span>
+              {where === '' ? null : <span className={styles.allWhere} dir="auto"><Text variant="caption" tone="muted">{where}</Text></span>}
               {item.unsaved ? <Icon name="dot" /> : null}
             </button>
-            <button type="button" tabIndex={0} className={styles.close} aria-label={`Close ${item.identity.title}`} onClick={() => {
+            <button type="button" tabIndex={0} className={styles.allClose} aria-label={`Close ${item.identity.title}`} onClick={() => {
               close(id, at);
             }}>
               <Icon name="close" />

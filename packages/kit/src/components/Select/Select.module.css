@@ -27,6 +27,13 @@
     appearance: none;
   }
 
+  /* The row size, as a `SearchField`'s: the choice of a dense lane is the row target high, and its lane keeps its height. */
+  .root[data-ov-size='row'] .select {
+    height: var(--ov-row-target);
+    min-height: var(--ov-row-target);
+    padding-block: 0;
+  }
+
   .chevron {
     --_arrow: var(--ov-icon);
 

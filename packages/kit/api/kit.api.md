@@ -1014,6 +1014,7 @@ export type DataTableProps<TRow> = {
     readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
     readonly pendingRows?: number | undefined;
+    readonly current?: string | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
     readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
 } & DataAttributes;
@@ -5278,6 +5279,10 @@ export type SectionCardProps = {
     readonly level?: 2 | 3 | 4 | undefined;
     readonly count?: number | undefined;
     readonly meta?: string | undefined;
+    readonly status?: {
+        readonly role: StatusRole;
+        readonly label: string;
+    } | undefined;
     readonly actions?: ReactNode;
     readonly pad?: boolean | undefined;
     readonly collapse?: ExpandState | undefined;
@@ -5356,6 +5361,7 @@ export type SelectProps = {
     readonly placeholder?: string | undefined;
     readonly label?: string | undefined;
     readonly width?: SelectWidth | undefined;
+    readonly size?: 'standard' | 'row' | undefined;
     readonly mono?: boolean | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -6484,7 +6490,7 @@ export type TimelineProps = {
     readonly selectedId?: string | undefined;
     readonly selectedItem?: string | undefined;
     readonly onSelect?: ((id: string, item?: string) => void) | undefined;
-    readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
+    readonly labelWidth?: 96 | 130 | 160 | 200 | 220 | undefined;
     readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
 
@@ -6505,6 +6511,7 @@ export type TimelineRow = {
     readonly cadence?: TimelineCadence | undefined;
     readonly marks?: readonly TimelineMark[] | undefined;
     readonly value?: string | undefined;
+    readonly valueTip?: string | undefined;
     readonly status?: StatusRole | undefined;
     readonly queued?: boolean | undefined;
     readonly duration?: string | undefined;
