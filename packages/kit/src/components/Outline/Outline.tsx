@@ -101,8 +101,8 @@ export function Outline({ outline, label = 'Outline', ...rest }: OutlineProps) {
   useLayoutEffect(() => {
     const box = list.current;
     const row = box?.querySelector<HTMLElement>('[aria-current]');
-    // Whoever moves in the list by keys or pointer is not taken elsewhere.
-    if (!box || !row || box.matches(':hover, :focus-within')) {
+    // Whoever moves in the list by keys or pointer is not taken elsewhere. The focus that a press leaves on a row is neither.
+    if (!box || !row || box.matches(':hover') || box.querySelector(':focus-visible') !== null) {
       return;
     }
 
