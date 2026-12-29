@@ -200,7 +200,8 @@ jobs:
   # Publish nightly — rolling tag
   # ─────────────────────────────────────────────────────────────────────────────
   publish-nightly:
-    runs-on: ubuntu-latest
+    # Our own runners: the queue for GitHub's runners is often full, and they hold a finished nightly back.
+    runs-on: [omniview]
     needs: [check-changes, build, check-homebrew, publish-npm]
     steps:
       - name: Verify Homebrew publication credentials
@@ -234,12 +235,19 @@ jobs:
         working-directory: release
         run: sha256sum * > checksums_sha256.txt
 
+      # Our runners have no gh.
       - name: Delete previous nightly release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release delete nightly --yes --cleanup-tag 2>/dev/null || true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { repo } = context;
+            const unlessMissing = (...statuses) => (error) => {
+              if (!statuses.includes(error.status)) throw error;
+            };
+            const release = await github.rest.repos.getReleaseByTag({ ...repo, tag: 'nightly' }).catch(unlessMissing(404));
+            if (release) await github.rest.repos.deleteRelease({ ...repo, release_id: release.data.id });
+            // GitHub answers 422 for a tag that does not exist.
+            await github.rest.git.deleteRef({ ...repo, ref: 'tags/nightly' }).catch(unlessMissing(404, 422));
 
       - name: Create nightly release
         uses: softprops/action-gh-release@v2
