@@ -699,7 +699,8 @@ type KeyFeed interface {
 	// Suspend says that the source does not vouch for the type any more, until a listing of it ends: a listing failed, before or after its first unit, or the source lost its place. What the
 	// feed holds stays as the last that was seen, and no absence is a deletion.
 	Suspend(source KeySource)
-	// Settle lets go of what is held as last seen, and was named by nothing since: too long went by without a whole listing. While one is under way it is what that one does not name, however it ends.
+	// Settle lets go of what is held as last seen, which neither the last listing nor an update after it named: too long went by without a whole listing. While one is under way it is what that one
+	// does not name, however it ends.
 	Settle(plugin, connection, typ string)
 	// Update tells the members that were removed, which are let go of first, and the members that appeared or changed.
 	Update(source KeySource, unit string, upserts []KeyMember, removes []KeyGone)

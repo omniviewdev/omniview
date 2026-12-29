@@ -319,6 +319,23 @@ func TestSettlingLetsGoOfWhatWasNotSeenAgain(t *testing.T) {
 	}
 }
 
+func TestAListThatFailsAfterItWasDueKeepsNothingOfAUnitThatItDidNotBegin(t *testing.T) {
+	x := newOpen(t)
+	source := from("east", "gadgets", 1)
+	x.Follow(source, nil)
+	x.Begin(source, "ns=b")
+	x.Part(source, "ns=b", []graphextract.KeyMember{scoped("ns=b", "g-1", holds(kindSerial, "sn-b"))})
+	x.End(source, false, epoch())
+
+	x.Begin(source, "ns=a")
+	x.Part(source, "ns=a", []graphextract.KeyMember{scoped("ns=a", "g-1", holds(kindSerial, "sn-a"))})
+	x.Settle("acme", "east", "gadgets")
+	x.Suspend(source)
+
+	assert.Empty(t, hits(x, kindSerial, "sn-b"))
+	assert.Len(t, hits(x, kindSerial, "sn-a"), 1, "what the list named before it failed was seen")
+}
+
 func TestASourceThatTakesATypeOverKeepsTheScopesThatItListsToo(t *testing.T) {
 	x := newOpen(t)
 	older, newer := from("east", "gadgets", 1), from("east", "gadgets", 2)

@@ -205,7 +205,7 @@ func (s *ingestSource) followFeed() {
 	case feed == nil:
 	case s.succeeds:
 		// Until it has listed the type, what is held is what the source before it saw.
-		feed.Follow(s.keySource(), s.typ.scopes.asks)
+		feed.Follow(s.keySource(), s.typ.asks)
 		s.conn.keysUnsure(s.typ.typ)
 	default:
 		feed.Follow(s.keySource(), nil)

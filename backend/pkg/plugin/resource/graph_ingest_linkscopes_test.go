@@ -39,14 +39,30 @@ func TestAListingIsWholeOnlyWhenNothingWasLeftOutOfIt(t *testing.T) {
 }
 
 func TestAScopeIsAskedForByTheSessionThatListsIt(t *testing.T) {
+	typed := func(scopes ingestScopes, identity ...string) *ingestType {
+		return &ingestType{scopes: scopes, identity: identity}
+	}
+	whole := ingestScopes{mode: ingestScopeWhole}
 	finite := ingestScopes{mode: ingestScopeFinite, keys: []string{"ns=a", "ns=b"}}
 	member := ingestScopes{mode: ingestScopeMember, selected: map[string][]string{"region": {"east", "north"}}}
-	assert.True(t, ingestScopes{mode: ingestScopeWhole}.asks("ns=any"))
-	assert.True(t, finite.asks("ns=b"))
-	assert.False(t, finite.asks("ns=c"))
-	assert.True(t, member.asks("region=east&zone=any"))
-	assert.False(t, member.asks("region=south&zone=any"))
-	assert.False(t, member.asks("%"), "a scope that is none")
+	for name, tc := range map[string]struct {
+		typ   *ingestType
+		scope string
+		want  bool
+	}{
+		"every scope is listed":                        {typed(whole, "ns"), "ns=any", true},
+		"a type that has no scope":                     {typed(whole), "", true},
+		"a scope of a type that has none now":          {typed(whole), "ns=a", false},
+		"one of a list":                                {typed(finite, "ns"), "ns=b", true},
+		"none of the list":                             {typed(finite, "ns"), "ns=c", false},
+		"a region that is selected":                    {typed(member, "region", "zone"), "region=east&zone=any", true},
+		"a region that is not":                         {typed(member, "region", "zone"), "region=south&zone=any", false},
+		"a zone that names no region":                  {typed(member, "region", "zone"), "zone=any", false},
+		"a dimension that identifies nothing any more": {typed(member, "region", "zone"), "region=east&rack=any", false},
+		"a scope that is none":                         {typed(whole, "ns"), "%", false},
+	} {
+		assert.Equal(t, tc.want, tc.typ.asks(tc.scope), name)
+	}
 }
 
 // regionsAndZones makes pods a type listed region by region of some regions, with a zone that only its members name, so that a scope of it comes and goes with them.
@@ -490,5 +506,32 @@ func TestASessionThatListsAllAgainWritesNothingToTheHistory(t *testing.T) {
 		z.changes(listedWhole, nil)
 		z.finds(true, "one")
 		assert.Len(t, z.sink.all(), before)
+	})
+}
+
+// settledFeed looks at what the connection holds as the feed settles.
+type settledFeed struct {
+	*links.Index
+	settling func()
+}
+
+func (f settledFeed) Settle(plugin, connection, typ string) {
+	f.settling()
+	f.Index.Settle(plugin, connection, typ)
+}
+
+// A whole listing and a loss that come as the wait is over begin another wait: neither ends in the middle of the one that settles.
+func TestAWaitThatIsOverSettlesBeforeAnotherBegins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		z := newZonesRig(t, false)
+		held := z.ingest.connection("p1", "conn-1")
+		settled := 0
+		z.ingest.SetKeyFeed(settledFeed{Index: z.index, settling: func() {
+			settled++
+			assert.False(t, held.unsureMu.TryLock())
+		}})
+		z.lists(listedPart, z.pod("one", "a"))
+		z.pass(graphKeysUnsureBound)
+		assert.Equal(t, 1, settled)
 	})
 }

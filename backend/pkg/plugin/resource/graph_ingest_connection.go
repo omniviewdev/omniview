@@ -69,7 +69,8 @@ type ingestConnection struct {
 	// the record: a decision that was under way when the connection was removed is finished with the record before the removal forgets the connection, or finds the
 	// connection ended and writes nothing, so it never puts back what the removal forgot.
 	noting sync.Mutex
-	// unsureMu guards unsure, which holds the types whose keys the feed holds as last seen and no source vouches for, each with what ends its wait (see [ingestConnection.keysUnsure]). It is a leaf.
+	// unsureMu guards unsure, which holds the types whose keys the feed holds as last seen and no source vouches for, each with what ends its wait (see [ingestConnection.keysUnsure]). It is taken with no other lock held, and
+	// held across no call but the one that settles the feed.
 	unsureMu sync.Mutex
 	unsure   map[string]chan struct{}
 }
@@ -108,13 +109,14 @@ func (c *ingestConnection) keysUnsure(typ string) {
 		case <-sure:
 		case <-c.ctx.Done():
 		case <-bound:
+			// Held while the feed settles, which waits for nothing: a whole listing that ends now ends this wait or finds it over, so that what is seen last after it is given a wait of its own.
 			c.unsureMu.Lock()
-			due := c.unsure[typ] == sure
-			if due {
-				delete(c.unsure, typ)
+			defer c.unsureMu.Unlock()
+			if c.unsure[typ] != sure {
+				return
 			}
-			c.unsureMu.Unlock()
-			if feed := c.ingest.keyFeed(); due && feed != nil {
+			delete(c.unsure, typ)
+			if feed := c.ingest.keyFeed(); feed != nil {
 				feed.Settle(c.key.pluginID, c.key.connection, typ)
 			}
 		}

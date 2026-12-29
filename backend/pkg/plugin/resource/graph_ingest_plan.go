@@ -49,24 +49,6 @@ type ingestScopes struct {
 	selected map[string][]string
 }
 
-// asks says whether a session of these scopes lists the members of a scope.
-func (s ingestScopes) asks(scope string) bool {
-	switch s.mode {
-	case ingestScopeWhole:
-		return true
-	case ingestScopeFinite:
-		_, listed := slices.BinarySearch(s.keys, scope)
-		return listed
-	case ingestScopeMember:
-		entries, err := graphhistory.ParseScopeKey(scope)
-		return err == nil && !slices.ContainsFunc(entries, func(entry graphhistory.ScopeEntry) bool {
-			selected, some := s.selected[entry.Dimension]
-			return some && !slices.Contains(selected, entry.Value)
-		})
-	}
-	return false
-}
-
 // ingestType is one type of a catalog the ingest records, with everything its session needs.
 type ingestType struct {
 	typ string
@@ -102,6 +84,26 @@ type ingestType struct {
 	// keysOnly says that the source of the type writes nothing to the history: the type is not recorded, and is followed for its keys alone, which go to the feed of keys. A type that is recorded
 	// is not keysOnly, and its source writes to the history, and to the feed of keys too when the type declares keys and something takes them.
 	keysOnly bool
+}
+
+// asks says whether the session of the type lists the members of a scope: one of the dimensions that identify them now, in the values that the session lists of each.
+func (t *ingestType) asks(scope string) bool {
+	entries, err := graphhistory.ParseScopeKey(scope)
+	if err != nil || len(entries) != len(t.identity) {
+		return false
+	}
+	for _, entry := range entries {
+		if !slices.Contains(t.identity, entry.Dimension) {
+			return false
+		}
+		if selected, some := t.scopes.selected[entry.Dimension]; some && !slices.Contains(selected, entry.Value) {
+			return false
+		}
+	}
+	if t.scopes.mode == ingestScopeFinite {
+		return slices.Contains(t.scopes.keys, scope)
+	}
+	return true
 }
 
 // recorded says that the source of the type writes what it sees to the history.

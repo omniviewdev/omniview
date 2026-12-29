@@ -294,6 +294,9 @@ func (x *Index) Suspend(source graphextract.KeySource) {
 
 func (sh *shard) suspend(c *cell, changed *kindSet) {
 	for _, u := range c.units {
+		if !u.listing {
+			u.gen++
+		}
 		sh.finishUnit(c, u, c.settle, changed)
 		u.gen++
 	}
@@ -301,8 +304,8 @@ func (sh *shard) suspend(c *cell, changed *kindSet) {
 	c.listing, c.omitted, c.settle, c.taken = 0, 0, false, false
 }
 
-// Settle lets go of what no list and no update named since the source last vouched for the type, whoever follows it now. While a list is under way that is not known yet, and is let go of when
-// the list ends, however it ends.
+// Settle lets go of what is held as last seen: what neither the last list, nor an update after it, named, and all that is held when the source has not listed the type since it was suspended. It is
+// for whoever follows the type now. While a list is under way that is not known yet, and is let go of when the list ends, however it ends.
 func (x *Index) Settle(plugin, connection, typ string) {
 	source := graphextract.KeySource{Plugin: plugin, Connection: connection, Type: typ, Session: 0, Polled: false}
 	x.apply(source, false, func(sh *shard, _ *kindSet) *cell { return sh.cells[typ] }, func(sh *shard, c *cell, changed *kindSet) bool {

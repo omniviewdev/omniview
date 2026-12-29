@@ -95,6 +95,11 @@ func (c *modelCell) listing() bool {
 }
 
 func (c *modelCell) suspend() {
+	for _, u := range c.units {
+		if !u.listing {
+			u.gen++
+		}
+	}
 	if c.settle {
 		c.sweep()
 	}
