@@ -120,6 +120,8 @@ export type VisualPackChange = {
   readonly own?: boolean | undefined;
   /** `false`: kept, and in no force. */
   readonly enabled?: boolean | undefined;
+  /** The rule of the person's that it was made for: without that rule it is in no force. */
+  readonly by?: string | undefined;
 };
 
 export type StoredChange = { readonly text: string; readonly rule: VisualPackChange | undefined };
@@ -143,6 +145,8 @@ export type VisualDocument = {
   readonly types: readonly StoredType[];
   readonly changes: readonly StoredChange[];
   readonly disabledPacks: readonly string[];
+  /** What is changed of the packs is stored, and cannot be read: the engine says why. */
+  readonly damaged?: boolean | undefined;
 };
 
 export const EMPTY_VISUAL_DOCUMENT: VisualDocument = Object.freeze({
@@ -235,6 +239,8 @@ export type VisualCatalog = {
   /** What the person's rules match, by group. */
   readonly userMatches: Readonly<Record<string, number | null>>;
   readonly userIssues: readonly VisualIssue[];
+  /** Those of what the person changes of the packs: by their place among the types and then the changes, or -1 of all of it. */
+  readonly overrideIssues: readonly VisualIssue[];
 };
 
 /** What a person is changing, as one: a rule and the same rule for each part, or the style of a type. */
@@ -273,7 +279,10 @@ export type VisualAsset = { readonly id: string; readonly src: string };
 export type VisualEngineClient = {
   readonly catalog: () => Promise<VisualCatalog>;
   readonly preview: (draft: VisualPreviewDraft) => Promise<VisualPreview>;
+  /** Stores the image of a rule. */
   readonly putAsset: (name: string, base64: string) => Promise<VisualAsset>;
+  /** Stores the image of a type, which only the overrides name, so that a release that does not read them leaves it. */
+  readonly putPicture: (name: string, base64: string) => Promise<VisualAsset>;
 };
 
 /** What the editor needs of the host's settings service. */
@@ -429,15 +438,29 @@ function listOf<T>(
   }));
 }
 
-/** The document the two stored values hold. Throws when the first is not a version 2 document. Overrides of another version are none that this editor reads. */
+/** The overrides a stored value holds, or undefined where it holds none that this editor reads. */
+function overridesOf(text: string): Readonly<Record<string, unknown>> | undefined {
+  if (text === '') {
+    return {};
+  }
+
+  try {
+    const value: unknown = JSON.parse(text);
+    return isObject(value) && value.version === 1 ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The document the two stored values hold. Throws when the first is not a version 2 document. */
 export function documentOf(text: string, overrides = ''): VisualDocument {
   const value: unknown = JSON.parse(text);
   if (!isObject(value) || value.version !== 2) {
     throw new Error('The visual rules are not a version 2 document.');
   }
 
-  const others: unknown = overrides === '' ? undefined : JSON.parse(overrides);
-  const known = isObject(others) && others.version === 1 ? others : {};
+  const others = overridesOf(overrides);
+  const known = others ?? {};
   const { revision, packs } = value;
   return {
     revision:
@@ -449,6 +472,7 @@ export function documentOf(text: string, overrides = ''): VisualDocument {
     changes: listOf(overrides, known, 'packs', changeOf),
     disabledPacks:
       isObject(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
+    ...(others === undefined ? { damaged: true } : {}),
   };
 }
 
@@ -627,6 +651,12 @@ export function withType(
   };
 }
 
+/** `held` without a type style, which may be one that cannot be read. */
+export const withoutType = (held: VisualDocument, seen: StoredType): VisualDocument => ({
+  ...held,
+  types: replaced(held.types, [], [seen], () => ''),
+});
+
 /** `seen` after a change of this window's, which made `after` of `before`: what the person saw there is what the change made of it, so their draft stands on it. */
 export function followed(seen: Seen, before: VisualDocument, after: VisualDocument): Seen {
   const follow = <T>(
@@ -690,12 +720,33 @@ export type VisualDocumentStore = {
   readonly getSnapshot: () => VisualDocumentState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly refresh: () => Promise<void>;
-  /** Writes `update` of the document the host holds now as its next revision. One change at a time; a change that changes nothing writes nothing. Told what it made of what, before it is shown. */
+  /** Writes `update` of the document the host holds now as its next revision. One change at a time; a change that changes nothing writes nothing. Told what it made of what, before it is shown. It fails when the host does not answer in time, and goes on then: an answer that comes later is taken as it comes. */
   readonly change: (
     update: (current: VisualDocument) => VisualDocument,
     made?: (before: VisualDocument, after: VisualDocument) => void,
   ) => Promise<void>;
 };
+
+/** How long the host may take over a call: as long as the kit waits for a read before it says that nothing is known. */
+export const PATIENCE_MS = 5_000;
+
+/** `call`, or a failure in these words once it took too long. What comes of it later is not waited for. */
+export async function within<T>(call: Promise<T>, words: string, limit = PATIENCE_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => {
+      fail(new Error(words));
+    }, limit);
+  });
+  try {
+    return await Promise.race([call, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const SILENT = 'The host did not answer. Nothing was saved.';
+export const NOT_KNOWN = 'The host did not answer. It is not known whether this was saved.';
 
 /** The stored document, read while something listens, and written one change at a time over what the host holds then. */
 export function createVisualDocumentStore(client: VisualSettingsClient): VisualDocumentStore {
@@ -775,7 +826,7 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
     refresh,
     change: async (update, made) => {
       const write = writing.then(async () => {
-        const texts = storedText(await client.snapshot(HOST_SCOPE));
+        const texts = storedText(await within(client.snapshot(HOST_SCOPE), SILENT));
         const current = read(texts);
         const next = update(current);
         if (next === current) {
@@ -794,22 +845,37 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
         }
 
         // The rules are written with every change: their revision orders the changes of both.
-        const result = await client.commit(HOST_SCOPE, {
+        const committed = client.commit(HOST_SCOPE, {
           [VISUAL_SETTING]: written,
           ...(next.types === current.types && next.changes === current.changes
             ? {}
             : { [OVERRIDES_SETTING]: overrides }),
         });
-        if (!result.applied || result.uncertain) {
-          throw new Error(
-            result.message === '' ? 'The visual rules could not be saved.' : result.message,
-          );
-        }
+        let waited = true;
+        const taken = committed.then((result) => {
+          if (!result.applied || result.uncertain) {
+            throw new Error(
+              result.message === '' ? 'The visual rules could not be saved.' : result.message,
+            );
+          }
 
-        ++reads;
-        const after = remember(storedText(result.snapshot));
-        made?.(current, after);
-        publish('ready', after);
+          const after = storedText(result.snapshot);
+          if (waited) {
+            ++reads;
+            const document = remember(after);
+            made?.(current, document);
+            publish('ready', document);
+          } else {
+            // Others may have written since: what is stored now is read again.
+            made?.(current, documentOf(...after));
+            void refresh();
+          }
+        });
+        try {
+          await within(taken, NOT_KNOWN);
+        } finally {
+          waited = false;
+        }
       });
       writing = write.catch(() => undefined);
       return write;

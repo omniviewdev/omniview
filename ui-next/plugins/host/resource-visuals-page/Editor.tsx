@@ -22,6 +22,7 @@ import {
   changesOf,
   draftOf,
   factsOf,
+  handing,
   fieldsOf,
   labelOf,
   newCondition,
@@ -492,6 +493,10 @@ export function EditForm({
                   onDraft({ ...draft, propagate });
                 }}
               />
+              {/* A switch has no place for the pack's own. */}
+              {draft.propagate === 'pack' ? (
+                <Text tone="muted">{ownedWords(handing(item, draft))}</Text>
+              ) : null}
             </Line>
           ) : null}
         </>
@@ -499,6 +504,10 @@ export function EditForm({
     </>
   );
 }
+
+/** Whose visual what the resource owns has. */
+const ownedWords = (propagate: Draft['propagate']): string =>
+  propagate === true ? 'Same visual' : propagate === 'pack' ? 'Pack visual' : 'Own visual';
 
 /** What an image or a glyph is called. */
 const visualWords = (tile: TileVisual | undefined): string =>
@@ -592,11 +601,7 @@ export function Facts({
       'provider' in held.target &&
       held.parts.includes('') ? (
         <Line label="Owned objects" changed={changed.propagate} onReset={reset('propagate')}>
-          {held.propagate === true
-            ? 'Same visual'
-            : held.propagate === 'pack'
-              ? 'Pack visual'
-              : 'Own visual'}
+          {ownedWords(held.propagate)}
         </Line>
       ) : null}
     </>

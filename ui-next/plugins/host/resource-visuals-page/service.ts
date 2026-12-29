@@ -16,4 +16,5 @@ export const visualEngine: VisualEngineClient = {
       draft as unknown as Parameters<typeof ResourceVisuals.Preview>[0],
     )) as unknown as VisualPreview,
   putAsset: async (name, base64) => ResourceVisuals.PutAsset(name, base64),
+  putPicture: async (name, base64) => ResourceVisuals.PutPicture(name, base64),
 };

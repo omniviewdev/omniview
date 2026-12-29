@@ -54,6 +54,8 @@ export type RuleItem = Common & {
   readonly rules: readonly VisualPackRule[];
   readonly mine: readonly StoredRule[];
   readonly changes: readonly StoredChange[];
+  /** Changes made for a rule of the person's that is no longer there: they do nothing, and go with the next thing that is written. */
+  readonly idle: readonly StoredChange[];
   /** `false`: the person has something over it that is off. */
   readonly enabled: boolean;
 };
@@ -67,11 +69,13 @@ export type TypeItem = Common & {
   readonly mine: StoredType | undefined;
 };
 
-/** A rule of the person's that stands over no rule of a pack. `stored` holds one without a rule when it cannot be read. */
+/** A rule of the person's that stands over no rule of a pack, with the changes that were made for it, or a change of a pack that is left over or cannot be read. `stored` holds one without a rule when it cannot be read. */
 export type OwnItem = Common & {
   readonly kind: 'own';
   readonly id: string;
   readonly stored: readonly StoredRule[];
+  readonly changes: readonly StoredChange[];
+  readonly type: StoredType | undefined;
   readonly enabled: boolean;
   readonly issue: string | undefined;
 };
@@ -92,8 +96,14 @@ export const seenOf = (item: Item): Seen =>
   item.kind === 'type'
     ? { rules: [], changes: [], type: item.mine }
     : item.kind === 'rule'
-      ? { rules: item.mine, changes: item.changes, type: undefined }
-      : { rules: item.stored, changes: [], type: undefined };
+      ? { rules: item.mine, changes: [...item.changes, ...item.idle], type: undefined }
+      : { rules: item.stored, changes: item.changes, type: item.type };
+
+/** Whether it holds nothing of the person's that can be shown and changed: it can only be deleted. */
+export const isBare = (item: Item): boolean =>
+  item.kind === 'own' &&
+  (item.stored.some(({ rule }) => rule === undefined) ||
+    (item.stored.length === 0 && (item.changes.length > 0 || item.type !== undefined)));
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -374,11 +384,35 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
   const { claim, taken } = claims(document);
   const disabled = new Set(document.disabledPacks);
   const theirs: Item[] = [];
-  const changes = new Map(document.changes.map((stored) => [stored.rule?.rule, stored]));
+  const refused = new Map(
+    catalog.overrideIssues.map((issue) => [issue.index, issue.message] as const),
+  );
+  const reads = <S extends StoredType | StoredChange>(list: readonly S[], from: number) =>
+    list.map((stored, at) => ({
+      stored,
+      issue:
+        refused.get(from + at) ??
+        (stored.rule === undefined ? 'This change cannot be read.' : undefined),
+    }));
+  const typed = reads(document.types, 0);
+  const changed = reads(document.changes, document.types.length);
+  const changes = new Map(
+    changed.flatMap(({ stored, issue }) =>
+      issue === undefined ? [[stored.rule?.rule, stored]] : [],
+    ),
+  );
+  const written = new Set(document.rules.map(({ rule }) => rule?.id));
+  const isIdle = (stored: StoredChange | undefined): boolean =>
+    stored?.rule?.by !== undefined && !written.has(stored.rule.by);
+  const placed = new Set<StoredChange>();
   const styled = new Set<string>();
   const typeId = ({ provider, type }: VisualPackType['target']): string => `${provider}\n${type}`;
   const types = new Map(
-    document.types.map((stored) => [stored.rule && typeId(stored.rule.target), stored]),
+    typed.flatMap(({ stored, issue }) =>
+      issue === undefined && stored.rule !== undefined
+        ? [[typeId(stored.rule.target), stored]]
+        : [],
+    ),
   );
   const typeItem = (type: VisualPackType, pack: PackName): Item => {
     const base = type.style ?? plainStyle;
@@ -406,16 +440,23 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
     for (const [group, rules] of groupBy(pack.rules, (rule) => rule.group)) {
       const id = group.startsWith(`${pack.id}/`) ? group.slice(pack.id.length + 1) : group;
       const [head = '', ...path] = id.split('/');
-      const all = rules.map((rule) => ({ rule, mine: claim(rule), change: changes.get(rule.id) }));
+      const all = rules.map((rule) => {
+        const change = changes.get(rule.id);
+        if (change !== undefined) {
+          placed.add(change);
+        }
+
+        return { rule, mine: claim(rule), change: isIdle(change) ? undefined : change };
+      });
       for (const some of apart(all)) {
         const lead = some[0].rule;
         const first = lead === rules[0];
         const mine = some.flatMap((held) => held.mine ?? []);
-        const changed = some.flatMap((held) => held.change ?? []);
+        const changedBy = some.flatMap((held) => held.change ?? []);
         const enabled =
           mine.length > 0
             ? mine[0]?.rule?.enabled !== false
-            : changed.every(({ rule }) => rule?.enabled !== false);
+            : changedBy.every(({ rule }) => rule?.enabled !== false);
         const base = lead.style ?? plainStyle;
         const own = enabled ? mine[0]?.rule : undefined;
         const what = whatOf(lead);
@@ -435,7 +476,11 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
           shown: own === undefined ? tileOf(base) : overlaid(base, own.style, modes),
           rules: some.map((held) => held.rule),
           mine,
-          changes: changed,
+          changes: changedBy,
+          idle: some.flatMap(({ rule }) => {
+            const change = changes.get(rule.id);
+            return change !== undefined && isIdle(change) ? [change] : [];
+          }),
           enabled,
           text: lowered(id, lead.label, ...what),
         });
@@ -448,7 +493,7 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
     }
   }
 
-  for (const { rule } of document.types) {
+  for (const { rule } of types.values()) {
     if (rule !== undefined && !styled.has(typeId(rule.target))) {
       theirs.push(typeItem({ target: rule.target, style: null, matches: null }, GONE));
     }
@@ -489,10 +534,56 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
       matches: catalog.userMatches[id] ?? null,
       shown: rule === undefined ? undefined : overlaid(undefined, rule.style, modes),
       stored: [stored],
+      changes: [],
+      type: undefined,
       enabled: rule?.enabled !== false,
       issue: issues.get(at),
       text: lowered(name, ...what),
     });
+  });
+  // A change that no rule of a pack has is of the rule that it was made for, or a line of its own.
+  const left = (key: string, name: string, issue: string, more: Partial<OwnItem>): void => {
+    own.set(key, {
+      kind: 'own',
+      key,
+      id: key,
+      heading: 'Yours',
+      name,
+      what: [],
+      matches: null,
+      shown: undefined,
+      stored: [],
+      changes: [],
+      type: undefined,
+      enabled: true,
+      issue,
+      text: lowered(name),
+      ...more,
+    });
+  };
+  typed.forEach(({ stored, issue }, at) => {
+    if (issue !== undefined) {
+      const name =
+        stored.rule === undefined ? 'Unreadable type' : styledWords(stored.rule.target.type);
+      left(`type ${String(at)}`, name, issue, { type: stored });
+    }
+  });
+  changed.forEach(({ stored, issue }, at) => {
+    if (placed.has(stored) && issue === undefined) {
+      return;
+    }
+
+    const { rule } = stored;
+    const lead = document.rules.find(
+      (each) => each.rule !== undefined && each.rule.id === rule?.by,
+    );
+    const of = issue === undefined && lead !== undefined ? own.get(ids.get(lead) ?? '') : undefined;
+    if (of === undefined) {
+      const name = rule === undefined ? 'Unreadable change' : rule.rule;
+      left(`change ${String(at)}`, name, issue ?? 'No pack has this rule.', { changes: [stored] });
+    } else {
+      own.set(of.key, { ...of, changes: [...of.changes, stored] });
+    }
   });
   return [...own.values(), ...theirs];
 }

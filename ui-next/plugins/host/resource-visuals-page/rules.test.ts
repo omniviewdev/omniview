@@ -342,3 +342,16 @@ describe('the visual rules document', () => {
     expect(overridesText(documentOf(STORED, '{"version":2,"types":[]}'))).toBe('{"version":1}');
   });
 });
+
+describe('a damaged document of what is changed of the packs', () => {
+  it('costs nothing of the rules, and is told from none', () => {
+    const rules =
+      '{"version":2,"revision":3,"rules":[{"id":"user/a","target":{"provider":"acme","type":"*"},"style":{}}]}';
+    for (const broken of ['{', '[]', '{"version":2}']) {
+      expect(documentOf(rules, broken)).toMatchObject({ damaged: true, types: [], changes: [] });
+      expect(documentOf(rules, broken).rules).toHaveLength(1);
+    }
+
+    expect(documentOf(rules, '{"version":1}').damaged).toBeUndefined();
+  });
+});

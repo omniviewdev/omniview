@@ -81,6 +81,7 @@ export const CATALOG: VisualCatalog = {
   packs: [PACK],
   userMatches: {},
   userIssues: [],
+  overrideIssues: [],
 };
 
 export const documentText = (revision: number, ...rules: readonly VisualRule[]): string =>
@@ -90,7 +91,7 @@ export function hostWith(initial: string, others = '{"version":1}') {
   let stored = initial;
   let overrides = others;
   const commits: string[] = [];
-  const held: { wait: Promise<unknown> | undefined } = { wait: undefined };
+  const held: { wait: Promise<unknown> | undefined; lose?: boolean } = { wait: undefined };
   const changed = new Set<Parameters<VisualSettingsClient['onChanged']>[0]>();
   const snapshot = (): HostSnapshot => ({
     categories: {
@@ -114,6 +115,10 @@ export function hostWith(initial: string, others = '{"version":1}') {
         overrides = changes;
       }
 
+      if (held.lose === true) {
+        throw new Error('The connection to the host was lost.');
+      }
+
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
     onChanged: (listener) => {
@@ -128,7 +133,7 @@ export function hostWith(initial: string, others = '{"version":1}') {
     commits,
     /** The overrides as the host has them. */
     overrides: () => overrides,
-    /** Holds the commits until the promise settles. */
+    /** Holds the commits until the promise settles. `lose`: what is written is taken, and the answer lost. */
     holding: held,
     /** Another window writes, and this one is told unless `quietly`. */
     elsewhere: (text: string, quietly = false) => {

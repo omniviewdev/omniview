@@ -1,10 +1,15 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../graph/testing';
 import { heldDrafts } from '../../../shell/core/drafts';
 import { ResourceVisualsPage } from './ResourceVisualsPage';
-import type { VisualEngineClient, VisualPreviewDraft, VisualRule } from './rules';
+import {
+  PATIENCE_MS,
+  type VisualEngineClient,
+  type VisualPreviewDraft,
+  type VisualRule,
+} from './rules';
 import { CATALOG, documentText, hostWith } from './testing';
 
 // The page over an engine and a host in memory: what a press writes, and what stays of a draft. A press acts on the rule the person saw, wherever it stands now, and on nothing when another window changed or deleted it.
@@ -38,14 +43,19 @@ async function open(initial = documentText(1), catalog = CATALOG) {
     issues: [],
     read: true,
   }));
-  const engine: VisualEngineClient = { catalog: async () => catalog, preview, putAsset: vi.fn() };
+  const engine: VisualEngineClient = {
+    catalog: async () => catalog,
+    preview,
+    putAsset: vi.fn(),
+    putPicture: vi.fn(),
+  };
   render(
     <MenuHost>
       <ResourceVisualsPage engine={engine} settings={() => host.client} />
     </MenuHost>,
   );
   await screen.findByRole('treegrid');
-  return { ...host, preview };
+  return { ...host, preview, engine };
 }
 
 const row = (name: string) =>
@@ -382,5 +392,144 @@ describe('the Resource Visuals page', () => {
     );
     expect(cells).toEqual([]);
     watch.disconnect();
+  });
+
+  it('takes a save whose answer was lost for a save, and one that was not taken for none', async () => {
+    const host = await open();
+    choose('rover');
+    press('Override');
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
+    host.holding.lose = true;
+    await save();
+    expect(host.commits).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(titles()).toEqual([]);
+  });
+
+  it('unlocks a form that the host does not answer, says that nothing is known, and takes the answer when it comes', async () => {
+    const host = await open(documentText(1, own('user/a', 'Alpha')));
+    choose('Alpha');
+    press('Edit');
+    const name = screen.getByRole('textbox', { name: 'Rule name' });
+    fireEvent.change(name, { target: { value: 'Beta' } });
+    let answer: (value?: unknown) => void = () => undefined;
+    host.holding.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+    vi.useFakeTimers();
+    try {
+      press('Save');
+      await act(async () => vi.advanceTimersByTimeAsync(PATIENCE_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(screen.getByRole('alert')).toHaveTextContent('not known whether this was saved');
+    expect(name.closest('[inert]')).toBeNull();
+    fireEvent.change(name, { target: { value: 'Gamma' } });
+    answer();
+    // What was typed since stands on what was saved.
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+    expect(name).toHaveValue('Gamma');
+    host.holding.wait = undefined;
+    await save();
+    expect(host.commits.map((text) => /"label":"(\w+)"/u.exec(text)?.[1])).toEqual([
+      'Beta',
+      'Gamma',
+    ]);
+  });
+
+  it('takes an image although the window wrote something else while it was on its way', async () => {
+    let arrive: (asset: { id: string; src: string }) => void = () => undefined;
+    const { engine, commits } = await open();
+    vi.mocked(engine.putAsset).mockReturnValue(
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    choose('rover');
+    press('Override');
+    fireEvent.change(screen.getByLabelText('Image'), {
+      target: { files: [new File(['x'], 'own.png')] },
+    });
+    await waitFor(() => {
+      expect(engine.putAsset).toHaveBeenCalled();
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'Use Charts' }));
+    await waitFor(() => {
+      expect(commits).toHaveLength(1);
+    });
+    arrive({ id: 'e'.repeat(64), src: '' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled');
+    });
+    await save();
+    expect(commits[1]).toContain('e'.repeat(64));
+  });
+
+  it('stores the image of a type as a picture', async () => {
+    const { engine } = await open();
+    vi.mocked(engine.putPicture).mockResolvedValue({ id: 'e'.repeat(64), src: '' });
+    choose('Widget');
+    press('Override');
+    fireEvent.change(screen.getByLabelText('Image'), {
+      target: { files: [new File(['x'], 'own.png')] },
+    });
+    await waitFor(() => {
+      expect(engine.putPicture).toHaveBeenCalled();
+    });
+    expect(engine.putAsset).not.toHaveBeenCalled();
+  });
+
+  it('brings the draft of some parts to the entry that has them again, and asks before it is for all', async () => {
+    const [lead] = CATALOG.packs[0].rules;
+    const host = await open(
+      documentText(1, {
+        id: 'user/1',
+        target: lead.target,
+        when: lead.when,
+        style: { tone: 'red' },
+      }),
+    );
+    fireEvent.click(screen.getByRole('row', { name: /^rover, Wheel, Door/u }));
+    press('Override');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Spoken as' }), {
+      target: { value: 'Typed' },
+    });
+    choose('rover');
+    await item('Reset…');
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { hidden: true })).getByRole('button', {
+        name: 'Reset',
+        hidden: true,
+      }),
+    );
+    await waitFor(() => {
+      expect(host.commits).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('one with its other parts again');
+    });
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('rover');
+    expect(screen.getByRole('textbox', { name: 'Spoken as' })).toHaveValue('Typed');
+    press('Keep mine');
+    expect(screen.getByRole('checkbox', { name: 'Resource' })).toBeChecked();
+    await save();
+    expect(ids(host.commits[1])).toHaveLength(3);
+  });
+
+  it('names the unsaved changes that a reset of everything discards', async () => {
+    await open();
+    choose('rover');
+    press('Override');
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More/u }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Reset visual/u, hidden: true }));
+    const dialog = await screen.findByRole('dialog', { hidden: true });
+    expect(within(dialog).getAllByRole('listitem', { hidden: true }).at(-1)?.textContent).toBe(
+      'Also discards your unsaved changes in 1 rule',
+    );
   });
 });

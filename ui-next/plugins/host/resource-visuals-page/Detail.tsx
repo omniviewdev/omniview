@@ -16,7 +16,7 @@ import { changesOf, draftOf, problemOf, type Changed, type Draft } from './draft
 import type { Drafting, Standing } from './drafts';
 import { EditForm, Facts, Precedence } from './Editor';
 import { useFocusPlace } from './focus';
-import { isOn, isOverridden, type Item } from './items';
+import { isBare, isOn, isOverridden, seenOf, type Item } from './items';
 import styles from './ResourceVisualsPage.module.css';
 import { visualProblem, type VisualCatalog, type VisualPreview } from './rules';
 
@@ -59,6 +59,7 @@ const SAID: Readonly<Record<Exclude<Standing, 'same'>, string>> = {
   changed: 'This rule was changed in another window.',
   gone: 'This rule was deleted in another window.',
   lost: 'This rule is no longer in its pack.',
+  joined: 'This rule is one with its other parts again.',
 };
 
 /** The second press of a double click is of what stood there before. */
@@ -102,6 +103,7 @@ export function Detail({
   item,
   drafting,
   standing,
+  there,
   alone,
   catalog,
   packs,
@@ -114,6 +116,8 @@ export function Detail({
   readonly drafting: Drafting | undefined;
   /** What became of the entry since the draft began. */
   readonly standing: Standing;
+  /** The entry is there, and not for its draft alone. */
+  readonly there: boolean;
   /** It stands in the list's place. */
   readonly alone: boolean;
   readonly catalog: VisualCatalog;
@@ -159,7 +163,7 @@ export function Detail({
     }
   };
 
-  const unreadable = item.kind === 'own' && item.stored.some(({ rule }) => rule === undefined);
+  const bare = isBare(item);
   const action = (
     id: string,
     label: string,
@@ -174,7 +178,11 @@ export function Detail({
       void run(call);
     },
   });
-  const has = item.kind === 'own' ? item.stored.length > 0 : isOverridden(item);
+  const seen = seenOf(item);
+  const has =
+    item.kind === 'own'
+      ? seen.rules.length + seen.changes.length > 0 || seen.type !== undefined
+      : isOverridden(item);
   const reset = async (): Promise<void> => {
     const lost = lostBy(item);
     if (lost.length > 0) {
@@ -189,11 +197,11 @@ export function Detail({
   const end = { kind: 'separator', id: 'end' } as const;
   const saving = drafting?.busy === 'saving';
   const more: MenuItem[] =
-    !has || saving || standing === 'gone' || standing === 'lost'
+    !has || saving || !there
       ? []
       : item.kind === 'own'
         ? [
-            ...(unreadable
+            ...(bare
               ? []
               : [
                   turn,
@@ -277,7 +285,7 @@ export function Detail({
                 Save
               </Button>
             </>
-          ) : unreadable ? null : has ? (
+          ) : bare ? null : has ? (
             <Button key="edit" busy={busy} disabledReason={blocked} onClick={once(begin)}>
               Edit
             </Button>
@@ -309,7 +317,7 @@ export function Detail({
           tone="warning"
           live="alert"
           actions={
-            standing === 'lost' ? undefined : (
+            standing === 'lost' || (standing === 'joined' && !there) ? undefined : (
               <Button
                 onClick={() => {
                   actions.keep(item);
@@ -334,7 +342,7 @@ export function Detail({
         <Notice tone="warning">{item.issue}</Notice>
       ) : null}
       {drafting === undefined ? (
-        unreadable ? null : (
+        bare ? null : (
           <Facts item={item} tile={tile} onReset={begin} />
         )
       ) : (
@@ -354,7 +362,7 @@ export function Detail({
           />
         </div>
       )}
-      {unreadable ? null : (
+      {bare ? null : (
         <Precedence
           item={item}
           tile={tile}

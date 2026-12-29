@@ -22,11 +22,13 @@ import {
 import type { ConnectionsStore } from '../connections';
 import { HOST_PLUGIN } from '../hostPages';
 import type { PluginSource } from '../context/contributions';
+import { REFRESH_LIMIT_MS } from '../../../page/useRefreshFeedback';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { Detail, type Actions } from './Detail';
 import {
   draftOf,
   drawnBy,
+  madeOf,
   questionOf,
   removed,
   resetField,
@@ -34,7 +36,7 @@ import {
   turned,
   type Draft,
 } from './draft';
-import { createDrafts, DraftsContext, kept, standingOf, type Drafting } from './drafts';
+import { createDrafts, DraftsContext, kept, standingOf, textOf, type Drafting } from './drafts';
 import { createFocusNext, FocusNextContext } from './focus';
 import {
   createRows,
@@ -57,6 +59,7 @@ import {
   skippedRules,
   UNSEEN,
   visualProblem,
+  within,
   withPack,
   type VisualCatalog,
   type VisualDocument,
@@ -85,6 +88,8 @@ const focusIsFree = (): boolean => {
 
 const NO_ITEMS: readonly Item[] = [];
 
+let uploads = 0;
+
 /** An entry for a rule that is not saved yet. */
 const freshItem = (id: string): OwnItem => ({
   kind: 'own',
@@ -96,6 +101,8 @@ const freshItem = (id: string): OwnItem => ({
   matches: 0,
   shown: undefined,
   stored: [],
+  changes: [],
+  type: undefined,
   enabled: true,
   issue: undefined,
   text: 'new rule',
@@ -200,11 +207,12 @@ export function ResourceVisualsPage({
     () => (catalog === undefined ? NO_ITEMS : itemsOf(catalog, document)),
     [catalog, document],
   );
+  const byKey = useMemo(() => new Map(known.map((item) => [item.key, item])), [known]);
   // The entries that are there for their draft alone: new rules, and those that are gone since. By their keys, so that a key typed in a form changes the drafts and not the list.
-  const alone = useMemo(() => {
-    const held = new Set(known.map((item) => item.key));
-    return [...drafting.keys()].filter((key) => !held.has(key)).join('\n\n');
-  }, [known, drafting]);
+  const alone = useMemo(
+    () => [...drafting.keys()].filter((key) => !byKey.has(key)).join('\n\n'),
+    [byKey, drafting],
+  );
   const items = useMemo((): readonly Item[] => {
     const held = drafts.getSnapshot();
     const left =
@@ -225,7 +233,12 @@ export function ResourceVisualsPage({
     [here, filters],
   );
   const rows = useMemo(() => rowsOf(listed), [rowsOf, listed]);
-  const item = items.find(({ key }) => key === selected) ?? listed[0];
+  // The chosen entry may be part of another by now, with its draft.
+  const chosen = items.some(({ key }) => key === selected)
+    ? selected
+    : [...drafting.values()].find(({ from }) => selected !== undefined && from?.includes(selected))
+        ?.item.key;
+  const item = items.find(({ key }) => key === chosen) ?? listed[0];
   const current = item === undefined ? undefined : drafting.get(item.key);
   const question = useMemo(
     () => (item === undefined ? undefined : questionOf(item, current?.draft)),
@@ -233,13 +246,7 @@ export function ResourceVisualsPage({
   );
   const answer = usePreview(engine, item?.key ?? '', question, catalog);
 
-  const standing =
-    current === undefined
-      ? 'same'
-      : standingOf(
-          current,
-          known.find(({ key }) => key === item?.key),
-        );
+  const standing = current === undefined ? 'same' : standingOf(current, byKey.get(item?.key ?? ''));
 
   const change = async (update: (held: VisualDocument) => VisualDocument): Promise<void> => {
     try {
@@ -259,6 +266,17 @@ export function ResourceVisualsPage({
   useLayoutEffect(() => {
     selectedNow.current = item?.key;
   });
+  const settle = useCallback((): void => {
+    // The person may be elsewhere by now.
+    if (
+      catalog !== undefined &&
+      drafts.settle(byKey).some((key) => key === selectedNow.current) &&
+      focusIsFree()
+    ) {
+      focusNext.ask('commands');
+    }
+  }, [catalog, byKey, drafts, focusNext]);
+  useLayoutEffect(settle, [settle, drafting]);
   const actions: Actions = {
     begin: (of, field) => {
       const draft = field === undefined ? draftOf(of) : resetField(of, draftOf(of), field);
@@ -272,7 +290,15 @@ export function ResourceVisualsPage({
     },
     change: (of, draft) => {
       drafts.update(of.key, (held) =>
-        held.busy === 'saving' ? held : { ...held, draft, tile: drawn(of, draft), touched: true },
+        held.busy === 'saving'
+          ? held
+          : {
+              ...held,
+              draft,
+              tile: drawn(of, draft),
+              touched: true,
+              sent: held.sent && { ...held.sent, edited: true },
+            },
       );
     },
     image: (of, file) => {
@@ -281,12 +307,13 @@ export function ResourceVisualsPage({
         return;
       }
 
-      drafts.update(of.key, (held) => ({ ...held, busy: 'uploading', problem: undefined }));
-      const mine = drafts.getSnapshot().get(of.key)?.draft.seen;
+      const upload = ++uploads;
+      drafts.update(of.key, (held) => ({ ...held, busy: 'uploading', upload, problem: undefined }));
       const answered = (more: Partial<Drafting>, style?: Draft['style']): void => {
-        // A draft that was cancelled meanwhile, and one begun since, is not the one that asked.
-        drafts.update(of.key, (held) => {
-          if (held.busy !== 'uploading' || held.draft.seen !== mine) {
+        // A draft that was cancelled meanwhile, and one begun since, is not the one that asked. One that went to another entry is.
+        const key = [...drafts.getSnapshot()].find(([, held]) => held.upload === upload)?.[0];
+        drafts.update(key ?? of.key, (held) => {
+          if (held.upload !== upload) {
             return held;
           }
 
@@ -298,14 +325,24 @@ export function ResourceVisualsPage({
             ...held,
             ...more,
             busy: undefined,
+            upload: undefined,
             draft,
-            tile: drawn(of, draft),
+            tile: drawn(held.item, draft),
             touched: true,
+            sent: held.sent && { ...held.sent, edited: true },
           };
         });
       };
       base64Of(file)
-        .then(async (data) => engine.putAsset(file.name, data))
+        .then(async (data) =>
+          within(
+            of.kind === 'type'
+              ? engine.putPicture(file.name, data)
+              : engine.putAsset(file.name, data),
+            'The host did not answer. The image was not added.',
+            REFRESH_LIMIT_MS,
+          ),
+        )
         .then(
           ({ id }) => {
             answered({}, { asset: id, icon: undefined });
@@ -317,7 +354,7 @@ export function ResourceVisualsPage({
     },
     cancel: (of) => {
       drafts.end(of.key);
-      if (known.some(({ key }) => key === of.key)) {
+      if (byKey.has(of.key)) {
         focusNext.ask('commands');
       } else {
         focusNext.ask('list');
@@ -332,7 +369,12 @@ export function ResourceVisualsPage({
       }
 
       drafts.update(of.key, (held) => ({ ...held, busy: 'saving', problem: undefined }));
-      change((held) => saved(held, of, draft)).then(
+      change((held) => {
+        const after = saved(held, of, draft);
+        const sent = { text: textOf(madeOf(after, of, draft)), edited: false };
+        drafts.update(of.key, (drafting) => ({ ...drafting, sent }));
+        return after;
+      }).then(
         () => {
           // The person may be elsewhere by now.
           if (selectedNow.current === of.key && focusIsFree()) {
@@ -351,7 +393,7 @@ export function ResourceVisualsPage({
       );
     },
     keep: (of) => {
-      const now = known.find(({ key }) => key === of.key);
+      const now = byKey.get(of.key);
       focusNext.ask('form');
       drafts.update(of.key, (held) => kept(held, now));
     },
@@ -423,7 +465,10 @@ export function ResourceVisualsPage({
       })),
     })),
   ];
-  const issues = catalog?.packs.find((pack) => pack.id === place)?.issues ?? [];
+  const issues =
+    place === ALL || place === YOURS
+      ? (catalog?.overrideIssues.filter(({ index }) => index < 0) ?? [])
+      : (catalog?.packs.find((pack) => pack.id === place)?.issues ?? []);
   const start = (): void => {
     const of = freshItem(newId());
     const draft: Draft = {
@@ -556,6 +601,7 @@ export function ResourceVisualsPage({
               item={item}
               drafting={current}
               standing={standing}
+              there={byKey.has(item.key)}
               alone={alone}
               catalog={catalog}
               packs={new Map(names.map((pack) => [pack.id, pack.name]))}
@@ -590,7 +636,17 @@ export function ResourceVisualsPage({
       {resetting === undefined ? null : (
         <ConfirmDialog
           title="Reset visual rules?"
-          message="This deletes your rules and turns every rule pack back on."
+          details={
+            <ul className={styles.losses}>
+              <li>Deletes your rules</li>
+              <li>Turns every rule pack back on</li>
+              {unsaved.length === 0 ? null : (
+                <li>
+                  {`Also discards your unsaved changes in ${String(unsaved.length)} ${unsaved.length === 1 ? 'rule' : 'rules'}`}
+                </li>
+              )}
+            </ul>
+          }
           confirmLabel="Reset"
           tone="danger"
           busy={resetting.busy}
@@ -602,6 +658,7 @@ export function ResourceVisualsPage({
           onConfirm={() => {
             setResetting({ busy: true });
             change((held) =>
+              held.damaged !== true &&
               [held.rules, held.types, held.changes, held.disabledPacks].every(
                 (list) => list.length === 0,
               )

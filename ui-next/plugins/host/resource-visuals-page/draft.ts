@@ -1,6 +1,7 @@
 import type { TileVisual } from '@omniviewdev/kit';
 import {
   factName,
+  isBare,
   modesOf,
   overlaid,
   overrideId,
@@ -24,6 +25,7 @@ import {
   type VisualSelector,
   type VisualTarget,
   withEntry,
+  withoutType,
   withType,
 } from './rules';
 
@@ -186,6 +188,10 @@ function handedDown(item: RuleItem): Draft['propagate'] {
     : false;
 }
 
+/** What the resource hands down once the draft is saved: a rule with conditions of its own stands in place of the pack's, which then hands down nothing. */
+export const handing = (item: Item, draft: Draft): Draft['propagate'] =>
+  draft.propagate === 'pack' && changesOf(item, draft).conditions ? false : draft.propagate;
+
 /** The draft an entry starts from: what the person has of it already. */
 export function draftOf(item: Item): Draft {
   const seen = seenOf(item);
@@ -312,37 +318,43 @@ function packWritten(item: RuleItem, draft: Draft): Written {
   const has = (part: string): boolean => draft.parts.includes(part);
   const inheriting = inherits(item.rules);
   // Its own rule says it where the pack's does not hand down by itself.
-  const handing = has('') && draft.propagate === true && !inheriting;
-  const needed = !plain || conditions || handing;
+  const hands = has('') && draft.propagate === true && !inheriting;
+  const needed = !plain || conditions || hands;
   const kept = new Map(draft.seen.rules.map(({ rule }) => [rule?.part ?? '', rule]));
   const { label, enabled: on = draft.seen.changes[0]?.rule?.enabled } =
     draft.seen.rules[0]?.rule ?? {};
   const enabled = on === false ? OFF : ON;
   const order = draft.seen.rules[0]?.rule?.order ?? item.rules[0]?.order;
+  const rules = item.rules
+    .filter((rule) => needed && has(rule.part ?? ''))
+    .map((rule): VisualRule => {
+      const part = rule.part ?? '';
+      return {
+        id: kept.get(part)?.id ?? overrideId(rule.id),
+        ...(label === undefined ? {} : { label }),
+        ...enabled,
+        target: rule.target,
+        ...(draft.conditions.length === 0
+          ? {}
+          : { when: draft.conditions.map((condition) => selectorOf(condition, part)) }),
+        ...(part === '' ? {} : { part }),
+        style: conditions || plain ? laidOver(item, style) : style,
+        ...(part === '' && draft.propagate === true ? { propagate: true } : {}),
+        ...(order === undefined ? {} : { order }),
+      };
+    });
+  // A change is for the rule that takes the place of the pack's, or for the first one where none does.
+  const madeFor = (rule: VisualPackRule) => {
+    const by = rules.find(({ part }) => part === rule.part) ?? rules[0];
+    return by === undefined ? {} : { by: by.id };
+  };
   return {
-    rules: item.rules
-      .filter((rule) => needed && has(rule.part ?? ''))
-      .map((rule) => {
-        const part = rule.part ?? '';
-        return {
-          id: kept.get(part)?.id ?? overrideId(rule.id),
-          ...(label === undefined ? {} : { label }),
-          ...enabled,
-          target: rule.target,
-          ...(draft.conditions.length === 0
-            ? {}
-            : { when: draft.conditions.map((condition) => selectorOf(condition, part)) }),
-          ...(part === '' ? {} : { part }),
-          style: conditions || plain ? laidOver(item, style) : style,
-          ...(part === '' && draft.propagate === true ? { propagate: true } : {}),
-          ...(order === undefined ? {} : { order }),
-        };
-      }),
+    rules,
     changes: item.rules.flatMap((rule): readonly VisualPackChange[] =>
       conditions || !has(rule.part ?? '')
-        ? [{ rule: rule.id, off: true, ...enabled }]
+        ? [{ rule: rule.id, off: true, ...enabled, ...madeFor(rule) }]
         : rule.part === undefined && inheriting && draft.propagate === false
-          ? [{ rule: rule.id, own: true, ...enabled }]
+          ? [{ rule: rule.id, own: true, ...enabled, ...madeFor(rule) }]
           : [],
     ),
   };
@@ -388,7 +400,13 @@ function ownRules(item: OwnItem, draft: Draft): readonly VisualRule[] {
 export const written = (item: Item, draft: Draft): Written =>
   item.kind === 'rule'
     ? packWritten(item, draft)
-    : { rules: item.kind === 'own' ? ownRules(item, draft) : [], changes: [] };
+    : item.kind === 'own'
+      ? {
+          rules: ownRules(item, draft),
+          // They are of a pack that is not there now, and go on when it comes back.
+          changes: draft.seen.changes.flatMap(({ rule }) => rule ?? []),
+        }
+      : { rules: [], changes: [] };
 
 /** `held` with the draft of an entry written, as one change. */
 export function saved(held: VisualDocument, item: Item, draft: Draft): VisualDocument {
@@ -405,6 +423,46 @@ export function saved(held: VisualDocument, item: Item, draft: Draft): VisualDoc
   return withEntry(held, written(item, draft), draft.seen, item.kind === 'own');
 }
 
+/** What `held` has of what the draft of an entry writes. */
+export function madeOf(held: VisualDocument, item: Item, draft: Draft): Seen {
+  if (item.kind === 'type') {
+    const { provider, type } = item.type.target;
+    return {
+      rules: [],
+      changes: [],
+      type: held.types.find(
+        ({ rule }) => rule?.target.provider === provider && rule.target.type === type,
+      ),
+    };
+  }
+
+  const { rules, changes } = written(item, draft);
+  return {
+    rules: rules.flatMap(({ id }) => held.rules.find(({ rule }) => rule?.id === id) ?? []),
+    changes: changes.flatMap(
+      (change) => held.changes.find(({ rule }) => rule?.rule === change.rule) ?? [],
+    ),
+    type: undefined,
+  };
+}
+
+/** The draft of some parts of a rule as one of `home`, the entry that has them now with others: those others are as `home` has them. */
+export function joined(item: RuleItem, draft: Draft, home: RuleItem): Draft {
+  const had = new Set(partsOf(item.rules));
+  const there = draftOf(home);
+  return {
+    ...draft,
+    conditions: draft.conditions.map((condition, at) => ({
+      ...condition,
+      fields: { ...there.conditions[at]?.fields, ...condition.fields },
+    })),
+    parts: partsOf(home.rules).filter((part) =>
+      (had.has(part) ? draft : there).parts.includes(part),
+    ),
+    propagate: had.has('') ? draft.propagate : there.propagate,
+  };
+}
+
 /** `held` with what the person has of an entry turned on or off. */
 export function turned(held: VisualDocument, item: Item, on: boolean): VisualDocument {
   const seen = seenOf(item);
@@ -418,16 +476,16 @@ export function turned(held: VisualDocument, item: Item, on: boolean): VisualDoc
 }
 
 /** `held` without what the person has of an entry. */
-export const removed = (held: VisualDocument, item: Item): VisualDocument =>
-  item.kind === 'type'
-    ? withType(held, item.type.target, undefined, item.mine)
-    : withEntry(held, { rules: [] }, seenOf(item));
+export function removed(held: VisualDocument, item: Item): VisualDocument {
+  const seen = seenOf(item);
+  return seen.type === undefined
+    ? withEntry(held, { rules: [] }, seen)
+    : withoutType(held, seen.type);
+}
 
 /** What to ask the engine for the matches of an entry: of its draft, or of the entry as it stands. */
 export function questionOf(item: Item, draft: Draft | undefined): VisualPreviewDraft | undefined {
-  const of =
-    draft ??
-    (item.kind === 'own' && item.stored[0]?.rule === undefined ? undefined : draftOf(item));
+  const of = draft ?? (isBare(item) ? undefined : draftOf(item));
   if (of === undefined) {
     return undefined;
   }

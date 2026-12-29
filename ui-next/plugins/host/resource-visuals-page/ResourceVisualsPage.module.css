@@ -299,6 +299,11 @@
     white-space: nowrap;
   }
 
+  .losses {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
   .matches {
     display: flex;
     flex: 1 1 0;

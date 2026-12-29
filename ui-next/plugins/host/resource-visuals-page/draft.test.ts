@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changesOf,
   draftOf,
+  handing,
   questionOf,
   removed,
   resetField,
@@ -185,7 +186,7 @@ describe('an override', () => {
     };
     const document = written(item, narrow);
     expect(document.changes.map(({ rule }) => rule)).toEqual(
-      PACK.rules.slice(0, 3).map(({ id }) => ({ rule: id, off: true })),
+      PACK.rules.slice(0, 3).map(({ id }) => ({ rule: id, off: true, by: `user/${id}` })),
     );
     const over = find('rover', document);
     expect(changesOf(over, draftOf(over))).toMatchObject({
@@ -224,7 +225,7 @@ describe('an override', () => {
     const item = find('rover');
     const own = written(item, { ...draftOf(item), propagate: false, style: { tone: 'red' } });
     expect(own.changes.map(({ rule }) => rule)).toEqual([
-      { rule: 'acme/charts/model/rover', own: true },
+      { rule: 'acme/charts/model/rover', own: true, by: 'user/acme/charts/model/rover' },
     ]);
     expect(own.rules[0]?.rule).not.toHaveProperty('propagate');
     expect(draftOf(find('rover', own)).propagate).toBe(false);
@@ -408,5 +409,98 @@ describe('the question for the matches', () => {
     ]);
     expect(back?.packs?.map(({ off }) => off)).toEqual([undefined, true, undefined]);
     expect(questionOf(find('Widget'), undefined)?.types).toHaveLength(1);
+  });
+});
+
+describe('what an older release leaves behind', () => {
+  const over = (document: VisualDocument, style: Draft['style'] = { tone: 'red' }) => {
+    const item = find('rover', document);
+    const draft = draftOf(item);
+    const [first, ...others] = draft.conditions;
+    return written(
+      item,
+      { ...draft, style, conditions: [{ ...first, values: ['mine'] }, ...others] },
+      document,
+    );
+  };
+
+  it('is a change without the rule that it was made for, which is no change', () => {
+    const made = over(documentWith());
+    expect(made.changes.map(({ rule }) => [rule?.off, rule?.by])).toEqual([
+      [true, 'user/acme/charts/model/rover'],
+      [true, 'user/acme/charts/model/rover/wheel'],
+      [true, 'user/acme/charts/model/rover/door'],
+    ]);
+    const rover = find('rover', { ...made, rules: [] });
+    expect(isOverridden(rover)).toBe(false);
+    expect(rover.shown).toMatchObject({ tone: 'orange' });
+    expect(changesOf(rover, draftOf(rover)).parts).toBe(false);
+    // The next thing written takes its place, and a removal takes it away.
+    expect(over({ ...made, rules: [] }).changes).toHaveLength(3);
+    expect(removed({ ...made, rules: [] }, rover).changes).toEqual([]);
+  });
+
+  it('ties a part that is left out to the rule for the others, and to nothing where there is none', () => {
+    const item = find('rover');
+    const draft = { ...draftOf(item), parts: ['', 'wheel'] };
+    expect(writtenOf(item, draft).changes).toEqual([
+      { rule: 'acme/charts/model/rover/door', off: true },
+    ]);
+    expect(writtenOf(item, { ...draft, style: { tone: 'red' } }).changes).toEqual([
+      { rule: 'acme/charts/model/rover/door', off: true, by: 'user/acme/charts/model/rover' },
+    ]);
+  });
+});
+
+describe('a change of a pack that stands over nothing', () => {
+  const documentOver = (over: unknown) => documentOf(documentText(1), JSON.stringify(over));
+  const own = (document: VisualDocument, issues: typeof CATALOG.overrideIssues = []) =>
+    itemsOf({ ...CATALOG, overrideIssues: issues }, document).filter(({ kind }) => kind === 'own');
+
+  it('has a line that says so and can be deleted', () => {
+    const document = documentOver({
+      version: 1,
+      types: [
+        { target: { provider: 'acme', type: 'acme:widgets' }, style: { tone: 'red' } },
+        { target: 7 },
+      ],
+      packs: [{ rule: 'acme/charts/model/gone', off: true }, { rule: 'acme/charts/model/comet' }],
+    });
+    const items = own(document, [
+      { index: 1, message: 'No target.' },
+      { index: 3, rule: 'acme/charts/model/comet', message: 'The change changes nothing.' },
+    ]);
+    expect(items.map((item) => [item.name, item.kind === 'own' && item.issue])).toEqual([
+      ['Unreadable type', 'No target.'],
+      ['acme/charts/model/gone', 'No pack has this rule.'],
+      ['acme/charts/model/comet', 'The change changes nothing.'],
+    ]);
+    const left = items.reduce((held, item) => removed(held, item), document);
+    expect(left.types).toHaveLength(1);
+    expect(left.changes).toEqual([]);
+  });
+
+  it('is of the rule that it was made for while the pack is away, and stays with it', () => {
+    const item = find('rover');
+    const draft = draftOf(item);
+    const made = written(item, { ...draft, style: { tone: 'red' }, parts: ['', 'wheel'] });
+    const away = itemsOf({ ...CATALOG, packs: [] }, made);
+    expect(away).toHaveLength(1);
+    const next = written(away[0], { ...draftOf(away[0]), style: { tone: 'blue' } }, made);
+    expect(next.changes.map(({ text }) => text)).toEqual(made.changes.map(({ text }) => text));
+  });
+});
+
+describe('what the resource hands down', () => {
+  it('is the pack’s own until the conditions are others', () => {
+    const [lead] = PACK.rules;
+    const item = find(
+      'rover',
+      documentWith({ id: 'user/1', target: lead.target, when: lead.when, style: { tone: 'red' } }),
+    );
+    const draft = draftOf(item);
+    expect(handing(item, draft)).toBe('pack');
+    const [first] = draft.conditions;
+    expect(handing(item, { ...draft, conditions: [{ ...first, values: ['x'] }] })).toBe(false);
   });
 });
