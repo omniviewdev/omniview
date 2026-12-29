@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { COLOR_ROLES, COLOR_ROLE_GROUPS as groups } from '../tokens/manifest.ts';
+import { COLOR_ROLES, COLOR_ROLE_GROUPS as groups, THEME_COLOR_ROLES } from '../tokens/manifest.ts';
 import { THEME_PALETTES } from '../src/generated/themePalettes.ts';
 import { buildEditorFixture } from './editor-fixture-build.mjs';
 import { awaitFonts, launch } from './probe-lib.mjs';
@@ -306,13 +306,14 @@ async function inspectPaint(page, gallery) {
   await page.mouse.up();
   // Since tabs in a page are underlined and the window's tab on screen is a neutral face (#1816, decision A33), no tab of the gallery paints these two; ChoiceCards, Pipeline and ListFilterBar still use them.
   const unshown = new Set(['tab-bg', 'tab-border']);
+  // The identity fills are no theme's to set, and a theme's preview shows what a theme can change.
   assert.deepEqual(
     paintFindings(
-      COLOR_ROLES.filter((role) => !unshown.has(role)),
+      THEME_COLOR_ROLES.filter((role) => !unshown.has(role)),
       witnessed,
     ).filter((finding) => !/^Unexpected specimen for tab-(bg|border)$/.test(finding)),
     [],
-    'Every canonical role must paint its specimen',
+    'Every role a theme may set must paint its specimen',
   );
 }
 
@@ -403,7 +404,7 @@ try {
             if (i === 0) await inspectPaint(page, gallery);
           }
           console.log(
-            `${engine}: ${COLOR_ROLES.length} roles painted their specimens; four stories rendered at ${sizes.join(', ')}`,
+            `${engine}: ${THEME_COLOR_ROLES.length} roles painted their specimens; four stories rendered at ${sizes.join(', ')}`,
           );
         }
         assert.deepEqual(errors, [], 'Gallery raised a browser error');
