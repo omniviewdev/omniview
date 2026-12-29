@@ -57,6 +57,7 @@ export function folderActions(first: SaidFolderCard = folderCard()) {
     add: vi.fn<Folders['add']>(saved),
     create: vi.fn<Folders['create']>(saved),
     save: vi.fn<Folders['save']>(saved),
+    put: vi.fn<Folders['put']>(done),
     remove: vi.fn<Folders['remove']>(done),
     drop: vi.fn<Folders['drop']>(done),
     move: vi.fn<Folders['move']>(done),

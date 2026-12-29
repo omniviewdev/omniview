@@ -80,10 +80,14 @@ export function placesOf({ home, connections, open, here, app, markOf }: PlacesI
   };
 
   const units: PlaceUnit[] = [];
-  for (const { key, name, rows: shelf } of home?.folders ?? []) {
+  for (const { key, name, keeper, rows: shelf } of home?.folders ?? []) {
     const places = rowsOf(shelf).flatMap(take);
     if (places.length > 0) {
-      units.push({ id: `folder:${key}`, folder: { name }, places });
+      units.push({
+        id: `folder:${key}`,
+        folder: { name, key: keeper === undefined ? key : undefined },
+        places,
+      });
     }
   }
 

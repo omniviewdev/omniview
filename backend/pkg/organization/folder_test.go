@@ -982,3 +982,27 @@ func TestVersion038ReadsWhatThisBuildWritesAndCarriesIt(t *testing.T) {
 	assert.Equal(t, "a", r.shownIn()["e"])
 	assert.WithinDuration(t, time.Now(), r.group("e").Name.Stamp.At, time.Minute)
 }
+
+func TestAConnectionGoesFromOneFolderToAPlaceInAnotherInOneChange(t *testing.T) {
+	r := newRig(t)
+	r.Listed("acme", listOf("a", "b", "x"))
+	r.must("ann",
+		Step{Do: CreateGroup, Group: "one", Value: raw(map[string]any{"name": "One", "folder": true})},
+		Step{Do: CreateGroup, Group: "two", Value: raw(map[string]any{"name": "Two", "folder": true})},
+		Step{Do: AddMember, Group: "one", At: at("id-x")},
+		Step{Do: AddMember, Group: "two", At: at("id-a")}, Step{Do: AddMember, Group: "two", At: at("id-b")},
+	)
+	in := func() [][]string {
+		home := r.Home()
+		return [][]string{home.named(home.Folders[0].Rows), home.named(home.Folders[1].Rows)}
+	}
+	before := in()
+	moved := r.must("ann",
+		Step{Do: AddMember, Group: "two", At: at("id-x")},
+		Step{Do: Move, Group: "two", At: at("id-x"), BesideAt: at("id-b"), Value: raw("before")},
+		Step{Do: DropMember, Group: "one", At: at("id-x")},
+	)
+	assert.Equal(t, [][]string{{}, {"a", "x", "b"}}, in())
+	require.NoError(t, r.undoes("ann", moved.Revision))
+	assert.Equal(t, before, in())
+}

@@ -39,8 +39,20 @@ export type Place = {
 export type PlaceUnit = {
   readonly id: string;
   /** Absent: a place in no folder, the only one of `places`. */
-  readonly folder?: { readonly name: string } | undefined;
+  readonly folder?:
+    | {
+        readonly name: string;
+        /** The folder is the person's own: a place can be put into it. */
+        readonly key?: string | undefined;
+      }
+    | undefined;
   readonly places: readonly Place[];
+};
+
+/** Where a place is dropped: a folder, and the place in it that it is put beside. Without one it goes to the end. */
+export type PlaceDrop = {
+  readonly folder: string;
+  readonly beside?: { readonly place: AreaKey; readonly side: 'before' | 'after' } | undefined;
 };
 
 /** A connection that the switcher can go to. */
@@ -83,6 +95,8 @@ export type PlacesSource = {
   readonly here: () => AreaKey;
   /** Goes to a place: its tab that was used last, else what the place opens with. `apart`: the latter, in a tab of its own. */
   readonly choose: (place: AreaKey, apart?: boolean) => void;
+  /** Puts a place into a folder, and out of the one that it stands in. Absent: the order is not to be changed here. */
+  readonly move?: ((place: AreaKey, to: PlaceDrop) => void) | undefined;
   /** Every connection there is to go to, the nearest first. */
   readonly switcher: () => readonly SwitcherSection[];
   readonly home: () => void;

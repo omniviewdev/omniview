@@ -53,50 +53,36 @@ describe('the menu of a place', () => {
     expect(labels).not.toContain('Disconnect');
   });
 
-  it('moves the connection to another folder: into it first, and out of the old one only once that is saved', async () => {
+  it('moves the connection out of its folder into another, in one change', () => {
     const { host } = world();
+    const [one, two] = [
+      { key: 'one', name: 'One' },
+      { key: 'two', name: 'Two' },
+    ];
     host.organization.say(
       saidOf([eu], {
         folders: [
-          { key: 'one', name: 'One', of: [['cloud', 'eu']] },
-          { key: 'two', name: 'Two', of: [] },
+          { ...one, of: [['cloud', 'eu']] },
+          { ...two, of: [] },
         ],
       }),
     );
-    let saved = false;
-    const add = vi.fn(async () =>
-      Promise.resolve(
-        saved ? { kind: 'saved' as const } : { kind: 'refused' as const, reason: 'No' },
-      ),
-    );
-    const remove = vi.fn(async () => Promise.resolve(true));
-    const items = placeMenu(
-      {
-        tabs: { closeMany: vi.fn() },
-        connections: { ...host, folders: { ...host.folders, add, remove } },
-        verbs: undefined,
-        appName: () => 'Cloud',
-      },
+    const move = placeMenu(
+      { tabs: { closeMany: vi.fn() }, connections: host, verbs: undefined, appName: () => 'Cloud' },
       { connection: { plugin: 'cloud', key: 'eu' }, kept: false, tabs: [] },
-    );
-    const move = items.find((item) => item.kind === 'submenu');
+    ).find((item) => item.kind === 'submenu');
     expect(move?.label).toBe('Move to folder');
-    const [one, two] = move?.items ?? [];
-    expect(one).toMatchObject({ label: 'One', disabled: 'It is in this folder' });
-    const go = async () => {
-      if (two?.kind === 'action') {
-        two.onSelect();
-      }
+    const [here, there] = move?.items ?? [];
+    expect(here).toMatchObject({ label: 'One', disabled: 'It is in this folder' });
+    if (there?.kind === 'action') {
+      there.onSelect();
+    }
 
-      await Promise.resolve();
-      await Promise.resolve();
-    };
-    await go();
-    expect(add).toHaveBeenCalledOnce();
-    expect(remove).not.toHaveBeenCalled();
-    saved = true;
-    await go();
-    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ key: 'one' }), expect.anything());
+    expect(host.folders.put).toHaveBeenCalledWith(
+      { plugin: 'cloud', key: 'eu', name: 'eu' },
+      expect.objectContaining(two),
+      { from: expect.objectContaining(one) as unknown },
+    );
   });
 
   it('only closes the tabs of a place that is no connection', () => {

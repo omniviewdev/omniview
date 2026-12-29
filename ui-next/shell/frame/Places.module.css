@@ -167,6 +167,11 @@
     background-color: var(--ov-pressed);
   }
 
+  /* A drop goes into this folded tray. */
+  .tray[data-drop] {
+    box-shadow: inset 0 0 0 2px var(--ov-accent);
+  }
+
   .handle {
     gap: var(--ov-spacing-4);
     padding-inline: var(--ov-spacing-4);

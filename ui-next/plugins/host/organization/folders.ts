@@ -33,7 +33,7 @@ export function whyNot(answer: Exclude<FolderAnswer, { kind: 'saved' }>): string
   }
 }
 
-const at = ({ plugin, key }: ConnectionNamed): string => `${plugin}/${key}`;
+const at = ({ plugin, key }: Pick<ConnectionNamed, 'plugin' | 'key'>): string => `${plugin}/${key}`;
 const folderName = (name: string): string => clip(name, FOLDER);
 /** One connection is named, and several are counted. */
 const what = (connections: readonly ConnectionNamed[]): string =>
@@ -234,6 +234,38 @@ export function createFolders({
                 : `Changed ${name}`,
             folder,
           ),
+        ),
+      );
+    },
+    put: async (connection, to, { from, beside }) => {
+      const moves = from?.key !== to.key;
+      const member = { group: to.key, at: at(connection) };
+      return doing(`move ${what([connection])} to ${nowOf(to)}`, async () =>
+        make(
+          [
+            ...(moves ? [{ do: 'addMember' as const, ...member }] : []),
+            ...(beside === undefined
+              ? []
+              : [
+                  {
+                    do: 'move' as const,
+                    ...member,
+                    besideAt: at(beside.connection),
+                    value: beside.side,
+                  },
+                ]),
+            ...(moves && from !== undefined
+              ? [{ do: 'dropMember' as const, group: from.key, at: at(connection) }]
+              : []),
+          ],
+          // Another order in the same folder is seen where it was made.
+          moves
+            ? done(
+                (name) => `Moved ${what([connection])} to ${name}`,
+                to,
+                notShown(to.key, [connection]),
+              )
+            : undefined,
         ),
       );
     },

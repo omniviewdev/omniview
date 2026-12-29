@@ -199,6 +199,8 @@ export type CardStep = {
   readonly at?: string | undefined;
   readonly group?: string | undefined;
   readonly beside?: string | undefined;
+  /** The neighbor of a member, a connection as `at` names it. */
+  readonly besideAt?: string | undefined;
   readonly field?: string | undefined;
   readonly value?: unknown;
   readonly was?: number | undefined;

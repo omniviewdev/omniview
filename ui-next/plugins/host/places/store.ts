@@ -5,7 +5,11 @@ import type { Place, PlaceMark, PlacesSource, ShellPlaces } from '../../../shell
 import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
 import type { PanelStore } from '../../../shell/core/panel';
 import { TERMINAL_TOOL_ID } from '../../../shell/panel/terminal/tool';
-import type { EnvironmentSource, OrganizationStore } from '../../../shell/organization/contracts';
+import type {
+  EnvironmentSource,
+  Folders,
+  OrganizationStore,
+} from '../../../shell/organization/contracts';
 import type { ConnectionsRead } from '../../../shell/connections/types';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { PluginSource } from '../../loader/pluginSource';
@@ -28,6 +32,7 @@ export type PlacesDeps = {
   /** Opens a connection that has no tab, as Home does. */
   readonly open: (plugin: string, key: string, apart: boolean) => void;
   readonly home: () => void;
+  readonly folders?: Pick<Folders, 'put'> | undefined;
   readonly itemsOf: (place: PlaceOfMenu) => readonly MenuItem[];
 };
 
@@ -35,8 +40,18 @@ const NONE: ShellPlaces = { units: [] };
 
 /** The window's places, for the row at its top: it follows the tabs, the connections and what the host says of them, and holds nothing of its own but the last answer. */
 export function createPlaces(deps: PlacesDeps): PlacesSource {
-  const { tabs, plugins, connections, organization, environments, panel, open, home, itemsOf } =
-    deps;
+  const {
+    tabs,
+    plugins,
+    connections,
+    organization,
+    environments,
+    panel,
+    open,
+    home,
+    folders,
+    itemsOf,
+  } = deps;
   const listeners = new Set<() => void>();
   let said = NONE;
   let keys = new Map<AreaKey, { readonly plugin: string; readonly key: string }>();
@@ -263,6 +278,21 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
         open(target.plugin, target.key, apart);
       }
     },
+    move:
+      folders &&
+      ((id, { folder, beside }) => {
+        const named = organization?.getSnapshot().home?.folders ?? [];
+        const one = keys.get(id);
+        const to = named.find(({ key }) => key === folder);
+        const from = said.units.find(({ places }) => places.some((place) => place.id === id));
+        const next = beside && keys.get(beside.place);
+        if (one !== undefined && to !== undefined) {
+          void folders.put({ ...one, name: placeOf(id)?.name ?? one.key }, to, {
+            from: named.find(({ key }) => key === from?.folder?.key),
+            beside: beside && next && { connection: next, side: beside.side },
+          });
+        }
+      }),
     switcher: () => {
       const { recent, order } = tabs.getSnapshot();
       const now = here();

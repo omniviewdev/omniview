@@ -6736,6 +6736,7 @@ export function PluginHost({
           connections: hostConnections?.store,
           organization: hostConnections?.organization,
           environments: hostConnections?.environments,
+          folders: hostConnections?.folders,
           panel: host.panel,
           open: (plugin, connection, apart) => {
             if (apart) {

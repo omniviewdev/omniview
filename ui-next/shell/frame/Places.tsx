@@ -20,6 +20,7 @@ import { useMaybePalette } from '../palette/context';
 import { Search } from '../palette/Search';
 import { useMaybeSettings } from '../settings/context';
 import { Gear } from '../settings/Gear';
+import { bindPlaceDrag } from './placeDrag';
 import { fitUnits } from './fit';
 import styles from './Places.module.css';
 import { worstOf } from './marks';
@@ -135,6 +136,7 @@ function Chip({
       aria-current={chosen ? 'true' : undefined}
       aria-label={saidOf(place).join(', ')}
       data-shell-part="place"
+      data-place-id={place.identity === undefined ? undefined : place.id}
       data-slide={slide}
       data-shell-focus={chosen ? '' : undefined}
       {...tip(saidOf(place).join('\n'))}
@@ -326,6 +328,17 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     nameOf: (item) => item.dataset.slide,
     arrangement: JSON.stringify([shown.map(({ id }) => [id, fit.folded.has(id)]), gone.length > 0]),
   });
+  const { move } = places;
+  useEffect(() => {
+    const element = nav.current;
+    return element === null || move === undefined
+      ? undefined
+      : bindPlaceDrag(element, (id, to) => {
+          // It goes where it was dropped, though the pointer is still over the row.
+          setHeld(undefined);
+          move(id, to);
+        });
+  }, [move]);
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
     <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
@@ -388,6 +401,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                 role="group"
                 aria-label={folder.name}
                 data-shell-part="tray"
+                data-tray={folder.key}
                 data-slide={id}
                 data-folded={folded ? '' : undefined}
                 data-holds={holds ? '' : undefined}

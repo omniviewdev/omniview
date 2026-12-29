@@ -54,11 +54,7 @@ function foldersOf(connections: HostConnections, named: ConnectionNamed): readon
         label: folder.name,
         disabled: holds.includes(folder) ? 'It is in this folder' : false,
         onSelect: () => {
-          void folders.add(folder, [named]).then(async (answer) => {
-            if (answer.kind === 'saved' && from !== undefined) {
-              await folders.remove(from, named);
-            }
-          });
+          void folders.put(named, folder, { from });
         },
       })),
     },

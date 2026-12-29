@@ -121,6 +121,20 @@ export type Folders = {
   readonly create: (name: string, connections: readonly ConnectionNamed[]) => Promise<FolderAnswer>;
   /** Changes what is said of a folder. */
   readonly save: (folder: FolderNamed, steps: readonly CardStep[]) => Promise<FolderAnswer>;
+  /** Puts a connection into a folder and out of `from`, beside another one of it or at its end, in one change. Whether it was done: why not is in a notice. */
+  readonly put: (
+    connection: ConnectionNamed,
+    to: FolderNamed,
+    how: {
+      readonly from?: FolderNamed | undefined;
+      readonly beside?:
+        | {
+            readonly connection: Pick<ConnectionNamed, 'plugin' | 'key'>;
+            readonly side: 'before' | 'after';
+          }
+        | undefined;
+    },
+  ) => Promise<boolean>;
   /** Whether it was done. Why not is in a notice. */
   readonly remove: (folder: FolderNamed, connection: ConnectionNamed) => Promise<boolean>;
   /** Deletes a folder. `count` is how many connections are in it, and `inside` how many folders. */

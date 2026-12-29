@@ -289,3 +289,43 @@ describe('a folder that is saved or moved', () => {
     });
   });
 });
+
+describe('a connection that is put from one folder into another', () => {
+  const stage = { key: 'g_stage', name: 'Stage' };
+
+  it('goes in one change, to the place that was chosen, and one Undo takes all of it back', async () => {
+    const { folders, organization, notify, press } = made();
+    await expect(
+      folders.put(b, stage, { from: lab, beside: { connection: a, side: 'before' } }),
+    ).resolves.toBe(true);
+    expect(organization.change).toHaveBeenCalledOnce();
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'addMember', group: 'g_stage', at: 'acme/b' },
+      { do: 'move', group: 'g_stage', at: 'acme/b', besideAt: 'acme/a', value: 'before' },
+      { do: 'dropMember', group: 'g_lab', at: 'acme/b' },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Moved production to Stage' });
+    await press();
+    expect(organization.undo).toHaveBeenCalledWith('undo:9', 9);
+  });
+
+  it('changes its place in the same folder without a word', async () => {
+    const { folders, organization, notify } = made();
+    await folders.put(b, lab, { from: lab, beside: { connection: a, side: 'after' } });
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'move', group: 'g_lab', at: 'acme/b', besideAt: 'acme/a', value: 'after' },
+    ]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('says why where the host refuses, and that it was not done', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockRejectedValueOnce(refusal('The folder is gone.'));
+    await expect(folders.put(b, stage, { from: lab })).resolves.toBe(false);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      severity: 'error',
+      title: "Couldn't move production to Stage",
+      detail: 'The folder is gone.',
+    });
+  });
+});
