@@ -86,7 +86,8 @@ async function openPage(browser, size, partsUrl, errors) {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
       errors.push(message.text().slice(0, 200));
   });
-  await page.goto(partsUrl, { waitUntil: 'load' });
+  // Only the part this probe reads: a page of every part takes a runner as long to show as the wait for it lasts.
+  await page.goto(`${partsUrl}&part=Sheet`, { waitUntil: 'load' });
   await page.waitForSelector(EXAMPLE);
   await awaitFonts(page);
   return { page, context };

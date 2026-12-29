@@ -101,7 +101,10 @@ async function open(browser, size, partsUrl) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
-  await page.goto(partsUrl, { waitUntil: 'load' });
+  // Only the parts this probe reads: a page of every part takes WebKit on a runner as long as the wait for it lasts.
+  await page.goto(`${partsUrl}&part=${[...PARTS, 'RichSelect', 'SchemaForm'].join(',')}`, {
+    waitUntil: 'load',
+  });
   await page.waitForSelector('[data-example="Field/Aligned"]');
   await awaitFonts(page);
   await span(page, true);
