@@ -1,7 +1,7 @@
 import { Button, Notice, Pending, Stack } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useState, useSyncExternalStore } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
-import { componentOf, lazyPart } from '../../../plugins/host/pages/lazyPart';
+import { componentOf, lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
 import type { FormStore } from '../../core/fields';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
 import {
@@ -48,11 +48,9 @@ const agentServer = () => lazy(componentOf(loadAgentServer, (part) => part.defau
 const AgentServer = agentServer();
 const Checks = lazy(componentOf(loadChecks, (part) => part.default));
 
-/** Reads the code of the pages that have one of their own. One that fails is read again by its page. */
+/** Reads the code of the pages that have one of their own. */
 export function preloadPages(): void {
-  for (const load of [loadKeyboard, loadAgentServer, loadChecks]) {
-    load().catch(() => undefined);
-  }
+  readAhead([loadKeyboard, loadAgentServer, loadChecks]);
 }
 
 /** What stands for a page whose code is on its way. */

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { componentOf, lazyPart } from './lazyPart';
+import { componentOf, lazyPart, readAhead } from './lazyPart';
 
 /** A loader as a build writes it: the chunk's own file name, hashed, and, for a chunk that holds more than one module, the member that is this one. */
 const built = (source: string, load: () => Promise<unknown>) =>
@@ -51,4 +51,15 @@ it('leaves a part that cannot be loaded to its boundary where nothing is given t
   const load = lazyPart(async () => Promise.reject(new Error('offline')));
   await expect(componentOf(load, () => 'part')()).rejects.toThrow('offline');
   await expect(componentOf(load, () => 'part', 'lost')()).resolves.toEqual({ default: 'lost' });
+});
+
+it("reads ahead in the app's own window alone: a browser that is offline would keep the failure", async () => {
+  const load = vi.fn().mockRejectedValue(new Error('offline'));
+  readAhead([load]);
+  expect(load).not.toHaveBeenCalled();
+
+  vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: () => undefined } } });
+  readAhead([load]);
+  vi.unstubAllGlobals();
+  expect(load).toHaveBeenCalledOnce();
 });

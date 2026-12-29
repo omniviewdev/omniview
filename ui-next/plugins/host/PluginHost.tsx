@@ -387,7 +387,7 @@ import {
 } from './hostPages';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
-import { componentOf, lazyPart } from './pages/lazyPart';
+import { componentOf, lazyPart, readAhead } from './pages/lazyPart';
 import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
@@ -5879,14 +5879,12 @@ export function PluginHost({
   // What a person is about to open is warmed while the window is on screen: the palette's highlighted row is followed, and a warm-up is let go when its page opens, its plugin changes or the window goes (`createWarmup`).
   useEffect(() => host.warmup.attach(host.palette.store), [host]);
 
-  // The tools whose bodies have code of their own are read when the panel opens, so that each is there when its tab is pressed. One that fails is read again by its tool.
+  // The tools whose bodies have code of their own are read when the panel opens, so that each is there when its tab is pressed.
   useEffect(() => {
     const { subscribeTo, getSnapshot, selectors } = host.panel;
     const preload = (open: boolean): void => {
       if (open) {
-        for (const load of [loadProblemsTool, loadOperationsTool]) {
-          load().catch(() => undefined);
-        }
+        readAhead([loadProblemsTool, loadOperationsTool]);
       }
     };
 

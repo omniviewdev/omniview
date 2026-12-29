@@ -1,3 +1,5 @@
+import { isNativeWindow } from '../../../shell/core/native';
+
 // What each part's loader has brought.
 const here = new WeakMap<() => Promise<unknown>, unknown>();
 
@@ -44,6 +46,18 @@ export function lazyPart<M>(
   };
 
   return ask;
+}
+
+/**
+ * Reads parts before they are asked for. Only in the app's own window, which serves its files itself: a browser can be offline, and what a failed part imports is never requested again by WebKit, so a read ahead of its need
+ * could lose a part that would have come later.
+ */
+export function readAhead(parts: ReadonlyArray<() => Promise<unknown>>): void {
+  if (isNativeWindow()) {
+    for (const load of parts) {
+      load().catch(() => undefined);
+    }
+  }
 }
 
 /**

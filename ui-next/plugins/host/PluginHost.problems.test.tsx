@@ -186,6 +186,8 @@ HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogEleme
 describe('the tools with code of their own', () => {
   // A body that suspends is held back by React for up to 300 ms after its fallback.
   it('are drawn in the press on their tab, once the panel is open', async () => {
+    // The app's own window: only there are they read before the press.
+    vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: () => undefined } } });
     const { user } = mount();
     await user.click(screen.getByRole('button', { name: 'Panel' }));
     await act(async () => vi.dynamicImportSettled());
@@ -196,6 +198,7 @@ describe('the tools with code of their own', () => {
     expect(document.querySelector('[data-shell-part="problemsBody"]')).not.toBeNull();
     // The tool's first read of the host's list answers.
     await act(async () => undefined);
+    vi.unstubAllGlobals();
   });
 });
 
