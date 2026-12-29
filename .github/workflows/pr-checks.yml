@@ -476,10 +476,11 @@ jobs:
       - name: Test the Vite plugin's path comparisons
         run: pnpm --filter @omniviewdev/vite-plugin exec tsx --test scripts/paths.test.ts
 
-      - name: Test the build, bench and probe scripts
+      - name: Test the build, bench, probe and other scripts
         run: |
           node --test bench/app/*.test.mjs bench/log/*.test.mjs bench/table/corpus/*.test.mjs \
-            build/*.test.mjs build/darwin/*.test.mjs internal/wkperf/boot.test.mjs ui-next/shell/probes/terminal-host.test.mjs
+            build/*.test.mjs build/darwin/*.test.mjs internal/wkperf/boot.test.mjs ui-next/shell/probes/terminal-host.test.mjs \
+            scripts/managed-kit-feedback.test.mjs scripts/strip-sourcemaps.test.mjs scripts/ui-next-telemetry/verify.test.mjs
 
       - name: Check React compiler source admission
         run: node --test scripts/react-compiler.test.mjs
