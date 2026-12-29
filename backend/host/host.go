@@ -1177,30 +1177,7 @@ func Run(cfg Config) {
 		}
 		grants.Wire(signalshost.GrantAbout(names, signals.Service), watch)
 	}
-	credentialService := plugin.NewCredentialService(
-		pluginManager, resource.NewAppEmitter(app), approver,
-		// The address of a sign-in is opened as every address of the page is: by the host's opener, with its checks.
-		func(address string) bool {
-			result, openErr := urlOpener.OpenExternalURL(address)
-			return openErr == nil && result.Opened
-		})
-	// A question about a data source names the credential that its slot holds.
-	if asked, isSignals := sourceQuestions.(*signalshost.SignalsApprover); isSignals {
-		asked.SetBound(signalshost.BoundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends))
-	}
-	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
-	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-	var borrowedChanged func(changed func()) (stop func())
-	var watchBorrowedRoute func(context.Context, string, string, string) context.Context
-	if borrower, ok := pluginManager.(interface { //nolint:govet // shadows ok, which nothing reads after this
-		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
-		OnPluginPhaseChange(changed func()) (stop func())
-		WatchBorrowedRoute(context.Context, string, string, string) context.Context
-	}); ok {
-		borrowedConnections = borrower.BorrowedConnections
-		borrowedChanged = borrower.OnPluginPhaseChange
-		watchBorrowedRoute = borrower.WatchBorrowedRoute
-	}
+	credentialService, borrowedConnections, borrowedChanged, watchBorrowedRoute := openCredentialService(app, &pluginManager, approver, sourceQuestions, urlOpener)
 	agentRecorder := actions.NewAgentRecorder(activityService, actionHistory)
 	agentRecorder.SetTraceStageFilter(actionTraceFilter)
 	// An agent reads the graph through the hub, as a window does, with the tools of one host family: its calls are admitted by the same boundary, bounded by the pool the graph services
