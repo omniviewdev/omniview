@@ -4,7 +4,7 @@ import pages from '../../../../.changes/pages.json';
 import '../PluginHost';
 import { pageOfTarget } from '../../../shell/settings/model/target';
 import type { TabsStore } from '../../../shell';
-import { allHostPages } from '../hostPages';
+import { allHostPages } from '../../../shell/hostPages';
 import { openerOf } from './opener';
 
 const tabs = {} as unknown as TabsStore;

@@ -6,7 +6,7 @@ import type { HostConnections } from '../../../shell/connections/contracts';
 import type { ConnectionState } from '../../../shell/connections/types';
 import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
-import type { HostPageProps } from '../hostPages';
+import type { HostPageProps } from '../../../shell/hostPages';
 import { extensionsPage } from './ExtensionsPage';
 import './ServedTypes';
 

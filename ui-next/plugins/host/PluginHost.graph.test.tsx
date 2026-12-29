@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../shell/palette/testing';
 import { acme } from '../testing';
 import type { PageGraphSource } from './relationships/graphHost';
-import { registerHostPage } from './hostPages';
+import { registerHostPage } from '../../shell/hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import type { HostRoute } from './pages/route';

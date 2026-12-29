@@ -18,7 +18,7 @@ import { liveStatus } from '../../shell/settings/runtime';
 import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
-import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
+import { registerHostPage, type HostPageDefinition } from '../../shell/hostPages';
 import { HOST_PLUGIN } from '../../shell/hostPage';
 import { createLinkHandler } from '../../plugins/host/pages/links';
 import { Published } from '../../plugins/host/context/published';

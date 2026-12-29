@@ -200,7 +200,7 @@ The status bar and the top bar take the `openView` action as well as `info` and 
 
 ## U2: the host's own items
 
-The host's own items of the bars (the profiling build's indicator and a registry theme preview) are items of the bars as the ones plugins offer are. A component of the window that has the state says the item with `useHostBarItem` (`ui-next/plugins/host/placements/hostItems.tsx`), inside `ChromeItemsProvider`, and the shell is given no node for them. They are not offers of the authority: they are not on the Extensions page, and no switch or cap of extensions takes them from a bar. Both ask for the end of the bar's order (`OFFER_ORDER.max`), where they have always stood; a person's arrangement may move or hide them. Nothing changes for a plugin.
+The host's own items of the bars (the profiling build's indicator and a registry theme preview) are items of the bars as the ones plugins offer are. A component of the window that has the state says the item with `useHostBarItem` (`ui-next/shell/chrome/hostItems.tsx`), inside `ChromeItemsProvider`, and the shell is given no node for them. They are not offers of the authority: they are not on the Extensions page, and no switch or cap of extensions takes them from a bar. Both ask for the end of the bar's order (`OFFER_ORDER.max`), where they have always stood; a person's arrangement may move or hide them. Nothing changes for a plugin.
 
 | Before | After |
 | --- | --- |

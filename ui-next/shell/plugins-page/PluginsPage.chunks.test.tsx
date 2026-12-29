@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/context/contributions';
-import { registerHostPage } from '../../plugins/host/hostPages';
+import { registerHostPage } from '../hostPages';
 import { Published } from '../../plugins/host/context/published';
 import { makeNotices, manualClock } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';

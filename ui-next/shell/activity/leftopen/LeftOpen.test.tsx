@@ -5,7 +5,11 @@ import { createOperations } from '../../panel/operations';
 import { OperationsBody } from '../../panel/operations/OperationsBody';
 import { names, task } from '../../panel/operations/testing';
 import { LeftOpenRow } from './LeftOpenRow';
-import { createLeftOpen, type LeftOpenApi, type LeftOpenDeps } from './model';
+import {
+  createLeftOpen,
+  type LeftOpenApi,
+  type LeftOpenDeps,
+} from '../../../plugins/host/leftopen/model';
 import type { LeftOpenEntry } from './types';
 
 const nothing = (): void => undefined;

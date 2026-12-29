@@ -81,7 +81,7 @@ import { faceOf } from '../../../shell/connections/words';
 import { connectionOf, objectOf, placeOf, routeKey } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
 import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
-import { allHostPages, HOME_PAGE_ID, openHostPage } from '../hostPages';
+import { allHostPages, HOME_PAGE_ID, openHostPage } from '../../../shell/hostPages';
 import { layoutOn, PAGES_WITH_LAYOUTS } from '../../../page/columnLayout/pageLayouts';
 import type { PageLayoutStore } from '../../../page/columnLayout';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement } from '../extensions/slotSwitch';

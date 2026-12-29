@@ -41,7 +41,7 @@ import type { PluginEntry } from '../../loader/pluginStore';
 import { ViewStays } from '../extensions/ViewStays';
 import { Still } from '../extensions/Still';
 import { retried, starting, stuck } from '../pages/panelStarts';
-import { PLUGIN_FAILED, PLUGIN_OFF } from '../extensions/extensionWords';
+import { PLUGIN_FAILED, PLUGIN_OFF } from '../../../shell/plugins-page/extensionWords';
 import { Staying, type StayingPart } from '../../../page/Staying';
 import styles from './DetailOutlets.module.css';
 import type { cardMark } from './DetailScalar';

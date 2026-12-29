@@ -11,7 +11,7 @@ import {
   railPages,
   registerHostPage,
   type HostPageDefinition,
-} from './hostPages';
+} from '../../shell/hostPages';
 import { HOST_PLUGIN, type RailBadge, type RailBadgeSource } from '../../shell/hostPage';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette/palette';
 import type { PluginEntry } from '../loader/pluginStore';

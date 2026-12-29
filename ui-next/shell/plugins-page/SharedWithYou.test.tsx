@@ -5,7 +5,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/context/contributions';
-import { registerHostPage } from '../../plugins/host/hostPages';
+import { registerHostPage } from '../hostPages';
 import { openExternal } from '../openExternal';
 import { Published } from '../../plugins/host/context/published';
 import { makeNotices, manualClock } from '../core/notices/testing';

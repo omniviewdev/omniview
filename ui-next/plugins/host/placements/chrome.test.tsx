@@ -35,7 +35,11 @@ import type { PluginSource } from '../../loader/pluginSource';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type * as Chunk from './chrome';
-import { createHostItems, type HostBarSpec, type HostItemStore } from './hostItems';
+import {
+  createHostItems,
+  type HostBarSpec,
+  type HostItemStore,
+} from '../../../shell/chrome/hostItems';
 import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { useChromeBindings } from './useChromeBindings';
 

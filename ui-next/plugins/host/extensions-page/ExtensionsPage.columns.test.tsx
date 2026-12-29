@@ -21,7 +21,7 @@ import {
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
 import type { ExtensionSettings } from '../extensions/extensionSettings';
-import type { HostPageProps } from '../hostPages';
+import type { HostPageProps } from '../../../shell/hostPages';
 import { extensionsPage } from './ExtensionsPage';
 
 // The columns a person chose for the Extensions page, which no plugin owns: the host keeps them under `host:extensions`. The Columns command is at the end of the page's toolbar lane, beside the search; the table draws the layout the host

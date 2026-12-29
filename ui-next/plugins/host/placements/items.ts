@@ -33,8 +33,8 @@ import {
 } from '../extensions/extensionRoleLoader';
 import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
 import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
-import type { HostBarSpec, HostItemStore } from './hostItems';
-import { sameFace } from './face';
+import type { HostBarSpec, HostItemStore } from '../../../shell/chrome/hostItems';
+import { sameFace } from '../../../shell/chrome/face';
 import { readItem, refusal, type ItemRead } from './itemResult';
 import { type BarFace, type ItemPlacement } from '../../../shell/chrome/itemFace';
 import { addListener } from '../../../listen';

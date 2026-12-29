@@ -20,7 +20,7 @@ import {
   withChromeItems,
 } from './arrange';
 import { createChromeFacts } from './chromeFacts';
-import type { HostItemStore } from './hostItems';
+import type { HostItemStore } from '../../../shell/chrome/hostItems';
 import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { createItemController, type ChromeNavigation, type ItemController } from './items';
 import { hasItems, pointOf } from './points';

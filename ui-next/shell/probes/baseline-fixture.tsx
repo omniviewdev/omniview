@@ -34,7 +34,7 @@ import {
 } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageProps } from '../hostPages';
 import {
   Home,
   type HomeConnectionGroup,

@@ -21,7 +21,7 @@ import { useLayoutEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ConnectionsApi } from '../../plugins/host/connections';
 import type { StateRecord } from '../../plugins/host/connections/api';
-import { registerHostPage } from '../../plugins/host/hostPages';
+import { registerHostPage } from '../hostPages';
 import { describePlugins, type InstalledPlugin } from '../../plugins/host/window/inventory';
 import { PluginHost } from '../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps } from '../../plugins/loader/pluginStore';

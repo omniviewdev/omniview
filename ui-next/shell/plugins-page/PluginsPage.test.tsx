@@ -6,7 +6,7 @@ import { Activity, Profiler, type ProfilerOnRenderCallback } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createTabsStore, type TabId, type TabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/context/contributions';
-import { registerHostPage } from '../../plugins/host/hostPages';
+import { registerHostPage } from '../hostPages';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { incompatibleFailure, readIncompatibility } from '../../plugins/loader/failure';
 import { Published } from '../../plugins/host/context/published';

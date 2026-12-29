@@ -1,5 +1,5 @@
 import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
-import { useHostBarItem } from './plugins/host/placements/hostItems';
+import { useHostBarItem } from './shell/chrome/hostItems';
 import { useRegistryThemePreview } from './registryThemePreview';
 
 /**

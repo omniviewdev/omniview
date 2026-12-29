@@ -17,7 +17,7 @@ import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import * as hostActions from './actions/host';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { pluginSource, unusedVerbs } from './home/homeTesting';
-import { HOME_ROUTE } from './hostPages';
+import { HOME_ROUTE } from '../../shell/hostPages';
 import * as palette from './palette/palette';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

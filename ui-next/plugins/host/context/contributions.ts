@@ -31,7 +31,7 @@ import {
   restoredContext,
   restoredFace,
 } from '../../../shell/connections/connectionName';
-import { HOME_ROUTE, hostPageOf } from '../hostPages';
+import { HOME_ROUTE, hostPageOf } from '../../../shell/hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOME_PAGE } from '../../../shell/hostPage';

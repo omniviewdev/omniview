@@ -14,7 +14,11 @@ import {
 } from '../../../registryThemePreview';
 import { RegistryThemePreviewItem } from '../../../registryThemePreviewItem';
 import { ExtensionAuthority } from '../extensions/extensionAuthority';
-import { ChromeItemsProvider, useChromeItems, type HostItemStore } from './hostItems';
+import {
+  ChromeItemsProvider,
+  useChromeItems,
+  type HostItemStore,
+} from '../../../shell/chrome/hostItems';
 import { arrive, GatedBars, pass, stubFrames } from './testing';
 
 // What the window's bars draw of the host's own items: the profiling build's indicator and a registry theme preview. They are put in the window as the entry puts them, as siblings of the window inside `ChromeItemsProvider`, and the bars are the window's own, over the

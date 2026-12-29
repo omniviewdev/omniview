@@ -10,7 +10,7 @@ import type { PluginSource } from '../../loader/pluginSource';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type { ChromeStart } from './chrome';
-import { createHostItems, type HostItemStore } from './hostItems';
+import { createHostItems, type HostItemStore } from '../../../shell/chrome/hostItems';
 import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { useChromeBindings, type ChromeSources } from './useChromeBindings';
 

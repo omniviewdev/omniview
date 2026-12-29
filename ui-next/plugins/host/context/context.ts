@@ -35,7 +35,7 @@ import type { ConnectionsState } from '../../../shell/connections/types';
 import { pageConnection, samePageConnection, type PageConnection } from './connection';
 import { pageOf, readsNoConnection } from './contributions';
 import { type PluginSource } from '../../loader/pluginSource';
-import { hostPageOf } from '../hostPages';
+import { hostPageOf } from '../../../shell/hostPages';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { ScopeSelectionStore } from '../scopes';

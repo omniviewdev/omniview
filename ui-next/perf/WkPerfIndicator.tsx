@@ -1,6 +1,6 @@
 import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useSyncExternalStore } from 'react';
-import { useHostBarItem } from '../plugins/host/placements/hostItems';
+import { useHostBarItem } from '../shell/chrome/hostItems';
 import type { BarFace } from '../shell/chrome/itemFace';
 import { CAPTURE_GLYPHS, stateOf, type WkPerfFace } from './status';
 import type { WkPerfStore } from './store';

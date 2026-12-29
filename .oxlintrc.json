@@ -507,7 +507,6 @@
         "**/*.test.*",
         "**/*.spec.*",
         "**/probes/**",
-        "ui-next/shell/activity/leftopen/model.ts",
         "ui-next/shell/activity/page/OperationsPage.tsx",
         "ui-next/shell/activity/page/index.tsx",
         "ui-next/shell/credentials-page/CredentialsPage.tsx",

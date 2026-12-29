@@ -8,7 +8,7 @@ import type { RecordedStore } from '../../shell/settings/model/recordedConnectio
 import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
-import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
+import { registerHostPage, type HostPageDefinition } from '../../shell/hostPages';
 import { HOST_PLUGIN } from '../../shell/hostPage';
 import { Published } from '../../plugins/host/context/published';
 import { createGraphDouble } from '../../testing/graphDouble';

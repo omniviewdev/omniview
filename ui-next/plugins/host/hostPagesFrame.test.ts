@@ -5,7 +5,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme } from '../testing';
 import type { PluginSource } from '../loader/pluginSource';
-import { registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
+import {
+  registerHostPage,
+  type HostPageDefinition,
+  type HostPageProps,
+} from '../../shell/hostPages';
 import { HOST_PLUGIN } from '../../shell/hostPage';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

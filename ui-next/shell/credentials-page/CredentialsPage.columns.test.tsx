@@ -7,7 +7,7 @@ import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../page/columnLayout';
 import { hostWindow, type HostWindow } from '../../page/columnLayout/testing';
 import { ColumnLayoutsContext } from '../../page/columnLayout/useColumnLayout';
 import type { HostConnections } from '../connections/contracts';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageProps } from '../hostPages';
 import type { TabsStore } from '../../shell';
 import { makeNotices, manualClock as noticesClock } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';

@@ -10,7 +10,7 @@ vi.mock('./DataSourcesPage', () => ({
     return { Page: () => null };
   },
 }));
-vi.mock('../../plugins/host/hostPages', () => ({ openHostPage: opened }));
+vi.mock('../hostPages', () => ({ openHostPage: opened }));
 vi.mock('../credentials-page', () => ({ credentialsPage: { id: 'credentials' } }));
 vi.mock('../plugins-page', () => ({ pluginsPage: { id: 'plugins' } }));
 

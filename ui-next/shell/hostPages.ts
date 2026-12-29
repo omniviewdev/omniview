@@ -1,15 +1,15 @@
-import { HOST_PLUGIN, type RailBadge, type RailBadgeSource } from '../../shell/hostPage';
-import type { HomeProblems } from '../../shell/panel/problems/hostProblems';
+import { HOST_PLUGIN, type RailBadge, type RailBadgeSource } from './hostPage';
+import type { HomeProblems } from './panel/problems/hostProblems';
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
-import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';
-import type { LeftOpen } from '../../shell/activity/leftopen/types';
-import type { DrawFinding, Operations } from '../../shell/panel/operations';
-import type { OpenSubject } from '../../shell/panel/subject';
-import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
-import type { HostConnections } from '../../shell/connections/contracts';
-import type { PluginSource } from '../loader/pluginSource';
-import type { SlotSwitch } from '../../shell/slotSwitch';
+import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '.';
+import type { LeftOpen } from './activity/leftopen/types';
+import type { DrawFinding, Operations } from './panel/operations';
+import type { OpenSubject } from './panel/subject';
+import type { OpenResult, TabResult } from './core/tabs/types';
+import type { HostConnections } from './connections/contracts';
+import type { PluginSource } from '../plugins/loader/pluginSource';
+import type { SlotSwitch } from './slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered once. The tab model, page host, and palette read that registry. Pages with `rail` also appear below the plugins.

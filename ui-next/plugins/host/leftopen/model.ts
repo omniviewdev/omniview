@@ -3,11 +3,15 @@ import {
   ACCESS_NOT_CHECKED,
   ACCESS_UNKNOWN,
   judgedTarget,
-} from '../../../plugins/host/actions/availability';
-import type { WindowActionHost } from '../../../plugins/host/actions/host';
-import { RunIssue } from '../../../plugins/host/actions/run';
-import type { ActionItemV1, ActionTargetV1 } from '../../../plugins/host/actions/types';
-import type { LeftOpen, LeftOpenEntry, LeftOpenRowData } from './types';
+} from '../actions/availability';
+import type { WindowActionHost } from '../actions/host';
+import { RunIssue } from '../actions/run';
+import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
+import type {
+  LeftOpen,
+  LeftOpenEntry,
+  LeftOpenRowData,
+} from '../../../shell/activity/leftopen/types';
 
 /** The host's service of what was left open (`leftopen/desktop`) and its event `leftopen:changed`. */
 export type LeftOpenApi = {

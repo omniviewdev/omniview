@@ -1,4 +1,4 @@
-// What a page below the plugin host needs of the host's pages (`plugins/host/hostPages.ts`).
+// What a page below the plugin host needs of the host's pages (`shell/hostPages.ts`).
 
 /** The plugin id every host page's route carries. */
 export const HOST_PLUGIN = 'host';

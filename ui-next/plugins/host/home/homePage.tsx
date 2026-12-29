@@ -13,7 +13,11 @@ import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
 import type { OrganizationState } from '../../../shell/organization/types';
 import { useReadAgain } from './readAgain';
-import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from '../hostPages';
+import {
+  HOME_PAGE_ID,
+  type HostPageDefinition,
+  type HostPageProps,
+} from '../../../shell/hostPages';
 import type { HomeProblems } from '../../../shell/panel/problems/hostProblems';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they

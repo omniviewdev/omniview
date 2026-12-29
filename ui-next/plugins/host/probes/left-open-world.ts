@@ -1,4 +1,4 @@
-import { createLeftOpen, type LeftOpenDeps } from '../../../shell/activity/leftopen/model';
+import { createLeftOpen, type LeftOpenDeps } from '../leftopen/model';
 import { type LeftOpen } from '../../../shell/activity/leftopen/types';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 

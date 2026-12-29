@@ -89,8 +89,8 @@ import { loadScopesWithin, scopesStorage, type WindowScopes } from './window/win
 import { ServesGate } from './extensions/ServesGate';
 import { followSources } from './extensions/followSources';
 import type { SourceChanges } from './notices/sourceChangedNotice';
-import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
-import { listedOf } from '../../shell/activity/leftopen/host';
+import type { LeftOpenApi } from './leftopen/model';
+import { listedOf } from './leftopen/host';
 import * as LeftOpenService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop/service';
 
 /**

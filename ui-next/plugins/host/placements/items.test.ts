@@ -16,7 +16,7 @@ import { commandActs } from '../extensions/extensionMenu';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import { EXTENSION_DEADLINE_MS } from '../extensions/extensionRoleLoader';
 import { NO_FACTS, type ChromeFacts, type ChromeFactsStore } from './chromeFacts';
-import { createHostItems, type HostBarSpec, type HostPress } from './hostItems';
+import { createHostItems, type HostBarSpec, type HostPress } from '../../../shell/chrome/hostItems';
 import {
   createItemController,
   ITEM_LANE,

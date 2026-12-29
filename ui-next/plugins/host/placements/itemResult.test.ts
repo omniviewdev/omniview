@@ -1,6 +1,6 @@
 import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
-import { sameFace } from './face';
+import { sameFace } from '../../../shell/chrome/face';
 import { readItem, refusal } from './itemResult';
 import { type BarFace, type ItemPlacement } from '../../../shell/chrome/itemFace';
 

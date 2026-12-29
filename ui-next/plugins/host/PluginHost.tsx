@@ -198,7 +198,7 @@ import { whatsNewPage } from './whatsNew/page';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { isWorkspacePage, OPEN_WORKSPACE_PAGE_EVENT } from '../../shell/settings/workspacePages';
-import { createLeftOpen, type LeftOpenApi } from '../../shell/activity/leftopen/model';
+import { createLeftOpen, type LeftOpenApi } from './leftopen/model';
 import { type LeftOpen } from '../../shell/activity/leftopen/types';
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
@@ -355,7 +355,12 @@ import { ExtensionView, Restarting } from './extensions/ExtensionView';
 import { ViewStays } from './extensions/ViewStays';
 import { Still } from './extensions/Still';
 import { readPanelStarts } from './pages/panelStarts';
-import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensions/extensionWords';
+import {
+  couldNotRead,
+  doesNotServe,
+  PLUGIN_FAILED,
+  PLUGIN_OFF,
+} from '../../shell/plugins-page/extensionWords';
 import { pluginOf } from './extensions/extensionDeclarations';
 import { ViewTitles } from './pages/ViewTitles';
 import { spaced, viewWords } from './pages/viewTitle';
@@ -385,7 +390,7 @@ import {
   railPages,
   registerHostPage,
   type RailBadges,
-} from './hostPages';
+} from '../../shell/hostPages';
 import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPage';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
@@ -396,7 +401,7 @@ import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
-import { useChromeItems } from './placements/hostItems';
+import { useChromeItems } from '../../shell/chrome/hostItems';
 import {
   createHostPalette,
   type HostPalette,

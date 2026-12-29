@@ -21,7 +21,7 @@ import { Activity, type ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostConnections } from '../connections/contracts';
 import type { HostConnection } from '../connections/types';
-import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageDefinition, HostPageProps } from '../hostPages';
 import { pageMemoryOf } from '../pageMemory';
 import type { TabsStore } from '../../shell';
 import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/notices/testing';

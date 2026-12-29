@@ -19,7 +19,7 @@ import {
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
 import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
-import type { HostPageProps } from '../hostPages';
+import type { HostPageProps } from '../../../shell/hostPages';
 import { createSlotSwitch } from '../extensions/slotSwitch';
 import { type SlotSwitch } from '../../../shell/slotSwitch';
 import { extensionsPage } from './ExtensionsPage';
