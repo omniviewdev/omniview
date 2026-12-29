@@ -119,6 +119,7 @@ const ALL: readonly IconName[] = [
   'history',
   'hourglass',
   'house',
+  'image',
   'inbox',
   'info',
   'key-round',

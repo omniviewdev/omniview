@@ -1,3 +1,4 @@
+import { createContext, use, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
@@ -80,6 +81,9 @@ type RemovableChip = ChipContent &
 /** A static chip, a toggle (a button, optionally pressed) or a removable chip: one mode at a time. */
 export type ChipProps = StaticChip | ToggleChip | RemovableChip;
 
+/** A mark before a static chip's text in place of `icon`, 12 px: an image, which no glyph name says. Kit-internal (not exported from the package). */
+export const ChipLead = createContext<ReactNode>(undefined);
+
 /**
  * A small label with an optional count and a tone: static text 18 px high (16 px with `size="small"`), a toggle button 28 px high, or a chip with a Remove
  * button. A static chip may carry a glyph before its text, show its text in the code face, and give way in the middle of its text instead of at its end. Props are closed: no `className`, no `style`; `data-*` passes through. It never
@@ -102,6 +106,7 @@ export function Chip({
   onRemove,
   ...rest
 }: ChipProps) {
+  const lead = use(ChipLead);
   // A key and its value: a space separates the words from the box, in the text and not in the words, so that the chip reads "Failed 3" to assistive technology and the words keep their own box to be cut.
   const value =
     count === undefined ? null : (
@@ -170,7 +175,7 @@ export function Chip({
       data-ov-size={size}
       data-ov-mono={mono === true ? 'true' : undefined}
     >
-      {icon === undefined ? null : <Icon name={icon} size={12} />}
+      {lead ?? (icon === undefined ? null : <Icon name={icon} size={12} />)}
       {cut === 'middle' ? (
         <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>
           {children}

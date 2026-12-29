@@ -155,8 +155,8 @@ function Mask({
   );
 }
 
-/** The art of a tile or a badge: the visual's image, else its glyph, else the fallback glyph. */
-function Art({
+/** The art of a tile or a badge: the visual's image, else its glyph, else the fallback glyph. Kit-internal: a part with a smaller box of its own (`ResourceChip`) draws it too. */
+export function Art({
   visual,
   fallback,
   size,

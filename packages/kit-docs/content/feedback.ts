@@ -162,6 +162,14 @@ export const entries = {
       'Give a row parts instead of a value to split its bar, such as errors then warnings: each part has a label, an amount and a tone, the row’s amount is their total, and its bar is named by each part’s words and figure. Put the figures in your words in valueText, such as “2 · 3”.',
     ],
   },
+  StepStrip: {
+    summary: 'Steps in the order they ran, each with a glyph, a count, a word and a name.',
+    guidance: [
+      'Give one to six steps a name that is unique, a count and a word for what became of them; give of when the count is a part, as in 1 of 6.',
+      'Give a role so that a failed step has its own glyph and word as well as color. Give icon for a step that has no verdict.',
+      'The strip wraps between steps and never inside one. For stages with their own details use Pipeline.',
+    ],
+  },
   StackBar: {
     summary:
       'The parts of a whole in one segmented bar, with an optional key under it: capacity by kind, placement by zone.',
