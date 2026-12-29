@@ -203,6 +203,9 @@ export function failureOf(error: unknown): Failure {
   return describe(parseAppError(error));
 }
 
+/** Whether a call's answer was lost: the connection to the host broke under it, which `fetch` says as a `TypeError` in every engine. It says nothing of what the host did with the call. */
+export const isLost = (error: unknown): boolean => error instanceof TypeError;
+
 /** Whether the host is still at the plugin's first list: the window then has no connection of it, and that says nothing of what it has. */
 export const isReading = (
   state: {

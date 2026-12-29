@@ -350,10 +350,11 @@ describe('a link to a plugin that the host is still reading', () => {
   async function linked() {
     const host = fakeHost();
     let pending: readonly string[] = ['acme'];
-    await mount({ ...host.api, reading: async () => pending }, link('acme', 'widgets'), [
-      running,
-      other,
-    ]);
+    const follow = await mount(
+      { ...host.api, reading: async () => pending },
+      link('acme', 'widgets'),
+      [running, other],
+    );
     await act(async () => {
       host.reads[0]?.resolve({ beta: [connected('south')] });
       await Promise.resolve();
@@ -372,7 +373,7 @@ describe('a link to a plugin that the host is still reading', () => {
         await Promise.resolve();
       });
     };
-    return { arrive };
+    return { arrive, follow };
   }
 
   it('does not hold the window, and opens when the list comes', async () => {
@@ -398,6 +399,25 @@ describe('a link to a plugin that the host is still reading', () => {
     await arrive();
 
     expect(tabNames()).toEqual(where);
+  });
+
+  it('forgets where it waited from when the link to a view takes its place', async () => {
+    const { arrive, follow } = await linked();
+    await follow({
+      kind: 'extension-view',
+      plugin: 'beta',
+      point: 'sidebar',
+      offer: 'peer/manager',
+      connection: 'south',
+    });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Home' }));
+    await follow(link('acme', 'widgets'));
+
+    await arrive();
+
+    await vi.waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Acme navigation' })).toBeInTheDocument();
+    });
   });
 });
 

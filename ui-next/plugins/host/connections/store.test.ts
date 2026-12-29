@@ -914,36 +914,204 @@ describe('connect', () => {
     expect(outcome.value()).toMatchObject({ status: 'failed' });
   });
 
-  it('is connected for all that wait, where a login is started over during a start and that answer was lost', async () => {
-    const overs: Array<(error: Error) => void> = [];
-    const world = build(
-      {},
-      {
-        startOver: async () =>
-          new Promise((_resolve, reject) => {
-            overs.push(reject);
-          }),
-      },
-    );
-    const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
-    await loadedWith(world, { acme: [open] });
-    const first = watch(world.store.connect('acme', 'main'));
-    const second = watch(world.store.startOver('acme', 'main'));
-    expect(overs).toHaveLength(1);
+  it.each([
+    ['during a start', false],
+    ['during a start that was taken back', true],
+  ])(
+    'is connected for all that wait, where a login is started over %s and that answer was lost',
+    async (_, takesBack) => {
+      const overs: Array<(error: Error) => void> = [];
+      const world = build(
+        {},
+        {
+          cancel: async () => undefined,
+          startOver: async () =>
+            new Promise((_resolve, reject) => {
+              overs.push(reject);
+            }),
+        },
+      );
+      const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
+      await loadedWith(world, { acme: [open] });
+      const first = watch(world.store.connect('acme', 'main'));
+      if (takesBack) {
+        void world.store.cancel('acme', 'main');
+      }
 
-    world.starts[0].reject(new Error('ended for the other'));
-    overs[0](new TypeError('Failed to fetch'));
-    for (let read = 1; read < 6; read += 1) {
+      const second = watch(world.store.startOver('acme', 'main'));
+      expect(overs).toHaveLength(1);
+
+      world.starts[0].reject(new Error('ended for the other'));
+      overs[0](new TypeError('Failed to fetch'));
+      for (let read = 1; read < 6; read += 1) {
+        await flush();
+        world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+      }
+
       await flush();
-      world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+
+      expect([first.value(), second.value()]).toEqual([
+        { status: 'connected' },
+        { status: 'connected' },
+      ]);
+    },
+  );
+
+  /** A start whose answer was lost, and the reads that follow it: each answer is one read's, `undefined` one that fails. The window reads again when the test runs its timer. */
+  async function lost(
+    reads: Array<Answer | undefined>,
+    before: () => Promise<void> = async () => undefined,
+  ) {
+    const world = build({}, { cancel: async () => undefined });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    await before();
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    for (const answer of reads) {
+      await flush();
+      const read = world.reads[world.reads.length - 1];
+      if (answer === undefined) {
+        read.reject(new Error('the host is not there'));
+      } else {
+        read.resolve(answer);
+      }
+
+      await flush();
+      expect(outcome.isDone()).toBe(answer === reads[reads.length - 1]);
+      if (!outcome.isDone()) {
+        expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+        world.timers
+          .filter((timer) => !timer.isCancelled)
+          .at(-1)
+          ?.run();
+      }
+    }
+
+    return outcome.value();
+  }
+
+  const pending: Answer = { acme: [record('main', 'Main', 'PENDING')] };
+  const connected: Answer = { acme: [record('main', 'Main', 'CONNECTED')] };
+
+  it('waits for the list to say how a start ended whose answer was lost while the host was still at it', async () => {
+    expect(await lost([pending, pending, connected])).toEqual({ status: 'connected' });
+  });
+
+  it('waits for a read that lands where the answer was lost and the reads fail too', async () => {
+    expect(await lost([undefined, undefined, connected])).toEqual({ status: 'connected' });
+  });
+
+  it('says the failure that the list says of a start whose answer was lost', async () => {
+    expect(
+      await lost([pending, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] }]),
+    ).toMatchObject({
+      status: 'failed',
+      state: 'unauthorized',
+      reason: 'The connection needs you to sign in.',
+    });
+  });
+
+  it('waits while the host is reading the plugin’s first list, which has no row of the connection to say anything by', async () => {
+    let atIt: readonly string[] = [];
+    const world = build({}, { reading: async () => atIt });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    atIt = ['acme'];
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[world.reads.length - 1].resolve({});
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    atIt = [];
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
+    await flush();
+    world.reads[world.reads.length - 1].resolve(connected);
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('waits for the list where the answer was lost of the start that followed a sign-in', async () => {
+    const world = build({}, { signIn: async () => ({ status: 'signed-in' }) });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(UNAUTHORIZED));
+    await flush();
+    world.starts[1].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[world.reads.length - 1].resolve(pending);
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
+    await flush();
+    world.reads[world.reads.length - 1].resolve(connected);
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('reads nothing more once the window that waits for the list has gone', async () => {
+    const world = build();
+    const detach = world.store.attach();
+    await flush();
+    world.reads[0].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[1].resolve(pending);
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    detach();
+    await flush();
+
+    expect(outcome.isDone()).toBe(true);
+    expect(world.timers.filter((timer) => !timer.isCancelled)).toEqual([]);
+    expect(world.reads).toHaveLength(2);
+  });
+
+  it('stays cancelled where a person took back a start whose answer was lost', async () => {
+    const world = build({}, { cancel: async () => undefined });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    void world.store.cancel('acme', 'main');
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    for (let turn = 0; turn < 4 && !outcome.isDone(); turn += 1) {
+      await flush();
+      world.reads[world.reads.length - 1].resolve({
+        acme: [record('main', 'Main', 'DISCONNECTED')],
+      });
     }
 
     await flush();
-
-    expect([first.value(), second.value()]).toEqual([
-      { status: 'connected' },
-      { status: 'connected' },
-    ]);
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
   });
 
   it('says that a start connected where the read after it fails, whatever the row said before', async () => {
@@ -1279,6 +1447,24 @@ describe('what the host says of a start that failed', () => {
       );
     },
   );
+
+  it("stands where the start answered connected and the plugin is silent to the read after it, and not where the failure is the connection's", async () => {
+    for (const unanswered of [true, false]) {
+      const world = build();
+      await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+      const outcome = watch(world.store.connect('acme', 'main'));
+      world.starts[0].resolve({ status: 'CONNECTED' });
+      await flush();
+      world.reads[1].resolve({
+        acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), unanswered }],
+      });
+      await flush();
+
+      // The row says what the host says of it either way.
+      expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable' });
+      expect(outcome.value()?.status).toBe(unanswered ? 'connected' : 'failed');
+    }
+  });
 
   it('is connected, with no reason, when a later list says CONNECTED', async () => {
     const world = build();

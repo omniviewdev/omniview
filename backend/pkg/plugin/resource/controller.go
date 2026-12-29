@@ -96,6 +96,14 @@ var tracer = otel.Tracer("omniview.resource")
 const (
 	// connectionInventoryTimeout is shared by all providers in one state read.
 	connectionInventoryTimeout = 10 * time.Second
+	// connectionReadTimeout is what one provider has of it, so that what the others said is still answered.
+	connectionReadTimeout = 5 * time.Second
+	// changingPause is how often a window's read asks again for a connection that is changing.
+	changingPause = 100 * time.Millisecond
+	// pluginSilent is what a connection says whose plugin did not say its state in time.
+	pluginSilent = "The plugin did not answer in time."
+	// silenceFollowTimeout is how long a plugin that did not answer a window is asked for once more.
+	silenceFollowTimeout = time.Minute
 	// connectionAdmissionTimeout bounds required support/authority admission.
 	connectionAdmissionTimeout = 30 * time.Second
 	// featureReadyTimeout bounds feature discovery during plugin startup.
@@ -250,6 +258,9 @@ type pluginState struct {
 	reading atomic.Bool
 	// published is closed when a list is published for the first time in this generation, whoever asked the plugin for it.
 	published chan struct{}
+	// silenceFollowed says that a window's read went unanswered and the plugin was asked once more, which is not done again
+	// until a read of it is answered in full.
+	silenceFollowed atomic.Bool
 	// follows is when the death happened that this generation's start follows (comingBack). Guarded by comebacks.mu.
 	follows time.Time
 	// asking is the asking for the first list that runs, or nil.
@@ -1774,6 +1785,9 @@ func (c *controller) readConnectionStates(ctx context.Context, only string, disc
 	return states, nil
 }
 
+// collectConnectionStates reads the plugins beside each other, each under its own time: one that does not answer costs its own
+// rows. A window then reads them as failed, and the host's availability view does without that plugin, as without any that
+// could not say its states. Every other failure is of the whole read, which the window makes again.
 func (c *controller) collectConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
 	var listed map[string][]types.Connection
 	if only != "" {
@@ -1784,46 +1798,227 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 		c.connsMu.RUnlock()
 	}
 
-	// A plugin that is still reading its connections has said none yet: the host's availability view (data sources, agents) does
-	// without it, as without any that could not say its states.
-	if discovery {
-		c.pluginsMu.RLock()
-		for pluginID, state := range c.plugins {
-			if state.reading.Load() {
-				delete(listed, pluginID)
-			}
-		}
-		c.pluginsMu.RUnlock()
+	read := connectionRead{ctrl: c, discovery: discovery, limit: connectionReadTimeout}
+	read.leaveOut(ctx, listed)
+	if only != "" {
+		read.limit = connectionInventoryTimeout - time.Second // It holds up nobody, so the plugin has nearly all of the read.
 	}
-
+	// A failure of the whole read ends the reads of the other plugins: it is told at once.
+	ctx, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	var (
+		reads   sync.WaitGroup
+		mu      sync.Mutex
+		failure error
+	)
 	result := make(map[string][]ConnectionState, len(listed))
-plugins:
 	for pluginID, connections := range listed {
-		conns := c.displayed(pluginID, connections)
-		states := make([]ConnectionState, 0, len(conns))
-
-		// conns is listed[pluginID] with the names people gave said (displayed), index for index: where a name differs, the source's is
-		// the one a window offers to give back.
-		for i, conn := range conns {
-			cs, err := c.connectionState(ctx, pluginID, conn)
-			if err != nil {
-				if discovery && ctx.Err() == nil {
-					continue plugins
-				}
-				return nil, err
+		reads.Go(func() {
+			states, err := read.plugin(ctx, pluginID, connections)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				result[pluginID] = states
+			case failure == nil && (!discovery || ctx.Err() != nil):
+				failure = err
+				giveUp()
 			}
-			if source := connections[i].Name; source != conn.Name {
-				cs.SourceName = source
-			}
+		})
+	}
+	reads.Wait()
+	if failure != nil {
+		return nil, failure
+	}
+	for pluginID := range result {
+		if read.generation(pluginID) == nil {
+			delete(result, pluginID) // It was stopped while it was read.
+		}
+	}
+	return result, nil
+}
 
-			cs.Held = c.connectionHeld(pluginID, conn.ID)
-			states = append(states, cs)
+// leaveOut takes from listed the plugins that a read of the states asks nothing. A plugin that is still reading its
+// connections has said none yet: the host's availability view (data sources, agents) does without it, as without any that could
+// not say its states. A row of a plugin that no longer runs, which a start or a stop that is answered after the plugin's end
+// can write, is nobody's: it would fail the read of every other plugin, so it is taken from the list of the host, and said.
+func (read connectionRead) leaveOut(ctx context.Context, listed map[string][]types.Connection) {
+	c := read.ctrl
+	var left []string
+	// A plugin cannot start while this is held, so what is taken from the list is none of a new one.
+	c.pluginsMu.RLock()
+	for pluginID := range listed {
+		switch state := c.plugins[pluginID]; {
+		case state == nil:
+			c.connsMu.Lock()
+			for _, row := range c.connections[pluginID] {
+				left = append(left, pluginID, row.ID)
+			}
+			delete(c.connections, pluginID)
+			c.connsMu.Unlock()
+			delete(listed, pluginID)
+		case read.discovery && state.reading.Load():
+			delete(listed, pluginID)
+		}
+	}
+	c.pluginsMu.RUnlock()
+	for i := 0; i < len(left); i += 2 {
+		c.logger.Warnw(ctx, "a connection of a plugin that no longer runs was still listed", "pluginID", left[i], "connection_id", left[i+1])
+	}
+}
+
+// connectionRead is one read of the states: a window's, or the host's availability view (discovery).
+type connectionRead struct {
+	ctrl      *controller
+	discovery bool
+	// limit is what one plugin has of the read.
+	limit time.Duration
+}
+
+// plugin is the states of what the host lists of one plugin. A plugin that does not say them in time fails a discovery, and for
+// a window has its rows say so.
+func (read connectionRead) plugin(ctx context.Context, pluginID string, connections []types.Connection) ([]ConnectionState, error) {
+	c := read.ctrl
+	reading, cancel := context.WithTimeout(ctx, read.limit)
+	defer cancel()
+	process := read.generation(pluginID)
+	conns := c.displayed(pluginID, connections)
+	states := make([]ConnectionState, 0, len(conns))
+	isSilent := false
+	var unanswered types.Connection
+
+	// conns is connections with the names people gave said (displayed), index for index: where a name differs, the source's is
+	// the one a window offers to give back.
+	for i, conn := range conns {
+		cs, isAnswered, err := read.ask(ctx, reading, pluginID, conn, isSilent)
+		if !isAnswered && !isSilent {
+			isSilent, unanswered = true, conn
+			// A start that began while the plugin was asked is answered without it.
+			cs, isAnswered, err = read.ask(ctx, reading, pluginID, conn, isSilent)
+		}
+		// What a process that has ended, or is ending, answers is no word of the plugin, and no failure of the others' read.
+		if !isAnswered || err != nil && !read.discovery && ctx.Err() == nil && read.isOver(pluginID, process) {
+			cs, err = read.silent(pluginID, conn), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if source := connections[i].Name; source != conn.Name {
+			cs.SourceName = source
 		}
 
-		result[pluginID] = states
+		cs.Held = c.connectionHeld(pluginID, conn.ID)
+		states = append(states, cs)
 	}
+	switch {
+	case isSilent:
+		read.followSilence(pluginID, unanswered)
+	case !read.discovery:
+		if generation := read.generation(pluginID); generation != nil {
+			generation.silenceFollowed.Store(false)
+		}
+	}
+	return states, nil
+}
 
-	return result, nil
+// ask asks for the state of a connection within reading, the plugin's time, of which isSilent says that it is used up.
+// The second result is false where the plugin did not say the state in time. A first start is answered without asking the plugin, so
+// it is also where that time is used up: with a moment of its own, so that a start that ended meanwhile is not waited for.
+func (read connectionRead) ask(
+	ctx, reading context.Context, pluginID string, conn types.Connection, isSilent bool,
+) (ConnectionState, bool, error) {
+	c := read.ctrl
+	asking, done := reading, context.CancelFunc(func() {})
+	if isSilent {
+		var unasked ConnectionState
+		if !c.FirstStartRuns(pluginID, conn.ID) || c.connectionHeld(pluginID, conn.ID) {
+			return unasked, false, nil
+		}
+		asking, done = context.WithTimeout(ctx, changingPause)
+	}
+	defer done()
+	state, err := read.state(asking, pluginID, conn)
+	until, _ := asking.Deadline()
+	// By the clock: a plugin that was told the deadline can report it before the timer of the host has fired.
+	return state, err == nil || read.discovery || ctx.Err() != nil || time.Now().Before(until), err
+}
+
+// state is the state of a connection. One that is changing, which for a load lasts until the list has come, cannot be read:
+// a window's read asks again, so that a change that ends in time costs no row, and one that does not costs no more than a
+// plugin that says nothing.
+func (read connectionRead) state(ctx context.Context, pluginID string, conn types.Connection) (ConnectionState, error) {
+	for {
+		state, err := read.ctrl.connectionState(ctx, pluginID, conn)
+		if read.discovery || !errors.Is(err, errRouteChanging) && !errors.Is(err, errRouteChanged) {
+			return state, err
+		}
+		select {
+		case <-ctx.Done():
+			return state, err
+		case <-time.After(changingPause):
+		}
+	}
+}
+
+// isOver says that the process of the plugin that was asked has ended or is ending.
+func (read connectionRead) isOver(pluginID string, process *pluginState) bool {
+	c := read.ctrl
+	c.pluginsMu.RLock()
+	isRetired := process == nil || c.plugins[pluginID] != process || process.provider == nil || process.ctx.Err() != nil
+	c.pluginsMu.RUnlock()
+	return isRetired || process.backend != nil && process.backend.Exited()
+}
+
+// silent is what the host says of a connection whose plugin did not say its state: what it knows itself. One that it takes to
+// be running says that the plugin did not answer, unless a loss is known of it; any other is not connected, and says why
+// its last start failed.
+func (read connectionRead) silent(pluginID string, conn types.Connection) ConnectionState {
+	c := read.ctrl
+	var state ConnectionState
+	state.Connection, state.Readiness = conn, types.ConnectionStatusDisconnected
+	state.Resources, state.ResourceCounts = make(map[string]string), make(map[string]resource.Count)
+	if c.connectionStarted(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID) {
+		state.Readiness = types.ConnectionStatusConnected
+		c.withHealth(pluginID, &state)
+		if state.Readiness == types.ConnectionStatusConnected {
+			failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
+			failure.Detail, failure.Err = pluginSilent, nil
+			state.Readiness, state.ReadinessError, state.Unanswered = types.ConnectionStatusFailed, failure, true
+		}
+	} else {
+		c.withStartFailure(pluginID, &state)
+	}
+	state.MoveID, state.Moved = c.move(pluginID, conn.ID)
+	state.MoveCause = c.moveCause(pluginID, conn.ID)
+	return state
+}
+
+// generation is the process of the plugin that runs now, or nil.
+func (read connectionRead) generation(pluginID string) *pluginState {
+	c := read.ctrl
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return c.plugins[pluginID]
+}
+
+// followSilence asks a plugin that did not answer a window once more, with longer to do it, and has the windows read again when
+// it does: a connection that is well is checked without a word, so nothing else would correct the rows. It is done once until a
+// read of the plugin is answered in full, so that one that is always slow is not read over and over.
+func (read connectionRead) followSilence(pluginID string, conn types.Connection) {
+	c := read.ctrl
+	generation := read.generation(pluginID)
+	if generation == nil || !generation.silenceFollowed.CompareAndSwap(false, true) {
+		return
+	}
+	c.background.start(func(quit context.Context) {
+		ctx, cancel := context.WithTimeout(invocation.HostContext(generation.ctx), silenceFollowTimeout)
+		defer cancel()
+		defer context.AfterFunc(quit, cancel)()
+		// A change is waited out: the load that makes it need not tell the windows when it is over.
+		if _, err := read.state(ctx, pluginID, conn); err == nil {
+			c.emitConnectionSync(pluginID)
+		}
+	})
 }
 
 // connectionState snapshots registration before attempting any active-source

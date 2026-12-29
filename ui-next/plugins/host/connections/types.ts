@@ -7,7 +7,15 @@ import type { StatusRole } from '@omniviewdev/kit';
  * Where a connection stands, as the host says it: connected; being connected; not connected; or a start that failed, by the class of the failure. The class is what the person can do about it
  * (sign in, ask for access, trust the server's certificate, wait for the server), and it is read from the host's own error (`words.ts`), never from the text a plugin wrote.
  */
-export type ConnectionState = 'connected' | 'connecting' | 'disconnected' | 'unauthorized' | 'forbidden' | 'certificate' | 'unreachable' | 'failed';
+export type ConnectionState =
+  | 'connected'
+  | 'connecting'
+  | 'disconnected'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'certificate'
+  | 'unreachable'
+  | 'failed';
 
 /** What this window is doing to a connection: a start (`connecting`), or the verb that holds it (`checking`, `disconnecting`, `removing`; `store.ts`, `hold`). One at a time. */
 export type ConnectionBusy = 'connecting' | 'checking' | 'disconnecting' | 'removing';
@@ -30,6 +38,8 @@ export type HostConnection = {
   readonly state: ConnectionState;
   /** A person disconnected it, and the host starts it for no one until they connect it. Absent when it is not so. */
   readonly held?: true | undefined;
+  /** What the row says is only that its plugin did not answer in time: nothing is known against the connection. */
+  readonly unanswered?: true | undefined;
   /** Why the last start failed, in one line the host made safe to show. Absent unless the state is a failure the host saw. */
   readonly reason: string | undefined;
   /** When the host found the started connection no longer answering (milliseconds since the epoch): present only while the host's list says so (`readinessSince`), never for a failed start. */
@@ -66,7 +76,13 @@ export type MoveNotice = {
 export type ConnectOutcome =
   | { readonly status: 'connected' }
   /** `moved`: nothing was asked of the host, the connection waits for a person (`HostConnection.moved`). `cancelled`: a person took the start back, and there is nothing to tell them. */
-  | { readonly status: 'failed'; readonly state: Exclude<ConnectionState, 'connected' | 'connecting' | 'disconnected'>; readonly reason: string; readonly moved?: true | undefined; readonly cancelled?: true | undefined };
+  | {
+      readonly status: 'failed';
+      readonly state: Exclude<ConnectionState, 'connected' | 'connecting' | 'disconnected'>;
+      readonly reason: string;
+      readonly moved?: true | undefined;
+      readonly cancelled?: true | undefined;
+    };
 
 /** The word and the role a state is drawn with (`words.ts`). */
 export type StateFace = { readonly role: StatusRole; readonly word: string };
