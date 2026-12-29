@@ -45,6 +45,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/credentials"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -103,7 +104,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/hostcli"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
-	"github.com/omniviewdev/omniview/internal/keyhash"
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/netconfig"
@@ -636,8 +636,7 @@ func main() {
 	// The values of the keys of a sensitive kind are stored as a keyed hash, under a key of the instance's custody. The key, and the record of its scope in the state root, are made when a plan, a walk or a pass
 	// that holds a kind that is sensitive first asks for them, and not before: while no kind that is held is sensitive nothing touches the custody and nothing is written. The ingest, the live walk and the keys of the
 	// connections take one policy, which says which kinds are sensitive and what hashes their values; it is made here, and given to each.
-	graphKeyCustody, _ := credentialCustody(profile.Descriptor, stateDir.RootDir())
-	graphKeys := keyhash.New(graphKeyCustody, stateDir.RootDir())
+	graphKeys := credentials.GraphKeys(profile.Descriptor, stateDir.RootDir())
 	defer graphKeys.Close()
 	// The host's own list of sensitive kinds goes here, and nowhere else. It has none yet, and the SDK marks no core kind sensitive, so no kind is sensitive today and nothing touches the custody.
 	graphKeyPolicy := resource.NewGraphKeyPolicy(graphKeys, nil)
@@ -723,7 +722,7 @@ func main() {
 		return windowService.Focus(window.MainWindowName)
 	}
 	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person in the consent window.
-	approver := signalshost.CredentialApprover(developmentInstance(profile.Descriptor), broker, func(ctx context.Context) (invocation.Principal, error) {
+	approver := signalshost.CredentialApprover(credentials.DevelopmentInstance(profile.Descriptor), broker, func(ctx context.Context) (invocation.Principal, error) {
 		_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
 		if admitErr != nil {
 			return invocation.Principal{}, admitErr
@@ -1073,7 +1072,7 @@ func main() {
 	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
-	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
+	credentials.Wire(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
 	// The graph history records the credentials and their issuers, with no label and nothing they are made of.
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
@@ -1322,7 +1321,7 @@ func main() {
 	if settingsStore != nil {
 		mcpRelayStore = settingsStore
 	}
-	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
+	// The credential service is what the frontend reaches of the credential records that credentials.Wire gave the manager, and
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
 	// development instance's approver says yes, and every other instance's asks in the consent window (signalshost.CredentialApprover).
 	if grants, isGrants := approver.(*signalshost.GrantApprover); isGrants {

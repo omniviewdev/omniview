@@ -1,6 +1,6 @@
 //go:build darwin && !ios && cgo && !server
 
-package main
+package credentials
 
 import "github.com/omniviewdev/omniview/internal/keycustody"
 
