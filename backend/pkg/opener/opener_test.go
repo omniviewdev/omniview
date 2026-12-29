@@ -174,8 +174,16 @@ func TestTheServersAreAskedEachTime(t *testing.T) {
 	refusal(t, o, rec, "http://localhost:5000/", ReasonOwnServer)
 	servers = nil
 	opens(t, o, rec, "http://localhost:5000/")
-	fresh := withOpen(rec.open) // no servers set at all
-	opens(t, fresh, rec, "http://localhost:5000/")
+}
+
+// A host that forgot to say where its servers are opens nothing on this machine, rather than a server of its own.
+func TestAnOpenerThatWasNotToldTheHostsServersRefusesThisMachine(t *testing.T) {
+	rec := &recorder{}
+	fresh := withOpen(rec.open)
+	for _, raw := range []string{"http://localhost:5000/", "http://127.0.0.1/", "http://[::1]:34115/", "http://0.0.0.0:9/"} {
+		refusal(t, fresh, rec, raw, ReasonOwnServer)
+	}
+	opens(t, fresh, rec, "https://example.com/")
 }
 
 // An address is the user's data: it is in no answer and no error.

@@ -79,6 +79,41 @@ func variableAssignedFrom(file *ast.File, pkg, function string) string {
 	return name
 }
 
+// mainCalls are the arguments of each call of function that main.go writes, as source text.
+func mainCalls(t *testing.T, function string) [][]string {
+	t.Helper()
+	source, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	var calls [][]string
+	ast.Inspect(parseHostSource(t, "main.go", source), func(node ast.Node) bool {
+		if call, ok := node.(*ast.CallExpr); ok && types.ExprString(call.Fun) == function {
+			arguments := make([]string, len(call.Args))
+			for i, argument := range call.Args {
+				arguments[i] = types.ExprString(argument)
+			}
+			calls = append(calls, arguments)
+		}
+		return true
+	})
+	return calls
+}
+
+// The page's opener is told of every server of the host: main is one function that only a running app executes, so this is
+// checked in its source.
+func TestMainTellsTheBoundOpenerTheHostsOwnServers(t *testing.T) {
+	require.Equal(t, [][]string{{"urlOpener"}}, mainCalls(t, "opener.NewService"), "the bound opener is the one that is told")
+	require.Len(t, mainCalls(t, "urlOpener.SetOwn"), 1)
+	require.Equal(t, [][]string{{"ownservers.Sources(diagnosticsHTTP.Address, (func() string literal), devServerManager.ListenAddresses)"}},
+		mainCalls(t, "ownservers.Host"))
+	require.Equal(t, [][]string{{"status.Running", "status.URL"}}, mainCalls(t, "ownservers.ProfilerAddress"))
+}
+
+// Without WireSharing the consent sheet is told that nothing can be sent, and does not ask.
+func TestMainSaysWhatThisBuildCanSend(t *testing.T) {
+	require.Equal(t, [][]string{{"telemetryBinding", "fieldInstall", "levelInputs.Policy", "crashReportGateway"}},
+		mainCalls(t, "telemetry.WireSharing"))
+}
+
 // Which instance answers a grant by itself is decided from its descriptor and from nothing else (TestTheApproverOfAnInstanceFollowsItsKind):
 // main hands the approver that decision, and no other value.
 func TestTheApproverIsGivenTheDevelopmentDecisionOfTheInstance(t *testing.T) {

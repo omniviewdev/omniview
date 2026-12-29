@@ -86,21 +86,23 @@ func withOpen(open func(string) error) *Opener {
 }
 
 // SetOwn says where the host's own servers listen, as `host:port` strings, asked each time an address is checked (a server may start and stop). A listener that is not
-// loopback names the host's interface address too.
+// loopback names the host's interface address too. Until it is called the opener does not know the host's servers, and refuses every
+// address of this machine.
 func (o *Opener) SetOwn(addresses func() []string) {
 	o.mu.Lock()
 	o.own = addresses
 	o.mu.Unlock()
 }
 
-func (o *Opener) ownAddresses() []string {
+// ownAddresses are the host's own servers now; told is false while SetOwn has not said where to ask.
+func (o *Opener) ownAddresses() ([]string, bool) {
 	o.mu.RLock()
 	own := o.own
 	o.mu.RUnlock()
 	if own == nil {
-		return nil
+		return nil, false
 	}
-	return own()
+	return own(), true
 }
 
 // OpenExternalURL checks the address and opens it in the system's browser. It returns an error only when the platform's opener could not be started.
@@ -338,7 +340,11 @@ func number(label string) (uint64, bool) {
 
 // isOwn is whether the address is a server of the host: this machine (or the address a server listens on) at the port of a server.
 func (o *Opener) isOwn(local bool, ip netip.Addr, port int) bool {
-	for _, own := range o.ownAddresses() {
+	addresses, told := o.ownAddresses()
+	if !told && local {
+		return true
+	}
+	for _, own := range addresses {
 		host, text, err := net.SplitHostPort(own)
 		if err != nil {
 			continue
