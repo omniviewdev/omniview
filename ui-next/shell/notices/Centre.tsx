@@ -236,6 +236,12 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
       }
 
       centre.close();
+      // The press moves the focus after this. On a place that takes none it leaves the bell for the page: the bell gets it back.
+      setTimeout(() => {
+        if (document.activeElement === document.body) {
+          opener?.focus({ preventScroll: true });
+        }
+      });
     };
 
     document.addEventListener('pointerdown', press, true);
