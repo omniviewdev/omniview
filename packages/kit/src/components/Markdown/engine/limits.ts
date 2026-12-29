@@ -77,3 +77,5 @@ const START = 32;
 
 /** What the parser takes for a text, as the length of a text without marks that takes as long. */
 export const weightOf = (size: number, marks: number) => START + size + (marks * marks) / 32;
+/** The characters of a name that a `#link` finds. A longer one of a heading is cut, in the link too, and one that an author gave is none. */
+export const LONGEST_NAME = 256;

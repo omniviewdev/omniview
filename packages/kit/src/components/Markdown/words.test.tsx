@@ -1,11 +1,17 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { LinkProvider, type LinkHandler } from '../Link';
 import { MenuHost } from '../Menu';
 import { MarkdownDocument } from './engine/document';
 import type { DocumentNode, HtmlAttributes } from './engine/html';
 import { createAddresses } from './view/addresses';
-import { drawAll, NO_IDS } from './view/nodes';
+import { Markdown } from './Markdown';
+import './MarkdownContent';
+import { useMarkdownOutline, type MarkdownOutline } from './outline';
+import type { MarkdownBlocks } from './types';
+import { slugOf } from './engine/slug';
+import { drawAll } from './view/nodes';
 import { SettingsContext, type Settings } from './view/settings';
 import './highlight/scan';
 
@@ -33,7 +39,44 @@ const element = (tag: Extract<DocumentNode, { type: 'element' }>['tag']): Docume
   attributes,
   children: [text],
 });
-/** Every kind of node, with a text that has no end in each field that holds one. A new kind or field does not compile until it is here. */
+type Fields<Type extends DocumentNode['type']> = Exclude<
+  keyof Extract<DocumentNode, { type: Type }>,
+  'type' | 'children' | 'position' | 'data'
+>;
+/** Every field of every kind, also one that a node can lack: a new one does not compile until it is here. True: it holds a text without an end. */
+const FIELDS: {
+  readonly [Type in DocumentNode['type']]: Readonly<Record<Fields<Type>, boolean>>;
+} = {
+  text: { value: true },
+  written: { value: true },
+  inlineCode: { value: true },
+  html: { value: true },
+  yaml: { value: true },
+  code: { lang: true, meta: true, value: true },
+  break: {},
+  thematicBreak: {},
+  definition: { identifier: true, label: true, title: true, url: true },
+  emphasis: {},
+  strong: {},
+  delete: {},
+  paragraph: {},
+  heading: { depth: false },
+  blockquote: {},
+  link: { title: true, url: true },
+  linkReference: { identifier: true, label: true, referenceType: false },
+  image: { alt: true, title: true, url: true },
+  imageReference: { alt: true, identifier: true, label: true, referenceType: false },
+  footnoteReference: { identifier: true, label: true },
+  footnoteDefinition: { identifier: true, label: true },
+  list: { ordered: false, spread: false, start: false },
+  listItem: { checked: false, spread: false },
+  table: { align: false },
+  tableRow: {},
+  tableCell: {},
+  element: { attributes: false, tag: false },
+  slot: { index: false },
+};
+/** Every kind of node, with a text that has no end in each field that holds one. */
 const NODES: Readonly<Record<DocumentNode['type'], readonly DocumentNode[]>> = {
   text: [text],
   written: [{ type: 'written', value: LONG }],
@@ -44,6 +87,7 @@ const NODES: Readonly<Record<DocumentNode['type'], readonly DocumentNode[]>> = {
     { type: 'code', lang: LONG, meta: LONG, value: LONG },
     { type: 'code', lang: 'js', meta: LONG, value: LONG },
     { type: 'code', lang: 'js', value: `${'א٠'.repeat(1000)}\n`.repeat(15) },
+    { type: 'code', lang: 'js', value: `${'א٠'.repeat(500)}\n`.repeat(60) },
   ],
   break: [{ type: 'break' }],
   thematicBreak: [{ type: 'thematicBreak' }],
@@ -132,6 +176,30 @@ const NODES: Readonly<Record<DocumentNode['type'], readonly DocumentNode[]>> = {
   ),
   slot: [],
 };
+/** What of a page is longer than it may be. */
+function overLimit(container: HTMLElement): readonly string[] {
+  const wrong: string[] = [];
+  for (const drawnElement of container.querySelectorAll('*')) {
+    for (const { name, value } of drawnElement.attributes) {
+      // An address is in ASCII, and has a limit of its own.
+      const most = /^(?:href|src|data-ov-tip)$/.test(name) ? 8 * 1024 : 300;
+      if (value.length > most || (most > 300 && /[^\0-~]/.test(value))) {
+        wrong.push(`${name} of ${value.length}`);
+      }
+    }
+  }
+
+  const tree = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  while (tree.nextNode()) {
+    const value = tree.currentNode.nodeValue ?? '';
+    if (value.length > (/[^\0-~]/.test(value) ? 1025 : 8 * 1024)) {
+      wrong.push(`text of ${value.length}`);
+    }
+  }
+
+  return wrong;
+}
+
 const leaving: LinkHandler = {
   hrefOf: () => '#',
   onOpen: () => undefined,
@@ -166,7 +234,7 @@ it.each([
       for (const [at, node] of nodes.entries()) {
         const drawn = (
           <SettingsContext value={settings}>
-            {drawAll([node], { settings, ids: NO_IDS })}
+            {drawAll([node], { settings, ids: new Map([[node, slugOf(LONG)]]) })}
           </SettingsContext>
         );
         const { container } = render(
@@ -175,25 +243,7 @@ it.each([
           </MenuHost>,
         );
         await act(async () => vi.dynamicImportSettled());
-        for (const drawnElement of container.querySelectorAll('*')) {
-          for (const { name, value } of drawnElement.attributes) {
-            // An address is in ASCII, and has a limit of its own.
-            const most = /^(?:href|src|data-ov-tip)$/.test(name) ? 8 * 1024 : 300;
-            if (value.length > most || (most > 300 && /[^\0-~]/.test(value))) {
-              wrong.push(`${type} ${at}: ${name} of ${value.length}`);
-            }
-          }
-        }
-
-        const tree = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-        while (tree.nextNode()) {
-          const { nodeValue: value } = tree.currentNode;
-          const { length } = value ?? '';
-          if (length > (/[^\0-~]/.test(value ?? '') ? 1025 : 8 * 1024)) {
-            wrong.push(`${type} ${at}: text of ${length}`);
-          }
-        }
-
+        wrong.push(...overLimit(container).map((what) => `${type} ${at}: ${what}`));
         cleanup();
       }
     }
@@ -202,3 +252,62 @@ it.each([
   },
   60_000,
 );
+
+it('has a sample with a long text in every field that can hold one', () => {
+  const missing = Object.entries(FIELDS).flatMap(([type, fields]) =>
+    Object.entries(fields)
+      .filter(
+        ([field, isLong]) =>
+          isLong &&
+          !NODES[type as DocumentNode['type']].some((node) =>
+            String(Reflect.get(node, field)).includes(LONG),
+          ),
+      )
+      .map(([field]) => `${type}.${field}`),
+  );
+  expect(missing).toEqual([]);
+});
+
+it('keeps the limits in names, notes, regions, the outline and the parts of a plugin', async () => {
+  const name = 'שלום'.repeat(400);
+  let outline: MarkdownOutline | undefined;
+  const heading = vi.fn(
+    ({ elementId, standard }: MarkdownBlocks['heading'] & { readonly standard: ReactNode }) => (
+      <div data-element={elementId}>{standard}</div>
+    ),
+  );
+  const renderers = { heading };
+  function Page({ text: words }: { readonly text: string }) {
+    outline = useMarkdownOutline();
+    return <Markdown source={words} outline={outline} renderers={renderers} />;
+  }
+
+  const source = [
+    `# ${name}`,
+    `# ${name}`,
+    `<a name="${name}">here</a>`,
+    `[to the heading](#${name}) [to the second](#${name}-1) [to nothing](#${name}x)`,
+    `A note[^${name}] and [a name][${name}]`,
+    `<details name="${name}"><summary>${name}</summary>\n\n## ${name}\n\n![${name}](a.png)\n\n</details>`,
+    `| ${name} |\n|-|\n| ${name} |`,
+    `\`\`\`${name}\n${name}\n\`\`\``,
+    `[^${name}]: ${name}`,
+    `[${name}]: https://a.test/${name}`,
+  ].join('\n\n');
+  const { container } = render(<Page text={source} />);
+  await vi.waitFor(async () => {
+    await act(async () => vi.dynamicImportSettled());
+    expect(container.querySelector('[data-ov-part=spacer]')).toBeNull();
+  });
+  expect(heading).toHaveBeenCalled();
+  expect(overLimit(container).filter((what) => !what.startsWith('text of'))).toEqual([]);
+  const headings = outline?.headings() ?? [];
+  expect(headings).toHaveLength(3);
+  expect(headings.every(({ id, text: words }) => id.length <= 300 && words.length <= 300)).toBe(
+    true,
+  );
+  // Every heading is found by the name that it was given.
+  for (const { id } of headings) {
+    expect(container.querySelector(`[id$="h-${id}"]`)).not.toBeNull();
+  }
+});

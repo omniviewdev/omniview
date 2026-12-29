@@ -262,10 +262,10 @@ it.each([
   expect(settle(source, 'paragraph')).toBe(settled);
 });
 
-it('cuts the words of a heading in the outline, and keeps its id', () => {
+it('cuts the words and the id of a heading in the outline', () => {
   const [heading] = read(`# ${'word '.repeat(100)}`).headings;
   expect(heading?.text).toHaveLength(300);
-  expect(heading?.id.length).toBeGreaterThan(400);
+  expect(heading?.id).toHaveLength(256);
 });
 
 it('draws a word that turns too often as it is written, however it is marked', () => {
@@ -384,4 +384,13 @@ it('parses blocks that are drawn together as it does each alone', () => {
       Array.from(walk(document.nodesOf(block)), ({ type }) => type),
     );
   expect(types(together)).toEqual(types(alone));
+});
+
+it('finds a heading with a long name by that name, and no element with one', () => {
+  const name = 'a'.repeat(400);
+  const document = new MarkdownDocument();
+  document.read(`# ${name}\n\n<a name="b${name}">x</a>\n\n<a name="c">y</a>`, false);
+  expect(document.placeOf(name)).toEqual({ key: `h-${'a'.repeat(256)}`, block: 0 });
+  expect(document.placeOf(`b${name}`)).toBeUndefined();
+  expect(document.placeOf('c')?.key).toBe('n-c');
 });

@@ -1,10 +1,15 @@
 // The ids GitHub gives the headings of a document, so that the links an author wrote for it work here.
 
+import { LONGEST_NAME } from './limits';
+
 /** What GitHub drops from a heading: everything that is no letter, mark, decimal digit, connector, space or hyphen. */
 const DROPPED = /[^\p{Alphabetic}\p{Mark}\p{Decimal_Number}\p{Connector_Punctuation}\- ]/gu;
 
+export const cutName = (name: string) =>
+  name.length > LONGEST_NAME ? name.slice(0, LONGEST_NAME).replace(/[\uD800-\uDBFF]$/, '') : name;
+
 export const slugOf = (text: string) =>
-  text.toLowerCase().replace(DROPPED, '').replaceAll(' ', '-');
+  cutName(text.toLowerCase().replace(DROPPED, '').replaceAll(' ', '-'));
 
 /** Numbers equal ids as GitHub does: `usage`, `usage-1`, `usage-2`. One on a `base` sees the ids of the base and adds none to them. */
 export class Slugs {

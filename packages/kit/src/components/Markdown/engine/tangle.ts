@@ -12,6 +12,9 @@ const LONGEST_SCRAP = 3;
 const MOST_INVOLVED_IN_WORD = 128;
 /** The same without a space, in the languages that have none between their words. */
 const MOST_WITHOUT_SPACE = 6000;
+/** Of so many letters of these languages in a row a sentence uses many. Where they are few no word is found in them, and each one is a place to look for the end of a line. */
+const ROW = 500;
+const FEWEST_IN_ROW = 12;
 /** The turns of a paragraph. In 16 KB of Hebrew with an English word behind each of its own there are fewer. */
 const MOST_IN_PARAGRAPH = 2000;
 /** Characters that set the direction. Browsers follow 125 of them into each other, and past that isolate nothing any more. */
@@ -28,6 +31,8 @@ const CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]|&(?:#|[lr]lm)/g;
 const MARK = /\p{M}/u;
 const LETTER = /\p{L}/u;
+/** What goes from left to right and is no letter: Roman numerals, Braille, and letters in a circle or a square. */
+const LEFT = /[\p{Nl}\u2800-\u28FF\u249C-\u24E9\u3200-\u33FF]/u;
 /** Those of any script, and the signs of Arabic that stand in front of one. */
 const NUMBER = /[\p{Nd}\u0600-\u0605\u06DD]/u;
 /** What tells how the picture or the ideograph in front of it is shown. */
@@ -44,12 +49,13 @@ const SCRIPT_ENDS = [
   0x10ffff,
 ];
 /** The marks that go with the letters of any script. */
-const COMMON_MARK = /\p{Script=Inherited}/u;
+const COMMON_MARK =
+  /[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\u3099\u309A\uFE00-\uFE0F\uFE20-\uFE2F\u{E0100}-\u{E01EF}]/u;
 const SPACELESS =
   /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
 /** Letters of the languages without spaces, and pictures. A line can break between them, so they are no part of a long word. */
 const BREAKABLE =
-  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\uAC00-\uD7A3\p{Extended_Pictographic}]/u;
+  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\uAC00-\uD7A3\p{Emoji_Presentation}]/u;
 
 /** What a character is to the lines and the runs of a browser. */
 type Kind = {
@@ -80,7 +86,7 @@ function readKind(character: string): Kind {
     direction = isTurning ? 'arabic number' : 'number';
   } else if (isTurning) {
     direction = 'right';
-  } else if (isLetter) {
+  } else if (isLetter || LEFT.test(character)) {
     direction = 'left';
   }
 
@@ -130,6 +136,9 @@ export class Turns {
   #scrap = 0;
   #script = -1;
   #spaceless = 0;
+  /** The letters without spaces in a row, over the spaces that are there, and the different ones. */
+  #row = 0;
+  readonly #inRow = new Set<Kind>();
 
   /** Reads on. The answer: it turns more often than a browser can lay out quickly. */
   isTooMany(text: string): boolean {
@@ -162,6 +171,7 @@ export class Turns {
         this.#all > MOST_IN_PARAGRAPH ||
         this.#involved > MOST_INVOLVED_IN_WORD ||
         this.#spaceless > MOST_WITHOUT_SPACE ||
+        this.#isMonotonous(kind) ||
         this.#scraps > MOST_SCRAPS_IN_WORD
       ) {
         return true;
@@ -169,6 +179,28 @@ export class Turns {
     }
 
     return false;
+  }
+
+  #isMonotonous(kind: Kind): boolean {
+    if (!kind.isSpaceless) {
+      if (!kind.isSpace && this.#row > 0) {
+        this.#row = 0;
+        this.#inRow.clear();
+      }
+
+      return false;
+    }
+
+    this.#row += 1;
+    this.#inRow.add(kind);
+    if (this.#row < ROW) {
+      return false;
+    }
+
+    const { size } = this.#inRow;
+    this.#row = 0;
+    this.#inRow.clear();
+    return size < FEWEST_IN_ROW;
   }
 
   #endWord() {
@@ -199,6 +231,11 @@ export class Turns {
       // The letters of the languages without spaces have marks of their own, and never one of these.
       this.#scraps += this.#last?.isSpaceless === true ? 1 : 0;
       return;
+    }
+
+    if (kind.isMark && kind.script !== this.#last?.script) {
+      // A mark without a letter of its own script.
+      this.#scraps += 1;
     }
 
     if (kind.script !== this.#script) {
@@ -257,15 +294,11 @@ export function cutAt(text: string, most: number): string {
   return `${text.slice(0, /[\uD800-\uDBFF]/.test(text.charAt(end - 1)) ? end - 1 : end)}\u2026`;
 }
 
-/** Whether code has a line that is too long to be one piece. A long code has more of them than a short one can bear. */
-export function hasEndlessLine(code: string): boolean {
-  const most = code.length > 4 * WHOLE ? PIECE : WHOLE;
-  return (
-    code.length > WHOLE &&
-    FOREIGN.test(code) &&
-    code.split('\n').some((line) => line.length > most && FOREIGN.test(line))
-  );
-}
+/** Whether code takes too long to lay out as one text: a browser takes the time of all its lines together, and more for a long one. */
+export const isEndless = (code: string) =>
+  code.length > WHOLE &&
+  FOREIGN.test(code) &&
+  (code.length > 4 * WHOLE || code.split('\n').some((line) => line.length > WHOLE));
 
 const SKIN = /\uD83C[\uDFFB-\uDFFF]/;
 /** The colour of a skin behind something that is no picture. */

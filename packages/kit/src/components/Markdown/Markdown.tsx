@@ -19,9 +19,9 @@ export type MarkdownProps = {
   readonly resolveLink?: ((href: string) => string | undefined) | undefined;
   /** Chooses the address that a picture is loaded from: a web address without a login, a `blob:` or a `data:` picture. Without it, or without such an answer, a picture is its alternative text and nothing is loaded. Keep it the same function between renders. */
   readonly resolveImage?: ((image: MarkdownImage) => string | undefined) | undefined;
-  /** Components that draw kinds of blocks in another way. What they are given is the text of a stranger. Keep it the same object between renders. */
+  /** Components that draw kinds of blocks in another way. What they are given is the text of a stranger, of any length: a browser can take minutes to lay some of it out, so draw it through `standard`, or cut it. Keep it the same object between renders. */
   readonly renderers?: MarkdownRenderers | undefined;
-  /** Components that draw fenced code of some languages in another way. Keep it the same object between renders. */
+  /** Components that draw fenced code of some languages in another way. As with `renderers`, the text has no limit and can take minutes to lay out. Keep it the same object between renders. */
   readonly fences?: MarkdownFences | undefined;
   /** From `useMarkdownOutline`: receives the headings, and scrolls to one. */
   readonly outline?: MarkdownOutline | undefined;

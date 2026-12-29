@@ -1,7 +1,7 @@
 // The only two ways for a string of the document to reach the page: as words that are laid out, and as the value of an attribute. Whatever draws a
 // field of a node sends it through one of them, however short it should be. `words.test.tsx` holds that for every field there is.
 import { Fragment, type ReactNode } from 'react';
-import { LONGEST } from '../engine/limits';
+import { LONGEST, LONGEST_NAME } from '../engine/limits';
 import { cutAt, piecesOf, turnsTooOften } from '../engine/tangle';
 import styles from '../Markdown.module.css';
 
@@ -35,4 +35,4 @@ export const labelOf = (text: string) => cutAt(text, LONGEST_LABEL);
 
 /** The name of an element, which only leads to it when it is whole. */
 export const nameOf = (name: string | undefined) =>
-  name === undefined || name.length > LONGEST_LABEL ? undefined : name;
+  name === undefined || name.length > LONGEST_NAME ? undefined : name;

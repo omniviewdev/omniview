@@ -8,6 +8,7 @@ import {
   DEEPEST_DRAWN,
   LONGEST,
   LONGEST_ADDRESS,
+  LONGEST_NAME,
   marksIn,
   MOST_ELEMENTS,
   MOST_IN_BLOCK,
@@ -23,7 +24,7 @@ import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from '.
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
 import { cutAt as cutText, isForeign, Turns, withoutLooseSkin } from './tangle';
-import { slugOf, Slugs } from './slug';
+import { cutName, slugOf, Slugs } from './slug';
 
 /** The levels of a heading. */
 type Level = MarkdownHeading['level'];
@@ -632,9 +633,10 @@ export class MarkdownDocument {
     }
 
     for (const key of [name, name.toLowerCase()]) {
-      const heading = this.#index.places.get(key) ?? this.#tail.places.get(key);
+      const id = cutName(key);
+      const heading = this.#index.places.get(id) ?? this.#tail.places.get(id);
       if (heading !== undefined) {
-        return { key: `h-${key}`, block: heading };
+        return { key: `h-${id}`, block: heading };
       }
 
       const element = this.#index.names.get(key) ?? this.#tail.names.get(key);
@@ -897,7 +899,7 @@ export class MarkdownDocument {
     const headings = this.#headingsOf(block);
     if (block.text.includes('<') && !isLiteral(block)) {
       for (const name of elementNamesIn(block.text)) {
-        if (!this.#index.names.has(name) && !index.names.has(name)) {
+        if (name.length <= LONGEST_NAME && !this.#index.names.has(name) && !index.names.has(name)) {
           index.names.set(name, block.id);
         }
       }

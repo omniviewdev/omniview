@@ -3,7 +3,7 @@ import hidden from '../../../shared/visuallyHidden.module.css';
 import { IconButton } from '../../IconButton';
 import type * as Highlighter from '../highlight/scan';
 import { MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
-import { hasEndlessLine, turnsTooOften } from '../engine/tangle';
+import { isEndless, turnsTooOften } from '../engine/tangle';
 import styles from '../Markdown.module.css';
 import type { MarkdownCode } from '../types';
 import { Words } from './words';
@@ -78,7 +78,7 @@ function Coloured({
   const pieces = runs.reduce((sum, { tokens }) => sum + tokens.length, 0);
   const most = Math.min(2 * MOST_IN_BLOCK, MOST_ON_LINE * text.split('\n').length);
   // Counted, whatever the highlighter was to stop at.
-  return runs.length === 0 || pieces > most || hasEndlessLine(text) ? (
+  return runs.length === 0 || pieces > most || isEndless(text) ? (
     <Words text={text} />
   ) : (
     runs.map((run) => <RunView key={run.start} run={run} />)
