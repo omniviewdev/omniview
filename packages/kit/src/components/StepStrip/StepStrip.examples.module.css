@@ -1,0 +1,5 @@
+@layer ov.components {
+  .narrow {
+    width: 360px;
+  }
+}

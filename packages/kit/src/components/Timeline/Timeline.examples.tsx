@@ -442,3 +442,58 @@ export const Week = () => (
     />
   </div>
 );
+
+const RELEASE = 'omniview-metrics-';
+const WORKLOADS = ['prometheus-node-exporter', 'grafana', 'state-metrics', 'operator'];
+
+function Life({ pending }: { readonly pending?: boolean }) {
+  return (
+    <Timeline
+      label="Life"
+      domain={[0, 100]}
+      format={(value) => String(value)}
+      labelWidth={200}
+      rows={[
+        {
+          id: 'revisions',
+          label: 'Revisions',
+          lead: {},
+          value: 'r3',
+          marks: [{ at: 4, label: 'r1' }],
+        },
+        ...WORKLOADS.map((name) => ({
+          id: name,
+          label: `${RELEASE}${name}`,
+          stem: RELEASE,
+          value: '1/1',
+          status: 'healthy' as const,
+          pending,
+          spans: [
+            { from: 1, to: 99, label: 'Not recorded', shape: 'gap' as const },
+            { from: 99, to: 100, label: 'Ready', tone: 'success' as const },
+          ],
+        })),
+        {
+          id: 'outside',
+          label: 'Changed outside',
+          lead: { icon: 'pencil', tone: 'warning' },
+          pending,
+          marks: [{ at: 70, label: 'Restarted', icon: 'pencil', tone: 'warning' }],
+        },
+        {
+          id: 'cluster',
+          label: 'Cluster',
+          lead: { icon: 'circle', tone: 'neutral' },
+          pending,
+          marks: [{ at: 96, label: 'Revision', icon: 'circle' }],
+        },
+      ]}
+    />
+  );
+}
+
+/** Lanes of a release: a stem the names share gives way first, and what was not recorded is a thin dashed line. */
+export const SharedStemAndGaps = () => <Life />;
+
+/** The same lanes while their history is read: every row keeps its box. */
+export const PendingRows = () => <Life pending />;

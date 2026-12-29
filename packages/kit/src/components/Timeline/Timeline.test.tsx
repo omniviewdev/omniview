@@ -5,6 +5,8 @@ import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { contrastRatio } from '../../../tokens/contrast.ts';
+import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider } from '../ResourceGlyph';
@@ -1272,5 +1274,211 @@ describe('the Timeline stylesheet', () => {
     expect(declarationsOf(css, '.cadence')['background-image']).toMatch(
       /^repeating-linear-gradient\(/u,
     );
+  });
+});
+
+describe('Timeline, a pending row', () => {
+  it('keeps its label and value, draws none of its spans or marks and says it is loading', () => {
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[
+          {
+            id: 'a',
+            label: 'api',
+            value: '1/1',
+            pending: true,
+            spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }],
+            marks: [{ id: 'm', at: 2, label: 'Restart' }],
+          },
+        ]}
+      />,
+    );
+    const row = screen.getByRole('button', { name: 'api: Loading; 1/1' }).closest('[data-ov-row]')!;
+    expect(row.querySelector('[data-ov-part="pending"]')).not.toBeNull();
+    expect(row.querySelector('[data-ov-part="span"], [data-ov-part="mark"]')).toBeNull();
+  });
+});
+
+describe('the Timeline stylesheet, a row lead', () => {
+  it('paints the lead in the tone it was given', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, '.lead').color).toBe('var(--_lead)');
+    expect(declarationsOf(css, '.diamond')['background-color']).toBe('var(--_lead)');
+  });
+
+  it('draws a gap as a gap even with words or still going on', () => {
+    const { container } = render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[
+          {
+            id: 'a',
+            label: 'api',
+            spans: [
+              { from: 0, to: 5, label: 'Not recorded', shape: 'gap', text: 'no', open: true },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(container.querySelector('[data-ov-part="words"], [data-ov-part="tail"]')).toBeNull();
+  });
+});
+
+describe('a lead on a selected row', () => {
+  it('reads at 3:1 or better against the selection in every theme, whatever its tone', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    const ink = declarationsOf(css, ".row[data-ov-selected='true'] .lead")['--_lead'];
+    const role = /^var\(--ov-([a-z-]+)\)$/.exec(ink ?? '')?.[1] as 'fg';
+    expect(role).toBeDefined();
+    for (const theme of THEME_DEFINITIONS) {
+      expect(
+        contrastRatio(
+          theme.colors[role],
+          theme.colors['selection-active'],
+          theme.colors['bg-island'],
+        ),
+        theme.id,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe('the Timeline stylesheet, label widths', () => {
+  it('has the label column of 220 px', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, ".root[data-ov-label-width='220']")['--_label']).toBe('220px');
+  });
+});
+
+describe('a Timeline row whose answer arrives', () => {
+  it('keeps its element and its name, whether or not it comes with things to choose', () => {
+    const timeline = (row: Partial<TimelineRow>) => (
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[{ id: 'a', label: 'api', ...row }]}
+      />
+    );
+    const view = render(timeline({ pending: true }));
+    const element = view.container.querySelector('[data-ov-row="a"]');
+    const label = view.container.querySelector('[data-ov-part="label"]');
+    view.rerender(timeline({ spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }] }));
+    expect(view.container.querySelector('[data-ov-row="a"]')).toBe(element);
+    expect(view.container.querySelector('[data-ov-part="label"]')).toBe(label);
+  });
+});
+
+describe('a click on the lane of a row', () => {
+  it('gives the focus to the row’s button, for a row with things to choose too', () => {
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[{ id: 'a', label: 'api', spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }] }]}
+      />,
+    );
+    const lane = document.querySelector('[data-ov-row="a"] [data-ov-part="plot"]')!;
+    fireEvent.click(lane);
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-ov-row="a"] [data-ov-part="pick"]'),
+    );
+  });
+});
+
+describe('the Timeline stylesheet, hover', () => {
+  it('leaves a row that holds items under the lines of the axis, as every row is, but while it has the focus', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, ".row[data-ov-items='true']").position).toBeUndefined();
+    expect(declarationsOf(css, ".row[data-ov-items='true']:focus-within").position).toBe(
+      'relative',
+    );
+  });
+});
+
+describe('the stems of a Timeline', () => {
+  it('give way for all rows from the widest label, by what leads each, with nothing measured of a name', () => {
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      const declared = style(element);
+      return new Proxy(declared, {
+        get: (target, key) => {
+          if (key === 'fontSize') {
+            return '13px';
+          }
+
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+    const shown = (names: readonly string[]) => (
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={names.map((name) => ({ id: name, label: name, stem: 'omni-' }))}
+      />
+    );
+    const cut = (container: Element) =>
+      [...container.querySelectorAll('[data-ov-stem]')].map((name) =>
+        name.hasAttribute('data-ov-cut'),
+      );
+    const view = render(shown(['omni-a', `omni-${'W'.repeat(12)}`]));
+    expect(cut(view.container)).toEqual([true, true]);
+    view.rerender(shown(['omni-a', `omni-${'i'.repeat(12)}`]));
+    expect(cut(view.container)).toEqual([false, false]);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('the tip of a row value', () => {
+  it('is the tip of the value and a part of the row’s spoken name', () => {
+    const { container } = render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[{ id: 'a', label: 'api', value: 'No trace', valueTip: 'Upgrades erase traces' }]}
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'api: No trace; Upgrades erase traces' })).toBeDefined();
+    expect(container.querySelector('[data-ov-part="value"]')?.getAttribute('data-ov-tip')).toBe(
+      'No trace · Upgrades erase traces',
+    );
+  });
+});
+
+describe('a row value with a tip', () => {
+  const value = (row: Partial<TimelineRow>) =>
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[{ id: 'a', label: 'api', value: 'No trace', ...row }]}
+      />,
+    ).container.querySelector('[data-ov-part="value"]')!;
+
+  it('says the value before the tip, so that a clipped value can still be read whole', () => {
+    expect(value({ valueTip: 'Upgrades erase traces' }).getAttribute('data-ov-tip')).toBe(
+      'No trace · Upgrades erase traces',
+    );
+  });
+
+  it('has no tip and no extra words for a blank one', () => {
+    const shown = value({ valueTip: ' ' });
+    expect(shown.hasAttribute('data-ov-tip')).toBe(false);
+    expect(screen.getByRole('img', { name: 'api: No trace' })).toBeDefined();
   });
 });

@@ -1,10 +1,12 @@
 import {
   Button,
   DataTable,
+  FieldPath,
   Icon,
   IconButton,
   Link,
   LinkProvider,
+  MiddleEllipsis,
   Stack,
   Status,
   useMenu,
@@ -895,3 +897,103 @@ export const Chosen = () => {
     </LinkProvider>
   );
 };
+
+type Change = { readonly id: string; readonly name: string; readonly path: string };
+
+const CHANGES: readonly Change[] = [
+  {
+    id: '1',
+    name: 'omniview-metrics-prometheus-node-exporter',
+    path: 'metadata.annotations[deprecated.daemonset.template.generation]',
+  },
+  {
+    id: '2',
+    name: 'omniview-metrics-grafana',
+    path: 'spec.template.metadata.annotations[tools.example.io/restartedAt]',
+  },
+  { id: '3', name: 'omniview-metrics-admission', path: 'spec.replicas' },
+];
+
+const changeColumns: ReadonlyArray<DataTableColumn<Change>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'fixed',
+    width: 200,
+    stem: 'omniview-metrics-',
+    cell: (row) => <MiddleEllipsis>{row.name}</MiddleEllipsis>,
+  },
+  { id: 'change', header: 'Change', fit: 'flex', cell: (row) => <FieldPath path={row.path} /> },
+];
+
+function Changes({ pending }: { readonly pending?: boolean }) {
+  return (
+    <DataTable
+      label="Changes"
+      rows={pending === true ? [] : CHANGES}
+      getRowKey={(row) => row.id}
+      columns={changeColumns}
+      pending={pending}
+      pendingRows={CHANGES.length}
+    />
+  );
+}
+
+/** A column of names with a stem they share, and a column of field paths: each gives way by its own rule. */
+export const StemAndPaths = () => <Changes />;
+
+/** The same table while it is read, as high as the one that replaces it. */
+export const PendingWithRowCount = () => <Changes pending />;
+
+/** The row whose details are shown beside the table is marked whole, with no selection column. The name is a control, so that the keyboard can name another row. */
+export const CurrentRow = () => {
+  const [current, setCurrent] = useState('2');
+  const named = useMemo<ReadonlyArray<DataTableColumn<Change>>>(
+    () => [
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'fixed',
+        width: 320,
+        cell: (row) => (
+          <Button
+            variant="ghost"
+            size="row"
+            onClick={() => {
+              setCurrent(row.id);
+            }}
+          >
+            {row.name}
+          </Button>
+        ),
+      },
+      ...changeColumns.slice(1),
+    ],
+    [],
+  );
+  return (
+    <DataTable
+      label="Changes"
+      rows={CHANGES}
+      getRowKey={(row) => row.id}
+      columns={named}
+      current={current}
+    />
+  );
+};
+
+/** The current row beside checked ones: the bar at its start tells it from them. */
+export const CurrentRowWithSelection = () => (
+  <DataTable
+    label="Changes"
+    rows={CHANGES}
+    getRowKey={(row) => row.id}
+    columns={changeColumns}
+    current="2"
+    selection={{
+      selected: new Set(['2', '3']),
+      label: (row) => `Select ${row.name}`,
+      onToggle: () => undefined,
+    }}
+  />
+);

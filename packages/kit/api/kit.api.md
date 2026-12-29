@@ -955,6 +955,7 @@ export type DataTableColumn<TRow> = {
     readonly align?: DataTableAlign | undefined;
     readonly lead?: number | undefined;
     readonly trail?: number | undefined;
+    readonly stem?: string | undefined;
     readonly cell: (row: TRow) => ReactNode;
     readonly chosen?: ((row: TRow) => boolean) | undefined;
     readonly sortKey?: ((row: TRow) => string | number | undefined) | undefined;
@@ -1011,6 +1012,8 @@ export type DataTableProps<TRow> = {
     readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
     readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
+    readonly pendingRows?: number | undefined;
+    readonly current?: string | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
     readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
 } & DataAttributes;
@@ -1601,6 +1604,15 @@ export type FieldMessage = {
 // @public
 export type FieldMessageKind = 'error' | 'warning' | 'checking' | 'retry' | 'saved' | 'info' | 'hint';
 
+// @public
+export function FieldPath(input: FieldPathProps): JSX.Element;
+
+// @public (undocumented)
+export type FieldPathProps = {
+    readonly path: string;
+    readonly more?: readonly string[] | undefined;
+} & DataAttributes;
+
 // @public (undocumented)
 export type FieldProps = {
     readonly label: string;
@@ -1804,6 +1816,30 @@ export type GaugeProps = {
 
 // @public
 export type GaugeSize = 120 | 160;
+
+// @public
+export type GlyphChoice = {
+    readonly id: string;
+    readonly label: string;
+    readonly visual: TileVisual;
+    readonly disabledReason?: string | undefined;
+};
+
+// @public
+export function GlyphPicker(input: GlyphPickerProps): JSX.Element;
+
+// @public (undocumented)
+export type GlyphPickerProps = {
+    readonly label?: string | undefined;
+    readonly value: string | null;
+    readonly onValueChange: (value: string) => void;
+    readonly glyphs?: readonly IconName[] | undefined;
+    readonly choices?: readonly GlyphChoice[] | undefined;
+    readonly trailing?: readonly GlyphChoice[] | undefined;
+    readonly tone?: KindTileTone | undefined;
+    readonly search?: string | undefined;
+    readonly actions?: ReactNode;
+} & DataAttributes;
 
 // @public
 export type GraphBoundary = {
@@ -2751,7 +2787,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'inbox' | 'info' | 'key-round' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-left' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'image' | 'inbox' | 'info' | 'key-round' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-left' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
 
 // @public (undocumented)
 export type IconProps = {
@@ -3761,6 +3797,7 @@ export type MiddleEllipsisProps = {
     readonly children: string;
     readonly tail?: number | undefined;
     readonly path?: boolean | undefined;
+    readonly stem?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -5161,6 +5198,10 @@ export type SectionCardProps = {
     readonly level?: 2 | 3 | 4 | undefined;
     readonly count?: number | undefined;
     readonly meta?: string | undefined;
+    readonly status?: {
+        readonly role: StatusRole;
+        readonly label: string;
+    } | undefined;
     readonly actions?: ReactNode;
     readonly pad?: boolean | undefined;
     readonly collapse?: ExpandState | undefined;
@@ -5759,21 +5800,46 @@ export type StatusSummaryProps = {
 export type StatusSummaryTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
 
 // @public (undocumented)
-export type SwatchOption = {
-    readonly color: DataColor;
+export type Step = {
+    readonly name: string;
+    readonly count: number;
+    readonly of?: number | undefined;
+    readonly word: string;
+    readonly role?: StatusRole | undefined;
+    readonly icon?: IconName | undefined;
+};
+
+// @public
+export function StepStrip(input: StepStripProps): JSX.Element;
+
+// @public (undocumented)
+export type StepStripProps = {
+    readonly label: string;
+    readonly steps: readonly Step[];
+} & DataAttributes;
+
+// @public (undocumented)
+export type SwatchOption<Color extends string = DataColor> = {
+    readonly color: Color;
     readonly label: string;
     readonly disabledReason?: string | undefined;
 };
 
 // @public
-export function SwatchPicker(input: SwatchPickerProps): JSX.Element;
+export function SwatchPicker<Color extends DataColor | KindTileTone = DataColor>(input: SwatchPickerProps<Color>): JSX.Element;
 
 // @public (undocumented)
-export type SwatchPickerProps = {
+export type SwatchPickerProps<Color extends DataColor | KindTileTone = DataColor> = {
     readonly label?: string | undefined;
-    readonly options: readonly SwatchOption[];
-    readonly value: DataColor | null;
-    readonly onValueChange: (color: DataColor) => void;
+    readonly options: ReadonlyArray<SwatchOption<Color>>;
+    readonly value: Color | null;
+    readonly onValueChange: (color: Color) => void;
+    readonly auto?: {
+        readonly color: Color;
+        readonly label: string;
+        readonly onSelect: () => void;
+    } | undefined;
+    readonly palette?: 'data' | 'tone' | undefined;
 } & DataAttributes;
 
 // @public
@@ -6343,7 +6409,7 @@ export type TimelineProps = {
     readonly selectedId?: string | undefined;
     readonly selectedItem?: string | undefined;
     readonly onSelect?: ((id: string, item?: string) => void) | undefined;
-    readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
+    readonly labelWidth?: 96 | 130 | 160 | 200 | 220 | undefined;
     readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
 
@@ -6351,6 +6417,12 @@ export type TimelineProps = {
 export type TimelineRow = {
     readonly id: string;
     readonly label: string;
+    readonly stem?: string | undefined;
+    readonly lead?: {
+        readonly icon?: IconName | undefined;
+        readonly tone?: ChipTone | undefined;
+    } | undefined;
+    readonly pending?: boolean | undefined;
     readonly visual?: VisualRef | undefined;
     readonly depth?: number | undefined;
     readonly meta?: string | undefined;
@@ -6358,6 +6430,7 @@ export type TimelineRow = {
     readonly cadence?: TimelineCadence | undefined;
     readonly marks?: readonly TimelineMark[] | undefined;
     readonly value?: string | undefined;
+    readonly valueTip?: string | undefined;
     readonly status?: StatusRole | undefined;
     readonly queued?: boolean | undefined;
     readonly duration?: string | undefined;
@@ -6370,7 +6443,7 @@ export type TimelineSpan = {
     readonly to: number;
     readonly label: string;
     readonly tone?: ChipTone | DataColor | undefined;
-    readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;
+    readonly shape?: 'bar' | 'hatch' | 'bracket' | 'gap' | undefined;
     readonly text?: string | undefined;
     readonly open?: boolean | undefined;
 };

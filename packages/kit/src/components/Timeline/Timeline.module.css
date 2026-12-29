@@ -94,6 +94,10 @@
     --_label: 200px;
   }
 
+  .root[data-ov-label-width='220'] {
+    --_label: 220px;
+  }
+
   /* The lane is the plot's box with 8 px of air at each end, so that a mark or a label at an end of the axis stays whole. Everything that is placed by its place on the axis is placed in a lane. */
   .lane {
     position: absolute;
@@ -228,8 +232,13 @@
   }
 
   /* A row with things that can be chosen by themselves: the label is the row's button, and its ring goes round the whole row. */
-  .row[data-ov-items='true'] {
+  /* Positioned only while it holds the focus, for the ring: a positioned row is painted over the lines of the axis, and its hover
+     would hide them, as no other row's does. */
+  .row[data-ov-items='true']:focus-within {
     position: relative;
+  }
+
+  .row[data-ov-items='true'] {
     border-radius: var(--ov-radius-control);
     cursor: default;
   }
@@ -419,6 +428,79 @@
   .span[data-ov-capped='diamond'] {
     border-inline-end-style: none;
     inline-size: calc(var(--_size, 0) * 1% - 5px);
+  }
+
+  /* A stretch nothing was recorded in: a thin dashed line on the middle of the row. */
+  .span[data-ov-shape='gap'] {
+    inset-block-start: calc(50% - 0.5px);
+    block-size: 1px;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--ov-border-raised) 0 3px,
+      transparent 3px 8px
+    );
+  }
+
+  /* A row whose lane is on its way: the bar of every placeholder, still. */
+  .pending {
+    position: absolute;
+    inset-block-start: calc(50% - 4px);
+    inset-inline: 0;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  /* What leads a row that is no object, in the box of a glyph. */
+  .lead {
+    --_lead: var(--ov-fg);
+
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--_lead);
+  }
+
+  .lead[data-ov-tone='success'] {
+    --_lead: var(--ov-success-fg);
+  }
+
+  .lead[data-ov-tone='warning'] {
+    --_lead: var(--ov-warning-fg);
+  }
+
+  .lead[data-ov-tone='error'] {
+    --_lead: var(--ov-error-fg);
+  }
+
+  .lead[data-ov-tone='info'] {
+    --_lead: var(--ov-link);
+  }
+
+  .lead[data-ov-tone='muted'] {
+    --_lead: var(--ov-fg-secondary);
+  }
+
+  .lead[data-ov-tone='neutral'] {
+    --_lead: var(--ov-fg-muted);
+  }
+
+  /* A tone does not reach 3:1 on the selection in every theme (the green of the light and dark ones): on a selected row the lead takes the
+     row's text colour, as the quiet words do. Its glyph still says what it is. */
+  .row[data-ov-selected='true'] .lead {
+    --_lead: var(--ov-fg);
+  }
+
+  .diamond {
+    inline-size: 7px;
+    block-size: 7px;
+    background-color: var(--_lead);
+    transform: rotate(45deg);
   }
 
   /* Words in a span: it is as high as a line and pale. What does not fit is cut, never written over the next span. */
@@ -792,5 +874,13 @@
       box-sizing: border-box;
       border: 1px solid CanvasText;
     }
+  }
+
+  /* One em of the labels' text: its size changes with the size of the text, which the labels' stems are judged by. */
+  .em {
+    position: absolute;
+    visibility: hidden;
+    inline-size: 1em;
+    block-size: 1em;
   }
 }

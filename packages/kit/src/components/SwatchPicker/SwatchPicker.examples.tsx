@@ -4,6 +4,7 @@ import {
   Stack,
   SwatchPicker,
   type DataColor,
+  type KindTileTone,
   type SwatchOption,
 } from '@omniviewdev/kit';
 import { useState } from 'react';
@@ -80,3 +81,35 @@ export const LockedByField = () => (
     <Picked initial="blue" />
   </Field>
 );
+
+const TONES: ReadonlyArray<SwatchOption<KindTileTone>> = [
+  { color: 'neutral', label: 'Neutral' },
+  { color: 'blue', label: 'Blue' },
+  { color: 'green', label: 'Green' },
+  { color: 'orange', label: 'Orange' },
+  { color: 'pink', label: 'Pink' },
+  { color: 'purple', label: 'Purple' },
+  { color: 'red', label: 'Red' },
+  { color: 'teal', label: 'Teal' },
+];
+
+/** The eight tones of a visual, with a first choice that leaves the colour to the default and shows the one in force. */
+export const Tones = () => {
+  const [value, setValue] = useState<KindTileTone | null>(null);
+  return (
+    <SwatchPicker
+      label="Color"
+      palette="tone"
+      options={TONES}
+      value={value}
+      onValueChange={setValue}
+      auto={{
+        color: 'pink',
+        label: 'Auto',
+        onSelect: () => {
+          setValue(null);
+        },
+      }}
+    />
+  );
+};

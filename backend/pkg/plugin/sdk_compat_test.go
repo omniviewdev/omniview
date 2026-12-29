@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
@@ -166,7 +167,7 @@ func requireOlderManifest(t *testing.T, err error, sentence string) {
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", problem.Code)
-	require.Equal(t, "No version for Omniview 0.37 yet", problem.Title)
+	require.Equal(t, registry.NoVersionYet, problem.Title)
 	require.Contains(t, problem.Detail, sentence)
 }
 

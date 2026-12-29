@@ -35,6 +35,8 @@ import { useRowModel, type SortedRow } from './useRowModel';
 import { useRowRange } from './useRowRange';
 import { useRowArrows } from './useRowArrows';
 import { useRowFocusKept } from './useRowFocusKept';
+import { StemDecisions } from '../MiddleEllipsis/stemCuts';
+import { useStemCuts } from './useStemCuts';
 import { useRowTabStop } from './useRowTabStop';
 import { useVisibleColumns } from './useVisibleColumns';
 
@@ -242,6 +244,8 @@ export function DataTable<TRow>({
   rowMenuLabel,
   rowButtons,
   pending = false,
+  pendingRows,
+  current,
   rowGlyph,
   groupStart,
   nest,
@@ -409,6 +413,19 @@ export function DataTable<TRow>({
         ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0]))
         : undefined,
     [visible, fitted, plan.widths],
+  );
+
+  const emRef = useRef<HTMLSpanElement>(null);
+  const stemCuts = useStemCuts(
+    regionRef,
+    emRef,
+    visible,
+    sorted,
+    nested,
+    identity,
+    hasSelection ? 1 : 0,
+    // There are cells to read: not while the table is pending, nor before the window has its first rows, nor without a width.
+    width > 0 && !placeholder && (items === undefined || items.length > 0),
   );
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
@@ -609,6 +626,8 @@ export function DataTable<TRow>({
         groupStart={sort === undefined ? groupStart : undefined}
         span={fitted.length}
         placeholder={placeholder}
+        placeholderRows={pendingRows}
+        current={current}
         nest={nested}
         identity={identity}
         onClick={onBodyClick}
@@ -634,6 +653,8 @@ export function DataTable<TRow>({
       groupStart,
       fitted.length,
       placeholder,
+      pendingRows,
+      current,
       onBodyClick,
     ],
   );
@@ -721,6 +742,9 @@ export function DataTable<TRow>({
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
+      {visible.some((column) => !!column.stem && column.text !== undefined) ? (
+        <span ref={emRef} className={styles.em} aria-hidden="true" />
+      ) : null}
       {placeholder ? (
         <span
           className={styles.hidden}
@@ -773,6 +797,7 @@ export function DataTable<TRow>({
         data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
         data-ov-loading={placeholder ? '' : undefined}
+        data-ov-stem-group={visible.some((column) => column.stem !== undefined) ? '' : undefined}
       >
         <colgroup>
           {plan.widths.map((columnWidth, slot) => (
@@ -784,11 +809,13 @@ export function DataTable<TRow>({
           ))}
         </colgroup>
         {header}
-        {drawsWidths === undefined ? (
-          body
-        ) : (
-          <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
-        )}
+        <StemDecisions.Provider value={stemCuts}>
+          {drawsWidths === undefined ? (
+            body
+          ) : (
+            <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
+          )}
+        </StemDecisions.Provider>
       </table>
     </div>
   );

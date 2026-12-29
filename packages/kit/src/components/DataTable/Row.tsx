@@ -3,6 +3,7 @@ import bars from '../../shared/placeholder.module.css';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import { CellColumn } from './columnWidth';
+import { NameStem } from '../MiddleEllipsis/stemCuts';
 import styles from './DataTable.module.css';
 import type { DataTableColumn, DataTableRowButton } from './types';
 
@@ -22,6 +23,8 @@ type RowProps<TRow> = {
   readonly index: number;
   /** Whether the row is selected; undefined when the table has no selection column. */
   readonly selected: boolean | undefined;
+  /** It is the table's current row; undefined for every other, so that naming a row renders no other. */
+  readonly current: true | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
   /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
@@ -72,6 +75,7 @@ function Nested({
       {level > 1 ? (
         <span
           className={styles.indent}
+          data-ov-part="indent"
           style={{ '--_depth': Math.min(level - 1, INDENTS) }}
           aria-hidden="true"
         />
@@ -83,7 +87,9 @@ function Nested({
       >
         {expandable ? <Icon name="chevron-right" size={12} /> : null}
       </span>
-      <div className={styles.content}>{children}</div>
+      <div className={styles.content} data-ov-part="content">
+        {children}
+      </div>
     </div>
   );
 }
@@ -96,6 +102,7 @@ function RowImpl<TRow>({
   row,
   index,
   selected,
+  current,
   selectLabel,
   selectReason,
   selectReasonId,
@@ -177,11 +184,17 @@ function RowImpl<TRow>({
       )}
       {columns.map((column, position) => {
         const slot = position + shift;
-        const own = column.head ? (
+        const cell = column.head ? (
           <CellColumn.Provider value={[column.id, rowKey]}>{column.cell(row)}</CellColumn.Provider>
         ) : (
           column.cell(row)
         );
+        const own =
+          column.stem === undefined ? (
+            cell
+          ) : (
+            <NameStem.Provider value={column}>{cell}</NameStem.Provider>
+          );
         const drawn =
           position === identity && level !== undefined ? (
             <Nested level={level} expandable={expanded !== undefined}>
@@ -234,7 +247,8 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-selected={selected === true || current === true ? 'true' : undefined}
+      aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
       tabIndex={level === undefined ? undefined : -1}
       data-ov-nest={level === undefined ? undefined : ''}
@@ -242,7 +256,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : selected}
+      aria-selected={level === undefined ? undefined : (selected ?? current)}
     >
       {cells}
     </tr>
@@ -251,7 +265,8 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-selected={selected === true || current === true ? 'true' : undefined}
+      aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
       tabIndex={level === undefined ? undefined : -1}
       data-ov-nest={level === undefined ? undefined : ''}
@@ -259,7 +274,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : selected}
+      aria-selected={level === undefined ? undefined : (selected ?? current)}
       {...menuTrigger(menu, rowKey, 'context')}
     >
       {cells}

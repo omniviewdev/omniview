@@ -1,8 +1,10 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import hidden from '../../shared/visuallyHidden.module.css';
 import { Chip } from '../Chip';
+import { ChipLead } from '../Chip/Chip';
 import { GLYPHS } from '../Icon/glyphs';
 import type { IconName } from '../Icon';
+import { Art, isLocalSource } from '../KindTile/KindTile';
 import { Link, type LinkTarget } from '../Link';
 import { useResolvedVisual } from '../ResourceGlyph/ResourceGlyph';
 import { tip } from '../TooltipHost';
@@ -15,9 +17,9 @@ export type ResourceChipProps = {
   readonly kind?: string | undefined;
   /** The glyph before the name, from the registry: the kind of the thing. It is the fallback of `type` and `visual`. */
   readonly icon?: IconName | undefined;
-  /** The key of the type's visual in the window's store: the glyph a person chose for every thing of this type, as the lists draw it. It wins over `icon`. Only the glyph of a visual is used: an image it carries is ignored, as a chip has no room for one. */
+  /** The key of the type's visual in the window's store: the glyph a person chose for every thing of this type, as the lists draw it. It wins over `icon`. A visual's image is drawn in the glyph's 12 px box. */
   readonly type?: string | undefined;
-  /** The key of this thing's own visual in the window's store. It wins over `type`, and only its glyph is used. */
+  /** The key of this thing's own visual in the window's store. It wins over `type`. */
   readonly visual?: string | undefined;
   /**
    * Where the chip goes, in the host's words (a page of the plugin and its parameters, as a `Link` takes them). With it the chip is a link and needs a `LinkProvider` above it; without
@@ -74,17 +76,25 @@ export function ResourceChip({
       data-ov-linked={to === undefined ? undefined : 'true'}
     >
       {kind === undefined ? null : <span className={hidden.root}>{`${kind} `}</span>}
-      <Chip
-        size="small"
-        tone="neutral"
-        icon={glyph}
-        mono={mono}
-        cut={cut ?? 'middle'}
-        tail={tail}
-        tip={whole}
+      <ChipLead
+        value={
+          isLocalSource(resolved?.src) ? (
+            <Art visual={resolved} fallback={glyph ?? 'box'} size={12} />
+          ) : undefined
+        }
       >
-        {children}
-      </Chip>
+        <Chip
+          size="small"
+          tone="neutral"
+          icon={glyph}
+          mono={mono}
+          cut={cut ?? 'middle'}
+          tail={tail}
+          tip={whole}
+        >
+          {children}
+        </Chip>
+      </ChipLead>
     </span>
   );
   if (to === undefined) {

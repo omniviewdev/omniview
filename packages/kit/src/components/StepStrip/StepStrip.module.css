@@ -1,0 +1,80 @@
+@layer ov.components {
+  /* The mock's `.steps`: the strip wraps between steps, and nothing inside a step wraps. */
+  .root {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A line is broken by the words alone: each step asks for no more than them. On a line the steps then share the room evenly, up to the
+     mock's 104 px and the chevron with its gap, and none is narrower than its words. */
+  .item {
+    display: flex;
+    flex: 1 1 0%;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: fit-content;
+    max-width: 136px;
+  }
+
+  /* The 4 px each side of the chevron give way before a step wraps. */
+  .next {
+    display: inline-flex;
+    flex: 1000 0 16px;
+    justify-content: center;
+    max-width: 24px;
+    color: var(--ov-icon);
+  }
+
+  .step {
+    display: grid;
+    flex: auto;
+    grid-template-columns: 16px minmax(0, max-content);
+    justify-content: start;
+    column-gap: var(--ov-spacing-6);
+    align-items: center;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .glyph {
+    display: inline-flex;
+    color: var(--ov-icon);
+  }
+
+  .value,
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .value {
+    color: var(--ov-fg);
+  }
+
+  .count {
+    font-size: var(--ov-fs-18);
+    font-weight: 600;
+    line-height: var(--ov-lh-20);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .name {
+    grid-column: 2;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .step[data-ov-step-role='stopped'] .value {
+    color: var(--ov-fg-muted);
+  }
+
+  .step[data-ov-step-role='error'] .value {
+    color: var(--ov-error-fg);
+  }
+}
