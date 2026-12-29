@@ -95,6 +95,8 @@ export type MountOptions = {
   readonly onRender?: ProfilerOnRenderCallback;
   /** What running a command answers. Default: the fixture's, which records it and says it ran. */
   readonly run?: PaletteOptions['run'];
+  /** What opens in another connection than the palette is narrowed to. Default: nothing. */
+  readonly isElsewhere?: PaletteOptions['isElsewhere'];
   /** What the palette opens with. Default: nothing: no query, no chips. */
   readonly opening?: PaletteBindings['opening'];
 };
@@ -111,6 +113,7 @@ export function mount(options: MountOptions = {}): Mounted {
     tabs: h,
     announce: announcer.announce,
     ...(options.run === undefined ? {} : { run: options.run }),
+    ...(options.isElsewhere === undefined ? {} : { isElsewhere: options.isElsewhere }),
     platform: options.platform?.startsWith('Mac') === false ? 'other' : 'mac',
   });
   if (options.register !== false) {

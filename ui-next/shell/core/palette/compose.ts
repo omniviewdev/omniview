@@ -1,11 +1,21 @@
 import { scoreExactTextMatch, scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
+import { normaliseRoute } from '../tabs/route';
 import { normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import { contextOf } from './recents';
 import { rank, type RankSource } from './rank';
-import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
+import {
+  AVAILABLE,
+  candidateOf,
+  ownRow,
+  rowFor,
+  type Cand,
+  type Owner,
+  type RowOptions,
+} from './results';
 import type { Answer } from './runner';
 import type { SyncReport } from './status';
+import type { TabId } from '../tabs/types';
 import {
   ACTIONS,
   LIMITS,
@@ -65,10 +75,13 @@ export type Entry = {
   readonly limit: number;
 };
 
+type Opens = { readonly tab?: TabId | undefined; readonly route?: Route | undefined };
+
 export type Seam = {
   readonly availability: (route: Route) => Availability;
   readonly describe: (route: Route) => Description | undefined;
   readonly placeOf: (route: Route) => string;
+  readonly isElsewhere: (opens: Opens, scope: SearchScope) => boolean;
   readonly onError: ErrorHook;
 };
 
@@ -163,6 +176,34 @@ export function participates(
   }
 }
 
+/** Whether a chip names the connection that is searched: only then can a row be of another. */
+const isNarrowed = ({ chips }: ComposeInput): boolean => chips.some(({ kind }) => kind === 'scope');
+
+const isElsewhere = (input: ComposeInput, opens: Opens): boolean =>
+  isNarrowed(input) && input.seam.isElsewhere(opens, input.scope);
+
+/** The rows of the scope before those of other connections, each in the order they had. */
+const scopeFirst = <T extends Opens>(input: ComposeInput, all: readonly T[]): readonly T[] => {
+  if (!isNarrowed(input)) {
+    return all;
+  }
+
+  const away = new Set(all.filter((one) => isElsewhere(input, one)));
+  return away.size === 0 ? all : [...all.filter((one) => !away.has(one)), ...away];
+};
+
+type Made = Pick<RowOptions, 'section' | 'score'> & Partial<RowOptions>;
+
+/** A row of the list: whatever source it is from, it is made here, and here it is asked whether it is of the scope. */
+const makeRow = (input: ComposeInput, cand: Cand, made: Made): Row =>
+  rowFor(cand, {
+    words: input.words,
+    availability: input.seam.availability,
+    inert: false,
+    ...made,
+    elsewhere: isElsewhere(input, cand),
+  });
+
 function section(
   id: string,
   title: string,
@@ -239,12 +280,24 @@ function ranked(
     owner: entry.provider.id,
     candidates: callMatch(entry, input.query.trim(), input, reports),
   }));
-  const { hits, total, invalid } = rank(sources, input.words, capOf(id, input.kind));
+  const owners = new Map(entries.map((entry) => [entry.provider.id, entry.owner]));
+  // Asked of many on each key: only what the answer needs is read.
+  const isLast = ({ kind, tab, route }: Candidate): boolean =>
+    isElsewhere(input, {
+      tab: kind === 'tab' ? tab : undefined,
+      route: route === undefined ? undefined : normaliseRoute(route),
+    });
+
+  const { hits, total, invalid } = rank(
+    sources,
+    input.words,
+    capOf(id, input.kind),
+    isNarrowed(input) ? isLast : undefined,
+  );
   for (const [owner, count] of invalid) {
     tally(reports, owner, count);
   }
 
-  const owners = new Map(entries.map((entry) => [entry.provider.id, entry.owner]));
   const rows: Row[] = [];
   const seen = new Set<string>();
   for (const hit of hits) {
@@ -254,15 +307,7 @@ function ranked(
       tally(reports, hit.owner, 1);
     } else if (!seen.has(cand.key)) {
       seen.add(cand.key);
-      rows.push(
-        rowFor(cand, {
-          section: id,
-          words: input.words,
-          availability: input.seam.availability,
-          inert: false,
-          score: hit.score,
-        }),
-      );
+      rows.push(makeRow(input, cand, { section: id, score: hit.score }));
     }
   }
 
@@ -286,7 +331,8 @@ function listed(
   reports: Map<string, SyncReport>,
   listing: Listing,
 ): Section {
-  const rows: Row[] = [];
+  const own: Row[] = [];
+  const away: Row[] = [];
   const seen = new Set<string>();
   let count = 0;
   let scanned = 0;
@@ -294,42 +340,38 @@ function listed(
     const list = callMatch(entry, '', input, reports);
     count += list.length;
     let index = 0;
-    for (; index < list.length && rows.length < listing.cap; index += 1) {
+    for (; index < list.length && own.length < listing.cap; index += 1) {
       const cand = candidateOf(list[index], entry.owner);
       if (cand === undefined) {
         tally(reports, entry.provider.id, 1);
       } else if (!(listing.homesOnly && cand.kind !== 'home') && !seen.has(cand.key)) {
         seen.add(cand.key);
-        const row = rowFor(cand, {
-          section: id,
-          words: [],
-          availability: input.seam.availability,
-          inert: false,
-          score: 0,
-        });
+        const row = makeRow(input, cand, { section: id, words: [], score: 0 });
         if (row.availability.state !== 'unavailable') {
-          rows.push(row);
+          (row.elsewhere === true ? away : own).push(row);
         }
       }
     }
 
     scanned += index;
-    if (rows.length >= listing.cap) {
+    if (own.length >= listing.cap) {
       break;
     }
   }
 
+  const rows = [...own, ...away].slice(0, listing.cap);
+  const left = own.length + away.length - rows.length;
   const head = entries[0];
   return section(
     id,
     head?.ref.title ?? TITLES[id] ?? '',
     rows,
-    rows.length >= listing.cap ? Math.max(0, count - scanned) : 0,
+    left + (own.length >= listing.cap ? Math.max(0, count - scanned) : 0),
     toOf(id, head?.ref),
   );
 }
 
-/** The recent destinations (S73): newest first, not the place the user is on, not one that cannot open now; described again by its plugin when it says something. */
+/** The recent destinations (S73): newest first, not the place the user is on, not one of another connection than the palette is narrowed to, not one that cannot open now; described again by its plugin when it says something. */
 function recentSection(input: ComposeInput): Section | undefined {
   const plugin = input.scope.plugin;
   const here = input.current === undefined ? undefined : input.seam.placeOf(input.current);
@@ -343,7 +385,8 @@ function recentSection(input: ComposeInput): Section | undefined {
     if (
       (plugin !== null && recent.route.plugin !== plugin) ||
       place === here ||
-      places.has(place)
+      places.has(place) ||
+      isElsewhere(input, recent)
     ) {
       continue;
     }
@@ -387,11 +430,10 @@ function recentSection(input: ComposeInput): Section | undefined {
         order: undefined,
       };
       rows.push(
-        rowFor(cand, {
+        makeRow(input, cand, {
           section: RECENT,
           words: [],
           availability: () => availability,
-          inert: false,
           score: 0,
         }),
       );
@@ -516,14 +558,11 @@ const shownOf = (input: ComposeInput, answer: Answer): readonly Cand[] =>
   input.kind === 'commands' ? answer.rows.filter((cand) => cand.kind === 'command') : answer.rows;
 
 const rowsOf = (input: ComposeInput, id: string, cands: readonly Cand[], cap: number): Row[] =>
-  cands
+  scopeFirst(input, cands)
     .slice(0, cap)
     .map((cand) =>
-      rowFor(cand, {
+      makeRow(input, cand, {
         section: id,
-        words: input.words,
-        availability: input.seam.availability,
-        inert: false,
         score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0,
       }),
     );
@@ -547,6 +586,76 @@ const LEAST_BELOW = 5;
 /** A source that has said nothing of this query yet: not one that is asked again, after it failed or for what it found since. */
 export const awaitsFirst = (answer: Answer): boolean =>
   answer.state === 'pending' && answer.doneAt === 0 && answer.rows.length === 0;
+
+/** A source that is asked and holds nothing: what it has may yet come. Not one that looks again by itself. */
+export const isAsked = (answer: Answer): boolean =>
+  answer.state === 'pending' && answer.rows.length === 0 && answer.stands === undefined;
+
+/** What is of the scope, and apart from it the rows of other connections. */
+export function splitElsewhere(
+  input: ComposeInput,
+  sections: readonly Section[],
+): { readonly here: readonly Section[]; readonly away: readonly Row[] } {
+  const here: Section[] = [];
+  const away: Row[] = [];
+  for (const made of sections) {
+    const own = made.rows.filter((row) => row.elsewhere !== true);
+    if (own.length === made.rows.length) {
+      here.push(made);
+    } else if (own.some(({ kind }) => kind !== 'more')) {
+      here.push({ ...made, rows: own });
+      away.push(...made.rows.filter((row) => row.elsewhere === true));
+    } else {
+      // Nothing of the scope is in the section: the way to the rest of it goes with its rows.
+      const more =
+        own.length === 0 && made.more > 0 && made.to !== undefined && input.kind === 'all'
+          ? [moreRow(made.id, made.title, made.more, { type: 'kind', kind: made.to })]
+          : [];
+      away.push(
+        ...[...made.rows, ...more].map((row) =>
+          Object.freeze({ ...row, elsewhere: true as const }),
+        ),
+      );
+    }
+  }
+
+  return { here, away };
+}
+
+/** The rows of other connections, as the group that stands under everything else. */
+export const awaySection = (rows: readonly Row[]): Section => ({
+  id: 'elsewhere',
+  title: 'Other connections',
+  rows,
+  more: 0,
+  to: undefined,
+  source: undefined,
+  below: true,
+});
+
+/** The place of what a source that is asked may find, where nothing else of the scope is listed: those of other connections do not stand first meanwhile, and its first row comes where this one is. */
+export function searchingSection({ ref }: Entry): Section {
+  const row = ownRow({
+    id: `${ref.id}|searching`,
+    section: ref.id,
+    kind: 'source',
+    title: 'Searching\u2026',
+    context: '',
+    icon: 'loader-circle',
+    action: { type: 'none' },
+    availability: AVAILABLE,
+    word: '',
+  });
+  return {
+    id: ref.id,
+    title: ref.title,
+    rows: [Object.freeze({ ...row, inert: true, stale: true })],
+    more: 0,
+    to: undefined,
+    source: undefined,
+    below: true,
+  };
+}
 
 /**
  * The groups below what is in memory, one for each source that has rows to show, in the order `answers` are given. A source that has not answered this query yet shows what it showed of the one before (`old`). `room` is what the list still holds
@@ -709,7 +818,6 @@ export function rankAllRows(
   const exact = scoreExactTextMatch(input.words.length);
   const exactResource = (row: Row): number =>
     row.kind === 'resource' && row.score === exact ? 1 : 0;
-  const here = (row: Row): number => (row.elsewhere === true ? 0 : 1);
   const rows: Row[] = [];
   while (true) {
     let lead: Lane | undefined;
@@ -719,7 +827,6 @@ export function rankAllRows(
         row !== undefined &&
         (lead?.next === undefined ||
           (row.score - lead.next.score ||
-            here(row) - here(lead.next) ||
             exactResource(row) - exactResource(lead.next) ||
             lead.order - lane.order) > 0)
       ) {

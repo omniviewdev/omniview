@@ -30,11 +30,24 @@ export function failedCount(
   );
 }
 
-/** "12 results", "No results. 1 source didn't answer": what a live region says about the list. */
-export function sentenceOf(total: number, failed: number): string {
+/** What the scope has none of (`PaletteState.nothing`), and how many rows of other connections stand there instead. */
+type Elsewhere = { readonly nothing: string; readonly elsewhere: number };
+
+/** "12 results", "No results. 1 source didn't answer", "Nothing in east. 2 results in other connections. Down Arrow to choose": what a live region says about the list. */
+export function sentenceOf(
+  total: number,
+  failed: number,
+  { nothing, elsewhere }: Elsewhere = { nothing: '', elsewhere: 0 },
+): string {
   return [
-    total > 0 ? plural(total, 'result') : 'No results',
+    nothing,
+    elsewhere > 0
+      ? `${plural(elsewhere, 'result')} in other connections`
+      : total > 0
+        ? plural(total, 'result')
+        : 'No results',
     failed > 0 ? `${plural(failed, 'source')} didn't answer` : '',
+    elsewhere > 0 ? 'Down Arrow to choose' : '',
   ]
     .filter((part) => part !== '')
     .join('. ');

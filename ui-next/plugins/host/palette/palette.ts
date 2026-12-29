@@ -591,13 +591,32 @@ function connectionNameOf(
 }
 
 /**
+ * Whether what a row opens is in another connection than the one the palette is narrowed to. A tab is where it is now. A route is where the window takes it: one that names no connection is read in that of the tab it is opened from, which may have
+ * moved on since the palette was opened.
+ */
+function isElsewhere(
+  { tabs, contributions }: HostPaletteDeps,
+  ...[{ tab, route }, { chips }]: Parameters<NonNullable<PaletteSeam['isElsewhere']>>
+): boolean {
+  const state = tabs.getSnapshot();
+  const from = state.active === null ? undefined : state.tabs[state.active]?.location.route;
+  const lands =
+    tab !== undefined
+      ? state.tabs[tab]?.location.route
+      : route && (contributions.complete?.(route, { from, source: 'search' }) ?? route);
+  const key = lands && connectionOf(lands);
+  const scope = chips.find(({ kind }) => kind === 'scope');
+  return scope !== undefined && key !== undefined && key !== scope.id;
+}
+
+/**
  * The rows of the tabs source: each open tab in the strip's order, naming the tab as the tab model does and carrying its route, so a tab of a plugin that did not load is Degraded. Where it is
  * reads as the design lab's does: the crumbs of its path between the plugin's name and the page's own title, then its scope, and the tab on screen is marked. The mark is drawn and never
- * matched, so a search for those words does not find the one tab that holds them. A tab of another connection than the palette is narrowed to is marked `elsewhere`: what matches as well in this connection goes before it.
+ * matched, so a search for those words does not find the one tab that holds them.
  */
 function tabsOf(
   { tabs, plugins, frames, names }: HostPaletteDeps,
-  { plugin: only, scope }: PaletteScope,
+  only: string | null,
 ): PaletteCandidate[] {
   const state = tabs.getSnapshot();
   const rows: PaletteCandidate[] = [];
@@ -623,8 +642,6 @@ function tabsOf(
     }
 
     const page = paletteRoute(route);
-    const key = page === undefined ? undefined : connectionOf(page);
-    const elsewhere = scope?.kind === 'scope' && key !== undefined && key !== scope.id;
     const where = placesOf([
       above.join(' › '),
       connectionNameOf(frames, names, page) ?? tab.face.scope?.label ?? '',
@@ -645,9 +662,6 @@ function tabsOf(
         pluginName === '' ? route.plugin : pluginName,
         page?.contribution ?? identity.title,
       ]),
-      // Of tabs that match equally well, those of the connection the palette is narrowed to come first.
-      order: elsewhere ? state.order.length + rows.length : rows.length,
-      ...(elsewhere ? { elsewhere } : {}),
     });
   }
 
@@ -1637,6 +1651,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     availability: contributions.availability,
     describe: described,
     placeOf: (route) => placeOf(plugins, route),
+    isElsewhere: (opens, scope) => isElsewhere(deps, opens, scope),
     announce: announcer.announce,
     platform,
     windows: tabs.windows !== undefined,
@@ -1685,7 +1700,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       ...OWN,
       title: 'Tabs',
       section: 'tabs',
-      match: (_query, scope) => tabsOf(deps, scope),
+      match: (_query, scope) => tabsOf(deps, scope.plugin),
     },
     {
       id: 'host:connections',

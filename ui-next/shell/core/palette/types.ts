@@ -205,8 +205,6 @@ export type Candidate = TextMatchFields & {
   readonly openRef?: string | undefined;
   /** A host-only match score on the palette's scale, for a local index that does its own matching. */
   readonly rank?: number | undefined;
-  /** Host-only: the row is a tab of another connection than the one the search is narrowed to. A row that matches as well goes before it. */
-  readonly elsewhere?: true | undefined;
   /** Host-only: the aliases are words a plugin wrote, so a match by them never reaches the score of an exact title. */
   readonly aliasesYield?: boolean | undefined;
   readonly command?: CommandRef | undefined;
@@ -373,7 +371,7 @@ export type Row = {
   readonly suggestion: Suggestion | undefined;
   /** `<noun>: <title>, <context>, <what the state says>`. */
   readonly name: string;
-  /** The row is a tab of another connection than the search is narrowed to (`Candidate.elsewhere`). */
+  /** The row opens in another connection than the search is narrowed to (`PaletteSeam.isElsewhere`). It stands under every row of the scope, and it is never active unless the person chose it. */
   readonly elsewhere?: true | undefined;
   /** The rank score of this row for the query, `0` for an unranked row. For tests and diagnostics: a view does not read it. */
   readonly score: number;
@@ -520,6 +518,8 @@ export type PaletteState = {
   readonly hints: readonly Hint[];
   /** "12 results", "No results. 1 source didn't answer": what a live region says about the list as it stands. The model tells `PaletteSeam.announce` once, when the results have settled. */
   readonly sentence: string;
+  /** The scope has nothing of what was typed, as far as all its sources say, and other connections do. Said in All alone, which shows all it has: `Nothing in <connection>`. Else empty. */
+  readonly nothing: string;
   /** What the last refusal said ("Stack: needs an update"), until the next change. */
   readonly notice: string;
   /** The id of the row whose command is running; one command at a time. */
@@ -610,6 +610,13 @@ export type PaletteSeam = {
   readonly describe?: ((route: Route) => Description | undefined) | undefined;
   /** What place a route is, for the recent list: routes that answer the same are one, listed once and opened where it was last (an object, whichever part of its page the route names). Absent, or `undefined`: the route is its own. */
   readonly placeOf?: ((route: Route) => string | undefined) | undefined;
+  /** Whether what a row opens is in another connection than the palette is narrowed to. The one place that decides it, for every row wherever it comes from. Asked only while a chip names a connection. Absent: none is. */
+  readonly isElsewhere?:
+    | ((
+        opens: { readonly tab?: TabId | undefined; readonly route?: Route | undefined },
+        scope: SearchScope,
+      ) => boolean)
+    | undefined;
   /** Where a live region is told something: a refusal, and the result sentence once it has settled. */
   readonly announce?: ((text: string) => void) | undefined;
 };
