@@ -9,11 +9,17 @@ export const NOTHING = 'data:,';
 const BEFORE =
   /\]\(\s*|(?:^|\n)(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*\[(?!\^)[^\]\n]{1,999}\]:\s*|<[a-z][a-z\d-]*(?=\s)/gi;
 const ATTRIBUTE = /\s+([a-z][\w:.-]*)(?:\s*=\s*(["']?))?/iy;
+const TAG_END = /\s*\/?>/y;
+/** What can follow the address of a link, and that of a definition. */
+const LINK_GOES_ON = /\s*(?:\)|["'(])/y;
+const DEFINITION_GOES_ON = /[ \t]*(?:$|\n|["'(])/y;
+/** What is read again behind a tag or an address that is never closed, in lengths of the text. */
+const MOST_AGAIN = 8;
 /** The characters that are left of a value that is no address. What draws one cuts it there too. */
 const LONGEST_VALUE = 300;
 /** Code that is no span: a fence in a list or a quote, and the tags for code. */
 const HAS_CODE =
-  /(?:^|\n)(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*(?:`{3}|~{3})|<(?:pre|code|script|style)\b/i;
+  /(?:^|\n)(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*(?:`{3}|~{3})|<(?:pre|script|style)\b/i;
 /** The indent that makes a line of a list code, whatever the mark of its item. */
 const CODE_INDENT = /^(?:[ >]{0,5}\t|[ >]{6})/;
 
@@ -61,8 +67,67 @@ function targetEnd(text: string, start: number): number {
   return text.length;
 }
 
-/** The text of a block without the addresses that are too long to be one. What stands in code stays. */
-export function withoutLongTargets(text: string): string {
+const goesOn = (pattern: RegExp, text: string, at: number) => {
+  const here = new RegExp(pattern);
+  here.lastIndex = at;
+  return here.test(text);
+};
+
+type Shorter = { readonly start: number; readonly end: number; readonly value: string };
+
+/** What is cut from a tag whose name ends at `start`, and where it ends: nowhere when it is never closed. */
+function readTag(text: string, start: number, isOpen: boolean) {
+  const cuts: Shorter[] = [];
+  const attribute = new RegExp(ATTRIBUTE);
+  let at = start;
+  attribute.lastIndex = at;
+  for (let named = attribute.exec(text); named !== null; named = attribute.exec(text)) {
+    const [, name = '', quote] = named;
+    at = attribute.lastIndex;
+    if (quote !== undefined) {
+      const end = find(quote === '' ? /[\s>]/ : quote === '"' ? /"/ : /'/, text, at);
+      if (end - at > LONGEST_ADDRESS) {
+        const isAddress = /^(?:src|href)$/i.test(name);
+        cuts.push({
+          start: at,
+          end,
+          value: isAddress ? NOTHING : text.slice(at, at + LONGEST_VALUE),
+        });
+      }
+
+      if (end === text.length) {
+        return { cuts, at: end, isClosed: isOpen };
+      }
+
+      at = end + quote.length;
+      attribute.lastIndex = at;
+    }
+  }
+
+  return { cuts, at, isClosed: goesOn(TAG_END, text, at) || (isOpen && at === text.length) };
+}
+
+/** The same for the target of a link, a picture or a definition, which begins at `start`. */
+function readTarget(text: string, start: number, isLink: boolean, isOpen: boolean) {
+  const isAngled = text[start] === '<';
+  const from = start + (isAngled ? 1 : 0);
+  const end = isAngled
+    ? find(/[>\n]/, text, from)
+    : isLink
+      ? targetEnd(text, from)
+      : find(/\s/, text, from);
+  const isWhole = isAngled
+    ? text[end] === '>'
+    : goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, end);
+  const cuts = end - from > LONGEST_ADDRESS ? [{ start: from, end, value: NOTHING }] : [];
+  return { cuts, at: end, isClosed: isWhole || (isOpen && end === text.length) };
+}
+
+/**
+ * The text of a block without the addresses that are too long to be one. What stands in code stays, and so does what is never closed, as it is
+ * no address but words. `isOpen`: the text still grows, so that its end can be closed later.
+ */
+export function withoutLongTargets(text: string, isOpen = false): string {
   if (text.length <= LONGEST_ADDRESS || HAS_CODE.test(text)) {
     return text;
   }
@@ -73,46 +138,37 @@ export function withoutLongTargets(text: string): string {
     CODE_INDENT.test(text.slice(text.lastIndexOf('\n', at) + 1, at));
   let left = '';
   let done = 0;
-  const shorten = (start: number, end: number, value: string) => {
-    if (end - start > LONGEST_ADDRESS && !isCode(start)) {
-      left += text.slice(done, start) + value;
-      done = end;
-    }
-  };
-
-  // Each search goes on behind what the last one read, so that no character is read again.
+  let again = 0;
   const before = new RegExp(BEFORE);
   for (let found = before.exec(text); found !== null; found = before.exec(text)) {
-    let at = before.lastIndex;
-    if (found[0].startsWith('<')) {
-      const attribute = new RegExp(ATTRIBUTE);
-      attribute.lastIndex = at;
-      for (let named = attribute.exec(text); named !== null; named = attribute.exec(text)) {
-        const [, name = '', quote] = named;
-        at = attribute.lastIndex;
-        if (quote !== undefined) {
-          const end = find(quote === '' ? /[\s>]/ : quote === '"' ? /"/ : /'/, text, at);
-          const isAddress = /^(?:src|href)$/i.test(name);
-          shorten(at, end, isAddress ? NOTHING : text.slice(at, at + LONGEST_VALUE));
-          at = Math.min(end + quote.length, text.length);
-          attribute.lastIndex = at;
+    const start = before.lastIndex;
+    const { cuts, at, isClosed } = found[0].startsWith('<')
+      ? readTag(text, start, isOpen)
+      : readTarget(text, start, found[0].startsWith(']('), isOpen);
+    if (isClosed) {
+      for (const cut of cuts) {
+        if (!isCode(cut.start)) {
+          left += text.slice(done, cut.start) + cut.value;
+          done = cut.end;
         }
       }
-    } else {
-      const isAngled = text[at] === '<';
-      at += isAngled ? 1 : 0;
-      const isLink = found[0].startsWith('](');
-      const end = isAngled
-        ? find(/[>\n]/, text, at)
-        : isLink
-          ? targetEnd(text, at)
-          : find(/\s/, text, at);
-      shorten(at, end, NOTHING);
-      at = end;
-    }
 
-    before.lastIndex = at;
+      before.lastIndex = at;
+    } else {
+      again += at - start;
+      if (again > MOST_AGAIN * text.length) {
+        break;
+      }
+    }
   }
 
   return left + text.slice(done);
 }
+
+/** The same for the rows of a table, each of which is read by itself. */
+export const rowsWithoutLongTargets = (rows: string, isOpen = false): string =>
+  rows.length <= LONGEST_ADDRESS
+    ? rows
+    : rows.replaceAll(/.*(?:\n|$)/g, (row) =>
+        withoutLongTargets(row, isOpen && !row.endsWith('\n')),
+      );

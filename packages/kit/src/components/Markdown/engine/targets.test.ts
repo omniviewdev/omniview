@@ -131,3 +131,46 @@ it('cuts a value that is never drawn whole, and no words', () => {
     expect(withoutLongTargets(source)).toBe(source);
   }
 });
+
+it.each([
+  ['a tag', `See <a title="${'word '.repeat(4000)} last`],
+  ['a tag, with a quote far behind it', `See <a title="${'word '.repeat(4000)} he said "yes" last`],
+  ['a tag with an address', `See <a href="${'word '.repeat(4000)} last`],
+  ['a tag without its end', `See <a title="${'word '.repeat(4000)}" last`],
+  ['an address in angle brackets', `See [a](<${'word '.repeat(4000)} last`],
+  ['a link', `See [a](${'word'.repeat(4000)} and last`],
+])('keeps all words behind %s that is never closed', (_, source) => {
+  expect(withoutLongTargets(source)).toBe(source);
+  expect(withoutLongTargets(`${source}\n\n`)).toBe(`${source}\n\n`);
+});
+
+it('finds a picture behind a tag that is none', () => {
+  const source = `Write \`<img src="\` and ![Logo](${DATA} "Our logo") there.`;
+  expect(withoutLongTargets(source)).toBe(
+    'Write `<img src="` and ![Logo](data:, "Our logo") there.',
+  );
+});
+
+it.each([
+  ['a tag for code', '|<code>a</code>|b|'],
+  ['single marks', '|a `|b|'],
+  ['an open quote', '|<a title="|b|'],
+])('draws a table of pictures with %s in its rows', (_, row) => {
+  const pictures = `|c|![Logo](${DATA})|\n`.repeat(6);
+  const { types } = drawnFrom(
+    new MarkdownDocument(),
+    `|a|b|\n|-|-|\n${row}\n${pictures}${row}\n${pictures}`,
+  );
+  expect(types).not.toContain('written');
+  expect(types.filter((type) => type === 'image')).toHaveLength(12);
+});
+
+it('draws the later parts of a long table of pictures', () => {
+  const rows = `|${'c'.repeat(200)}|d|\n`.repeat(100) + `|c|![Logo](${DATA})|\n`;
+  const { types } = drawnFrom(
+    new MarkdownDocument(),
+    `|${'a'.repeat(2000)}|b|\n|-|-|\n${rows.repeat(6)}`,
+  );
+  expect(types).not.toContain('written');
+  expect(types.filter((type) => type === 'image')).toHaveLength(6);
+});

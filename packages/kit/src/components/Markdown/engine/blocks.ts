@@ -587,7 +587,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
         if (
           table !== undefined &&
           !isTooWide &&
-          (at - start - unread >= TABLE_PART || count >= TABLE_ROWS || marks >= TABLE_MARKS)
+          (at - body - unread >= TABLE_PART || count >= TABLE_ROWS || marks >= TABLE_MARKS)
         ) {
           continues = true;
           break;
