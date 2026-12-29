@@ -47,7 +47,7 @@ The host's layout, WebKit and kit guards are not published: they hold the host's
 
 ### Formatting a plugin
 
-The same package holds the host's [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) rules in `oxfmt.json`: 100 columns, single quotes, semicolons, trailing commas, one layout for objects. Using them is opt-in; nothing in the build asks for them. It comes with `@omniviewdev/vite-plugin` 0.37.1 or later.
+The same package holds the host's [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) rules in `oxfmt.json`: 100 columns, single quotes, semicolons, trailing commas, one layout for objects. Using them is opt-in; nothing in the build asks for them. It comes with `@omniviewdev/vite-plugin` 0.38.0 or later.
 
 Install `oxfmt` 0.84.0, the version the host pins (another version may lay out some code differently), and add `oxfmt.config.ts` beside the plugin's `tsconfig.json`. Oxfmt's JSON config cannot extend another file, so the file is imported:
 

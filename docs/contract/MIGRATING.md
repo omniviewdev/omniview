@@ -138,7 +138,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **Plugin changes.** List `omniviewBundleV1()` after the other plugins, and take `omniviewExternals()` out where both are listed. A package that `additionalShared` named is compiled into the plugin's own bundle. Remove `@omniviewdev/providers`: the window holds the providers, and a page adds none.
 
-**Development workspaces.** `omniview-dev` 0.37.0 cannot start a host checkout that has this change: `workspace up` answers `launch_failed: open …/packages/omniviewdev-providers/package.json: no such file or directory`. Use `omniview-dev` 0.37.1, or the one that `task dev:cli:build` makes in that checkout, before the host checkout moves past 0.37.0. A workspace that was moved first works again with the newer one.
+**Development workspaces.** `omniview-dev` 0.37.0 cannot start a host checkout that has this change: `workspace up` answers `launch_failed: open …/packages/omniviewdev-providers/package.json: no such file or directory`. Use `omniview-dev` 0.38.0, or the one that `task dev:cli:build` makes in that checkout, before the host checkout moves past 0.37.0. A workspace that was moved first works again with the newer one.
 
 **First-party plugins.** `omniview-plugin-containers` still uses `omniviewExternals()`, and moves with its page. Kubernetes, AWS, Karpenter, GitHub Actions and the SDK's template list `omniviewBundleV1()` alone.
 
