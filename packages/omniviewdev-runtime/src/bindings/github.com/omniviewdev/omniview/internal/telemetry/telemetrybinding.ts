@@ -52,6 +52,15 @@ export function DismissConsent(): $CancellablePromise<void> {
 }
 
 /**
+ * GetSharing says what this build can send, so that the consent sheet does not ask about what never leaves.
+ */
+export function GetSharing(): $CancellablePromise<$models.Sharing> {
+    return $Call.ByID(3885452694).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * IngestFrontend is the page's one telemetry entry point: one call per batch from the page's
  * batcher. It validates every record against the host registry (telemetry/registry.yaml) and
  * hands what passes to the telemetry hub, which writes the local store and decides what is
@@ -85,7 +94,7 @@ export function IngestFrontend(payload: string): $CancellablePromise<void> {
  */
 export function Level(): $CancellablePromise<$models.LevelState> {
     return $Call.ByID(4225220600).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -123,7 +132,7 @@ export function Sent(): $CancellablePromise<string> {
  */
 export function SlownessStatus(): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(4072628806).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -137,7 +146,7 @@ export function SlownessStatus(): $CancellablePromise<capture$0.Status> {
  */
 export function StartSlownessRecording(pluginID: string): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(919233183, pluginID).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -148,7 +157,7 @@ export function StartSlownessRecording(pluginID: string): $CancellablePromise<ca
  */
 export function StopSlownessRecording(): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(4190380575).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -160,11 +169,12 @@ export function StopSlownessRecording(): $CancellablePromise<capture$0.Status> {
  */
 export function TakeSlownessRetro(): $CancellablePromise<capture$0.Status> {
     return $Call.ByID(3811178577).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 // Private type creation functions
 const $$createType0 = $models.ConsentSheetState.createFrom;
-const $$createType1 = $models.LevelState.createFrom;
-const $$createType2 = capture$0.Status.createFrom;
+const $$createType1 = $models.Sharing.createFrom;
+const $$createType2 = $models.LevelState.createFrom;
+const $$createType3 = capture$0.Status.createFrom;

@@ -54,6 +54,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	leftopendesktop "github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
+	"github.com/omniviewdev/omniview/backend/pkg/opener"
 	organizationdesktop "github.com/omniviewdev/omniview/backend/pkg/organization/desktop"
 	organizationhost "github.com/omniviewdev/omniview/backend/pkg/organization/host"
 	organizationviews "github.com/omniviewdev/omniview/backend/pkg/organization/views"
@@ -108,6 +109,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/netconfig"
 	"github.com/omniviewdev/omniview/internal/osnotice"
+	"github.com/omniviewdev/omniview/internal/ownservers"
 	hostperf "github.com/omniviewdev/omniview/internal/perf"
 	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/processinfo"
@@ -151,11 +153,6 @@ const (
 
 	// developmentKind is the Kind of a development instance's descriptor (instance.ResolveEnvironment).
 	developmentKind = "development"
-
-	// serverModePort is the port used when built with -tags server.
-	serverModePort = 34115
-	// serverModeHost is the host the application server binds to unless WAILS_SERVER_HOST says another.
-	serverModeHost = "localhost"
 
 	// Main window background colour #0D1117 (dark theme), fully opaque.
 	backgroundRed   = 13
@@ -254,7 +251,8 @@ func boundServiceTypes() []any {
 		(*devserver.ServiceWrapper)(nil),
 		(*devtools.ServiceWrapper)(nil),
 		(*bootstrap.Service)(nil),
-		(*AppService)(nil),
+		(*opener.Service)(nil),
+		(*window.SaveService)(nil),
 		(*update.UpdateService)(nil),
 		(*extensiondiagnosticshost.Service)(nil),
 		(*telemetry.TelemetryBinding)(nil),
@@ -415,7 +413,7 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
-		Server: application.ServerOptions{Host: serverModeHost, Port: serverModePort},
+		Server: application.ServerOptions{Host: ownservers.ServerHost, Port: ownservers.ServerPort},
 		Mac:    window.MacApplicationOptions(),
 		Linux:  application.LinuxOptions{ProgramName: appName},
 	}
@@ -1208,9 +1206,10 @@ func main() {
 		pluginManager.SetPluginLogManager(pluginLogManager)
 	}
 
-	// Create the AppService
-	appService := NewAppService(profile.Descriptor)
-	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashReportGateway)
+	liveInstance := instance.NewLive(profile.Descriptor)
+	// The page opens addresses and saves files through these; the URL opener is told of the host's own servers below.
+	urlOpener := opener.New()
+	saveService := &window.SaveService{}
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
@@ -1221,7 +1220,7 @@ func main() {
 	// tells its plugins to profile.
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, appService, pluginManager, slowness)
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, saveService, pluginManager, slowness)
 	// A quit on macOS asks only where something runs, and so does the restart for an update.
 	onlyRunning := runtime.GOOS == "darwin"
 	updateService := update.NewUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
@@ -1291,6 +1290,7 @@ func main() {
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
 	telemetry.WirePluginUITelemetry(telemetryBinding, pluginManager.UITelemetry)
 	telemetry.WireSlowness(telemetryBinding, slowness)
+	telemetry.WireSharing(telemetryBinding, fieldInstall, levelInputs.Policy, crashReportGateway)
 	diagnosticsHTTP.SetTools(appdiagnostics.Tools{
 		Flight:              stalls,
 		Profiler:            slowness,
@@ -1342,7 +1342,7 @@ func main() {
 		pluginManager, resource.NewAppEmitter(app), approver,
 		// The address of a sign-in is opened as every address of the page is: by the host's opener, with its checks.
 		func(address string) bool {
-			result, openErr := appService.OpenExternalURL(address)
+			result, openErr := urlOpener.OpenExternalURL(address)
 			return openErr == nil && result.Opened
 		})
 	// A question about a data source names the credential that its slot holds.
@@ -1439,10 +1439,10 @@ func main() {
 	pluginManager.AddUninstallObserver(mcpRelay)
 
 	// The opener refuses an address of the host's own servers: the application server (server build), the diagnostics endpoint, the Vite servers and the listeners that register themselves (the MCP relay, the trace receivers, the control server).
-	appService.setOwnServers(func() []string {
-		return hostServers(ownServerSources(diagnosticsHTTP.Address, func() string {
+	urlOpener.SetOwn(func() []string {
+		return ownservers.Host(ownservers.Sources(diagnosticsHTTP.Address, func() string {
 			status := hostProfiling.GetStatus()
-			return profilerAddress(status.Running, status.URL)
+			return ownservers.ProfilerAddress(status.Running, status.URL)
 		}, devServerManager.ListenAddresses))
 	})
 
@@ -1575,7 +1575,8 @@ func main() {
 		// 2. Bootstrap — attaches live settings effects and loads plugins.
 		application.NewService(bootstrapSvc),
 		// 3. Frontend-facing services (no startup order dependency)
-		application.NewService(appService),
+		application.NewService(opener.NewService(urlOpener)),
+		application.NewService(saveService),
 		application.NewService(updateService),
 		application.NewService(extensiondiagnosticshost.NewService(extensionDiagnostics)),
 		application.NewService(telemetryBinding),
@@ -1616,7 +1617,7 @@ func main() {
 	app.HandleStream(exec.TerminalStreamName, exec.TerminalStreamHandler(execController))
 	runtimeReady, err := controlhost.Register(
 		app, profile,
-		appService.instanceInfo, appService.updateInstanceInfo,
+		liveInstance.Info, liveInstance.Update,
 		pluginManager, devServerManager, coreSettings, extensionDiagnostics, credentialService, resourceController,
 	)
 	if err != nil {

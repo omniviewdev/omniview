@@ -1,4 +1,3 @@
-import * as AppService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/appservice';
 import * as TelemetryBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/telemetry/telemetrybinding';
 import { runtimeClient } from '../settings/runtime';
 import { HOST_SCOPE } from '../settings/model/types';
@@ -32,7 +31,7 @@ export const hostConsent: ConsentHost = {
   },
   sends: async () => {
     try {
-      return await AppService.GetSharing();
+      return await TelemetryBinding.GetSharing();
     } catch {
       return undefined;
     }

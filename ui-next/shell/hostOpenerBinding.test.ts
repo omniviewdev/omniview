@@ -15,7 +15,10 @@ const BINDING = readFileSync(
     'github.com',
     'omniviewdev',
     'omniview',
-    'appservice.ts',
+    'backend',
+    'pkg',
+    'opener',
+    'service.ts',
   ),
   'utf8',
 );
@@ -35,7 +38,7 @@ export function boundNamesCalled(source: string): string[] {
   return [...source.matchAll(/Call\s*\.\s*ByName\(\s*['"]([^'"]+)['"]/g)].map((found) => found[1]);
 }
 
-/** The method each id of a generated binding file belongs to: `OpenExternalURL` -> 1691046826. */
+/** The method each id of a generated binding file belongs to: `OpenExternalURL` -> 2125833113. */
 export function idsOfBinding(binding: string): Map<string, number> {
   return new Map(
     [
@@ -91,18 +94,34 @@ describe("the Credentials page's call by name matches the generated binding", ()
 
 describe('the check of a call by name against the generated binding', () => {
   it('hashes a name as Wails does, and fails a renamed name or a stale id (the control of the check)', () => {
-    expect(wailsMethodId('main.AppService.OpenExternalURL')).toBe(1691046826);
-    expect(nameProblems('main.AppService.OpenExternalURL', BINDING)).toEqual([]);
-    expect(nameProblems('main.AppService.OpenExternalUrl', BINDING)).toHaveLength(1);
-    expect(nameProblems('main.AppService.OpenURL', BINDING)).toHaveLength(1);
+    expect(
+      wailsMethodId('github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenExternalURL'),
+    ).toBe(2125833113);
     expect(
       nameProblems(
-        'main.AppService.OpenExternalURL',
-        BINDING.replace('ByID(1691046826', 'ByID(1691046827'),
+        'github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenExternalURL',
+        BINDING,
+      ),
+    ).toEqual([]);
+    expect(
+      nameProblems(
+        'github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenExternalUrl',
+        BINDING,
       ),
     ).toHaveLength(1);
-    expect(boundNamesCalled("await Call.ByName('main.AppService.Renamed', a)")).toEqual([
-      'main.AppService.Renamed',
-    ]);
+    expect(
+      nameProblems('github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenURL', BINDING),
+    ).toHaveLength(1);
+    expect(
+      nameProblems(
+        'github.com/omniviewdev/omniview/backend/pkg/opener.Service.OpenExternalURL',
+        BINDING.replace('ByID(2125833113', 'ByID(2125833114'),
+      ),
+    ).toHaveLength(1);
+    expect(
+      boundNamesCalled(
+        "await Call.ByName('github.com/omniviewdev/omniview/backend/pkg/opener.Service.Renamed', a)",
+      ),
+    ).toEqual(['github.com/omniviewdev/omniview/backend/pkg/opener.Service.Renamed']);
   });
 });

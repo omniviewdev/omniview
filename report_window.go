@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/knownnames"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -26,7 +27,7 @@ var reportGateway string //nolint:gochecknoglobals // set at link time
 // state directory as `omniview diagnostics bundle`, and the live settings for the settings summary.
 //
 //nolint:exhaustruct // the options and dialog fields that are not set here keep their defaults
-func newReportService(stateRoot, channel string, svc *telemetry.Service, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
+func newReportService(stateRoot, channel string, svc *telemetry.Service, core *settingsservice.Service, saves *window.SaveService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
 	// What connections that were removed long ago were known by is dropped here, also of a plugin that lists none any more.
 	knownnames.Prune(stateRoot, time.Now())
 	unavailable := func() string {
@@ -62,10 +63,10 @@ func newReportService(stateRoot, channel string, svc *telemetry.Service, core *s
 		// Context names, server addresses and namespaces the plugins have seen are hidden too; the window never shows them.
 		LiteralSource: plugins.SensitiveLiterals,
 		SaveDialog: func(name string) (string, error) {
-			return app.SaveFileDialog(FileDialogOptions{
+			return saves.SaveFileDialog(window.FileDialogOptions{
 				Title:                "Save the diagnostics bundle",
 				DefaultFilename:      name,
-				Filters:              []FileFilter{{DisplayName: "Zip archive (*.zip)", Pattern: "*.zip"}},
+				Filters:              []window.FileFilter{{DisplayName: "Zip archive (*.zip)", Pattern: "*.zip"}},
 				CanCreateDirectories: true,
 			})
 		},

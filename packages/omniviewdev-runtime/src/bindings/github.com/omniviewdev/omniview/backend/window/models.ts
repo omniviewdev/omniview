@@ -238,6 +238,97 @@ export class DropResult {
 }
 
 /**
+ * FileDialogOptions defines options for file dialogs exposed to the frontend.
+ */
+export class FileDialogOptions {
+    "defaultDirectory": string;
+    "defaultFilename": string;
+    "title": string;
+    "filters": FileFilter[];
+    "showHiddenFiles": boolean;
+    "canCreateDirectories": boolean;
+    "resolvesAliases": boolean;
+    "treatPackagesAsDirectories": boolean;
+
+    /** Creates a new FileDialogOptions instance. */
+    constructor($$source: Partial<FileDialogOptions> = {}) {
+        if (!("defaultDirectory" in $$source)) {
+            this["defaultDirectory"] = "";
+        }
+        if (!("defaultFilename" in $$source)) {
+            this["defaultFilename"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("filters" in $$source)) {
+            this["filters"] = [];
+        }
+        if (!("showHiddenFiles" in $$source)) {
+            this["showHiddenFiles"] = false;
+        }
+        if (!("canCreateDirectories" in $$source)) {
+            this["canCreateDirectories"] = false;
+        }
+        if (!("resolvesAliases" in $$source)) {
+            this["resolvesAliases"] = false;
+        }
+        if (!("treatPackagesAsDirectories" in $$source)) {
+            this["treatPackagesAsDirectories"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileDialogOptions instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileDialogOptions {
+        const $$createField3_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("filters" in $$parsedSource) {
+            $$parsedSource["filters"] = $$createField3_0($$parsedSource["filters"]);
+        }
+        return new FileDialogOptions($$parsedSource as Partial<FileDialogOptions>);
+    }
+}
+
+/**
+ * FileFilter defines a filter for dialog boxes.
+ */
+export class FileFilter {
+    /**
+     * Filter information EG: "Image Files (*.jpg, *.png)"
+     */
+    "displayName": string;
+
+    /**
+     * semicolon separated list of extensions, EG: "*.jpg;*.png"
+     */
+    "pattern": string;
+
+    /** Creates a new FileFilter instance. */
+    constructor($$source: Partial<FileFilter> = {}) {
+        if (!("displayName" in $$source)) {
+            this["displayName"] = "";
+        }
+        if (!("pattern" in $$source)) {
+            this["pattern"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileFilter instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileFilter {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FileFilter($$parsedSource as Partial<FileFilter>);
+    }
+}
+
+/**
  * Info describes one live window.
  */
 export class Info {
@@ -366,7 +457,7 @@ export class OpenRequest {
      * Creates a new OpenRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): OpenRequest {
-        const $$createField1_0 = $$createType1;
+        const $$createField1_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("initialState" in $$parsedSource) {
             $$parsedSource["initialState"] = $$createField1_0($$parsedSource["initialState"]);
@@ -533,7 +624,7 @@ export class WindowClosedEvent {
      * Creates a new WindowClosedEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowClosedEvent {
-        const $$createField2_0 = $$createType1;
+        const $$createField2_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("states" in $$parsedSource) {
             $$parsedSource["states"] = $$createField2_0($$parsedSource["states"]);
@@ -561,7 +652,7 @@ export class WindowsChangedEvent {
      * Creates a new WindowsChangedEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowsChangedEvent {
-        const $$createField0_0 = $$createType3;
+        const $$createField0_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("windows" in $$parsedSource) {
             $$parsedSource["windows"] = $$createField0_0($$parsedSource["windows"]);
@@ -572,6 +663,8 @@ export class WindowsChangedEvent {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Map($Create.Any, $Create.Any);
-const $$createType2 = Info.createFrom;
-const $$createType3 = $Create.Array($$createType2);
+const $$createType1 = FileFilter.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = Info.createFrom;
+const $$createType5 = $Create.Array($$createType4);

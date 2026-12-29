@@ -40,6 +40,8 @@ type TelemetryBinding struct {
 	plugins pluginCache
 	// slowness takes the captures of Report slowness (WireSlowness); nil until set.
 	slowness atomic.Pointer[capture.Service]
+	// sharing is what GetSharing answers (WireSharing).
+	sharing Sharing
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
@@ -54,6 +56,7 @@ func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 		pageName:    frontendPageName,
 		plugins:     pluginCache{source: nil, mu: sync.Mutex{}, entries: nil},
 		slowness:    atomic.Pointer[capture.Service]{},
+		sharing:     Sharing{Telemetry: false, Reports: false},
 	}
 }
 

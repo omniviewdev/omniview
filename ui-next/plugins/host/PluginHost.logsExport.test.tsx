@@ -11,7 +11,7 @@ import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';
 
-// Where the host saves the log a person exports (LOGS-MS 4.5): the window decides the route. The native window has a save dialog and a write of a whole file (`AppService.SaveFileDialog`, `WriteFileContent`, bound by the runtime), and the
+// Where the host saves the log a person exports (LOGS-MS 4.5): the window decides the route. The native window has a save dialog and a write of a whole file (`window.SaveService`'s `SaveFileDialog` and `WriteFileContent`, bound by the runtime), and the
 // web view of that window handles no download by itself, so an anchor that carries a name would save nothing there; a browser that serves the app (server mode) saves a download. The runtime's two calls are the test's.
 
 const world = vi.hoisted(() => ({

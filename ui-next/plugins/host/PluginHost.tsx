@@ -5155,7 +5155,7 @@ function panelBodyOf(
 }
 
 /**
- * Where the window saves the log a person exports from the Logs tool (LOGS-MS 4.5). The native window has the host's save dialog and its write of a whole file (`AppService.SaveFileDialog`, `WriteFileContent`, bound by the runtime), and the web view of
+ * Where the window saves the log a person exports from the Logs tool (LOGS-MS 4.5). The native window has the host's save dialog and its write of a whole file (`window.SaveService`'s `SaveFileDialog` and `WriteFileContent`, bound by the runtime), and the web view of
  * that window handles no download by itself, so an anchor that carries a name would save nothing there; a browser that serves the app (server mode) saves a download, and is denied the dialog and the write, which are the host's own authority
  * (`main_audit_policy_test.go`). `shell/panel/logs/save.ts` says what each route does and why the native one is bounded.
  */
