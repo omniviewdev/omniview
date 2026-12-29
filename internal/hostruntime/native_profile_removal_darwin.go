@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,11 +16,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"golang.org/x/sys/unix"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/internal/instance"
 )
 
 // HandleNativeProfileRemoval dispatches the hidden removal command before normal
@@ -98,7 +100,7 @@ func HandleNativeProfileRemoval(args []string) (bool, int) {
 	}
 	select {
 	case err := <-result:
-		if err == context.DeadlineExceeded {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return fail(7, "native profile removal: callback deadline exceeded; no cleanup success recorded")
 		}
 		return true, 0

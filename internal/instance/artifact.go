@@ -255,7 +255,7 @@ func RecordBuiltArtifactAtHome(
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer func() { _ = release() }()
 	dir, err := artifactDirectoryAtHome(home, workspace)
 	if err != nil {
 		return err

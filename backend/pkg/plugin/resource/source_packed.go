@@ -406,7 +406,8 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 		}
 		children = rest
 		var next sourceFieldMask
-		data, extra, selected := child.data, 0, true
+		data, extra := child.data, 0
+		var selected bool
 		if value.tag == packedMapTag {
 			key, entry, entryErr := d.entry(data)
 			if entryErr != nil {

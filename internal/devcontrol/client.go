@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
@@ -125,7 +127,8 @@ func (c *Client) Wait(ctx context.Context, operationID string, timeout time.Dura
 				continue
 			}
 			if response.OperationID == "" {
-				if e, ok := err.(*devcontract.Error); ok {
+				var e *devcontract.Error
+				if errors.As(err, &e) {
 					last.Error = e
 				}
 				return last, err

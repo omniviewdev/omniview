@@ -316,7 +316,7 @@ func (pm *pluginManager) beginUninstallDisposal(recovery *uninstallRecovery) (er
 // owes, is removed. An error from finish keeps the marker, so the uninstall is
 // retried, also after a restart, until finish succeeds.
 func (pm *pluginManager) removeUninstallRecovery(recovery *uninstallRecovery, finish func() error) error {
-	canonical, staged, err := pm.locateUninstallRecovery(recovery)
+	canonical, _, err := pm.locateUninstallRecovery(recovery)
 	if err != nil {
 		return err
 	}
@@ -326,7 +326,8 @@ func (pm *pluginManager) removeUninstallRecovery(recovery *uninstallRecovery, fi
 	if err = pm.beginUninstallDisposal(recovery); err != nil {
 		return err
 	}
-	if _, staged, err = pm.locateUninstallRecovery(recovery); err != nil {
+	_, staged, err := pm.locateUninstallRecovery(recovery)
+	if err != nil {
 		return err
 	}
 	if staged {

@@ -221,7 +221,8 @@ func (c *ProcessBridgeClient) Start(ctx context.Context, start ProcessStart) (*R
 	if response.Error != nil && errors.Is(err, response.Error) && response.refusedStart() {
 		return nil, &ProcessStartRefusalError{cause: response.Error}
 	}
-	if typed, ok := err.(*devcontract.Error); ok && (typed.Code == "timeout" || typed.Code == "process_bridge_unreachable") {
+	var typed *devcontract.Error
+	if errors.As(err, &typed) && (typed.Code == "timeout" || typed.Code == "process_bridge_unreachable") {
 		reconcile, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		response, err = c.call(reconcile, ProcessRequest{Operation: "start", Start: &start})
 		cancel()

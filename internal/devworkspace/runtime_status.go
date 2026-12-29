@@ -93,7 +93,7 @@ func observeCheckoutChanges(ctx context.Context, directory string, pending *chec
 	// cannot be confused with the boundary before the binary diff.
 	for _, part := range []string{"checkout-v2", state.Commit, strings.Join(changes, "\x00"), diff} {
 		fmt.Fprintf(hash, "%d\x00", len(part))
-		io.WriteString(hash, part)
+		_, _ = io.WriteString(hash, part) // A hash does not fail.
 	}
 	sort.Strings(untracked)
 	for _, name := range untracked {

@@ -54,7 +54,8 @@ func checkPublicationHead(ctx context.Context, entry *outputEntry, state publica
 func inspectPublication(ctx context.Context, entry *outputEntry) (result publicationInspection, resultErr error) {
 	defer func() {
 		if resultErr != nil {
-			if _, ok := resultErr.(*Conflict); !ok {
+			var conflicted *Conflict
+			if !errors.As(resultErr, &conflicted) {
 				resultErr = entryConflict(entry, "publication", result.current, resultErr)
 			}
 		}

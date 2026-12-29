@@ -40,8 +40,8 @@ import {
   SCHEMA,
   typeStateLabel,
 } from '../words';
-import { Recording, RecordingStatus } from './Explorer';
 import { Marks } from './Marks';
+import { Recording, RecordingStatus } from './Recording';
 import styles from './Page.module.css';
 
 // The first open of Explore: the map of the kinds of a connection on the canvas, and in the pane beside it the card of the connection (nothing chosen) or of the kind that is chosen on the map. Every value comes from `core/schema.ts`; a choice is a call on the model.

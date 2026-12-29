@@ -255,7 +255,7 @@ func (t *PIDTracker) replaceFile(target string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer t.stateRoot.Remove(name)
+	defer func() { _ = t.stateRoot.Remove(name) }()
 	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
 	}

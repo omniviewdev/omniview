@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -172,7 +173,10 @@ func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 	inst.goWatcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	if err := inst.goWatcher.Start(); err != nil {
 		if inst.vite != nil {
-			inst.vite.Stop()
+			if stopErr := inst.vite.Stop(); stopErr != nil {
+				inst.logger.Warnw(context.Background(), "cannot stop Vite after the Go watcher failed to start", "error.type", telemetryutil.ErrorClass(stopErr))
+				inst.logger.Debugw(context.Background(), "cannot stop Vite after the Go watcher failed to start", "error", stopErr)
+			}
 		}
 		inst.setGoStatus(DevProcessStatusError)
 		inst.setLastError(err.Error())

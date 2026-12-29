@@ -139,7 +139,7 @@ func makeWritable(root string) {
 		}
 		if entry != nil && entry.IsDir() && err != nil {
 			_ = os.Chmod(path, 0o700)
-			return nil
+			return nil //nolint:nilerr // the directory is made writable, so the walk goes on
 		}
 		if err == nil {
 			_ = os.Chmod(path, 0o700)
