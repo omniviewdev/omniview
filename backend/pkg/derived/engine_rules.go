@@ -35,7 +35,7 @@ type typeEntry struct {
 
 func (t *typeEntry) hasIcon() bool { return t.style.Icon != "" || t.asset != nil }
 
-// typeInfo is a resource type the store knows: from a catalog or an entity.
+// typeInfo is a resource type the store knows: from a catalog, an entity or a pack that names it.
 type typeInfo struct {
 	provider  string
 	typ       string
@@ -45,6 +45,8 @@ type typeInfo struct {
 	dims      []string
 	parts     []string
 	style     *VisualStyle
+	// met says that a catalog or an entity told of the type. One that only a pack names is styled and nothing else.
+	met bool
 	// declared says that a catalog told of the type, and history is its rule of what may be said of its labels.
 	declared bool
 	history  *resourcev2.HistoryPolicy
@@ -367,7 +369,9 @@ func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	e.graphHints = graphs
 	if !sameDefaults {
 		e.entries = entries
+		e.indexTypeEntries()
 		clear(e.defaults)
+		e.forgetUnnamedTypes()
 	}
 	for _, info := range e.sortedKnown() {
 		if !sameDefaults || graphs[info.provider] != previous[info.provider] {
@@ -377,10 +381,47 @@ func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	if sameDefaults {
 		return // Graph-only changes never invalidate entity bindings.
 	}
+	// Each type that a pack names exactly is known, so that a window draws it before any catalog or entity told of it.
+	for key := range e.exact {
+		e.addType(key.provider, key.typ)
+	}
 	for _, members := range e.byType {
 		for n := range members {
-			if n.style != nil {
+			// A described thing answers with its type's default, which may only now exist.
+			if n.style != nil || n.described {
 				e.enqueue(n, flagDirty)
+			}
+		}
+	}
+}
+
+// indexTypeEntries lets the default of a type be merged without a look at the entries of every other type.
+func (e *Engine) indexTypeEntries() {
+	e.exact, e.wide = make(map[typeKey][]*typeEntry, len(e.entries)), nil
+	for i := range e.entries {
+		entry := &e.entries[i]
+		if entry.spec == specExact {
+			key := typeKey{provider: entry.provider, typ: entry.pattern, part: ""}
+			e.exact[key] = append(e.exact[key], entry)
+		} else {
+			e.wide = append(e.wide, entry)
+		}
+	}
+}
+
+// forgetUnnamedTypes drops the types that only a pack named and none names any more, and tells the windows that their
+// styles are gone. The caller holds e.mu for writing.
+func (e *Engine) forgetUnnamedTypes() {
+	for key, info := range e.known {
+		if info.met || e.exact[key] != nil {
+			continue
+		}
+		delete(e.known, key)
+		delete(e.typeKeys, info.visualKey)
+		if info.style != nil {
+			e.styles.release(info.style)
+			if e.sink != nil {
+				e.sink.Changed(sharedChange(info.visualKey, nil))
 			}
 		}
 	}
@@ -392,20 +433,16 @@ func (e *Engine) defaultFor(provider, typ string) *typeDefault {
 	if held, ok := e.defaults[key]; ok {
 		return held
 	}
-	out := mergeDefaults(e.entries, provider, typ)
+	out := mergeDefaults(e.exact[key], e.wide, provider, typ)
 	e.defaults[key] = out
 	return out
 }
 
 // mergeDefaults takes each property from the best entry that covers the type
 // and sets it; nil when no entry sets anything.
-func mergeDefaults(entries []typeEntry, provider, typ string) *typeDefault {
+func mergeDefaults(exact, wide []*typeEntry, provider, typ string) *typeDefault {
 	var icon, tone, identity *typeEntry
-	for i := range entries {
-		entry := &entries[i]
-		if entry.provider != provider || !matchesPattern(entry.pattern, typ) {
-			continue
-		}
+	take := func(entry *typeEntry) {
 		if entry.hasIcon() && betterEntry(entry, icon) {
 			icon = entry
 		}
@@ -414,6 +451,14 @@ func mergeDefaults(entries []typeEntry, provider, typ string) *typeDefault {
 		}
 		if entry.style.Identity != "" && betterEntry(entry, identity) {
 			identity = entry
+		}
+	}
+	for _, entry := range exact {
+		take(entry)
+	}
+	for _, entry := range wide {
+		if entry.provider == provider && matchesPattern(entry.pattern, typ) {
+			take(entry)
 		}
 	}
 	if icon == nil && tone == nil && identity == nil {
@@ -445,12 +490,19 @@ func betterEntry(a, b *typeEntry) bool {
 	return a.index < b.index
 }
 
+// knowType records that a catalog or an entity told of a type. The caller holds e.mu for writing.
 func (e *Engine) knowType(provider, typ string) *typeInfo {
+	info := e.addType(provider, typ)
+	info.met = true
+	return info
+}
+
+func (e *Engine) addType(provider, typ string) *typeInfo {
 	key := typeKey{provider: provider, typ: typ, part: ""}
 	if info := e.known[key]; info != nil {
 		return info
 	}
-	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil, declared: false, history: nil}
+	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil, met: false, declared: false, history: nil}
 	e.known[key] = info
 	e.typeKeys[info.visualKey] = info
 	e.refreshTypeStyle(info, nil)

@@ -1099,6 +1099,7 @@ export type DataViewState = {
     readonly title?: string | undefined;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
+    readonly busy?: boolean | undefined;
 } | {
     readonly kind: 'no-match';
     readonly title?: string | undefined;
@@ -1456,6 +1457,7 @@ export function EmptyBody(input: {
     readonly title: string;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
+    readonly busy?: boolean | undefined;
 }): JSX.Element;
 
 // @public
@@ -1467,6 +1469,7 @@ export type EmptyStateProps = {
     readonly title: string;
     readonly hint?: string | undefined;
     readonly compact?: boolean | undefined;
+    readonly busy?: boolean | undefined;
     readonly action?: {
         readonly label: string;
         readonly icon?: IconName | undefined;
@@ -4592,7 +4595,7 @@ export type QuantityCell = {
     readonly unit: UnitId;
 };
 
-// @public
+// @public @deprecated
 export type QuickFilter = {
     readonly id: string;
     readonly label: string;
@@ -4600,10 +4603,10 @@ export type QuickFilter = {
     readonly tone?: ChipTone | undefined;
 };
 
-// @public
+// @public @deprecated
 export function QuickFilters(input: QuickFiltersProps): JSX.Element;
 
-// @public (undocumented)
+// @public @deprecated (undocumented)
 export type QuickFiltersProps = {
     readonly label: string;
     readonly total?: number | undefined;

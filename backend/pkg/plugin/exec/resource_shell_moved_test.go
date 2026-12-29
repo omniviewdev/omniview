@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -95,4 +96,95 @@ func TestAConnectionWhoseMoveWaitsGetsNoShell(t *testing.T) {
 
 	words = "" // the person answered
 	s.launch()
+}
+
+// A shell that is asked for while its plugin ends, as in an automatic update, would end with it: it is refused before the plugin hears of it.
+func TestAShellIsNotStartedWhileItsPluginEnds(t *testing.T) {
+	s := newShellTest(t)
+	ending := resourcev2.NewError("ENDING", "It is ending.")
+	s.ctrl.SetEnds(func(plugin, connection string) error {
+		require.Equal(t, [2]string{fixturePlugin, fixtureConnection}, [2]string{plugin, connection})
+		return ending
+	}, func() {})
+
+	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
+
+	require.ErrorIs(t, err, ending)
+	require.Nil(t, attachment)
+	require.Zero(t, s.p.creates)
+	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, ""))
+}
+
+// On a slow cluster a shell takes long to start. An end of the plugin would cut it off, so it counts from the start, and its failure is told.
+func TestAShellThatStillStartsIsCounted(t *testing.T) {
+	s := newShellTest(t)
+	counted := make(chan int, 4)
+	s.ctrl.SetEnds(func(string, string) error { return nil }, func() { counted <- s.ctrl.CountSessions(fixturePlugin, "") })
+	starting := 0
+	s.p.attachHook = func(session *sdkexec.Session) {
+		starting = s.ctrl.CountSessions(fixturePlugin, "")
+		session.Attached = false // It does not start after all.
+	}
+
+	_, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
+
+	require.Error(t, err)
+	require.Equal(t, 1, starting)
+	require.Equal(t, 1, <-counted)
+	select {
+	case left := <-counted:
+		require.Zero(t, left)
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody was told that it did not start")
+	}
+}
+
+// The host asks the cluster for the pod before it makes the shell. On a slow cluster that is what takes long, and it counts as well.
+func TestAShellCountsWhileItsPodIsLookedUp(t *testing.T) {
+	for name, found := range map[string]bool{"found": true, "not found": false} {
+		t.Run(name, func(t *testing.T) {
+			s := newShellTest(t)
+			told := make(chan int, 4)
+			s.ctrl.SetEnds(func(string, string) error { return nil }, func() { told <- s.ctrl.CountSessions(fixturePlugin, "") })
+			looking := 0
+			s.r.admitting = func() {
+				looking = s.ctrl.CountSessions(fixturePlugin, fixtureConnection)
+				s.r.rootCurrent = found
+			}
+
+			_, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
+
+			require.Equal(t, found, err == nil)
+			require.Equal(t, 1, looking)
+			require.Equal(t, 1, <-told)
+			if found {
+				require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, ""), "it counts once")
+				return
+			}
+			select {
+			case left := <-told:
+				require.Zero(t, left)
+			case <-time.After(5 * time.Second):
+				t.Fatal("nobody was told that it did not start")
+			}
+		})
+	}
+}
+
+// What waits for the shells of a plugin to end is told when one opens and when it ended, each once it is counted so.
+func TestTheStartAndTheEndOfAShellAreTold(t *testing.T) {
+	s := newShellTest(t)
+	counted := make(chan int, 4)
+	s.ctrl.SetEnds(func(string, string) error { return nil }, func() { counted <- s.ctrl.CountSessions(fixturePlugin, "") })
+	attachment := s.launch()
+	require.Equal(t, 1, <-counted, "what waits says for how many")
+
+	require.NoError(t, s.w.CloseResourceShell(s.ctx, s.id, attachment.Attachment))
+
+	select {
+	case left := <-counted:
+		require.Zero(t, left)
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody was told")
+	}
 }

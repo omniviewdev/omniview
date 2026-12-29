@@ -1,4 +1,13 @@
-import { Button, IconButton, KeyValue, QuickFilters, SearchField, SectionCard, SectionPart, TagList } from '@omniviewdev/kit';
+import {
+  Button,
+  IconButton,
+  KeyValue,
+  SearchField,
+  SectionCard,
+  SectionPart,
+  Select,
+  TagList,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './SectionCard.examples.module.css';
 
@@ -46,14 +55,15 @@ const SETTINGS = [
 ];
 
 const SOURCES = [
-  { id: 'defaults', label: 'defaults', count: 2 },
-  { id: 'inline', label: 'Inline', count: 6 },
-  { id: 'file', label: 'app-settings.yaml', count: 1 },
+  { value: 'all', label: 'All sources (9)' },
+  { value: 'defaults', label: 'defaults (2)' },
+  { value: 'inline', label: 'Inline (6)' },
+  { value: 'file', label: 'app-settings.yaml (1)' },
 ];
 
 function SearchableSettings() {
   const [query, setQuery] = useState('');
-  const [source, setSource] = useState<string | null>(null);
+  const [source, setSource] = useState('all');
   return (
     <SectionCard
       title="Settings"
@@ -61,7 +71,13 @@ function SearchableSettings() {
       actions={
         <>
           <SearchField label="Search settings" size="row" value={query} onValueChange={setQuery} />
-          <QuickFilters compact label="Source" total={9} filters={SOURCES} selected={source} onSelect={setSource} />
+          <Select
+            label="Source"
+            width="normal"
+            value={source}
+            options={SOURCES}
+            onValueChange={setSource}
+          />
         </>
       }
     >
@@ -74,7 +90,9 @@ function SearchableSettings() {
           </tr>
         </thead>
         <tbody>
-          {SETTINGS.filter((setting) => setting.name.toLowerCase().includes(query.toLowerCase())).map((setting) => (
+          {SETTINGS.filter((setting) =>
+            setting.name.toLowerCase().includes(query.toLowerCase()),
+          ).map((setting) => (
             <tr key={setting.name}>
               <td>{setting.name}</td>
               <td>{setting.value}</td>
@@ -87,14 +105,14 @@ function SearchableSettings() {
   );
 }
 
-/** The search and the filter of a section sit on its heading line, at the end of the lane, both of the row size: the lane keeps its height. The filter is one button that opens a menu, in place of a strip of chips. */
+/** The search and the filter of a section sit on its heading line, at the end of the lane: a search of the row size and a choice of one source. */
 export const WithSearchAndFilter = () => (
   <div className={styles.full}>
     <SearchableSettings />
   </div>
 );
 
-/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end. */
+/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end, one under the other where they do not fit side by side. */
 export const WithSearchAndFilterNarrow = () => (
   <div className={styles.narrow}>
     <SearchableSettings />
@@ -119,7 +137,8 @@ export const PaddedBody = () => (
 /** Text in a padded body. */
 export const PaddedText = () => (
   <SectionCard title="Description" pad>
-    Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.
+    Receives orders from the storefront, checks stock with the inventory service and hands paid
+    orders to fulfilment.
   </SectionCard>
 );
 

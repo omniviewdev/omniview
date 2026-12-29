@@ -2069,6 +2069,21 @@ async function checkProviders(page, base, engine) {
   const mod = mac ? 'Meta' : 'Control';
   const dialog = page.getByRole('dialog', { name: 'Search' });
   const rows = (plugin, provider = '') => dialog.locator(`[data-palette-row^="${plugin}:${provider}"]`);
+  /**
+   * The first quick row of a plugin that can be used. What a plugin answered for the letters before stays drawn, greyed, until it answers what is typed now, and a key pressed on a greyed row opens nothing: on a slow
+   * machine a word is typed slower than the palette waits for the next letter, so a row that is only drawn may be one of those.
+   */
+  const answered = async (plugin, word) => {
+    const row = dialog.locator(`[data-palette-row^="${plugin}:quick|"]:not([aria-disabled="true"])`).first();
+    try {
+      await row.waitFor();
+    } catch (cause) {
+      const stood = (await rows(plugin, 'quick|').count()) > 0 ? 'stayed greyed' : 'was not drawn';
+      throw new Error(`${engine}: the row for '${word}' ${stood}: its plugin did not answer`, { cause });
+    }
+
+    return row;
+  };
   const strip = () => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
   const shot = async (state) => {
     if (process.env.SHOTS === undefined) return;
@@ -2099,8 +2114,8 @@ async function checkProviders(page, base, engine) {
   // What the fast providers answered is drawn while the slow ones are out, and the band says that two plugins are still searched.
   await ask('orders');
   const drawn = () => page.evaluate(() => [...document.querySelectorAll('dialog[open] [data-palette-row^="fixture-"]')].map((row) => row.getAttribute('data-palette-row').split('|item:')[0].split('|')[0]));
-  await rows('fixture-a-ok', 'quick|').first().waitFor();
-  await rows('fixture-b-dup', 'quick|').first().waitFor();
+  await answered('fixture-a-ok', 'orders');
+  await answered('fixture-b-dup', 'orders');
   assert.deepEqual(await drawn(), ['fixture-a-ok:quick', 'fixture-b-dup:quick'], `${engine}: what has answered is drawn, in the rail's order, and nothing of what has not`);
   await dialog.locator('[data-palette-part="band"]').getByText('Searching 2 plugins…').waitFor();
   const first = dialog.getByRole('option').first();
@@ -2148,14 +2163,13 @@ async function checkProviders(page, base, engine) {
 
   // Command Enter opens a background tab, and the tab on screen stays; Option Enter opens here: the tab on screen goes to the other plugin's page; Command Shift Enter opens a new tab and shows it.
   await ask('ledger');
-  await rows('fixture-a-ok', 'quick|').first().waitFor();
+  await answered('fixture-a-ok', 'ledger');
   await page.keyboard.press(`${mod}+Enter`);
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await strip().count(), 2, `${engine}: a background tab opened`);
   assert.equal(await strip().first().getAttribute('aria-selected'), 'true', `${engine}: and the tab on screen stayed`);
   await ask('vault');
-  const copy = rows('fixture-b-dup', 'quick|').first();
-  await copy.waitFor();
+  const copy = await answered('fixture-b-dup', 'vault');
   await copy.hover();
   assert.equal(await copy.getAttribute('aria-selected'), 'true', `${engine}: the pointer moved the active row onto the other plugin's row`);
   await page.keyboard.press('Alt+Enter');
@@ -2163,7 +2177,7 @@ async function checkProviders(page, base, engine) {
   await page.getByRole('heading', { level: 1, name: 'vault-keeper' }).waitFor({ timeout: 15_000 });
   assert.equal(await strip().count(), 2, `${engine}: here opened no tab: the tab on screen went to the other plugin's page`);
   await ask('ghost');
-  await rows('fixture-a-ok', 'quick|').first().waitFor();
+  await answered('fixture-a-ok', 'ghost');
   await page.keyboard.press(`${mod}+Shift+Enter`);
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await strip().count(), 3, `${engine}: a new tab opened`);
@@ -2171,7 +2185,7 @@ async function checkProviders(page, base, engine) {
 
   // A plugin's command, from its match provider: it runs with the argument its row carried and the panel handle the host gave the plugin, and the palette closes.
   await ask('reset fixture');
-  const reset = dialog.getByRole('option', { name: 'Command: Reset fixture counters, Command' }).first();
+  const reset = dialog.getByRole('option', { name: 'Command: Reset fixture counters, Command', disabled: false }).first();
   await reset.waitFor();
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'detached' });
@@ -10380,6 +10394,8 @@ async function checkTerminalTakeover(browser, getHost, restart, engine, work) {
   const restartedAt = Date.now();
   await open(d, base());
   assertPanelBack(await panelBack(d, true, restartedAt), true, engine, 'after the host restarted');
+  // The saved tab says ended before the host has said anything: what is asserted below is of the page once the list of its terminals is answered.
+  await waitUntil('the host to answer the page\'s list of its terminals', async () => fourth.wire.of('ListChannelTerminals').length > 0 && fourth.wire.of('ListChannelTerminals').every((call) => call.answered), 30_000);
   const ended = await watchPanelUntil(d, (state) => state.tabs.length === 1 && state.tabs[0] === `${kept.names[0]}, ended` && state.gone, 60_000, restartedAt);
   assert.ok(ended.ok, `${engine}: after the host restarted the tab of the terminal is ended and says that the earlier output is gone within 60 s: ${timelineOf(ended.seen)}`);
   assert.deepEqual(await terminalIds(base()), [], `${engine}: the restarted host holds no terminal, and the page started none`);
@@ -15511,7 +15527,7 @@ async function checkExtensions(browser, engine, binary, work) {
     // What a control hides is found by its attributes: a role finds nothing once the element is out of the accessibility tree, and the control puts it back.
     const listingBox = page.locator('[role="region"][aria-label="Extensions"]');
     await listing.waitFor({ timeout: 30_000 });
-    const searchBox = page.getByRole('searchbox', { name: 'Search extensions' });
+    const searchBox = page.getByRole('searchbox', { name: 'Search Extensions' });
     const pageRows = async () => (await listing.locator('tbody tr[data-ov-index]').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
     const narrow = async (query, word) => {
       await searchBox.fill(query);

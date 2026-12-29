@@ -50,7 +50,7 @@ const PLATFORM = platformOf(navigator);
 
 /** Why Open is refused on a row whose start is under way: said on the item itself, where the person looks, and not by an item that does nothing. */
 const STILL_CONNECTING = 'This connection is still connecting. Open it when it has connected.';
-const COPY_FAILED = 'Couldn\'t copy the name. The clipboard isn\'t available here.';
+const COPY_FAILED = "Couldn't copy the name. The clipboard isn't available here.";
 
 type HomeContentProps = {
   /** The window's plugin store: the plugins Home offers and the connections of the ones that contribute. */
@@ -74,36 +74,55 @@ type HomeContentProps = {
  *
  * THE HANDLERS ARE THE SAME BETWEEN RENDERS (`useCallback`), as Home's rows are drawn again when one changes (`Home.tsx`, WHAT IT COSTS).
  */
-export function HomeContent({ plugins, connections, empty, onOpenPlugin, problems }: HomeContentProps) {
+export function HomeContent({
+  plugins,
+  connections,
+  empty,
+  onOpenPlugin,
+  problems,
+}: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const source = connections?.store ?? NO_CONNECTIONS;
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const lately = connections?.recents ?? NO_RECENTS;
   const used = useSyncExternalStore(lately.subscribe, lately.getSnapshot);
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
-  const model = useMemo(() => homeConnectionsOf(entries, state.connections, used), [entries, state.connections, used]);
+  const model = useMemo(
+    () => homeConnectionsOf(entries, state.connections, used),
+    [entries, state.connections, used],
+  );
   const host = problems?.host;
-  const some = useSyncExternalStore(host?.subscribe ?? unsubscribed, () => host?.getSnapshot().resolved);
+  const some = useSyncExternalStore(
+    host?.subscribe ?? unsubscribed,
+    () => host?.getSnapshot().resolved,
+  );
   // The section's code comes when there is something to say. One that does not arrive leaves Home as it is, and is asked for again.
   const [Card, setCard] = useState<typeof HomeResolved>();
   useEffect(() => {
     if (some) {
-      import('../problems/HomeResolved').then((module) => {
-        const { default: card } = module;
-        setCard(() => card);
-      }).catch(() => undefined);
+      import('../problems/HomeResolved')
+        .then((module) => {
+          const { default: card } = module;
+          setCard(() => card);
+        })
+        .catch(() => undefined);
     }
   }, [some]);
   // The same for what was left open. The list is read while Home is on screen; with nothing in it no code of the section is asked for.
   const left = problems?.leftOpen;
-  const anyLeft = useSyncExternalStore(left?.list.subscribe ?? unsubscribed, left === undefined ? noneLeft : () => left.list.getSnapshot().length > 0);
+  const anyLeft = useSyncExternalStore(
+    left?.list.subscribe ?? unsubscribed,
+    left === undefined ? noneLeft : () => left.list.getSnapshot().length > 0,
+  );
   const [LeftCard, setLeftCard] = useState<typeof HomeLeftOpen>();
   useEffect(() => {
     if (anyLeft) {
-      import('../leftopen/HomeLeftOpen').then((module) => {
-        const { default: card } = module;
-        setLeftCard(() => card);
-      }).catch(() => undefined);
+      import('../leftopen/HomeLeftOpen')
+        .then((module) => {
+          const { default: card } = module;
+          setLeftCard(() => card);
+        })
+        .catch(() => undefined);
     }
   }, [anyLeft]);
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
@@ -120,13 +139,19 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
     },
     [go],
   );
-  const signIn = useCallback((plugin: string, key: string): void => {
-    // A start never rejects: why it failed is what the row then says.
-    void connections?.store.startOver(plugin, key);
-  }, [connections]);
-  const cancel = useCallback((plugin: string, key: string): void => {
-    void connections?.store.cancel(plugin, key);
-  }, [connections]);
+  const signIn = useCallback(
+    (plugin: string, key: string): void => {
+      // A start never rejects: why it failed is what the row then says.
+      void connections?.store.startOver(plugin, key);
+    },
+    [connections],
+  );
+  const cancel = useCallback(
+    (plugin: string, key: string): void => {
+      void connections?.store.cancel(plugin, key);
+    },
+    [connections],
+  );
   const retry = useCallback((): void => {
     void connections?.store.refresh();
   }, [connections]);
@@ -170,7 +195,13 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
   };
 
   // The connections whose start is under way: what the items of an open menu depend on. A start that begins or ends puts an open menu away; any other change of a connection leaves it where it is.
-  const starting = useMemo(() => JSON.stringify([...model.rows.values()].filter((row) => row.busy === true).map((row) => row.id)), [model]);
+  const starting = useMemo(
+    () =>
+      JSON.stringify(
+        [...model.rows.values()].filter((row) => row.busy === true).map((row) => row.id),
+      ),
+    [model],
+  );
   const menu = useMenu((contextKey) => {
     const row = contextKey === undefined ? undefined : model.rows.get(contextKey);
     return row === undefined ? undefined : itemsOf(row);
@@ -182,6 +213,7 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       recent={model.recent}
       groups={model.groups}
       connections={state.loaded ? (state.failed ? 'failed' : 'ready') : 'loading'}
+      reading={state.reading !== undefined}
       empty={empty}
       menu={menu}
       announcement={said}
@@ -190,19 +222,38 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       onSignIn={signIn}
       onCancel={cancel}
       onRetry={retry}
-      leftOpen={anyLeft && LeftCard && (
-        <PlacementBoundary placement="Home's left open" fallback={() => null}>
-          <LeftCard {...left!} open={problems!.open} />
-        </PlacementBoundary>
-      )}
+      leftOpen={
+        anyLeft &&
+        LeftCard && (
+          <PlacementBoundary placement="Home's left open" fallback={() => null}>
+            <LeftCard {...left!} open={problems!.open} />
+          </PlacementBoundary>
+        )
+      }
       resolved={some && Card && <Card problems={problems!} />}
     />
   );
 }
 
 function HomePage({ plugins, connections, openPlugin, problems }: HostPageProps) {
-  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} problems={problems} />;
+  return (
+    <HomeContent
+      plugins={plugins}
+      connections={connections}
+      empty={false}
+      onOpenPlugin={openPlugin}
+      problems={problems}
+    />
+  );
 }
 
 /** The Home page, registered with the window's host pages (`PluginHost.tsx`). */
-export const homePage: HostPageDefinition = { id: HOME_PAGE_ID, title: 'Home', icon: 'house', singleton: false, reuse: true, layout: 'frame', Page: HomePage };
+export const homePage: HostPageDefinition = {
+  id: HOME_PAGE_ID,
+  title: 'Home',
+  icon: 'house',
+  singleton: false,
+  reuse: true,
+  layout: 'frame',
+  Page: HomePage,
+};

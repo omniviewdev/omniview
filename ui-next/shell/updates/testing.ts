@@ -34,6 +34,7 @@ export const gadgetUpdate = {
   release: { version: '1.2.0', previousRevision: 'r1' },
   waitsFor: 0,
   waitsForTabs: 0,
+  waitsForOthers: '',
 };
 
 export type FakeHost = ReturnType<typeof fakeHost>;

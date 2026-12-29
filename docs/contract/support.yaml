@@ -1,7 +1,7 @@
 # Supported hosts and first-party plugins: the one place "supported" is defined.
 # Read by the compatibility matrix (K7) and by `ov plugin check --host` to find
 # the host indexes to verify against. Every host release commit updates it.
-# Refs and SDK pins below were read on 2026-12-27; later phases keep them current.
+# Refs and SDK pins below were read on 2026-12-28; later phases keep them current.
 #
 # `blocks` names what a red matrix cell in that host column stops (plan 11, Q12):
 #   host-release    a host release cannot ship
@@ -10,26 +10,26 @@
 hosts:
   - id: latest-stable
     channel: stable
-    ref: v0.37.0
+    ref: v0.37.1
     # The tag goes on the commit that holds this file, so it has no commit to name yet.
     plugin_sdk: v0.86.0
     blocks: [plugin-release]
   - id: previous-stable
     channel: stable
-    ref: v0.36.0
-    commit: 7e0247389
-    plugin_sdk: v0.20.0
+    ref: v0.37.0
+    commit: c831d7a8e
+    plugin_sdk: v0.86.0
     blocks: []
   - id: feature-channel
     channel: feature-ui-next
     ref: feature/ui-next
-    commit: 763f6effe
+    commit: afab88279
     plugin_sdk: v0.86.0
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly
     ref: main
-    commit: 763f6effe
+    commit: afab88279
     plugin_sdk: v0.86.0
     blocks: [host-release]
 
@@ -39,15 +39,15 @@ plugins:
   - id: kubernetes
     repo: omniviewdev/omniview-plugin-kubernetes
     latest_published:
-      version: 0.21.2
-      ref: v0.21.2
-      commit: 8989a05a7
-      plugin_sdk: v0.20.0
+      version: 0.22.0
+      ref: v0.22.0
+      commit: 6a63a6477
+      plugin_sdk: v0.85.0
     branch_head:
       branch: feature/ui-next
-      version: 0.21.2
-      commit: 09e3ca673
-      plugin_sdk: v0.82.0
+      version: 0.22.0
+      commit: 99ed6a6cf
+      plugin_sdk: v0.85.0
   - id: aws
     repo: omniviewdev/omniview-plugin-aws
     latest_published:
@@ -58,7 +58,7 @@ plugins:
     branch_head:
       branch: main
       version: 0.1.4
-      commit: a4979e437
+      commit: 0c9d0d199
       plugin_sdk: v0.82.0
   - id: vault
     repo: omniviewdev/omniview-plugin-vault

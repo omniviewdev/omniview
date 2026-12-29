@@ -13,6 +13,9 @@ import (
 // texts. The thing is held as an entity of its type while a window watches the key, so the person's rules, the packs and
 // the artwork apply to it as they do to a real one, and follow their changes. It has no name, no labels and no lineage.
 //
+// With no facts (`?{}`) the key means some object of the type, and is answered with the type's default. With facts it is
+// one particular thing, which only a rule, its logo or an owner styles: the page draws its own fallback for the rest.
+//
 // The facts are a page's words. They can name an artwork address, so that address passes every check that one of a
 // resource passes (visualassets), it is asked for only behind the same switch, and only for a provider that a plugin of
 // this host brought.
@@ -40,7 +43,7 @@ func parseDescribed(key string) (string, string, *FactSet, bool) {
 		return "", "", nil, false
 	}
 	var given map[string]json.RawMessage
-	if json.Unmarshal([]byte(encoded), &given) != nil || len(given) == 0 || len(given) > maxDescribedFacts {
+	if json.Unmarshal([]byte(encoded), &given) != nil || given == nil || len(given) > maxDescribedFacts {
 		return "", "", nil, false
 	}
 	said := make(map[string]resourcev2.FactValue, len(given))

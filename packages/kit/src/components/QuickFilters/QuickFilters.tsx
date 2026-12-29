@@ -8,7 +8,10 @@ import { menuTrigger, useMenu } from '../Menu';
 import { RovingGroup } from '../RovingGroup';
 import styles from './QuickFilters.module.css';
 
-/** One state filter of a strip. */
+/**
+ * One state filter of a strip.
+ * @deprecated Goes with 0.38. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view.
+ */
 export type QuickFilter = {
   /** Identifies the filter to the caller: `onSelect` reports it, `selected` names it. */
   readonly id: string;
@@ -20,6 +23,7 @@ export type QuickFilter = {
   readonly tone?: ChipTone | undefined;
 };
 
+/** @deprecated Goes with 0.38. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view. */
 export type QuickFiltersProps = {
   /** The strip's accessible name: what the filters are about ("Item state"). */
   readonly label: string;
@@ -47,8 +51,17 @@ export type QuickFiltersProps = {
 const ALL = '\u0000all';
 const NOTHING = '\u0000nothing';
 
-function Strip({ label, total, filters, selected, narrowed = false, onSelect, ...rest }: QuickFiltersProps) {
-  const active = selected !== null && filters.some((filter) => filter.id === selected) ? selected : null;
+function Strip({
+  label,
+  total,
+  filters,
+  selected,
+  narrowed = false,
+  onSelect,
+  ...rest
+}: QuickFiltersProps) {
+  const active =
+    selected !== null && filters.some((filter) => filter.id === selected) ? selected : null;
 
   return (
     <RovingGroup {...dataAttributes(rest)} label={label} kind="row" gap={8} wrap align="center">
@@ -78,7 +91,15 @@ function Strip({ label, total, filters, selected, narrowed = false, onSelect, ..
   );
 }
 
-function Compact({ label, total, filters, selected, narrowed = false, onSelect, ...rest }: QuickFiltersProps) {
+function Compact({
+  label,
+  total,
+  filters,
+  selected,
+  narrowed = false,
+  onSelect,
+  ...rest
+}: QuickFiltersProps) {
   const chosen = selected === null ? undefined : filters.find((filter) => filter.id === selected);
   const shown = chosen?.label ?? 'All';
   const count = chosen === undefined ? total : chosen.count;
@@ -90,7 +111,10 @@ function Compact({ label, total, filters, selected, narrowed = false, onSelect, 
       onChange: (id) => {
         onSelect(id === ALL ? null : id);
       },
-      options: [{ id: ALL, label: 'All', count: total }, ...filters.map((filter) => ({ id: filter.id, label: filter.label, count: filter.count }))],
+      options: [
+        { id: ALL, label: 'All', count: total },
+        ...filters.map((filter) => ({ id: filter.id, label: filter.label, count: filter.count })),
+      ],
     },
   ]);
 
@@ -125,13 +149,39 @@ function Compact({ label, total, filters, selected, narrowed = false, onSelect, 
  * the user's words. It is one tab stop (Left and Right move, Home and End go to the ends). With `compact` it is one button instead, which says
  * the filter in force and opens a menu of them (see `compact`). Props are closed: no `className`, no `style`; `data-*` passes through (to the
  * strip, or to the button). The counts are the caller's: the strip prints them as they come and adds nothing up.
+ * @deprecated Goes with 0.38. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view.
  * @category Filters
  * @icon zap
  */
-export function QuickFilters({ label, total, filters, selected, narrowed, compact, onSelect, ...rest }: QuickFiltersProps) {
+export function QuickFilters({
+  label,
+  total,
+  filters,
+  selected,
+  narrowed,
+  compact,
+  onSelect,
+  ...rest
+}: QuickFiltersProps) {
   return compact === true ? (
-    <Compact label={label} total={total} filters={filters} selected={selected} narrowed={narrowed} onSelect={onSelect} {...dataAttributes(rest)} />
+    <Compact
+      label={label}
+      total={total}
+      filters={filters}
+      selected={selected}
+      narrowed={narrowed}
+      onSelect={onSelect}
+      {...dataAttributes(rest)}
+    />
   ) : (
-    <Strip label={label} total={total} filters={filters} selected={selected} narrowed={narrowed} onSelect={onSelect} {...dataAttributes(rest)} />
+    <Strip
+      label={label}
+      total={total}
+      filters={filters}
+      selected={selected}
+      narrowed={narrowed}
+      onSelect={onSelect}
+      {...dataAttributes(rest)}
+    />
   );
 }

@@ -883,18 +883,23 @@ async function scrollPart(env) {
       'page.scroll.pane',
       `Editor's ${at.rows} rows do not overflow the pane (${at.scrollHeight} in ${at.clientHeight}): the check needs a long page`,
     );
-    // A wheel over the page scrolls the page's pane, and the heading goes with the rows; the header and the navigation stay.
+    // A wheel over the page scrolls the page's pane, and the heading goes with the rows; the header and the navigation stay. An engine can animate the wheel
+    // (WebKit on Linux, about 200 ms), so the pane is read once it has gone as far as the check asks and stands still, not at its first movement.
     const centre = [at.content[0] + at.content[2] / 2, at.content[1] + at.content[3] / 2];
     await page.mouse.move(centre[0], centre[1]);
     await page.mouse.wheel(0, 300);
     await page
       .waitForFunction(
-        () => document.querySelector('[data-settings-part="content"]').scrollTop > 0,
+        () => {
+          const { scrollTop } = document.querySelector('[data-settings-part="content"]');
+          const rests = scrollTop > 100 && window.probeScrollTop === scrollTop;
+          window.probeScrollTop = scrollTop;
+          return rests;
+        },
         null,
-        { timeout: 2000 },
+        { polling: 100, timeout: 2000 },
       )
       .catch(() => undefined);
-    await sleep(150);
     const moved = await read();
     check(
       moved.top > 100,

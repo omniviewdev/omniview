@@ -57,7 +57,7 @@ func (c *controller) proveSignIn(pluginID, connectionID string) {
 
 func (c *controller) startTheOthers(quit context.Context, pluginID, provenID, key string) {
 	// The list may be older than the configuration it was read from, which is what says that a start asks nobody.
-	if _, err := c.loadConnections(invocation.HostContext(quit), pluginID, true); err != nil {
+	if _, err := c.loadConnections(invocation.HostContext(quit), pluginID, true, c.loadConfiguredConnections); err != nil {
 		telemetryutil.LogError(quit, c.logger, logging.LevelWarn, "connections were not read before the others of a sign-in", err, "pluginID", pluginID)
 		return
 	}

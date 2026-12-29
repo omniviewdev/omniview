@@ -13,12 +13,18 @@ import { SEARCH_DELAY_MS } from './useSearchDraft';
 const realSetTimeout = globalThis.setTimeout;
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // The page is plugin-agnostic, so the tests are too: invented items.
 type Item = { readonly key: string; readonly name: string; readonly state: string };
@@ -54,10 +60,17 @@ const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
   ...over,
 });
 
-const page = (over: Partial<ListSource<Item>> = {}, def: ListPageDefinition<Item> = definition) => <ListPage definition={def} source={source(over)} />;
+const page = (over: Partial<ListSource<Item>> = {}, def: ListPageDefinition<Item> = definition) => (
+  <ListPage definition={def} source={source(over)} />
+);
 
-const rowNames = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
-const footer = (container: HTMLElement) => container.querySelector('[data-ov-part="footer"]')?.textContent;
+const rowNames = () =>
+  within(screen.getByRole('table'))
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+const footer = (container: HTMLElement) =>
+  container.querySelector('[data-ov-part="footer"]')?.textContent;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -73,7 +86,8 @@ describe('ListPage: the composition', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const traceId = '0123456789abcdef0123456789abcdef';
     const retry = vi.fn();
-    const failed = (id: string) => page({ rows: [], state: { kind: 'failed', traceId: id, retry } });
+    const failed = (id: string) =>
+      page({ rows: [], state: { kind: 'failed', traceId: id, retry } });
     const { rerender } = render(failed(traceId));
     await user.click(screen.getByRole('button', { name: 'Copy trace ID' }));
     expect(await navigator.clipboard.readText()).toBe(traceId);
@@ -119,9 +133,18 @@ describe('ListPage: the composition', () => {
 
   it('draws the commands the definition gives, before the Refresh command', () => {
     const onSelect = vi.fn();
-    render(page({}, { ...definition, commands: { primary: { id: 'create', label: 'Create Item', onSelect } } }));
+    render(
+      page(
+        {},
+        { ...definition, commands: { primary: { id: 'create', label: 'Create Item', onSelect } } },
+      ),
+    );
     const lane = screen.getByRole('group', { name: 'Items commands' });
-    expect(within(lane).getAllByRole('button').map((button) => button.textContent)).toEqual(['Create Item', '']);
+    expect(
+      within(lane)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Create Item', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Create Item' }));
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
@@ -230,7 +253,10 @@ describe('ListPage: Clear filters (one, in the toolbar)', () => {
 describe('ListPage: the states of the body', () => {
   it('says it is loading, in a busy status, while the first rows are on their way, with a count of what is loaded', () => {
     const { container } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
-    expect(screen.getByRole('status', { name: 'Loading Items' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     expect(footer(container)).toBe('0 Items loaded');
   });
 
@@ -278,9 +304,15 @@ describe('ListPage: the states of the body', () => {
 
   it('is one alert, with the reason and the one Retry, and no footer, when a failure left no rows', () => {
     const retry = vi.fn();
-    const { container } = render(page({ rows: [], complete: false, state: { kind: 'failed', message: 'Nobody answered.', retry } }));
+    const { container } = render(
+      page({
+        rows: [],
+        complete: false,
+        state: { kind: 'failed', message: 'Nobody answered.', retry },
+      }),
+    );
     const alert = screen.getByRole('alert');
-    expect(within(alert).getByText('Couldn\'t load Items')).toBeInTheDocument();
+    expect(within(alert).getByText("Couldn't load Items")).toBeInTheDocument();
     expect(within(alert).getByText('Nobody answered.')).toBeInTheDocument();
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(retry).toHaveBeenCalledTimes(1);
@@ -293,7 +325,15 @@ describe('ListPage: the states of the body', () => {
   it('offers the sign-in in the place of Retry where the login of its connection is refused', () => {
     const retry = vi.fn();
     const signIn = vi.fn();
-    render(<SignInContext value={{ label: 'Sign in', onSelect: signIn }}>{page({ rows: [], complete: false, state: { kind: 'failed', message: 'The connection needs you to sign in.', retry } })}</SignInContext>);
+    render(
+      <SignInContext value={{ label: 'Sign in', onSelect: signIn }}>
+        {page({
+          rows: [],
+          complete: false,
+          state: { kind: 'failed', message: 'The connection needs you to sign in.', retry },
+        })}
+      </SignInContext>,
+    );
     const alert = within(screen.getByRole('alert'));
     expect(alert.queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(alert.getByRole('button', { name: 'Sign in' }));
@@ -302,42 +342,78 @@ describe('ListPage: the states of the body', () => {
   });
 
   it('says of rows that are kept during a login only that it is not done', () => {
-    const failed = { kind: 'failed' as const, message: 'The source is unavailable.', traceId: '1234567890abcdef1234567890abcdef' };
-    const { rerender } = render(<SignInContext value={undefined}>{page({ state: failed })}</SignInContext>);
+    const failed = {
+      kind: 'failed' as const,
+      message: 'The source is unavailable.',
+      traceId: '1234567890abcdef1234567890abcdef',
+    };
+    const { rerender } = render(
+      <SignInContext value={undefined}>{page({ state: failed })}</SignInContext>,
+    );
     expect(screen.getByText('The source is unavailable.')).toBeInTheDocument();
-    rerender(<SignInContext value={{ label: 'Start over', onSelect: vi.fn(), title: 'Logging in' }}>{page({ state: failed })}</SignInContext>);
+    rerender(
+      <SignInContext value={{ label: 'Start over', onSelect: vi.fn(), title: 'Logging in' }}>
+        {page({ state: failed })}
+      </SignInContext>,
+    );
     expect(rowNames()).toHaveLength(5);
     expect(screen.getByText('Logging in')).toBeInTheDocument();
     expect(screen.queryByText('The source is unavailable.')).toBeNull();
   });
 
   // A source of an older plugin has no reading of its own.
-  it.each(['reread', 'retry', 'refresh'] as const)('reads once more what failed during a login, when the login is done and the connection is up: by %s', (by) => {
-    const calls = { reread: vi.fn(), retry: vi.fn(), refresh: vi.fn(async () => undefined) };
-    const { reread, retry, refresh } = calls;
-    const shown = (title: string | undefined, over: Parameters<typeof page>[0], up = false) => (
-      <ConnectedContext value={up}>
-        <SignInContext value={title === undefined ? undefined : { label: 'Start over', onSelect: vi.fn(), title }}>{page({ rows: [], complete: false, refresh, ...over })}</SignInContext>
-      </ConnectedContext>
-    );
-    const failed = { state: { kind: 'failed' as const, message: 'The operation could not be completed.', ...(by === 'refresh' ? {} : { retry }), ...(by === 'reread' ? { reread } : {}) } };
-    const { rerender } = render(shown('Logging in', { state: { kind: 'loading' } }));
-    rerender(shown('Logging in', failed));
-    rerender(shown(undefined, failed));
-    expect(calls[by]).not.toHaveBeenCalled();
-    rerender(shown(undefined, failed, true));
-    expect(calls[by]).toHaveBeenCalledOnce();
-    rerender(shown(undefined, { state: { kind: 'loading' } }, true));
-    rerender(shown(undefined, failed, true));
-    expect(calls[by]).toHaveBeenCalledOnce();
-    expect(reread.mock.calls.length + retry.mock.calls.length + refresh.mock.calls.length).toBe(1);
-  });
+  it.each(['reread', 'retry', 'refresh'] as const)(
+    'reads once more what failed during a login, when the login is done and the connection is up: by %s',
+    (by) => {
+      const calls = { reread: vi.fn(), retry: vi.fn(), refresh: vi.fn(async () => undefined) };
+      const { reread, retry, refresh } = calls;
+      const shown = (title: string | undefined, over: Parameters<typeof page>[0], up = false) => (
+        <ConnectedContext value={up}>
+          <SignInContext
+            value={
+              title === undefined ? undefined : { label: 'Start over', onSelect: vi.fn(), title }
+            }
+          >
+            {page({ rows: [], complete: false, refresh, ...over })}
+          </SignInContext>
+        </ConnectedContext>
+      );
+      const failed = {
+        state: {
+          kind: 'failed' as const,
+          message: 'The operation could not be completed.',
+          ...(by === 'refresh' ? {} : { retry }),
+          ...(by === 'reread' ? { reread } : {}),
+        },
+      };
+      const { rerender } = render(shown('Logging in', { state: { kind: 'loading' } }));
+      rerender(shown('Logging in', failed));
+      rerender(shown(undefined, failed));
+      expect(calls[by]).not.toHaveBeenCalled();
+      rerender(shown(undefined, failed, true));
+      expect(calls[by]).toHaveBeenCalledOnce();
+      rerender(shown(undefined, { state: { kind: 'loading' } }, true));
+      rerender(shown(undefined, failed, true));
+      expect(calls[by]).toHaveBeenCalledOnce();
+      expect(reread.mock.calls.length + retry.mock.calls.length + refresh.mock.calls.length).toBe(
+        1,
+      );
+    },
+  );
 
   it('says that its connection logs in, in the place of rows that do not come', () => {
     const startOver = vi.fn();
-    const shown = (over: Parameters<typeof page>[0]) => <SignInContext value={{ label: 'Start over', onSelect: startOver, title: 'Logging in' }}>{page(over)}</SignInContext>;
-    const { rerender } = render(shown({ rows: [], complete: false, state: { kind: 'loading' } }));
-    expect(screen.getByText('Logging in')).toBeInTheDocument();
+    const shown = (over: Parameters<typeof page>[0]) => (
+      <SignInContext value={{ label: 'Start over', onSelect: startOver, title: 'Logging in' }}>
+        {page(over)}
+      </SignInContext>
+    );
+    const { container, rerender } = render(
+      shown({ rows: [], complete: false, state: { kind: 'loading' } }),
+    );
+    expect(screen.getByText('Logging in', { selector: 'b' })).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-ov-status-glyph]')).toHaveLength(1);
+    expect(container.querySelector('[data-ov-glyph="search-x"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     expect(startOver).toHaveBeenCalledOnce();
     rerender(shown({}));
@@ -348,9 +424,21 @@ describe('ListPage: the states of the body', () => {
 
   it('offers the sign-in beside rows that are kept, where the login of their connection is refused since', () => {
     const signIn = vi.fn();
-    const { container, rerender } = render(<SignInContext value={undefined}>{page()}</SignInContext>);
+    const { container, rerender } = render(
+      <SignInContext value={undefined}>{page()}</SignInContext>,
+    );
     const names = rowNames();
-    rerender(<SignInContext value={{ label: 'Sign in', onSelect: signIn }}>{page({ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry: vi.fn() } })}</SignInContext>);
+    rerender(
+      <SignInContext value={{ label: 'Sign in', onSelect: signIn }}>
+        {page({
+          state: {
+            kind: 'failed',
+            message: 'The connection needs you to sign in.',
+            retry: vi.fn(),
+          },
+        })}
+      </SignInContext>,
+    );
     expect(rowNames()).toEqual(names);
     act(() => {
       vi.advanceTimersByTime(STALE_GRACE_MS);
@@ -372,7 +460,11 @@ describe('ListPage: the states of the body', () => {
     act(() => {
       vi.advanceTimersByTime(STALE_GRACE_MS);
     });
-    expect(screen.getByRole('img', { name: 'Items may be out of date. Showing the last results received. Refresh to update.' })).toBeVisible();
+    expect(
+      screen.getByRole('img', {
+        name: 'Items may be out of date. Showing the last results received. Refresh to update.',
+      }),
+    ).toBeVisible();
 
     rerender(page());
     expect(rowNames()).toEqual(names);
@@ -386,7 +478,7 @@ describe('ListPage: the states of the body', () => {
   });
 });
 
-describe('ListPage: the user\'s own Refresh is felt (in the header\'s slot, not in the footer)', () => {
+describe("ListPage: the user's own Refresh is felt (in the header's slot, not in the footer)", () => {
   it('says "Refreshing…" in the slot at once, with the command unavailable and the reason as its description, then "Updated"', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     const refresh = vi.fn(async () => promise);
@@ -397,14 +489,20 @@ describe('ListPage: the user\'s own Refresh is felt (in the header\'s slot, not 
     expect(refresh).toHaveBeenCalledTimes(1);
     const operation = within(header).getByRole('article', { name: 'Info: Refresh Items' });
     expect(within(operation).getByText('Refreshing…')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' }),
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(footer(container)).toBe('5 Items');
     await act(async () => {
       resolve();
       await vi.advanceTimersByTimeAsync(FELT_MS);
     });
-    expect(within(header).getByRole('article', { name: 'Success: Refresh Items' })).toHaveTextContent('Updated');
-    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+    expect(
+      within(header).getByRole('article', { name: 'Success: Refresh Items' }),
+    ).toHaveTextContent('Updated');
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 
   it('announces both ends of it, politely, through a live region that was in the page before the text', async () => {
@@ -421,13 +519,17 @@ describe('ListPage: the user\'s own Refresh is felt (in the header\'s slot, not 
 
   it('keeps the command unavailable, with its reason, while a refresh nobody asked for runs, and says nothing in the slot', () => {
     const { container } = render(page({ refreshing: true }));
-    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' }),
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(within(container.querySelector('header')!).queryByRole('article')).toBeNull();
   });
 
   it('keeps the command unavailable while the first load runs, saying so', () => {
     render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
-    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Loading' })).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Refresh Items', description: 'Loading' }),
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('puts nothing about it in the footer', () => {
@@ -454,7 +556,9 @@ describe('ListPage: a Refresh that does not finish (S3)', () => {
     const { container } = render(page({ refresh }));
     const header = container.querySelector('header')!;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
-    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' }),
+    ).toHaveAttribute('aria-disabled', 'true');
 
     await act(async () => {
       read.reject(new Error('the read failed'));
@@ -464,9 +568,16 @@ describe('ListPage: a Refresh that does not finish (S3)', () => {
     const operation = within(header).getByRole('article', { name: 'Error: Refresh Items' });
     expect(operation).toHaveTextContent('Refresh did not finish');
     expect(within(operation).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
-    expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain('Items did not refresh');
-    expect(console.error).toHaveBeenCalledWith('[page] the refresh of Items was rejected', expect.any(Error));
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain(
+      'Items did not refresh',
+    );
+    expect(console.error).toHaveBeenCalledWith(
+      '[page] the refresh of Items was rejected',
+      expect.any(Error),
+    );
   });
 
   it('says it after thirty seconds when the read never settles, and Retry asks the read again', async () => {
@@ -477,21 +588,31 @@ describe('ListPage: a Refresh that does not finish (S3)', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1);
     });
-    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
-    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent(
+      'Refreshing…',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' }),
+    ).toHaveAttribute('aria-disabled', 'true');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
 
-    expect(within(header).getByRole('article', { name: 'Error: Refresh Items' })).toHaveTextContent('Refresh did not finish');
-    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+    expect(within(header).getByRole('article', { name: 'Error: Refresh Items' })).toHaveTextContent(
+      'Refresh did not finish',
+    );
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
     fireEvent.click(within(header).getByRole('button', { name: 'Retry' }));
     expect(refresh).toHaveBeenCalledTimes(2);
-    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent(
+      'Refreshing…',
+    );
   });
 
-  it('is not moved by real time passing: the thirty seconds are the fake clock\'s, so a starved machine says it at the same tick', async () => {
+  it("is not moved by real time passing: the thirty seconds are the fake clock's, so a starved machine says it at the same tick", async () => {
     // The file's clock follows the real one (`shouldAdvanceTime`, which the user-event tests below rely on), and this test stands one millisecond from the limit: a CI machine that is starved for a few tens of
     // milliseconds between two awaits of the test moved the clock past it, and the page had already said "did not finish" when the test looked for "Refreshing…". Real time that goes by must not matter here.
     const refresh = vi.fn(async () => new Promise<void>(() => undefined));
@@ -505,13 +626,17 @@ describe('ListPage: a Refresh that does not finish (S3)', () => {
       realSetTimeout(resolve, 100);
     });
 
-    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent(
+      'Refreshing…',
+    );
     expect(refresh).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
 
-    expect(within(header).getByRole('article', { name: 'Error: Refresh Items' })).toHaveTextContent('Refresh did not finish');
+    expect(within(header).getByRole('article', { name: 'Error: Refresh Items' })).toHaveTextContent(
+      'Refresh did not finish',
+    );
   });
 
   it('does not say it for a read that answers in time', async () => {
@@ -522,7 +647,11 @@ describe('ListPage: a Refresh that does not finish (S3)', () => {
       await vi.advanceTimersByTimeAsync(FELT_MS);
     });
 
-    expect(within(container.querySelector('header')!).getByRole('article', { name: 'Success: Refresh Items' })).toHaveTextContent('Updated');
+    expect(
+      within(container.querySelector('header')!).getByRole('article', {
+        name: 'Success: Refresh Items',
+      }),
+    ).toHaveTextContent('Updated');
     expect(screen.queryByText('Refresh did not finish')).toBeNull();
   });
 });
@@ -534,7 +663,9 @@ describe('ListPage: what it draws, counted', () => {
     // under the page header: the row, the h1, the commands group, the Refresh button with its glyph (svg and path) and the slot
     expect(header.querySelector('header')?.querySelectorAll('*').length).toBe(7);
     // under the footer: the start group, the count's cluster and the count
-    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(3);
+    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(
+      3,
+    );
     expect(container.querySelector('[data-ov-slot]')).not.toBeNull();
   });
 });
