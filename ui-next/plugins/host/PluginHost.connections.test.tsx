@@ -90,18 +90,23 @@ function fakeHost() {
 
 async function mount(api: ConnectionsApi, at: HostRoute, loaded: readonly PluginEntry[] = entries) {
   const plugins = { getSnapshot: () => loaded, subscribe: () => () => undefined };
-  render(
+  const host = (to: HostRoute) => (
     <PluginHost
       plugins={plugins}
       inventory="ready"
-      link={at}
+      link={to}
       onRetry={() => undefined}
       onRetryInventory={() => undefined}
       panel={createPanelStore()}
       connections={api}
-    />,
+    />
   );
+  const { rerender } = render(host(at));
   await act(async () => Promise.resolve());
+  return async (to: HostRoute) => {
+    rerender(host(to));
+    await act(async () => Promise.resolve());
+  };
 }
 
 const tabNames = (): string[] =>
@@ -393,5 +398,29 @@ describe('a link to a plugin that the host is still reading', () => {
     await arrive();
 
     expect(tabNames()).toEqual(where);
+  });
+});
+
+describe('a link that is asked for again', () => {
+  it('opens again, though it waited for its list the first time', async () => {
+    const host = fakeHost();
+    const follow = await mount(host.api, link('acme', 'widgets'), [running, other]);
+    await act(async () => {
+      host.reads[0]?.resolve({ acme: [connected('north')], beta: [connected('south')] });
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Acme navigation' })).toBeInTheDocument();
+    });
+
+    await follow(link('beta', 'widgets'));
+    await vi.waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Beta navigation' })).toBeInTheDocument();
+    });
+    await follow(link('acme', 'widgets'));
+
+    await vi.waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Acme navigation' })).toBeInTheDocument();
+    });
   });
 });

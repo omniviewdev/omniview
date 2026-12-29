@@ -5765,6 +5765,7 @@ export function PluginHost({
 
   useEffect(() => {
     if (linkKey === undefined) {
+      linkFrom.current = undefined;
       if (opened.get('link')) {
         opened.publish('link', '');
       }
@@ -5805,10 +5806,10 @@ export function PluginHost({
     }
 
     opened.publish('link', linkKey);
-    if (
-      linkFrom.current?.key === linkKey &&
-      staleOrigin(tabs.getSnapshot(), linkFrom.current.origin)
-    ) {
+    // What a link waited from is of that wait alone: asked for again, it opens wherever the person is by then.
+    const from = linkFrom.current;
+    linkFrom.current = undefined;
+    if (from?.key === linkKey && staleOrigin(tabs.getSnapshot(), from.origin)) {
       return;
     }
 
