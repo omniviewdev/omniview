@@ -3502,6 +3502,84 @@ describe('through the palette store', () => {
     stop();
   });
 
+  describe('narrowed to a connection, with a tab of another open', () => {
+    /** Tabs of Acme's Gadgets in `others`, in the strip's order, then its Widgets in south, on screen: the palette opens narrowed to south. */
+    function narrowed(others: ReadonlyArray<readonly [key: string, name: string]>) {
+      const w = build();
+      const open = (page: string, key: string, name: string): string => {
+        const title = page === 'gadgets' ? 'Gadgets' : 'Widgets';
+        nameConnection(w, routeAt('acme', page, key), name, title, ['Acme', name, 'Group', title]);
+        return w.open(at('acme', page, key));
+      };
+      const ids = others.map(([key, name]) => open('gadgets', key, name));
+      open('widgets', 'south', 'south');
+      const stop = w.palette.attach();
+      w.store.open(w.palette.opening());
+      return { w, ids, stop };
+    }
+    const first = (w: World) => {
+      const row = w.store.getSnapshot().rows[0];
+      return [row?.kind, row?.title.text];
+    };
+    const shown = (w: World) => {
+      const { active, tabs } = w.tabs.getSnapshot();
+      return active === null ? undefined : tabs[active]?.location.route;
+    };
+
+    it.each(['gadgets', 'gad', 'group gadgets', 'acme gadgets'])(
+      'opens the page of that connection for "%s", and not the tab',
+      (query) => {
+        const { w, stop } = narrowed([['north', 'north']]);
+        expect(w.store.getSnapshot().chips.map((chip) => chip.id)).toContain('south');
+        w.store.setQuery(query);
+        expect(first(w)).toEqual(['page', 'Gadgets']);
+        expect(w.store.getSnapshot().rows[1]).toMatchObject({ kind: 'tab' });
+        w.store.activate();
+        expect(shown(w)).toEqual(routeAt('acme', 'gadgets', 'south'));
+        stop();
+      },
+    );
+
+    it('tells two connections of one name apart', () => {
+      const { w, stop } = narrowed([['north', 'south']]);
+      w.store.setQuery('gadgets');
+      w.store.activate();
+      expect(shown(w)).toEqual(routeAt('acme', 'gadgets', 'south'));
+      stop();
+    });
+
+    it("goes to the connection's own tab first, wherever it stands in the strip", () => {
+      const { w, ids, stop } = narrowed([
+        ['north', 'north'],
+        ['south', 'south'],
+      ]);
+      w.store.setQuery('gadgets');
+      expect(first(w)).toEqual(['tab', 'Gadgets']);
+      w.store.activate();
+      expect(w.tabs.getSnapshot().active).toBe(ids[1]);
+      stop();
+    });
+
+    it('goes to the tab of the other connection when its name is typed', () => {
+      const { w, ids, stop } = narrowed([['north', 'north']]);
+      w.store.setQuery('north gadgets');
+      expect(first(w)).toEqual(['tab', 'Gadgets']);
+      w.store.activate();
+      expect(w.tabs.getSnapshot().active).toBe(ids[0]);
+      stop();
+    });
+
+    it('goes to the open tab when the search is everywhere', () => {
+      const { w, ids, stop } = narrowed([['north', 'north']]);
+      w.store.close();
+      w.store.open();
+      w.store.setQuery('gadgets');
+      w.store.activate();
+      expect(w.tabs.getSnapshot().active).toBe(ids[0]);
+      stop();
+    });
+  });
+
   it('switches to a tab by its name, and lists what the user went to in Recent', () => {
     const w = build();
     const first = w.open(at('acme', 'widgets'));

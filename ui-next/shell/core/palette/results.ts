@@ -68,6 +68,7 @@ export type Cand = {
   readonly reveal: Json | undefined;
   readonly openRef?: string | undefined;
   readonly rank?: number | undefined;
+  readonly elsewhere?: true | undefined;
   readonly command: CommandRef | undefined;
   readonly tab: TabId | undefined;
   readonly into: Into | undefined;
@@ -286,6 +287,7 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     ...(owner.plugin === 'host' && typeof raw.rank === 'number' && Number.isFinite(raw.rank)
       ? { rank: raw.rank }
       : {}),
+    ...(owner.plugin === 'host' && raw.elsewhere === true ? { elsewhere: true } : {}),
     command,
     tab,
     into: kind === 'command' || kind === 'tool' ? undefined : readInto(raw.into),
@@ -416,6 +418,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     shortcut: cand.shortcut,
     suggestion: cand.shortcut === undefined ? cand.suggestion : undefined,
     name: nameOf(cand.noun, cand.title, cand.context, availability),
+    ...(cand.elsewhere === undefined ? {} : { elsewhere: cand.elsewhere }),
     score: options.score,
   });
 }

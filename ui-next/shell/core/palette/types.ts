@@ -205,6 +205,8 @@ export type Candidate = TextMatchFields & {
   readonly openRef?: string | undefined;
   /** A host-only match score on the palette's scale, for a local index that does its own matching. */
   readonly rank?: number | undefined;
+  /** Host-only: the row is a tab of another connection than the one the search is narrowed to. A row that matches as well goes before it. */
+  readonly elsewhere?: true | undefined;
   /** Host-only: the aliases are words a plugin wrote, so a match by them never reaches the score of an exact title. */
   readonly aliasesYield?: boolean | undefined;
   readonly command?: CommandRef | undefined;
@@ -371,6 +373,8 @@ export type Row = {
   readonly suggestion: Suggestion | undefined;
   /** `<noun>: <title>, <context>, <what the state says>`. */
   readonly name: string;
+  /** The row is a tab of another connection than the search is narrowed to (`Candidate.elsewhere`). */
+  readonly elsewhere?: true | undefined;
   /** The rank score of this row for the query, `0` for an unranked row. For tests and diagnostics: a view does not read it. */
   readonly score: number;
 };
