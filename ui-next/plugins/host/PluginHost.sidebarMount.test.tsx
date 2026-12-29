@@ -1167,7 +1167,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
   });
 
-  it('switches the owner connection by replacing this entry or showing its matching sibling', async () => {
+  it('opens the view in the owner connection that is chosen, or shows its matching sibling, and leaves this tab', async () => {
     const { tabs, expand } = await workspace();
     const sheet = document.createElement('style');
     sheet.textContent = '[popover] { display: block !important; }';
@@ -1177,20 +1177,19 @@ describe('the owner-hosted sidebar location', () => {
       const west = await screen.findByText(managerBody);
       fireEvent.click(screen.getByRole('button', { name: 'Connection: West cluster' }));
       fireEvent.click(await screen.findByRole('option', { name: /East cluster/ }));
+      const shown = () => tabs.getSnapshot().tabs[tabs.getSnapshot().active ?? ''];
       await waitFor(() => {
-        expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([
-          list,
-          detail,
-          view('manager', 'east'),
-        ]);
+        expect(shown()?.history.entries).toEqual([view('manager', 'east')]);
       });
-      expect(await screen.findByText(managerBody)).not.toBe(west);
+      expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail, view()]);
+      expect(west).not.toBeVisible();
+      const east = tabs.getSnapshot().active ?? '';
       fireEvent.click(screen.getByRole('button', { name: 'Connection: East cluster' }));
       fireEvent.click(await screen.findByRole('option', { name: /West cluster/ }));
       await waitFor(() => {
-        expect(tabs.getSnapshot().active).toBe('matching');
+        expect(tabs.getSnapshot().active).toBe('T');
       });
-      expect(tabs.getSnapshot().tabs.T.location.route).toEqual(view('manager', 'east'));
+      expect(tabs.getSnapshot().tabs[east]?.location.route).toEqual(view('manager', 'east'));
     } finally {
       sheet.remove();
     }
@@ -1254,7 +1253,9 @@ describe('the owner-hosted sidebar location', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose connection' }));
     fireEvent.click(await screen.findByRole('option', { name: /East cluster/ }));
     expect(await screen.findByText(managerBody)).toBeVisible();
-    expect(tabs.getSnapshot().tabs.T.location.route).toEqual(view('manager', 'east'));
+    const { active, tabs: open } = tabs.getSnapshot();
+    expect(open[active ?? '']?.location.route).toEqual(view('manager', 'east'));
+    expect(open.T.location.route).toEqual(view('manager', 'gone'));
   });
 
   it('consumes a mounted hash once, never guesses an omitted scoped connection, and never falls through a malformed hash', async () => {
@@ -1273,7 +1274,9 @@ describe('the owner-hosted sidebar location', () => {
     readRole.mockClear();
     hash(valid.split('?')[0]);
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    expect(tabs.getSnapshot().tabs.T.location.route).toEqual(view('manager', null));
+    const shown = tabs.getSnapshot().active ?? '';
+    expect(tabs.getSnapshot().tabs[shown]?.location.route).toEqual(view('manager', null));
+    expect(tabs.getSnapshot().tabs.T.location.route).toEqual(detail);
     expect(start).not.toHaveBeenCalled();
     expect(readRole).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Peer Tools' })).toBeNull();

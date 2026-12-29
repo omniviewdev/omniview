@@ -1,3 +1,4 @@
+import { areaOfTab, sameArea } from './area';
 import { lenientJson } from './json';
 import {
   normaliseExtensionView,
@@ -66,6 +67,8 @@ type Plan = {
   readonly confirmed: boolean;
   readonly after: TabId | undefined;
 };
+
+const LEAVES = 'A page never takes its tab to another connection.';
 
 const sameScope = (a: Scope | undefined, b: Scope | undefined): boolean =>
   (a?.id ?? null) === (b?.id ?? null);
@@ -294,7 +297,7 @@ function createTab(
 
 /**
  * Opens a destination (ch16 S64): `smart` (Enter) stays in the tab on screen for another filter of its page (`Context.samePage`), else goes where the page already is (a tab that shows the key, any window for a singleton), else navigates the tab on screen when
- * it is in the same plugin and scope, else opens a tab, a preview one when it came from search results. `here` replaces the page of the tab on screen, `new` opens a tab
+ * it is in the same area, plugin and scope, else opens a tab, a preview one when it came from search results. `here` replaces the page of the tab on screen within its area (`area.ts`) and is `smart` for a page of another, `new` opens a tab
  * that is not deduplicated, `background` opens it after the tab on screen and leaves the focus, and `window` is handed back: the model has no windows.
  */
 export function open(
@@ -360,7 +363,9 @@ export function open(
     }
   }
 
-  if (how === 'here') {
+  // A tab stays in its area: a page of another one is never this tab's.
+  const stays = current !== undefined && sameArea(ctx.plugins, current, resolved.route);
+  if (how === 'here' && (stays || !current)) {
     return current ? navigateTab(state, plan, current, 'push') : createTab(state, plan, {});
   }
 
@@ -381,10 +386,10 @@ export function open(
         : activateExisting(state, plan, hit);
     }
 
-    const followed = link !== undefined && current?.face.scope === undefined;
     if (
-      current?.location.route.plugin === resolved.route.plugin &&
-      (followed || sameScope(current.face.scope, resolved.face.scope))
+      stays &&
+      current.location.route.plugin === resolved.route.plugin &&
+      sameScope(current.face.scope, resolved.face.scope)
     ) {
       return navigateTab(state, plan, current, 'push');
     }
@@ -395,7 +400,7 @@ export function open(
 
 /**
  * Navigates a tab: pushes a new entry in its history, or replaces the current one (a change of scope), after asking about unsaved changes. A place that another tab already shows is shown, and this tab stays where it is, when the page is a singleton (ch16 S26) and when the request
- * says `reuse` (`NavigateOptions`): a change of scope to a place that is open is not a second copy of it. A tab that is not on screen shows no other one: the person is elsewhere, so nothing changes and the answer says why.
+ * says `reuse` (`NavigateOptions`): a change of scope to a place that is open is not a second copy of it. A page of another area is never this tab's: the tab that shows it is shown, else one is made for it, behind the screen where this tab is not on it, and a page cannot ask for one (`byPage`). A tab that is not on screen shows no other one: the person is elsewhere, so nothing changes and the answer says why.
  */
 export function navigate(
   state: TabsState,
@@ -427,10 +432,15 @@ export function navigate(
     return unchanged(state);
   }
 
+  const leaves = !sameArea(ctx.plugins, tab, resolution.resolved.route);
+  if (leaves && options.byPage === true) {
+    return refuse(state, 'invalid', LEAVES);
+  }
+
   // A singleton page is one tab in the whole app (ch16 S26): going to it shows the tab that holds it, and this tab stays where it is. A request that says `reuse` asks the same of any place another tab already shows (N4 of the review of HM3b); with no other tab on it, the tab
   // moves, as it was told to.
   const elsewhere =
-    resolution.resolved.face.singleton || options.reuse === true
+    resolution.resolved.face.singleton || options.reuse === true || leaves
       ? findByKey(state, resolution.resolved.key, resolution.resolved.route.kind)
       : undefined;
   if (elsewhere && elsewhere.id !== id) {
@@ -439,20 +449,31 @@ export function navigate(
       : refuse(state, 'stale', 'Another tab shows this page.');
   }
 
-  if (losesDraft(ctx, tab, options.byPage === true) && options.confirmed !== true) {
-    return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
-  }
-
   const plan: Plan = {
     ctx,
     resolved: resolution.resolved,
     how: 'here',
     ask: undefined,
     confirmed: true,
-    after: undefined,
+    after: id,
   };
+  if (leaves) {
+    const made = createTab(state, plan, { background: state.active !== id });
+    return made.result.status === 'done'
+      ? { state: made.state, result: { status: 'done', id: made.result.id } }
+      : { state, result: { status: 'noop' } };
+  }
+
+  if (losesDraft(ctx, tab, options.byPage === true) && options.confirmed !== true) {
+    return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
+  }
+
+  // Only a page that waits for a choice is replaced by what is chosen: any other is a page to go Back to.
+  const replaces =
+    options.history === 'replace' &&
+    (options.byPage === true || areaOfTab(ctx.plugins, tab) === undefined);
   return {
-    state: moveTab(state, plan, tab, options.history ?? 'push', options.byPage),
+    state: moveTab(state, plan, tab, replaces ? 'replace' : 'push', options.byPage),
     result: { status: 'done', id },
   };
 }
@@ -506,6 +527,10 @@ export function replace(
 
   if (sameRoute(tab.location.route, route)) {
     return unchanged(state);
+  }
+
+  if (!sameArea(ctx.plugins, tab, route)) {
+    return refuse(state, 'invalid', LEAVES);
   }
 
   const { face, key } = ctx.plugins.look(route);

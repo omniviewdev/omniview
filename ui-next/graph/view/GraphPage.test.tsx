@@ -12,6 +12,7 @@ import type {
 } from '@omniviewdev/runtime/models';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
+import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { category, fakeHost, setting } from '../../shell/settings/model/testing';
 import { liveStatus } from '../../shell/settings/runtime';
@@ -2957,8 +2958,8 @@ describe('the Graph page while its tab moves to another page', () => {
     location.route.kind !== 'extension-view' && location.route.contribution === GRAPH_PAGE;
 
   /**
-   * The Graph page in a window that draws it as the product does (`Shell`'s page host): the page the tab leaves stays on screen while the page it moved to loads, which here never ends. The tab came to the Graph page (on `params`) from another page of the host,
-   * which names no connection.
+   * The Graph page in a window that draws it as the product does (`Shell`'s page host): the page the tab leaves stays on screen while the page it moved to loads, which here never ends. The tab came to the Graph page (on `params`) from a page of the plugin in the same
+   * connection, and to one that names no connection from a page of the host.
    */
   function windowed(
     options: {
@@ -3004,21 +3005,27 @@ describe('the Graph page while its tab moves to another page', () => {
     registerHostPage(page);
     registerHostPage({ id: ELSEWHERE, title: 'Elsewhere', icon: 'network', Page: () => null });
     const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
-    const tabs = createTabsStore({
-      contributions: createContributions({ plugins, frames: new Published() }),
-    });
-    tabs.open(
-      { route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } },
-      { how: 'new' },
-    );
-    const tabId = tabs.getSnapshot().order[0] ?? '';
-    tabs.navigate(tabId, {
-      route: {
-        plugin: HOST_PLUGIN,
-        contribution: GRAPH_PAGE,
-        params: options.params ?? paramsOf(REQUEST),
+    const params = options.params ?? paramsOf(REQUEST);
+    const elsewhere = {
+      plugin: params.connection === undefined ? HOST_PLUGIN : PLUGIN,
+      contribution: ELSEWHERE,
+      params: params.connection === undefined ? {} : { connection: CONNECTION },
+    };
+    const contributions = {
+      ...createContributions({ plugins, frames: new Published() }),
+      availability: undefined,
+    };
+    const tabId = 'graph';
+    const route = { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params };
+    const saved = restoreTabs(
+      {
+        version: STATE_VERSION,
+        active: tabId,
+        tabs: [{ id: tabId, route, history: { entries: [elsewhere, route], index: 1 } }],
       },
-    });
+      { contributions },
+    );
+    const tabs = createTabsStore({ contributions, initial: saved.ok ? saved.state : undefined });
     tabs.setPageState(tabId, CHOSE_RINGS);
     render(
       createElement(Shell, {
@@ -3040,9 +3047,9 @@ describe('the Graph page while its tab moves to another page', () => {
         empty: null,
       }),
     );
-    const leave = (params: Record<string, string>) => {
+    const leave = () => {
       act(() => {
-        tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params } });
+        tabs.navigate(tabId, { route: elsewhere });
       });
     };
 
@@ -3141,7 +3148,7 @@ describe('the Graph page while its tab moves to another page', () => {
     expect(history.bindings.held()).toEqual([]);
   });
 
-  it('leaves the tab where it went: Back to a page that names no connection is not undone by the Graph page held on screen, which would take the tab to the graph of the only connection', () => {
+  it('leaves the tab where it went: Back to the page before it is not undone by the Graph page held on screen, which would take the tab to the graph of the only connection', () => {
     const made = windowed();
     expect(made.at()).toBe(GRAPH_PAGE);
     made.back();
@@ -3152,8 +3159,7 @@ describe('the Graph page while its tab moves to another page', () => {
   it('reads nothing for the route of the page the tab went to while it is held on screen, and keeps what it was reading', () => {
     const made = windowed();
     const reads = made.history.calls.info.length;
-    // The page the tab goes to carries the connection the tab was in (the tab model's scope), and no plugin.
-    made.leave({});
+    made.leave();
 
     expect(made.history.calls.info).toHaveLength(reads);
     expect(made.history.calls.info.some((call) => call.cancelled())).toBe(false);

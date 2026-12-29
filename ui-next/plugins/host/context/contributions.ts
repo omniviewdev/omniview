@@ -9,7 +9,13 @@ import {
   type Route,
   type RouteInput,
 } from '../../../shell';
-import type { TabRoute } from '../../../shell/core/tabs';
+import {
+  connectionArea,
+  UNKNOWN_AREA,
+  type AreaKey,
+  type TabRoute,
+} from '../../../shell/core/tabs';
+import { GRAPH_PAGE } from '../../../graph/route';
 import type {
   ContributionV1,
   CustomPageV1,
@@ -34,7 +40,7 @@ import {
 import { HOME_ROUTE, hostPageOf } from '../../../shell/hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';
-import { HOME_PAGE } from '../../../shell/hostPages';
+import { HOME_PAGE, HOST_PLUGIN } from '../../../shell/hostPages';
 import type { Published } from './published';
 import { isSchemaPage, sameSchemaSubject } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
@@ -354,6 +360,66 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
 export const readsNoConnection = (page: PageV1 | undefined): boolean =>
   page?.kind === 'custom' && page.scope === 'plugin';
 
+/** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page names another plugin's in its parameters. */
+export function shownConnectionOf(
+  entries: readonly PluginEntry[],
+  route: TabRoute,
+): { readonly plugin: string; readonly key: string } | undefined {
+  if (route.kind !== 'extension-view' && route.plugin === HOST_PLUGIN) {
+    const plugin = route.contribution === GRAPH_PAGE ? textParamsOf(route).plugin : undefined;
+    const key = connectionOf(route);
+    return plugin === undefined || key === undefined ? undefined : { plugin, key };
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  if (
+    route.kind !== 'extension-view' &&
+    entry?.phase === 'ready' &&
+    readsNoConnection(entry.contribution.pages[pageOf(entry.contribution, route)])
+  ) {
+    return undefined;
+  }
+
+  // A view in a sidebar is read in the connection it names, and in none where it names none.
+  const key = connectionOf(route);
+  return key === undefined ? undefined : { plugin: route.plugin, key };
+}
+
+/** The area of the window's own pages, and that of the pages of an app that are read in none of its connections. */
+const HOME_AREA: AreaKey = 'home';
+const appArea = (plugin: string): AreaKey => JSON.stringify(['app', plugin]);
+
+/**
+ * The area of a page, which a tab never leaves (`Contributions.area`): the connection it shows, or is about (`CustomPageV1.subject`: its settings), whichever plugin draws it; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice.
+ */
+function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | undefined {
+  const shown = shownConnectionOf(entries, route);
+  if (shown !== undefined) {
+    return connectionArea(shown.plugin, shown.key);
+  }
+
+  if (route.kind === 'extension-view') {
+    return appArea(route.plugin);
+  }
+
+  if (route.plugin === HOST_PLUGIN) {
+    return route.contribution === GRAPH_PAGE ? undefined : HOME_AREA;
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  if (entry?.phase !== 'ready') {
+    return UNKNOWN_AREA;
+  }
+
+  const page = entry.contribution.pages[pageOf(entry.contribution, route)];
+  if (page?.kind !== 'custom' || page.scope !== 'plugin') {
+    return undefined;
+  }
+
+  const about = page.subject === undefined ? undefined : textParamsOf(route)[page.subject];
+  return about === undefined ? appArea(route.plugin) : connectionArea(route.plugin, about);
+}
+
 /** The routes that were read while their plugin had several connections: nobody chose, and the last one that is left is no choice of the person's either. */
 const toChoose = new WeakSet<Route>();
 
@@ -544,6 +610,7 @@ export function createContributions({
 
   return {
     describeView,
+    area: (route) => areaOf(plugins.getSnapshot(), route),
     describe: (route): Description | undefined => {
       // A page of the host's own (the Plugins page, Home): no scope, no path and no plugin name (ch16 X7). Plugins is a singleton tab of the whole window (ch16 S9); Home is an ordinary tab, and several may exist.
       const hosted = hostPageOf(route);

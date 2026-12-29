@@ -1,3 +1,4 @@
+import { withinArea } from './area';
 import { isPlainObject } from './json';
 import { clip, savedFace, keepSaid, keyOf } from './face';
 import { normaliseKeepAlive } from './keepAlive';
@@ -352,11 +353,14 @@ export function readTab(
     looked.described || kept === undefined
       ? looked.key
       : text(entry.key) || keyOf(route, undefined, face);
-  const history = repairHistory(
-    historyBeside(entry.history),
-    route,
-    (other) => plugins.restore(other),
-    LIMITS.persistedHistory,
+  const history = withinArea(
+    plugins,
+    repairHistory(
+      historyBeside(entry.history),
+      route,
+      (other) => plugins.restore(other),
+      LIMITS.persistedHistory,
+    ),
   );
   if (isPlainObject(entry.history) && !sameHistory(entry.history, history)) {
     note('had a history that was repaired');

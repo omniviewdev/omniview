@@ -251,7 +251,7 @@ describe('the Graph page and the page context', () => {
         route: {
           plugin: HOST_PLUGIN,
           contribution: GRAPH_PAGE,
-          params: paramsOf({ ...REQUEST, connection: 'south', resource: undefined }),
+          params: paramsOf({ ...REQUEST, resource: undefined }),
         },
       });
     });
@@ -300,7 +300,7 @@ describe('the Graph page and the page context', () => {
     expect(made.source.get()?.focus).toMatchObject({ kind: 'resource', label: 's1' });
   });
 
-  it('never says a resource it selected under a request it has not yet moved to: every notification of the record, through a step to another connection, another resource, and Back', async () => {
+  it('never says a resource it selected under a request it has not yet moved to: every notification of the record, through a step to the whole connection, another resource, and Back', async () => {
     const made = mount(true);
     await ready(made);
     choose(/^s1\b/u);
@@ -327,7 +327,7 @@ describe('the Graph page and the page context', () => {
         route: {
           plugin: HOST_PLUGIN,
           contribution: GRAPH_PAGE,
-          params: paramsOf({ ...REQUEST, connection: 'south', resource: undefined }),
+          params: paramsOf({ ...REQUEST, resource: undefined }),
         },
       });
     });

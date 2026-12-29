@@ -699,6 +699,7 @@ export function world(
     readonly window?: WindowMemory;
     readonly explain?: HistoryPort['explain'];
     readonly authority?: GraphModelDeps['authority'];
+    readonly writeRoute?: GraphModelDeps['writeRoute'];
   } = {},
 ) {
   const host = createGraphDouble();
@@ -725,6 +726,7 @@ export function world(
     recorded: recorded.source,
     writeRoute: (params, how) => {
       routes.push({ params, how });
+      return options.writeRoute?.(params, how) ?? true;
     },
     memory,
     clock: { now: () => now, tick: () => monotonic },

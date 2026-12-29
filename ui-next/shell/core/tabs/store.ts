@@ -18,6 +18,7 @@ import {
   setViewTitle,
   step,
 } from './arrange';
+import { areaOfTab, sameArea } from './area';
 import {
   adopt,
   canReopen,
@@ -36,6 +37,7 @@ import type { Context } from './resolve';
 import { createSelectors } from './selectors';
 import { applyKeepAlive, emptyState, patch, type Step } from './state';
 import type {
+  AreaKey,
   Attention,
   CloseResult,
   CloseScope,
@@ -58,6 +60,7 @@ import type {
   ExtensionViewRoute,
   TabId,
   TabResult,
+  TabRoute,
   TabsState,
   TabWindows,
   ViewWords,
@@ -110,6 +113,11 @@ export type TabsStore = {
   ) => TabResult;
   /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. A mounted view changes its parameters alone. */
   readonly replace: (id: TabId, route: RouteInput | ExtensionViewRoute) => TabResult;
+
+  /** The area of a tab (`area.ts`); `undefined` for one that waits for a choice of its connection, and for no tab. */
+  readonly areaOf: (id: TabId) => AreaKey | undefined;
+  /** Whether the tab can go to `route` itself; anything else opens as another tab. */
+  readonly sameArea: (id: TabId, route: TabRoute) => boolean;
 
   readonly activate: (id: TabId) => TabResult;
   readonly next: () => TabResult;
@@ -271,6 +279,15 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
       run(navigate(state, ctx, id, destination, navigateOptions)),
     replace: (id, route) => run(replace(state, ctx, id, route)),
 
+    areaOf: (id) => {
+      const tab = state.tabs[id];
+      return tab && areaOfTab(ctx.plugins, tab);
+    },
+    sameArea: (id, route) => {
+      const tab = state.tabs[id];
+      return tab !== undefined && sameArea(ctx.plugins, tab, route);
+    },
+
     activate: (id) => run(activate(state, id)),
     next: () => run(activateOffset(state, 1)),
     previous: () => run(activateOffset(state, -1)),
@@ -292,8 +309,8 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
 
     back: (id, guard) => run(step(state, ctx, target(id), 'back', guard)),
     forward: (id, guard) => run(step(state, ctx, target(id), 'forward', guard)),
-    canBack: (id) => canGo(state.tabs[target(id) ?? ''], 'back'),
-    canForward: (id) => canGo(state.tabs[target(id) ?? ''], 'forward'),
+    canBack: (id) => canGo(ctx, state.tabs[target(id) ?? ''], 'back'),
+    canForward: (id) => canGo(ctx, state.tabs[target(id) ?? ''], 'forward'),
     historyList: (id, direction = 'back') => historyList(state, ctx, target(id), direction),
     reload: (id, guard) => run(reload(state, target(id), guard)),
 

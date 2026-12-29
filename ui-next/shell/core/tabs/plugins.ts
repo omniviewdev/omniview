@@ -1,7 +1,9 @@
+import { areaByRoute } from './area';
 import { isObject } from './json';
 import { faceOf, keyOf } from './face';
 import { normaliseRoute } from './route';
 import type {
+  AreaKey,
   Availability,
   Contributions,
   Description,
@@ -33,6 +35,8 @@ export type Plugins = {
     from: TabRoute | undefined,
     source: string,
   ) => TabRoute | undefined;
+  /** The area of a page (`area.ts`). Where the host does not say, or fails to, the route's own word. */
+  readonly area: (route: TabRoute) => AreaKey | undefined;
   /** The route a saved tab comes back as: `false` drops it. A plugin whose `restore` fails leaves the tab as it was saved; one that answers nonsense drops it. */
   readonly restore: (route: TabRoute) => TabRoute | false;
   /** The face a saved tab comes back with: what the host lets stand of it. A host that has nothing to take out, and one whose `restoreFace` fails or answers nonsense, leaves the face as it was saved. */
@@ -124,6 +128,12 @@ export function guardContributions(contributions: Contributions, onError: ErrorH
         `complete() of ${route.plugin}`,
       );
       return answer === route ? route : normaliseRoute(answer);
+    },
+    area: (route) => {
+      const { area } = contributions;
+      return area
+        ? guarded(() => area(route), areaByRoute(route), `area() of ${route.plugin}`)
+        : areaByRoute(route);
     },
     restore: (route) => {
       if (route.kind === 'extension-view') {

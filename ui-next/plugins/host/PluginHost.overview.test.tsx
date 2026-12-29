@@ -233,8 +233,10 @@ const tabs = () =>
     .filter((tab) => tab.closest('[aria-label="Open tabs"]') !== null);
 const selectedTab = () => tabs().find((tab) => tab.getAttribute('aria-selected') === 'true');
 const section = (id: string): HTMLElement => {
-  const found = document.querySelector<HTMLElement>(`[data-detail-section="${id}"]`);
-  if (found === null) {
+  const found = [...document.querySelectorAll<HTMLElement>(`[data-detail-section="${id}"]`)].find(
+    (each) => each.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none',
+  );
+  if (found === undefined) {
     throw new Error(`the page draws no section "${id}"`);
   }
 
@@ -428,6 +430,7 @@ describe('a connection chosen while the overview is on screen', () => {
     shown?.remove();
   });
 
+  const names = () => tabs().map((tab) => tab.getAttribute('aria-label'));
   const connected = (id: string) => ({
     connection: { id, name: NAMES[id] },
     readiness: 'CONNECTED',
@@ -440,7 +443,7 @@ describe('a connection chosen while the overview is on screen', () => {
     onSync: () => () => undefined,
   };
 
-  it('keeps the page: the tab goes to the overview of the new connection and opens no tab, and the heading says the new name', async () => {
+  it('opens the overview of the new connection as a tab of its own, once, and leaves the tab it was chosen in', async () => {
     const { user } = mount({ link: at(KEY), connections: api, panel: createPanelStore() });
     await act(async () => Promise.resolve());
     expect(screen.getByRole('heading', { level: 1, name: 'north' })).toBeInTheDocument();
@@ -451,12 +454,25 @@ describe('a connection chosen while the overview is on screen', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 1, name: 'south' })).toBeInTheDocument();
     });
-    expect(tabs()).toHaveLength(1);
+    expect(names()).toEqual(['Overview, north', 'Overview, south']);
     expect(selectedTab()).toHaveAccessibleName('Overview, south');
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('tablist', { name: 'Overview sections' })).toBeInTheDocument();
-    expect(asked.at(-1)?.route).toEqual({ page: 'overview', connection: OTHER, params: {} });
+    expect(asked.map(({ route }) => route)).toContainEqual({
+      page: 'overview',
+      connection: OTHER,
+      params: {},
+    });
     expect(within(section('details')).getByText('south')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(OTHER);
+
+    await user.click(tabs()[0]);
+    await user.click(await screen.findByRole('button', { name: 'Zone: north' }));
+    await user.click(await screen.findByRole('option', { name: /south/ }));
+    await waitFor(() => {
+      expect(selectedTab()).toHaveAccessibleName('Overview, south');
+    });
+    expect(tabs()).toHaveLength(2);
   });
 
   it("does not carry the failure of a section to the new connection: the plugin gives that connection's sections, and the section is tried by itself", async () => {
@@ -482,8 +498,6 @@ describe('a connection chosen while the overview is on screen', () => {
 
   // N4 of the review of HM3b: the tab on screen went to the other connection, and where a tab already showed that very place there were TWO tabs on it, both named `Overview, south`, and the strip could not tell them apart. A place is one tab (ch16 S26): the tab that
   // shows it is shown, and the tab on screen keeps its own connection.
-  const names = () => tabs().map((tab) => tab.getAttribute('aria-label'));
-
   it('shows the overview of that connection when one is open already, and the tab on screen keeps its own: no two tabs are on one place', async () => {
     const { user, again } = mount({ link: at(KEY), connections: api, panel: createPanelStore() });
     await act(async () => Promise.resolve());
@@ -532,7 +546,7 @@ describe('a connection chosen while the overview is on screen', () => {
     expect(screen.getByRole('button', { name: 'Zone: south' })).toBeInTheDocument();
   });
 
-  it("still moves the tab when no other tab shows the connection's page: the page the tab was on, in the other connection", async () => {
+  it("opens a tab when none shows the connection's page: the page the tab was on, in the other connection", async () => {
     const { user, again } = mount({ link: at(KEY), connections: api, panel: createPanelStore() });
     await act(async () => Promise.resolve());
     // Another tab, of another page of the same connection that is chosen: a place that is not the one the tab goes to.
@@ -545,7 +559,7 @@ describe('a connection chosen while the overview is on screen', () => {
     await waitFor(() => {
       expect(selectedTab()).toHaveAccessibleName('Overview, south');
     });
-    expect(names()).toEqual(['Overview, south', 'Widgets, south']);
+    expect(names()).toEqual(['Overview, north', 'Overview, south', 'Widgets, south']);
   });
 });
 

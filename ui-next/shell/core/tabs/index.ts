@@ -2,6 +2,7 @@
 export { createTabsStore, newUuid } from './store';
 export { closeSet } from './close';
 export type { TabsStore, TabsStoreOptions } from './store';
+export { connectionArea, UNKNOWN_AREA } from './area';
 export { createSelectors } from './selectors';
 export { dispositionOf } from './disposition';
 export { qualify, hostFacets } from './identity';

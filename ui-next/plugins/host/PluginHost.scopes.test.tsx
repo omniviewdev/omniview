@@ -1069,7 +1069,7 @@ describe('a custom page that is read in a connection', () => {
     expect(screen.getByRole('combobox', { name: 'Zones' })).toBeInTheDocument();
     start.reject(new Error('Connection refused.'));
 
-    expect(await screen.findByText(/did not change to south$/)).toBeInTheDocument();
+    expect(await screen.findByText(/did not open in south$/)).toBeInTheDocument();
   });
 
   it.each(['a press in it', 'no press'])(

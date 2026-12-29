@@ -664,7 +664,7 @@ describe('a detail page local draft', () => {
     },
   );
 
-  it('keeps the draft when a connection switch is cancelled and navigates only after Discard', async () => {
+  it('keeps the draft in its tab when another connection is chosen, and asks nothing', async () => {
     const read = (id: string) => ({ connection: { id, name: id }, readiness: 'CONNECTED' });
     const connections: ConnectionsApi = {
       ...unusedVerbs,
@@ -686,12 +686,11 @@ describe('a detail page local draft', () => {
       };
 
       await switchToSouth();
-      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-      expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
-      await switchToSouth();
-      await user.click(await screen.findByRole('button', { name: 'Discard' }));
       expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
       expect(selectedTab()).toHaveAccessibleName('Widgets, south');
+      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+      await user.click(screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ }));
+      expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
     } finally {
       showPopover.remove();
     }

@@ -449,10 +449,10 @@ describe('the ranking context of the page on screen', () => {
       expect(read()).toEqual(ranked('north'));
     });
     act(() => {
-      tabs.navigate(tab, { route: page('slow', { connection: 'south' }) });
+      tabs.navigate(tab, { route: page('slow', { connection: 'north' }) });
     });
     expect(document.querySelector('[data-holding]')).not.toBeNull();
-    expect(read()).toEqual(ranked('south'));
+    expect(read()).toEqual(ranked('north'));
   });
 
   it("is the plugin's on a page of a plugin whose id is the host's, at a page the host has not registered", async () => {
@@ -553,12 +553,12 @@ describe('the action host, in the real window', () => {
       expect(leased()).toEqual(['north']);
     });
     act(() => {
-      tabs.navigate(tab, { route: page('slow', { connection: 'south' }) });
+      tabs.navigate(tab, { route: page('slow', { connection: 'north' }) });
     });
     // The Widgets page is still on screen, held while Slow loads.
     expect(document.querySelector('[data-holding]')).not.toBeNull();
     await waitFor(() => {
-      expect(leased()).toEqual(['south']);
+      expect(leased()).toEqual(['north']);
     });
     expect(document.querySelector('[data-holding]')).not.toBeNull();
     const now = actions.active().find((item) => item.ref.action === 'check');
@@ -572,7 +572,7 @@ describe('the action host, in the real window', () => {
     expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
     expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({
       pluginID: 'acme',
-      request: { route: { connection: 'south' } },
+      request: { route: { connection: 'north' } },
     });
   });
 
