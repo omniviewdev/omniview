@@ -11,6 +11,7 @@ import {
   SELECTED_OUTPUT,
   type CommandState,
 } from './words';
+import { addListener } from '../../../../listen';
 
 // THE COMMAND GUTTER's MODEL (issue #694 step 5). The host types the marks of the shell's integration and addresses them by offset in the output; the feed hands each over with the bytes that end at it, and the screen takes it in the
 // callback of the write that parses those bytes, so that a marker made here is on the line the parse left the cursor on (xterm.js #5214: a marker made before the parse reads line 0). From the marks the model keeps the commands:
@@ -627,12 +628,7 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
       );
       return shared ? { kind: 'unknown' } : { kind: 'known', path: owner.cwd };
     },
-    onEvent: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    onEvent: (listener) => addListener(listeners, listener),
     dispose: () => {
       reset();
       listeners.clear();

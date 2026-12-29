@@ -10,6 +10,7 @@ import { readEnablement, readStateChange, type Phase } from './events';
 import { compareInstalled, listOf } from './inventory';
 import { stateOf } from './state';
 import type { Installed, InventoryEntry, Operation, State } from './types';
+import { addListener } from '../../../listen';
 
 // The Plugins page's model: the installed plugins as one list of rows, from what the host says of them. It is framework-free (React reads it through `useSyncExternalStore`), and every dependency is injected, so the rules
 // here are tests with no host, no runtime and no browser (`model.test.ts`, `operations.test.ts`).
@@ -691,12 +692,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     row: (id) => rows.get(id),
     subscribeRow: (id, listener) => {
       const set = rowListeners.get(id) ?? new Set<() => void>();
@@ -709,12 +705,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
         }
       };
     },
-    subscribeRows: (listener) => {
-      projectionListeners.add(listener);
-      return () => {
-        projectionListeners.delete(listener);
-      };
-    },
+    subscribeRows: (listener) => addListener(projectionListeners, listener),
     rowRevision: () => rowRevision,
     select: (id) => {
       if (!rows.has(id) || selected === id) {

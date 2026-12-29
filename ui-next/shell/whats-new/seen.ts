@@ -1,6 +1,8 @@
 // The version of Omniview this computer last ran, and what was told of its updates: what is new is told against it, also where an update came from Homebrew or an installer and no dialog was seen.
 // The host keeps it, in a slot of the main window beside its session: the storage of the web view can be emptied, or never reach the disk, and state that is copied takes the slot along. Every window reads and writes that slot.
 
+import { addListener } from '../../listen';
+
 export type Seen = {
   readonly version: string;
   /** The version before the last update. Absent: there was none. */
@@ -133,8 +135,5 @@ export async function changeSeen(apply: (seen: Seen) => Seen): Promise<void> {
 
 /** Hears a change that this window made or read. */
 export function subscribeSeen(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return addListener(listeners, listener);
 }

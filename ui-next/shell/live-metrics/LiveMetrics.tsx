@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { createHostValue } from '../settings/hostValue';
 import { HOST_SCOPE, type HostCategory, type SettingsClient } from '../settings/model/types';
+import { addListener } from '../../listen';
 
 /** `Every 15 s`, `Every minute`, `Every 5 min`. */
 const every = (ms: number): string =>
@@ -72,12 +73,7 @@ export function createLiveSetting(
   });
   return {
     get: () => cadence,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     start: followed.start,
     set: (next) => {
       const before = cadence;

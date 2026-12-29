@@ -23,6 +23,7 @@ import { Page, type HeadingLevel, type PageView } from './Page';
 import { sectionsOfPage } from './sectionTree';
 import { focusSetting } from './SettingRow';
 import styles from './Body.module.css';
+import { addListener } from '../../../listen';
 
 type ReadyProps = {
   readonly headingLevel: HeadingLevel;
@@ -54,12 +55,7 @@ function createDraftingPages() {
   };
 
   return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener: () => void) => addListener(listeners, listener),
     getSnapshot: (): string => [...counts.keys()].sort().join('\n'),
     /** What a draft of `page` is told to: one for the life of the body, so that a page's drafts are not taken anew at each draw. */
     scopeOf: (page: string): (() => () => void) => {

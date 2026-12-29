@@ -32,6 +32,7 @@ import type {
   TerminalRestart,
   TerminalShellAttempt,
 } from './feed';
+import { addListener } from '../../../listen';
 
 // A feed for the tests of the Terminal tool: it has the contract of a real one (a reader that reads what is held, a wake-up once between two reads, a status that is the same object until it changes) and the
 // counters a test asks for: how many listeners it has, how many times it was closed and read, what was typed, which sizes were asked for. Invented bytes; nothing here is a backend.
@@ -562,12 +563,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     clear: () => {
       findClears += 1;
     },
-    onChange: (listener) => {
-      findListeners.add(listener);
-      return () => {
-        findListeners.delete(listener);
-      };
-    },
+    onChange: (listener) => addListener(findListeners, listener),
   };
 
   const emit = (data: string, user: boolean) => {
@@ -656,30 +652,10 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
         waiting.push(done === undefined && answers.length === 0 ? undefined : parsed);
       }
     },
-    onData: (listener) => {
-      dataListeners.add(listener);
-      return () => {
-        dataListeners.delete(listener);
-      };
-    },
-    onBinary: (listener) => {
-      binaryListeners.add(listener);
-      return () => {
-        binaryListeners.delete(listener);
-      };
-    },
-    onSelection: (listener) => {
-      selectionListeners.add(listener);
-      return () => {
-        selectionListeners.delete(listener);
-      };
-    },
-    onBell: (listener) => {
-      bellListeners.add(listener);
-      return () => {
-        bellListeners.delete(listener);
-      };
-    },
+    onData: (listener) => addListener(dataListeners, listener),
+    onBinary: (listener) => addListener(binaryListeners, listener),
+    onSelection: (listener) => addListener(selectionListeners, listener),
+    onBell: (listener) => addListener(bellListeners, listener),
     setKeys: (handler) => {
       keys = handler;
     },
@@ -752,10 +728,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
               return () => undefined;
             }
 
-            record.listeners.add(listener);
-            return () => {
-              record.listeners.delete(listener);
-            };
+            return addListener(record.listeners, listener);
           },
           dispose: () => {
             goneRecord(record);
@@ -892,12 +865,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     setPasteGuard: (guard) => {
       pasteGuard = guard;
     },
-    onSelectionEnd: (listener) => {
-      selectionEndListeners.add(listener);
-      return () => {
-        selectionEndListeners.delete(listener);
-      };
-    },
+    onSelectionEnd: (listener) => addListener(selectionEndListeners, listener),
     bracketedPaste: (on) => {
       bracketed = on;
     },

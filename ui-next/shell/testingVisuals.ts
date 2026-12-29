@@ -1,6 +1,7 @@
 import type { TileVisual, VisualSource } from '@omniviewdev/kit';
 import { act } from '@testing-library/react';
 import { vi, type Mock } from 'vitest';
+import { addListener } from '../listen';
 
 // Test support: the window's visual store as a test drives it, for the kit's `VisualSourceProvider`. The store of the product is fed by the backend and read by key; this one holds what the test says, answers the same object for a key
 // until it is set again, and counts who listens to which key, so a test can say what a surface draws for a resource and which glyphs a change of one key reaches. Nothing in the product imports this file.
@@ -21,10 +22,7 @@ export function fakeVisuals(initial: Readonly<Record<string, TileVisual>> = {}):
   const subscribed = vi.fn((key: string, listener: () => void) => {
     const own = listening.get(key) ?? new Set<() => void>();
     listening.set(key, own);
-    own.add(listener);
-    return () => {
-      own.delete(listener);
-    };
+    return addListener(own, listener);
   });
   return {
     source: { get: (key) => held.get(key), subscribe: subscribed },

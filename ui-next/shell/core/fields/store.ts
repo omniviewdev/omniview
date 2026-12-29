@@ -42,6 +42,7 @@ import {
   type Timing,
 } from './types';
 import { isScalar, readValue, sameValue, stringsOf, valueKey } from './values';
+import { addListener } from '../../../listen';
 
 // The store: one immutable snapshot (a frozen, JSON-shaped `FormState`), `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants and nothing in it knows React; the
 // tab model's and the palette's stores are the pattern. Every field is one `FieldState` that keeps its identity while it does not change, so a row that draws it draws again only
@@ -2298,12 +2299,7 @@ export function createFormStore(options: FormOptions): FormStore {
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     subscribeTo: (select, listener, equals = Object.is) => {
       let current = select(snapshot);
       const wrapped = (): void => {
@@ -2315,10 +2311,7 @@ export function createFormStore(options: FormOptions): FormStore {
         }
       };
 
-      listeners.add(wrapped);
-      return () => {
-        listeners.delete(wrapped);
-      };
+      return addListener(listeners, wrapped);
     },
     field: (id) => {
       const rec = recs.get(id);

@@ -1,4 +1,5 @@
 import type { PortNames, PortsDeps } from './api';
+import { addListener } from '../../../listen';
 
 // Test and probe support for the Ports tool: the host's calls and events as a test controls them, in an order the test chooses. Nothing in the product imports this file. Each call of the list is a promise the test answers, so that what
 // happens when an event arrives while a read is in flight is a sequence written in the test and not a race.
@@ -142,12 +143,7 @@ export function fakePorts(): FakePorts {
   const names: PortNames = {
     of: (plugin, connection) => known.get(JSON.stringify([plugin, connection])),
     connected: (_, connection) => !away.has(connection),
-    subscribe: (listener) => {
-      heard.add(listener);
-      return () => {
-        heard.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(heard, listener),
   };
 
   const delays: number[] = [];
@@ -219,18 +215,8 @@ export function fakePorts(): FakePorts {
         frame.cancelled = true;
       };
     },
-    reconnect: (listener) => {
-      reconnecting.add(listener);
-      return () => {
-        reconnecting.delete(listener);
-      };
-    },
-    wake: (listener) => {
-      waking.add(listener);
-      return () => {
-        waking.delete(listener);
-      };
-    },
+    reconnect: (listener) => addListener(reconnecting, listener),
+    wake: (listener) => addListener(waking, listener),
   };
 
   const deliver = (name: string, data?: unknown): void => {

@@ -1,5 +1,6 @@
 import type { Platform } from '../../core/chords';
 import { chordGlyphs } from '@omniviewdev/kit';
+import { addListener } from '../../../listen';
 
 // The Terminal's screen reader mode (docs/ui-next/status/T1.md, section 16). The emulator draws its output where a screen reader does not look (its rows are `aria-hidden`, and so is the canvas of the GPU's renderer), and
 // only its own `screenReaderMode` option puts the printed lines in the accessibility tree. The mode costs work on every line the emulator parses, so it is a person's choice and it is off until they make it. This is the one
@@ -42,12 +43,7 @@ export function createScreenReaderChoice(initial = false): ScreenReaderChoice {
 
   return {
     getSnapshot: () => current,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     set,
     toggle: () => {
       set(!current);

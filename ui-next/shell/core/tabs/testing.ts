@@ -11,6 +11,7 @@ import type {
   TabsState,
 } from './types';
 import { createTabsStore, type TabsStore, type TabsStoreOptions } from './store';
+import { addListener } from '../../../listen';
 
 // Test support only: nothing in the model imports this file.
 //
@@ -260,12 +261,7 @@ export function makeWorld(): World {
 
       return plugins.get(plugin)?.home?.();
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
   };
 
   return {

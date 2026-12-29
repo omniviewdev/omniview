@@ -2,6 +2,7 @@ import type { AgentAccessRow } from './agentAccess';
 import type { RecordedConnection, RecordedState } from './recordedConnections';
 import type { SettingsSession } from './session';
 import type { HostCategory, HostCommit, HostOption, HostSetting, HostSettingType, HostSnapshot, HostValidation, SettingsChange, SettingsClient, SettingsPlugin, SettingsRequest, SettingsWindowClient } from './types';
+import { addListener } from '../../../listen';
 
 // Test support only: nothing in the model imports this file. A host snapshot built as plain data, with the host's own categories as the Go side declares them today (`internal/settings/{general,appearance,terminal,
 // editor,developer,telemetry,keymap}.go` and `placement.go`: ids, types, labels, descriptions, groups, order, display, units, options and defaults; `internal/settings/fixture_categories_next_test.go` keeps the copy true), and a client that answers from memory, the way the host's settings service does (`backend/pkg/settings/service.go`).
@@ -287,12 +288,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
       pluginCalls.inventory++;
       return [...installed.values()].map((entry) => entry.plugin);
     },
-    onInventoryChanged: (listener) => {
-      inventoryListeners.add(listener);
-      return () => {
-        inventoryListeners.delete(listener);
-      };
-    },
+    onInventoryChanged: (listener) => addListener(inventoryListeners, listener),
     snapshot: async (scope) => {
       if (scope.kind === 'plugin') {
         pluginCalls.snapshot.push(scope.pluginId);
@@ -359,18 +355,8 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
 
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
-    onChanged: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    onReconnect: (listener) => {
-      reconnects.add(listener);
-      return () => {
-        reconnects.delete(listener);
-      };
-    },
+    onChanged: (listener) => addListener(listeners, listener),
+    onReconnect: (listener) => addListener(reconnects, listener),
   };
 
   return {
@@ -464,12 +450,7 @@ export function fakeWindows(initial: SettingsRequest = { requestId: 1, target: '
         windows.calls.state += 1;
         return windows.state;
       },
-      onState: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      onState: (listener) => addListener(listeners, listener),
       hide: async () => {
         windows.calls.hide += 1;
         if (windows.failHide) {

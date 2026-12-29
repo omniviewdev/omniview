@@ -3,6 +3,7 @@ import { line } from '../../core/notices/text';
 import { LIMITS } from '../../core/notices/types';
 import type { TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot } from './feed';
 import { createHeldOutput } from './heldOutput';
+import { addListener } from '../../../listen';
 
 /** A window-authenticated read waits for bytes or a terminal state. No stdout, error or attachment is broadcast. */
 export type ResourceShellFrame = {
@@ -357,10 +358,7 @@ export function openResourceShellFeed(
 
   const feed: TerminalFeedHandle = {
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot: () => snapshot,
     read(max) {

@@ -3,6 +3,7 @@
 
 import { draftId, holdDraft, keyOf, takeAgreed } from './drafts';
 import type { TabRoute } from './tabs';
+import { addListener } from '../../listen';
 
 /** The most JSON that the window keeps of all values together, in characters: beyond it a value is held and not kept. */
 export const KEPT_IN_ALL = 8_388_608;
@@ -38,10 +39,7 @@ const listeners = new Set<() => void>();
 const forms = new Map<string, Set<string>>();
 
 export function watchKept(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return addListener(listeners, listener);
 }
 
 const changed = (): void => {

@@ -5,6 +5,7 @@ import type {
   Suppression,
 } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { ChecksSettingsApi } from './api';
+import { addListener } from '../../listen';
 
 // The host's checks as the tests of the Checks page need them: it says what a test says it holds, refuses what a test says it refuses, and records what it was asked to run.
 
@@ -93,12 +94,7 @@ export function fakeChecksSettings() {
 
       return undefined;
     },
-    onChange: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    onChange: (listener) => addListener(listeners, listener),
     openLink: async () => undefined,
     connections: {
       list: async () => [

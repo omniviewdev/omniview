@@ -19,6 +19,7 @@ import { sessionStateOf } from './state';
 import type { OpenFile, OpenFileOrigin, OpenFileTarget } from './openFile';
 import { isOwnServer, isWebAddress, type Origin } from './links/links';
 import { TERMINAL_TOOL_ID } from './tool';
+import { addListener } from '../../../listen';
 
 // The registry of the feeds of the Terminal tool, beside the panel model (framework-free: no React, no DOM, no xterm). A caller hands the host a TARGET (`open(target)`, the one entry point: the host's own
 // shell today, a plugin's exec target one day) and the registry makes the session in the panel and owns the feed from then on, until the session goes. It is the Logs registry's sibling and keeps its rules
@@ -958,12 +959,7 @@ export function createTerminalSessions(
 
     feedOf: (session) => entries.get(session)?.feed,
 
-    subscribeFeeds: (listener) => {
-      feedListeners.add(listener);
-      return () => {
-        feedListeners.delete(listener);
-      };
-    },
+    subscribeFeeds: (listener) => addListener(feedListeners, listener),
 
     recordOf: (session) => {
       const entry = entries.get(session);
@@ -1007,12 +1003,7 @@ export function createTerminalSessions(
       return request?.command;
     },
 
-    subscribeJumps: (listener) => {
-      jumpListeners.add(listener);
-      return () => {
-        jumpListeners.delete(listener);
-      };
-    },
+    subscribeJumps: (listener) => addListener(jumpListeners, listener),
 
     requestReading: (session) => {
       if (!entries.has(session)) {
@@ -1035,12 +1026,7 @@ export function createTerminalSessions(
       return asked;
     },
 
-    subscribeReadings: (listener) => {
-      readingListeners.add(listener);
-      return () => {
-        readingListeners.delete(listener);
-      };
-    },
+    subscribeReadings: (listener) => addListener(readingListeners, listener),
 
     canTakeBack: (session) => lostEntry(session) !== undefined,
 

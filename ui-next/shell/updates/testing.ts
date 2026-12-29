@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { UpdateClient } from './types';
+import { addListener } from '../../listen';
 
 // Test support only: nothing in the product imports this file. The host's update service in memory, as the wire gives it.
 
@@ -68,10 +69,7 @@ export function fakeHost(initial: Record<string, unknown> = wireStatus()) {
     on: (event: string, listener: (data: unknown) => void) => {
       const set = listeners.get(event) ?? new Set();
       listeners.set(event, set);
-      set.add(listener);
-      return () => {
-        set.delete(listener);
-      };
+      return addListener(set, listener);
     },
   } satisfies UpdateClient;
   return {

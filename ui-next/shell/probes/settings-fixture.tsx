@@ -48,6 +48,7 @@ import { createHostSlots, SettingsSlots } from '../settings/view/coreSlots';
 import type { AgentServerClient, AgentServerState } from '../settings/model/agentServer';
 import * as fixtureViews from '../../plugins/fixture/src/entry-settings-views';
 import { staticTabs, STATIC_RAIL } from '../testing';
+import { addListener } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const CASE = params.get('case') ?? 'sheet';
@@ -523,12 +524,7 @@ const agentServer: AgentServerClient = {
   setGraphReadsOff: async () => {
     changeServer({ graphReads: false });
   },
-  onChanged: (listener) => {
-    serverListeners.add(listener);
-    return () => {
-      serverListeners.delete(listener);
-    };
-  },
+  onChanged: (listener) => addListener(serverListeners, listener),
 };
 const slots = createHostSlots(views, agents, undefined, agentServer);
 

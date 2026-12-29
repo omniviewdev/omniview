@@ -7,6 +7,7 @@ import { OPERATIONS_PAGE } from '../page/route';
 import { isOpenFailure } from '../model';
 import { classOf, isMember, listedAs, NOTICE_TIMES, said, saidOf, type NoticeClass } from './model';
 import { sourceOf } from '../unseen';
+import { addListener } from '../../../listen';
 
 export type RunTellerDeps = {
   readonly operations: Pick<
@@ -174,12 +175,7 @@ export function createRunTeller({
         return kind === undefined ? [] : [drawnOf(row, kind)];
       }),
     ],
-    subscribe: (listener) => {
-      drawers.add(listener);
-      return () => {
-        drawers.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(drawers, listener),
     read: (read) => {
       // A run that goes on has nothing to read yet. A message is no run.
       const ids = read.filter((id) => {
@@ -535,12 +531,7 @@ export function createRunTeller({
 
   return {
     told: () => told,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => {
       if (take === undefined) {
         return () => undefined;
