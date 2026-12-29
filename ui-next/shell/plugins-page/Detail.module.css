@@ -127,6 +127,11 @@
     overflow-wrap: anywhere;
   }
 
+  /* Long code scrolls in its box and does not widen the notes. */
+  .entry > * {
+    inline-size: 100%;
+  }
+
   .entryHeading,
   .releaseTags {
     display: flex;

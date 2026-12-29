@@ -7,11 +7,19 @@ import {
   type Range,
   type Virtualizer,
 } from '@tanstack/react-virtual';
-import { startTransition, useEffect, useMemo, useState, type RefObject } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { createStepRangeExtractor } from '../../../table/useVirtualRows';
 import { useVirtualizerSnapshot } from '../../../table/useVirtualizerSnapshot';
 import type { Group, Snapshot } from '../engine/document';
-import { offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller';
+import { endOf, offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller';
 
 /** The view until it has a size: more than a page shows. */
 const FALLBACK = 1000;
@@ -61,6 +69,9 @@ class Controls {
   readonly #root: RefObject<HTMLElement | null>;
   readonly #range = createStepRangeExtractor(1);
   #answer: number[] = [];
+  /** Where the engine believes the document to be. */
+  #believed: number | undefined;
+  #isAtEnd = false;
   #engine: Engine | undefined;
   #scroller: Element | null = null;
   #look: (() => void) | undefined;
@@ -108,12 +119,18 @@ class Controls {
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const tell = (isScrolling: boolean) => {
+      this.#believed = offsetIn(scroller, root);
+      report(this.#believed, isScrolling);
+    };
+
     const look = () => {
-      report(offsetIn(scroller, root), false);
+      tell(false);
     };
 
     const scrolled = () => {
-      report(offsetIn(scroller, root), true);
+      this.#isAtEnd = endOf(scroller) - scroller.scrollTop <= 1;
+      tell(true);
       clearTimeout(timer);
       timer = setTimeout(look, SETTLED);
     };
@@ -162,6 +179,10 @@ class Controls {
     };
   };
 
+  /**
+   * Corrects the position by what the engine wants to change. The document can have been scrolled since the engine was told of it, and that is
+   * not taken back.
+   */
   readonly scrollTo = (
     offset: number,
     { adjustments = 0 }: { readonly adjustments?: number | undefined },
@@ -170,7 +191,20 @@ class Controls {
     const scroller = engine.scrollElement;
     const root = this.#root.current;
     if (scroller !== null && root !== null) {
-      scroller.scrollTop += offset + adjustments - offsetIn(scroller, root);
+      const wanted = offset + adjustments;
+      const change = wanted - (this.#believed ?? offsetIn(scroller, root));
+      const before = scroller.scrollTop;
+      scroller.scrollTop += change;
+      // The page can be too short for all of it until the new heights are laid out. The engine asks for the rest then.
+      this.#believed = wanted - (change - (scroller.scrollTop - before));
+    }
+  };
+
+  /** Goes on to the end when what stands there turned out to be taller than was expected. */
+  readonly keepEnd = () => {
+    const scroller = this.#scroller;
+    if (this.#isAtEnd && scroller !== null) {
+      scroller.scrollTop = endOf(scroller);
     }
   };
 
@@ -253,6 +287,15 @@ export function useWindow(
       measuredSize(element, entry, engine) ||
       (engine.measurementsCache[engine.indexFromElement(element)]?.size ?? FALLBACK),
   });
+  // Text that is added is no reason to follow it, only heights that were wrong.
+  const drawn = useRef(groups);
+  useLayoutEffect(() => {
+    if (enabled && drawn.current === groups) {
+      controls.keepEnd();
+    }
+
+    drawn.current = groups;
+  }, [controls, enabled, groups, totalSize]);
   return { controls, enabled, items: virtualItems, totalSize, measure: measureElement };
 }
 

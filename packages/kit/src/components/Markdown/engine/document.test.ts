@@ -138,6 +138,24 @@ describe('what a document reads before it is drawn', () => {
     expect(headings.at(-1)?.text).toBe('`a`');
   });
 
+  it.each([
+    '# a[^1]\n\n[^1]: note',
+    '> # a[^1]\n\ntext\n\n> [^1]: note',
+    '- # [a][r]\n\ntext\n\n> [r]: /u',
+    '# [a][r]\n\n# a\n\n- b\n\n  [r]: /u',
+  ])('has the same ids for %j when it has grown as when it is read at once', (source) => {
+    const whole = read(source).headings;
+    expect(whole[0]).toEqual({ id: 'a', level: 1, text: 'a' });
+    for (const live of [true, false]) {
+      const document = new MarkdownDocument();
+      for (let end = 1; end < source.length; end += 1) {
+        document.read(source.slice(0, end), live);
+      }
+
+      expect(document.read(source, false).headings).toEqual(whole);
+    }
+  });
+
   it('stands for a long address by a number, which stays while the text grows', () => {
     const document = new MarkdownDocument();
     const source = `[a] [b]\n\n[a]: https://a.test/${'a'.repeat(4000)}\n`;

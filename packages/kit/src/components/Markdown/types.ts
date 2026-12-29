@@ -39,7 +39,9 @@ export type MarkdownBlocks = {
   };
 };
 
-/** A component that draws a block. `standard` is what the part draws itself, to be wrapped or returned. When it fails, the standard is drawn in its place. */
+/** A component that draws a block. `standard` is what the part draws itself, to be wrapped or returned. When it fails, the standard is drawn in its place.
+ * Define it outside of the component that uses it, or keep it with `useMemo`: a function that is made anew with each render is another component to
+ * React, which then draws every block of its kind from the start and loses the state in it. */
 export type MarkdownRenderer<Data> = ComponentType<Data & { readonly standard: ReactNode }>;
 export type MarkdownRenderers = {
   readonly [Kind in keyof MarkdownBlocks]?: MarkdownRenderer<MarkdownBlocks[Kind]> | undefined;

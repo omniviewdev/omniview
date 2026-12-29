@@ -40,3 +40,6 @@ export const viewSize = (scroller: Element) => ({
   width: scroller.clientWidth,
   height: scroller.clientHeight,
 });
+
+/** The furthest that an element can be scrolled. */
+export const endOf = (scroller: Element) => scroller.scrollHeight - scroller.clientHeight;

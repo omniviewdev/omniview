@@ -412,14 +412,17 @@ export class MarkdownDocument {
     );
     if (!text.startsWith(this.#text)) {
       this.#reset();
-    } else if (this.#live && !live && this.#hasLateTitles) {
-      this.#reset(true);
     }
 
     this.#source = source;
     this.#live = live;
     this.#text = text;
     this.#advance();
+    if (!live && this.#hasLateTitles) {
+      this.#reset(true);
+      this.#advance();
+    }
+
     return this.#snapshot;
   }
 
@@ -698,6 +701,7 @@ export class MarkdownDocument {
       if (this.#noteOf(name) === undefined) {
         index.notes.set(name, block);
         this.#version += 1;
+        added.push(`^${name}`);
       } else if (block.kind === 'note') {
         block.isExtra = true;
       }
@@ -774,7 +778,7 @@ export class MarkdownDocument {
     if (index === this.#index) {
       const first = index.headings.length - headings.length;
       for (const name of block.names) {
-        if (!name.startsWith('^') && this.linkOf(name) === undefined) {
+        if (!this.#isDefined(name)) {
           const unread = this.#unread.get(name) ?? [];
           unread.push({ block, first });
           this.#unread.set(name, unread);
@@ -816,7 +820,7 @@ export class MarkdownDocument {
     return this.#titled.has(block) ? headingsIn(this.nodesOf(block)) : [];
   }
 
-  /** A link that is defined below a heading changes its words. Its id stays, as it may have been used. */
+  /** A link or a note that is defined below a heading changes its words. Its id stays, as it may have been used. */
   #retitle(names: readonly string[]) {
     const changed = new Map<Block, number>();
     for (const name of names) {
