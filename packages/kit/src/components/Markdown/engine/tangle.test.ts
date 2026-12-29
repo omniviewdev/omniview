@@ -1,29 +1,44 @@
 import { expect, it } from 'vitest';
-import { isTangled, piecesOf } from './tangle';
+import { hasEndlessLine, isTangled, piecesOf } from './tangle';
 
 it.each([
-  ['letters of two directions', 'אa'.repeat(300)],
-  ['digits among them', 'א1'.repeat(300)],
-  ['characters that set the direction', '\u202Eא\u202C'.repeat(300)],
-  ['letters that are written as entities', '&#1488;a'.repeat(300)],
-])('tells a word of %s', (_, word) => {
-  expect(isTangled(`a ${word}`)).toBe(true);
+  ['letters of two directions', 'אa'.repeat(33)],
+  ['the digits of another script', 'א٠'.repeat(33)],
+  ['letters of the higher planes', '𞤀中'.repeat(33)],
+  ['a mark that belongs to no letter', 'a\u05B0'.repeat(33)],
+  ['marks on signs', ',\u0301'.repeat(33)],
+  ['letters that join, among Latin ones', 'aक'.repeat(33)],
+  ['letters that are written as entities', '&#1488;a'.repeat(33)],
+  ['short ones without an end', 'ا٠ا٠ '.repeat(600)],
+  ['characters that set the direction', '\u202E '.repeat(61)],
+])('tells words of %s', (_, words) => {
+  expect(isTangled(`a ${words}`)).toBe(true);
 });
 
-it('leaves what people write alone, and looks at lines only where they do not wrap', () => {
-  const words = 'שלום world, זה a test 12 & more '.repeat(2000);
-  expect(isTangled(words)).toBe(false);
-  expect(isTangled(words, true)).toBe(true);
-  expect(isTangled(words.replaceAll(', ', ',\n'), true)).toBe(false);
-  expect(isTangled('使用 API 调用 '.repeat(2000))).toBe(false);
+it.each([
+  ['Hebrew', 'שלום world, זה a test 12 & more '],
+  ['Arabic with digits', 'كتب ٣ books (في) القاهرة، '],
+  ['an isolated name', '\u2068שם\u2069 word word word '.repeat(10)],
+  ['Chinese', '使用 API 调用,然后1个'.repeat(100)],
+  ['a long address', `https://example.com/${'a-1/'.repeat(1000)}`],
+])('leaves %s alone, as people write it', (_, words) => {
+  expect(isTangled(words.repeat(3))).toBe(false);
+});
+
+it('finds the lines of code that have no end', () => {
+  expect(hasEndlessLine('a'.repeat(9000))).toBe(false);
+  expect(hasEndlessLine('// 使用 API\n'.repeat(3000))).toBe(false);
+  expect(hasEndlessLine(`b\n${'使用 API '.repeat(3000)}`)).toBe(true);
 });
 
 it('cuts a text at its lines, and never within a character', () => {
-  const text = `${'a\n'.repeat(3000)}${'😀'.repeat(5000)}`;
-  const pieces = piecesOf(`b${text}`);
-  expect(pieces.join('')).toBe(`b${text}`);
-  expect(pieces[0]?.endsWith('\n')).toBe(true);
-  expect(pieces.every((piece) => !/[\uD800-\uDBFF]$/.test(piece) && piece.length <= 2049)).toBe(
-    true,
-  );
+  const text = `b${'a\n'.repeat(3000)}${'😀'.repeat(5000)}\nc\nd`;
+  const pieces = piecesOf(text);
+  expect(pieces.map((piece) => piece.text + (piece.endsLine ? '\n' : '')).join('')).toBe(text);
+  expect(
+    pieces.every((piece) => !/[\uD800-\uDBFF]$/.test(piece.text) && piece.text.length <= 1025),
+  ).toBe(true);
+  expect(piecesOf('a'.repeat(9000))).toHaveLength(1);
+  // What stands beside the beginning of a line is only the rest of it.
+  expect(pieces.at(-1)).toEqual({ text: 'c\nd', endsLine: false });
 });

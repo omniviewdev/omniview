@@ -6,15 +6,8 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import type { BlockKind } from './blocks';
 import { isPhrasing, weave, type DocumentNode } from './html';
-import {
-  LONGEST,
-  marksIn,
-  MOST_DRAWN_AT_ONCE,
-  MOST_MARKS,
-  MOST_READ_AT_ONCE,
-  MOST_TIMES,
-  SPARE,
-} from './limits';
+import { LONGEST, marksIn, MOST_MARKS, MOST_READ_AT_ONCE, MOST_TIMES, SPARE } from './limits';
+import { page } from './page';
 import { walk } from './parse';
 
 // The parser finds bare addresses itself. The transforms look for them once more in the finished text, and can take the square of its length.
@@ -32,7 +25,7 @@ export type Unit = {
    * they are defined again in front of the text. The ones for which there is no room are not, and are drawn as they are written.
    */
   readonly names: readonly string[];
-  /** How much of the text stands in the document here, and is not repeated for the parser. */
+  /** How much of the text stands in the document here and has not been parsed before. */
   readonly own: number;
 };
 
@@ -203,38 +196,54 @@ export const asWritten = (text: string): readonly DocumentNode[] => [
   { type: 'written', value: text },
 ];
 
+/** What stands in the place of the nodes of a unit that can be parsed later: in another step, or when the text no longer grows. */
+export type Later = 'step' | 'rest';
+export type Parsed = readonly DocumentNode[] | Later;
+
 /**
- * The parser of one document. Whatever it is asked, all it parses for one version of the text is at most `MOST_TIMES` as long as the text, and
- * `SPARE` more: what is repeated with each unit cannot make a short text a long one. The rest is drawn as it is written.
+ * The parser of one document. Whatever it is asked, all it parses is at most `MOST_TIMES` as long as the text, and `SPARE` more: what is
+ * repeated with each unit, or parsed again for a name that is defined later, cannot make a short text a long one.
  */
 export class DocumentParser {
   #spare = SPARE;
-  #atOnce = MOST_READ_AT_ONCE;
+  /** What may still be parsed while the text is read, or undefined when it is drawn. */
+  #reading: number | undefined;
 
-  /** The text is another one, and only what is parsed from here on counts. */
-  renew() {
-    this.#spare = SPARE;
-    this.#atOnce = MOST_READ_AT_ONCE;
+  /** The text is another one, or has `added` characters. */
+  renew(added = Infinity) {
+    this.#spare = Math.min(this.#spare + added * MOST_TIMES, SPARE);
   }
 
-  /** Something is about to be drawn, in a step of its own. */
-  begin() {
-    this.#atOnce = MOST_DRAWN_AT_ONCE;
+  /** Does what is parsed for the outline and the notes, which has budgets of its own. */
+  whileReading(read: () => void) {
+    this.#reading = MOST_READ_AT_ONCE;
+    try {
+      read();
+    } finally {
+      this.#reading = undefined;
+    }
   }
 
-  /** The nodes of each unit. One that is past the limits is a paragraph of the text that is written. */
-  parse(units: readonly Unit[]): ReadonlyArray<readonly DocumentNode[]> {
-    const parsed: Array<readonly DocumentNode[]> = [];
+  /** The nodes of each unit. One that is past the limits is drawn as it is written. */
+  parse(units: readonly Unit[]): readonly Parsed[] {
+    const parsed: Parsed[] = [];
+    const isFresh = page.isFresh;
     let batch = new Batch();
     const finish = () => {
+      if (batch.units.length === 0) {
+        return;
+      }
+
       // What a text takes beyond its own share comes out of what is spare, so that no part of a document can use up that of another.
       const beyond = Math.max(batch.size - batch.own * MOST_TIMES, 0);
-      if (beyond > this.#spare || batch.size > this.#atOnce) {
-        parsed.push(...batch.units.map(({ text }) => asWritten(text)));
-      } else if (batch.units.length > 0) {
+      if (beyond > this.#spare) {
+        parsed.push(...batch.units.map(({ text, own }) => (own === 0 ? 'rest' : asWritten(text))));
+      } else if (this.#takes(batch.size)) {
         this.#spare -= beyond;
-        this.#atOnce -= batch.size;
         parsed.push(...batch.parse());
+      } else {
+        const isNever = isFresh && this.#reading === undefined;
+        parsed.push(...batch.units.map(({ text }) => (isNever ? asWritten(text) : 'step')));
       }
 
       batch = new Batch();
@@ -256,5 +265,19 @@ export class DocumentParser {
 
     finish();
     return parsed;
+  }
+
+  #takes(size: number): boolean {
+    if (this.#reading === undefined) {
+      return page.draws(size);
+    }
+
+    if (size > this.#reading) {
+      return false;
+    }
+
+    this.#reading -= size;
+    page.read(size);
+    return true;
   }
 }

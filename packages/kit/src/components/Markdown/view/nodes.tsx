@@ -6,9 +6,11 @@ import { notePlace, type Block, type Note, type NotePlace } from '../engine/docu
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
 import { identifierOf, textOf } from '../engine/parse';
 import { isClosed } from '../engine/parser';
+import { isTangled } from '../engine/tangle';
 import styles from '../Markdown.module.css';
 import type { MarkdownAlertKind, MarkdownCode, MarkdownHeading } from '../types';
 import { custom } from './Custom';
+import { useReady } from './useReady';
 import { CodeBlock, Written } from './Code';
 import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
@@ -712,6 +714,7 @@ export const NoteItem = memo(function NoteItem({
   'use no memo'; // As `StampedBlock`.
   const settings = useSettings();
   const { document, prefix, follow } = settings;
+  useReady(document, block);
   const content = document.contentOf({ identifier, block });
   const back = Array.from({ length: Math.min(references, MOST_BACK) }, (_, at) => (
     <Fragment key={at}>
@@ -733,7 +736,11 @@ export const NoteItem = memo(function NoteItem({
   const drawing: Drawing = { settings, ids: NO_IDS, stamp };
   const last = content.at(-1);
   return (
-    <li id={prefix + noteKey(number)} tabIndex={-1}>
+    <li
+      id={prefix + noteKey(number)}
+      tabIndex={-1}
+      data-ov-tangled={isTangled(block.text) ? '' : undefined}
+    >
       {drawAll(last?.type === 'paragraph' ? content.slice(0, -1) : content, drawing)}
       {last?.type === 'paragraph' ? (
         <p>

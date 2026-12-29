@@ -1,60 +1,49 @@
-// Letters of two directions that take turns are laid out in as many pieces, and the time a browser takes for them grows with the square of
-// their number and more: 8,000 of them in one word hold WebKit for seconds. No one writes such a word. In a block it is drawn in one direction,
-// and a text without an end is drawn in pieces.
+// A browser lays out a text in runs of one direction and one font. Where a line may end within a word, WebKit tries every place in it, which
+// for letters that join or go from right to left takes a quarter of a millisecond each and more: a page of them holds it for minutes. And the
+// time for the runs of one block grows with the square of their number: 200 KB of Latin and Chinese letters in turn hold Chromium for
+// seconds. So in a block of such words a line ends only between them, and a text that has no limit of its own is drawn in pieces.
 
-/** The turns in one word, and in one line of a text that does not wrap. */
-const MOST_TURNS = 500;
-const MOST_TURNS_IN_LINE = 2000;
-/** The characters of a piece, when a text is cut because of them. */
-const PIECE = 2 * 1024;
+/** Real words are shorter, and those that are not are seldom next to each other. */
+const LONGEST_WORD = 64;
+/** The characters of such words that are no letters from right to left. Whatever they are, they can be a run of their own. */
+const MOST_BETWEEN = 1000;
+/** Characters that set the direction. Browsers follow 125 of them into each other, and past that isolate nothing any more. */
+const MOST_CONTROLS = 60;
+/** The characters of a piece, and of a text or a line that has none. */
+const PIECE = 1024;
+const WHOLE = 4 * PIECE;
 
-const FOREIGN = /[^\0-\u036f]|&/;
+const FOREIGN = /[^\0-\u02FF]/;
+/** Letters that stand by themselves wherever they are. Any other character, or an entity that can stand for one, is one that may not. */
+const INVOLVED =
+  /[^\0-\u02FF\u0370-\u052F\u1E00-\u1FFF\u2010-\u2027\u2030-\u205E\u2070-\u20CF\u2100-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFF00-\uFFEF\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}]|&(?:#|[lr]lm)/u;
+/** The blocks of Unicode for what goes from right to left, and the characters that set the direction. */
+const TURNING =
+  /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]|&(?:#|[lr]lm)/u;
+const BETWEEN =
+  /[^\p{L}]|[^\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/gu;
+const CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]|&(?:#|[lr]lm)/g;
 
-/** `control`: a character that sets the direction. Each one is a turn. */
-type Script = 'latin' | 'right-to-left' | 'other' | 'control';
+/** Whether a text has letters of any other script than Latin. */
+export const isForeign = (text: string) => FOREIGN.test(text);
 
-function scriptOf(code: number): Script {
-  if (code < 0x370) {
-    return 'latin';
-  }
-
-  if (
-    (code >= 0x590 && code <= 0x8ff) ||
-    (code >= 0xfb1d && code <= 0xfdff) ||
-    (code >= 0xfe70 && code <= 0xfeff)
-  ) {
-    return 'right-to-left';
-  }
-
-  return (code >= 0x200e && code <= 0x200f) ||
-    (code >= 0x202a && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069)
-    ? 'control'
-    : 'other';
-}
-
-/** Whether a word changes its script more often than words do, or a line when the text `isUnwrapped`. */
-export function isTangled(text: string, isUnwrapped = false): boolean {
-  if (!FOREIGN.test(text)) {
+/** Whether the words of a text take a browser too long to break, or its characters turn the direction more often than it can follow. */
+export function isTangled(text: string): boolean {
+  if (!INVOLVED.test(text)) {
     return false;
   }
 
-  let inWord = 0;
-  let inLine = 0;
-  let last: Script = 'latin';
-  for (let at = 0; at < text.length; at += 1) {
-    const code = text.charCodeAt(at);
-    if (code <= 32) {
-      inWord = 0;
-      inLine = code === 10 ? 0 : inLine;
-    } else {
-      const script = scriptOf(code);
-      // An `&` can stand for a letter of any script.
-      const turns = code === 38 ? 2 : script !== last || script === 'control' ? 1 : 0;
-      last = script;
-      inWord += turns;
-      inLine += turns;
-      if (inWord > MOST_TURNS || (isUnwrapped && inLine > MOST_TURNS_IN_LINE)) {
+  let between = 0;
+  let controls = 0;
+  for (const [word] of text.matchAll(/[^\0- ]+/g)) {
+    if (word.length > LONGEST_WORD && INVOLVED.test(word)) {
+      return true;
+    }
+
+    if (TURNING.test(word)) {
+      between += word.match(BETWEEN)?.length ?? 0;
+      controls += word.match(CONTROL)?.length ?? 0;
+      if (between > MOST_BETWEEN || controls > MOST_CONTROLS) {
         return true;
       }
     }
@@ -63,20 +52,50 @@ export function isTangled(text: string, isUnwrapped = false): boolean {
   return false;
 }
 
-/** A text in pieces that end with a line where they can. */
-export function piecesOf(text: string): readonly string[] {
-  const pieces: string[] = [];
+/** Whether code has a line that is too long to be one piece. */
+export const hasEndlessLine = (code: string) =>
+  code.length > WHOLE &&
+  FOREIGN.test(code) &&
+  code.split('\n').some((line) => line.length > WHOLE && FOREIGN.test(line));
+
+export type Piece = {
+  readonly text: string;
+  /** Another line follows. Its end is no part of the text. */
+  readonly endsLine: boolean;
+};
+
+/**
+ * A text in pieces of whole lines, and a line that is longer in pieces of its own. A text that is short, or in one font, is one piece.
+ */
+export function piecesOf(text: string): readonly Piece[] {
+  if (text.length <= WHOLE || !FOREIGN.test(text)) {
+    return [{ text, endsLine: false }];
+  }
+
+  const pieces: Piece[] = [];
+  let isWithin = false;
   for (let at = 0; at < text.length;) {
-    let end = Math.min(at + PIECE, text.length);
-    const line = text.lastIndexOf('\n', end - 1) + 1;
-    if (end < text.length && line > at) {
-      end = line;
-    } else if (/[\uD800-\uDBFF]/.test(text.charAt(end - 1)) && end < text.length) {
-      end += 1;
+    const most = at + PIECE;
+    // What is left of a long line stands beside its beginning, and nothing else with it.
+    if (!isWithin && most >= text.length) {
+      pieces.push({ text: text.slice(at), endsLine: false });
+      break;
     }
 
-    pieces.push(text.slice(at, end));
-    at = end;
+    const line = isWithin ? text.indexOf('\n', at) : text.lastIndexOf('\n', most);
+    if (line >= at && line <= most) {
+      pieces.push({ text: text.slice(at, line), endsLine: true });
+      at = line + 1;
+      isWithin = false;
+    } else if (most >= text.length) {
+      pieces.push({ text: text.slice(at), endsLine: false });
+      at = text.length;
+    } else {
+      const end = /[\uD800-\uDBFF]/.test(text.charAt(most - 1)) ? most + 1 : most;
+      pieces.push({ text: text.slice(at, end), endsLine: false });
+      at = end;
+      isWithin = true;
+    }
   }
 
   return pieces;

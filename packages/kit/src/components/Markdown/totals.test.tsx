@@ -4,7 +4,8 @@ import type * as Parser from 'mdast-util-from-markdown';
 import { afterEach, expect, it, vi } from 'vitest';
 import type * as Limits from './engine/limits';
 import { MOST_TIMES, SPARE } from './engine/limits';
-import { DocumentParser } from './engine/parser';
+import { page } from './engine/page';
+import { DocumentParser, type Parsed } from './engine/parser';
 import { Markdown } from './Markdown';
 import './MarkdownContent';
 
@@ -18,25 +19,81 @@ vi.mock('./engine/limits', async (load) => ({
   ...(await load<typeof Limits>()),
   MOST_ELEMENTS: 1000,
   MOST_IN_SLICE: 200,
+  MOST_DRAWN_AT_ONCE: 20_000,
 }));
 
 afterEach(cleanup);
 
+const TIME = async (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** Until nothing changes any more. */
+async function quiet(container: HTMLElement) {
+  let last = '';
+  for (let still = 0; still < 4;) {
+    await act(async () => TIME(5));
+    still = container.innerHTML === last ? still + 1 : 0;
+    last = container.innerHTML;
+  }
+}
+
+const isWindowed = (part: Element | null | undefined) =>
+  part?.querySelector('[data-ov-windowed]') !== null;
+const parsedSince = () =>
+  vi.mocked(fromMarkdown).mock.calls.reduce((sum, [text]) => sum + String(text).length, 0);
+const words = `${'*a* '.repeat(20)}\n\n`;
+
 it('counts what is really drawn, and stops to mount a document that has more of it than was guessed', async () => {
-  const paragraph = '*a* '.repeat(20);
-  const { container, rerender } = render(<Markdown source={`${paragraph}\n\n`.repeat(400)} />);
-  await act(async () => vi.dynamicImportSettled());
-  expect(container.querySelector('[data-ov-windowed]')).not.toBeNull();
+  const { container, rerender } = render(<Markdown source={words.repeat(400)} />);
+  await quiet(container);
+  expect(isWindowed(container)).toBe(true);
   expect(container.querySelectorAll('em').length).toBeLessThan(1500);
   // Another text is counted anew, and is mounted whole in a few steps.
-  const short = `${paragraph}\n\n`.repeat(40);
+  const short = words.repeat(40);
   rerender(<Markdown source={short} />);
-  await act(async () => vi.dynamicImportSettled());
-  expect(container.querySelector('[data-ov-windowed]')).toBeNull();
+  await quiet(container);
+  expect(isWindowed(container)).toBe(false);
   expect(container.querySelectorAll('em')).toHaveLength(800);
-  rerender(<Markdown streaming source={short + `${paragraph}\n\n`.repeat(20)} />);
-  await act(async () => vi.dynamicImportSettled());
-  expect(container.querySelector('[data-ov-windowed]')).not.toBeNull();
+  rerender(<Markdown streaming source={short + words.repeat(20)} />);
+  await quiet(container);
+  expect(isWindowed(container)).toBe(true);
+});
+
+it('counts what all parts of a page draw, and takes back what one leaves', async () => {
+  const part = (key: string) => <Markdown key={key} label={key} source={words.repeat(30)} />;
+  const { container, rerender } = render([part('a'), part('b')]);
+  await quiet(container);
+  const [first, second] = container.querySelectorAll('section');
+  expect([isWindowed(first), isWindowed(second)]).toEqual([false, true]);
+  rerender([part('b')]);
+  rerender([part('c')]);
+  await quiet(container);
+  expect(isWindowed(container)).toBe(false);
+  expect(container.querySelectorAll('em')).toHaveLength(600);
+});
+
+it('parses in later steps what does not fit in one, for every part of the page', async () => {
+  const source = '*a* [b][c]\n\n'.repeat(30) + '[c]: //d.e';
+  const { container } = render([1, 2, 3, 4].map((key) => <Markdown key={key} source={source} />));
+  await quiet(container);
+  expect(container.querySelectorAll('em')).toHaveLength(120);
+  expect(container.querySelector('pre')).toBeNull();
+  expect(container.textContent).not.toContain('[');
+});
+
+it('waits for its turn as often as the page is busy', async () => {
+  const { container, rerender } = render(<Markdown source="a" />);
+  await quiet(container);
+  let busy = 0;
+  const room = vi.spyOn(page, 'hasRoomToRead').mockImplementation(() => (busy += 1) > 5);
+  rerender(<Markdown source="b" />);
+  expect(container.textContent).toBe('a');
+  await quiet(container);
+  await act(async () => TIME(50));
+  expect(container.textContent).toBe('b');
+  room.mockRestore();
 });
 
 it('parses no more than some times the length of a text, whatever is repeated with its parts', () => {
@@ -50,16 +107,50 @@ it('parses no more than some times the length of a text, whatever is repeated wi
   const parser = new DocumentParser();
   const parsedOf = () => {
     vi.mocked(fromMarkdown).mockClear();
-    const nodes = parser.parse(units);
+    let nodes: readonly Parsed[] = [];
+    parser.whileReading(() => {
+      nodes = parser.parse(units);
+    });
     expect(nodes).toHaveLength(units.length);
-    expect(JSON.stringify(nodes.at(-1))).toContain('b');
-    return vi.mocked(fromMarkdown).mock.calls.reduce((sum, [text]) => sum + String(text).length, 0);
+    expect(nodes.at(-1)).toEqual([{ type: 'written', value: `${head}b\n` }]);
+    return parsedSince();
   };
 
   const first = parsedOf();
   expect(first).toBeGreaterThan(SPARE / 2);
   expect(first).toBeLessThan(SPARE + units.length * 2 * MOST_TIMES);
-  expect(parsedOf()).toBeLessThan(units.length * 2 * MOST_TIMES + SPARE - first + 1);
+  expect(parsedOf()).toBeLessThan(5000);
+  parser.renew(100);
+  expect(parsedOf()).toBeLessThan(5000 + 100 * MOST_TIMES);
   parser.renew();
   expect(parsedOf()).toBe(first);
+});
+
+it('parses a text again for names that are defined one by one only when it stands still', async () => {
+  const names = Array.from({ length: 60 }, (_, at) => `n${at}`);
+  const paragraph = `${names.map((name) => `[${name}]`).join(' ')} ${'word '.repeat(2500)}\n\n`;
+  let source = paragraph.repeat(6);
+  const { container, rerender } = render(<Markdown streaming source={source} />);
+  await quiet(container);
+  vi.mocked(fromMarkdown).mockClear();
+  for (const name of names) {
+    source += `[${name}]: https://a.b/${name}\n\n`;
+    rerender(<Markdown streaming source={source} />);
+    await act(async () => TIME(1));
+  }
+
+  expect(parsedSince()).toBeLessThan(SPARE + 60 * 40 * MOST_TIMES);
+  await act(async () => TIME(600));
+  await quiet(container);
+  expect(container.querySelectorAll('a')).toHaveLength(container.querySelectorAll('p').length * 60);
+});
+
+it('draws the blocks of a region apart when the tags around them make too much of it', async () => {
+  const some = `${'<p>c'.repeat(2000)}\n\n`;
+  const { container } = render(
+    <Markdown source={`<div>\n\n<a href="//b.c">x\n\n${some.repeat(5)}</div>\n\nend`} />,
+  );
+  await quiet(container);
+  expect(container.querySelectorAll('p a').length).toBeLessThan(8000);
+  expect(container.textContent).toContain('c');
 });

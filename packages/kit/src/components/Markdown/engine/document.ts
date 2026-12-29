@@ -8,7 +8,6 @@ import {
   DEEPEST_DRAWN,
   LONGEST,
   LONGEST_ADDRESS,
-  LONGEST_HTML,
   marksIn,
   MOST_ELEMENTS,
   MOST_IN_BLOCK,
@@ -19,9 +18,11 @@ import {
   weightOf,
 } from './limits';
 import { definedIn, identifierOf, namesIn, noteReferencesIn, textOf, walk } from './parse';
-import { asWritten, DocumentParser, type Unit } from './parser';
+import { page } from './page';
+import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
+import { isForeign } from './tangle';
 import { slugOf, Slugs } from './slug';
 
 /** The levels of a heading. */
@@ -51,6 +52,8 @@ export type Block = {
   names: readonly string[];
   /** What this block was parsed to, and which of its names were defined then. */
   parsed?: { readonly key: string; readonly nodes: readonly DocumentNode[] };
+  /** It could not be parsed when it was last asked for, and what it waits for. */
+  waits?: Later;
   /** What its names stood for when that was last asked. */
   named?: Named;
   /** The parsed rows of a table, a few at a time, by their text. */
@@ -114,6 +117,10 @@ const GROUP_HEIGHT = 600;
 const REGION_SIZE = 64 * 1024;
 const REGION_BLOCKS = 400;
 const ROWS = 16;
+/** The characters of an HTML block that has more than Latin letters. */
+const MOST_FOREIGN = 64 * 1024;
+/** After this long without more text, blocks are parsed again for the names that were defined meanwhile. */
+const REST = 500;
 /** The place of the first note among the blocks: behind every one of them. */
 const NOTES = 2 ** 40;
 export const notePlace = (number: number) => NOTES + number;
@@ -353,6 +360,16 @@ function mayHoldHeading(block: Block): boolean {
       : NESTED_HEADING.test(text);
 }
 
+/** An item has a mark and a box for its words, and a link that leaves the app says where to. */
+const elementsOfNode = (node: DocumentNode) =>
+  node.type === 'text'
+    ? 0
+    : node.type === 'listItem' || node.type === 'link' || node.type === 'linkReference'
+      ? 3
+      : node.type === 'element' && node.tag === 'a'
+        ? 3
+        : 1;
+
 /** What is left of the elements that a block may have, below zero when it has more or when they stand too deep. */
 function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number {
   if (depth > DEEPEST_DRAWN) {
@@ -361,12 +378,12 @@ function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number
 
   let rest = left;
   for (const node of nodes) {
-    if (node.type === 'text' && node.value.length > LONGEST_HTML) {
+    // Only HTML has a longer text, and one of many fonts takes long to lay out.
+    if (node.type === 'text' && node.value.length > LONGEST && isForeign(node.value)) {
       return -1;
     }
 
-    // An item has a mark and a box for its words.
-    rest -= node.type === 'text' ? 0 : node.type === 'listItem' ? 3 : 1;
+    rest -= elementsOfNode(node);
     if (rest >= 0 && 'children' in node) {
       rest = leftOf(node.children, rest, depth + 1);
     }
@@ -379,9 +396,22 @@ function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number
   return rest;
 }
 
+/** Whether nodes are drawn with more than a page can bear. */
+export const isTooMuch = (nodes: readonly DocumentNode[]) => leftOf(nodes, MOST_IN_BLOCK) < 0;
+
 /** A block that is drawn with more than a page can bear is drawn as it is written. */
 const bounded = ({ head, text }: Block, nodes: readonly DocumentNode[]): readonly DocumentNode[] =>
-  leftOf(nodes, MOST_IN_BLOCK) < 0 ? asWritten(head + text) : nodes;
+  isTooMuch(nodes) || (text.length > MOST_FOREIGN && isForeign(textOf(nodes)))
+    ? asWritten(head + text)
+    : nodes;
+
+function call(turns: Set<() => void>) {
+  const all = [...turns];
+  turns.clear();
+  for (const turn of all) {
+    turn();
+  }
+}
 
 export class MarkdownDocument {
   #source: string | undefined;
@@ -407,6 +437,12 @@ export class MarkdownDocument {
   /** About how many elements the blocks that no longer change are drawn with. */
   #elements = 0;
   readonly #parser = new DocumentParser();
+  /** The blocks that wait for the next step, and for the text to stand still. */
+  readonly #waiting = new Set<() => void>();
+  readonly #behind = new Set<() => void>();
+  #cancel: (() => void) | undefined;
+  #hasCaughtUp: (() => void) | undefined;
+  #rest: ReturnType<typeof setTimeout> | undefined;
   #isWindowed: boolean | undefined;
   /** A heading got other words after it had its id. The ids are given again when the text is whole. */
   #hasLateTitles = false;
@@ -442,26 +478,48 @@ export class MarkdownDocument {
       return this.#snapshot;
     }
 
-    const text = (source.codePointAt(0) === 0xfeff ? source.slice(1) : source).replaceAll(
-      /\r\n?/g,
-      '\n',
-    );
-    if (!text.startsWith(this.#text)) {
-      this.#reset();
-    }
-
-    this.#source = source;
-    this.#live = live;
-    this.#text = text;
-    this.#parser.renew();
-    this.#advance();
-    if (!live && this.#hasLateTitles) {
-      this.#reset(true);
-      this.#advance();
-      this.#hasLateTitles = false;
-    }
-
+    this.#parser.whileReading(() => {
+      this.#read(source, live);
+    });
     return this.#snapshot;
+  }
+
+  /** Whether the text is read already, or can be read in this step. */
+  hasRoomFor(source: string): boolean {
+    const before = this.#source ?? '';
+    const added = source.startsWith(before) ? source.length - before.length : source.length;
+    return added === 0 || page.hasRoomToRead(2 * added);
+  }
+
+  get snapshot(): Snapshot {
+    return this.#snapshot;
+  }
+
+  /** Calls back when the document has another snapshot for the same text. */
+  watch(hasCaughtUp: () => void): () => void {
+    this.#hasCaughtUp = hasCaughtUp;
+    return () => {
+      this.#hasCaughtUp = undefined;
+    };
+  }
+
+  /** A block is drawn with nodes that are not what its text is parsed to. The callback comes when it can be. */
+  whenReady(block: Block, turn: () => void): (() => void) | undefined {
+    if (block.waits === undefined) {
+      return undefined;
+    }
+
+    if (block.waits === 'step') {
+      return this.#inStep(turn);
+    }
+
+    this.#behind.add(turn);
+    this.#rest ??= setTimeout(() => {
+      this.#catchUp();
+    }, REST);
+    return () => {
+      this.#behind.delete(turn);
+    };
   }
 
   /** The address of a link by its name. */
@@ -508,17 +566,18 @@ export class MarkdownDocument {
 
   /** Parses blocks that are drawn together in one go. */
   prepare(items: readonly Item[]) {
-    this.#parser.begin();
     this.#prepare(items);
   }
 
   nodesOf(block: Block): readonly DocumentNode[] {
     const { key } = this.#namedBy(block);
-    if (block.parsed?.key !== key) {
-      block.parsed = { key, nodes: bounded(block, this.#parse(block)) };
+    if (block.parsed?.key === key) {
+      return block.parsed.nodes;
     }
 
-    return block.parsed.nodes;
+    this.#keep(block, this.#parse(block));
+    // Until then it is drawn as it was.
+    return block.parsed?.nodes ?? asWritten(block.head + block.text);
   }
 
   /** The place a `#link` leads to: a heading, or an element that the author gave a name. */
@@ -932,7 +991,7 @@ export class MarkdownDocument {
     };
 
     const noted = [...this.#index.noted, ...this.#tail.noted];
-    this.prepare(noted);
+    this.#prepare(noted);
     for (const block of noted) {
       count(this.nodesOf(block), block.id);
     }
@@ -948,7 +1007,7 @@ export class MarkdownDocument {
           : [];
       });
       read = order.length;
-      this.prepare(some.map(({ block }) => block));
+      this.#prepare(some.map(({ block }) => block));
       for (const note of some) {
         count(this.contentOf(note), notePlace(numbers.get(note.identifier) ?? 0));
       }
@@ -1004,10 +1063,87 @@ export class MarkdownDocument {
           block.kind !== 'html' &&
           block.parsed?.key !== this.#namedBy(block).key,
       );
-    const parsed = this.#parser.parse(blocks.map((block) => this.#unitOf(block)));
-    for (const [at, block] of blocks.entries()) {
-      block.parsed = { key: this.#namedBy(block).key, nodes: bounded(block, parsed[at] ?? []) };
+    // What is parsed again must not take the turn of what never was.
+    for (const some of [
+      blocks.filter(({ parsed }) => parsed === undefined),
+      blocks.filter(({ parsed }) => parsed !== undefined),
+    ]) {
+      const parsed = this.#parser.parse(some.map((block) => this.#unitOf(block)));
+      for (const [at, block] of some.entries()) {
+        this.#keep(block, parsed[at] ?? []);
+      }
     }
+  }
+
+  #keep(block: Block, parsed: Parsed) {
+    if (typeof parsed === 'string') {
+      block.waits = parsed;
+    } else {
+      delete block.waits;
+      block.parsed = { key: this.#namedBy(block).key, nodes: bounded(block, parsed) };
+    }
+  }
+
+  #read(source: string, live: boolean) {
+    const text = (source.codePointAt(0) === 0xfeff ? source.slice(1) : source).replaceAll(
+      /\r\n?/g,
+      '\n',
+    );
+    const former = this.#text;
+    const isNew = !text.startsWith(former);
+    if (isNew) {
+      this.#reset();
+    }
+
+    this.#source = source;
+    this.#live = live;
+    this.#text = text;
+    this.#parser.renew(isNew ? Infinity : text.length - former.length);
+    page.read(text.length - (isNew ? 0 : former.length));
+    if (this.#rest !== undefined) {
+      clearTimeout(this.#rest);
+      this.#rest = setTimeout(() => {
+        this.#catchUp();
+      }, REST);
+    }
+
+    this.#advance();
+    if (!live && this.#hasLateTitles) {
+      this.#reset(true);
+      this.#advance();
+      this.#hasLateTitles = false;
+    }
+  }
+
+  /** Blocks whose turn has come are drawn together: the first ones take what room there is. */
+  #inStep(turn: () => void): () => void {
+    this.#waiting.add(turn);
+    this.#cancel ??= page.next(() => {
+      this.#cancel = undefined;
+      call(this.#waiting);
+    });
+    return () => {
+      this.#waiting.delete(turn);
+      if (this.#waiting.size === 0) {
+        this.#cancel?.();
+        this.#cancel = undefined;
+      }
+    };
+  }
+
+  /** The text stands still: what names it defined meanwhile is parsed. */
+  #catchUp() {
+    this.#rest = undefined;
+    this.#parser.renew();
+    if (this.#behind.size > 0) {
+      // A block that names a note only now has a number for it, and the note a place among the others.
+      this.#parser.whileReading(() => {
+        this.#advance();
+      });
+      this.#hasCaughtUp?.();
+    }
+
+    call(this.#behind);
   }
 
   #linkOf(name: string) {
@@ -1019,7 +1155,7 @@ export class MarkdownDocument {
       kind: block.kind,
       text: block.text,
       names: this.#namedBy(block).names,
-      own: block.text.length,
+      own: block.parsed === undefined ? block.text.length : 0,
     };
   }
 
@@ -1053,7 +1189,7 @@ export class MarkdownDocument {
     return block.named;
   }
 
-  #parse(block: Block): readonly DocumentNode[] {
+  #parse(block: Block): Parsed {
     if (block.kind === 'html') {
       return weave([{ type: 'html', value: block.text }], false);
     }
@@ -1068,7 +1204,7 @@ export class MarkdownDocument {
   }
 
   /** A table is parsed a few rows at a time, so that a row that is added costs the parsing of its neighbours and not of the table. */
-  #rows(block: Block): readonly DocumentNode[] {
+  #rows(block: Block): Parsed {
     let { head, text } = block;
     if (head === '') {
       const body = text.indexOf('\n', text.indexOf('\n') + 1) + 1 || text.length;
@@ -1108,12 +1244,23 @@ export class MarkdownDocument {
       const all = namesIn(some);
       const names = all.filter((name) => this.#isDefined(name));
       const places = names.map((name) => all.indexOf(name)).join(' ');
-      pieces.push({ kind: 'table', text: some, names, own: own.length, key: `${places}\n${some}` });
+      pieces.push({
+        kind: 'table',
+        text: some,
+        names,
+        own: block.parsed === undefined ? own.length : 0,
+        key: `${places}\n${some}`,
+      });
       start = end;
     }
 
     const known = block.rows;
     const parsed = this.#parser.parse(pieces.filter(({ key }) => known?.has(key) !== true));
+    const later = parsed.find((nodes) => typeof nodes === 'string');
+    if (later !== undefined) {
+      return later;
+    }
+
     const parts = new Map<string, readonly DocumentNode[]>();
     const beside: DocumentNode[] = [];
     const rows: TableRow[] = [];
@@ -1122,7 +1269,7 @@ export class MarkdownDocument {
     for (const { key } of pieces) {
       let nodes = known?.get(key);
       if (nodes === undefined) {
-        nodes = parsed[read] ?? [];
+        nodes = parsed[read] as readonly DocumentNode[];
         read += 1;
       }
 

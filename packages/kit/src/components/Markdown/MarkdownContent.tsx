@@ -19,7 +19,7 @@ import { GroupView } from './view/Blocks';
 import { takesFocus } from './view/focusable';
 import { scrollTarget, viewTop } from './view/scroller';
 import { SettingsContext, type Settings } from './view/settings';
-import { useArrival, useWindow, type Controls } from './view/useWindow';
+import { useArrival, useReading, useWindow, type Controls } from './view/useWindow';
 
 /** Frames after which a jump stops waiting for its target to be mounted and measured. */
 const PATIENCE = 40;
@@ -249,7 +249,7 @@ export default function MarkdownContent({
   const root = useRef<HTMLDivElement>(null);
   const [document] = useState(() => new MarkdownDocument());
   const [opened] = useState(() => new Map<string, boolean>());
-  const snapshot = document.read(source, streaming);
+  const snapshot = useReading(document, source, streaming);
   const { groups } = snapshot;
   const addresses = useMemo(
     () => createAddresses({ baseUrl, resolveLink, resolveImage }),

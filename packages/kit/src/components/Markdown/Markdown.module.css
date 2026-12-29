@@ -112,16 +112,29 @@
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-editor);
   }
-  /* A word whose letters change their direction without an end (`tangle.ts`). */
-  .root [data-ov-tangled] :not(.piece) {
-    direction: ltr;
-    unicode-bidi: bidi-override;
+  /* Words that take a browser too long to break (`tangle.ts`). */
+  .root [data-ov-tangled],
+  .root [data-ov-tangled] * {
+    overflow-wrap: normal;
+    word-break: keep-all;
   }
-  /* Many of them are laid out only where they are seen. */
+  .root .tangled {
+    display: contents;
+  }
+  /* What isolates a text counts among what is open in each other, and is left out when that is too much. A box of its own is not in it. */
+  .root [data-ov-tangled] [data-ov-part='external-link'] :is(bdi, [data-ov-part='host']) {
+    display: inline-block;
+    max-inline-size: 100%;
+  }
+  /* A box, and no block, so that a line that is cut is copied without an end in it. Many are laid out only where they are seen. */
   .root .piece {
-    display: block;
+    display: inline-block;
+    vertical-align: top;
     content-visibility: auto;
-    contain-intrinsic-block-size: auto 400px;
+    contain-intrinsic-size: auto 200px;
+  }
+  .root .plain .piece {
+    max-inline-size: 100%;
   }
   .root .codeBar {
     position: relative;
@@ -150,8 +163,11 @@
     margin: 0;
   }
   /* What is shown as it is written is still read in the width there is. */
-  .root .plain {
+  .root :is(.plain, .wide) {
     white-space: pre-wrap;
+  }
+  .root .wide {
+    overflow-x: auto;
   }
 
   .root [data-ov-syntax='keyword'] {

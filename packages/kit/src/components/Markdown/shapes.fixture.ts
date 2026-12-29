@@ -74,6 +74,11 @@ export const PAIRS: Readonly<Record<string, (size: number) => string>> = {
   'words of two directions': (size) => repeat('אבג abc ', size),
   'tags of two directions': (size) => `<p>${repeat('&#1488;a', size)}`,
   'tags that show nothing': (size) => repeat('<i></i>\n\n', size),
+  'letters and digits from right to left': (size) => repeat('א٠', size),
+  'letters of the higher planes': (size) => repeat('𞤀中', size),
+  'short words of two directions': (size) => `<p>${repeat('אa ', Math.min(size, 120_000))}</p>`,
+  'a region of links and paragraphs': (size) =>
+    `<div>\n\n<a href=//b.c>x\n\n${repeat(`${'<p>c'.repeat(2500)}\n\n`, size)}</div>`,
   'lists of names': (size) =>
     `${names(size / 2, (one) => `[@${one}]: //b.c\n`)}\n${names(size / 2, (one) => `- [@${one}]\n`)}`,
   'quotes in quotes': (size) => repeat(`${'>'.repeat(16)}a\n\n`, size),

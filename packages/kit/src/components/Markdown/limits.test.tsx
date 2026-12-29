@@ -79,7 +79,7 @@ it('hands no text to the parser that is past the limits, and draws no more than 
   }
 
   expect(wrong).toEqual([]);
-});
+}, 60_000);
 
 it('hands text to the parser in one place', () => {
   const users = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' }).filter(

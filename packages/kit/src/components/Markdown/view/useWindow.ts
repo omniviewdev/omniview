@@ -19,8 +19,9 @@ import {
 } from 'react';
 import { createStepRangeExtractor } from '../../../table/useVirtualRows';
 import { useVirtualizerSnapshot } from '../../../table/useVirtualizerSnapshot';
-import type { Group, Snapshot } from '../engine/document';
-import { LONGEST_SLICE, MOST_ELEMENTS, MOST_IN_SLICE } from '../engine/limits';
+import type { Group, MarkdownDocument, Snapshot } from '../engine/document';
+import { LONGEST_SLICE, MOST_IN_SLICE } from '../engine/limits';
+import { page } from '../engine/page';
 import { endOf, offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller';
 
 /** The view until it has a size: more than a page shows. */
@@ -80,6 +81,31 @@ function sliceEnd(groups: readonly Group[], { groups: from, room }: Arrived): nu
   return groups.length;
 }
 
+/** The document of a text. While other documents of the page are read, it is still that of the text before. */
+export function useReading(document: MarkdownDocument, source: string, live: boolean): Snapshot {
+  'use no memo'; // Whether there is room is another answer in each step.
+  const [turn, again] = useState(0);
+  const hasRoom = document.hasRoomFor(source);
+  useEffect(
+    () =>
+      hasRoom
+        ? undefined
+        : page.next(() => {
+            again((times) => times + 1);
+          }),
+    // Each turn can come to a page that is busy again.
+    [document, source, hasRoom, turn],
+  );
+  useEffect(
+    () =>
+      document.watch(() => {
+        again((times) => times + 1);
+      }),
+    [document],
+  );
+  return hasRoom ? document.read(source, live) : document.snapshot;
+}
+
 /**
  * How many groups of a document that is not windowed are mounted, and whether it has to be windowed after all. What is behind the first
  * screen follows in slices, in renders that give way to whatever else the page has to do. After each one the elements that are really there
@@ -97,22 +123,29 @@ export function useArrival(
   useEffect(() => {
     // What is added to the last group is not counted by itself: a group is soon followed by another one.
     if (isFull || mounted === before || root.current === null) {
-      return;
+      return undefined;
     }
 
     const elements = root.current.getElementsByTagName('*').length;
-    if (elements > MOST_ELEMENTS) {
-      startTransition(() => {
-        arrive({ of: text, groups: mounted, room: 0, isFull: true });
-      });
-    } else if (mounted < groups.length || before > 0) {
-      const size = groups.slice(0, mounted).reduce((sum, group) => sum + textOf(group), 1);
-      const room = Math.min(LONGEST_SLICE, (MOST_IN_SLICE * size) / elements);
-      startTransition(() => {
-        arrive({ of: text, groups: mounted, room, isFull: false });
-      });
+    const isOver = page.mounts(root, elements);
+    if (!isOver && mounted === groups.length && before === 0) {
+      return undefined;
     }
+
+    const size = groups.slice(0, mounted).reduce((sum, group) => sum + textOf(group), 1);
+    const room = isOver ? 0 : Math.min(LONGEST_SLICE, (MOST_IN_SLICE * size) / elements);
+    return page.next(() => {
+      startTransition(() => {
+        arrive({ of: text, groups: mounted, room, isFull: isOver });
+      });
+    });
   }, [root, text, groups, mounted, before, isFull]);
+  useEffect(
+    () => () => {
+      page.leaves(root);
+    },
+    [root],
+  );
   return { mounted, isFull };
 }
 
@@ -454,6 +487,11 @@ export function useWindow(
 
     drawn.current = groups;
   }, [controls, enabled, groups, totalSize]);
+  useEffect(() => {
+    if (enabled && root.current !== null) {
+      page.mounts(root, root.current.getElementsByTagName('*').length);
+    }
+  }, [enabled, root, virtualItems]);
   const [measure] = useState(() => (element: Element | null) => {
     controls.measure(measureElement, element);
   });

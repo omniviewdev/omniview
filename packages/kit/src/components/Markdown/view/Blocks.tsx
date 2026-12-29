@@ -1,5 +1,6 @@
 import { memo, useSyncExternalStore, type ReactNode } from 'react';
-import { codeOf, type Block, type Group, type Region } from '../engine/document';
+import { codeOf, isTooMuch, type Block, type Group, type Region } from '../engine/document';
+import type { BlockKind } from '../engine/blocks';
 import { weave, type DocumentNode } from '../engine/html';
 import { walk } from '../engine/parse';
 import { isTangled } from '../engine/tangle';
@@ -7,6 +8,7 @@ import styles from '../Markdown.module.css';
 import { Written } from './Code';
 import { drawAll, drawCode, drawTable, NO_IDS, NoteItem, type Ids } from './nodes';
 import { useSettings, type Settings } from './settings';
+import { useReady } from './useReady';
 
 /** Names the parts of a block that keep something: its headings, and what a person can open. */
 function idsOf(nodes: readonly DocumentNode[], slugs: readonly string[], place: number): Ids {
@@ -60,7 +62,10 @@ function drawBlock(block: Block, settings: Settings, stamp = ''): ReactNode {
 }
 
 function StandingBlock({ block }: { readonly block: Block }): ReactNode {
-  return drawBlock(block, useSettings());
+  'use no memo'; // As `StampedBlock`.
+  const settings = useSettings();
+  useReady(settings.document, block);
+  return drawBlock(block, settings);
 }
 
 /** A block that names links or notes is drawn again when one of them is defined or changes, wherever that is written. */
@@ -81,11 +86,29 @@ function StampedBlock({
   readonly stamp: string;
 }): ReactNode {
   'use no memo'; // The document answers by what is defined now, which the stamp stands for and the compiler cannot see.
-  return drawBlock(block, useSettings(), stamp);
+  const settings = useSettings();
+  useReady(settings.document, block);
+  return drawBlock(block, settings, stamp);
 }
 
+const CODE: ReadonlySet<BlockKind> = new Set(['fence', 'indented', 'rule']);
+
+/** A block of words that are not to be broken. */
+const Tangled = ({ children }: { readonly children: ReactNode }) => (
+  <div className={styles.tangled} data-ov-tangled="">
+    {children}
+  </div>
+);
+
 const BlockView = memo(function BlockView({ block }: { readonly block: Block }) {
-  return block.names.length === 0 ? <StandingBlock block={block} /> : <LinkedBlock block={block} />;
+  const drawn =
+    block.names.length === 0 ? <StandingBlock block={block} /> : <LinkedBlock block={block} />;
+  // Code and what is drawn as it is written see to it themselves.
+  return !block.plain && !CODE.has(block.kind) && isTangled(block.head + block.text) ? (
+    <Tangled>{drawn}</Tangled>
+  ) : (
+    drawn
+  );
 });
 
 /** Blocks between HTML tags: the tags are drawn around them, and each block as it is anywhere else. */
@@ -99,7 +122,12 @@ function RegionView({ region }: { readonly region: Region }): ReactNode {
     false,
   );
   const slugs = members.flatMap((member) => (member.kind === 'html' ? member.slugs : []));
-  return drawAll(nodes, {
+  const written = members.map((member) => (member.kind === 'html' ? member.text : ''));
+  if (isTooMuch(nodes)) {
+    return members.map((member) => <BlockView key={member.id} block={member} />);
+  }
+
+  const drawn = drawAll(nodes, {
     settings,
     ids: idsOf(nodes, slugs, region.id),
     slot: (index) => {
@@ -107,6 +135,7 @@ function RegionView({ region }: { readonly region: Region }): ReactNode {
       return member === undefined ? null : <BlockView key={`block ${member.id}`} block={member} />;
     },
   });
+  return isTangled(written.join('\n')) ? <Tangled>{drawn}</Tangled> : drawn;
 }
 
 /** Blocks that are mounted together. Its place is on the element, which is how the window measures it. */
@@ -121,16 +150,9 @@ export const GroupView = memo(function GroupView({
 }) {
   const { document, prefix } = useSettings();
   document.prepare(items);
-  const blocks = items.flatMap((item) => (item.kind === 'region' ? item.members : [item]));
-  blocks.push(...(notes ?? []).map(({ block }) => block));
   const isFirst = notes?.[0]?.number === 1;
   return (
-    <div
-      ref={measure}
-      className={styles.group}
-      data-index={index}
-      data-ov-tangled={blocks.some(({ text }) => isTangled(text)) ? '' : undefined}
-    >
+    <div ref={measure} className={styles.group} data-index={index}>
       {items.map((item) =>
         item.kind === 'region' ? (
           <RegionView key={item.id} region={item} />
