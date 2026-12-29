@@ -250,6 +250,7 @@ describe('a text that grows', () => {
     [`a ![${'word '.repeat(80)}b`, `a ![${'word '.repeat(80)}b`],
     [`a <b title="${'word '.repeat(80)}b`, `a <b title="${'word '.repeat(80)}b`],
     ['<p>a <b', '<p>a '],
+    ['<p>a <!-- some words, and', '<p>a '],
     ['<p>if a < b and c', '<p>if a < b and c'],
     ['| a | b', ''],
     ['| a | b |\n| -', '| a | b |\n| - | - |'],

@@ -196,7 +196,13 @@ export function settle(text: string, kind: BlockKind): string {
 
   if (kind === 'html') {
     const open = text.lastIndexOf('<');
-    return open >= 0 && tagAt(text, open) === 'held' ? text.slice(0, open) : text;
+    // Nothing of a comment is drawn, so all of it waits.
+    const isHeld =
+      open >= 0 &&
+      (/[!?]/.test(text.charAt(open + 1))
+        ? !text.includes('>', open)
+        : tagAt(text, open) === 'held');
+    return isHeld ? text.slice(0, open) : text;
   }
 
   if (kind === 'list' || kind === 'quote') {
