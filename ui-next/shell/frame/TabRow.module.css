@@ -36,6 +36,14 @@
     background: transparent;
   }
 
+  /* The chosen row there has a veil over its ground, which alone is nearly that of a dark theme over a colorful desktop. */
+  :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
+    [data-shell-part='window']:has(> .top)
+    nav
+    [role='treeitem'][aria-selected='true'] {
+    background-image: linear-gradient(var(--ov-pressed), var(--ov-pressed));
+  }
+
   /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited. */
   /* stylelint-disable property-disallowed-list */
   .row {
