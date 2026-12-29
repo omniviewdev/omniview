@@ -83,13 +83,18 @@ type runningThemeOwner struct {
 // ThemeMaterialPolicy is the native backing policy after renderer admission.
 type ThemeMaterialPolicy struct {
 	Contrast, Material string
-	Pending            bool
+	// Scheme is light or dark, and empty while the theme is not known.
+	Scheme  string
+	Pending bool
 }
 
 func (pm *pluginManager) ThemeAppearance(id string) ThemeMaterialPolicy {
 	switch id {
 	case "high-contrast-dark", "high-contrast-light":
-		return ThemeMaterialPolicy{Contrast: themeContrastHigh, Material: "", Pending: false}
+		return ThemeMaterialPolicy{Contrast: themeContrastHigh, Material: "", Scheme: builtinThemeScheme(id), Pending: false}
+	}
+	if scheme := builtinThemeScheme(id); scheme != "" {
+		return ThemeMaterialPolicy{Contrast: "", Material: "", Scheme: scheme, Pending: false}
 	}
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
@@ -99,9 +104,9 @@ func (pm *pluginManager) ThemeAppearance(id string) ThemeMaterialPolicy {
 		if accepted.parent != nil && accepted.variant.Paint.Material == "" {
 			material = accepted.parent.Material
 		}
-		return ThemeMaterialPolicy{Contrast: accepted.variant.Contrast, Material: material, Pending: false}
+		return ThemeMaterialPolicy{Contrast: accepted.variant.Contrast, Material: material, Scheme: accepted.variant.Paint.Scheme, Pending: false}
 	}
-	return ThemeMaterialPolicy{Contrast: "", Material: "", Pending: current.variant != nil}
+	return ThemeMaterialPolicy{Contrast: "", Material: "", Scheme: "", Pending: current.variant != nil}
 }
 
 func (pm *pluginManager) BuiltinTheme(id, scheme string) string {

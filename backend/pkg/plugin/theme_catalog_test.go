@@ -216,19 +216,19 @@ func TestThemeAppearanceUsesResolvedMetadata(t *testing.T) {
 		require.Equal(t, tt[2], pm.BuiltinTheme(tt[0], tt[1]), tt)
 	}
 	for _, tt := range []struct {
-		id, contrast, material string
+		id, contrast, material, scheme string
 	}{
-		{themeID, "high", "any"},
-		{"plugin:arctic/arctic/day", "normal", "opaque-only"},
-		{"plugin:arctic/arctic/default", "normal", "any"},
-		{encodedID, "normal", "opaque-only"},
-		{"plugin:arctic/arctic/missing", "", ""},
-		{"high-contrast-dark", "high", ""},
-		{"high-contrast-light", "high", ""},
-		{"void", "", ""},
+		{themeID, "high", "any", "dark"},
+		{"plugin:arctic/arctic/day", "normal", "opaque-only", "light"},
+		{"plugin:arctic/arctic/default", "normal", "any", "dark"},
+		{encodedID, "normal", "opaque-only", "dark"},
+		{"plugin:arctic/arctic/missing", "", "", ""},
+		{"high-contrast-dark", "high", "", "dark"},
+		{"high-contrast-light", "high", "", "light"},
+		{"void", "", "", "dark"},
 	} {
 		t.Run(tt.id, func(t *testing.T) {
-			require.Equal(t, ThemeMaterialPolicy{Contrast: tt.contrast, Material: tt.material}, pm.ThemeAppearance(tt.id))
+			require.Equal(t, ThemeMaterialPolicy{Contrast: tt.contrast, Material: tt.material, Scheme: tt.scheme}, pm.ThemeAppearance(tt.id))
 		})
 	}
 	pm.recordsMu.Lock()
@@ -248,10 +248,10 @@ func TestThemeAppearancePublishesPolicyOnlyArchiveReplacement(t *testing.T) {
 	})
 
 	policies := []ThemeMaterialPolicy{
-		{Contrast: "normal", Material: "opaque-only"},
-		{Contrast: "normal", Material: "any"},
-		{Contrast: "normal", Material: "opaque-only"},
-		{Contrast: "high", Material: "opaque-only"},
+		{Contrast: "normal", Material: "opaque-only", Scheme: "dark"},
+		{Contrast: "normal", Material: "any", Scheme: "dark"},
+		{Contrast: "normal", Material: "opaque-only", Scheme: "dark"},
+		{Contrast: "high", Material: "opaque-only", Scheme: "dark"},
 	}
 	prior := ThemeMaterialPolicy{Pending: true}
 	for i, policy := range policies {
@@ -378,8 +378,8 @@ func TestThemeAppearanceConfirmsVariantsIndependently(t *testing.T) {
 	replace(strings.ReplaceAll(opaque, "opaque-only", "any"))
 	current := pm.ListThemeFamilies()
 	require.True(t, admitFixedTheme(pm, themeID, current.Revision))
-	require.Equal(t, ThemeMaterialPolicy{Contrast: "normal", Material: "any"}, pm.ThemeAppearance(themeID))
-	require.Equal(t, ThemeMaterialPolicy{Contrast: "normal", Material: "opaque-only"}, pm.ThemeAppearance(siblingID))
+	require.Equal(t, ThemeMaterialPolicy{Contrast: "normal", Material: "any", Scheme: "dark"}, pm.ThemeAppearance(themeID))
+	require.Equal(t, ThemeMaterialPolicy{Contrast: "normal", Material: "opaque-only", Scheme: "dark"}, pm.ThemeAppearance(siblingID))
 	require.Equal(t, []AcceptedThemeFamily{{Family: json.RawMessage(opaque), Variants: []string{"twilight"}}}, current.Owners[0].LastAccepted)
 }
 

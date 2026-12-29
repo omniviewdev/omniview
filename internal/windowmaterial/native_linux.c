@@ -124,6 +124,8 @@ static gboolean isClear(GtkWidget *web) {
     return color.alpha == 0;
 }
 
+void ovMaterialScheme(void *pointer, int scheme) { (void)pointer; (void)scheme; }
+
 OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear, bool forceOpaque) {
     GtkWidget *window = GTK_WIDGET(pointer);
     GdkDisplay *display = gtk_widget_get_display(window);

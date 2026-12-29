@@ -157,7 +157,7 @@ func (p *materialProjection) projectLocked() bool {
 	if !system {
 		fixed = p.themeAppearance(p.request.Theme)
 	}
-	portable := nativePreference(p.request, fixed.Contrast, fixed.Material)
+	portable := nativePreference(p.request, fixed.Contrast, fixed.Material, fixed.Scheme)
 	startup := portable
 	// A new native window has no media report. Do not expose the desktop until
 	// its system selection is known or a fixed candidate has been admitted.
@@ -171,11 +171,11 @@ func (p *materialProjection) projectLocked() bool {
 		next := startup
 		if w.theme != "" && p.request.MatchesThemeSelection(w.selection) {
 			if w.selection.HighContrast {
-				next = nativePreference(p.request, "high", "")
+				next = nativePreference(p.request, "high", "", p.themeAppearance(w.theme).Scheme)
 			} else if system || w.theme != p.request.Theme {
 				policy := p.themeAppearance(w.theme)
 				if !policy.Pending {
-					next = nativePreference(p.request, policy.Contrast, policy.Material)
+					next = nativePreference(p.request, policy.Contrast, policy.Material, policy.Scheme)
 				}
 			}
 		}
@@ -192,26 +192,31 @@ func (p *materialProjection) projectLocked() bool {
 // are paint settings and ordinary theme changes do not rebuild native materials.
 type preference struct {
 	mode         string
+	scheme       string // light or dark, of a theme that does not follow the system: the system draws its part of the window so
 	clear        bool
 	opaqueReason string
 }
 
 const accessibility = "accessibility"
 
-func nativePreference(request settings.AppearanceRequest, contrast, material string) preference {
+func nativePreference(request settings.AppearanceRequest, contrast, material, scheme string) preference {
+	// A page asks the system's scheme of its window: one that follows the system must leave it alone.
+	if request.ThemeMode == "system" {
+		scheme = ""
+	}
 	if contrast == "high" {
-		return preference{mode: "opaque", opaqueReason: accessibility}
+		return preference{mode: "opaque", opaqueReason: accessibility, scheme: scheme}
 	}
 	if material == "opaque-only" {
-		return preference{mode: "opaque", opaqueReason: "opaque-only"}
+		return preference{mode: "opaque", opaqueReason: "opaque-only", scheme: scheme}
 	}
 	switch request.WindowMaterial {
 	case "glass":
-		return preference{mode: "glass", clear: request.GlassStyle == "clear"}
+		return preference{mode: "glass", clear: request.GlassStyle == "clear", scheme: scheme}
 	case "translucent":
-		return preference{mode: "translucent"}
+		return preference{mode: "translucent", scheme: scheme}
 	default:
-		return preference{mode: "opaque"}
+		return preference{mode: "opaque", scheme: scheme}
 	}
 }
 

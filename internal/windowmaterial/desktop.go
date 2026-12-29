@@ -167,6 +167,7 @@ func (c *controller) apply(w application.Window) bool {
 		mode = C.OVGlass
 	}
 	result := C.ovApplyMaterial(pointer, mode, C.bool(pref.clear), C.bool(pref.opaqueReason == accessibility))
+	C.ovMaterialScheme(pointer, C.int(map[string]int{"light": 1, "dark": 2}[pref.scheme]))
 	reason := pref.opaqueReason
 	if result.reason != C.OVSupported {
 		reason = [...]string{"", accessibility, "unsupported", "no-compositor", "webview"}[result.reason]
