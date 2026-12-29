@@ -1059,7 +1059,7 @@ func decodeDocuments(raw []byte) ([]map[string]any, error) {
 		var m map[string]any
 		e := dec.Decode(&m)
 		if e != nil {
-			if e == io.EOF {
+			if errors.Is(e, io.EOF) {
 				break
 			}
 			return nil, refusal("invalid YAML source document")
