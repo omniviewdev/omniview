@@ -502,7 +502,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let old: ReadonlyMap<string, Section> = new Map();
   let whole: ReadonlySet<string> = new Set();
   let onScreen: Shown | undefined;
-  // Keys pressed while the list of a new search was not shown yet.
+  // Keys pressed while the list of a new search was not shown yet, or had nothing to use yet (`awaitsRows`).
   let held: KeyInput[] = [];
   let replay: () => void = () => undefined;
   const listeners = new Set<() => void>();
@@ -1098,13 +1098,23 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
     // A kept key is for what was typed: where nothing answers it, the places offered instead are not what Enter was pressed on.
     if (held.length > 0 && state.frameCurrent) {
-      if (state.total > 0) {
+      if (awaitsRows()) {
+        // An Enter waits for the answer. One that followed an arrow has no row to be for.
+        held = held.every((input) => input.key === 'Enter') ? held : [];
+      } else if (state.total > 0) {
         replay();
       } else {
         held = [];
       }
     }
   };
+
+  /** The list shows nothing of what was typed, at most rows of the query before, greyed, and a source is still asked: an Enter pressed now is for its answer. */
+  const awaitsRows = (): boolean =>
+    state.view === 'results' &&
+    state.frameCurrent &&
+    state.searching &&
+    state.rows.every((row) => row.stale === true);
 
   const rebuild = (): void => {
     if (disposed) {
@@ -1495,6 +1505,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
       detailChoice = selectionOf(undefined);
       detailsDirty = true;
+      held = [];
       reset({ view: 'sources' });
       cancelOpening();
       return true;
@@ -1604,6 +1615,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return false;
       }
 
+      held = [];
       core = { ...core, chip: index };
       return true;
     });
@@ -2072,15 +2084,20 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return { handled: true };
     }
 
+    const moves = Object.hasOwn(MOVES, input.key) && !mod && input.altKey !== true;
     if (
       input.target !== 'chip' &&
-      waiting !== undefined &&
-      !resultsCurrent &&
       core.view === 'results' &&
-      (input.key === 'Enter' || (Object.hasOwn(MOVES, input.key) && !mod && input.altKey !== true))
+      ((waiting !== undefined && !resultsCurrent && (input.key === 'Enter' || moves)) ||
+        (input.key === 'Enter' && awaitsRows()))
     ) {
       held.push({ ...input, frameRevision: undefined });
       return { handled: true };
+    }
+
+    // The person moves on: an Enter that waits for rows is no longer wanted.
+    if (moves) {
+      held = [];
     }
 
     if (input.target === 'chip') {
