@@ -213,13 +213,8 @@ func exportedNames(name string, source []byte) ([]string, error) {
 	for _, declaration := range file.Decls {
 		switch d := declaration.(type) {
 		case *ast.FuncDecl:
-			if d.Recv == nil && d.Name.IsExported() {
-				exported = append(exported, d.Name.Name+resultTypes(d.Type))
-			} else if d.Recv != nil {
-				receiver := typeName(d.Recv.List[0].Type)
-				if ast.IsExported(receiver) && d.Name.IsExported() {
-					exported = append(exported, receiver+"."+d.Name.Name)
-				}
+			if signature := exportedFunction(d); signature != "" {
+				exported = append(exported, signature)
 			}
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
@@ -228,6 +223,20 @@ func exportedNames(name string, source []byte) ([]string, error) {
 		}
 	}
 	return exported, nil
+}
+
+// exportedFunction is how exportedNames lists a function or a method of an exported type, or is empty.
+func exportedFunction(d *ast.FuncDecl) string {
+	if !d.Name.IsExported() {
+		return ""
+	}
+	if d.Recv == nil {
+		return d.Name.Name + resultTypes(d.Type)
+	}
+	if receiver := typeName(d.Recv.List[0].Type); ast.IsExported(receiver) {
+		return receiver + "." + d.Name.Name
+	}
+	return ""
 }
 
 // resultTypes is a space and the source of each type a function returns.
