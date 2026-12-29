@@ -979,7 +979,11 @@ async function strip(browser, url, where) {
   await list.evaluate((element) => {
     element.parentElement.style.width = '200px';
   });
-  await page.waitForTimeout(100);
+  // The browser tells the strip of its new width, and of a wheel, when it gets to it: each step waits for the strip, and the check after it says what did not come.
+  const strip = await list.elementHandle();
+  const reached = (there, at) =>
+    page.waitForFunction(there, [strip, at], { timeout: 2000 }).catch(() => {});
+  await reached(([element]) => element.getAttribute('data-ov-more') === 'end');
   let now = await read();
   if (now.more !== 'end' || now.mask === 'none')
     fail(named, `a strip with more after it says ${now.more}, mask ${now.mask}`);
@@ -988,7 +992,7 @@ async function strip(browser, url, where) {
     await list.click({
       position: { x: Math.max(1, Math.min(cut.left + 4, now.width - 2)), y: 20 },
     });
-    await page.waitForTimeout(50);
+    await reached(([element, at]) => element.scrollLeft > at, now.at);
     const then = await read();
     if (then.at <= now.at) {
       fail(
@@ -1001,10 +1005,13 @@ async function strip(browser, url, where) {
   }
   if (now.faces.at(-1).right > now.width + 1)
     fail(named, 'pressing the faces at the edge did not reach the last one');
+  // The mark follows the scroll a frame later.
+  await reached(([element]) => element.getAttribute('data-ov-more') === 'start');
+  now = await read();
   if (now.more !== 'start') fail(named, `at the end the strip says ${now.more}, not start`);
   await list.hover({ position: { x: 100, y: 20 } });
   await page.mouse.wheel(0, -2000);
-  await page.waitForTimeout(100);
+  await reached(([element]) => element.scrollLeft === 0);
   if ((await read()).at !== 0)
     fail(named, 'a plain wheel did not move the strip back to its start');
   await context.close();

@@ -9,6 +9,7 @@ const CONTROLS = 'tbody tr[data-ov-nest], td :is(a[href],button,input,select,tex
 
 /**
  * `nested`: the stop is a row and its own controls, so that Tab goes through them and then leaves the table; the arrows move between rows.
+ * While the focus is elsewhere the stop is in the table's current row (`DataTableProps.current`), if that row is mounted: a person who tabs in arrives at what is shown. Nothing is scrolled.
  */
 export function useRowTabStop(regionRef: RefObject<HTMLElement | null>, nested: boolean): void {
   useLayoutEffect(() => {
@@ -17,7 +18,18 @@ export function useRowTabStop(regionRef: RefObject<HTMLElement | null>, nested: 
     let stop: EventTarget | null = null;
     const settle = () => {
       const controls = [...region.querySelectorAll<HTMLElement>(CONTROLS)];
-      const at = Math.max(0, controls.indexOf(stop as HTMLElement));
+      let at = controls.indexOf(stop as HTMLElement);
+      const focused = region.ownerDocument.activeElement;
+      const current =
+        focused !== region && region.contains(focused)
+          ? null
+          : region.querySelector('tbody tr[aria-current]');
+      if (current !== null && controls[at]?.closest('tr') !== current) {
+        const there = controls.findIndex((control) => control.closest('tr') === current);
+        at = there < 0 ? at : there;
+      }
+
+      at = Math.max(0, at);
       if (!nested) {
         applyStop(controls, at);
         return;
@@ -39,13 +51,23 @@ export function useRowTabStop(regionRef: RefObject<HTMLElement | null>, nested: 
       }
     };
 
+    // The focus leaves the rows: what Tab comes back to is settled again.
+    const onBlur = (event: FocusEvent) => {
+      const next = event.relatedTarget as Node | null;
+      if (next === null || next === region || !region.contains(next)) {
+        settle();
+      }
+    };
+
     settle();
     const observer = new MutationObserver(settle);
-    observer.observe(region, { childList: true, subtree: true });
+    observer.observe(region, { childList: true, subtree: true, attributeFilter: ['aria-current'] });
     region.addEventListener('focusin', onFocus);
+    region.addEventListener('focusout', onBlur);
     return () => {
       observer.disconnect();
       region.removeEventListener('focusin', onFocus);
+      region.removeEventListener('focusout', onBlur);
     };
   }, [regionRef, nested]);
 }

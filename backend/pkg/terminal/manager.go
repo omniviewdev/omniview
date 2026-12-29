@@ -419,9 +419,10 @@ func (m *Manager) Running() []Named {
 	sessions := m.runningSessions()
 	named := make([]Named, len(sessions))
 	for i, s := range sessions {
-		named[i] = Named{ID: s.info.ID, Name: s.info.Shell.Name}
-		if program := s.holding().Name; program != "" {
-			named[i].Name += " (running " + program + ")"
+		holding := s.holding()
+		named[i] = Named{ID: s.info.ID, Name: s.info.Shell.Name, AtPrompt: holding.State == StateIdle}
+		if holding.Name != "" {
+			named[i].Name += " (running " + holding.Name + ")"
 		}
 	}
 	return named

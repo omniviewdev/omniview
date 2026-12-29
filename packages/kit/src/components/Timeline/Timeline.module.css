@@ -94,6 +94,10 @@
     --_label: 200px;
   }
 
+  .root[data-ov-label-width='220'] {
+    --_label: 220px;
+  }
+
   /* The lane is the plot's box with 8 px of air at each end, so that a mark or a label at an end of the axis stays whole. Everything that is placed by its place on the axis is placed in a lane. */
   .lane {
     position: absolute;
@@ -228,8 +232,13 @@
   }
 
   /* A row with things that can be chosen by themselves: the label is the row's button, and its ring goes round the whole row. */
-  .row[data-ov-items='true'] {
+  /* Positioned only while it holds the focus, for the ring: a positioned row is painted over the lines of the axis, and its hover
+     would hide them, as no other row's does. */
+  .row[data-ov-items='true']:focus-within {
     position: relative;
+  }
+
+  .row[data-ov-items='true'] {
     border-radius: var(--ov-radius-control);
     cursor: default;
   }
@@ -865,5 +874,13 @@
       box-sizing: border-box;
       border: 1px solid CanvasText;
     }
+  }
+
+  /* One em of the labels' text: its size changes with the size of the text, which the labels' stems are judged by. */
+  .em {
+    position: absolute;
+    visibility: hidden;
+    inline-size: 1em;
+    block-size: 1em;
   }
 }

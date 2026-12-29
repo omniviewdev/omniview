@@ -496,4 +496,8 @@ type RevealResult struct {
 }
 
 // Named is a terminal that runs, in words that tell a person which it is.
-type Named struct{ ID, Name string }
+type Named struct {
+	ID, Name string
+	// AtPrompt says that nothing is held besides the shell at its prompt. A shell the system cannot say it of holds something.
+	AtPrompt bool
+}

@@ -23,16 +23,18 @@ const (
 
 // ActiveWorkLister lists work that a restart would end. A listing that fails
 // becomes an "unknown" entry, so the restart still asks for confirmation.
+// onlyRunning is that of EndsWith: a restart is a quit, and asks of the same terminals.
 func ActiveWorkLister(
 	execController exec.Controller,
 	logsController pluginlogs.Controller,
 	networkerController networker.Controller,
 	activityService *activity.Service,
 	endings *actions.Endings,
+	onlyRunning bool,
 ) func() []ActiveWork {
 	return func() []ActiveWork {
 		work := []ActiveWork{}
-		work = append(work, activeTerminals(execController)...)
+		work = append(work, activeTerminals(execController, onlyRunning)...)
 		work = append(work, activeLogStreams(logsController)...)
 		work = append(work, activePortForwards(networkerController)...)
 		return append(work, activeTasks(activityService, endings)...)
@@ -43,10 +45,13 @@ func unconfirmedWork(what string, err error) []ActiveWork {
 	return []ActiveWork{{Kind: activeWorkUnknown, Description: fmt.Sprintf("Omniview could not confirm that no %s are running: %v", what, err)}}
 }
 
-func activeTerminals(controller interface{ RunningTerminals() []terminal.Named }) []ActiveWork {
+func activeTerminals(controller interface{ RunningTerminals() []terminal.Named }, onlyRunning bool) []ActiveWork {
 	terminals := controller.RunningTerminals()
 	work := make([]ActiveWork, 0, len(terminals))
 	for _, running := range terminals {
+		if onlyRunning && running.AtPrompt {
+			continue
+		}
 		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "Terminal: " + running.Name, id: running.ID})
 	}
 	return work

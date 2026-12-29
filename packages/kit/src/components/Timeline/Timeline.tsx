@@ -1,10 +1,21 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+  useState,
+  type RefObject,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
 import { Chip, type ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
+import { nameEms } from '../MiddleEllipsis/nameWidth';
+import { NameStem, NO_CUTS, StemDecisions, type StemCuts } from '../MiddleEllipsis/stemCuts';
 import { ResourceGlyph } from '../ResourceGlyph';
 import type { StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
@@ -80,6 +91,8 @@ export type TimelineRow = {
   readonly marks?: readonly TimelineMark[] | undefined;
   /** The value at the end of the row, in the caller's words and unit. The column is drawn only when some row has a value or a status. */
   readonly value?: string | undefined;
+  /** What the value means, where its words are short ("No trace"): the value's tip, after the value, and a part of the row's name. Ignored without `value`, and when blank. */
+  readonly valueTip?: string | undefined;
   /** A named, tinted state glyph at the end of the row, after the value if present. */
   readonly status?: StatusRole | undefined;
   /** Progress waiting to start: a clock instead of a loader. */
@@ -117,7 +130,7 @@ export type TimelineProps = {
   /** Makes every row one button. Called with the activated row's id, and with the id of the span or mark when one was activated. */
   readonly onSelect?: ((id: string, item?: string) => void) | undefined;
   /** The width of the label column, in px. Default 130. */
-  readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
+  readonly labelWidth?: 96 | 130 | 160 | 200 | 220 | undefined;
   /** The width of the chip column, in px, when some row has a chip. It does not follow the chips, so that timelines stacked with the same widths have lanes of the same length. Default 160. */
   readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
@@ -222,6 +235,10 @@ const STATUS_WORDS: Readonly<Record<StatusRole, string>> = {
   info: 'Information',
 };
 
+/** A blank tip is none. */
+const valueTipOf = ({ valueTip }: TimelineRow) =>
+  valueTip === undefined || valueTip.trim() === '' ? undefined : valueTip;
+
 /** What a screen reader says for a row: its label and chip, then each thing it draws, then its value, state and duration. */
 function nameOf(row: TimelineRow, status: string | undefined): string {
   const head = row.meta === undefined ? row.label : `${row.label}, ${row.meta}`;
@@ -238,6 +255,10 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
 
   if (row.value !== undefined) {
     words.push(row.value);
+    const more = valueTipOf(row);
+    if (more !== undefined) {
+      words.push(more);
+    }
   }
 
   if (status !== undefined && !words.includes(status)) {
@@ -363,6 +384,7 @@ const Lane = memo(function Lane({
   const { scale } = axis;
   const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, axis);
   const ends = endsOf(row, scale);
+  const more = valueTipOf(row);
   const status =
     row.status === undefined
       ? undefined
@@ -378,7 +400,13 @@ const Lane = memo(function Lane({
       )}
     </span>
   );
-  const items = interactive && hasItems(row);
+  // A row that was drawn waiting keeps the shape that can hold items for as long as it lives: what arrives then replaces no element, and no name is drawn again.
+  const [waited, setWaited] = useState(row.pending === true);
+  if (row.pending === true && !waited) {
+    setWaited(true);
+  }
+
+  const items = interactive && (waited || hasItems(row));
   const Row = interactive && !items ? 'button' : 'div';
   const name = nameOf(row, status);
   const identity =
@@ -640,7 +668,13 @@ const Lane = memo(function Lane({
       {hasValue ? (
         <span className={styles.valueCell} aria-hidden={items || undefined}>
           {row.value === undefined ? null : (
-            <span className={styles.value} data-ov-part="value" data-ov-clip="">
+            <span
+              // With the value in front: the tip takes the place of the one a clipped value has by itself.
+              {...dataAttributes(tip(more === undefined ? undefined : `${row.value} · ${more}`))}
+              className={styles.value}
+              data-ov-part="value"
+              data-ov-clip=""
+            >
               {row.value}
             </span>
           )}
@@ -673,6 +707,64 @@ const Lane = memo(function Lane({
     </Row>
   );
 });
+
+/** All labels of a timeline are one column of stems. */
+const LABELS = { id: 'label' } as const;
+
+/** What leads a label beside its indent, in px: the margin of a row that can be chosen, and a glyph or a lead with its gap. */
+const MARGIN = 6;
+const LEAD = 22;
+const INDENT = 12;
+
+/**
+ * Whether the labels' stems give way: the widest label by arithmetic (`nameEms`), of all rows, against the room the label column's
+ * width leaves beside what leads it, decided before they are painted. Read from the DOM: the size of the text, when it changes.
+ */
+function useLabelCuts(
+  probe: RefObject<HTMLElement | null>,
+  rows: readonly TimelineRow[],
+  labelWidth: number,
+  interactive: boolean,
+): StemCuts {
+  const stemmed = rows.some((row) => row.stem !== undefined);
+  // The widest a label comes beside the room it has: how many ems of text it has, less what stands before it in px.
+  const needs = useMemo(
+    () =>
+      stemmed
+        ? rows.map((row) => ({
+            ems: nameEms(row.label),
+            before:
+              (interactive ? MARGIN : 0) +
+              (row.visual === undefined && row.lead === undefined ? 0 : LEAD) +
+              Math.min(row.depth ?? 0, 2) * INDENT,
+          }))
+        : [],
+    [stemmed, rows, interactive],
+  );
+  const [size, setSize] = useState(0);
+  useLayoutEffect(() => {
+    const element = probe.current;
+    if (element === null) {
+      return undefined;
+    }
+
+    const read = () => {
+      setSize(Number.parseFloat(getComputedStyle(element).fontSize) || 0);
+    };
+
+    read();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+    };
+  }, [probe, stemmed]);
+  const cut = needs.some(({ ems, before }) => ems * size > labelWidth - before);
+  return useMemo(
+    () => (stemmed && size > 0 ? new Map([[LABELS.id, cut]]) : NO_CUTS),
+    [stemmed, size, cut],
+  );
+}
 
 /**
  * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a line with a wall at each end, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
@@ -726,6 +818,8 @@ export function Timeline({
       ? scale(playback.to) - scale(now.at)
       : 0;
   const travel = useTimelineTravel(playback?.clock, distance, rows, live);
+  const emRef = useRef<HTMLSpanElement>(null);
+  const stemCuts = useLabelCuts(emRef, rows, labelWidth, interactive);
 
   return (
     <div
@@ -735,7 +829,6 @@ export function Timeline({
       aria-label={label}
       ref={travel}
       data-ov-part="timeline"
-      data-ov-stem-group=""
       data-ov-label-width={labelWidth}
       data-ov-meta-width={hasMeta ? metaWidth : undefined}
       data-ov-meta={hasMeta ? 'true' : undefined}
@@ -756,6 +849,11 @@ export function Timeline({
 
               const id = row.getAttribute('data-ov-row')!,
                 item = target?.closest('button[data-ov-item]')?.getAttribute('data-ov-item');
+              // A click beside the row's controls gives the row the focus, as a click on a row that is one button does.
+              if (target?.closest('button') === null) {
+                row.querySelector<HTMLElement>('button[data-ov-part="pick"]')?.focus();
+              }
+
               if (item == null) {
                 onSelect(id);
               } else {
@@ -764,6 +862,9 @@ export function Timeline({
             }
       }
     >
+      {rows.some((row) => row.stem !== undefined) ? (
+        <span ref={emRef} className={styles.em} aria-hidden="true" />
+      ) : null}
       <div className={styles.grid} data-ov-part="grid" aria-hidden="true">
         <span className={styles.lane}>
           {ticks.map((tick) => (
@@ -801,21 +902,25 @@ export function Timeline({
           })}
         </span>
       </div>
-      {rows.map((row) => (
-        <Lane
-          key={row.id}
-          row={row}
-          axis={axis}
-          hasMeta={hasMeta}
-          hasValue={hasValue}
-          interactive={interactive}
-          selected={row.id === selectedId}
-          selectedItem={row.id === selectedId ? selectedItem : undefined}
-          moving={row.id === movingId}
-          cursor={distance ? now?.at : undefined}
-          distance={distance}
-        />
-      ))}
+      <NameStem.Provider value={LABELS}>
+        <StemDecisions.Provider value={stemCuts}>
+          {rows.map((row) => (
+            <Lane
+              key={row.id}
+              row={row}
+              axis={axis}
+              hasMeta={hasMeta}
+              hasValue={hasValue}
+              interactive={interactive}
+              selected={row.id === selectedId}
+              selectedItem={row.id === selectedId ? selectedItem : undefined}
+              moving={row.id === movingId}
+              cursor={distance ? now?.at : undefined}
+              distance={distance}
+            />
+          ))}
+        </StemDecisions.Provider>
+      </NameStem.Provider>
       {now === undefined ? null : (
         <div className={styles.over} data-ov-part="over">
           <span className={styles.lane} data-ov-travel={distance ? 'head' : undefined}>

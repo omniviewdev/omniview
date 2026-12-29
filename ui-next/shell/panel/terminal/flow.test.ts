@@ -210,11 +210,11 @@ describe('a terminal the page made', () => {
     expect(acked(w.stream())).toBe(8);
   });
 
-  it('does NOT stall the shell when the panel is hidden: 10 MiB in a session that is not shown is parsed once in order and acknowledged to the end, in frames of a bounded share, and nothing is drawn', async () => {
+  it('does NOT stall the shell when the panel is hidden: more than one frame may take, in a session that is not shown, is parsed once in order and acknowledged to the end, in frames of a bounded share, and nothing is drawn', async () => {
     const w = await wire();
     await made(w);
     w.screen.hide();
-    const total = 10 * MIB;
+    const total = FLOW.hiddenFrame + FLOW.slice + 1;
     for (let offset = 0; offset < total; offset += READ) {
       w.stream().output(offset, sequence(offset, Math.min(READ, total - offset)));
     }
@@ -229,11 +229,11 @@ describe('a terminal the page made', () => {
     expect(w.frames()).toBe(0);
   });
 
-  it('does NOT stall a host whose credit window is 1 MiB when the panel is hidden: it sends only while the window has room, the hidden screen parses and acknowledges, and the rest of 5 MiB follows', async () => {
+  it('does NOT stall a host whose credit window is 1 MiB when the panel is hidden: it sends only while the window has room, the hidden screen parses and acknowledges, and what did not fit the window follows', async () => {
     const w = await wire();
     await made(w);
     w.screen.hide();
-    const total = 5 * MIB;
+    const total = MIB + READ;
     let sent = 0;
     let most = 0;
     for (let round = 0; round < 2_000 && sent < total; round += 1) {
@@ -256,7 +256,8 @@ describe('a terminal the page made', () => {
   it('acknowledges only what the emulator has parsed: nothing while it parses slowly, and then as fast as it parses, never ahead of it', async () => {
     const w = await wire({ auto: false });
     await made(w);
-    const total = 4 * MIB;
+    // More than one frame takes, so that there is a next one to hold back.
+    const total = FLOW.frame + FLOW.slice + 1;
     for (let offset = 0; offset < total; offset += READ) {
       w.stream().output(offset, sequence(offset, Math.min(READ, total - offset)));
     }

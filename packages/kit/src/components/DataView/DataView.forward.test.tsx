@@ -72,6 +72,7 @@ const table = {
   },
   pending: false,
   pendingRows: 8,
+  current: 'a',
   groupStart: (row: Item) => row.key === 'b',
   onDrawnRows: () => undefined,
   layout,
