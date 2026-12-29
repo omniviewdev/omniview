@@ -3,9 +3,6 @@ package graphtools
 import (
 	"context"
 	"encoding/json"
-	"go/parser"
-	"go/token"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -714,24 +711,4 @@ func TestErrorsAreToldInTheHostsWords(t *testing.T) {
 	reply := w.call("history", map[string]any{"target": podArg("web-0"), "cursor": "ZZTOP-not-a-cursor"})
 	require.True(t, reply.IsError)
 	require.NotContains(t, quoted(reply), "ZZTOP")
-}
-
-// The family reads the graph through the hub and nothing else: it knows no window, no relay and no rule of reach.
-func TestTheFamilyImportsOnlyWhatItMay(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		file, parseErr := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, parser.ImportsOnly)
-		require.NoError(t, parseErr)
-		for _, spec := range file.Imports {
-			path := strings.Trim(spec.Path.Value, `"`)
-			require.NotContains(t, path, "wails", entry.Name())
-			require.NotContains(t, path, "internal/mcprelay", entry.Name())
-			require.NotContains(t, path, "graphhistory", entry.Name())
-			require.NotEqual(t, "github.com/omniviewdev/omniview/backend/pkg/access/accesstest", path, entry.Name())
-		}
-	}
 }

@@ -3,7 +3,7 @@
 // says for each pair whether the check fires, clears or cannot tell, and why.
 // It has no window, no Wails service and no plugin call. It imports the
 // standard library, the SDK and the resource catalog of the host
-// (TestChecksImportBoundary), and nothing else.
+// (internal/repolayout/import_boundaries_test.go), and nothing else.
 //
 // # What the package holds
 //

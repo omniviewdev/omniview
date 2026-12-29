@@ -21,27 +21,6 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The hub is the one reader of the seam: a headless check runner imports it, and so it imports no window, no plugin and no relay.
-func TestTheHubImportsNoWindowNoPluginAndNoRelay(t *testing.T) {
-	forbidden := []string{"github.com/wailsapp/", "github.com/omniviewdev/omniview/backend/pkg/plugin/", "github.com/omniviewdev/omniview/internal/mcprelay"}
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		file, parseErr := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, parser.ImportsOnly)
-		require.NoError(t, parseErr)
-		for _, spec := range file.Imports {
-			path, unquoteErr := strconv.Unquote(spec.Path.Value)
-			require.NoError(t, unquoteErr)
-			for _, prefix := range forbidden {
-				assert.False(t, strings.HasPrefix(path, prefix), "%s imports %s", entry.Name(), path)
-			}
-		}
-	}
-}
-
 // Nothing but the seam, its kit and the hub names the reads of the seam: every other reader goes through the hub, so that what a caller may read is decided in one
 // place. The test parses what the host is made of, skips a file that does not import the seam, and finds a name of its reader or its backend.
 func TestOnlyTheHubReadsTheSeam(t *testing.T) {
