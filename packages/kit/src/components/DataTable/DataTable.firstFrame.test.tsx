@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
 import type { DataTableColumn } from './types';
@@ -52,5 +53,51 @@ describe('a table whose own width jumps', () => {
       expect(container.querySelectorAll('th')).toHaveLength(headers);
       expect(drawn()).toBe(at);
     }
+  });
+});
+
+describe('tables whose width and height jump together', () => {
+  it('are rendered once, however many there are', async () => {
+    let size = 900;
+    const observers: Array<{ tell: ResizeObserverCallback; seen: Element[] }> = [];
+    vi.stubGlobal('ResizeObserver', function stub(tell: ResizeObserverCallback) {
+      const seen: Element[] = [];
+      observers.push({ tell, seen });
+      return {
+        observe: (element: Element) => seen.push(element),
+        unobserve: vi.fn(),
+        disconnect: vi.fn(),
+      };
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => size);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => size);
+    const commits = vi.fn();
+    render(
+      <Profiler id="tables" onRender={commits}>
+        {['a', 'b', 'c', 'd'].map((label) => (
+          <DataTable
+            key={label}
+            label={label}
+            rows={ROWS}
+            getRowKey={(row) => row.name}
+            columns={COLUMNS}
+          />
+        ))}
+      </Profiler>,
+    );
+    commits.mockClear();
+
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    size = 700;
+    // As a browser does it: each observer's callback in turn, its microtasks after it.
+    for (const { tell, seen } of observers) {
+      tell(
+        seen.map((target) => ({ target }) as ResizeObserverEntry),
+        Object.create(null),
+      );
+      await Promise.resolve();
+    }
+
+    expect(commits).toHaveBeenCalledTimes(1);
   });
 });

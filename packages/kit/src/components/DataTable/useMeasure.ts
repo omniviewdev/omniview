@@ -43,8 +43,46 @@ function measureOf(fallback: number): Measure {
   };
 }
 
+// One observer for every measure on the page: what changes together is told in one callback, and so rendered once, however many
+// measures and tables there are. None while nothing is measured.
+let observer: ResizeObserver | undefined;
+const followed = new Map<Element, Set<() => void>>();
+
+/** Calls `read` whenever `element` changes its size, until the answer is called. */
+function follow(element: Element, read: () => void): () => void {
+  // Every measure is read, not only those of the elements that are named: layout is done and nothing is written between the reads, so
+  // each costs a property, and a measure of an element that changes in the same step is told now, in this one render.
+  observer ??= new ResizeObserver(() => {
+    for (const reads of followed.values()) {
+      for (const each of reads) {
+        each();
+      }
+    }
+  });
+  const reads = followed.get(element) ?? new Set();
+  if (reads.size === 0) {
+    followed.set(element, reads);
+    observer.observe(element);
+  }
+
+  reads.add(read);
+  return () => {
+    reads.delete(read);
+    if (reads.size > 0) {
+      return;
+    }
+
+    followed.delete(element);
+    observer?.unobserve(element);
+    if (followed.size === 0) {
+      observer?.disconnect();
+      observer = undefined;
+    }
+  };
+}
+
 /**
- * A measure of one element that follows it: read once before the first paint and again whenever the element's size changes, through one
+ * A measure of one element that follows it: read once before the first paint and again whenever the element's size changes, through the page's one
  * ResizeObserver. `fallback` stands until the element has a size (it has none before layout, nor in a test without one). A reading of 0
  * is not a measure and keeps the last one.
  *
@@ -74,15 +112,11 @@ export function useMeasure(
       return undefined;
     }
 
-    const observer = new ResizeObserver(() => {
+    return follow(element, () => {
       if (measure.keep(read(element))) {
         measure.tell();
       }
     });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
   }, [ref, read, measure]);
   return value;
 }
