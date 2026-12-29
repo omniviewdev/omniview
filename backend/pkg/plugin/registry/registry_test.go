@@ -354,7 +354,8 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 		calls.Add(1)
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) {
+		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) ||
+			(r.URL.Query().Get("release") == "true") != (size == 20) {
 			t.Errorf("unexpected version page: %s", r.URL)
 			http.Error(w, "bad page", http.StatusBadRequest)
 			return

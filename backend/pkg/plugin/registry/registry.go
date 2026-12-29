@@ -616,7 +616,8 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 		channel = ""
 	}
 	options := new(regclient.ListOptions)
-	options.Page, options.PerPage, options.Channel, options.Summary = page, pageSize, channel, header
+	options.Page, options.PerPage, options.Channel = page, pageSize, channel
+	options.Summary, options.Release = header, !header
 	result, err := inner.ListVersions(ctx, pluginID, options)
 	if err != nil {
 		return nil, false, err
