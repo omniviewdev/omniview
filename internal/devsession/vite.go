@@ -132,7 +132,7 @@ func ProbeViteHMR(ctx context.Context, address string) (string, error) {
 	query := url.Values{}
 	query.Set("token", token)
 	authenticated.RawQuery = query.Encode()
-	connection, _, err := websocket.Dial(ctx, authenticated.String(), &websocket.DialOptions{HTTPClient: client, Subprotocols: []string{"vite-hmr"}, HTTPHeader: http.Header{"Origin": []string{base.Scheme + "://" + base.Host}}})
+	connection, _, err := websocket.Dial(ctx, authenticated.String(), &websocket.DialOptions{HTTPClient: client, Subprotocols: []string{"vite-hmr"}, HTTPHeader: http.Header{"Origin": []string{base.Scheme + "://" + base.Host}}}) //nolint:bodyclose,exhaustruct // websocket.Dial closes the response body itself; the other options keep their zero
 	if err != nil {
 		return "", fmt.Errorf("Vite HMR listener did not complete an authenticated websocket handshake")
 	}
