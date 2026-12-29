@@ -78,7 +78,9 @@ function SearchableSettings() {
             size="row"
             value={query}
             onValueChange={setQuery}
-            {...(query === '' ? {} : { count: `${String(shown.length)} of ${String(SETTINGS.length)}` })}
+            count={
+              query === '' ? undefined : `${String(shown.length)} of ${String(SETTINGS.length)}`
+            }
           />
           <Select
             label="Source"
