@@ -20,6 +20,14 @@ export const quoted = (path) =>
   /^[\w@%+=:,./][\w@%+=:,./-]*$/.test(path)
     ? path
     : `'${path.replaceAll("'", `'\\''`).replace(/[\x00-\x1f]/g, '?')}'`;
+/** Paths a line each. A release moves about a hundred files, and one missing commit names them all: the first ones say it. */
+export const pathLines = (paths) => {
+  const shown = paths.length > 12 ? paths.slice(0, 10) : paths;
+  const rest = paths.length - shown.length;
+  return [...shown, ...(rest > 0 ? [`and ${rest} more`] : [])]
+    .map((line) => `  ${line}`)
+    .join('\n');
+};
 const magic = (head, bytes) => head.length >= 4 && bytes.includes(head.readUInt32BE(0));
 /** A compiled program: ELF, Mach-O or PE. It is found by its first bytes, because it often has no extension. */
 export const isProgram = (head) =>
