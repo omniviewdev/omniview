@@ -937,7 +937,10 @@ describe('with no plugin to show', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     expect(screen.getByText('Add a plugin')).toBeInTheDocument();
     await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
-    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
+    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     cleanup();
     const { user: early } = mount([], { inventory: 'loading' });
