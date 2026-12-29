@@ -1,0 +1,211 @@
+@layer ov.components {
+  /* One line of a page: its name with the way back before it, what stands in the middle, and the commands at the end. 36 px, whatever is in it. */
+  .line {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    height: 36px;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The element that the header's parts are in: the frame's place is the box. */
+  .seat {
+    display: contents;
+  }
+
+  .facts,
+  .end {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* Its parts are the line's own. The name gives way first, down to its two ends; then the tabs scroll. */
+  .start {
+    display: contents;
+  }
+
+  .facts {
+    flex: 1 1 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* Every fact is seen: with little room each gives way, none leaves. */
+  .facts [data-ov-fact]:not([data-ov-link]) {
+    flex: 0 1 auto;
+    min-width: 3ch;
+  }
+
+  .end {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  .end:not(:has(button, span)) {
+    display: none;
+  }
+
+  .title {
+    display: flex;
+    flex: 0 1000 auto;
+    min-width: 0;
+    margin: 0;
+    outline: none;
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    white-space: pre;
+  }
+
+  .head {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .title:has([data-ov-cut]) {
+    min-width: 20ch;
+  }
+
+  .tail {
+    flex: none;
+  }
+
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .state {
+    display: inline-flex;
+    flex: none;
+  }
+
+  .way {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    max-width: 200px;
+    color: var(--ov-fg-muted);
+  }
+
+  .above {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button.above {
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-link);
+    cursor: pointer;
+  }
+
+  button.above:hover {
+    text-decoration: underline;
+  }
+
+  button.above:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* What a header says that has no room in the line: the first thing under it. Nothing said is no box. */
+  .about {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    padding-block-end: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    min-height: var(--ov-control-height);
+  }
+
+  .words {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lead {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .lead:not(:has(div > div)) {
+    display: none;
+  }
+
+  .before {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .commands {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The mark that the page may be out of date has its room at all times: its coming moves nothing. */
+  .stale {
+    display: inline-flex;
+    flex: none;
+    width: var(--ov-control-height);
+    margin-inline-end: calc(-1 * var(--ov-spacing-8));
+  }
+
+  .operation {
+    flex: 0 1 320px;
+    min-width: 0;
+  }
+
+  .own {
+    display: grid;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .away {
+    position: absolute;
+  }
+}

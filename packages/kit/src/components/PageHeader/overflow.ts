@@ -75,6 +75,29 @@ export function overflowItems(
   return items;
 }
 
+/** The separator before what destroys, which stays last in the menu of a line. */
+export const LAST_GROUP = 'last:separator';
+
+/** The items of the menu of a header that is a line: those that destroy are behind a separator of their own, by which what a caller adds is put before them. */
+export function lineItems(
+  entries: readonly OverflowEntry[],
+  visible: ReadonlySet<string>,
+  select: (id: string) => void,
+): MenuItem[] {
+  const last = entries.filter((entry) => entry.destructive === true);
+  const own = overflowItems(
+    entries.filter((entry) => entry.destructive !== true),
+    visible,
+    select,
+  );
+  const end = overflowItems(last, visible, select);
+  return end.length === 0
+    ? own
+    : own.length === 0
+      ? end
+      : [...own, { kind: 'separator', id: LAST_GROUP }, ...end];
+}
+
 /**
  * The overflow menu and what a caller adds to it: the added items come after every item of the header, the destructive ones too, behind one separator, so that they can neither reorder nor remove the header's own. A source keeps an open menu
  * current: what it publishes replaces the added items and the header's own stay.
@@ -82,11 +105,16 @@ export function overflowItems(
 export function withAdded(
   own: readonly MenuItem[],
   added: readonly MenuItem[] | MenuSource,
+  /** The separator that the added items stand before, where the menu has one. */
+  before?: string,
 ): readonly MenuItem[] | MenuSource {
+  const found = own.findIndex(({ id }) => id === before);
+  const at = found === -1 ? own.length : found;
   const merge = (items: readonly MenuItem[]): readonly MenuItem[] => [
-    ...own,
+    ...own.slice(0, at),
     { kind: 'separator', id: 'added:separator' },
     ...items,
+    ...own.slice(at),
   ];
 
   if ('subscribe' in added) {

@@ -1,4 +1,5 @@
 export { PageHeader, PageLiveProvider, PageTileProvider } from './PageHeader';
+export { PageLineProvider } from './line';
 export type {
   PageHeaderCommand,
   PageHeaderCommands,

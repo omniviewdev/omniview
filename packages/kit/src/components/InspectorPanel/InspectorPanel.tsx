@@ -13,6 +13,7 @@ import { Notice, type NoticeTone } from '../Notice';
 import type { PageHeaderState } from '../PageHeader';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { Status } from '../Status';
+import { NoPageLine } from '../PageHeader/line';
 import styles from './InspectorPanel.module.css';
 
 /** One fact of the panel: its label and its value. */
@@ -274,7 +275,7 @@ export function InspectorPanel({
             {notice.message}
           </Notice>
         )}
-        {children}
+        <NoPageLine>{children}</NoPageLine>
       </div>
       {primary === undefined && menu === undefined ? null : (
         <div className={styles.footer} data-ov-part="footer">

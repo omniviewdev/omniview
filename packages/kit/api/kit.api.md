@@ -4369,6 +4369,13 @@ export type PageHeaderState = {
 } & (PageHeaderProgressState | PageHeaderStaticState);
 
 // @public
+export function PageLineProvider(input: {
+    readonly before?: ReactNode;
+    readonly said?: string | undefined;
+    readonly children?: ReactNode;
+}): JSX.Element;
+
+// @public
 export type PageLinkTarget = {
     readonly page: string;
     readonly params?: Readonly<Record<string, string>> | undefined;

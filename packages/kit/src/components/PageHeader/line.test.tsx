@@ -1,0 +1,509 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  isInaccessible,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DataView } from '../DataView';
+import { MenuHost } from '../Menu';
+import { Sheet } from '../Sheet';
+import { Tabs } from '../Tabs';
+import { ViewFrame } from '../ViewFrame';
+import { WorkspaceToolbar } from '../WorkspaceToolbar';
+import { PageLineProvider } from './line';
+import { PageHeader, PageLiveProvider, PageTileProvider, type PageHeaderProps } from './PageHeader';
+
+const noop = () => undefined;
+const command = (id: string, label: string, rest: Record<string, unknown> = {}) => ({
+  id,
+  label,
+  onSelect: noop,
+  ...rest,
+});
+
+/** The width of the window, which decides where the facts stand. */
+function widen(wide: boolean) {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: wide,
+    addEventListener: noop,
+    removeEventListener: noop,
+  }));
+}
+
+const dialogs = HTMLDialogElement.prototype as { showModal?: () => void };
+dialogs.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const under = (children: ReactNode) => (
+  <MenuHost>
+    <PageLineProvider>{children}</PageLineProvider>
+  </MenuHost>
+);
+
+const list = (props: Partial<PageHeaderProps> = {}, toolbar = true) => (
+  <DataView<{ id: string }>
+    label="Items"
+    header={<PageHeader title="Items" {...props} />}
+    toolbar={
+      toolbar ? (
+        <WorkspaceToolbar label="Search and filter items">
+          <input type="search" aria-label="Search items" />
+        </WorkspaceToolbar>
+      ) : undefined
+    }
+    table={{ rows: [{ id: 'a' }], getRowKey: ({ id }) => id, columns: [] }}
+    footer={{ shown: 1, total: { kind: 'exact', value: 1 }, noun: 'item', plural: 'items' }}
+  />
+);
+
+const object = (props: Partial<PageHeaderProps> = {}) => (
+  <ViewFrame
+    label="Item content"
+    header={<PageHeader title="orders-api" {...props} />}
+    tabs={
+      <Tabs
+        label="Sections"
+        id="sections"
+        selected="overview"
+        onSelect={noop}
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'events', label: 'Events' },
+        ]}
+      />
+    }
+  >
+    Content
+  </ViewFrame>
+);
+
+const part = (name: string) =>
+  document.querySelector<HTMLElement>(`[data-ov-part="${name}"], [data-ov-line-seat="${name}"]`)!;
+const lineOf = () => within(part('page-line'));
+const menu = (title: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
+  return screen.getAllByRole('menuitem', { hidden: true }).map((item) => item.textContent);
+};
+
+const FRAMES = [
+  ['the toolbar of a list', list, 'Items'],
+  ['the line of the tabs', object, 'orders-api'],
+  [
+    'a line of its own',
+    (props: Partial<PageHeaderProps>) => <PageHeader title="Alone" {...props} />,
+    'Alone',
+  ],
+] as const;
+
+describe.each(FRAMES)('the header of a page in %s', (_name, page, title) => {
+  it('has one heading, the primary command and Refresh in the line, and every other command in the menu, once, the ones that destroy last', () => {
+    render(
+      under(
+        page({
+          commands: {
+            primary: command('create', 'Create'),
+            secondary: ['One', 'Two', 'Three', 'Four', 'Five'].map((label) =>
+              command(label.toLowerCase(), label),
+            ),
+            danger: command('delete', 'Delete'),
+            utility: command('refresh', 'Refresh'),
+            menu: [
+              command('copy', 'Copy name'),
+              command('two', 'Two'),
+              { ...command('drop', 'Drop'), destructive: true },
+            ],
+          },
+          extendMenu: {
+            present: true,
+            items: () => [{ kind: 'action', id: 'plus', label: 'Added', onSelect: noop }],
+          },
+        }),
+      ),
+    );
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: title })).not.toBeNull();
+    const line = lineOf();
+    expect(isInaccessible(line.getByRole('button', { name: 'Create' }))).toBe(false);
+    expect(isInaccessible(line.getByRole('button', { name: 'Refresh' }))).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(menu(title)).toEqual([
+      'One',
+      'Two',
+      'Three',
+      'Four',
+      'Five',
+      'Copy name',
+      'Added',
+      'Drop',
+      'Delete',
+    ]);
+  });
+
+  it('runs what is chosen, as the page gives it now', () => {
+    const before = vi.fn();
+    const now = vi.fn();
+    const commands = (onSelect: () => void) => ({
+      danger: { id: 'delete', label: 'Delete', onSelect },
+    });
+    const { rerender } = render(under(page({ commands: commands(before) })));
+    menu(title);
+    rerender(under(page({ commands: commands(now) })));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete', hidden: true }));
+    expect(before).not.toHaveBeenCalled();
+    expect(now).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the targets of a command as a submenu, and does not offer a danger command that is gone', () => {
+    const target = { kind: 'action' as const, id: 'a', label: 'orders-api-a', onSelect: noop };
+    render(
+      under(
+        page({
+          commands: {
+            secondary: [command('shell', 'Shell', { menu: [target] })],
+            danger: command('delete', 'Delete', { gone: true }),
+          },
+        }),
+      ),
+    );
+    expect(menu(title)).toEqual(['Shell']);
+    expect(
+      screen.getByRole('menuitem', { name: 'Shell', hidden: true }).getAttribute('aria-haspopup'),
+    ).toBe('menu');
+  });
+
+  it('says why a command cannot be used at the command, and while the page may be out of date holds all but Refresh', () => {
+    const { rerender } = render(
+      under(
+        page({
+          commands: {
+            primary: command('create', 'Create', { disabledReason: 'You may not create.' }),
+            utility: command('refresh', 'Refresh'),
+          },
+        }),
+      ),
+    );
+    const create = () => lineOf().getByRole('button', { name: 'Create' });
+    expect(
+      lineOf().getByRole('button', { name: 'Create', description: 'You may not create.' }),
+    ).toBe(create());
+    expect(create().getAttribute('data-ov-tip')).toBe('You may not create.');
+    rerender(
+      under(
+        page({
+          stale: { label: 'May be out of date.', graceMs: 0 },
+          commands: {
+            primary: command('create', 'Create'),
+            danger: command('delete', 'Delete'),
+            utility: command('refresh', 'Refresh'),
+          },
+        }),
+      ),
+    );
+    expect(create().getAttribute('aria-disabled')).toBe('true');
+    expect(isInaccessible(lineOf().getByRole('img', { name: 'May be out of date.' }))).toBe(false);
+    expect(
+      lineOf().getByRole('button', { name: 'Refresh' }).getAttribute('aria-disabled'),
+    ).not.toBe('true');
+    menu(title);
+    expect(
+      screen.getByRole('menuitem', { name: 'Delete', hidden: true }).getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
+  it('says its state, its subtitle, its note and every fact, copies and all', () => {
+    const onCopy = vi.fn();
+    render(
+      under(
+        page({
+          subtitle: 'checkout',
+          note: 'Step 1 of 3',
+          state: { role: 'running', label: 'Running' },
+          facts: [{ text: 'i-0204', copy: { label: 'id', onCopy } }, { text: '3d' }],
+        }),
+      ),
+    );
+    expect(screen.getByRole('img', { name: 'Running' }).getAttribute('data-ov-tip')).toBe(
+      'Running',
+    );
+    for (const text of ['checkout', 'Step 1 of 3', 'i-0204', '3d']) {
+      expect(isInaccessible(screen.getByText(text))).toBe(false);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy id' }));
+    expect(onCopy).toHaveBeenCalledOnce();
+  });
+
+  it('has the way back', () => {
+    const back = vi.fn();
+    const far = vi.fn();
+    render(
+      under(
+        page({
+          path: [
+            { label: 'Acme', onSelect: far },
+            { label: 'Items', onSelect: back },
+            { label: title },
+          ],
+        }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Items' }));
+    expect(back).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Pages above' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Acme', hidden: true }));
+    expect(far).toHaveBeenCalledOnce();
+  });
+
+  it('shows work that runs in the place of the primary command, and its failure under the line until it is dismissed', () => {
+    const onDismiss = vi.fn();
+    const commands = { primary: command('upgrade', 'Upgrade') };
+    const work = { title: 'Upgrade orders-api', text: 'Upgrading', onDismiss };
+    const { rerender } = render(
+      under(page({ commands, operation: { ...work, state: 'running', progress: 0.5 } })),
+    );
+    expect(lineOf().getByRole('article').textContent).toContain('Upgrading');
+    expect(screen.queryByRole('button', { name: 'Upgrade' })).toBeNull();
+    rerender(
+      under(page({ commands, operation: { ...work, state: 'failed', text: 'It did not start' } })),
+    );
+    expect(lineOf().queryByRole('article')).toBeNull();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('article').textContent).toContain('It did not start');
+    expect(isInaccessible(lineOf().getByRole('button', { name: 'Upgrade' }))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Upgrade orders-api' }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    rerender(under(page({ commands, operation: null })));
+    expect(screen.queryByRole('article')).toBeNull();
+  });
+
+  it('offers how live the values are, and tells the tab its visual and what tells it apart', () => {
+    const onVisual = vi.fn();
+    const onQualifier = vi.fn();
+    const onRefresh = vi.fn();
+    render(
+      under(
+        <PageTileProvider tile={undefined} onVisual={onVisual} onQualifier={onQualifier}>
+          <PageLiveProvider
+            choice={{
+              label: 'Live metrics',
+              value: 'on',
+              options: [{ id: 'on', label: 'On', face: 'Live' }],
+              onChange: noop,
+              onRefresh,
+            }}
+          >
+            {page({
+              tile: { icon: 'layers', visual: 'mark' },
+              qualifier: 'eu',
+              commands: { utility: command('refresh', 'Refresh') },
+            })}
+          </PageLiveProvider>
+        </PageTileProvider>,
+      ),
+    );
+    expect(isInaccessible(lineOf().getByRole('button', { name: 'Live metrics: On' }))).toBe(false);
+    fireEvent.click(lineOf().getByRole('button', { name: 'Refresh' }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(onVisual).toHaveBeenCalledWith('mark', undefined);
+    expect(onQualifier).toHaveBeenCalledWith('eu', undefined);
+  });
+
+  it('draws no command twice', () => {
+    render(under(page({ commands: { primary: command('create', 'Create') } })));
+    expect(screen.getAllByRole('button', { name: 'Create' })).toHaveLength(1);
+    expect(part('page-line').contains(screen.getByRole('button', { name: 'Create' }))).toBe(true);
+  });
+});
+
+describe('the seats of a frame', () => {
+  it('have the facts in the line of a wide window, and under it in a narrow one', () => {
+    widen(true);
+    const facts = { facts: [{ text: 'i-0204' }] };
+    const { unmount } = render(under(object(facts)));
+    expect(part('page-line').contains(screen.getByText('i-0204'))).toBe(true);
+    unmount();
+    widen(false);
+    render(under(object(facts)));
+    expect(part('page-line').contains(screen.getByText('i-0204'))).toBe(false);
+    expect(part('lead').contains(screen.getByText('i-0204'))).toBe(true);
+  });
+
+  it('are of the page around the header: a hidden page writes into none of the one on screen', () => {
+    const both = (first: boolean) =>
+      under(
+        <>
+          <div hidden={!first}>
+            {list({ title: 'First', commands: { danger: command('a', 'Delete a') } })}
+          </div>
+          <div hidden={first}>
+            {list({ title: 'Second', commands: { primary: command('b', 'Create b') } })}
+          </div>
+        </>,
+      );
+    const { rerender } = render(both(true));
+    expect(isInaccessible(screen.getByRole('button', { name: 'More actions for First' }))).toBe(
+      false,
+    );
+    expect(screen.queryByRole('button', { name: 'Create b' })).toBeNull();
+    rerender(both(false));
+    expect(screen.queryByRole('button', { name: 'More actions for First' })).toBeNull();
+    expect(isInaccessible(screen.getByRole('button', { name: 'Create b' }))).toBe(false);
+  });
+
+  it('are the first header’s: a second one is whole, and has them once the first is gone', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(noop);
+    const two = (first: boolean) =>
+      under(
+        <ViewFrame label="Item content" header={first ? <PageHeader title="First" /> : <span />}>
+          <PageHeader title="Second" commands={{ danger: command('delete', 'Delete') }} />
+        </ViewFrame>,
+      );
+    const { rerender } = render(two(true));
+    expect(part('page-line').textContent).toContain('First');
+    expect(part('page-line').textContent).not.toContain('Second');
+    expect(isInaccessible(screen.getByRole('button', { name: 'Delete' }))).toBe(false);
+    expect(said).toHaveBeenCalledOnce();
+    act(() => {
+      rerender(two(false));
+    });
+    expect(isInaccessible(screen.getByRole('heading', { name: 'Second' }))).toBe(false);
+  });
+
+  it('have what the host puts there first: before the search of a list, and before the commands of an object', () => {
+    const before = <button type="button">All groups</button>;
+    const commands = { utility: command('refresh', 'Refresh') };
+    const { rerender } = render(
+      <MenuHost>
+        <PageLineProvider before={before}>{list({ commands })}</PageLineProvider>
+      </MenuHost>,
+    );
+    const stops = () =>
+      [...part('page-line').querySelectorAll('input, button')].map(
+        (stop) => stop.getAttribute('aria-label') ?? stop.textContent,
+      );
+    expect(stops()).toEqual(['All groups', 'Search items', 'Refresh']);
+    rerender(
+      <MenuHost>
+        <PageLineProvider before={before}>{object({ commands })}</PageLineProvider>
+      </MenuHost>,
+    );
+    expect(stops()).toEqual(['Overview', 'Events', 'All groups', 'Refresh']);
+  });
+
+  it('do not say the name that the window says above the page, and still have its heading', () => {
+    const page = (said: string) => (
+      <MenuHost>
+        <PageLineProvider said={said}>{object()}</PageLineProvider>
+      </MenuHost>
+    );
+    const { rerender } = render(page('orders-api'));
+    const heading = () => screen.getByRole('heading', { level: 1, name: 'orders-api' }).className;
+    const unseen = heading();
+    rerender(page('prod-eu'));
+    expect(heading()).not.toBe(unseen);
+  });
+
+  it('are not for a header of another level, nor for one in a sheet', () => {
+    render(
+      under(
+        <>
+          {list({ title: 'Items' })}
+          <PageHeader title="Specimen" level={2} commands={{ danger: command('a', 'Delete a') }} />
+          <Sheet title="Sheet" onClose={noop}>
+            <PageHeader title="In a sheet" commands={{ danger: command('b', 'Delete b') }} />
+          </Sheet>
+        </>,
+      ),
+    );
+    for (const name of ['Delete a', 'Delete b']) {
+      expect(screen.getByRole('button', { name, hidden: true })).not.toBeNull();
+    }
+  });
+});
+
+describe('no command is lost', () => {
+  /** What a person can reach: the buttons that act, and what the menu holds, by its words. */
+  const reachable = (title: string): readonly string[] => {
+    const group = screen.queryByRole('group', { name: `${title} commands` });
+    const buttons = group === null ? [] : within(group).queryAllByRole('button');
+    const more = buttons.find((one) => one.getAttribute('aria-label')?.startsWith('More actions'));
+    const words = buttons
+      .filter((one) => one !== more)
+      .map((one) => one.getAttribute('aria-label') ?? one.textContent);
+    if (more !== undefined) {
+      fireEvent.click(more);
+      words.push(
+        ...screen.getAllByRole('menuitem', { hidden: true }).map((item) => item.textContent),
+      );
+    }
+
+    return words.sort();
+  };
+
+  // Every mix of what a page can offer. A menu entry can repeat a button or a secondary command, and a danger command can be gone.
+  const cases = Array.from({ length: 2 * 5 * 3 * 2 * 4 * 2 }, (_, at) => {
+    let rest = at;
+    const pick = (count: number): number => {
+      const chosen = rest % count;
+      rest = Math.floor(rest / count);
+      return chosen;
+    };
+    const primary = pick(2) === 1 ? command('create', 'Create') : undefined;
+    const secondary = ['One', 'Two', 'Three', 'Four']
+      .slice(0, pick(5))
+      .map((label, index) =>
+        command(
+          label.toLowerCase(),
+          label,
+          index === 1
+            ? { menu: [{ kind: 'action' as const, id: 'target', label: 'Target', onSelect: noop }] }
+            : {},
+        ),
+      );
+    const danger = [
+      undefined,
+      command('delete', 'Delete'),
+      command('delete', 'Delete', { gone: true }),
+    ][pick(3)];
+    const utility = pick(2) === 1 ? command('refresh', 'Refresh') : undefined;
+    const entries = [
+      [],
+      [command('copy', 'Copy name')],
+      [command('two', 'Two'), command('create', 'Create')],
+      [command('copy', 'Copy name'), { ...command('drop', 'Drop'), destructive: true }],
+    ][pick(4)];
+    const extendMenu =
+      pick(2) === 1
+        ? {
+            present: true,
+            items: () => [{ kind: 'action' as const, id: 'plus', label: 'Added', onSelect: noop }],
+          }
+        : undefined;
+    return { commands: { primary, secondary, danger, utility, menu: entries }, extendMenu };
+  });
+
+  it.each(FRAMES)('in %s, for every mix of commands', (_name, page, title) => {
+    const different = cases.flatMap((props) => {
+      const whole = render(<MenuHost>{page(props)}</MenuHost>);
+      const before = reachable(title);
+      whole.unmount();
+      const lined = render(under(page(props)));
+      const after = reachable(title);
+      lined.unmount();
+      return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ before, after }];
+    });
+    expect(different).toEqual([]);
+  });
+});

@@ -2636,7 +2636,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:55e26d9cfdb73216bd58268fc46ba0bd023909f11ea0ee0d5d5f9b9e0187ddb2",
+      "digest": "sha256:2da603acee653bfaade5cbf8278d450e342f638a12163e4392e3d23b0bc08311",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3145,18 +3145,6 @@
         {
           "key": "export:DataTableFit",
           "since": 0
-        },
-        {
-          "key": "export:DataTableHandle",
-          "since": 83
-        },
-        {
-          "key": "export:DataTableHeading",
-          "since": 83
-        },
-        {
-          "key": "export:DataTableHeadingField",
-          "since": 83
         },
         {
           "key": "export:DataTableLayout",
@@ -4797,6 +4785,10 @@
         {
           "key": "export:PageHeaderState",
           "since": 0
+        },
+        {
+          "key": "export:PageLineProvider",
+          "since": 83
         },
         {
           "key": "export:PageLinkTarget",
