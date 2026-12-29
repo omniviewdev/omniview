@@ -1,3 +1,4 @@
+import { mayStep } from './area';
 import { keepSaid } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
@@ -253,11 +254,11 @@ export function reload(
   );
 }
 
-export const canGo = (tab: Tab | undefined, direction: HistoryDirection): boolean =>
-  tab !== undefined &&
-  (direction === 'back'
-    ? tab.history.index > 0
-    : tab.history.index < tab.history.entries.length - 1);
+/** Whether a step leads anywhere: never to a page of another area. */
+export function canGo(ctx: Context, tab: Tab | undefined, direction: HistoryDirection): boolean {
+  const entry = tab?.history.entries[tab.history.index + (direction === 'back' ? -1 : 1)];
+  return tab !== undefined && entry !== undefined && mayStep(ctx.plugins, tab, entry);
+}
 
 /** One step in a tab's history (ch16 S50): the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Asks about unsaved changes. */
 export function step(
@@ -276,7 +277,7 @@ export function step(
     return missing(state, id);
   }
 
-  if (!canGo(tab, direction)) {
+  if (!canGo(ctx, tab, direction)) {
     return unchanged(state);
   }
 

@@ -125,19 +125,19 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
         kinds: deps.kinds,
         connections: connections?.store,
         recorded: deps.recorded(),
-        // A change the person makes is written into the route: the entry stays for what refines the view (the time, the steps) and is a new one for what moves it (another resource, another connection), so Back goes where they were. A page the tab has left writes
+        // A change the person makes is written into the route: the entry stays for what refines the view (the time, the steps) and is a new one for what moves it (another resource), so Back goes where they were; another connection is another tab, and this page stays. A page the tab has left writes
         // nothing: the route is the page's the tab is at.
         writeRoute: (written, how) => {
           if (drawn !== null && !drawn.current()) {
-            return;
+            return false;
           }
 
           const next = { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: written };
-          if (how === 'replace') {
-            tabs.replace(tabId, next);
-          } else {
-            tabs.navigate(tabId, { route: next }, { history: 'push', source: 'page' });
-          }
+          const result =
+            how === 'replace'
+              ? tabs.replace(tabId, next)
+              : tabs.navigate(tabId, { route: next }, { history: 'push', source: 'page' });
+          return result.status === 'noop' || (result.status === 'done' && result.id === tabId);
         },
         memory,
         clock: deps.clock,

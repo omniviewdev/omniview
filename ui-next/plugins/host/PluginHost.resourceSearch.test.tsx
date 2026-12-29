@@ -11,6 +11,7 @@ import * as palette from './palette/palette';
 import { PluginStore, type PluginEntry } from '../loader/pluginStore';
 import type { ObservedResourceTransport } from './palette/resourceSearch';
 import { NO_ROUTE } from './pages/route';
+import type { Route } from '../../shell';
 import { createScopeValues, loadScopes } from './scopes';
 import { deferred, zones } from './scopes/testing';
 
@@ -1346,6 +1347,11 @@ describe('observed resources through the host palette', () => {
     const late = deferred<unknown>();
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
     const confirm = stage === 'discard';
+    const draft: Route = {
+      plugin: 'acme',
+      contribution: 'widgets',
+      params: { connection: item.connectionID },
+    };
     if (confirm) {
       resolve.mockResolvedValueOnce(resolution(item));
     }
@@ -1371,7 +1377,7 @@ describe('observed resources through the host palette', () => {
     );
     act(() => {
       if (confirm) {
-        const opened = tabs.open({ route: HOME_ROUTE }, { how: 'new' });
+        const opened = tabs.open({ route: draft }, { how: 'new' });
         if (opened.status === 'done') {
           tabs.setUnsaved(opened.id, true);
         }
@@ -1413,10 +1419,7 @@ describe('observed resources through the host palette', () => {
       expect(screen.getByRole('heading', { name: item.id })).toBeVisible();
     } else {
       const after = tabs.getSnapshot();
-      expect(after.tabs[after.active ?? '']).toMatchObject({
-        location: { route: HOME_ROUTE },
-        flags: { unsaved: true },
-      });
+      expect(after.tabs[after.active ?? '']?.location.route).toEqual(draft);
       expect(screen.queryByRole('heading', { name: item.id })).not.toBeInTheDocument();
     }
   });

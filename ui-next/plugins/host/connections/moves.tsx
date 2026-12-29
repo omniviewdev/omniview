@@ -3,7 +3,6 @@ import { Button, Notice } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useState, type ReactElement } from 'react';
 import { SCHEMA_LIST_PAGE } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import { GRAPH_PAGE } from '../../../graph/route';
 import { useReportSettled, type Route } from '../../../shell';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { reroute } from '../../../shell/core/tabs/reroute';
@@ -11,7 +10,7 @@ import {
   connectionOf,
   objectOf,
   pageOf,
-  readsNoConnection,
+  shownConnectionOf,
   textParamsOf,
 } from '../context/contributions';
 import { HOME_PAGE } from '../../../shell/hostPages';
@@ -80,31 +79,6 @@ const partsOf = (id: string): [string, string] => {
   const parts: unknown = JSON.parse(id);
   return Array.isArray(parts) ? [String(parts[0]), String(parts[1])] : ['', ''];
 };
-
-/** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page names another plugin's in its parameters. */
-function shownConnectionOf(
-  entries: readonly PluginEntry[],
-  route: TabRoute,
-): { readonly plugin: string; readonly key: string } | undefined {
-  if (route.kind !== 'extension-view' && route.plugin === HOST_PLUGIN) {
-    const plugin = route.contribution === GRAPH_PAGE ? textParamsOf(route).plugin : undefined;
-    const key = connectionOf(route);
-    return plugin === undefined || key === undefined ? undefined : { plugin, key };
-  }
-
-  const entry = entries.find((candidate) => candidate.id === route.plugin);
-  if (
-    route.kind !== 'extension-view' &&
-    entry?.phase === 'ready' &&
-    readsNoConnection(entry.contribution.pages[pageOf(entry.contribution, route)])
-  ) {
-    return undefined;
-  }
-
-  // A view in a sidebar is read in the connection it names, and in none where it names none.
-  const key = connectionOf(route);
-  return key === undefined ? undefined : { plugin: route.plugin, key };
-}
 
 /**
  * Where a route of a connection that moved goes: an object's page to its list, any other page to itself with nothing it kept. Nothing for a page of a plugin that is still loading, which is asked again once it has; `final` sends it to the

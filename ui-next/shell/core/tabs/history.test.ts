@@ -129,14 +129,14 @@ describe('history (ch16 S60)', () => {
     expect(h.state()).toBe(before);
   });
 
-  it('lets a scope change replace the entry instead of pushing one, drop the page state and make a preview permanent, after a guard', () => {
+  it('lets the page that is chosen replace one that waited for it, drop the page state and make a preview permanent, after a guard', () => {
     const h = boot({ home: false });
-    const a = h.open(stackPage('services', { connection: 'one' }), { source: 'search' });
+    const a = h.open(stackPage('services'), { source: 'search' });
     expect(tab(h, a).flags.preview).toBe(true);
     h.store.setPageState(a, { selected: 3 });
     h.store.setUnsaved(a, true);
 
-    const target = stackPage('services', { connection: 'two' });
+    const target = stackPage('volumes', { connection: 'one' });
     expect(h.store.navigate(a, target, { history: 'replace' })).toEqual({
       status: 'confirm',
       action: 'navigate',
@@ -147,7 +147,7 @@ describe('history (ch16 S60)', () => {
       id: a,
     });
     expect(tab(h, a).history.entries).toHaveLength(1);
-    expect(tab(h, a).face.scope?.label).toBe('two');
+    expect(tab(h, a).face.title).toBe('Volumes');
     expect(tab(h, a).pageState).toBeNull();
     expect(tab(h, a).flags).toMatchObject({ preview: false, unsaved: false });
     sound(h);

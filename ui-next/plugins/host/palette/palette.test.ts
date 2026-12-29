@@ -3600,11 +3600,6 @@ describe('through the palette store', () => {
       stop();
     });
 
-    /** The tab goes to Gadgets in north, as when the person or an answer moves it while the palette is open. */
-    const goesNorth = (w: World, id: string): void => {
-      nameConnection(w, routeAt('acme', 'gadgets', 'north'), 'north', 'Gadgets');
-      expect(w.tabs.navigate(id, at('acme', 'gadgets', 'north')).status).toBe('done');
-    };
     const nothingOpens = (w: World): void => {
       const before = w.tabs.getSnapshot();
       w.store.key({ key: 'Enter' });
@@ -3612,24 +3607,17 @@ describe('through the palette store', () => {
       expect(w.store.getSnapshot().open).toBe(true);
     };
 
-    it.each(['leads', 'was chosen by an arrow'])(
-      'lets go of a tab that %s once the tab is of another connection',
-      (how) => {
-        const { w, ids, stop } = narrowed([['south', 'south']]);
-        w.store.setKind('tabs');
-        w.store.setQuery('gadgets');
-        if (how !== 'leads') {
-          w.store.key({ key: 'ArrowDown' });
-        }
-
-        expect(w.store.getSnapshot()).toMatchObject({ activeIndex: 0, focused: how !== 'leads' });
-        goesNorth(w, ids[0]);
-        expect(w.store.getSnapshot().rows[0]).toMatchObject({ elsewhere: true });
-        expect(w.store.getSnapshot()).toMatchObject({ active: '', focused: false });
-        nothingOpens(w);
-        stop();
-      },
-    );
+    it('lets go of a page that was chosen by an arrow once it would open in another connection (#2682)', () => {
+      const { w, stop } = narrowed([]);
+      w.store.setQuery('gadgets');
+      w.store.key({ key: 'ArrowDown' });
+      expect(w.store.getSnapshot()).toMatchObject({ activeIndex: 0, focused: true });
+      nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
+      w.tabs.navigate(w.tabs.getSnapshot().active!, at('acme', 'widgets', 'north'));
+      expect(w.store.getSnapshot()).toMatchObject({ active: '', focused: false });
+      nothingOpens(w);
+      stop();
+    });
 
     it('takes the pages for ones of the connection that they would open in, once the tab on screen is of another', () => {
       const { w, stop } = narrowed([]);
@@ -4364,12 +4352,12 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('opens it here with Alt Enter: the tab on screen goes to the page, whatever plugin it is of', () => {
+    it('opens a page of another plugin in a tab of its own with Alt Enter too: no tab leaves its connection', () => {
       const { w, row, stop } = setup();
 
       w.store.activate(row('east')?.id, { altKey: true });
 
-      expect(stripOf(w)).toEqual(['east/gadgets']);
+      expect(stripOf(w)).toEqual(['west/widgets', 'east/gadgets']);
       stop();
     });
 

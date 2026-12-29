@@ -56,6 +56,9 @@ export type TabDestination =
 
 export type TabId = string;
 
+/** Which pages a tab may go to: those of one connection, of one app outside every connection, or of the window itself (`area.ts`). Text to compare, never to read or draw. */
+export type AreaKey = string;
+
 /** The context a page is read in (a connection, an account): the model compares ids and shows the label, at most 24 characters (ch16 S10). */
 export type Scope = { readonly id: string; readonly label: string };
 
@@ -206,6 +209,8 @@ export type Contributions = {
         context: { readonly from: TabRoute | undefined; readonly source: string },
       ) => Route | undefined)
     | undefined;
+  /** The area a page belongs to (`AreaKey`). `undefined`: it is read in a connection that nobody has chosen yet. `UNKNOWN_AREA`: its plugin has not loaded, and no tab goes there or leaves it. Absent, or failing: a route is of the connection that it names. */
+  readonly area?: ((route: TabRoute) => AreaKey | undefined) | undefined;
   /** Runs on a saved or recently closed tab before it comes back: the plugin may rewrite its route or drop the tab (`false`) (ch16 DM1). */
   readonly restore?: ((route: Route) => Route | false) | undefined;
   /**
@@ -485,8 +490,7 @@ export type OpenOptions = NavigationGuard & {
   /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
   readonly after?: TabId | undefined;
   /**
-   * Where the open was asked for, when it is answered later: the tab, its moves and the visit (`pressedAt`), empty for a window with no tab on screen. While the person has not left that, `smart` navigates a page that is read in no scope into the
-   * destination's scope, as a browser follows a link. Once they have, also when they came back: nothing comes to the front, whatever `how` says. It opens behind what is on screen, and `smart` leaves a tab that already shows the destination as it is.
+   * Where the open was asked for, when it is answered later: the tab, its moves and the visit (`pressedAt`), empty for a window with no tab on screen. Once the person has left that, also when they came back: nothing comes to the front, whatever `how` says. It opens behind what is on screen, and `smart` leaves a tab that already shows the destination as it is.
    */
   readonly follow?: PressedAt | undefined;
 };
@@ -522,14 +526,14 @@ export type TabWindows = {
 };
 
 export type NavigateOptions = NavigationGuard & {
-  /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one, as a change of scope does (ch16 S60). */
+  /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one (ch16 S60). A page of another area opens in a tab of its own, whichever is said. */
   readonly history?: 'push' | 'replace' | undefined;
   readonly source?: string | undefined;
-  /** The page asks for itself, for a change of its own parameters (`setParams`): it stays drawn and knows what it keeps, so the typed text of its forms is not asked about (`Flags.holding`). */
+  /** The page asks for itself, for a change of its own parameters (`setParams`), which is refused where it would leave its area: it stays drawn and knows what it keeps, so the typed text of its forms is not asked about (`Flags.holding`). */
   readonly byPage?: boolean | undefined;
   /**
-   * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
-   * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A change of scope asks it (the connection of a tab chosen while an overview or a list of that connection is open in another tab: N4 of the review of HM3b).
+   * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab within its area, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
+   * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A page of another area is asked so always (`area.ts`).
    */
   readonly reuse?: boolean | undefined;
 };

@@ -825,6 +825,7 @@ function makeConnections(
   viewBinding: (route: ExtensionViewRoute) => ExtensionBinding | undefined,
   askDiscard: AskDiscard,
   notify: NoticesStore['notify'],
+  say: (words: string) => void,
   panel: PanelStore,
 ): HostConnections | undefined {
   if (api === undefined) {
@@ -868,6 +869,7 @@ function makeConnections(
       viewBinding,
       askDiscard,
       notify,
+      say,
     }),
     signIns: createSignIns(api),
     ...(api.looks === undefined ? {} : { identity: createIdentityEdits(api.looks) }),
@@ -1409,6 +1411,9 @@ function createHost(
     },
     navigation.ask,
     (notice) => notices.store.notify(notice),
+    (words) => {
+      notices.announcer.polite.announce(words);
+    },
     store,
   );
   known.current = connections;
@@ -3767,6 +3772,13 @@ function CustomContribution({
         return;
       }
 
+      if (!tabs.sameArea(tabId, asked.route)) {
+        console.warn(
+          `[plugins] ${entry.id} page ${pageId}: setParams was ignored: a tab stays in its connection. Open the page of another one with openPage`,
+        );
+        return;
+      }
+
       const before = tabs.getSnapshot().tabs[tabId]?.location;
       if (options?.history === 'push') {
         tabs.navigate(
@@ -3785,7 +3797,7 @@ function CustomContribution({
     },
     [tabs, tabId, entry.id, pageId, standing],
   );
-  // At most `MAX_NEW_TABS` new tabs from this page in any second (`openLimits.ts`): a page that loops over `openPage` with `newTab` opens a handful and is told once.
+  // At most `MAX_NEW_TABS` new tabs from this page in any second (`openLimits.ts`): a page that loops over `openPage` with `newTab`, or to pages of another area, which open tabs too, opens a handful and is told once.
   const [newTabs] = useState(() => createBurst(MAX_NEW_TABS, NEW_TAB_WINDOW_MS));
   const openPage = useMemo<NonNullable<CustomPageContextV1['openPage']>>(
     () => (target, options) => {
@@ -3802,7 +3814,7 @@ function CustomContribution({
       }
 
       const newTab = options?.newTab === true;
-      if (newTab) {
+      if (newTab || !tabs.sameArea(tabId, asked.route)) {
         const { allowed, first } = newTabs();
         if (!allowed) {
           if (first) {
@@ -3818,7 +3830,7 @@ function CustomContribution({
       // The model's answer is not the page's to report, as a link's is not: a refusal (the plugin cannot serve it) changes nothing, and the page stays where it is.
       tabs.open({ route: asked.route }, { how: newTab ? 'new' : 'smart', source: 'page' });
     },
-    [tabs, entry.id, contribution, pageId, readIn, standing, newTabs],
+    [tabs, tabId, entry.id, contribution, pageId, readIn, standing, newTabs],
   );
   const external = useContext(ExternalOpenContext);
   const folders = useContext(FolderPickerContext);

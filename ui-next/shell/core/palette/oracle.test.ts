@@ -221,7 +221,10 @@ describe('P2: a result opens as a preview tab, and the settings change that (S24
         f.tabs.state().tabs[created.result.id]?.flags.preview,
     ).toBe(false);
     f.tabs.preferences.openResults = 'current-tab';
-    const here = f.tabs.current();
+    const here = f.tabs.open(
+      { route: { plugin: 'access', contribution: 'groups' } },
+      { how: 'new' },
+    );
     const navigated = choose(f, 'users');
     expect(
       navigated.status === 'opened' && navigated.result.status === 'done' && navigated.result.id,

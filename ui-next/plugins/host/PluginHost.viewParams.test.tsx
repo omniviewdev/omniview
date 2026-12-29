@@ -553,12 +553,12 @@ describe('the parameters of a contributed view of the sidebar', () => {
     expect(of().location.route).toEqual(view({ at: 'web' }, 'audit'));
   });
 
-  it('switches connection without its parameters, and the entries of the connection it leaves keep theirs', async () => {
+  it('opens in another connection without its parameters, and the tab it was chosen on keeps its own', async () => {
     const sheet = document.createElement('style');
     sheet.textContent = '[popover] { display: block !important; }';
     document.head.append(sheet);
     try {
-      const { of } = await workspace(view({ at: 'web' }), [
+      const { of, tabs } = await workspace(view({ at: 'web' }), [
         view({ at: 'old' }),
         view({ at: 'web' }),
       ]);
@@ -566,12 +566,12 @@ describe('the parameters of a contributed view of the sidebar', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Connection: West cluster' }));
       fireEvent.click(await screen.findByRole('option', { name: /East cluster/ }));
       await waitFor(() => {
-        expect(of().location.route).toEqual({ ...view(), connection: 'east' });
+        expect(of(tabs.getSnapshot().active ?? '').location.route).toEqual({
+          ...view(),
+          connection: 'east',
+        });
       });
-      expect(of().history.entries).toEqual([
-        view({ at: 'old' }),
-        { ...view(), connection: 'east' },
-      ]);
+      expect(of().history.entries).toEqual([view({ at: 'old' }), view({ at: 'web' })]);
     } finally {
       sheet.remove();
     }

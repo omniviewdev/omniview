@@ -1,3 +1,4 @@
+import { withinArea } from './area';
 import { keepSaid } from './face';
 import { findByKey } from './open';
 import { readTab } from './persist';
@@ -231,7 +232,10 @@ function bringBack(
   }
 
   const id = base.tabs[entry.id] === undefined ? entry.id : freshId(base, ctx.newId);
-  const history = repairHistory(entry.history, route, (other) => ctx.plugins.restore(other));
+  const history = withinArea(
+    ctx.plugins,
+    repairHistory(entry.history, route, (other) => ctx.plugins.restore(other)),
+  );
   const tab = makeTab({
     id,
     route,

@@ -113,7 +113,7 @@ describe('smart open (ch16 S64: Enter)', () => {
     sound(h);
   });
 
-  it('follows a link from a page that is read in no scope into a scope: that tab becomes the destination', () => {
+  it('opens a tab for a link from a page that is read in no scope into a scope: that page stays', () => {
     const h = boot({ home: false });
     // A list of regions is read in none of them.
     const list = h.open(cloudPage('buckets'));
@@ -122,19 +122,21 @@ describe('smart open (ch16 S64: Enter)', () => {
 
     expect(
       h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() }),
-    ).toMatchObject({ status: 'done', id: list, change: 'navigated' });
-    expect(h.ids()).toEqual([list]);
+    ).toMatchObject({ status: 'done', change: 'created', focused: true });
+    expect(h.ids()).toHaveLength(2);
+    const east = h.current();
+    expect(tab(h, list).face.scope).toBeUndefined();
 
-    // A page that IS read in a scope keeps its tab, as before.
+    // So does one that is read in another.
     const other = h.store.open(cloudPage('instances', { region: 'eu-west-1' }), { follow: on() });
     expect(other).toMatchObject({ status: 'done', change: 'created', focused: true });
-    expect(h.ids()).toHaveLength(2);
+    expect(h.ids()).toHaveLength(3);
 
     // The tab that shows the place is shown.
     expect(
       h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() }),
-    ).toMatchObject({ status: 'done', id: list, change: 'activated', focused: true });
-    expect(h.ids()).toHaveLength(2);
+    ).toMatchObject({ status: 'done', id: east, change: 'activated', focused: true });
+    expect(h.ids()).toHaveLength(3);
     sound(h);
   });
 
@@ -524,40 +526,40 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
 
   it('moves the tab to the place when no other tab shows it, with or without reuse', () => {
     const h = boot({ home: false });
-    const north = h.open(stackPage('services', { connection: 'north' }));
+    const list = h.open(cloudPage('instances', { region: 'us-east-1' }));
 
     expect(
-      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+      h.store.navigate(list, cloudPage('instances', { region: 'eu-west-1' }), {
         history: 'replace',
         reuse: true,
       }),
-    ).toMatchObject({ status: 'done', id: north });
-    expect(tab(h, north).location.route.params).toEqual({ connection: 'south' });
-    expect(h.ids()).toEqual([north]);
+    ).toMatchObject({ status: 'done', id: list });
+    expect(tab(h, list).location.route.params).toEqual({ region: 'eu-west-1' });
+    expect(h.ids()).toEqual([list]);
 
     expect(
-      h.store.navigate(north, stackPage('services', { connection: 'east' }), {
+      h.store.navigate(list, cloudPage('instances', { region: 'eu-north-1' }), {
         history: 'replace',
       }),
-    ).toMatchObject({ status: 'done', id: north });
-    expect(tab(h, north).location.route.params).toEqual({ connection: 'east' });
+    ).toMatchObject({ status: 'done', id: list });
+    expect(tab(h, list).location.route.params).toEqual({ region: 'eu-north-1' });
     sound(h);
   });
 
   it('moves the tab there when the request does not say reuse, as it always did: two tabs may show one place, as New and Duplicate let them', () => {
     const h = boot({ home: false });
-    const north = h.open(stackPage('services', { connection: 'north' }));
-    const south = h.open(stackPage('services', { connection: 'south' }));
-    h.store.activate(north);
+    const east = h.open(cloudPage('instances', { region: 'us-east-1' }));
+    const west = h.open(cloudPage('instances', { region: 'eu-west-1' }));
+    h.store.activate(east);
 
     expect(
-      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+      h.store.navigate(east, cloudPage('instances', { region: 'eu-west-1' }), {
         history: 'replace',
       }),
-    ).toMatchObject({ status: 'done', id: north });
+    ).toMatchObject({ status: 'done', id: east });
 
-    expect(tab(h, north).location.key).toBe(tab(h, south).location.key);
-    expect(h.active()).toBe(north);
+    expect(tab(h, east).location.key).toBe(tab(h, west).location.key);
+    expect(h.active()).toBe(east);
     sound(h);
   });
 
@@ -584,12 +586,9 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
     const elsewhere = h.open(cloudPage('buckets'));
 
     expect(
-      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
-        history: 'replace',
-        reuse: true,
-      }),
+      h.store.navigate(north, stackPage('volumes', { connection: 'north' }), { reuse: true }),
     ).toEqual({ status: 'done', id: north });
-    expect(tab(h, north).location.route.params).toEqual({ connection: 'south' });
+    expect(tab(h, north).location.route.contribution).toBe('volumes');
     expect(h.active()).toBe(elsewhere);
     sound(h);
   });
@@ -651,7 +650,7 @@ describe('preview tabs (ch16 S24)', () => {
 
     h.preferences.openResults = 'current-tab';
     const current = h.active();
-    expect(h.open(cloudPage('volumes'), { source: 'search' })).toBe(current);
+    expect(h.open(stackPage('volumes'), { source: 'search' })).toBe(current);
 
     h.preferences.openResults = 'smart';
     h.preferences.reusePreview = false;

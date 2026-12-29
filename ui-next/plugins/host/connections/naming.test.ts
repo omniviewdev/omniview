@@ -76,7 +76,8 @@ describe('nameTabs', () => {
     s.tabs.navigate(id, at('widgets', 'north'));
     expect(s.page(id)).toBe(typed);
     s.tabs.navigate(id, at('widgets', 'south'));
-    expect(s.page(id)).not.toBe(typed);
+    expect(s.page(id)).toBe(typed);
+    expect(s.page(s.tabs.getSnapshot().active!)).not.toBe(typed);
   });
 
   it('names a tab once: another list does not move it, and a list that says nothing new changes nothing', () => {

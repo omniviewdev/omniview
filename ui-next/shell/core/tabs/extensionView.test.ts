@@ -342,8 +342,11 @@ describe('the host-only mounted location', () => {
     });
     expect(tab(tabs, same)).toBe(source);
     const north = { ...east, connection: 'north' };
-    tabs.navigate(match, { route: north }, { history: 'replace', reuse: true });
-    expect(tab(tabs, match).history).toEqual({ entries: [north], index: 0 });
+    const made = doneId(
+      tabs.navigate(match, { route: north }, { history: 'replace', reuse: true }),
+    );
+    expect(tab(tabs, made).history).toEqual({ entries: [north], index: 0 });
+    expect(tab(tabs, match).history).toEqual({ entries: [east], index: 0 });
   });
 
   it('keeps the first background mount unselected across save and restore until explicit activation', () => {
@@ -534,7 +537,9 @@ describe('the host-only mounted location', () => {
       tabs.setPageState(id, { ephemeral: i });
       tabs.navigate(id, {
         route:
-          i % 2 === 0 ? { ...view, connection: `scope-${i}` } : { ...detail, params: { item: i } },
+          i % 2 === 0
+            ? { ...view, offer: `peer/manager-${i}` }
+            : { ...detail, params: { ...detail.params, item: i } },
       });
     }
 
