@@ -133,9 +133,7 @@ func (s *ingestSource) listEnded(err error) bool {
 		s.setRetrying(false)
 		return true
 	}
-	if feed := s.keyFeed(); feed != nil {
-		feed.FailPoll(s.keySource())
-	}
+	s.suspendKeys()
 	reason, action := s.classify(err)
 	if action != ingestRetry {
 		s.finish(err)

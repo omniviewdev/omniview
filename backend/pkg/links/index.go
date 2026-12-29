@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
 // Index is the live key index of the host. It is the feed of keys that the ingest tells what its sources follow ([graphextract.KeyFeed]) and the [Reader] that the hub joins live ends
@@ -150,9 +149,9 @@ func (x *Index) retire(sh *shard) {
 	x.mu.Unlock()
 }
 
-// apply runs one frame of a source on the type it follows, with the lock of its connection held, and tells the handler what it changed once the lock is let go. create says that the frame
-// makes the type when the source has not: only the frames that begin to follow it do.
-func (x *Index) apply(source graphextract.KeySource, create bool, run func(sh *shard, c *cell, changed *kindSet) bool) {
+// apply runs one frame of a source on the type it follows, with the lock of its connection held, and tells the handler what it changed once the lock is let go. claim finds the type, or
+// makes it, and create says that it may make the connection for it.
+func (x *Index) apply(source graphextract.KeySource, create bool, claim func(sh *shard, changed *kindSet) *cell, run func(sh *shard, c *cell, changed *kindSet) bool) {
 	if x.closed.Load() {
 		return
 	}
@@ -165,10 +164,8 @@ func (x *Index) apply(source graphextract.KeySource, create bool, run func(sh *s
 		changed = &kindSet{kinds: nil}
 	}
 	moved := false
-	if source.Session >= x.first.Load() {
-		if c := sh.claim(source, create, changed); c != nil {
-			moved = run(sh, c, changed)
-		}
+	if c := claim(sh, changed); c != nil {
+		moved = run(sh, c, changed)
 	}
 	sh.dead = len(sh.cells) == 0
 	dead := sh.dead
@@ -183,14 +180,35 @@ func (x *Index) apply(source graphextract.KeySource, create bool, run func(sh *s
 	}
 }
 
-// Follow says that a source follows a type: the index holds it as cold until a list of it begins. A source that follows a type that an older source followed takes it over.
-func (x *Index) Follow(source graphextract.KeySource) {
-	x.apply(source, true, func(*shard, *cell, *kindSet) bool { return false })
+// begun runs a frame that begins to follow the type when the source has not: it takes the type over from an older source, and keeps of what that one fed the scopes that keeps names.
+func (x *Index) begun(source graphextract.KeySource, keeps func(scope string) bool, run func(sh *shard, c *cell, changed *kindSet) bool) {
+	x.apply(source, true, func(sh *shard, changed *kindSet) *cell {
+		if source.Session < x.first.Load() {
+			return nil
+		}
+		return sh.claim(source, keeps, changed)
+	}, run)
 }
 
-// Begin says that a list of a unit of the type starts. The members the list names are held as they arrive, and what it does not name is let go when it ends complete.
+// told runs a frame of the source that holds the type. What an ended source says late, or one that a newer one replaced, is ignored and makes no type.
+func (x *Index) told(source graphextract.KeySource, run func(sh *shard, c *cell, changed *kindSet) bool) {
+	x.apply(source, false, func(sh *shard, _ *kindSet) *cell {
+		if c := sh.cells[source.Type]; c != nil && c.session == source.Session {
+			return c
+		}
+		return nil
+	}, run)
+}
+
+// Follow says that a source follows a type: the index holds it as cold until a list of it begins. A source that follows a type that an older source followed takes it over, and what the older one
+// fed is let go, but for the scopes that keeps names: those stay as the last that was seen, and are listed until a list of the new source ends.
+func (x *Index) Follow(source graphextract.KeySource, keeps func(scope string) bool) {
+	x.begun(source, keeps, func(*shard, *cell, *kindSet) bool { return false })
+}
+
+// Begin says that a list of the type names a unit. The members the list names are held as they arrive.
 func (x *Index) Begin(source graphextract.KeySource, unit string) {
-	x.apply(source, true, func(sh *shard, c *cell, _ *kindSet) bool {
+	x.begun(source, nil, func(sh *shard, c *cell, _ *kindSet) bool {
 		if c.listing == 0 {
 			c.dropped = 0
 		}
@@ -212,7 +230,7 @@ func (x *Index) Begin(source graphextract.KeySource, unit string) {
 // Part holds the members a list names, each with the keys it carries now.
 func (x *Index) Part(source graphextract.KeySource, unit string, members []graphextract.KeyMember) {
 	wired := wireOf(members)
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
+	x.told(source, func(sh *shard, c *cell, changed *kindSet) bool {
 		u := c.units[unit]
 		if u == nil && c.omitted > 0 {
 			for i := range wired {
@@ -232,119 +250,92 @@ func (x *Index) Part(source graphextract.KeySource, unit string, members []graph
 	})
 }
 
-// End ends the list of a unit. A complete list lets go of the resources of the unit that no part of it named. The type is indexed as of the time the list was made.
-func (x *Index) End(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
-		u := c.units[unit]
-		if u == nil && c.omitted == 0 {
-			return false
-		}
-		c.last = listState{indexed: true, failed: false, whole: complete, listedAt: listed}
-		if u == nil {
-			c.omitted--
-			c.listing--
-			return true
-		}
-		if u.listing {
-			c.listing--
-		}
-		sh.finishUnit(c, u, changed)
-		return true
-	})
-}
-
-// EndPoll commits a single result for the type. An omitted scope of a whole poll has an empty new generation,
-// just as if the source had begun that unit and sent no parts for it.
-func (x *Index) EndPoll(source graphextract.KeySource, whole bool, listed time.Time) {
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
+// End ends the list of the type, all its units together. What was not named since the list began is not known to be there now: a whole list lets go of it, in the units that it did not begin
+// too, and one that was not whole keeps it as the last that was seen, until a whole one ends or it is settled.
+func (x *Index) End(source graphextract.KeySource, whole bool, listed time.Time) {
+	x.told(source, func(sh *shard, c *cell, changed *kindSet) bool {
 		if c.listing == 0 {
 			c.dropped = 0
 		}
 		c.last = listState{indexed: true, failed: false, whole: whole, listedAt: listed}
 		for _, u := range c.units {
-			if whole && !u.listing {
+			if !u.listing {
 				u.gen++
 			}
-			sh.finishUnit(c, u, changed)
+			sh.finishUnit(c, u, whole || c.settle, changed)
 		}
-		c.listing, c.omitted = 0, 0
+		c.listing, c.omitted, c.settle, c.taken = 0, 0, false, false
 		return true
 	})
 }
 
-func (sh *shard) finishUnit(c *cell, u *unit, changed *kindSet) {
-	if c.last.whole {
+// finishUnit ends what a list said of a unit, and lets go of what is not named since when sweep says so.
+func (sh *shard) finishUnit(c *cell, u *unit, sweep bool, changed *kindSet) {
+	if sweep {
 		sh.sweep(u, changed)
 	}
 	changed.take(&u.pending)
-	u.listing, u.last = false, c.last
+	u.listing = false
 	sh.releaseUnit(c, u)
 }
 
-// FailPoll also covers a failure to open the session, before any unit was known. It keeps the time and keys of the last list.
-func (x *Index) FailPoll(source graphextract.KeySource) {
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
-		moved := !c.last.failed || c.listing > 0
-		c.last.failed = true
-		for _, u := range c.units {
-			if u.listing {
-				changed.take(&u.pending)
-				u.listing = false
-				sh.releaseUnit(c, u)
-			}
+// Suspend says that the source does not vouch for the type any more: a list of it failed, also before any unit was known, or it lost its place. What the index holds stays as the last that was
+// seen, with the time of the last list. A type of updates that nothing was listed of is as it was, not known yet.
+func (x *Index) Suspend(source graphextract.KeySource) {
+	x.told(source, func(sh *shard, c *cell, changed *kindSet) bool {
+		if !c.polled && !c.last.indexed && c.listing == 0 {
+			return false
 		}
-		c.listing, c.omitted = 0, 0
+		moved := !c.last.failed || c.listing > 0 || c.taken
+		sh.suspend(c, changed)
 		return moved
 	})
 }
 
-// Update applies the changes of a source of updates to a unit: the members that appeared or changed with the keys they carry now, and the members that went.
-func (x *Index) Update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
-	wired := wireOf(upserts)
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
-		for i := range wired {
-			sh.put(c, unit, &wired[i], changed)
+func (sh *shard) suspend(c *cell, changed *kindSet) {
+	for _, u := range c.units {
+		sh.finishUnit(c, u, c.settle, changed)
+		u.gen++
+	}
+	c.last.failed = true
+	c.listing, c.omitted, c.settle, c.taken = 0, 0, false, false
+}
+
+// Settle lets go of what no list and no update named since the source last vouched for the type, whoever follows it now. While a list is under way that is not known yet, and is let go of when
+// the list ends, however it ends.
+func (x *Index) Settle(plugin, connection, typ string) {
+	source := graphextract.KeySource{Plugin: plugin, Connection: connection, Type: typ, Session: 0, Polled: false}
+	x.apply(source, false, func(sh *shard, _ *kindSet) *cell { return sh.cells[typ] }, func(sh *shard, c *cell, changed *kindSet) bool {
+		if c.listing > 0 {
+			c.settle = true
+			return false
 		}
-		for _, gone := range removes {
-			if id, found := sh.find(c, gone.Scope, gone.Name); found {
-				sh.evict(c, id, changed)
-			}
+		for _, u := range c.units {
+			sh.finishUnit(c, u, true, changed)
 		}
 		return false
 	})
 }
 
-// Reset says that the source stopped observing a unit. What the index holds stays as the last seen. A list that ends in a reset failed, and so does a unit that lost its place; the
-// reset that ends every list of a polled source (stopped) is the gap between two lists, and changes nothing.
-func (x *Index) Reset(source graphextract.KeySource, unit string, reason graphhistory.ResetReason) {
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
-		u := c.units[unit]
-		switch {
-		case u == nil && c.omitted > 0:
-			c.omitted--
-			c.listing--
-		case u == nil:
-			if !c.last.indexed || c.last.failed || reason == graphhistory.ResetStopped {
-				return false
+// Update applies the changes of a source of updates to a unit: the members that went, and then the members that appeared or changed with the keys they carry now.
+func (x *Index) Update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
+	wired := wireOf(upserts)
+	x.told(source, func(sh *shard, c *cell, changed *kindSet) bool {
+		for _, gone := range removes {
+			if id, found := sh.find(c, gone.Scope, gone.Name); found {
+				sh.evict(c, id, changed)
 			}
-		case u.listing:
-			changed.take(&u.pending)
-			c.listing--
-			u.listing, u.last.failed = false, true
-			sh.releaseUnit(c, u)
-		case u.last.indexed && !u.last.failed && reason != graphhistory.ResetStopped:
-			u.last.failed = true
-		default:
-			return false
 		}
-		c.last.failed = true
-		return true
+		for i := range wired {
+			sh.put(c, unit, &wired[i], changed)
+		}
+		return false
 	})
 }
 
 // Forget says that the source ended: what it fed is let go, and so is the connection when nothing else of it is held. A source that a newer one replaced forgets nothing of the newer one.
 func (x *Index) Forget(source graphextract.KeySource) {
-	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
+	x.told(source, func(sh *shard, c *cell, changed *kindSet) bool {
 		sh.dropCell(c, changed)
 		return true
 	})

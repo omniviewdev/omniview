@@ -193,7 +193,7 @@ func TestLinkIndexRejectsASessionFromAReplacedPlanner(t *testing.T) {
 	current := idleLinkSource(t, rig.ingest)
 	index.Begin(current.keySource(), "")
 	index.Part(current.keySource(), "", []graphextract.KeyMember{{Name: "g", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA}}}})
-	index.End(current.keySource(), "", true, rig.clock.Now())
+	index.End(current.keySource(), true, rig.clock.Now())
 
 	late := newIngestSource(old.conn, old.typ, "", "r1", nil)
 	defer late.cancel()
@@ -212,7 +212,7 @@ func TestPolledLinkOpenFailureMarksColdAndListedTypesFailed(t *testing.T) {
 	first := rig.clock.Now()
 	index.Begin(s.keySource(), "")
 	index.Part(s.keySource(), "", []graphextract.KeyMember{{Name: "g", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA}}}})
-	index.End(s.keySource(), "", true, first)
+	index.End(s.keySource(), true, first)
 	rig.clock.move(time.Hour)
 	require.True(t, s.listEnded(err))
 	state := mustState(t, index, "gadgets")
@@ -294,8 +294,7 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	assert.Equal(t, []links.Hit{{Resource: links.Resource{Plugin: "p1", Connection: "conn-1", Type: "pods", Scope: "", Name: "pod-1"}, Relationship: "uses"}}, groupHits(index, groupA))
 	assert.False(t, state.Polled)
 	view := graphLinkSource{ingest: rig.ingest}
-	_, eligible := view.LiveScopes("p1", "conn-1", "pods")
-	assert.False(t, eligible, "recorded sources need an admitted population; the live-only route cannot bypass it")
+	assert.False(t, view.LiveOnly("p1", "conn-1", "pods"), "recorded sources need an admitted population; the live-only route cannot bypass it")
 
 	// A source of updates keeps it current as it updates.
 	next := ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupB}), nil)
@@ -329,67 +328,13 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupB}), nil))
 	require.Eventually(t, func() bool { return len(groupHits(index, groupB)) == 1 }, 10*time.Second, time.Millisecond, "links show for a connection that is not recorded")
 	assert.Len(t, rig.sink.of("part", "pods"), recorded, "and nothing of it is written to the history")
-	scopes, eligible := view.LiveScopes("p1", "conn-1", "pods")
-	require.True(t, eligible, "a live-only source with a current listing can supply a link")
-	assert.Contains(t, scopes, "")
+	require.True(t, view.LiveOnly("p1", "conn-1", "pods"), "a live-only source can supply a link")
 
 	// A connection that is not connected has no key in the index.
 	rig.ingest.connectionStopped("p1", "conn-1")
 	require.Eventually(t, func() bool { return len(index.States(nil)) == 0 }, 10*time.Second, time.Millisecond, "a source that ends tells the index")
 	assert.Empty(t, groupHits(index, groupB))
-	_, eligible = view.LiveScopes("p1", "conn-1", "pods")
-	assert.False(t, eligible)
-}
-
-// endWatchedFeed is the index of keys, looked at on either side of the end of a listing: the step that shows its keys.
-type endWatchedFeed struct {
-	*links.Index
-	look func()
-}
-
-func (f endWatchedFeed) End(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
-	f.look()
-	f.Index.End(source, unit, complete, listed)
-	f.look()
-}
-
-func TestTheScopesOfATypeFollowedForItsKeysAreSaidBeforeTheIndexShowsThem(t *testing.T) {
-	rig, index := newLinksRig(t)
-	rig.settings.enabled.Store(false)
-	view := graphLinkSource{ingest: rig.ingest}
-	type seen struct {
-		phase    links.Phase
-		hits     int
-		scopes   []string
-		eligible bool
-	}
-	looks := make(chan seen, 8)
-	rig.ingest.SetKeyFeed(endWatchedFeed{Index: index, look: func() {
-		state, _ := index.State("p1", "conn-1", "pods")
-		scopes, eligible := view.LiveScopes("p1", "conn-1", "pods")
-		looks <- seen{phase: state.Phase, hits: len(groupHits(index, groupA)), scopes: scopes, eligible: eligible}
-	}})
-	rig.ingest.connectionReady("p1", "conn-1")
-	pods := rig.open(t, "pods")
-	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupA}), nil))
-
-	// Not indexed yet: the scope is said, and the state of the type says that its keys are not known.
-	before := <-looks
-	assert.NotEqual(t, links.Indexed, before.phase)
-	assert.True(t, before.eligible)
-	assert.Equal(t, []string{""}, before.scopes)
-
-	// Whoever sees the key sees its scope.
-	after := <-looks
-	assert.Equal(t, links.Indexed, after.phase)
-	assert.Equal(t, 1, after.hits)
-	assert.True(t, after.eligible)
-	assert.Equal(t, []string{""}, after.scopes)
-
-	// A source that ends claims no scope.
-	rig.ingest.connectionStopped("p1", "conn-1")
-	_, eligible := view.LiveScopes("p1", "conn-1", "pods")
-	assert.False(t, eligible)
+	assert.False(t, view.LiveOnly("p1", "conn-1", "pods"))
 }
 
 func TestAPolledTypeIsIndexedByOneListAndRefreshedOnlyWhenAPersonAsksOrReadsPastTheBound(t *testing.T) {

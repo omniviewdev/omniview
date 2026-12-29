@@ -69,6 +69,9 @@ type ingestConnection struct {
 	// the record: a decision that was under way when the connection was removed is finished with the record before the removal forgets the connection, or finds the
 	// connection ended and writes nothing, so it never puts back what the removal forgot.
 	noting sync.Mutex
+	// unsureMu guards unsure, which holds the types whose keys the feed holds as last seen and no source vouches for, each with what ends its wait (see [ingestConnection.keysUnsure]). It is a leaf.
+	unsureMu sync.Mutex
+	unsure   map[string]chan struct{}
 }
 
 // newConnection prepares the work for a connection. The caller starts it.
@@ -79,6 +82,52 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
 		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
+		unsureMu: sync.Mutex{}, unsure: make(map[string]chan struct{}),
+	}
+}
+
+// graphKeysUnsureBound is how long keys that no source vouches for stay as they were last seen: from the first listing that failed or was not whole, or from the loss of the session, until a whole
+// listing. It is long enough for a server that restarts or a region that is throttled, and short enough for what it may hide: a listing that is not whole does not say whether the person lost
+// access to what it leaves out.
+const graphKeysUnsureBound = 10 * time.Minute
+
+// keysUnsure says that what the feed of keys holds of a type is not known to be there any more. Unless a whole listing comes before the bound is over, the feed then lets go of what was not seen
+// again. The bound runs from the first time this is said: neither another listing that is not whole nor another source of the type starts it anew. The wait is the connection's and not the
+// source's, so that it ends also when no source comes back. It is called by a source or by the planner, whose work the ingest counts.
+func (c *ingestConnection) keysUnsure(typ string) {
+	c.unsureMu.Lock()
+	defer c.unsureMu.Unlock()
+	if c.unsure[typ] != nil {
+		return
+	}
+	sure := make(chan struct{})
+	c.unsure[typ] = sure
+	bound := c.ingest.clock.After(graphKeysUnsureBound)
+	c.ingest.work.Go(func() {
+		select {
+		case <-sure:
+		case <-c.ctx.Done():
+		case <-bound:
+			c.unsureMu.Lock()
+			due := c.unsure[typ] == sure
+			if due {
+				delete(c.unsure, typ)
+			}
+			c.unsureMu.Unlock()
+			if feed := c.ingest.keyFeed(); due && feed != nil {
+				feed.Settle(c.key.pluginID, c.key.connection, typ)
+			}
+		}
+	})
+}
+
+// keysSure ends the wait of a type: a whole listing of it ended, or its keys were forgotten.
+func (c *ingestConnection) keysSure(typ string) {
+	c.unsureMu.Lock()
+	defer c.unsureMu.Unlock()
+	if sure := c.unsure[typ]; sure != nil {
+		close(sure)
+		delete(c.unsure, typ)
 	}
 }
 
@@ -454,6 +503,13 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 	for _, t := range plan.keyOnly {
 		wanted[t.typ] = t
 	}
+	// The keys that a replaced source fed stay for the one that takes its place, and go when none does.
+	left := make(map[string]*ingestSource)
+	defer func() {
+		for _, source := range left {
+			source.forgetKeys()
+		}
+	}()
 	for typ, source := range held {
 		if c.ingest.clearing(environments[typ]) || c.ingest.clearing(source.env) {
 			source.stop(graphhistory.ResetStopped)
@@ -471,6 +527,11 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			continue
 		}
 		source.stop(graphhistory.ResetBindingChanged)
+		if keep && next.keys.declared() {
+			left[typ] = source
+		} else {
+			source.forgetKeys()
+		}
 		c.mu.Lock()
 		delete(c.sources, typ)
 		c.retired[typ] = ingestRetired(c.retired[typ], source, next, keep)
@@ -497,6 +558,8 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			// Asked again after a refusal: it stays refused until the source says otherwise.
 			source.refused.Store(true)
 		}
+		source.succeeds = left[typ] != nil
+		delete(left, typ)
 		c.sources[typ] = source
 		c.mu.Unlock()
 		c.ingest.work.Add(1)

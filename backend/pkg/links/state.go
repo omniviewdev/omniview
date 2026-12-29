@@ -13,7 +13,7 @@ const (
 	Listing
 	// Indexed: a list ended, at the time that ListedAt says, and what the type holds since then is what its source said. A type of updates is kept current by them.
 	Indexed
-	// Failed: the last list failed, or the source lost its place. What the index holds is the last that was seen, and no resource was closed for it.
+	// Failed: the last list failed, or the source lost its place. What the index holds is the last that was seen, and no resource was closed for it until it is settled (see [Index.Settle]).
 	Failed
 )
 
@@ -40,7 +40,7 @@ type TypeState struct {
 	Phase      Phase
 	// Polled says that the type has no source of updates: it is current as of ListedAt and no later, until it is listed again.
 	Polled bool
-	// ListedAt is when the last list that ended was made, by the clock of the host, and zero while none has ended. It is the oldest of the scopes the type is listed by.
+	// ListedAt is when the last list that ended was made, by the clock of the host, and zero while none has ended.
 	ListedAt time.Time
 	// Whole says that the last list that ended was exhaustive: what it did not name was not there. A list that the plugin cut names what it saw and closes nothing.
 	Whole bool
@@ -49,6 +49,13 @@ type TypeState struct {
 	// Dropped is how many resources of the type were left out for want of room, since it was last listed: the index is bounded, and what the bound leaves out is counted here.
 	Dropped int
 }
+
+// Shown says that what the index holds of the type may be read: a list of it ended once. While another is under way, after one that failed and after one that was not whole, it is the last that was
+// seen, and [TypeState.Complete] says that it may not be all.
+func (s *TypeState) Shown() bool { return !s.ListedAt.IsZero() }
+
+// Complete says that the index holds every resource of the type that bears a key, as its source says it now: the one ground for an answer that nothing is linked, and for an exact count.
+func (s *TypeState) Complete() bool { return s.Phase == Indexed && s.Whole && s.Dropped == 0 }
 
 // Stale says that a read of a person should ask for the type to be listed again: it is polled, no list of it is under way, and the last list ended more than MaxAge before now, or
 // none has. A type that is kept current by updates is never stale, whatever the time of its last list.

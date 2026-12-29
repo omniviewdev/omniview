@@ -75,7 +75,7 @@ func (p *holderPage) add(ctx context.Context, c *call, key access.Key, unit grap
 	if unit.Type != "" && far.Type != unit.Type || unit.Scope != "" && far.Scope != unit.Scope || !strings.HasPrefix(far.Name, prefix) {
 		return
 	}
-	if !c.link.listed(key, far.Type, far.Scope) || !c.link.current(key, far.Type) {
+	if !c.link.livesInIndex(key, far.Type) || !c.link.current(key, far.Type) {
 		return
 	}
 	i, exists := slices.BinarySearchFunc(p.held, far, compareResources)
@@ -100,7 +100,7 @@ func (l *linkCall) liveUnit(connection access.Connection, unit graphhistory.Unit
 	if unit.Type == "" {
 		return true
 	}
-	return len(l.live[connection.Key][unit.Type]) != 0 && (unit.Scope == "" || l.listed(connection.Key, unit.Type, unit.Scope))
+	return l.livesInIndex(connection.Key, unit.Type)
 }
 
 // nodeID names a resource of an answer by what the history and the live index both know of it.
@@ -564,7 +564,7 @@ func (j *joiner) recordedHolder(far links.Resource, rule *graphhistory.KeyLinkRu
 	return ref, true
 }
 
-// candidate admits one candidate of the index: it shares what the rule asks, its type is listed now, and the caller may read it. The second result is false for one that is not a match
+// candidate admits one candidate of the index: it shares what the rule asks, a list of its type ended once, and the caller may read it. The second result is false for one that is not a match
 // that the caller reads; the first then says whether it is refused.
 func (j *joiner) candidate(ctx context.Context, far links.Resource, rule *graphhistory.KeyLinkRule) (endAdmission, bool) {
 	var none endAdmission
@@ -688,7 +688,7 @@ func sharesHeld(a, b []links.Key, kind string) bool {
 	return false
 }
 
-// partition distinguishes a refusal (eligible for a stub) from a stale, unobserved or capped end (not a match at all).
+// partition distinguishes a refusal (eligible for a stub) from an end that is not listed, not connected or capped (not a match at all).
 func (j *joiner) partition(ctx context.Context, self links.Resource, key links.Key, rule *graphhistory.KeyLinkRule, as role) ([]farEnd, []links.Resource, error) {
 	j.collect(self, key, rule, as)
 	j.visible, j.hidden = j.visible[:0], j.hidden[:0]
@@ -720,12 +720,17 @@ func (c *call) readHolder(ctx context.Context, far links.Resource, seam bool) (R
 			return none, false // Both ends are recorded; only the history joins this pair.
 		}
 	case access.NeverRecorded:
-		if !c.link.listed(connection, far.Type, far.Scope) {
+		if !c.link.livesInIndex(connection, far.Type) {
+			return none, false
+		}
+	case access.NotObserved:
+		// The history does not read it just now, so that it joins no pair of it: the index holds what was seen of it last.
+		if !awaited(c.reach, connection, far.Type) {
 			return none, false
 		}
 	case access.NotPermitted, access.Unlisted:
 		return none, true
-	case access.NotConnected, access.NotObserved, access.Capped:
+	case access.NotConnected, access.Capped:
 		return none, false
 	}
 	var named Resource

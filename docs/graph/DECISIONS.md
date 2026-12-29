@@ -804,10 +804,19 @@ and holds names for the palette, and no key.
 - **One leaf lock for each connection, and no goroutine and no timer.** The registry of connections has a lock for the map alone; no goroutine holds two locks; no lock is held across a call out, and the handler of changes
   (`OnChange`) is called after the locks are let go. An answer is copied out. `Close` lets go of everything, and a closed index ignores every frame.
 - **A cold index says "not yet known".** A source says it follows a type (`Follow`) before it lists it, so each type of each connection that bears keys has a state: cold, listing, indexed (with when it was listed, by the clock of
-  the host, and whether the list was exhaustive), or failed (a list failed, or a source lost its place: what is held is the last seen, and nothing was closed for it). A list that ends in a reset failed; the reset that ends every list of
-  a polled source (`stopped`) is the gap between two lists. A complete list closes what it did not name, in its unit, and a list that the plugin cut closes nothing.
-- **A source is told from the one it replaced.** `KeySource` carries a `Session`, numbered as sources begin: a source that replaces another of the same type of the same connection takes the type over, what the older one fed is let go,
-  and the end of the older one, which comes late when a connection is stopped and connected again at once, forgets nothing of the newer.
+  the host, and whether the list was exhaustive), or failed (a list failed, or a source lost its place: what is held is the last seen, and nothing was closed for it).
+- **A listing speaks for exactly the scopes it began, and only when it was whole.** `wholeListing` (`graph_ingest_source.go`) is the one definition: the session enumerated everything, no row is one it does not vouch for, and nothing
+  ended the listing before its last member. A listing has one end for all its units (`End`). A whole one lets go of everything it did not name, in the scopes it did not begin too; a partial, failed, cancelled or replaced one lets go
+  of nothing. The changes of a pass, removals first, are told before the type is listed again. The history is not closed by this rule: a type written by the scopes its members name still closes nothing there.
+- **What was seen last stays readable and is marked.** Once a list of a type ended, its keys are read while it is listed again, after a list that failed or was partial, while its session is lost and while another source takes it over
+  (`TypeState.Shown`). The answer then names the type in `Coverage.Indexing` and its counts are lower bounds; "nothing is linked" and an exact count need `TypeState.Complete`. A first list still shows nothing.
+- **It stays for ten minutes at most** (`graphKeysUnsureBound`), from the first list that was not whole, or the loss of the session, without a whole list in between. Then what nothing named again goes. The connection holds that wait,
+  so that it ends also when no source comes back.
+- **What the host knows a person may not read goes at once:** a type the plugin refuses, a connection that is stopped, removed or configured anew, and a scope that a new source of the type does not ask for. A partial listing does not say
+  whether a scope is missing because access was lost or because a read failed, and which it is: those rows stay for the ten minutes. `SourceCoverage` of the SDK would need a field that names the scope and the reason; that is a proposal
+  and no contract yet.
+- **A source is told from the one it replaced.** `KeySource` carries a `Session`, numbered as sources begin: a source that replaces another of the same type of the same connection takes the type over, what the older one fed is let go but for
+  the scopes the new one lists too (when both are of one connection's life), and the end of the older one, which comes late when a connection is stopped and connected again at once, forgets nothing of the newer.
 - **Bounded, and what is left out is counted.** At most 250,000 resources and 32 MiB for a connection, and 300,000 and 48 MiB in all (the budget at the Large estate). The bound is read before a resource is added, so connections that are
   fed at once may pass the total by one resource each. What does not fit is left out and counted in the state of its type (`Dropped`) until the type is listed again.
 - **Three ways to fill it, and one function.** A polled source lists its type when its connection connects. A person's refresh (`GraphQueryService.RefreshLinks`, a window only, audited as an allowed call) and a person's read that finds a

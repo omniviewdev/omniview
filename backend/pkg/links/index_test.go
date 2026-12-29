@@ -15,7 +15,7 @@ func TestAColdIndexSaysItKnowsNothingAndNeverThatThereAreNoKeys(t *testing.T) {
 	x := newOpen(t)
 	source := polled("east", "gadgets", 1)
 
-	x.Follow(source)
+	x.Follow(source, nil)
 
 	state := stateOf(t, x, "east", "gadgets")
 	assert.Equal(t, Cold, state.Phase, "a type that is followed and not listed is not known yet")
@@ -35,7 +35,7 @@ func TestAColdIndexSaysItKnowsNothingAndNeverThatThereAreNoKeys(t *testing.T) {
 func TestAListIsHeldAsItArrivesAndIndexedWhenItEnds(t *testing.T) {
 	x := newOpen(t)
 	source := from("east", "gadgets", 1)
-	x.Follow(source)
+	x.Follow(source, nil)
 
 	x.Begin(source, "")
 	assert.Equal(t, Listing, stateOf(t, x, "east", "gadgets").Phase)
@@ -43,7 +43,7 @@ func TestAListIsHeldAsItArrivesAndIndexedWhenItEnds(t *testing.T) {
 	assert.Equal(t, []Hit{hit("east", "gadgets", "g-1", "")}, hits(x, kindSerial, "sn-1"), "what a list names is held as it arrives")
 	assert.Equal(t, Listing, stateOf(t, x, "east", "gadgets").Phase, "and the type is not indexed until the list ends")
 
-	x.End(source, "", true, epoch())
+	x.End(source, true, epoch())
 	state := stateOf(t, x, "east", "gadgets")
 	assert.Equal(t, Indexed, state.Phase)
 	assert.Equal(t, epoch(), state.ListedAt)
@@ -106,7 +106,7 @@ func TestACompleteListLetsGoOfWhatItDidNotNameAndAListThatIsCutDoesNot(t *testin
 	// A list that the plugin cut names what it saw, and a member it did not name is not gone: the history closes nothing for it, and neither does the index.
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"))})
-	x.End(source, "", false, epoch().Add(time.Minute))
+	x.End(source, false, epoch().Add(time.Minute))
 	assert.Len(t, hits(x, kindSerial, "sn-2"), 1)
 	state := stateOf(t, x, "east", "gadgets")
 	assert.False(t, state.Whole, "the state says the list was not exhaustive")
@@ -115,7 +115,7 @@ func TestACompleteListLetsGoOfWhatItDidNotNameAndAListThatIsCutDoesNot(t *testin
 	// A list that was exhaustive closes what it did not name.
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1")), member("g-3", holds(kindSerial, "sn-3"))})
-	x.End(source, "", true, epoch().Add(2*time.Minute))
+	x.End(source, true, epoch().Add(2*time.Minute))
 	assert.Empty(t, hits(x, kindSerial, "sn-2"), "the resource that no part named is gone")
 	assert.Len(t, hits(x, kindSerial, "sn-1"), 1)
 	assert.Len(t, hits(x, kindSerial, "sn-3"), 1)
@@ -130,7 +130,7 @@ func TestAListerThatChangedTheKeysOfAMemberReplacesThem(t *testing.T) {
 
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"), refers(kindHost, "b.example", relUses))})
-	x.End(source, "", true, epoch().Add(time.Minute))
+	x.End(source, true, epoch().Add(time.Minute))
 
 	assert.Empty(t, hits(x, kindHost, "a.example"), "the key that the member no longer carries ended")
 	assert.Len(t, hits(x, kindHost, "b.example"), 1)
@@ -180,7 +180,7 @@ func TestAListThatFailsKeepsWhatItHadAndSaysFailedUntilAListEnds(t *testing.T) {
 
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1")), member("g-3", holds(kindSerial, "sn-3"))})
-	x.Reset(source, "", graphhistory.ResetContinuityLost)
+	x.Suspend(source)
 
 	state := stateOf(t, x, "east", "gadgets")
 	assert.Equal(t, Failed, state.Phase)
@@ -195,58 +195,166 @@ func TestAListThatFailsKeepsWhatItHadAndSaysFailedUntilAListEnds(t *testing.T) {
 	assert.Empty(t, hits(x, kindSerial, "sn-2"))
 }
 
-func TestTheGapAfterAListIsNoFailureAndAnUpdateSourceThatLostItsPlaceIs(t *testing.T) {
-	x := newOpen(t)
-	source := polled("east", "gadgets", 1)
-	list(x, source, epoch(), member("g-1", holds(kindSerial, "sn-1")))
-
-	x.Reset(source, "", graphhistory.ResetStopped)
-	assert.Equal(t, Indexed, stateOf(t, x, "east", "gadgets").Phase, "a polled source ends every list with a reset, which is the gap and not a failure")
-
-	for _, reason := range []graphhistory.ResetReason{graphhistory.ResetContinuityLost, graphhistory.ResetOverflow, graphhistory.ResetInvalidated, graphhistory.ResetAccessLost, graphhistory.ResetBindingChanged} {
-		list(x, source, epoch(), member("g-1", holds(kindSerial, "sn-1")))
-		x.Reset(source, "", reason)
-		assert.Equal(t, Failed, stateOf(t, x, "east", "gadgets").Phase, "a source that lost its place (%s) holds the last it saw and does not vouch for it", reason)
-		assert.Len(t, hits(x, kindSerial, "sn-1"), 1, "and it holds it")
-	}
-}
-
-func TestAStateIsAsOldAsTheOldestUnitAndListingWhileAnyUnitIs(t *testing.T) {
+func TestASourceThatLostItsPlaceHoldsTheLastItSawAndDoesNotVouchForIt(t *testing.T) {
 	x := newOpen(t)
 	source := from("east", "gadgets", 1)
-	x.Follow(source)
-	x.Begin(source, "ns=a")
-	x.Begin(source, "ns=b")
-	x.Part(source, "ns=a", []graphextract.KeyMember{scoped("ns=a", "g-1", holds(kindSerial, "sn-1"))})
-	x.End(source, "ns=a", true, epoch())
-	assert.Equal(t, Listing, stateOf(t, x, "east", "gadgets").Phase, "a type is listing while one of its units is")
-	x.End(source, "ns=b", false, epoch().Add(time.Minute))
+	x.Follow(source, nil)
+	x.Suspend(source)
+	assert.Equal(t, Cold, stateOf(t, x, "east", "gadgets").Phase, "a type of updates that nothing was listed of is not known yet, and no list of it failed")
+	list(x, source, epoch(), member("g-1", holds(kindSerial, "sn-1")))
+	state := stateOf(t, x, "east", "gadgets")
+	assert.True(t, state.Shown())
+	assert.True(t, state.Complete())
+
+	x.Suspend(source)
+	state = stateOf(t, x, "east", "gadgets")
+	assert.Equal(t, Failed, state.Phase)
+	assert.True(t, state.Shown(), "what was seen may be read")
+	assert.False(t, state.Complete(), "and is not said to be all")
+	assert.Len(t, hits(x, kindSerial, "sn-1"), 1)
+
+	x.Begin(source, "")
+	state = stateOf(t, x, "east", "gadgets")
+	assert.Equal(t, Listing, state.Phase)
+	assert.True(t, state.Shown(), "also while it is listed again")
+}
+
+func complete(t *testing.T, x *Index) bool {
+	t.Helper()
+	state := stateOf(t, x, "east", "gadgets")
+	return state.Complete()
+}
+
+func TestAFirstListingShowsNothing(t *testing.T) {
+	x := newOpen(t)
+	source := from("east", "gadgets", 1)
+	x.Follow(source, nil)
+	x.Begin(source, "")
+	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"))})
 
 	state := stateOf(t, x, "east", "gadgets")
-	assert.Equal(t, Indexed, state.Phase)
-	assert.Equal(t, epoch(), state.ListedAt, "it is as old as its oldest unit")
-	assert.False(t, state.Whole, "and exhaustive only when every unit's list was")
-
-	x.Begin(source, "ns=a")
-	x.Reset(source, "ns=a", graphhistory.ResetOverflow)
-	assert.Equal(t, Failed, stateOf(t, x, "east", "gadgets").Phase)
+	assert.Equal(t, Listing, state.Phase)
+	assert.False(t, state.Shown())
 }
 
-func TestACompleteListSweepsOnlyTheUnitItListed(t *testing.T) {
+func TestTheUnitsOfAListEndTogether(t *testing.T) {
 	x := newOpen(t)
 	source := from("east", "gadgets", 1)
-	x.Follow(source)
-	for _, scope := range []string{"ns=a", "ns=b"} {
-		x.Begin(source, scope)
-		x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "g-1", holds(kindSerial, "sn-"+scope))})
-		x.End(source, scope, true, epoch())
+	both := func() {
+		for _, scope := range []string{"ns=a", "ns=b"} {
+			x.Begin(source, scope)
+			x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "g-1", holds(kindSerial, "sn-"+scope))})
+		}
 	}
+	x.Follow(source, nil)
+	both()
+	assert.Equal(t, Listing, stateOf(t, x, "east", "gadgets").Phase)
+	x.End(source, true, epoch())
+	assert.True(t, complete(t, x))
 
 	x.Begin(source, "ns=a")
-	x.End(source, "ns=a", true, epoch().Add(time.Minute))
+	x.End(source, false, epoch().Add(time.Minute))
+	assert.Len(t, hits(x, kindSerial, "sn-ns=a"), 1, "a list that was not whole lets go of nothing: not in a unit that it began")
+	assert.Len(t, hits(x, kindSerial, "sn-ns=b"), 1, "and not in one that it did not")
 
-	assert.Empty(t, hits(x, kindSerial, "sn-ns=a"), "the unit that was listed again and named nothing is empty")
-	assert.Len(t, hits(x, kindSerial, "sn-ns=b"), 1, "the other unit is as it was")
+	x.Begin(source, "ns=a")
+	x.End(source, true, epoch().Add(2*time.Minute))
+	assert.Empty(t, hits(x, kindSerial, "sn-ns=a"), "a whole one speaks for the unit that it began and named nothing of")
+	assert.Empty(t, hits(x, kindSerial, "sn-ns=b"), "and for the one that it did not begin: it is not there any more")
+	assert.Empty(t, x.find("acme", "east").cells["gadgets"].units)
+}
+
+func TestSettlingLetsGoOfWhatWasNotSeenAgain(t *testing.T) {
+	seen := func(x *Index) []string {
+		var held []string
+		for _, value := range []string{"sn-1", "sn-2", "sn-3"} {
+			if len(hits(x, kindSerial, value)) > 0 {
+				held = append(held, value)
+			}
+		}
+		return held
+	}
+	source := from("east", "gadgets", 1)
+	one, two := member("g-1", holds(kindSerial, "sn-1")), member("g-2", holds(kindSerial, "sn-2"))
+	for name, tc := range map[string]struct {
+		run  func(x *Index)
+		want []string
+	}{
+		"after the source lost its place, all of it": {func(x *Index) { x.Suspend(source) }, nil},
+		"after a list that was not whole, what it did not name": {func(x *Index) {
+			x.Begin(source, "")
+			x.Part(source, "", []graphextract.KeyMember{one})
+			x.End(source, false, epoch())
+		}, []string{"sn-1"}},
+		"an update names a member too": {func(x *Index) {
+			x.Suspend(source)
+			x.Update(source, "", []graphextract.KeyMember{two}, nil)
+		}, []string{"sn-2"}},
+		"after a whole list, nothing": {func(x *Index) { list(x, source, epoch(), one, two) }, []string{"sn-1", "sn-2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newOpen(t)
+			list(x, source, epoch(), one, two)
+			tc.run(x)
+			require.Equal(t, []string{"sn-1", "sn-2"}, seen(x))
+			x.Settle("acme", "east", "gadgets")
+			assert.Equal(t, tc.want, seen(x))
+		})
+	}
+	for name, end := range map[string]func(x *Index){
+		"ends in part": func(x *Index) { x.End(source, false, epoch()) },
+		"fails":        func(x *Index) { x.Suspend(source) },
+	} {
+		t.Run("while a list is under way that "+name, func(t *testing.T) {
+			x := newOpen(t)
+			list(x, source, epoch(), one, two)
+			x.Suspend(source)
+			x.Begin(source, "")
+			x.Settle("acme", "east", "gadgets")
+			x.Part(source, "", []graphextract.KeyMember{one})
+			assert.Equal(t, []string{"sn-1", "sn-2"}, seen(x), "what the list may still name stays until it ends")
+			end(x)
+			assert.Equal(t, []string{"sn-1"}, seen(x))
+		})
+	}
+}
+
+func TestASourceThatTakesATypeOverKeepsTheScopesThatItListsToo(t *testing.T) {
+	x := newOpen(t)
+	older, newer := from("east", "gadgets", 1), from("east", "gadgets", 2)
+	x.Follow(older, nil)
+	x.Begin(older, "")
+	x.Part(older, "", []graphextract.KeyMember{scoped("ns=a", "g-1", holds(kindSerial, "sn-a")), scoped("ns=b", "g-1", holds(kindSerial, "sn-b"))})
+	x.End(older, true, epoch())
+
+	x.Follow(newer, func(scope string) bool { return scope == "ns=a" })
+	assert.Empty(t, hits(x, kindSerial, "sn-b"), "a scope that is not asked for any more goes at once")
+	assert.Len(t, hits(x, kindSerial, "sn-a"), 1)
+	state := stateOf(t, x, "east", "gadgets")
+	assert.Equal(t, Listing, state.Phase, "no list failed: the new source has yet to list the type")
+	assert.True(t, state.Shown())
+	x.Update(older, "", nil, []graphextract.KeyGone{{Scope: "ns=a", Name: "g-1"}})
+	x.Forget(older)
+	assert.Len(t, hits(x, kindSerial, "sn-a"), 1, "the older one says nothing of it any more")
+
+	// The new source lists the type by its scopes, where the one before it listed it as one.
+	x.Begin(newer, "ns=a")
+	x.Part(newer, "ns=a", []graphextract.KeyMember{scoped("ns=a", "g-2", holds(kindSerial, "sn-2"))})
+	x.End(newer, true, epoch())
+	assert.Empty(t, hits(x, kindSerial, "sn-a"))
+	assert.Len(t, hits(x, kindSerial, "sn-2"), 1)
+	assert.True(t, complete(t, x))
+}
+
+func TestAMemberThatWentAndOneThatCameUnderItsNameInOneUpdateLeaveTheOneThatCame(t *testing.T) {
+	x := newOpen(t)
+	source := from("east", "gadgets", 1)
+	list(x, source, epoch(), member("g-1", holds(kindSerial, "sn-1")))
+
+	x.Update(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-2"))}, []graphextract.KeyGone{{Scope: "", Name: "g-1"}})
+
+	assert.Empty(t, hits(x, kindSerial, "sn-1"))
+	assert.Len(t, hits(x, kindSerial, "sn-2"), 1)
 }
 
 func TestASourceThatTakesATypeOverLetsGoOfWhatTheOlderOneFedAndTheOlderOnesEndIsIgnored(t *testing.T) {
@@ -254,19 +362,19 @@ func TestASourceThatTakesATypeOverLetsGoOfWhatTheOlderOneFedAndTheOlderOnesEndIs
 	older, newer := from("east", "gadgets", 1), from("east", "gadgets", 2)
 	list(x, older, epoch(), member("g-1", holds(kindSerial, "sn-1")))
 
-	x.Follow(newer)
+	x.Follow(newer, nil)
 	assert.Equal(t, Cold, stateOf(t, x, "east", "gadgets").Phase, "the source that replaced it starts again from nothing")
 	assert.Empty(t, hits(x, kindSerial, "sn-1"))
 	x.Begin(newer, "")
 	x.Part(newer, "", []graphextract.KeyMember{member("g-2", holds(kindSerial, "sn-2"))})
-	x.End(newer, "", true, epoch().Add(time.Minute))
+	x.End(newer, true, epoch().Add(time.Minute))
 
 	// The end of the older source comes late: it forgets nothing of the newer one, and what it says is ignored.
 	x.Forget(older)
 	x.Part(older, "", []graphextract.KeyMember{member("g-3", holds(kindSerial, "sn-3"))})
 	x.Update(older, "", []graphextract.KeyMember{member("g-4", holds(kindSerial, "sn-4"))}, []graphextract.KeyGone{{Scope: "", Name: "g-2"}})
-	x.Reset(older, "", graphhistory.ResetContinuityLost)
-	x.End(older, "", true, epoch().Add(time.Hour))
+	x.Suspend(older)
+	x.End(older, true, epoch().Add(time.Hour))
 	x.Begin(older, "")
 
 	assert.Len(t, hits(x, kindSerial, "sn-2"), 1)
@@ -307,9 +415,9 @@ func TestAFrameOfASourceThatNeverBeganMakesNoType(t *testing.T) {
 	x := newOpen(t)
 
 	x.Part(from("east", "gadgets", 1), "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"))})
-	x.End(from("east", "gadgets", 1), "", true, epoch())
+	x.End(from("east", "gadgets", 1), true, epoch())
 	x.Update(from("east", "gadgets", 1), "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"))}, nil)
-	x.Reset(from("east", "gadgets", 1), "", graphhistory.ResetOverflow)
+	x.Suspend(from("east", "gadgets", 1))
 
 	assert.Empty(t, x.States(nil), "what an ended source says late is not a source that follows")
 	assert.Empty(t, *x.list.Load())
@@ -328,7 +436,7 @@ func TestCloseLetsGoOfEverythingAndIgnoresWhatComesAfter(t *testing.T) {
 	assert.Zero(t, x.total.Load())
 	assert.Zero(t, x.resources.Load())
 	list(x, from("east", "gadgets", 3), epoch(), member("g-3", holds(kindSerial, "sn-3")))
-	x.Follow(from("east", "widgets", 4))
+	x.Follow(from("east", "widgets", 4), nil)
 	assert.Empty(t, hits(x, kindSerial, "sn-3"), "a closed index is told nothing")
 	assert.Empty(t, x.States(nil))
 }
@@ -357,9 +465,9 @@ func TestAnEntryCarriesTheIncarnationThatWasListedWithItsKeys(t *testing.T) {
 		require.True(t, held)
 		return entry
 	}
-	index.Follow(source)
+	index.Follow(source, nil)
 	index.Begin(source, "")
-	index.End(source, "", true, time.Unix(1, 0))
+	index.End(source, true, time.Unix(1, 0))
 
 	say("a", "one", "v")
 	assert.Equal(t, "one", at().Incarnation)

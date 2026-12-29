@@ -27,7 +27,7 @@ import (
 func (w *hubWorld) cold(environment, typ string) {
 	source := w.widgetSource(environment, typ)
 	w.src.Forget(source)
-	w.src.Follow(source)
+	w.src.Follow(source, nil)
 }
 
 // pending makes a connection say that it plans a type that it does not observe yet, as at start-up.
@@ -100,7 +100,7 @@ func TestACountThatCannotBeProvedExactIsALowerBound(t *testing.T) {
 			func(w *hubWorld) {
 				source := graphextract.KeySource{Plugin: "acme", Connection: "c-" + acmeEnv, Type: "gadgets", Session: 1, Polled: false}
 				w.src.Forget(source)
-				w.src.Follow(source)
+				w.src.Follow(source, nil)
 			},
 			nil, Count{N: 1, AtLeast: true},
 		},

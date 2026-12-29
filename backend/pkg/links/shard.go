@@ -56,7 +56,7 @@ type resource struct {
 	incarnation string
 }
 
-// listState is the last result of a listing. The cell remembers it even when no member held a key and the unit itself was released.
+// listState is the last result of a listing of a type.
 type listState struct {
 	indexed  bool
 	failed   bool
@@ -65,12 +65,11 @@ type listState struct {
 }
 
 // unit is a population of a type that a source lists as one: a scope, or the whole type, as the history names it. A listing of it bumps its generation, a resource that the listing names
-// takes it, and the resources that do not are the ones that a complete listing closes.
+// takes it, and the resources that do not are the ones that a whole listing closes. The generation is bumped too when the source stops vouching for what it said.
 type unit struct {
 	name    string
 	gen     uint32
 	listing bool
-	last    listState
 	members []uint32
 	// pending are the kinds of the keys that began or ended in the parts of the listing that is under way: they are told when it ends, with the rest of what it changed, and not while it is
 	// under way.
@@ -90,6 +89,10 @@ type cell struct {
 	listing int
 	omitted int
 	dropped int
+	// taken says that another source took the type over and has listed none of it yet: what is held is what the one before it fed.
+	taken bool
+	// settle says that what the listing under way does not name is let go of when it ends, whole or not (see [Index.Settle]).
+	settle bool
 }
 
 // shard is one connection's index. Everything in it is guarded by mu, which is a leaf: nothing is called while it is held.
@@ -202,17 +205,21 @@ func (sh *shard) fits(need int64, newResource bool) bool {
 	return !newResource || (sh.count < limits.ConnectionResources && sh.index.resources.Load() < int64(limits.TotalResources))
 }
 
-// claim finds the cell that the source follows, for a frame of the source. A frame of a source that is older than the one that holds the type is ignored; a source that begins to follow
-// a type that an older source held takes it over, and what the older one fed is let go. Only a source that begins (create) takes a cell, so that what an ended source says late makes none.
-func (sh *shard) claim(source graphextract.KeySource, create bool, changed *kindSet) *cell {
+// claim finds the cell of the type for a source that begins to follow it, or to list it. A source that is older than the one that holds the type is given none. One that is newer takes the type
+// over: what the older one fed is let go, but for the scopes that keeps names.
+func (sh *shard) claim(source graphextract.KeySource, keeps func(scope string) bool, changed *kindSet) *cell {
 	c := sh.cells[source.Type]
 	switch {
 	case c != nil && c.session == source.Session:
 		return c
-	case c != nil && c.session > source.Session, !create:
+	case c != nil && c.session > source.Session:
 		return nil
-	}
-	if c != nil {
+	case c != nil && keeps != nil && c.last.indexed:
+		sh.narrow(c, keeps, changed)
+		sh.suspend(c, changed)
+		c.session, c.polled, c.taken = source.Session, source.Polled, true
+		return c
+	case c != nil:
 		sh.dropCell(c, changed)
 	}
 	if _, held := sh.strs.lookup(source.Type); !held && !sh.fits(costText+int64(len(source.Type)), false) {
@@ -222,10 +229,29 @@ func (sh *shard) claim(source graphextract.KeySource, create bool, changed *kind
 	sh.charge(added)
 	c = &cell{
 		typ: sh.strs.get(typID), typID: typID, session: source.Session, polled: source.Polled, units: make(map[string]*unit),
-		last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}}, listing: 0, omitted: 0, dropped: 0,
+		last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}}, listing: 0, omitted: 0, dropped: 0, taken: false, settle: false,
 	}
 	sh.cells[c.typ] = c
 	return c
+}
+
+// narrow lets go of the resources of a type in the scopes that keeps does not name.
+func (sh *shard) narrow(c *cell, keeps func(scope string) bool, changed *kindSet) {
+	kept := make(map[uint32]bool)
+	for _, u := range c.units {
+		for i := len(u.members) - 1; i >= 0; i-- {
+			id := u.members[i]
+			scope := sh.res[id].scope
+			stays, asked := kept[scope]
+			if !asked {
+				stays = keeps(sh.strs.get(scope))
+				kept[scope] = stays
+			}
+			if !stays {
+				sh.remove(id, changed)
+			}
+		}
+	}
 }
 
 // unit holds a unit only if the account has room for it and its name.
@@ -238,8 +264,7 @@ func (sh *shard) unit(c *cell, name string) *unit {
 		return nil
 	}
 	u := &unit{
-		name: strings.Clone(name), gen: 0, listing: false, last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}},
-		members: nil, pending: kindSet{kinds: nil},
+		name: strings.Clone(name), gen: 0, listing: false, members: nil, pending: kindSet{kinds: nil},
 	}
 	c.units[u.name] = u
 	sh.charge(cost)
@@ -562,28 +587,20 @@ func (sh *shard) dropCell(c *cell, changed *kindSet) {
 	delete(sh.cells, c.typ)
 }
 
-// state says what the index knows of a type: it is listing while a unit is, failed when one failed and none is listing, indexed when every unit that was listed ended, and cold when
-// none has. It is as old as its oldest unit, and exhaustive only if each unit's last list was.
+// state says what the index knows of a type: it is listing while a unit is, or while the source that took it over has listed none of it, failed when the last list failed, indexed when it ended, and
+// cold when none has.
 func (sh *shard) state(c *cell) TypeState {
 	state := TypeState{
 		Plugin: sh.plugin, Connection: sh.connection, Type: c.typ, Phase: Cold, Polled: c.polled,
 		ListedAt: c.last.listedAt, Whole: c.last.whole, Resources: 0, Dropped: c.dropped,
 	}
-	failed := c.last.failed
 	for _, u := range c.units {
 		state.Resources += len(u.members)
-		failed = failed || u.last.failed
-		if u.last.indexed {
-			state.Whole = state.Whole && u.last.whole
-			if u.last.listedAt.Before(state.ListedAt) {
-				state.ListedAt = u.last.listedAt
-			}
-		}
 	}
 	switch {
-	case c.listing > 0:
+	case c.listing > 0, c.taken:
 		state.Phase = Listing
-	case failed:
+	case c.last.failed:
 		state.Phase = Failed
 	case c.last.indexed:
 		state.Phase = Indexed

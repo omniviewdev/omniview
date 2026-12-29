@@ -171,7 +171,7 @@ func TestALinkedBindingIsToldWhenAConnectionThatWasBeingIndexedIsIndexed(t *test
 		rig.quietHolds("vpc-1")
 		rig.settle()
 		require.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), `"indexing"`)
-		index.End(source, "", true, time.Unix(2, 0))
+		index.End(source, true, time.Unix(2, 0))
 		// It is held until that interval, a second, is over, which one turn of the watches does not reach, and told then.
 		synctest.Wait()
 		rig.clock.advance(time.Second)

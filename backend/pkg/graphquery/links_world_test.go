@@ -174,8 +174,8 @@ func (s *worldSource) Binding(_ context.Context, plugin, connection, _ string) (
 	return plugin, "authority:" + connection, true
 }
 
-func (s *worldSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
-	return []string{""}, !slices.Contains(s.recorded[access.Key{Plugin: plugin, Connection: connection}], typ)
+func (s *worldSource) LiveOnly(plugin, connection, typ string) bool {
+	return !slices.Contains(s.recorded[access.Key{Plugin: plugin, Connection: connection}], typ)
 }
 
 func (s *worldSource) Indexing(plugin, connection string, person bool) LinkIndexing {
@@ -450,10 +450,10 @@ func (w *hubWorld) feed() {
 	}
 	for id, held := range members {
 		key := graphextract.KeySource{Plugin: id.plugin, Connection: id.connection, Type: id.typ, Session: 1, Polled: false}
-		w.src.Follow(key)
+		w.src.Follow(key, nil)
 		w.src.Begin(key, "")
 		w.src.Part(key, "", keyMembers(held))
-		w.src.End(key, "", true, time.Unix(1, 0))
+		w.src.End(key, true, time.Unix(1, 0))
 	}
 }
 

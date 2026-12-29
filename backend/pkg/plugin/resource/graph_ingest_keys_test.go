@@ -60,7 +60,6 @@ type feedCall struct {
 	gone     []graphextract.KeyGone
 	complete bool
 	listed   time.Time
-	reason   graphhistory.ResetReason
 }
 
 func (f *recordingFeed) note(call feedCall) {
@@ -69,7 +68,7 @@ func (f *recordingFeed) note(call feedCall) {
 	f.mu.Unlock()
 }
 
-func (f *recordingFeed) Follow(source graphextract.KeySource) {
+func (f *recordingFeed) Follow(source graphextract.KeySource, _ func(scope string) bool) {
 	f.mu.Lock()
 	f.follows = append(f.follows, source)
 	f.mu.Unlock()
@@ -83,24 +82,20 @@ func (f *recordingFeed) Part(source graphextract.KeySource, unit string, members
 	f.note(feedCall{kind: "part", source: source, unit: unit, members: members})
 }
 
-func (f *recordingFeed) End(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
-	f.note(feedCall{kind: "end", source: source, unit: unit, complete: complete, listed: listed})
+func (f *recordingFeed) End(source graphextract.KeySource, whole bool, listed time.Time) {
+	f.note(feedCall{kind: "end", source: source, complete: whole, listed: listed})
 }
 
-func (f *recordingFeed) EndPoll(source graphextract.KeySource, whole bool, listed time.Time) {
-	f.note(feedCall{kind: "endPoll", source: source, complete: whole, listed: listed})
+func (f *recordingFeed) Suspend(source graphextract.KeySource) {
+	f.note(feedCall{kind: "suspend", source: source})
 }
 
-func (f *recordingFeed) FailPoll(source graphextract.KeySource) {
-	f.note(feedCall{kind: "failPoll", source: source})
+func (f *recordingFeed) Settle(plugin, connection, typ string) {
+	f.note(feedCall{kind: "settle", source: graphextract.KeySource{Plugin: plugin, Connection: connection, Type: typ}})
 }
 
 func (f *recordingFeed) Update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
 	f.note(feedCall{kind: "update", source: source, unit: unit, members: upserts, gone: removes})
-}
-
-func (f *recordingFeed) Reset(source graphextract.KeySource, unit string, reason graphhistory.ResetReason) {
-	f.note(feedCall{kind: "reset", source: source, unit: unit, reason: reason})
 }
 
 func (f *recordingFeed) Forget(source graphextract.KeySource) {

@@ -45,6 +45,26 @@ type ingestScopes struct {
 	mode ingestScopeMode
 	// keys holds the scope key of every population of a finite scope, sorted.
 	keys []string
+	// selected holds, for the scopes that the members name, the values that the session lists of each dimension that it does not list all of, sorted.
+	selected map[string][]string
+}
+
+// asks says whether a session of these scopes lists the members of a scope.
+func (s ingestScopes) asks(scope string) bool {
+	switch s.mode {
+	case ingestScopeWhole:
+		return true
+	case ingestScopeFinite:
+		_, listed := slices.BinarySearch(s.keys, scope)
+		return listed
+	case ingestScopeMember:
+		entries, err := graphhistory.ParseScopeKey(scope)
+		return err == nil && !slices.ContainsFunc(entries, func(entry graphhistory.ScopeEntry) bool {
+			selected, some := s.selected[entry.Dimension]
+			return some && !slices.Contains(selected, entry.Value)
+		})
+	}
+	return false
 }
 
 // ingestType is one type of a catalog the ingest records, with everything its session needs.
@@ -177,19 +197,19 @@ func ingestScopesOf(descriptor resourcev2.ResourceType, scope resourcev2.QuerySc
 		}
 	}
 	if len(values) == 0 {
-		return ingestScopes{mode: ingestScopeWhole, keys: nil}, true
+		return ingestScopes{mode: ingestScopeWhole, keys: nil, selected: nil}, true
 	}
 	if !finite {
-		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+		return ingestScopes{mode: ingestScopeMember, keys: nil, selected: values}, true
 	}
 	keys, within := ingestScopeProduct(identity, values)
 	if !within {
-		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+		return ingestScopes{mode: ingestScopeMember, keys: nil, selected: values}, true
 	}
 	if slices.ContainsFunc(keys, func(key string) bool { return !graphhistory.ValidText(key) }) {
 		return none, false
 	}
-	return ingestScopes{mode: ingestScopeFinite, keys: keys}, true
+	return ingestScopes{mode: ingestScopeFinite, keys: keys, selected: nil}, true
 }
 
 // ingestScopeProduct returns the scope key of every combination of the selected values, sorted, and false when there

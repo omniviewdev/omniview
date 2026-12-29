@@ -173,17 +173,13 @@ func (j *joiner) knowsType(key access.Key, typ string, proof *rootProof) bool {
 // listedWhole says whether the index knows every resource of a type that bears a key, as it did when the read began.
 func (j *joiner) listedWhole(key access.Key, typ string) bool {
 	return slices.ContainsFunc(j.l.indexed[key], func(state links.TypeState) bool {
-		return state.Type == typ && state.Phase == links.Indexed && state.Whole && state.Dropped == 0
+		return state.Type == typ && state.Complete()
 	})
 }
 
 // livesInIndex says whether a type of a connection is followed for its keys alone.
 func (l *linkCall) livesInIndex(key access.Key, typ string) bool {
-	if !l.hasLive(key) {
-		return false
-	}
-	_, live := l.live[key][typ]
-	return live
+	return l.hasLive(key) && slices.Contains(l.live[key], typ)
 }
 
 // mayHaveFilledCap says whether a value that the root joined on the capped side has as many recorded holders that the caller reads as the cap: the history may then have left some out,
@@ -237,7 +233,7 @@ func (c *call) namePending(coverage *Coverage, types []string) bool {
 	return named
 }
 
-// asJoined is what the join of an answer knew of each type of a connection: a type that the index knew less of when the read began its join than it does now is told as it was then, and one
+// asJoined is what the join of an answer knew of each type of a connection: a type that the index did not know all of when the read began its join is told as it was then, and one
 // that it did not know at all as being listed. A listing that ends while the read is under way was joined by nothing.
 func asJoined(then, now []links.TypeState) []links.TypeState {
 	types := slices.Clone(now)
@@ -248,7 +244,7 @@ func asJoined(then, now []links.TypeState) []links.TypeState {
 			if types[i].Phase == links.Indexed {
 				types[i].Phase = links.Listing
 			}
-		case then[k].Phase != links.Indexed:
+		case !then[k].Complete():
 			types[i] = then[k]
 		}
 	}
@@ -266,11 +262,10 @@ func (c *call) tell(coverage *Coverage, atNow bool, key access.Key, state *links
 	route := resourcev2.AccessRoute{Connection: key.Connection}
 	reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: state.Type, Scope: nil, ID: ""}, Incarnation: nil}
 	_, why := c.reach.Ref(key.Plugin, route, reference)
-	live := why == access.NeverRecorded && l.hasLive(key)
-	if live {
-		_, live = l.live[key][state.Type]
-	}
-	if !live && why != access.Reads && why != access.Unlisted {
+	live := why == access.NeverRecorded && l.livesInIndex(key, state.Type)
+	// A recorded type that the history does not read just now, of which the index shows what was seen last.
+	held := why == access.NotObserved && state.Shown() && awaited(c.reach, key, state.Type)
+	if !live && !held && why != access.Reads && why != access.Unlisted {
 		return false
 	}
 	if !atNow {
@@ -279,25 +274,29 @@ func (c *call) tell(coverage *Coverage, atNow bool, key access.Key, state *links
 		}
 		return false
 	}
-	if state.Phase == links.Indexed && !state.Polled {
+	if state.Phase == links.Indexed && state.Whole && !state.Polled {
 		return false
 	}
 	if len(coverage.Indexing) < MaxUnobserved {
 		coverage.Indexing = append(coverage.Indexing, Indexing{
-			Plugin: key.Plugin, Connection: key.Connection, Type: state.Type, State: indexStateOf(state.Phase), Polled: state.Polled,
+			Plugin: key.Plugin, Connection: key.Connection, Type: state.Type, State: indexStateOf(state), Polled: state.Polled,
 			Stale: links.Stale(*state, now), ListedAt: instantOf(state.ListedAt), Dropped: 0,
 		})
 	}
 	return true
 }
 
-func indexStateOf(phase links.Phase) IndexState {
-	switch phase {
+// indexStateOf is how the state of a type is told. A list that ended and was not whole is told as one that failed: it did, for a part of the type that the plugin does not name.
+func indexStateOf(state *links.TypeState) IndexState {
+	switch state.Phase {
 	case links.Cold:
 		return IndexCold
 	case links.Listing:
 		return IndexListing
 	case links.Indexed:
+		if !state.Whole {
+			return IndexFailed
+		}
 		return IndexIndexed
 	case links.Failed:
 		return IndexFailed

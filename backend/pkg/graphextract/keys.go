@@ -685,23 +685,24 @@ type KeyGone struct {
 // a call into the source, the host or a plugin could wait on.
 type KeyFeed interface {
 	// Follow says that a source follows a type, and has listed none of it yet. It is the first call a source makes, so that a feed knows the types it has been given to follow before any of
-	// them has said a word, and says that it knows nothing of them, which is not that they hold no key.
-	Follow(source KeySource)
-	// Begin says that a listing of a unit of the type starts. A unit is a scope of the type, or the whole of it (empty) as the history names it.
+	// them has said a word, and says that it knows nothing of them, which is not that they hold no key. keeps is given by a source that takes the place of an earlier one of the same type of the
+	// same connection: it says which scopes this one lists too. What the earlier one fed of them stays, as the last that was seen, and the rest is let go at once. With none, all of it is. It is
+	// a function of its argument alone.
+	Follow(source KeySource, keeps func(scope string) bool)
+	// Begin says that a listing of the type names a unit: a scope of the type, or the whole of it (empty) as the history names it.
 	Begin(source KeySource, unit string)
 	// Part adds members of the listing.
 	Part(source KeySource, unit string, members []KeyMember)
-	// End ends the listing of a unit of an update source. complete says that the members of this unit that no part named are gone.
-	End(source KeySource, unit string, complete bool, listed time.Time)
-	// EndPoll ends all units of one poll together, even when there were none. A whole poll enumerated the type without uncertainty,
-	// so it also closes members of scopes that no longer appear. The history's per-unit completeness is independent of this.
-	EndPoll(source KeySource, whole bool, listed time.Time)
-	// FailPoll reports a failed poll, even when opening the session failed before the first unit began. No absence is a deletion.
-	FailPoll(source KeySource)
-	// Update tells the members that appeared or changed and the members that were removed.
+	// End ends the listing, of all its units together, even when there were none. A listing that was whole lets go of every member that it did not name, in whichever unit: it speaks for exactly
+	// the units that it began. One that was not whole lets go of none. The history's completeness, unit by unit, is independent of this.
+	End(source KeySource, whole bool, listed time.Time)
+	// Suspend says that the source does not vouch for the type any more, until a listing of it ends: a listing failed, before or after its first unit, or the source lost its place. What the
+	// feed holds stays as the last that was seen, and no absence is a deletion.
+	Suspend(source KeySource)
+	// Settle lets go of what is held as last seen, and was named by nothing since: too long went by without a whole listing. While one is under way it is what that one does not name, however it ends.
+	Settle(plugin, connection, typ string)
+	// Update tells the members that were removed, which are let go of first, and the members that appeared or changed.
 	Update(source KeySource, unit string, upserts []KeyMember, removes []KeyGone)
-	// Reset says that the source stopped observing the unit, and why. What the feed holds stays as the last that was seen.
-	Reset(source KeySource, unit string, reason graphhistory.ResetReason)
 	// Forget says that the source ended: the feed holds nothing of the type of the connection any more, unless a source with a greater session has taken it over since.
 	Forget(source KeySource)
 }
