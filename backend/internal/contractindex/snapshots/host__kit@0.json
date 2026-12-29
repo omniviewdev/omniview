@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 82,
+  "revision": 83,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bfbc685dc405634953bc4b875171a1a71fe3bdbbfb28c6b625b66aceda85f35c",
+  "digest": "sha256:2da603acee653bfaade5cbf8278d450e342f638a12163e4392e3d23b0bc08311",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2156,6 +2156,10 @@
     {
       "key": "export:PageHeaderState",
       "since": 0
+    },
+    {
+      "key": "export:PageLineProvider",
+      "since": 83
     },
     {
       "key": "export:PageLinkTarget",
@@ -12804,6 +12808,18 @@
     {
       "key": "member:PageHeaderState.refinement",
       "since": 0
+    },
+    {
+      "key": "member:PageLineProvider.(0).before",
+      "since": 83
+    },
+    {
+      "key": "member:PageLineProvider.(0).children",
+      "since": 83
+    },
+    {
+      "key": "member:PageLineProvider.(0).said",
+      "since": 83
     },
     {
       "key": "member:PageLinkTarget.page",

@@ -432,3 +432,78 @@ describe('the seats of a frame', () => {
     }
   });
 });
+
+describe('no command is lost', () => {
+  /** What a person can reach: the buttons that act, and what the menu holds, by its words. */
+  const reachable = (title: string): readonly string[] => {
+    const group = screen.queryByRole('group', { name: `${title} commands` });
+    const buttons = group === null ? [] : within(group).queryAllByRole('button');
+    const more = buttons.find((one) => one.getAttribute('aria-label')?.startsWith('More actions'));
+    const words = buttons
+      .filter((one) => one !== more)
+      .map((one) => one.getAttribute('aria-label') ?? one.textContent);
+    if (more !== undefined) {
+      fireEvent.click(more);
+      words.push(
+        ...screen.getAllByRole('menuitem', { hidden: true }).map((item) => item.textContent),
+      );
+    }
+
+    return words.sort();
+  };
+
+  // Every mix of what a page can offer. A menu entry can repeat a button or a secondary command, and a danger command can be gone.
+  const cases = Array.from({ length: 2 * 5 * 3 * 2 * 4 * 2 }, (_, at) => {
+    let rest = at;
+    const pick = (count: number): number => {
+      const chosen = rest % count;
+      rest = Math.floor(rest / count);
+      return chosen;
+    };
+    const primary = pick(2) === 1 ? command('create', 'Create') : undefined;
+    const secondary = ['One', 'Two', 'Three', 'Four']
+      .slice(0, pick(5))
+      .map((label, index) =>
+        command(
+          label.toLowerCase(),
+          label,
+          index === 1
+            ? { menu: [{ kind: 'action' as const, id: 'target', label: 'Target', onSelect: noop }] }
+            : {},
+        ),
+      );
+    const danger = [
+      undefined,
+      command('delete', 'Delete'),
+      command('delete', 'Delete', { gone: true }),
+    ][pick(3)];
+    const utility = pick(2) === 1 ? command('refresh', 'Refresh') : undefined;
+    const entries = [
+      [],
+      [command('copy', 'Copy name')],
+      [command('two', 'Two'), command('create', 'Create')],
+      [command('copy', 'Copy name'), { ...command('drop', 'Drop'), destructive: true }],
+    ][pick(4)];
+    const extendMenu =
+      pick(2) === 1
+        ? {
+            present: true,
+            items: () => [{ kind: 'action' as const, id: 'plus', label: 'Added', onSelect: noop }],
+          }
+        : undefined;
+    return { commands: { primary, secondary, danger, utility, menu: entries }, extendMenu };
+  });
+
+  it.each(FRAMES)('in %s, for every mix of commands', (_name, page, title) => {
+    const different = cases.flatMap((props) => {
+      const whole = render(<MenuHost>{page(props)}</MenuHost>);
+      const before = reachable(title);
+      whole.unmount();
+      const lined = render(under(page(props)));
+      const after = reachable(title);
+      lined.unmount();
+      return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ before, after }];
+    });
+    expect(different).toEqual([]);
+  });
+});
