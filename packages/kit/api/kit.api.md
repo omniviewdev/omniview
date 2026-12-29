@@ -4138,6 +4138,15 @@ export function observedBandsOf(input: {
 }): readonly TimeBand[] | undefined;
 
 // @public
+export function Outline(input: OutlineProps): JSX.Element | null;
+
+// @public (undocumented)
+export type OutlineProps = {
+    readonly outline: MarkdownOutline;
+    readonly label?: string | undefined;
+} & DataAttributes;
+
+// @public
 export function PagedPicker(props: PagedPickerProps): JSX.Element;
 
 // @public
