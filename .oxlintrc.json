@@ -930,7 +930,7 @@
         "kit/closed-imports": [
           "error",
           {
-            "allow": ["../../../listen", "../saver", "../title"],
+            "allow": ["../saver", "../title"],
             "names": {
               "@omniviewdev/runtime/internal/extensions-v2": [
                 "isExtensionIdSegment",
