@@ -97,7 +97,7 @@
     flex: 1 1 0;
   }
 
-  .header[data-ov-line] > .top:has(header:only-child) {
+  .header[data-ov-line] > .top:has(> header:only-child, > :only-child > header:only-child) {
     position: absolute;
   }
 
