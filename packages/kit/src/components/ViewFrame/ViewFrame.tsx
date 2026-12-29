@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Seat, SeatsProvider, useFrameSeats } from '../PageHeader/line';
+import line from '../PageHeader/line.module.css';
 import styles from './ViewFrame.module.css';
 
 export type ViewFrameProps = {
@@ -133,8 +135,9 @@ export function ViewFrame({
     };
   }, [scrolls, hasChrome]);
 
+  const seats = useFrameSeats(true, header !== undefined);
   const focusable = tabs === undefined;
-  return (
+  const frame = (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="view-frame">
       {!hasChrome ? null : (
         <div
@@ -142,13 +145,27 @@ export function ViewFrame({
           className={styles.chrome}
           data-ov-part="view-frame-chrome"
           data-ov-tabs={tabs === undefined ? undefined : ''}
+          data-ov-line={seats === null ? undefined : ''}
         >
+          {seats === null ? null : (
+            <div className={line.line} data-ov-part="page-line">
+              <Seat seats={seats} name="start" />
+              {tabs === undefined ? null : (
+                <div className={styles.tabs} data-ov-part="view-frame-tabs">
+                  {tabs}
+                </div>
+              )}
+              <Seat seats={seats} name="facts" />
+              <Seat seats={seats} name="end" />
+            </div>
+          )}
           {header === undefined ? null : (
             <div className={styles.header} data-ov-part="view-frame-header">
               {header}
             </div>
           )}
-          {tabs === undefined ? null : (
+          {seats === null ? null : <Seat seats={seats} name="lead" />}
+          {tabs === undefined || seats !== null ? null : (
             <div className={styles.tabs} data-ov-part="view-frame-tabs">
               {tabs}
             </div>
@@ -193,4 +210,5 @@ export function ViewFrame({
       </div>
     </div>
   );
+  return seats === null ? frame : <SeatsProvider value={seats}>{frame}</SeatsProvider>;
 }

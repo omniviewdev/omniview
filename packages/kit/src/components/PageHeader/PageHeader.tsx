@@ -26,7 +26,9 @@ import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { Facts } from './Facts';
 import { laneMode } from './lane';
-import { overflowItems, withAdded, type OverflowEntry } from './overflow';
+import { HeaderLine, useLinePlace } from './line';
+import line from './line.module.css';
+import { LAST_GROUP, lineItems, overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
@@ -328,6 +330,8 @@ type OverflowProps = {
   readonly menuRevision: PageHeaderProps['menuRevision'];
   readonly onRefused: PageHeaderProps['onMenuRefused'];
   readonly onOpen: (open: boolean) => void;
+  /** The menu holds every command that is no button of the line: what is added stands before those that destroy. */
+  readonly whole?: boolean | undefined;
 };
 
 type CommandMenu = {
@@ -378,18 +382,22 @@ function Overflow({
   menuRevision,
   onRefused,
   onOpen,
+  whole = false,
 }: OverflowProps) {
   const name = `More actions for ${title}`;
   const id = useCommandMenu(
     {
       // What is chosen was found in these entries just now (`latestMenuItems`), so it is one of them.
       build: () =>
-        overflowItems(entries, visible, (key) => {
+        (whole ? lineItems : overflowItems)(entries, visible, (key) => {
           entries.find((candidate) => candidate.id === key)?.onSelect?.();
         }),
       onRefused,
       onOpen,
-      added: extend?.present === true ? (own) => withAdded(own, extend.items(own)) : undefined,
+      added:
+        extend?.present === true
+          ? (own) => withAdded(own, extend.items(own), whole ? LAST_GROUP : undefined)
+          : undefined,
     },
     JSON.stringify([title, menuRevision, extend?.present === true]),
   );
@@ -412,6 +420,10 @@ const hasTargets = (
   command.menu !== undefined && command.menu.length > 0;
 
 const NO_TARGETS: readonly MenuItem[] = [];
+
+/** The danger command as an entry of the menu: the last of it. One that acts on one of several targets opens them. */
+const dangerEntry = (entry: OverflowEntry): OverflowEntry =>
+  entry.items === undefined ? { ...entry, destructive: true } : { ...entry, separatorBefore: true };
 
 /** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
 function Labelled({
@@ -526,6 +538,7 @@ export function PageHeader({
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
 
+  const place = useLinePlace(level);
   const Heading = HEADINGS[level - 1] ?? 'h1';
   // An open overflow menu keeps its trigger, also while a newer version of the page has nothing for it.
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -534,9 +547,10 @@ export function PageHeader({
   const danger = commands?.danger;
   const utility = commands?.utility;
   const secondary = commands?.secondary ?? [];
-  const drawn = secondary.slice(0, MAX_SECONDARY);
+  // In a line only the primary command and the utility are buttons.
+  const drawn = place === undefined ? secondary.slice(0, MAX_SECONDARY) : [];
   const visible = new Set(
-    [primary, ...drawn, danger, utility].flatMap((command) =>
+    [primary, ...drawn, place === undefined ? danger : undefined, utility].flatMap((command) =>
       command === undefined ? [] : [command.id],
     ),
   );
@@ -544,25 +558,23 @@ export function PageHeader({
   const held = stale?.label;
   const holding = (command: PageHeaderCommand): PageHeaderCommand =>
     held === undefined ? command : { ...command, disabledReason: held };
-  const moved = secondary
-    .slice(MAX_SECONDARY)
-    .map((command): OverflowEntry =>
-      hasTargets(command)
-        ? {
-            id: command.id,
-            label: command.label,
-            icon: command.icon,
-            items: command.menu,
-            disabled: held ?? command.disabledReason,
-          }
-        : {
-            id: command.id,
-            label: command.label,
-            icon: command.icon,
-            onSelect: command.onSelect,
-            disabled: held ?? command.disabledReason,
-          },
-    );
+  const entryOf = (command: PageHeaderCommand): OverflowEntry =>
+    hasTargets(command)
+      ? {
+          id: command.id,
+          label: command.label,
+          icon: command.icon,
+          items: command.menu,
+          disabled: held ?? command.disabledReason,
+        }
+      : {
+          id: command.id,
+          label: command.label,
+          icon: command.icon,
+          onSelect: command.onSelect,
+          disabled: held ?? command.disabledReason,
+        };
+  const moved = secondary.slice(drawn.length).map(entryOf);
   const entries = [
     ...moved,
     ...(held === undefined
@@ -619,6 +631,124 @@ export function PageHeader({
   ) : null;
   const inLine = declared && identity;
   const inRow = declared && !identity;
+
+  const liveControl =
+    live !== undefined ? (
+      <Live choice={live} asOf={asOf} />
+    ) : asOf === undefined ? null : (
+      <span className={styles.read} data-ov-part="read">
+        {asOf}
+      </span>
+    );
+  const refresh =
+    utility === undefined ? null : (
+      <IconButton
+        icon={utility.icon ?? 'refresh'}
+        label={utility.label}
+        busy={utility.busy}
+        disabledReason={utility.disabledReason}
+        onClick={
+          live === undefined
+            ? utility.onSelect
+            : () => {
+                live.onRefresh?.();
+                utility.onSelect();
+              }
+        }
+        data-ov-tip={utility.label}
+      />
+    );
+
+  if (place !== undefined) {
+    // One that runs stands where the commands are; the end that a person must see stands under the line, and the commands are back.
+    const failed = open && (operation.state === 'failed' || operation.state === 'unknown');
+    const runs = open && !failed;
+    const busy = (command: PageHeaderCommand): string | undefined =>
+      command.busy === true ? `${command.label} is running` : undefined;
+    const inMenu = (command: PageHeaderCommand): OverflowEntry => {
+      const entry = entryOf(command);
+      return { ...entry, disabled: busy(command) ?? entry.disabled };
+    };
+    const buttons = new Set(
+      [primary, utility].flatMap((command) => (command === undefined ? [] : [command.id])),
+    );
+    const named = new Set([...secondary, danger].flatMap((command) => command?.id ?? []));
+    const all: OverflowEntry[] = [
+      ...secondary.map(inMenu),
+      ...entries.slice(moved.length).filter((entry) => !named.has(entry.id)),
+      ...(danger === undefined || danger.gone === true ? [] : [dangerEntry(inMenu(danger))]),
+    ];
+    const more =
+      all.some((entry) => !buttons.has(entry.id)) || extendMenu?.present === true || overflowOpen;
+    const some =
+      runs ||
+      more ||
+      primary !== undefined ||
+      utility !== undefined ||
+      readAt !== undefined ||
+      stale !== undefined ||
+      live !== undefined ||
+      asOf !== undefined;
+    return (
+      <HeaderLine
+        place={place}
+        attributes={rest}
+        title={title}
+        subtitle={subtitle}
+        note={plainNote}
+        path={path}
+        state={state}
+        facts={shownFacts.length === 0 ? null : <Facts facts={shownFacts} />}
+        outcome={failed ? <PageOperationView operation={operation} /> : null}
+        end={
+          some ? (
+            <div className={line.commands} role="group" aria-label={label ?? `${title} commands`}>
+              <span className={line.stale}>
+                {stale === undefined ? null : (
+                  <StaleIndicator
+                    label={stale.label}
+                    graceMs={stale.graceMs}
+                    data-ov-part="stale"
+                  />
+                )}
+              </span>
+              {readAt === undefined ? null : <ReadMark at={readAt} />}
+              {runs ? (
+                <div className={line.operation}>
+                  <PageOperationView operation={operation} />
+                </div>
+              ) : (
+                <>
+                  {primary === undefined ? null : (
+                    <Labelled
+                      command={{ ...holding(primary), tipReason: true }}
+                      variant="primary"
+                      menuRevision={menuRevision}
+                      onRefused={onMenuRefused}
+                    />
+                  )}
+                  {liveControl}
+                </>
+              )}
+              {refresh}
+              {more ? (
+                <Overflow
+                  title={title}
+                  entries={all}
+                  visible={buttons}
+                  extend={extendMenu}
+                  menuRevision={menuRevision}
+                  onRefused={onMenuRefused}
+                  onOpen={setOverflowOpen}
+                  whole
+                />
+              ) : null}
+            </div>
+          ) : null
+        }
+      />
+    );
+  }
 
   return (
     <header {...dataAttributes(rest)} className={styles.root} data-ov-lane={mode}>
@@ -768,30 +898,8 @@ export function PageHeader({
                 onRefused={onMenuRefused}
               />
             )}
-            {live !== undefined ? (
-              <Live choice={live} asOf={asOf} />
-            ) : asOf === undefined ? null : (
-              <span className={styles.read} data-ov-part="read">
-                {asOf}
-              </span>
-            )}
-            {utility === undefined ? null : (
-              <IconButton
-                icon={utility.icon ?? 'refresh'}
-                label={utility.label}
-                busy={utility.busy}
-                disabledReason={utility.disabledReason}
-                onClick={
-                  live === undefined
-                    ? utility.onSelect
-                    : () => {
-                        live.onRefresh?.();
-                        utility.onSelect();
-                      }
-                }
-                data-ov-tip={utility.label}
-              />
-            )}
+            {liveControl}
+            {refresh}
             {hasMenu ? (
               <Overflow
                 title={title}

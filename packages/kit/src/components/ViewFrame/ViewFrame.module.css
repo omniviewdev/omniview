@@ -51,6 +51,15 @@
     min-inline-size: 0;
   }
 
+  /* As one line (`PageLineProvider`): the header's parts are in it, and what the header leaves in its own place takes no room. */
+  .chrome[data-ov-line] > .header {
+    position: absolute;
+  }
+
+  .chrome[data-ov-line] .tabs {
+    flex: 0 1 auto;
+  }
+
   /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
      the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own).

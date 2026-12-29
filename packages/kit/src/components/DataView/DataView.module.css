@@ -83,6 +83,24 @@
     min-width: 0;
   }
 
+  /* As one line (`PageLineProvider`): the strip, the toolbar and the page's commands. A header that is alone above it leaves nothing there and takes no room. */
+  .lane {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  .lane > .compactToolbar {
+    flex: 1 1 0;
+  }
+
+  .header[data-ov-line] > .top:has(header:only-child) {
+    position: absolute;
+  }
+
   /* The filters in force: a line of their own under the strip and the toolbar, the chips and then the command that clears them. */
   .applied {
     display: flex;
