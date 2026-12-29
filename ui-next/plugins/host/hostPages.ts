@@ -38,7 +38,14 @@ export type HostPageProps = {
   /** The window's slot overlay switch (EX5b): the Extensions page turns it on and off. Absent: the window has none, and a page that offers it offers none. */
   readonly slots?: SlotSwitch | undefined;
   /** The window's operations, and the way to what one is about. Absent: the window has none. */
-  readonly runs?: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined } | undefined;
+  readonly runs?:
+    | {
+        readonly model: Operations;
+        readonly open: OpenSubject;
+        readonly finding: DrawFinding;
+        readonly leftOpen?: LeftOpen | undefined;
+      }
+    | undefined;
   /** Opens a settings page in this window's Settings surface. */
   readonly openSettings?: ((target: string) => void) | undefined;
   /** The window's problems, of which Home shows what resolved. Absent: the window has no list of problems. */
@@ -55,9 +62,7 @@ export type RailBadgeSource = {
 };
 
 /** What a page may make its badge from: the window's own services, the ones a page it draws is given (`HostPageProps`). */
-export type HostPageWindow = {
-  readonly connections?: HostConnections | undefined;
-};
+export type HostPageWindow = { readonly connections?: HostConnections | undefined };
 
 /** Where a host page stands in the rail's bottom group (`HostPageDefinition.rail`). */
 export type HostPageRail = {
@@ -139,7 +144,10 @@ export const allHostPages = (): readonly HostPageDefinition[] => [...pages.value
 /** The host pages that have an entry in the rail's bottom group and are offered now, in the order of their `rail.order`. */
 export function railPages(): readonly HostPageDefinition[] {
   return allHostPages()
-    .filter((page): page is HostPageDefinition & { readonly rail: HostPageRail } => page.rail !== undefined && page.unavailable?.() === undefined)
+    .filter(
+      (page): page is HostPageDefinition & { readonly rail: HostPageRail } =>
+        page.rail !== undefined && page.unavailable?.() === undefined,
+    )
     .sort((a, b) => a.rail.order - b.rail.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
@@ -148,18 +156,29 @@ export function railPages(): readonly HostPageDefinition[] {
  * `how: 'new'` is for an entry that must not replace the page on screen (the top row's buttons): a singleton is still shown where it is open, else it gets a tab of its own.
  * A page that asks (`opened`) is told which tab shows it.
  */
-export function openHostPage(tabs: TabsStore, page: HostPageDefinition, source: string, how?: 'new'): OpenResult | TabResult {
+export function openHostPage(
+  tabs: TabsStore,
+  page: HostPageDefinition,
+  source: string,
+  how?: 'new',
+): OpenResult | TabResult {
   const route = { plugin: HOST_PLUGIN, contribution: page.id };
   const state = tabs.getSnapshot();
-  const holding = page.singleton === false && page.reuse === true
-    ? state.order.find((id) => {
-      const shown = state.tabs[id]?.location.route;
-      return shown?.kind === undefined && shown.plugin === HOST_PLUGIN && shown.contribution === page.id;
-    })
-    : undefined;
-  const opened = holding === undefined
-    ? tabs.open({ route }, { how: how ?? (page.singleton === false ? 'new' : 'smart'), source })
-    : tabs.activate(holding);
+  const holding =
+    page.singleton === false && page.reuse === true
+      ? state.order.find((id) => {
+          const shown = state.tabs[id]?.location.route;
+          return (
+            shown?.kind === undefined &&
+            shown.plugin === HOST_PLUGIN &&
+            shown.contribution === page.id
+          );
+        })
+      : undefined;
+  const opened =
+    holding === undefined
+      ? tabs.open({ route }, { how: how ?? (page.singleton === false ? 'new' : 'smart'), source })
+      : tabs.activate(holding);
   if (opened.status === 'done') {
     page.opened?.(tabs, opened.id);
   }

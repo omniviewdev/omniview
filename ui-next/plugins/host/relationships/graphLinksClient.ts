@@ -11,7 +11,10 @@ import type { GraphHistoryInstant } from '@omniviewdev/runtime/models';
 const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService';
 
 /** The connection whose keys the window asks to be listed again: the types of it that no source of updates keeps current (the polled ones). */
-export type RefreshLinksRequest = { readonly pluginID: string; readonly route: { readonly connection: string } };
+export type RefreshLinksRequest = {
+  readonly pluginID: string;
+  readonly route: { readonly connection: string };
+};
 
 /**
  * What a request to list again did: `started`, a list was asked for; `joined`, a list is under way and the request is one with it; `refused`, the connection was asked to list less than an interval ago, so nothing was asked and `retryAt` says when it may be; `none`,
@@ -20,7 +23,10 @@ export type RefreshLinksRequest = { readonly pluginID: string; readonly route: {
 export type RefreshOutcome = 'started' | 'joined' | 'refused' | 'none';
 
 /** What a request to list again answers. It says nothing of what the host holds of the keys of the connection: the change that a list makes when it lands is told as any change of what a window reads is. */
-export type RefreshLinksResult = { readonly outcome: RefreshOutcome; readonly retryAt: GraphHistoryInstant };
+export type RefreshLinksResult = {
+  readonly outcome: RefreshOutcome;
+  readonly retryAt: GraphHistoryInstant;
+};
 
 /** Asks a connection to list again the keys that nothing keeps current. It never waits for a list. */
 export function refreshLinks(request: RefreshLinksRequest): Cancellable<RefreshLinksResult> {

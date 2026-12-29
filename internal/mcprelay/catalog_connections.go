@@ -28,6 +28,7 @@ const (
 	allowedConnectionAction = "connection-action"
 
 	noteConnectionsUnread  = "The connections of some plugins could not be read. Ask again for more."
+	noteConnectionsReading = "Some plugins are still reading their connections. Ask again for more."
 	noteConnectionsRefused = "The connections of a plugin are left out: listing them needs the person's yes, which was not given."
 	connectionsArgsRefused = codeInvalidRequest + ": the arguments of the list cannot be read."
 )
@@ -267,6 +268,18 @@ func (a *catalogAccess) allowedOn(route connectionTools, connection string, conn
 	return allowed
 }
 
+// holders are the plugins that hold the connections of the routes whose list is read and passes said, those of only where it
+// names a plugin.
+func (a *catalogAccess) holders(only string, said func(plugin string) bool) []string {
+	var out []string
+	for route, tools := range a.connectionRoutes(only) {
+		if a.readsList(route, tools) && said(route.plugin) {
+			out = append(out, cmp.Or(route.owner, route.plugin))
+		}
+	}
+	return out
+}
+
 // catalogConnections are the rows of the connections that the agent may use, those of only where it names a plugin. ctx is
 // of the agent's session, under which the host's lists are read; no connection is started and no plugin is asked. complete
 // is false where a list could not be read.
@@ -418,6 +431,10 @@ func (r *Relay) listCatalogConnections(request context.Context, req *mcp.CallToo
 		for _, plugin := range view.listsAsked(args.Plugin) {
 			refused = !r.ask(request, req, view, sayGate{plugin: plugin, connection: ""}) || refused
 		}
+		// Asked before the rows are read: a list that comes in between is then said to have been still to come.
+		reading := r.stillReading(session, view.holders(args.Plugin, func(plugin string) bool {
+			return view.may(sayGate{plugin: plugin, connection: ""})
+		})...)
 		rows, notOffered, complete := r.catalogConnections(session, view, r.builder.Snapshot().Inventory.Connected, args.Plugin)
 		var stopped stoppedList
 		if r.notRunning != nil {
@@ -429,6 +446,8 @@ func (r *Relay) listCatalogConnections(request context.Context, req *mcp.CallToo
 			note = noteReading
 		case !complete:
 			note = noteConnectionsUnread
+		case reading:
+			note = noteConnectionsReading
 		case refused:
 			note = noteConnectionsRefused
 		}

@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
-import { MAX_CONCURRENT_LOADS, PluginStore, type HostRetry, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
+import {
+  MAX_CONCURRENT_LOADS,
+  PluginStore,
+  type HostRetry,
+  type LoaderDeps,
+  type PluginDescriptor,
+  type PluginEntry,
+} from './pluginStore';
 
 // A plugin whose load failed (PU2, findings PU1-01 and PU1-02): the host says so in a code (`plugin/unloaded` with the cause `failed` or `timeout`, `lifecycle.ts`), and the store shows the plugin as a failed entry with the host's own
 // sentence for it, in the same kind as a plugin that crashed or is reloading (`unloaded`). Its Retry is the host's: the store asks the host to start the plugin again (`HostRetry`), says it is starting again for as long as the
@@ -9,14 +16,19 @@ import { MAX_CONCURRENT_LOADS, PluginStore, type HostRetry, type LoaderDeps, typ
 
 const descriptor = (id: string): PluginDescriptor => ({ id, name: `Plugin ${id}` });
 const good = () => ({ [CONTRIBUTION_EXPORT_V1]: acme() });
-const entry = (store: PluginStore, id: string): PluginEntry | undefined => store.getSnapshot().find((candidate) => candidate.id === id);
+const entry = (store: PluginStore, id: string): PluginEntry | undefined =>
+  store.getSnapshot().find((candidate) => candidate.id === id);
 
-const COULD_NOT_START = 'The plugin could not start, so its pages can\'t load data.';
-const TOOK_TOO_LONG = 'The plugin took too long to start, so its pages can\'t load data.';
+const COULD_NOT_START = "The plugin could not start, so its pages can't load data.";
+const TOOK_TOO_LONG = "The plugin took too long to start, so its pages can't load data.";
 const STARTING = 'The plugin is starting again. The page opens when it is ready.';
-const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t load data.';
+const CRASHED = "The plugin process stopped unexpectedly, so its pages can't load data.";
 
-type Loader = LoaderDeps & { readonly cleared: string[]; readonly logged: Array<{ message: string; detail: unknown }>; reads: number };
+type Loader = LoaderDeps & {
+  readonly cleared: string[];
+  readonly logged: Array<{ message: string; detail: unknown }>;
+  reads: number;
+};
 
 /** The loader of a store: what its bundles answer is `read`, and what it was asked is counted. */
 function loader(read: (id: string) => Promise<unknown> = async () => good()): Loader {
@@ -48,16 +60,22 @@ async function ready(retryHost: HostRetry = async () => true) {
   return { store, reading, asked };
 }
 
-const phases = (store: PluginStore): string[] => store.getSnapshot().map((candidate) => `${candidate.id}:${candidate.phase}`);
+const phases = (store: PluginStore): string[] =>
+  store.getSnapshot().map((candidate) => `${candidate.id}:${candidate.phase}`);
 
 describe('a load the host says failed', () => {
-  it('keeps the plugin as a failed entry that says it could not start, in the host\'s words', async () => {
+  it("keeps the plugin as a failed entry that says it could not start, in the host's words", async () => {
     const { store } = await ready();
     const other = entry(store, 'other');
 
     store.unload('acme', 'failed');
 
-    expect(entry(store, 'acme')).toEqual({ id: 'acme', name: 'Plugin acme', phase: 'failed', failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START } });
+    expect(entry(store, 'acme')).toEqual({
+      id: 'acme',
+      name: 'Plugin acme',
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START },
+    });
     expect(entry(store, 'other')).toBe(other);
   });
 
@@ -66,18 +84,31 @@ describe('a load the host says failed', () => {
 
     store.unload('acme', 'timeout');
 
-    expect(entry(store, 'acme')).toEqual({ id: 'acme', name: 'Plugin acme', phase: 'failed', failure: { kind: 'unloaded', cause: 'timeout', message: TOOK_TOO_LONG } });
+    expect(entry(store, 'acme')).toEqual({
+      id: 'acme',
+      name: 'Plugin acme',
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'timeout', message: TOOK_TOO_LONG },
+    });
   });
 
-  it.each(['failed', 'timeout'] as const)('ends the reload that was under way when it is told %s: the plugin is not starting again any more', async (cause) => {
-    const { store } = await ready();
-    store.unload('acme', 'reloaded');
-    expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'reloaded', message: STARTING } });
+  it.each(['failed', 'timeout'] as const)(
+    'ends the reload that was under way when it is told %s: the plugin is not starting again any more',
+    async (cause) => {
+      const { store } = await ready();
+      store.unload('acme', 'reloaded');
+      expect(entry(store, 'acme')).toMatchObject({
+        failure: { cause: 'reloaded', message: STARTING },
+      });
 
-    store.unload('acme', cause);
+      store.unload('acme', cause);
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause } });
-  });
+      expect(entry(store, 'acme')).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'unloaded', cause },
+      });
+    },
+  );
 
   it('leaves a plugin that crashed as it is: the recovery of a crash fails to start it again, however often, and the plugin still stopped unexpectedly', async () => {
     const { store } = await ready();
@@ -95,14 +126,20 @@ describe('a load the host says failed', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it.each(['failed', 'timeout'] as const)('is starting again when the host reloads a plugin that had failed (%s): a new attempt, not the last one\'s end', async (held) => {
-    const { store } = await ready();
-    store.unload('acme', held);
+  it.each(['failed', 'timeout'] as const)(
+    "is starting again when the host reloads a plugin that had failed (%s): a new attempt, not the last one's end",
+    async (held) => {
+      const { store } = await ready();
+      store.unload('acme', held);
 
-    store.unload('acme', 'reloaded');
+      store.unload('acme', 'reloaded');
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'reloaded', message: STARTING } });
-  });
+      expect(entry(store, 'acme')).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'unloaded', cause: 'reloaded', message: STARTING },
+      });
+    },
+  );
 
   it('replaces the last failure with the next: the host says what each attempt came to', async () => {
     const { store } = await ready();
@@ -110,12 +147,16 @@ describe('a load the host says failed', () => {
 
     store.unload('acme', 'timeout');
 
-    expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'timeout', message: TOOK_TOO_LONG } });
+    expect(entry(store, 'acme')).toMatchObject({
+      failure: { cause: 'timeout', message: TOOK_TOO_LONG },
+    });
   });
 
   it('shows a plugin that was ready, or loading, or whose interface failed on its own, as failed: what the host says of the plugin is the latest news', async () => {
     const answer = Promise.withResolvers<unknown>();
-    const reading = loader(async (id) => (id === 'broken' ? Promise.reject(new Error('boom')) : id === 'slow' ? answer.promise : good()));
+    const reading = loader(async (id) =>
+      id === 'broken' ? Promise.reject(new Error('boom')) : id === 'slow' ? answer.promise : good(),
+    );
     const store = new PluginStore(reading, MAX_CONCURRENT_LOADS, async () => true);
     await store.load(descriptor('acme'));
     await store.load(descriptor('broken'));
@@ -128,14 +169,21 @@ describe('a load the host says failed', () => {
     answer.resolve(good());
     await slow;
 
-    expect(store.getSnapshot().map((candidate) => [candidate.id, candidate.phase === 'failed' ? candidate.failure : candidate.phase])).toEqual([
+    expect(
+      store
+        .getSnapshot()
+        .map((candidate) => [
+          candidate.id,
+          candidate.phase === 'failed' ? candidate.failure : candidate.phase,
+        ]),
+    ).toEqual([
       ['acme', { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START }],
       ['broken', { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START }],
       ['slow', { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START }],
     ]);
   });
 
-  it('drops the plugin\'s modules, and has nothing to do for a plugin it has no entry for', async () => {
+  it("drops the plugin's modules, and has nothing to do for a plugin it has no entry for", async () => {
     const { store, reading } = await ready();
     const before = store.getSnapshot();
     const listener = vi.fn();
@@ -151,20 +199,26 @@ describe('a load the host says failed', () => {
 });
 
 describe('the Retry of a plugin the host says is gone', () => {
-  it.each(['failed', 'timeout', 'crashed'] as const)('asks the host (and only the host) to start the plugin again, once, and says it is starting again at once: %s', async (cause) => {
-    const answer = Promise.withResolvers<boolean>();
-    const { store, asked, reading } = await ready(async () => answer.promise);
-    store.unload('acme', cause);
-    const reads = reading.reads;
+  it.each(['failed', 'timeout', 'crashed'] as const)(
+    'asks the host (and only the host) to start the plugin again, once, and says it is starting again at once: %s',
+    async (cause) => {
+      const answer = Promise.withResolvers<boolean>();
+      const { store, asked, reading } = await ready(async () => answer.promise);
+      store.unload('acme', cause);
+      const reads = reading.reads;
 
-    const retrying = store.retry(descriptor('acme'));
+      const retrying = store.retry(descriptor('acme'));
 
-    expect(asked).toHaveBeenCalledExactlyOnceWith('acme');
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'reloaded', message: STARTING } });
-    expect(reading.reads).toBe(reads);
-    answer.resolve(true);
-    await retrying;
-  });
+      expect(asked).toHaveBeenCalledExactlyOnceWith('acme');
+      expect(entry(store, 'acme')).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'unloaded', cause: 'reloaded', message: STARTING },
+      });
+      expect(reading.reads).toBe(reads);
+      answer.resolve(true);
+      await retrying;
+    },
+  );
 
   it('asks the host once for two presses of the Retry in a row: a plugin the host is already starting again is not asked twice', async () => {
     const answer = Promise.withResolvers<boolean>();
@@ -210,19 +264,29 @@ describe('the Retry of a plugin the host says is gone', () => {
 
     await store.retry(descriptor('acme'));
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START },
+    });
   });
 
-  it('is a failed entry again when the host\'s call fails, whatever its words: they are the log\'s and never the entry\'s', async () => {
-    const { store, reading } = await ready(async () => Promise.reject(new Error('panic at /Users/me/.omniview/plugins/acme: token=abc123')));
+  it("is a failed entry again when the host's call fails, whatever its words: they are the log's and never the entry's", async () => {
+    const { store, reading } = await ready(async () =>
+      Promise.reject(new Error('panic at /Users/me/.omniview/plugins/acme: token=abc123')),
+    );
     store.unload('acme', 'timeout');
 
     await store.retry(descriptor('acme'));
 
     const failed = entry(store, 'acme');
-    expect(failed).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START } });
+    expect(failed).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START },
+    });
     expect(JSON.stringify(failed)).not.toMatch(/abc123|Users/);
-    expect(reading.logged.map((line) => line.message)).toEqual(['plugin "acme" did not start again']);
+    expect(reading.logged.map((line) => line.message)).toEqual([
+      'plugin "acme" did not start again',
+    ]);
   });
 
   it('ends in what the host says when it says it before its call answers: the cause it names stands, and the failure of the call that follows changes nothing', async () => {
@@ -234,7 +298,9 @@ describe('the Retry of a plugin the host says is gone', () => {
     store.unload('acme', 'reloaded');
     expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'reloaded' } });
     store.unload('acme', 'timeout');
-    expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'timeout', message: TOOK_TOO_LONG } });
+    expect(entry(store, 'acme')).toMatchObject({
+      failure: { cause: 'timeout', message: TOOK_TOO_LONG },
+    });
     const settled = store.getSnapshot();
     answer.reject(new Error('the host said no'));
     await retrying;
@@ -264,7 +330,7 @@ describe('the Retry of a plugin the host says is gone', () => {
     expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { cause: 'failed' } });
   });
 
-  it('reads the bundle again, and does not ask the host, for a plugin whose interface failed on its own: nothing is wrong with the plugin\'s process', async () => {
+  it("reads the bundle again, and does not ask the host, for a plugin whose interface failed on its own: nothing is wrong with the plugin's process", async () => {
     let broken = true;
     const reading = loader(async () => (broken ? Promise.reject(new Error('boom')) : good()));
     const asked = vi.fn(async () => true);
@@ -343,9 +409,15 @@ describe('a plugin that fails to load, is retried, fails and is retried again', 
       outcome = outcomes[cycle % outcomes.length] ?? 'failed';
       const before = listener.mock.calls.length;
       const retrying = store.retry(descriptor('acme'));
-      expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { cause: 'reloaded' } });
+      expect(entry(store, 'acme')).toMatchObject({
+        phase: 'failed',
+        failure: { cause: 'reloaded' },
+      });
       await retrying;
-      expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: outcome === 'timeout' ? 'timeout' : 'failed' } });
+      expect(entry(store, 'acme')).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'unloaded', cause: outcome === 'timeout' ? 'timeout' : 'failed' },
+      });
       expect(store.getSnapshot()).toHaveLength(2);
       changes.push(listener.mock.calls.length - before);
     }
@@ -372,14 +444,19 @@ describe('a plugin that fails to load, is retried, fails and is retried again', 
 // not open, so the inventory says it, and the store shows the plugin as a failed entry from the first, with the host's sentence and the Retry that asks the host; there is no interface to read until the plugin runs.
 
 describe('a plugin the host holds as failed', () => {
-  it('is a failed entry from the first, with the host\'s sentence, and its interface is not read', async () => {
+  it("is a failed entry from the first, with the host's sentence, and its interface is not read", async () => {
     const reading = loader();
     const store = new PluginStore(reading, MAX_CONCURRENT_LOADS, async () => true);
 
     await store.load({ id: 'acme', name: 'Plugin acme', failed: true });
     await store.load(descriptor('other'));
 
-    expect(entry(store, 'acme')).toEqual({ id: 'acme', name: 'Plugin acme', phase: 'failed', failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START } });
+    expect(entry(store, 'acme')).toEqual({
+      id: 'acme',
+      name: 'Plugin acme',
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'failed', message: COULD_NOT_START },
+    });
     expect(entry(store, 'other')).toMatchObject({ phase: 'ready' });
     expect(reading.reads).toBe(1);
   });

@@ -21,7 +21,11 @@ function ownData(value: unknown, name: string): unknown {
 }
 
 /** `named` hears the plugin id that each call said of itself, when it said one. */
-export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said: unknown) => void = () => undefined) {
+export function boundCalls(
+  plugin: string,
+  runtime: typeof Runtime,
+  named: (said: unknown) => void = () => undefined,
+) {
   const hearing = <Held>(options: Held, member: string): Held => {
     named(ownData(options, member));
     return options;
@@ -39,29 +43,38 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
   const signalEvents = boundTo(plugin, runtime.useSignalEvents);
   return {
     // Bound hooks read the bound plugin's subjects whatever a subject says (`useSignalQuery`), so the caller's values are handed on as they are and read once, without their getters.
-    useSignalCatalog: subject => {
+    useSignalCatalog: (subject) => {
       named(ownData(subject, 'pluginId'));
       return signalCatalog(subject);
     },
-    useSignalQuery: options => {
+    useSignalQuery: (options) => {
       named(ownData(ownData(ownData(options, 'subjects'), '0'), 'pluginId'));
       return signalQuery(options);
     },
-    useConnectionReadiness: options => readiness({ ...hearing(options, 'pluginID'), pluginID: plugin }),
-    useConnectionMetadata: options => metadata({ ...hearing(options, 'pluginID'), pluginID: plugin }),
-    useConnections: options => connections({ ...hearing(options, 'plugin'), plugin }),
-    useResourceTypes: options => resourceTypes({ ...hearing(options, 'pluginID'), pluginID: plugin }),
-    useResolvedResourceTarget: options => target({ ...hearing(options, 'pluginID'), pluginID: plugin }),
+    useConnectionReadiness: (options) =>
+      readiness({ ...hearing(options, 'pluginID'), pluginID: plugin }),
+    useConnectionMetadata: (options) =>
+      metadata({ ...hearing(options, 'pluginID'), pluginID: plugin }),
+    useConnections: (options) => connections({ ...hearing(options, 'plugin'), plugin }),
+    useResourceTypes: (options) =>
+      resourceTypes({ ...hearing(options, 'pluginID'), pluginID: plugin }),
+    useResolvedResourceTarget: (options) =>
+      target({ ...hearing(options, 'pluginID'), pluginID: plugin }),
     // The plugin of a binding is the bound one, whatever the binding names: `useBinding` writes it.
-    useBinding: ((asked, projection) => binding(hearing(asked, 'plugin'), projection)) as typeof Runtime.useBinding,
-    useTableSignalDemand: options => signalDemand({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
-    useSignalEvents: options => {
+    useBinding: ((asked, projection) =>
+      binding(hearing(asked, 'plugin'), projection)) as typeof Runtime.useBinding,
+    useTableSignalDemand: (options) =>
+      signalDemand({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
+    useSignalEvents: (options) => {
       named(ownData(ownData(options, 'subject'), 'pluginId'));
       return signalEvents(options);
     },
     // oxlint-disable-next-line typescript/promise-function-async -- the entry's own promise is the answer, and a call that throws throws
-    listConnections: options => runtime.listConnections({ ...hearing(options, 'plugin'), plugin }),
-    openLogSession: (request, options) => runtime.openLogSession({ ...hearing(request, 'plugin'), plugin }, options),
-    openSignalLogs: (request, options) => runtime.openSignalLogs({ ...hearing(request, 'plugin'), plugin }, options),
+    listConnections: (options) =>
+      runtime.listConnections({ ...hearing(options, 'plugin'), plugin }),
+    openLogSession: (request, options) =>
+      runtime.openLogSession({ ...hearing(request, 'plugin'), plugin }, options),
+    openSignalLogs: (request, options) =>
+      runtime.openSignalLogs({ ...hearing(request, 'plugin'), plugin }, options),
   } satisfies Partial<typeof Runtime>;
 }

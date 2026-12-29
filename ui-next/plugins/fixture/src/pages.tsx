@@ -1,7 +1,12 @@
 import { Text, useTheme, type DataTableColumn } from '@omniviewdev/kit';
 import { useConnections } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
-import type { ContextV1, ListPageV1, ListPageViewV1, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  ListPageV1,
+  ListPageViewV1,
+  ListSource,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { ItemLink } from './detail';
 import styles from './fixture.module.css';
 import { ITEMS, type Item } from './items';
@@ -22,7 +27,11 @@ function ThemeCell() {
   const { activeTheme } = useTheme();
   const outline = usePluginRole(FIXTURE_PLUGIN_ID, OUTLINE_ROLE);
   return (
-    <span className={styles.theme} style={{ '--_theme-outline': outline?.color }} data-fixture="theme">
+    <span
+      className={styles.theme}
+      style={{ '--_theme-outline': outline?.color }}
+      data-fixture="theme"
+    >
       <Text>{activeTheme.name}</Text>
     </span>
   );
@@ -37,27 +46,60 @@ function ConnectionsCell() {
   const { connections } = useConnections({ plugin: 'fixture-a-ok' });
   return (
     <span data-fixture="connections">
-      <Text>{connections.isSuccess ? `${String(connections.data.length)} connections` : 'reading'}</Text>
+      <Text>
+        {connections.isSuccess ? `${String(connections.data.length)} connections` : 'reading'}
+      </Text>
     </span>
   );
 }
 
 function StalledStatus({ children }: { readonly children: string }) {
   const role = usePluginRole(FIXTURE_PLUGIN_ID, STALLED_ROLE);
-  return <Status role="error" refinement={role?.refinement} data-fixture="refined-status">{children}</Status>;
+  return (
+    <Status role="error" refinement={role?.refinement} data-fixture="refined-status">
+      {children}
+    </Status>
+  );
 }
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
-  { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <ItemLink name={row.name} group={row.group} />, sortKey: (row) => row.name },
-  { id: 'group', header: 'Group', fit: 'fixed', width: 96, cell: (row) => <Text tone="muted">{row.group}</Text>, sortKey: (row) => row.group },
   {
-    id: 'opens', header: 'Opens as', fit: 'fixed', width: 96,
-    cell: (row) => row.mode === 'failing'
-      ? <StalledStatus>{row.opens}</StalledStatus>
-      : <Text tone="muted">{row.opens}</Text>,
+    id: 'name',
+    header: 'Name',
+    fit: 'flex',
+    width: 160,
+    text: (row) => row.name,
+    cell: (row) => <ItemLink name={row.name} group={row.group} />,
+    sortKey: (row) => row.name,
+  },
+  {
+    id: 'group',
+    header: 'Group',
+    fit: 'fixed',
+    width: 96,
+    cell: (row) => <Text tone="muted">{row.group}</Text>,
+    sortKey: (row) => row.group,
+  },
+  {
+    id: 'opens',
+    header: 'Opens as',
+    fit: 'fixed',
+    width: 96,
+    cell: (row) =>
+      row.mode === 'failing' ? (
+        <StalledStatus>{row.opens}</StalledStatus>
+      ) : (
+        <Text tone="muted">{row.opens}</Text>
+      ),
   },
   { id: 'theme', header: 'Theme', fit: 'fixed', width: 120, cell: () => <ThemeCell /> },
-  { id: 'connections', header: 'Connections', fit: 'fixed', width: 140, cell: () => <ConnectionsCell /> },
+  {
+    id: 'connections',
+    header: 'Connections',
+    fit: 'fixed',
+    width: 140,
+    cell: () => <ConnectionsCell />,
+  },
 ];
 
 const itemsFrame = (context: ContextV1): ListPageViewV1<Item>['frame'] => ({
@@ -108,6 +150,13 @@ function useCrash(): ListPageViewV1<Item> {
 
 export const crashPage = {
   kind: 'list',
-  definition: { title: 'Crash', nouns: { one: 'Crash', other: 'Crashes' }, columns: COLUMNS, lines: 1, getRowKey: (row) => row.id, searchText: (row) => row.name },
+  definition: {
+    title: 'Crash',
+    nouns: { one: 'Crash', other: 'Crashes' },
+    columns: COLUMNS,
+    lines: 1,
+    getRowKey: (row) => row.id,
+    searchText: (row) => row.name,
+  },
   usePage: useCrash,
 } satisfies ListPageV1<Item>;

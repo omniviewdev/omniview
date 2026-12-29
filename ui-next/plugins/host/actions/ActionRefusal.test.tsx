@@ -10,8 +10,16 @@ import { createActionRunner, triggerAction } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
 
-const native = vi.hoisted(() => ({ previewAction: vi.fn(), callHostAction: vi.fn(), startResourceAction: vi.fn(), StreamAction: vi.fn() }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+const native = vi.hoisted(() => ({
+  previewAction: vi.fn(),
+  callHostAction: vi.fn(),
+  startResourceAction: vi.fn(),
+  StreamAction: vi.fn(),
+}));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  ...native,
+}));
 
 // The part that draws a dialog is loaded before the tests: what they time is the dialog, not the loading of the part.
 beforeAll(async () => {
@@ -24,34 +32,84 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const resize: ActionDescriptor = {
-  id: 'resize', label: 'Resize', description: '', icon: '', scope: 'plugin', streaming: false, effect: 'write', preview: 'dryRun',
+  id: 'resize',
+  label: 'Resize',
+  description: '',
+  icon: '',
+  scope: 'plugin',
+  streaming: false,
+  effect: 'write',
+  preview: 'dryRun',
   paramsSchema: {
-    type: 'object', additionalProperties: false, required: ['copies'],
+    type: 'object',
+    additionalProperties: false,
+    required: ['copies'],
     properties: {
       copies: { type: 'integer' },
-      options: { type: 'object', additionalProperties: false, properties: { note: { type: 'string' } } },
+      options: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { note: { type: 'string' } },
+      },
       nothing: { type: 'object', additionalProperties: false },
     },
   },
 };
 const lookup: ActionDescriptor = {
-  id: 'lookup', label: 'Look up', description: '', icon: '', scope: 'plugin', streaming: false, effect: 'read',
-  paramsSchema: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' } } },
+  id: 'lookup',
+  label: 'Look up',
+  description: '',
+  icon: '',
+  scope: 'plugin',
+  streaming: false,
+  effect: 'read',
+  paramsSchema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name'],
+    properties: { name: { type: 'string' } },
+  },
 };
 
 /** What the host's binding sends for a refused input: the public problem as the error's JSON. */
-const refused = (fields: Record<string, string>, code = 'INVALID_REQUEST') => new Error(JSON.stringify({
-  type: 'omniview:validation', title: 'Invalid request', status: 400, code, detail: 'The request is invalid.', fields,
-}));
+const refused = (fields: Record<string, string>, code = 'INVALID_REQUEST') =>
+  new Error(
+    JSON.stringify({
+      type: 'omniview:validation',
+      title: 'Invalid request',
+      status: 400,
+      code,
+      detail: 'The request is invalid.',
+      fields,
+    }),
+  );
 
 async function open(descriptor: ActionDescriptor) {
-  const item: ActionItemV1 = { ref: { action: descriptor.id, target: { pluginID: 'fixture', route: { connection: '' } } }, descriptor };
+  const item: ActionItemV1 = {
+    ref: { action: descriptor.id, target: { pluginID: 'fixture', route: { connection: '' } } },
+    descriptor,
+  };
   const store: ActionStore = {
-    current: () => true, subscribe: () => () => undefined,
-    snapshot: () => 0, items: () => [], retain: () => () => undefined,
-    invalidate: () => undefined, reread: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
-    catalogToken: () => undefined, dispose: () => undefined,
-    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    current: () => true,
+    subscribe: () => () => undefined,
+    snapshot: () => 0,
+    items: () => [],
+    retain: () => () => undefined,
+    invalidate: () => undefined,
+    reread: () => undefined,
+    refreshAfterReset: vi.fn(),
+    retryFailedDiscovery: () => undefined,
+    catalogToken: () => undefined,
+    dispose: () => undefined,
+    instanceDescriptors: () => [],
+    typeCatalog: () => ({ state: 'unread', declared: new Map() }),
+    typeLoad: () => undefined,
+    registerBuiltinDelete: () => undefined,
+    readHost: () => undefined,
+    retryHost: () => undefined,
+    hostState: () => 'ready',
+    hostItems: () => [],
+    hostEntry: () => undefined,
     requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
@@ -60,14 +118,24 @@ async function open(descriptor: ActionDescriptor) {
   await act(async () => {
     triggerAction(runner, item);
   });
-  return { store, user: userEvent.setup(), form: () => screen.getByRole('dialog', { name: descriptor.label }) };
+  return {
+    store,
+    user: userEvent.setup(),
+    form: () => screen.getByRole('dialog', { name: descriptor.label }),
+  };
 }
 
 it('marks the drawn fields a refused preview names, counts the places it does not draw, and moves neither a value nor the focus', async () => {
-  native.previewAction.mockRejectedValue(refused({
-    '/copies': '<b>Too many.</b>', '/options/note': 'Say why.',
-    '/secret-elsewhere': 'x', '/copies/0': 'x', '/nothing': 'x', '/options/note/deeper': 'x',
-  }));
+  native.previewAction.mockRejectedValue(
+    refused({
+      '/copies': '<b>Too many.</b>',
+      '/options/note': 'Say why.',
+      '/secret-elsewhere': 'x',
+      '/copies/0': 'x',
+      '/nothing': 'x',
+      '/options/note/deeper': 'x',
+    }),
+  );
   const { user, form } = await open(resize);
   await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '40');
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
@@ -76,8 +144,12 @@ it('marks the drawn fields a refused preview names, counts the places it does no
   expect(copies).toHaveAttribute('aria-invalid', 'true');
   expect(copies).toHaveAccessibleDescription('Error:Fixture Tools says: “<b>Too many.</b>”');
   expect(copies).toHaveValue('40');
-  expect(within(form()).getByRole('textbox', { name: 'Note' })).toHaveAccessibleDescription('Error:Fixture Tools says: “Say why.”');
-  expect(within(form()).getByText(/4 further problems from the plugin match no field here\./)).toBeInTheDocument();
+  expect(within(form()).getByRole('textbox', { name: 'Note' })).toHaveAccessibleDescription(
+    'Error:Fixture Tools says: “Say why.”',
+  );
+  expect(
+    within(form()).getByText(/4 further problems from the plugin match no field here\./),
+  ).toBeInTheDocument();
   expect(form().textContent).not.toMatch(/secret-elsewhere|copies\/0|\/nothing|deeper/);
   expect(form().querySelector('b')).toBeNull();
   // The focus goes where any answer to a preview takes it, not to a field the plugin named.
@@ -90,7 +162,9 @@ it('marks the drawn fields a refused preview names, counts the places it does no
 });
 
 it('opens the form again with what was typed when a run that answers the window refuses fields, and runs the corrected input', async () => {
-  native.callHostAction.mockRejectedValueOnce(refused({ '/name': 'Use lower case.' })).mockResolvedValueOnce(undefined);
+  native.callHostAction
+    .mockRejectedValueOnce(refused({ '/name': 'Use lower case.' }))
+    .mockResolvedValueOnce(undefined);
   const { user, form } = await open(lookup);
   await user.type(within(form()).getByRole('textbox', { name: 'Name' }), 'Loud');
 
@@ -106,7 +180,10 @@ it('opens the form again with what was typed when a run that answers the window 
   await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(native.callHostAction).toHaveBeenCalledTimes(2);
-  expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({ kind: 'map', value: { name: { kind: 'string', value: 'quiet' } } });
+  expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({
+    kind: 'map',
+    value: { name: { kind: 'string', value: 'quiet' } },
+  });
   expect(await screen.findByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
 });
 
@@ -122,7 +199,9 @@ it('refreshes the catalog and says so, and reopens no stale form, when a run tha
   await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(screen.queryByRole('dialog', { name: 'Look up' })).toBeNull();
-  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent('The available actions changed.');
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
+    'The available actions changed.',
+  );
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
 
@@ -133,29 +212,45 @@ it('marks no field of a preview that says the actions changed', async () => {
 
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
 
-  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
 
 it('takes the marks of an earlier preview away when the same input is previewed again and answered', async () => {
-  native.previewAction.mockRejectedValueOnce(refused({ '/copies': 'Busy.', '/gone': 'x' })).mockResolvedValueOnce({ changes: [], warnings: [], blockers: [] });
+  native.previewAction
+    .mockRejectedValueOnce(refused({ '/copies': 'Busy.', '/gone': 'x' }))
+    .mockResolvedValueOnce({ changes: [], warnings: [], blockers: [] });
   const { user, form } = await open(resize);
   await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '4');
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
-  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
 
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
 
   expect(native.previewAction).toHaveBeenCalledTimes(2);
-  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
-  expect(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ })).not.toHaveAttribute('aria-disabled', 'true');
+  expect(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
 });
 
 it('keeps no mark of an earlier preview once the answer for the same input, edited while it ran, is accepted', async () => {
   const answered = Promise.withResolvers<unknown>();
-  native.previewAction.mockRejectedValueOnce(refused({ '/copies': 'Busy.' })).mockReturnValueOnce(answered.promise);
+  native.previewAction
+    .mockRejectedValueOnce(refused({ '/copies': 'Busy.' }))
+    .mockReturnValueOnce(answered.promise);
   const { user, form } = await open(resize);
   await user.type(within(form()).getByRole('spinbutton', { name: 'Copies' }), '4');
   await user.click(within(form()).getByRole('button', { name: 'Preview' }));
@@ -168,7 +263,10 @@ it('keeps no mark of an earlier preview once the answer for the same input, edit
   });
 
   expect(native.previewAction).toHaveBeenCalledTimes(2);
-  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).not.toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
   expect(within(form()).queryByText(/was not accepted/)).toBeNull();
 });
 

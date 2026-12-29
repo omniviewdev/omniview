@@ -1399,7 +1399,18 @@ func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, err
 	return args, nil
 }
 
+// selectToolConnection is the connection that a call runs on, or why it is refused.
 func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
+	// Asked before the choice, as for the lists: a list that comes in between is then said to have been still to come.
+	reading := tool.Scope == ScopeConnection && r.stillReading(ctx, cmp.Or(tool.ConnectionOwner, tool.PluginID))
+	id, connection, refusal := r.chooseToolConnection(ctx, tool, args, as)
+	if refusal != "" && reading {
+		return "", nil, refusalStillReading
+	}
+	return id, connection, refusal
+}
+
+func (r *Relay) chooseToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
 	r.mu.Lock()
 	cfg := r.cfg
 	var allowed []string
@@ -1709,10 +1720,6 @@ func (r *Relay) askedName(ctx context.Context, t ToolInfo, connection sdktypes.C
 // owner; on an own row, the tools that borrow nothing. A connection the person blocked, or that is not lent, is no row, and changes
 // no other row.
 func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*mcp.CallToolResult, error) {
-	own, err := r.connections.ListConnections(ctx, t.PluginID)
-	if err != nil {
-		return nil, err
-	}
 	r.mu.Lock()
 	catalog := r.catalog
 	listed := make(map[string]bool, len(r.registered))
@@ -1727,6 +1734,12 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 		}
 	}
 	owners := slices.Sorted(maps.Keys(borrowedFrom))
+	// Asked before the rows are read, as for the catalog's list.
+	reading := r.stillReading(ctx, append(owners, t.PluginID)...)
+	own, err := r.connections.ListConnections(ctx, t.PluginID)
+	if err != nil {
+		return nil, err
+	}
 
 	type row struct {
 		owner      string
@@ -1748,6 +1761,11 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 			}
 			rows = append(rows, row{owner: owner, connection: connection})
 		}
+	}
+
+	// No row says nothing of a plugin whose first list has not come.
+	if len(rows) == 0 && reading {
+		return errorResult(refusalStillReading), nil
 	}
 
 	listings := make([]connectionListing, 0, len(rows))

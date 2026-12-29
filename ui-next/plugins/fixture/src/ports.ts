@@ -28,7 +28,8 @@ export const AGAIN_LABEL = 'Forward the same port again';
 
 /** What the page says where it cannot forward, and why: a host that has no handle to forward with (an older host, or a window with no port-forward service), and a page that is open in no connection, which the host gives no handle for. */
 export const NO_PORTS_WORDS = 'This version of the app cannot forward ports.';
-export const NO_CONNECTION_WORDS = 'This page is open in no connection, so it cannot forward ports.';
+export const NO_CONNECTION_WORDS =
+  'This page is open in no connection, so it cannot forward ports.';
 /** What the page says, where it can forward, of the two buttons that need a forward the host has answered: there is none yet. */
 export const NO_FORWARD_WORDS = 'No forward was started on this page yet.';
 /** What the page says, where it can forward and has a forward, of the two buttons that were not pressed while the host answers the one that was: one call is under way at a time. */
@@ -53,7 +54,9 @@ export const LAPSE_MS = 6000;
 export const LAPSE_WORDS = 'Asking in 6 seconds, after the action has lapsed.';
 
 /** The request the buttons make: the one resource and its port. It names no local port, so the host takes a free one (0 is not a way to say so: the host refuses it), unless it is given one: the port of a forward that was answered, asked for again. It is a new object each time. */
-export const forwardRequest = (localPort: number | undefined = undefined): PortForwardRequestV1 => ({
+export const forwardRequest = (
+  localPort: number | undefined = undefined,
+): PortForwardRequestV1 => ({
   resourceId: TARGET_ID,
   resourceKey: TARGET_RESOURCE_KEY,
   remotePort: TARGET_PORT,
@@ -61,10 +64,20 @@ export const forwardRequest = (localPort: number | undefined = undefined): PortF
 });
 
 /** The request of the third button: the first button's, with an id of `LONG_ID_LENGTH` characters. The id is made when the request is, so a page that is never pressed holds none of it. It is a new object each time. */
-export const longIdRequest = (): PortForwardRequestV1 => ({ ...forwardRequest(), resourceId: 'x'.repeat(LONG_ID_LENGTH) });
+export const longIdRequest = (): PortForwardRequestV1 => ({
+  ...forwardRequest(),
+  resourceId: 'x'.repeat(LONG_ID_LENGTH),
+});
 
 /** Which of the seven buttons a call is of. */
-export type ForwardAction = 'forward' | 'stop' | 'again' | 'many' | 'stop-all' | 'long-id' | 'lapsed';
+export type ForwardAction =
+  | 'forward'
+  | 'stop'
+  | 'again'
+  | 'many'
+  | 'stop-all'
+  | 'long-id'
+  | 'lapsed';
 
 /** What the page says of the calls that were asked at once: how many, how many started, how many were refused by each code (in the order each was first seen), the limit the first refusal that has one carries and the first refusal's words. */
 export type AskedOutcome = {
@@ -85,7 +98,12 @@ export type ForwardOutcome =
   | { readonly kind: 'idle' }
   | { readonly kind: 'pending'; readonly action: ForwardAction }
   | { readonly kind: 'waiting' }
-  | { readonly kind: 'started'; readonly sessionId: string; readonly localHost: string; readonly localPort: number }
+  | {
+      readonly kind: 'started';
+      readonly sessionId: string;
+      readonly localHost: string;
+      readonly localPort: number;
+    }
   | { readonly kind: 'stopped'; readonly sessionId: string }
   | { readonly kind: 'refused'; readonly code: string; readonly message: string }
   | { readonly kind: 'stop-refused'; readonly code: string; readonly message: string }
@@ -122,7 +140,9 @@ export function outcomeWords(outcome: ForwardOutcome): string | undefined {
     case 'asked':
       return askedWords(outcome);
     case 'stopped-all':
-      return outcome.stopped === outcome.of ? `Stopped ${outcome.of} forwards.` : `Stopped ${outcome.stopped} of ${outcome.of} forwards; ${outcome.of - outcome.stopped} were refused.`;
+      return outcome.stopped === outcome.of
+        ? `Stopped ${outcome.of} forwards.`
+        : `Stopped ${outcome.stopped} of ${outcome.of} forwards; ${outcome.of - outcome.stopped} were refused.`;
     case 'idle':
     case 'pending':
       return undefined;
@@ -137,11 +157,17 @@ export const START_FALLBACK = 'The host could not start the forward.';
 export const STOP_FALLBACK = 'The host could not stop the forward.';
 
 /** Whether a rejection is the host's own error. It is told by its NAME, `PortForwardError`, because a page cannot import its class. */
-const fromHost = (error: unknown): error is Error => error instanceof Error && error.name === 'PortForwardError';
+const fromHost = (error: unknown): error is Error =>
+  error instanceof Error && error.name === 'PortForwardError';
 
 /** The class the host gave a refusal; any other rejection (an error of another name, a text) has none, and so has one whose `code` is not text. */
 function codeOf(error: unknown): string {
-  if (fromHost(error) && 'code' in error && typeof error.code === 'string' && error.code.trim() !== '') {
+  if (
+    fromHost(error) &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    error.code.trim() !== ''
+  ) {
     return error.code;
   }
 
@@ -150,7 +176,12 @@ function codeOf(error: unknown): string {
 
 /** The number a refusal is about, when the host's own error carries one (`limit` of `PortForwardErrorV1`: the cap a refusal names): a whole number, and nothing for any other rejection. */
 export function limitOf(error: unknown): number | undefined {
-  if (fromHost(error) && 'limit' in error && typeof error.limit === 'number' && Number.isInteger(error.limit)) {
+  if (
+    fromHost(error) &&
+    'limit' in error &&
+    typeof error.limit === 'number' &&
+    Number.isInteger(error.limit)
+  ) {
     return error.limit;
   }
 
@@ -164,7 +195,10 @@ function wordsOf(error: unknown, fallback: string): string {
 }
 
 /** A rejection as the page says it: the class the host gave it (`UNKNOWN` when it gave none) and plain words, which are `fallback` when the rejection has none. Nothing else of it is read: never its JSON. */
-export function refusalOf(error: unknown, fallback: string): { readonly code: string; readonly message: string } {
+export function refusalOf(
+  error: unknown,
+  fallback: string,
+): { readonly code: string; readonly message: string } {
   return { code: codeOf(error), message: wordsOf(error, fallback) };
 }
 
@@ -189,5 +223,13 @@ export function askedOf(results: ReadonlyArray<PromiseSettledResult<unknown>>): 
     said ??= message;
   }
 
-  return { kind: 'asked', asked: results.length, started, refused: results.length - started, codes: [...codes], limit, said };
+  return {
+    kind: 'asked',
+    asked: results.length,
+    started,
+    refused: results.length - started,
+    codes: [...codes],
+    limit,
+    said,
+  };
 }

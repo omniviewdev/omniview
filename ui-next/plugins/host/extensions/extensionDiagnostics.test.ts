@@ -1,11 +1,37 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { ExtensionBinding } from './extensionAuthority';
-import { ExtensionDiagnostics, MAX_RECORDS, MAX_MESSAGE, messageOf, recordKey, SLOW_LOAD_MS, SLOW_RENDER_MS } from './extensionDiagnostics';
+import {
+  ExtensionDiagnostics,
+  MAX_RECORDS,
+  MAX_MESSAGE,
+  messageOf,
+  recordKey,
+  SLOW_LOAD_MS,
+  SLOW_RENDER_MS,
+} from './extensionDiagnostics';
 
 const names = { contributor: 'Peer', offer: 'Broken', owner: 'Owner', point: 'Detail tabs' };
-const binding = (offer = 'peer/broken', point = 'owner/tabs'): ExtensionBinding => ({ point, offer, ownerGeneration: 'owner-one', contributorGeneration: 'peer-one', featureExports: [], viewExports: ['broken'], generation: 1,
-  declaration: { id: 'broken', label: 'Broken', kind: 'view', protocol: 'owner/item@1', fields: {}, requests: [] }, placement: 'detail-tab', fields: [] });
-const record = (diagnostics: ExtensionDiagnostics, b = binding()) => diagnostics.getSnapshot().records.get(recordKey(b));
+const binding = (offer = 'peer/broken', point = 'owner/tabs'): ExtensionBinding => ({
+  point,
+  offer,
+  ownerGeneration: 'owner-one',
+  contributorGeneration: 'peer-one',
+  featureExports: [],
+  viewExports: ['broken'],
+  generation: 1,
+  declaration: {
+    id: 'broken',
+    label: 'Broken',
+    kind: 'view',
+    protocol: 'owner/item@1',
+    fields: {},
+    requests: [],
+  },
+  placement: 'detail-tab',
+  fields: [],
+});
+const record = (diagnostics: ExtensionDiagnostics, b = binding()) =>
+  diagnostics.getSnapshot().records.get(recordKey(b));
 let report: MockInstance<typeof console.error>;
 
 beforeEach(() => {
@@ -20,14 +46,19 @@ describe('failures', () => {
     const diagnostics = new ExtensionDiagnostics(() => names);
     const thrown = new Error('boom');
     diagnostics.failed(binding(), 'render', thrown);
-    expect(record(diagnostics)?.failure).toMatchObject({ stage: 'render', sentence: 'Peer › Broken failed in Owner › Detail tabs: boom' });
+    expect(record(diagnostics)?.failure).toMatchObject({
+      stage: 'render',
+      sentence: 'Peer › Broken failed in Owner › Detail tabs: boom',
+    });
     expect(report).toHaveBeenCalledWith('[extensions] peer/broken at owner/tabs', thrown);
   });
 
   it('keeps the failure until a step of the same kind completes, and not for a step of another kind', () => {
     const diagnostics = new ExtensionDiagnostics(() => names);
     diagnostics.failed(binding(), 'load', undefined, 'Its views module did not load within 5 s.');
-    expect(record(diagnostics)?.failure?.sentence).toBe('Peer › Broken failed in Owner › Detail tabs: Its views module did not load within 5 s.');
+    expect(record(diagnostics)?.failure?.sentence).toBe(
+      'Peer › Broken failed in Owner › Detail tabs: Its views module did not load within 5 s.',
+    );
     diagnostics.timed(binding(), 'render', 5);
     expect(record(diagnostics)?.failure?.stage).toBe('load');
     diagnostics.timed(binding(), 'load', 5);
@@ -37,15 +68,43 @@ describe('failures', () => {
 
   it.each([
     ['an Error says its own message', new Error('boom'), 'boom'],
-    ['a message of many lines is one line', new Error('first\n\tsecond   \u0000third'), 'first second third'],
-    ['a message longer than 200 characters is cut with an ellipsis', new Error('x'.repeat(300)), `${'x'.repeat(MAX_MESSAGE - 1)}…`],
-    ['a cut never splits a surrogate pair', new Error(`${'x'.repeat(MAX_MESSAGE - 2)}😀😀`), `${'x'.repeat(MAX_MESSAGE - 2)}…`],
-    ['a bidirectional override, a zero-width and a private-use character are gone', new Error('a\u202Eb\u200Bc\uE000d'), 'abcd'],
-    ['a terminal escape is gone whole, and a bare escape character is a space', new Error('red \u001b[31mtext\u001b[0m\u001bend'), 'red text end'],
+    [
+      'a message of many lines is one line',
+      new Error('first\n\tsecond   \u0000third'),
+      'first second third',
+    ],
+    [
+      'a message longer than 200 characters is cut with an ellipsis',
+      new Error('x'.repeat(300)),
+      `${'x'.repeat(MAX_MESSAGE - 1)}…`,
+    ],
+    [
+      'a cut never splits a surrogate pair',
+      new Error(`${'x'.repeat(MAX_MESSAGE - 2)}😀😀`),
+      `${'x'.repeat(MAX_MESSAGE - 2)}…`,
+    ],
+    [
+      'a bidirectional override, a zero-width and a private-use character are gone',
+      new Error('a\u202Eb\u200Bc\uE000d'),
+      'abcd',
+    ],
+    [
+      'a terminal escape is gone whole, and a bare escape character is a space',
+      new Error('red \u001b[31mtext\u001b[0m\u001bend'),
+      'red text end',
+    ],
     ['an Error with no message says so', new Error(), 'It threw an Error with no message.'],
-    ['a message of nothing but format characters says so', new Error('\u202E\u200B'), 'It threw an Error with no message.'],
+    [
+      'a message of nothing but format characters says so',
+      new Error('\u202E\u200B'),
+      'It threw an Error with no message.',
+    ],
     ['a string is not an Error', 'boom', 'It threw a non-Error value.'],
-    ['an object that looks like an Error is not one', { message: 'boom' }, 'It threw a non-Error value.'],
+    [
+      'an object that looks like an Error is not one',
+      { message: 'boom' },
+      'It threw a non-Error value.',
+    ],
   ])('%s', (_, thrown, said) => {
     expect(messageOf(thrown)).toBe(said);
   });
@@ -56,7 +115,10 @@ describe('failures', () => {
       throw new Error('trap');
     });
     const withGetter = Object.defineProperty(new Error('own'), 'message', { get: getter });
-    const proxied = new Proxy(new Error('boom'), { getPrototypeOf: trap, getOwnPropertyDescriptor: trap });
+    const proxied = new Proxy(new Error('boom'), {
+      getPrototypeOf: trap,
+      getOwnPropertyDescriptor: trap,
+    });
     expect(messageOf(withGetter)).toBe('It threw an Error with no message.');
     expect(messageOf(proxied)).toBe('It threw a non-Error value.');
     expect(getter).not.toHaveBeenCalled();
@@ -88,7 +150,10 @@ describe('failures', () => {
     }).not.toThrow();
     expect(later).toHaveBeenCalledOnce();
     expect(record(diagnostics)?.failure?.stage).toBe('render');
-    expect(report).toHaveBeenCalledWith('[extensions] a listener of the extensions threw', expect.objectContaining({ message: 'listener bug' }));
+    expect(report).toHaveBeenCalledWith(
+      '[extensions] a listener of the extensions threw',
+      expect.objectContaining({ message: 'listener bug' }),
+    );
   });
 });
 
@@ -96,16 +161,23 @@ describe('slow records', () => {
   it.each([
     ['load', SLOW_LOAD_MS],
     ['render', SLOW_RENDER_MS],
-  ] as const)('a %s over its limit is slow, with its time in the sentence, until a later one is not', (stage, limit) => {
-    const diagnostics = new ExtensionDiagnostics(() => names);
-    diagnostics.timed(binding(), stage, limit);
-    expect(record(diagnostics)?.slow).toBeUndefined();
-    diagnostics.timed(binding(), stage, limit + 400.4);
-    expect(record(diagnostics)?.slow).toEqual({ stage, ms: limit + 400, sentence: `Peer › Broken took ${(limit + 400).toLocaleString('en-US')} ms to ${stage} in Owner › Detail tabs.` });
-    diagnostics.timed(binding(), stage, limit);
-    expect(record(diagnostics)?.slow).toBeUndefined();
-    expect(record(diagnostics)?.timings[stage]).toBe(limit);
-  });
+  ] as const)(
+    'a %s over its limit is slow, with its time in the sentence, until a later one is not',
+    (stage, limit) => {
+      const diagnostics = new ExtensionDiagnostics(() => names);
+      diagnostics.timed(binding(), stage, limit);
+      expect(record(diagnostics)?.slow).toBeUndefined();
+      diagnostics.timed(binding(), stage, limit + 400.4);
+      expect(record(diagnostics)?.slow).toEqual({
+        stage,
+        ms: limit + 400,
+        sentence: `Peer › Broken took ${(limit + 400).toLocaleString('en-US')} ms to ${stage} in Owner › Detail tabs.`,
+      });
+      diagnostics.timed(binding(), stage, limit);
+      expect(record(diagnostics)?.slow).toBeUndefined();
+      expect(record(diagnostics)?.timings[stage]).toBe(limit);
+    },
+  );
 
   it('is never slow for a step that has no limit, and a fast render does not clear a slow load', () => {
     const diagnostics = new ExtensionDiagnostics(() => names);
@@ -113,14 +185,18 @@ describe('slow records', () => {
     diagnostics.timed(binding(), 'evaluate', 60_000);
     diagnostics.timed(binding(), 'render', 1);
     expect(record(diagnostics)?.slow?.stage).toBe('load');
-    expect(record(diagnostics)?.timings).toEqual({ load: SLOW_LOAD_MS + 1, evaluate: 60_000, render: 1 });
+    expect(record(diagnostics)?.timings).toEqual({
+      load: SLOW_LOAD_MS + 1,
+      evaluate: 60_000,
+      render: 1,
+    });
   });
 });
 
 describe('what the window still admits', () => {
   it('records nothing for a binding that is no longer admitted, however late its answer comes, and forgets what it had', () => {
     let admitted = true;
-    const diagnostics = new ExtensionDiagnostics(() => admitted ? names : undefined);
+    const diagnostics = new ExtensionDiagnostics(() => (admitted ? names : undefined));
     diagnostics.failed(binding(), 'load', undefined, 'Its views module could not be read.');
     diagnostics.timed(binding(), 'render', 500);
     expect(record(diagnostics)).toBeDefined();

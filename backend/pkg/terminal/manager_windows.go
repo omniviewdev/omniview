@@ -26,8 +26,14 @@ func unsupportedError() error {
 		"UNSUPPORTED")
 }
 
-// Running names no shell: none can run.
-func (m *Manager) Running() []string { return nil }
+// Running names no terminal: none can run.
+func (m *Manager) Running() []Named { return nil }
+
+// CountRunning is zero, as Running is empty.
+func (m *Manager) CountRunning() int { return 0 }
+
+// CountBusy is zero, as Running is empty.
+func (m *Manager) CountBusy() int { return 0 }
 
 // Start is not supported.
 func (m *Manager) Start(_ Options) (Session, error) { return Session{}, unsupportedError() }

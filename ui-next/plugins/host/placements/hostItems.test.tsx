@@ -1,10 +1,26 @@
 import { render } from '@testing-library/react';
 import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ChromeItemsProvider, useChromeItems, useHostBarItem, type HostBarSpec, type HostItemStore } from './hostItems';
+import {
+  ChromeItemsProvider,
+  useChromeItems,
+  useHostBarItem,
+  type HostBarSpec,
+  type HostItemStore,
+} from './hostItems';
 
-const STATUS: HostBarSpec = { id: 'host/profile', point: 'status-bar', label: 'Profiling', face: { text: '2', icon: 'activity', tone: 'healthy' } };
-const TOP: HostBarSpec = { id: 'host/search-tip', point: 'top-bar', label: 'Tips', face: { icon: 'bell', tip: 'Tips' } };
+const STATUS: HostBarSpec = {
+  id: 'host/profile',
+  point: 'status-bar',
+  label: 'Profiling',
+  face: { text: '2', icon: 'activity', tone: 'healthy' },
+};
+const TOP: HostBarSpec = {
+  id: 'host/search-tip',
+  point: 'top-bar',
+  label: 'Tips',
+  face: { icon: 'bell', tip: 'Tips' },
+};
 
 function Item({ spec }: { readonly spec: HostBarSpec | undefined }) {
   useHostBarItem(spec);
@@ -25,11 +41,20 @@ function mount(spec: HostBarSpec | undefined) {
     store = found;
   };
 
-  const tree = (given: HostBarSpec | undefined) => <ChromeItemsProvider><Probe into={into} /><Item spec={given} /></ChromeItemsProvider>;
+  const tree = (given: HostBarSpec | undefined) => (
+    <ChromeItemsProvider>
+      <Probe into={into} />
+      <Item spec={given} />
+    </ChromeItemsProvider>
+  );
   const view = render(tree(spec));
-  return { store: () => store!, rerender: (next: HostBarSpec | undefined) => {
-    view.rerender(tree(next));
-  }, unmount: view.unmount };
+  return {
+    store: () => store!,
+    rerender: (next: HostBarSpec | undefined) => {
+      view.rerender(tree(next));
+    },
+    unmount: view.unmount,
+  };
 }
 
 describe('a host item', () => {
@@ -85,9 +110,18 @@ describe('a host item', () => {
     expect(told).toHaveBeenCalledTimes(1);
     expect(store().items('status-bar')).not.toBe(list);
     expect(store().items('status-bar')).toMatchObject([{ face: { text: '3' } }]);
-    rerender({ ...STATUS, label: 'Profiler', face: { text: '3', icon: 'activity', tone: 'healthy' } });
+    rerender({
+      ...STATUS,
+      label: 'Profiler',
+      face: { text: '3', icon: 'activity', tone: 'healthy' },
+    });
     expect(told).toHaveBeenCalledTimes(2);
-    rerender({ ...STATUS, label: 'Profiler', order: 0, face: { text: '3', icon: 'activity', tone: 'healthy' } });
+    rerender({
+      ...STATUS,
+      label: 'Profiler',
+      order: 0,
+      face: { text: '3', icon: 'activity', tone: 'healthy' },
+    });
     expect(told).toHaveBeenCalledTimes(3);
   });
 

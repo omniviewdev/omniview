@@ -6,15 +6,23 @@ export const EXPECTED_SOURCE_REVISION = 'expectedSourceRevision';
 /** Only an explicitly required top-level string on an instance action is bound by the host. */
 export function requiresSourceRevision({ scope, paramsSchema }: ActionDescriptor): boolean {
   const properties = paramsSchema?.properties;
-  return scope === 'instance' && paramsSchema?.required?.includes(EXPECTED_SOURCE_REVISION) === true &&
-    properties !== undefined && Object.hasOwn(properties, EXPECTED_SOURCE_REVISION) &&
-    properties[EXPECTED_SOURCE_REVISION]?.type === 'string';
+  return (
+    scope === 'instance' &&
+    paramsSchema?.required?.includes(EXPECTED_SOURCE_REVISION) === true &&
+    properties !== undefined &&
+    Object.hasOwn(properties, EXPECTED_SOURCE_REVISION) &&
+    properties[EXPECTED_SOURCE_REVISION]?.type === 'string'
+  );
 }
 
 export function needsParameters(descriptor: ActionDescriptor): boolean {
   const schema = descriptor.paramsSchema;
-  return schema !== undefined && (schema.additionalProperties !== false ||
-    (schema.required?.length ?? 0) > 0 || Object.keys(schema.properties ?? {}).length > 0);
+  return (
+    schema !== undefined &&
+    (schema.additionalProperties !== false ||
+      (schema.required?.length ?? 0) > 0 ||
+      Object.keys(schema.properties ?? {}).length > 0)
+  );
 }
 
 export function emptyParameters(descriptor: ActionDescriptor): Value {
@@ -28,7 +36,20 @@ type NumberSchema = Extract<SchemaProperty, { type: 'integer' | 'number' }>;
 export type ParameterPath = ReadonlyArray<string | number>;
 
 type Issue =
-  | { readonly code: 'required' | 'closed' | 'type' | 'enum' | 'integer' | 'number' | 'finite' | 'inexact' | 'integer-range' | 'unicode' | 'depth' }
+  | {
+      readonly code:
+        | 'required'
+        | 'closed'
+        | 'type'
+        | 'enum'
+        | 'integer'
+        | 'number'
+        | 'finite'
+        | 'inexact'
+        | 'integer-range'
+        | 'unicode'
+        | 'depth';
+    }
   | { readonly code: 'min-length' | 'minimum' | 'maximum'; readonly limit: string };
 
 export type ParameterIssue = Issue & { readonly path: ParameterPath };
@@ -100,7 +121,12 @@ function decimalKey(text: string): string {
 /** The text of a double as the shortest decimal that names it. */
 const doubleText = (value: number): string => (Object.is(value, -0) ? '-0' : String(value));
 
-function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, path: ParameterPath, issue: Reader): Value | undefined {
+function readNumber(
+  { type, minimum, maximum }: NumberSchema,
+  typed: string,
+  path: ParameterPath,
+  issue: Reader,
+): Value | undefined {
   const text = typed.trim();
   const integer = INTEGER.test(text);
   if (text === '') {
@@ -143,7 +169,10 @@ function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, pat
 
     // A double that does not say what was typed (`9007199254740993.0`, `1e-400`) would be a rounded value: it is refused, never sent. So is a whole double past
     // the safe range, whose shortest decimal can name another number (`1000000000000000100.0` is 1000000000000000128).
-    if ((Number.isInteger(numeric) && !Number.isSafeInteger(numeric)) || decimalKey(text) !== decimalKey(doubleText(numeric))) {
+    if (
+      (Number.isInteger(numeric) && !Number.isSafeInteger(numeric)) ||
+      decimalKey(text) !== decimalKey(doubleText(numeric))
+    ) {
       issue(path, { code: 'inexact' });
       return;
     }
@@ -152,7 +181,7 @@ function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, pat
   }
 
   if (minimum !== undefined || maximum !== undefined) {
-    const exact = typeof numeric === 'bigint' ? [numeric, 1n] as const : exactDouble(numeric);
+    const exact = typeof numeric === 'bigint' ? ([numeric, 1n] as const) : exactDouble(numeric);
     if (minimum !== undefined && compare(exact, minimum) < 0n) {
       issue(path, { code: 'minimum', limit: minimum });
       return;
@@ -167,7 +196,12 @@ function readNumber({ type, minimum, maximum }: NumberSchema, typed: string, pat
   return value;
 }
 
-function readString(schema: StringSchema, text: string, path: ParameterPath, issue: Reader): Value | undefined {
+function readString(
+  schema: StringSchema,
+  text: string,
+  path: ParameterPath,
+  issue: Reader,
+): Value | undefined {
   if (schema.enum !== undefined && !schema.enum.includes(text)) {
     issue(path, { code: 'enum' });
     return;
@@ -198,13 +232,18 @@ function readString(schema: StringSchema, text: string, path: ParameterPath, iss
   return { kind: 'string', value: text };
 }
 
-const isMembers = (value: SchemaFormValue): value is SchemaFormObject => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isMembers = (value: SchemaFormValue): value is SchemaFormObject =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * A value the schema gives no type, as the form holds it (JSON data whose numbers are exact): a whole number in the 64-bit range is an `int64`, any other number a
  * `double`, an object a map and a list a list of the same.
  */
-function readUntyped(value: SchemaFormValue, path: ParameterPath, issue: Reader): Value | undefined {
+function readUntyped(
+  value: SchemaFormValue,
+  path: ParameterPath,
+  issue: Reader,
+): Value | undefined {
   if (path.length > MAX_PARAMETER_DEPTH) {
     issue(path, { code: 'depth' });
     return;
@@ -228,7 +267,9 @@ function readUntyped(value: SchemaFormValue, path: ParameterPath, issue: Reader)
   }
 
   if (typeof value === 'number') {
-    return Number.isSafeInteger(value) && !Object.is(value, -0) ? { kind: 'int64', value: String(value) } : { kind: 'double', value };
+    return Number.isSafeInteger(value) && !Object.is(value, -0)
+      ? { kind: 'int64', value: String(value) }
+      : { kind: 'double', value };
   }
 
   if (Array.isArray(value)) {
@@ -256,15 +297,21 @@ function readUntyped(value: SchemaFormValue, path: ParameterPath, issue: Reader)
 }
 
 /** A value the form did not give: what a required object or list is when nobody touched it, and what is owed otherwise. */
-function readAbsent(property: SchemaProperty, path: ParameterPath, issue: Reader): Value | undefined {
+function readAbsent(
+  property: SchemaProperty,
+  path: ParameterPath,
+  issue: Reader,
+): Value | undefined {
   if (path.length > MAX_PARAMETER_DEPTH) {
     issue(path, { code: 'depth' });
     return;
   }
 
   switch (property.type) {
-    case 'object': return readObject(property, undefined, path, issue, undefined);
-    case 'array': return { kind: 'list', value: [] };
+    case 'object':
+      return readObject(property, undefined, path, issue, undefined);
+    case 'array':
+      return { kind: 'list', value: [] };
     case 'string':
     case 'integer':
     case 'number':
@@ -274,7 +321,12 @@ function readAbsent(property: SchemaProperty, path: ParameterPath, issue: Reader
   }
 }
 
-function readValue(property: SchemaProperty, value: SchemaFormValue, path: ParameterPath, issue: Reader): Value | undefined {
+function readValue(
+  property: SchemaProperty,
+  value: SchemaFormValue,
+  path: ParameterPath,
+  issue: Reader,
+): Value | undefined {
   if (path.length > MAX_PARAMETER_DEPTH) {
     issue(path, { code: 'depth' });
     return;
@@ -298,7 +350,10 @@ function readValue(property: SchemaProperty, value: SchemaFormValue, path: Param
       const list: Value[] = [];
       for (const [index, element] of (value as readonly SchemaFormValue[]).entries()) {
         // An array that names no element type takes any value as an element.
-        const read = items === undefined ? readUntyped(element, [...path, index], issue) : readValue(items, element, [...path, index], issue);
+        const read =
+          items === undefined
+            ? readUntyped(element, [...path, index], issue)
+            : readValue(items, element, [...path, index], issue);
         if (read !== undefined) {
           list.push(read);
         }
@@ -337,18 +392,31 @@ function readValue(property: SchemaProperty, value: SchemaFormValue, path: Param
  * The members the schema names, in its order: the described ones, then the required ones it does not describe; then, in an open object, the members by name the
  * person entered, each any value.
  */
-function readObject(schema: Schema, members: SchemaFormObject | undefined, path: ParameterPath, issue: Reader, revision: string | undefined): Value {
+function readObject(
+  schema: Schema,
+  members: SchemaFormObject | undefined,
+  path: ParameterPath,
+  issue: Reader,
+  revision: string | undefined,
+): Value {
   const properties = schema.properties ?? {};
   const required = new Set(schema.required);
   const open = schema.additionalProperties !== false;
-  const names = [...Object.keys(properties), ...[...required].filter((name) => !Object.hasOwn(properties, name))];
+  const names = [
+    ...Object.keys(properties),
+    ...[...required].filter((name) => !Object.hasOwn(properties, name)),
+  ];
   const entries: Array<[string, Value]> = [];
   for (const name of names) {
     const property = Object.hasOwn(properties, name) ? properties[name] : undefined;
     const at = [...path, name];
     // The revision the host binds is the one on display, never what the draft holds under that name.
     const bound = revision !== undefined && path.length === 0 && name === EXPECTED_SOURCE_REVISION;
-    const member: SchemaFormValue | undefined = bound ? revision : members !== undefined && Object.hasOwn(members, name) ? members[name] : undefined;
+    const member: SchemaFormValue | undefined = bound
+      ? revision
+      : members !== undefined && Object.hasOwn(members, name)
+        ? members[name]
+        : undefined;
     let value: Value | undefined;
     if (property === undefined) {
       // A required name the schema does not describe: any value in an open object, and one that cannot be given in a closed one.
@@ -385,7 +453,10 @@ function readObject(schema: Schema, members: SchemaFormObject | undefined, path:
     const known = new Set(names);
     for (const [name, member] of Object.entries(members)) {
       // The bound revision is never taken from the draft, under its name or as a member by name.
-      if (known.has(name) || (revision !== undefined && path.length === 0 && name === EXPECTED_SOURCE_REVISION)) {
+      if (
+        known.has(name) ||
+        (revision !== undefined && path.length === 0 && name === EXPECTED_SOURCE_REVISION)
+      ) {
         continue;
       }
 
@@ -405,11 +476,19 @@ function readObject(schema: Schema, members: SchemaFormObject | undefined, path:
  * the person typed into what is dispatched, and it reads nothing but its two arguments. `revision` is the source revision the host binds, when the action has one.
  */
 export function readParameters(
-  schema: Schema, draft: SchemaFormObject, revision?: string,
+  schema: Schema,
+  draft: SchemaFormObject,
+  revision?: string,
 ): { readonly input: Value } | { readonly issues: readonly ParameterIssue[] } {
   const issues: ParameterIssue[] = [];
-  const input = readObject(schema, draft, [], (path, problem) => {
-    issues.push({ path, ...problem });
-  }, revision);
+  const input = readObject(
+    schema,
+    draft,
+    [],
+    (path, problem) => {
+      issues.push({ path, ...problem });
+    },
+    revision,
+  );
   return issues.length === 0 ? { input } : { issues };
 }

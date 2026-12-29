@@ -5,7 +5,7 @@ const place = (id: string, hidden = false): RailPlace => ({ id, hidden });
 const places = (...ids: string[]) => ids.map((id) => place(id));
 const idsOf = (list: readonly RailPlace[]) => list.map((one) => one.id);
 
-describe('moved: the host\'s rule, applied at once', () => {
+describe("moved: the host's rule, applied at once", () => {
   const list = places('a', 'b', 'c', 'd');
 
   it('puts an entry before another, or last', () => {
@@ -53,7 +53,10 @@ type Fake = RailClient & {
 };
 
 /** A host whose answers are what the test says, each a promise the test settles. */
-function fakeHost(initial: readonly RailPlace[]): { readonly client: Fake; readonly set: (next: readonly RailPlace[]) => void } {
+function fakeHost(initial: readonly RailPlace[]): {
+  readonly client: Fake;
+  readonly set: (next: readonly RailPlace[]) => void;
+} {
   let current = initial;
   const listeners = new Set<() => void>();
   let stops = 0;
@@ -87,9 +90,12 @@ function fakeHost(initial: readonly RailPlace[]): { readonly client: Fake; reado
     },
     stopped: () => stops,
   };
-  return { client, set: (next) => {
-    current = next; 
-  } };
+  return {
+    client,
+    set: (next) => {
+      current = next;
+    },
+  };
 }
 
 const settle = async () => {
@@ -102,8 +108,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the window\'s copy of the host\'s order', () => {
-  it('is loading until the host has answered once, and then ready with the host\'s order', async () => {
+describe("the window's copy of the host's order", () => {
+  it("is loading until the host has answered once, and then ready with the host's order", async () => {
     const { client } = fakeHost(places('a', 'b'));
     const store = createRailLayout(client);
     expect(store.getSnapshot()).toEqual({ status: 'loading', places: [] });
@@ -164,11 +170,14 @@ describe('the window\'s copy of the host\'s order', () => {
   it('asks the host one question at a time: a word that the order changed while a read is on its way reads once more, after it', async () => {
     const { client } = fakeHost(places('a'));
     const gates: Array<() => void> = [];
-    client.reads.mockImplementation(async () => new Promise<readonly RailPlace[]>((resolve) => {
-      gates.push(() => {
-        resolve(places('a'));
-      });
-    }));
+    client.reads.mockImplementation(
+      async () =>
+        new Promise<readonly RailPlace[]>((resolve) => {
+          gates.push(() => {
+            resolve(places('a'));
+          });
+        }),
+    );
     const store = createRailLayout(client);
     store.start();
     client.tell();
@@ -227,14 +236,17 @@ describe('the window\'s copy of the host\'s order', () => {
       expect(client.hides).not.toHaveBeenCalled();
     });
 
-    it('sends changes one at a time and in the order they were made, and the answer that stays is the last one\'s', async () => {
+    it("sends changes one at a time and in the order they were made, and the answer that stays is the last one's", async () => {
       const { client } = fakeHost(places('a', 'b', 'c', 'd'));
       const gates: Array<() => void> = [];
-      client.moves.mockImplementation(async (id: string, before: string) => new Promise<readonly RailPlace[]>((resolve) => {
-        gates.push(() => {
-          resolve(moved(places('a', 'b', 'c', 'd'), id, before === '' ? undefined : before));
-        });
-      }));
+      client.moves.mockImplementation(
+        async (id: string, before: string) =>
+          new Promise<readonly RailPlace[]>((resolve) => {
+            gates.push(() => {
+              resolve(moved(places('a', 'b', 'c', 'd'), id, before === '' ? undefined : before));
+            });
+          }),
+      );
       const store = createRailLayout(client);
       store.start();
       await settle();
@@ -266,7 +278,10 @@ describe('the window\'s copy of the host\'s order', () => {
       expect(idsOf(store.getSnapshot().places)).toEqual(['c', 'a', 'b']);
       await settle();
       expect(idsOf(store.getSnapshot().places)).toEqual(['a', 'b', 'c']);
-      expect(fail).toHaveBeenCalledWith(expect.stringContaining('could not be changed'), expect.any(Error));
+      expect(fail).toHaveBeenCalledWith(
+        expect.stringContaining('could not be changed'),
+        expect.any(Error),
+      );
     });
 
     it('is not undone by an answer to a question that was asked before it', async () => {
@@ -276,11 +291,14 @@ describe('the window\'s copy of the host\'s order', () => {
       await settle();
 
       const reads: Array<() => void> = [];
-      client.reads.mockImplementationOnce(async () => new Promise<readonly RailPlace[]>((resolve) => {
-        reads.push(() => {
-          resolve(places('a', 'b', 'c'));
-        });
-      }));
+      client.reads.mockImplementationOnce(
+        async () =>
+          new Promise<readonly RailPlace[]>((resolve) => {
+            reads.push(() => {
+              resolve(places('a', 'b', 'c'));
+            });
+          }),
+      );
       client.tell();
       store.move('c', 'a');
       reads.shift()?.();

@@ -1,4 +1,25 @@
-import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, menuTrigger, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
+import {
+  Badge,
+  Button,
+  CellView,
+  Count,
+  ErrorBody,
+  GraphViewToggle,
+  Icon,
+  IconButton,
+  KeyValue,
+  Line,
+  ListRows,
+  menuTrigger,
+  Popover,
+  ResourceRef,
+  SectionCard,
+  Text,
+  type GraphFlowDirection,
+  type GraphView,
+  type KeyValueRow,
+  type ListRow,
+} from '@omniviewdev/kit';
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useGraphBinding } from '@omniviewdev/runtime/api';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -8,12 +29,31 @@ import { usePageLayout } from '../../../page/columnLayout/usePageLayout';
 import { useLinkedActions } from './LinkedActions';
 import { leftOutOf, type Group, type Relationships, type Row, type RowLink } from './model';
 import type { RelationshipsPort } from './port';
-import { useRelationships, type Counting, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
+import {
+  useRelationships,
+  type Counting,
+  type Relisting,
+  type RelationshipGraphData,
+  type RelationshipsRequest,
+} from './read';
 import type { Refreshes } from './refreshes';
 import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { ACTIONS, FAILED, GRAPH, INDEX, LEFT_OUT, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
+import {
+  ACTIONS,
+  FAILED,
+  GRAPH,
+  INDEX,
+  LEFT_OUT,
+  LINKS,
+  MARKS,
+  MORE,
+  NOT_READ,
+  NO_PAGE,
+  ROW_MARKS,
+  STUBS,
+} from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
@@ -49,17 +89,40 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
           <ErrorBody
             title={FAILED.title}
             message={FAILED.message(state.problem.code, state.problem.detail, state.problem.reason)}
-            action={state.problem.retry ? { label: FAILED.retry, onSelect: refresh, busy: state.busy } : undefined}
+            action={
+              state.problem.retry
+                ? { label: FAILED.retry, onSelect: refresh, busy: state.busy }
+                : undefined
+            }
           />
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} counting={state.counting} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? (
+        <Said
+          port={port}
+          refreshes={refreshes}
+          relationships={state.relationships}
+          graph={state.graph}
+          counting={state.counting}
+          live={live}
+          relisting={relisting}
+          openInGraph={openInGraph}
+        />
+      ) : null;
   }
 }
 
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
-function Marks({ relationships, live: current, relisting }: { readonly relationships: Relationships; readonly live: boolean; readonly relisting: Relisting }) {
+function Marks({
+  relationships,
+  live: current,
+  relisting,
+}: {
+  readonly relationships: Relationships;
+  readonly live: boolean;
+  readonly relisting: Relisting;
+}) {
   const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
@@ -80,21 +143,35 @@ function Marks({ relationships, live: current, relisting }: { readonly relations
  * What the host's index of keys says of the types whose links the section may be missing, and the person's ask to list them again. The keys of a connection are not all listed yet, or the last list failed (`Links incomplete`), or a type that nothing keeps current is as
  * of a time (`Links as of`); the references that matched no resource the caller may read are counted and never named. A connection with such a type may be asked to list again, once for each press: a refusal says so, and when it may be asked again.
  */
-function IndexMarks({ relationships, relisting }: { readonly relationships: Relationships; readonly relisting: Relisting }) {
+function IndexMarks({
+  relationships,
+  relisting,
+}: {
+  readonly relationships: Relationships;
+  readonly relisting: Relisting;
+}) {
   const { indexing, relistable, unmatched } = relationships;
   return (
     <>
       {indexing.map((mark) => (
         <span key={mark.key} className={styles.meta} data-index-state={mark.state}>
-          <Badge {...INDEX.states[mark.state]} tone={mark.state === 'failed' || mark.stale ? 'warning' : undefined} spin={mark.state === 'building'} />
-          {mark.listedAt === undefined || mark.state !== 'as-of' ? null : <CellView cell={mark.listedAt} />}
+          <Badge
+            {...INDEX.states[mark.state]}
+            tone={mark.state === 'failed' || mark.stale ? 'warning' : undefined}
+            spin={mark.state === 'building'}
+          />
+          {mark.listedAt === undefined || mark.state !== 'as-of' ? null : (
+            <CellView cell={mark.listedAt} />
+          )}
         </span>
       ))}
       {unmatched === 0 ? null : <Badge {...INDEX.unmatched} count={unmatched} />}
       {relisting.refused === undefined ? null : (
         <span className={styles.meta} data-relist="refused">
           <Badge {...INDEX.refused} />
-          {relisting.refused.until === undefined ? null : <CellView cell={relisting.refused.until} />}
+          {relisting.refused.until === undefined ? null : (
+            <CellView cell={relisting.refused.until} />
+          )}
         </span>
       )}
       {relisting.failed ? <Badge {...INDEX.failed} tone="warning" /> : null}
@@ -119,11 +196,24 @@ function whyOf(link: RowLink): KeyValueRow[] {
   return [
     { id: 'reason', label: LINKS.parts.reason, value: LINKS.reason },
     { id: 'key', label: LINKS.parts.key, value: link.kind, mono: true },
-    ...(link.value === undefined ? [] : [{ id: 'value', label: LINKS.parts.value, value: link.value, mono: true }]),
-    ...(also === undefined ? [] : [{ id: 'also', label: LINKS.parts.also, value: also.value === undefined ? also.kind : `${also.kind} · ${also.value}`, mono: true }]),
+    ...(link.value === undefined
+      ? []
+      : [{ id: 'value', label: LINKS.parts.value, value: link.value, mono: true }]),
+    ...(also === undefined
+      ? []
+      : [
+          {
+            id: 'also',
+            label: LINKS.parts.also,
+            value: also.value === undefined ? also.kind : `${also.kind} · ${also.value}`,
+            mono: true,
+          },
+        ]),
     { id: 'rule', label: LINKS.parts.rule, value: link.rule, mono: true },
     { id: 'strength', label: LINKS.parts.strength, value: LINKS.strength[link.strength] },
-    ...(link.since === undefined ? [] : [{ id: 'since', label: LINKS.parts.since, value: <CellView cell={link.since} /> }]),
+    ...(link.since === undefined
+      ? []
+      : [{ id: 'since', label: LINKS.parts.since, value: <CellView cell={link.since} /> }]),
   ];
 }
 
@@ -171,7 +261,16 @@ type SaidProps = Pick<Props, 'openInGraph' | 'port' | 'refreshes'> & {
   readonly relisting: Relisting;
 };
 
-function Said({ port, refreshes, relationships, live, graph, counting, relisting, openInGraph }: SaidProps) {
+function Said({
+  port,
+  refreshes,
+  relationships,
+  live,
+  graph,
+  counting,
+  relisting,
+  openInGraph,
+}: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   const linked = useLinkedActions(port, groups);
   // Graph or List is the person's, kept for every such section. L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all": that is this section's, and changes nothing that is kept.
@@ -203,18 +302,42 @@ function Said({ port, refreshes, relationships, live, graph, counting, relisting
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} relisting={relisting} />
-      {view === undefined || (graph === undefined && !kept && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {view === undefined || (graph === undefined && !kept && view === 'list') ? null : (
+        <GraphViewToggle
+          label={GRAPH.view}
+          view={view === 'graph' ? 'graph' : 'list'}
+          onViewChange={setView}
+        />
+      )}
     </div>
   );
   const lists = groups.map((group) => (
-    <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} menu={linked.menu} />
+    <GroupRows
+      key={group.id}
+      group={group}
+      atLeast={!exact}
+      expanded={view === 'expanded'}
+      menu={linked.menu}
+    />
   ));
   return (
-    <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
-      {view === undefined || (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
+    <SectionCard
+      title={TITLE}
+      count={exact ? count : undefined}
+      actions={controls}
+      data-detail-section={SECTION_ID}
+    >
+      {view === undefined ||
+      (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
-          {view !== 'graph' || (graph === undefined && !kept) ? lists : graph === undefined ? <div className={styles.standIn} data-graph-seat="">{lists}</div> : (
+          {view !== 'graph' || (graph === undefined && !kept) ? (
+            lists
+          ) : graph === undefined ? (
+            <div className={styles.standIn} data-graph-seat="">
+              {lists}
+            </div>
+          ) : (
             <RelationshipGraph
               data={graph}
               refreshes={refreshes}
@@ -236,11 +359,17 @@ function Said({ port, refreshes, relationships, live, graph, counting, relisting
               </Line>
               <ListRows
                 label={STUBS.title}
-                rows={stubs.map((stub): ListRow => ({ id: stub.key, title: <ResourceRef kind={stub.kind} type={stub.type} state="stub" />, meta: <Badge {...STUBS.mark} /> }))}
+                rows={stubs.map((stub): ListRow => ({
+                  id: stub.key,
+                  title: <ResourceRef kind={stub.kind} type={stub.type} state="stub" />,
+                  meta: <Badge {...STUBS.mark} />,
+                }))}
               />
             </section>
           )}
-          {counting === undefined ? null : <LeftOutKinds counting={counting} shown={relationships.shown} refreshes={refreshes} />}
+          {counting === undefined ? null : (
+            <LeftOutKinds counting={counting} shown={relationships.shown} refreshes={refreshes} />
+          )}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
               <Line as="div" gap={8}>
@@ -251,7 +380,11 @@ function Said({ port, refreshes, relationships, live, graph, counting, relisting
               </Line>
               <ListRows
                 label={NOT_READ.title}
-                rows={notRead.map((item): ListRow => ({ id: item.key, title: item.name, meta: <Badge {...NOT_READ.reasons[item.reason]} tone="warning" /> }))}
+                rows={notRead.map((item): ListRow => ({
+                  id: item.key,
+                  title: item.name,
+                  meta: <Badge {...NOT_READ.reasons[item.reason]} tone="warning" />,
+                }))}
               />
             </section>
           )}
@@ -263,17 +396,32 @@ function Said({ port, refreshes, relationships, live, graph, counting, relisting
 }
 
 /** The kinds that a bound cut from what is listed, with how many there are of each: the host counts them apart, once the answer says that it was cut. Nothing is said until it has answered. */
-function LeftOutKinds({ counting, shown, refreshes }: { readonly counting: Counting; readonly shown: Relationships['shown']; readonly refreshes: Refreshes }) {
+function LeftOutKinds({
+  counting,
+  shown,
+  refreshes,
+}: {
+  readonly counting: Counting;
+  readonly shown: Relationships['shown'];
+  readonly refreshes: Refreshes;
+}) {
   const { data, state, refresh } = useGraphBinding(counting.binding);
-  useEffect(() => refreshes.subscribe(() => {
-    void refresh().catch(() => undefined);
-  }), [refreshes, refresh]);
+  useEffect(
+    () =>
+      refreshes.subscribe(() => {
+        void refresh().catch(() => undefined);
+      }),
+    [refreshes, refresh],
+  );
   if (data === undefined && (state.phase === 'loading' || state.phase === 'idle')) {
     return null;
   }
 
   // While the view is read again it holds the count that it had.
-  const counts = state.phase === 'ready' || state.phase === 'loading' || state.phase === 'idle' ? data?.counts : undefined;
+  const counts =
+    state.phase === 'ready' || state.phase === 'loading' || state.phase === 'idle'
+      ? data?.counts
+      : undefined;
   const kinds = leftOutOf(shown, counts, counting.names);
   return (
     <section className={styles.group} aria-label={LEFT_OUT.title}>
@@ -282,19 +430,33 @@ function LeftOutKinds({ counting, shown, refreshes }: { readonly counting: Count
           {LEFT_OUT.title}
         </Text>
       </Line>
-      {kinds === undefined ? <Text tone="muted">{LEFT_OUT.unknown}</Text> : (
+      {kinds === undefined ? (
+        <Text tone="muted">{LEFT_OUT.unknown}</Text>
+      ) : (
         <ListRows
           label={LEFT_OUT.title}
-          rows={kinds.map((kind): ListRow => ({ id: kind.type, title: kind.name, meta: <Text tone="muted">{LEFT_OUT.of(kind)}</Text> }))}
+          rows={kinds.map((kind): ListRow => ({
+            id: kind.type,
+            title: kind.name,
+            meta: <Text tone="muted">{LEFT_OUT.of(kind)}</Text>,
+          }))}
         />
       )}
-      {kinds !== undefined && counts?.total?.atLeast === true ? <Text tone="muted">{LEFT_OUT.more}</Text> : null}
+      {kinds !== undefined && counts?.total?.atLeast === true ? (
+        <Text tone="muted">{LEFT_OUT.more}</Text>
+      ) : null}
     </section>
   );
 }
 
 /** What stands in by the levels a resource is drawn under its owners: each level is a wrapper inside the one above it, and each wrapper is one step in (`.indent`). A resource of no owner has none. */
-function Indented({ depth, children }: { readonly depth: number; readonly children: ReactNode }): ReactNode {
+function Indented({
+  depth,
+  children,
+}: {
+  readonly depth: number;
+  readonly children: ReactNode;
+}): ReactNode {
   return depth === 0 ? (
     children
   ) : (
@@ -311,11 +473,27 @@ function Indented({ depth, children }: { readonly depth: number; readonly childr
 function rowOf(row: Row, menu: string | undefined): ListRow {
   return {
     id: row.key,
-    aside: menu === undefined || !row.acts ? undefined : <IconButton icon="ellipsis" label={ACTIONS.of(row.name)} variant="ghost" size="row" {...menuTrigger(menu, row.key)} />,
+    aside:
+      menu === undefined || !row.acts ? undefined : (
+        <IconButton
+          icon="ellipsis"
+          label={ACTIONS.of(row.name)}
+          variant="ghost"
+          size="row"
+          {...menuTrigger(menu, row.key)}
+        />
+      ),
     title: (
       <Indented depth={row.depth}>
         <span className={styles.title}>
-          <ResourceRef kind={row.kind} name={row.name} visual={row.visual.visual} type={row.visual.type} target={row.resource === undefined ? undefined : { resource: row.resource }} unavailable={NO_PAGE} />
+          <ResourceRef
+            kind={row.kind}
+            name={row.name}
+            visual={row.visual.visual}
+            type={row.visual.type}
+            target={row.resource === undefined ? undefined : { resource: row.resource }}
+            unavailable={NO_PAGE}
+          />
           {row.detail === undefined ? null : (
             <span className={styles.detail} data-relationship-detail="">
               <CellView cell={row.detail} />
@@ -325,7 +503,10 @@ function rowOf(row: Row, menu: string | undefined): ListRow {
       </Indented>
     ),
     meta:
-      row.states.length === 0 && !row.live && row.since === undefined && row.links.length === 0 ? undefined : (
+      row.states.length === 0 &&
+      !row.live &&
+      row.since === undefined &&
+      row.links.length === 0 ? undefined : (
         <span className={styles.meta}>
           <LinkMarks row={row} />
           {row.live ? <Badge {...MARKS.live} /> : null}
@@ -340,11 +521,26 @@ function rowOf(row: Row, menu: string | undefined): ListRow {
 }
 
 /** One relationship read one way: its words and its count over its first rows, and the button that shows the rest. */
-function GroupRows({ group, atLeast, expanded, menu }: { readonly group: Group; readonly atLeast: boolean; readonly expanded: boolean; readonly menu: string | undefined }) {
+function GroupRows({
+  group,
+  atLeast,
+  expanded,
+  menu,
+}: {
+  readonly group: Group;
+  readonly atLeast: boolean;
+  readonly expanded: boolean;
+  readonly menu: string | undefined;
+}) {
   const [all, setAll] = useState(expanded);
   const more = group.rows.length > FIRST;
   return (
-    <section className={styles.group} aria-label={group.label} data-relationship={group.type} data-reading={group.reading}>
+    <section
+      className={styles.group}
+      aria-label={group.label}
+      data-relationship={group.type}
+      data-reading={group.reading}
+    >
       <div className={styles.head}>
         <Line as="div" gap={8}>
           <Text as="h3" variant="title">
@@ -353,7 +549,10 @@ function GroupRows({ group, atLeast, expanded, menu }: { readonly group: Group; 
           <Count value={group.count} atLeast={atLeast} />
         </Line>
       </div>
-      <ListRows label={group.label} rows={(all ? group.rows : group.rows.slice(0, FIRST)).map((row) => rowOf(row, menu))} />
+      <ListRows
+        label={group.label}
+        rows={(all ? group.rows : group.rows.slice(0, FIRST)).map((row) => rowOf(row, menu))}
+      />
       {more ? (
         <span className={styles.more}>
           <Button

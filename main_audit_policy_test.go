@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -223,6 +225,84 @@ func runtimeRequest(body string) auditgate.RuntimeRequest {
 	}
 }
 
+// Where nothing was wired to decide, the plugin service refuses the person's own window too (localAccess in backend/pkg/plugin), so main has to say
+// who may install a plugin and reach a private registry.
+func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
+	require.NoError(t, err)
+	var wired []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Recv != nil || function.Name.Name != "main" {
+			continue
+		}
+		for _, statement := range function.Body.List {
+			assignment, assigns := statement.(*ast.AssignStmt)
+			if !assigns {
+				continue
+			}
+			if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
+				wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow",
+		"pluginManagerSvc.AuthorizeLocalInstall = (func(ctx context.Context) bool literal)",
+	}, wired)
+}
+
+// handedOver is what the host's source gives the field of each composite literal of the named type, wherever in the host it is written. It checks wiring:
+// what main hands a service has no other seam, main being one function that only a running app executes.
+func handedOver(t *testing.T, literal, field string) []ast.Expr {
+	t.Helper()
+	var values []ast.Expr
+	hostGoSources(t, func(path string, source []byte) {
+		if !bytes.Contains(source, []byte(literal)) {
+			return
+		}
+		ast.Inspect(parseHostSource(t, path, source), func(node ast.Node) bool {
+			composite, ok := node.(*ast.CompositeLit)
+			if !ok || composite.Type == nil || types.ExprString(composite.Type) != literal {
+				return true
+			}
+			for _, element := range composite.Elts {
+				if pair, keyed := element.(*ast.KeyValueExpr); keyed && types.ExprString(pair.Key) == field {
+					values = append(values, pair.Value)
+				}
+			}
+			return true
+		})
+	})
+	return values
+}
+
+// uses says whether the expression names a method of that name, on whatever it is held.
+func uses(expression ast.Expr, method string) bool {
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok && selector.Sel.Name == method {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// Without it a rebuild from the Plugins page ends the shells of the running plugin and asks nobody.
+func TestMainHasADevelopmentRebuildAskBeforeItEndsThePlugin(t *testing.T) {
+	values := handedOver(t, "devserver.ServiceWrapper", "PrepareEnd")
+	require.Len(t, values, 1)
+	require.True(t, uses(values[0], "PreparePlugin"), types.ExprString(values[0]))
+}
+
+// Without it the uninstall dialog does not name the terminals of the plugin that it ends, and its yes does not cover them.
+func TestMainHasTheUninstallDialogNameWhatThePluginsEndEnds(t *testing.T) {
+	values := handedOver(t, "resource.ServiceWrapper", "AlsoEnds")
+	require.Len(t, values, 1)
+	require.True(t, uses(values[0], "NameForUninstall"))
+}
+
 // TestDangerousMethodsStayDenied pins the methods whose exposure would give a
 // remote browser the OS user's authority. Flipping one of them to allow must
 // fail here and be a deliberate, reviewed change to this list.
@@ -247,6 +327,11 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/exec.ServiceWrapper.ChannelTerminalRevealFile",
 		plugin + "/exec.ServiceWrapper.ListChannelTerminals",
 		plugin + "/exec.ServiceWrapper.DismissChannelTerminal",
+		// Deleting a channel's data, and replacing the app that runs.
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.DeleteChannelData",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Restart",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.SwitchChannel",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Download",
 		// Arbitrary file write and native dialogs on the host.
 		"main.AppService.WriteFileContent",
 		"main.AppService.OpenExternalURL",

@@ -23,26 +23,38 @@ const caught = async (): Promise<Error> => {
   return error as Error;
 };
 
-describe('the fixture\'s Restart', () => {
+describe("the fixture's Restart", () => {
   it('does nothing while no check asks: no control, no failure', async () => {
     await expect(restartItem('orders-api')).resolves.toBeUndefined();
     control();
     await expect(restartItem('orders-api')).resolves.toBeUndefined();
   });
 
-  it('rejects with the host\'s envelope the way the runtime\'s hooks do: the message is the JSON and the cause is the object (a TIMEOUT: the class\'s title, the plugin\'s one sentence)', async () => {
+  it("rejects with the host's envelope the way the runtime's hooks do: the message is the JSON and the cause is the object (a TIMEOUT: the class's title, the plugin's one sentence)", async () => {
     control({ failure: 'timeout' });
     const error = await caught();
-    expect(error.cause).toMatchObject({ type: 'omniview:resource/timeout', title: 'Timed out', status: 408, detail: 'The cluster did not complete the request in time.', code: 'TIMEOUT' });
+    expect(error.cause).toMatchObject({
+      type: 'omniview:resource/timeout',
+      title: 'Timed out',
+      status: 408,
+      detail: 'The cluster did not complete the request in time.',
+      code: 'TIMEOUT',
+    });
     expect(JSON.parse(error.message)).toEqual(error.cause);
   });
 
-  it('fails with a class whose words are the host\'s when it is told to: FORBIDDEN', async () => {
+  it("fails with a class whose words are the host's when it is told to: FORBIDDEN", async () => {
     control({ failure: 'forbidden' });
-    expect((await caught()).cause).toMatchObject({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation is not permitted.', code: 'FORBIDDEN' });
+    expect((await caught()).cause).toMatchObject({
+      type: 'omniview:resource/forbidden',
+      title: 'Access denied',
+      status: 403,
+      detail: 'The operation is not permitted.',
+      code: 'FORBIDDEN',
+    });
   });
 
-  it('fails with an error that is not the host\'s envelope when it is told to, whose text must never reach the screen', async () => {
+  it("fails with an error that is not the host's envelope when it is told to, whose text must never reach the screen", async () => {
     control({ failure: 'generic' });
     const error = await caught();
     expect(error.cause).toBeUndefined();

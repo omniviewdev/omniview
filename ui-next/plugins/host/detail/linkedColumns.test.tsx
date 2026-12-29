@@ -3,20 +3,28 @@ import type { GraphLinked, GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2
 import { LinkProvider, type ResourceLinkHandler } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createDrawnRows, ROWS_REST_MS } from '../../../page/drawnRows';
 import { useLinkedColumns } from './linkedColumns';
 import type { WindowGraph } from '../relationships/graphHost';
 
 /** The host's side of the graph views: what is open, and what each is told. */
 const host = vi.hoisted(() => {
-  type Snapshot = { readonly data: unknown; readonly state: { readonly phase: string; readonly error?: { readonly reason: string; readonly message: string } } };
+  type Snapshot = {
+    readonly data: unknown;
+    readonly state: {
+      readonly phase: string;
+      readonly error?: { readonly reason: string; readonly message: string };
+    };
+  };
   const LOADING: Snapshot = { data: undefined, state: { phase: 'loading' } };
   const listeners = new Set<() => void>();
   const open = new Map<string, GraphLinkedRequest>();
   const snapshots = new Map<string, Snapshot>();
   const made = {
-    LOADING, snapshots, open,
+    LOADING,
+    snapshots,
+    open,
     /** Every read that was opened, in order. */
     asked: [] as GraphLinkedRequest[],
     /** While held, a read that is opened is not answered. */
@@ -56,15 +64,19 @@ const host = vi.hoisted(() => {
 
 vi.mock('@omniviewdev/runtime/api', async (original) => {
   return {
-    ...await original<Record<string, unknown>>(),
+    ...(await original<Record<string, unknown>>()),
     GraphQueryClient: { Catalog: vi.fn() },
     useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest }) => {
       const key = JSON.stringify(binding);
-      const snapshot = useSyncExternalStore(host.subscribe, () => host.snapshots.get(key) ?? host.LOADING);
+      const snapshot = useSyncExternalStore(
+        host.subscribe,
+        () => host.snapshots.get(key) ?? host.LOADING,
+      );
       // The request is the key's.
       useEffect(() => host.start(key, binding.request), [key]);
       return {
-        data: snapshot.data, state: snapshot.state,
+        data: snapshot.data,
+        state: snapshot.state,
         refresh: async () => {
           host.refreshed += 1;
         },
@@ -75,7 +87,12 @@ vi.mock('@omniviewdev/runtime/api', async (original) => {
 
 const catalog = vi.mocked(GraphQueryClient.Catalog);
 
-type Row = { readonly name: string; readonly connection?: string; readonly incarnation?: string; readonly broken?: true };
+type Row = {
+  readonly name: string;
+  readonly connection?: string;
+  readonly incarnation?: string;
+  readonly broken?: true;
+};
 const ROUTE = { connection: 'east', authority: 'a1' };
 // A record names no incarnation where its source has none, as an AWS resource's does not.
 const recordOf = (row: Row) => {
@@ -86,18 +103,33 @@ const recordOf = (row: Row) => {
   return {
     route: row.connection === undefined ? ROUTE : { connection: row.connection, authority: 'a1' },
     record: {
-      reference: { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name }, ...(row.incarnation === undefined ? {} : { incarnation: row.incarnation }) },
+      reference: {
+        address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: row.name },
+        ...(row.incarnation === undefined ? {} : { incarnation: row.incarnation }),
+      },
     },
   };
 };
 
-const rowsOf = (from: number, to: number): readonly Row[] => Array.from({ length: to - from }, (_, i) => ({ name: `w${String(from + i)}` }));
+const rowsOf = (from: number, to: number): readonly Row[] =>
+  Array.from({ length: to - from }, (_, i) => ({ name: `w${String(from + i)}` }));
 
 let weak = false;
-const kinds = vi.fn(async (plugin: string) => Promise.resolve({ provider: plugin, types: [{ type: 'gears', displayName: 'Gear' }, { type: 'cogs', displayName: '' }] }));
+const kinds = vi.fn(async (plugin: string) =>
+  Promise.resolve({
+    provider: plugin,
+    types: [
+      { type: 'gears', displayName: 'Gear' },
+      { type: 'cogs', displayName: '' },
+    ],
+  }),
+);
 const graph = {
   getSnapshot: () => ({ weakLinks: weak }),
-  relationships: { catalog: kinds, weakLinks: { subscribe: () => () => undefined, getSnapshot: () => weak } },
+  relationships: {
+    catalog: kinds,
+    weakLinks: { subscribe: () => () => undefined, getSnapshot: () => weak },
+  },
 } as unknown as WindowGraph;
 
 type Root = { readonly found: boolean; readonly n: number; readonly atLeast?: boolean };
@@ -108,10 +140,36 @@ function answered(root: Root = { found: true, n: 3 }, cold = false) {
     state: { phase: 'ready' },
     data: {
       roots: (request.roots ?? []).map(() => ({
-        found: root.found, edges: [], count: { n: root.n, atLeast: root.atLeast === true },
-        nodes: root.n === 0 ? [] : [{ resource: { pluginID: 'acme', route: { connection: 'east' }, reference: { address: { provider: 'acme', type: request.types[0], scope: [], id: `${String(request.types[0]).slice(0, -1)}-1` } } } }],
+        found: root.found,
+        edges: [],
+        count: { n: root.n, atLeast: root.atLeast === true },
+        nodes:
+          root.n === 0
+            ? []
+            : [
+                {
+                  resource: {
+                    pluginID: 'acme',
+                    route: { connection: 'east' },
+                    reference: {
+                      address: {
+                        provider: 'acme',
+                        type: request.types[0],
+                        scope: [],
+                        id: `${String(request.types[0]).slice(0, -1)}-1`,
+                      },
+                    },
+                  },
+                },
+              ],
       })),
-      coverage: { partial: cold, unobserved: [], ...(cold ? { indexing: [{ plugin: 'acme', connection: 'east', type: 'gears', state: 'cold' }] } : {}) },
+      coverage: {
+        partial: cold,
+        unobserved: [],
+        ...(cold
+          ? { indexing: [{ plugin: 'acme', connection: 'east', type: 'gears', state: 'cold' }] }
+          : {}),
+      },
       truncation: {},
     } as unknown as GraphLinked,
   });
@@ -120,14 +178,23 @@ function answered(root: Root = { found: true, n: 3 }, cold = false) {
 type Columns = NonNullable<ReturnType<typeof useLinkedColumns<Row>>>;
 let columns: Columns | undefined;
 
-type HarnessProps = { readonly rows: readonly Row[]; readonly order?: readonly string[]; readonly hidden?: readonly string[]; readonly readIn?: string };
+type HarnessProps = {
+  readonly rows: readonly Row[];
+  readonly order?: readonly string[];
+  readonly hidden?: readonly string[];
+  readonly readIn?: string;
+};
 
 // The host's side of a link: a page for no resource, until a test says which.
 let pages: ResourceLinkHandler | undefined;
 const linking = () => ({ hrefOf: () => '', onOpen: () => undefined, resources: pages });
 
 function Harness(props: HarnessProps) {
-  return <LinkProvider handler={linking()}><Listed {...props} /></LinkProvider>;
+  return (
+    <LinkProvider handler={linking()}>
+      <Listed {...props} />
+    </LinkProvider>
+  );
 }
 
 function Listed({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: HarnessProps) {
@@ -138,27 +205,41 @@ function Listed({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: Har
     register.report(rows.map((row) => row.name));
   }, [register, rows]);
   columns = useLinkedColumns(graph, 'acme', readIn, recordOf as never, rows, register);
-  const drawn = columns?.columns({ order, ...(hidden === undefined ? {} : { hidden }) }).filter(({ id }) => hidden?.includes(id) !== true) ?? [];
+  const drawn =
+    columns
+      ?.columns({ order, ...(hidden === undefined ? {} : { hidden }) })
+      .filter(({ id }) => hidden?.includes(id) !== true) ?? [];
   return (
     <>
       {columns?.follower}
-      <ul>{rows.map((row) => <li key={row.name} data-testid={row.name}>{drawn.map((column) => <span key={column.id} data-testid={`${row.name} ${column.id}`}>{column.cell(row)}</span>)}</li>)}</ul>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.name} data-testid={row.name}>
+            {drawn.map((column) => (
+              <span key={column.id} data-testid={`${row.name} ${column.id}`}>
+                {column.cell(row)}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
 
-const settle = async () => act(async () => {
-  await vi.dynamicImportSettled();
-  // The table has rested.
-  await new Promise<void>((done) => {
-    setTimeout(done, ROWS_REST_MS + 10);
-  });
-  for (let turn = 0; turn < 8; turn += 1) {
+const settle = async () =>
+  act(async () => {
+    await vi.dynamicImportSettled();
+    // The table has rested.
     await new Promise<void>((done) => {
-      queueMicrotask(done);
+      setTimeout(done, ROWS_REST_MS + 10);
     });
-  }
-});
+    for (let turn = 0; turn < 8; turn += 1) {
+      await new Promise<void>((done) => {
+        queueMicrotask(done);
+      });
+    }
+  });
 
 const offer = async () => {
   columns?.offered();
@@ -166,16 +247,39 @@ const offer = async () => {
   return columns?.offered().map(({ id, header }) => `${id} ${header}`) ?? [];
 };
 
-const roots = (request: GraphLinkedRequest | undefined) => request?.roots?.map((root) => root.address.id) ?? [];
+const roots = (request: GraphLinkedRequest | undefined) =>
+  request?.roots?.map((root) => root.address.id) ?? [];
 const names = (rows: readonly Row[]) => rows.map((row) => row.name);
-const text = (row: string, type = 'gears') => screen.getByTestId(`${row} linked:${type}`).textContent;
-const reason = (row: string) => screen.getByTestId(`${row} linked:gears`).querySelector('[role="img"]')?.getAttribute('data-ov-tip');
+const text = (row: string, type = 'gears') =>
+  screen.getByTestId(`${row} linked:${type}`).textContent;
+const reason = (row: string) =>
+  screen
+    .getByTestId(`${row} linked:gears`)
+    .querySelector('[role="img"]')
+    ?.getAttribute('data-ov-tip');
 
 const offeredTypes = (types: ReadonlyArray<readonly [string, boolean]>, state = 'listed') => {
   // The history's part of a catalog is left out: nothing here reads it.
-  const answer: unknown = { linkedTypes: { state, types: types.map(([type, probable]) => ({ pluginID: 'acme', type, weak: probable, connection: 'east' })), truncated: false } };
+  const answer: unknown = {
+    linkedTypes: {
+      state,
+      types: types.map(([type, probable]) => ({
+        pluginID: 'acme',
+        type,
+        weak: probable,
+        connection: 'east',
+      })),
+      truncated: false,
+    },
+  };
   return answer as never;
 };
+
+// The columns load their reader when one is first shown. A cold run transforms it then, which on a loaded machine took
+// most of the first test's time limit: load it before the tests.
+beforeAll(async () => {
+  await import('./rowReads');
+});
 
 beforeEach(() => {
   pages = undefined;
@@ -184,7 +288,12 @@ beforeEach(() => {
   Object.assign(host, { asked: [], held: false, refreshed: 0, answer: answered() });
   host.open.clear();
   host.snapshots.clear();
-  catalog.mockResolvedValue(offeredTypes([['gears', false], ['cogs', true]]));
+  catalog.mockResolvedValue(
+    offeredTypes([
+      ['gears', false],
+      ['cogs', true],
+    ]),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -196,7 +305,11 @@ it('reads the rows that are drawn together, rows with no incarnation among them,
   await settle();
 
   expect(host.asked).toHaveLength(1);
-  expect(host.asked[0]).toMatchObject({ target: { pluginID: 'acme', route: ROUTE }, types: ['gears'], links: 'strong' });
+  expect(host.asked[0]).toMatchObject({
+    target: { pluginID: 'acme', route: ROUTE },
+    types: ['gears'],
+    links: 'strong',
+  });
   expect(roots(host.asked[0])).toEqual(names(rowsOf(0, 50)));
   expect(text('w0')).toBe('3 · gear-1');
 
@@ -295,14 +408,20 @@ it('marks a lower bound, and clips a long name with the whole of it in the tip',
 
   expect(text('w0')).toBe('3+ · gear-1');
   // The name is cut where it is long, and the count stays.
-  expect(screen.getByTestId('w0 linked:gears').querySelector('[data-ov-clip]')?.textContent).toBe('gear-1');
+  expect(screen.getByTestId('w0 linked:gears').querySelector('[data-ov-clip]')?.textContent).toBe(
+    'gear-1',
+  );
 });
 
 // The host finds the page of a resource; the cell hands it the plugin, the connection and the address it read.
 it('opens the first linked resource, and names it without a link where no page shows it', async () => {
   host.answer = answered({ found: true, n: 2 });
   const opened: unknown[] = [];
-  pages = { hrefOf: ({ plugin, connection, reference }) => `#${plugin}/${connection}/${reference.address.type}/${reference.address.id}`, onOpen: (resource) => opened.push(resource) };
+  pages = {
+    hrefOf: ({ plugin, connection, reference }) =>
+      `#${plugin}/${connection}/${reference.address.type}/${reference.address.id}`,
+    onOpen: (resource) => opened.push(resource),
+  };
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
 
@@ -322,7 +441,16 @@ it('opens the first linked resource, and names it without a link where no page s
 it('counts a linked resource that may not be read, and names nothing of it', async () => {
   host.answer = (request) => {
     const whole = answered({ found: true, n: 2 })(request);
-    return { ...whole, data: { ...whole.data, roots: whole.data.roots.map((root) => ({ ...root, nodes: [{ resource: { pluginID: 'acme' }, stub: { plugin: 'acme', type: 'gears' } }] })) } };
+    return {
+      ...whole,
+      data: {
+        ...whole.data,
+        roots: whole.data.roots.map((root) => ({
+          ...root,
+          nodes: [{ resource: { pluginID: 'acme' }, stub: { plugin: 'acme', type: 'gears' } }],
+        })),
+      },
+    };
   };
 
   render(<Harness rows={rowsOf(0, 1)} />);
@@ -368,23 +496,35 @@ it('ends its reads with the list', async () => {
 it.each([
   { setting: false, offered: ['linked:gears Linked: Gear'] },
   { setting: true, offered: ['linked:gears Linked: Gear', 'linked:cogs Linked: cogs'] },
-])('offers a type by the name its plugin gives it, one that only probable links join with those on alone ($setting)', async ({ setting, offered }) => {
-  weak = setting;
-  render(<Harness rows={rowsOf(0, 1)} />);
-  await settle();
+])(
+  'offers a type by the name its plugin gives it, one that only probable links join with those on alone ($setting)',
+  async ({ setting, offered }) => {
+    weak = setting;
+    render(<Harness rows={rowsOf(0, 1)} />);
+    await settle();
 
-  expect(await offer()).toEqual(offered);
-  expect(catalog.mock.calls[0]?.[0]).toEqual({ target: { pluginID: 'acme', route: ROUTE }, type: 'widgets' });
-  // A chosen column stays under the chooser's group, so that the box that chose it keeps the focus.
-  expect(columns?.columns({ order: ['linked:gears'] })[0]).toMatchObject({ header: 'Linked: Gear', group: 'Linked' });
-  // Not one of the list's own columns, so that Reset columns takes it away, as it does the column of a key.
-  expect(columns?.columns({ order: ['linked:gears'] })[0]?.defaultHidden).toBe(true);
-  expect(kinds).toHaveBeenCalledTimes(1);
-});
+    expect(await offer()).toEqual(offered);
+    expect(catalog.mock.calls[0]?.[0]).toEqual({
+      target: { pluginID: 'acme', route: ROUTE },
+      type: 'widgets',
+    });
+    // A chosen column stays under the chooser's group, so that the box that chose it keeps the focus.
+    expect(columns?.columns({ order: ['linked:gears'] })[0]).toMatchObject({
+      header: 'Linked: Gear',
+      group: 'Linked',
+    });
+    // Not one of the list's own columns, so that Reset columns takes it away, as it does the column of a key.
+    expect(columns?.columns({ order: ['linked:gears'] })[0]?.defaultHidden).toBe(true);
+    expect(kinds).toHaveBeenCalledTimes(1);
+  },
+);
 
 it.each([
   { first: 'none are listed', answer: async () => Promise.resolve(offeredTypes([])) },
-  { first: 'not all are known', answer: async () => Promise.resolve(offeredTypes([], 'notKnownYet')) },
+  {
+    first: 'not all are known',
+    answer: async () => Promise.resolve(offeredTypes([], 'notKnownYet')),
+  },
   { first: 'the read failed', answer: async () => Promise.reject(new Error('down')) },
 ])('asks again when the columns are next offered, where $first', async ({ answer }) => {
   catalog.mockImplementationOnce(answer as never);
@@ -396,10 +536,19 @@ it.each([
 
 it('names no more of the roots in one read than a view takes, counted for each route apart', async () => {
   // Rows of some 700 characters each, on two routes in turn: twelve of a route are within one read, and twenty-four of one are not.
-  const long = (from: number, to: number) => rowsOf(from, to).map(({ name }, i): Row => ({ name: name.padEnd(600, 'x'), connection: i % 2 === 0 ? 'east' : 'west' }));
+  const long = (from: number, to: number) =>
+    rowsOf(from, to).map(({ name }, i): Row => ({
+      name: name.padEnd(600, 'x'),
+      connection: i % 2 === 0 ? 'east' : 'west',
+    }));
   const view = render(<Harness rows={long(0, 24)} />);
   await settle();
-  expect(host.asked.map((request) => [request.target.route.connection, roots(request).length])).toEqual([['east', 12], ['west', 12]]);
+  expect(
+    host.asked.map((request) => [request.target.route.connection, roots(request).length]),
+  ).toEqual([
+    ['east', 12],
+    ['west', 12],
+  ]);
   view.unmount();
   host.asked.length = 0;
 
@@ -415,24 +564,42 @@ it('names no more of the roots in one read than a view takes, counted for each r
 
 it.each([
   { state: { phase: 'denied' }, says: 'Not permitted.' },
-  { state: { phase: 'unavailable', error: { reason: 'not_connected', message: 'The source is unavailable.' } }, says: 'Not connected.' },
-  { state: { phase: 'unavailable', error: { reason: 'not_recorded', message: 'The source is unavailable.' } }, says: 'Not recorded.' },
-])('takes a count away when nothing of the row may be read any more ($says)', async ({ state, says }) => {
-  render(<Harness rows={rowsOf(0, 1)} />);
-  await settle();
-  expect(text('w0')).toBe('3 · gear-1');
+  {
+    state: {
+      phase: 'unavailable',
+      error: { reason: 'not_connected', message: 'The source is unavailable.' },
+    },
+    says: 'Not connected.',
+  },
+  {
+    state: {
+      phase: 'unavailable',
+      error: { reason: 'not_recorded', message: 'The source is unavailable.' },
+    },
+    says: 'Not recorded.',
+  },
+])(
+  'takes a count away when nothing of the row may be read any more ($says)',
+  async ({ state, says }) => {
+    render(<Harness rows={rowsOf(0, 1)} />);
+    await settle();
+    expect(text('w0')).toBe('3 · gear-1');
 
-  host.answer = () => ({ data: undefined, state });
-  act(() => {
-    host.tell();
-  });
-  await settle();
+    host.answer = () => ({ data: undefined, state });
+    act(() => {
+      host.tell();
+    });
+    await settle();
 
-  expect(reason('w0')).toBe(says);
-});
+    expect(reason('w0')).toBe(says);
+  },
+);
 
 it('says of another failure what the host says of it, and keeps a count that was read', async () => {
-  const state = { phase: 'unavailable', error: { reason: 'observation_timeout', message: 'The request timed out.' } };
+  const state = {
+    phase: 'unavailable',
+    error: { reason: 'observation_timeout', message: 'The request timed out.' },
+  };
   const view = render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
   host.answer = () => ({ data: undefined, state });
@@ -450,7 +617,16 @@ it('says of another failure what the host says of it, and keeps a count that was
 it('marks a column as indexing for its own type alone', async () => {
   host.answer = (request) => {
     const made = answered({ found: true, n: 0 }, true)(request);
-    return { ...made, data: { ...made.data, coverage: { ...made.data.coverage, indexing: [{ plugin: 'acme', connection: 'east', type: 'cogs', state: 'cold' }] } } };
+    return {
+      ...made,
+      data: {
+        ...made.data,
+        coverage: {
+          ...made.data.coverage,
+          indexing: [{ plugin: 'acme', connection: 'east', type: 'cogs', state: 'cold' }],
+        },
+      },
+    };
   };
 
   render(<Harness rows={rowsOf(0, 1)} />);
@@ -484,20 +660,39 @@ it('reads through the connection the list is read in now, and no other', async (
   view.rerender(<Harness rows={[{ name: 'w9', connection: 'west' }]} readIn="west" />);
   await settle();
 
-  expect([...host.open.values()].map((request) => [request.target.route.connection, roots(request)])).toEqual([['west', ['w9']]]);
+  expect(
+    [...host.open.values()].map((request) => [request.target.route.connection, roots(request)]),
+  ).toEqual([['west', ['w9']]]);
 });
 
 const picture = (row: string) => {
   const cell = screen.getByTestId(`${row} linked:gears`);
   const mark = cell.querySelector('[role="img"]');
-  return mark === null ? cell.textContent : `${mark.getAttribute('data-ov-words') ?? 'none'}: ${String(mark.getAttribute('data-ov-tip'))}`;
+  return mark === null
+    ? cell.textContent
+    : `${mark.getAttribute('data-ov-words') ?? 'none'}: ${String(mark.getAttribute('data-ov-tip'))}`;
 };
 
 it.each([
-  ['history off', () => ({ data: undefined, state: { phase: 'unavailable', error: { reason: 'not_recorded', message: 'Not recorded.' } } }), 'Not known: Not recorded.'],
-  ['still listing', answered({ found: true, n: 0, atLeast: true }, true), 'Not known: Still listing.'],
+  [
+    'history off',
+    () => ({
+      data: undefined,
+      state: { phase: 'unavailable', error: { reason: 'not_recorded', message: 'Not recorded.' } },
+    }),
+    'Not known: Not recorded.',
+  ],
+  [
+    'still listing',
+    answered({ found: true, n: 0, atLeast: true }, true),
+    'Not known: Still listing.',
+  ],
   ['found none', answered({ found: true, n: 0 }), '0'],
-  ['not permitted', () => ({ data: undefined, state: { phase: 'denied' } }), 'Not shared: Not permitted.'],
+  [
+    'not permitted',
+    () => ({ data: undefined, state: { phase: 'denied' } }),
+    'Not shared: Not permitted.',
+  ],
 ])('draws %s as its own picture', async (_name, answer, drawn) => {
   host.answer = answer;
   render(<Harness rows={rowsOf(0, 1)} />);
@@ -517,4 +712,3 @@ it('shows what was read of a row at once when the row is drawn again', async () 
 
   expect(text('w0')).toBe('3 · gear-1');
 });
-

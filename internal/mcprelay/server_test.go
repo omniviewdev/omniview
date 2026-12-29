@@ -156,6 +156,11 @@ type fakeConnections struct {
 	claiming map[string]bool
 	added    map[string]bool
 	manual   map[string]bool // the added ones that a person added
+	reading  []string        // the plugins whose first list has not come
+}
+
+func (f *fakeConnections) ReadingConnections(context.Context) ([]string, error) {
+	return f.reading, nil
 }
 
 func (f *fakeConnections) ListConnectionIdentities(context.Context) (map[string][]resource.ConnectionIdentity, error) {

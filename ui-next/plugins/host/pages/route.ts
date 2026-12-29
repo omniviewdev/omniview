@@ -1,6 +1,11 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { VIEW_ADDRESS_BYTES } from '@omniviewdev/runtime/internal/extensions-v2';
-import { fitsUtf8, normaliseExtensionView, viewAddress, type ExtensionViewRoute } from '../../../shell/core/tabs';
+import {
+  fitsUtf8,
+  normaliseExtensionView,
+  viewAddress,
+  type ExtensionViewRoute,
+} from '../../../shell/core/tabs';
 import { namesOneObject, SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 
 // What the page's address asks for, as the host names it: which plugin, which of its pages, the connection the user chose and the page's other parameters (the identity of the object a detail
@@ -23,7 +28,12 @@ export type HostRoute = PageLink | ExtensionViewRoute | { readonly kind: 'invali
 
 export const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
 
-export const NO_ROUTE: PageLink = { plugin: undefined, page: undefined, connection: undefined, params: NO_PARAMS };
+export const NO_ROUTE: PageLink = {
+  plugin: undefined,
+  page: undefined,
+  connection: undefined,
+  params: NO_PARAMS,
+};
 
 const INVALID_VIEW = Object.freeze({ kind: 'invalid-view' } as const);
 
@@ -64,7 +74,14 @@ const decodeQuery = (part: string): string | undefined => {
  * What a view's query holds: the connection, given once, and the parameters. A connection that is not one refuses the address. One entry that is no parameter (no `=`, a name given twice, text that does not decode) takes all of them
  * with it, and the view opens at its start; what a parameter may be is `normaliseExtensionView`'s to say.
  */
-function viewQuery(query: string): { readonly connection: string | undefined; readonly params: Readonly<Record<string, string>> | undefined } | undefined {
+function viewQuery(
+  query: string,
+):
+  | {
+      readonly connection: string | undefined;
+      readonly params: Readonly<Record<string, string>> | undefined;
+    }
+  | undefined {
   let connection: string | undefined;
   let damaged = false;
   const params = new Map<string, string>();
@@ -96,7 +113,12 @@ function parseView(hash: string): HostRoute {
 
   const [path = '', query, extra] = hash.split('?', 3);
   const segments = path.split('/', 7);
-  if (extra !== undefined || segments.length !== 6 || segments[0] !== '#~view' || segments[1] !== '1') {
+  if (
+    extra !== undefined ||
+    segments.length !== 6 ||
+    segments[0] !== '#~view' ||
+    segments[1] !== '1'
+  ) {
     return INVALID_VIEW;
   }
 
@@ -109,19 +131,33 @@ function parseView(hash: string): HostRoute {
   }
 
   // An empty query or a second `#` is no address of the host's.
-  const asked = query === undefined || query === '' || query.includes('#') ? undefined : viewQuery(query);
+  const asked =
+    query === undefined || query === '' || query.includes('#') ? undefined : viewQuery(query);
   if (query !== undefined && asked === undefined) {
     return INVALID_VIEW;
   }
 
-  const route = normaliseExtensionView({ kind: 'extension-view', plugin, point, offer: `${contributor}/${local}`, connection: asked?.connection, params: asked?.params });
+  const route = normaliseExtensionView({
+    kind: 'extension-view',
+    plugin,
+    point,
+    offer: `${contributor}/${local}`,
+    connection: asked?.connection,
+    params: asked?.params,
+  });
   if (route === undefined) {
     return INVALID_VIEW;
   }
 
   // The author of the link is told: the view opens at its start, which says nothing of why.
-  if (asked && route.params === undefined && (asked.params === undefined || Object.values(asked.params).some((value) => value !== ''))) {
-    console.warn(`[plugins] the parameters of a link to the view "${contributor}/${local}" were dropped: at most 16 short texts, each name once.`);
+  if (
+    asked &&
+    route.params === undefined &&
+    (asked.params === undefined || Object.values(asked.params).some((value) => value !== ''))
+  ) {
+    console.warn(
+      `[plugins] the parameters of a link to the view "${contributor}/${local}" were dropped: at most 16 short texts, each name once.`,
+    );
   }
 
   return route;
@@ -151,7 +187,12 @@ export function parseRoute(hash: string): HostRoute {
     params = type === undefined ? NO_PARAMS : Object.freeze({ type });
   }
 
-  return { plugin: decode(plugin), page: named, connection: connection === null || connection === '' ? undefined : connection, params };
+  return {
+    plugin: decode(plugin),
+    page: named,
+    connection: connection === null || connection === '' ? undefined : connection,
+    params,
+  };
 }
 
 /** What `addressOf` is asked for: a page of a plugin and the parameters that name its destination, the connection among them. A parameter with no value is left out. */

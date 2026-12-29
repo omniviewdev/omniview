@@ -9,15 +9,24 @@ import type { WindowGraph } from '../relationships/graphHost';
  * the window holds this alone.
  */
 export function useLinkedColumns<TRow>(
-  window: WindowGraph | undefined, pluginID: string, readIn: string | undefined, recordOf: ListPageViewV1<TRow>['record'], rows: readonly TRow[] | undefined, drawn: DrawnRows<TRow>,
+  window: WindowGraph | undefined,
+  pluginID: string,
+  readIn: string | undefined,
+  recordOf: ListPageViewV1<TRow>['record'],
+  rows: readonly TRow[] | undefined,
+  drawn: DrawnRows<TRow>,
 ): LinkedColumns<TRow> | undefined {
   // A page may give a new function on every render: what follows the list reads the latest.
   const latest = useRef(recordOf);
   useLayoutEffect(() => {
     latest.current = recordOf;
   });
-  const listed = window !== undefined && recordOf !== undefined && rows !== undefined && rows.length > 0;
-  const [held, setHeld] = useState<{ readonly readIn: string | undefined; readonly columns: LinkedColumns<TRow> }>();
+  const listed =
+    window !== undefined && recordOf !== undefined && rows !== undefined && rows.length > 0;
+  const [held, setHeld] = useState<{
+    readonly readIn: string | undefined;
+    readonly columns: LinkedColumns<TRow>;
+  }>();
   useEffect(() => {
     if (!listed) {
       return undefined;

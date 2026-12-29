@@ -65,6 +65,14 @@ test('a listed path that does not exist fails the check', () => {
   assert.match(result.stderr, /pending\/gone\.ts/);
 });
 
+test('a folder listed without /** fails the check', () => {
+  const { write, check } = repository();
+  write('oxfmt.pending.json', '{ "pending": ["pending"], "notOnMain": [] }\n');
+  const result = check();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /folders without \/\*\*[^]*pending/);
+});
+
 test('a new file is formatted even in a pending folder; a file that was there is left', () => {
   const { write, check } = repository();
   write('pending/new.ts', 'export const added = {a:1}\n');

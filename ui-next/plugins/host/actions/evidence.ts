@@ -1,4 +1,8 @@
-import { admitSubject, dataOf, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import {
+  admitSubject,
+  dataOf,
+  type SubjectV1,
+} from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { PAGE_CONTEXT_LIMITS } from '../../../shell/core/context';
 
 // What a page published as action targets, projected for the page context: subjects, never the targets. A target is the page's own object and holds plugin data (a route, a reference, the whole record with its body), and plugin code shares the window's
@@ -15,7 +19,10 @@ export function typeSubjectOf(target: unknown): SubjectV1 | undefined {
     return undefined;
   }
 
-  const subject = admitSubject({ kind: 'type', route: members[1], plugin: members[0], provider: typed[0], type: typed[1] }, MAX_UNITS);
+  const subject = admitSubject(
+    { kind: 'type', route: members[1], plugin: members[0], provider: typed[0], type: typed[1] },
+    MAX_UNITS,
+  );
   return subject?.kind === 'type' ? subject : undefined;
 }
 
@@ -27,6 +34,14 @@ export function instanceSubjectOf(target: unknown): SubjectV1 | undefined {
   }
 
   const name = dataOf(members[2], ['displayName'])?.[0];
-  const subject = admitSubject({ kind: 'resource', route: members[0], reference: members[1], ...(typeof name === 'string' && name !== '' ? { label: name } : {}) }, MAX_UNITS);
+  const subject = admitSubject(
+    {
+      kind: 'resource',
+      route: members[0],
+      reference: members[1],
+      ...(typeof name === 'string' && name !== '' ? { label: name } : {}),
+    },
+    MAX_UNITS,
+  );
   return subject?.kind === 'resource' ? subject : undefined;
 }

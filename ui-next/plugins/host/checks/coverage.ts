@@ -7,7 +7,10 @@ export type Uncovered = { readonly of: 'connection' | 'type'; readonly reason: s
  * Nothing where they cover it, which alone lets an empty answer read as clean: checks are on for the connection, what it holds is read, some check of the type is on, and no gap names the type. While what it holds is not read the gaps can be empty,
  * which covers nothing.
  */
-export function uncovered({ off, unread = '', types, turnedOff }: CoverageAnswer, type: string): Uncovered | undefined {
+export function uncovered(
+  { off, unread = '', types, turnedOff }: CoverageAnswer,
+  type: string,
+): Uncovered | undefined {
   if (off) {
     return { of: 'connection', reason: 'off' };
   }
@@ -29,8 +32,20 @@ export function uncovered({ off, unread = '', types, turnedOff }: CoverageAnswer
  *
  * The host counts by type and check and names no object here: one that a check missed, or cannot decide of, among others it judged is not known.
  */
-export function unjudged({ rows }: CoverageAnswer, type: string, found: ReadonlySet<string>): number {
+export function unjudged(
+  { rows }: CoverageAnswer,
+  type: string,
+  found: ReadonlySet<string>,
+): number {
   // A check that does not run on the type has no row of it, and lowers no verdict of the others.
-  return rows.filter((row) => row.type === type && !found.has(row.check) && (row.quarantined || row.refused.length > 0
-    || (row.cleared === 0 && (row.fired ?? 0) === 0 && (row.skipped > 0 || Object.values(row.unknown).some((count) => (count ?? 0) > 0))))).length;
+  return rows.filter(
+    (row) =>
+      row.type === type &&
+      !found.has(row.check) &&
+      (row.quarantined ||
+        row.refused.length > 0 ||
+        (row.cleared === 0 &&
+          (row.fired ?? 0) === 0 &&
+          (row.skipped > 0 || Object.values(row.unknown).some((count) => (count ?? 0) > 0)))),
+  ).length;
 }

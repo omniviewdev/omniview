@@ -26,16 +26,31 @@ import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
 export type DataViewState =
   | { readonly kind: 'ready' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'empty'; readonly title?: string | undefined; readonly hint?: string | undefined; readonly action?: FormAction | undefined }
+  | {
+      readonly kind: 'empty';
+      readonly title?: string | undefined;
+      readonly hint?: string | undefined;
+      readonly action?: FormAction | undefined;
+      readonly busy?: boolean | undefined;
+    }
   | { readonly kind: 'no-match'; readonly title?: string | undefined }
-  | { readonly kind: 'error'; readonly title?: string | undefined; readonly message?: string | undefined; readonly onRetry?: (() => void) | undefined; readonly action?: FormAction | undefined };
+  | {
+      readonly kind: 'error';
+      readonly title?: string | undefined;
+      readonly message?: string | undefined;
+      readonly onRetry?: (() => void) | undefined;
+      readonly action?: FormAction | undefined;
+    };
 
 export type DataViewProps<TRow> = {
   /** The plural name of the items ("Items"). It names the view's one scroll region, and words the states: "No Items", "No Items match", "Couldn't load Items". */
   readonly label: string;
   /** The page's header, fixed above the collection: a `PageHeader`. */
   readonly header?: ReactNode;
-  /** The quick filters of the collection. They precede the toolbar on the same line when there is room. Their `data-*` reach the strip. */
+  /**
+   * A strip of counted filters before the toolbar, on its line when there is room. Their `data-*` reach the strip.
+   * @deprecated Goes with 0.38. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
+   */
   readonly quickFilters?: QuickFiltersProps | undefined;
   /**
    * A `WorkspaceToolbar` for search and commands. It shares the quick filters' line while there is room and goes under them when there is not. A lane that holds a search alone,
@@ -56,18 +71,18 @@ export type DataViewProps<TRow> = {
 } & DataAttributes &
   (
     | {
-      /** The table: everything `DataTable` takes but its name, which is `label`. */
-      readonly table: Omit<DataTableProps<TRow>, 'label'>;
-      readonly cards?: undefined;
-    }
+        /** The table: everything `DataTable` takes but its name, which is `label`. */
+        readonly table: Omit<DataTableProps<TRow>, 'label'>;
+        readonly cards?: undefined;
+      }
     | {
-      /**
+        /**
          * The cards, under the same header, strip, toolbar and footer: the items (or the groups) and the one function that draws a card from an item, as
          * `CardGrid` takes them. Switching a view from `table` to `cards` replaces the body and nothing else.
          */
-      readonly cards: CardGridContent<TRow>;
-      readonly table?: undefined;
-    }
+        readonly cards: CardGridContent<TRow>;
+        readonly table?: undefined;
+      }
   );
 
 const NO_ROWS: readonly never[] = [];
@@ -79,7 +94,12 @@ type TableOfProps<TRow> = {
 };
 
 /** The table with the view's name, taking each prop of the caller's explicitly (a part's props are closed: only its `data-*` pass on, to the table's region). */
-function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfProps<TRow> & { readonly pending?: boolean | undefined }) {
+function TableOf<TRow>({
+  label,
+  table,
+  rows,
+  pending = table.pending,
+}: TableOfProps<TRow> & { readonly pending?: boolean | undefined }) {
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
@@ -112,22 +132,53 @@ function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfP
 }
 
 /** The card grid with the view's name, taking each prop of the caller's explicitly (see `TableOf`). */
-function CardsOf<TRow>({ label, cards }: { readonly label: string; readonly cards: CardGridContent<TRow> }) {
+function CardsOf<TRow>({
+  label,
+  cards,
+}: {
+  readonly label: string;
+  readonly cards: CardGridContent<TRow>;
+}) {
   return cards.groups === undefined ? (
-    <CardGrid<TRow> label={label} getKey={cards.getKey} renderCard={cards.renderCard} level={cards.level} items={cards.items} />
+    <CardGrid<TRow>
+      label={label}
+      getKey={cards.getKey}
+      renderCard={cards.renderCard}
+      level={cards.level}
+      items={cards.items}
+    />
   ) : (
-    <CardGrid<TRow> label={label} getKey={cards.getKey} renderCard={cards.renderCard} level={cards.level} groups={cards.groups} />
+    <CardGrid<TRow>
+      label={label}
+      getKey={cards.getKey}
+      renderCard={cards.renderCard}
+      level={cards.level}
+      groups={cards.groups}
+    />
   );
 }
 
-function CollectionEmpty<TRow>({ label, state, table }: {
+function CollectionEmpty<TRow>({
+  label,
+  state,
+  table,
+}: {
   readonly label: string;
   readonly state: Extract<DataViewState, { kind: 'empty' | 'no-match' }>;
   readonly table: TableOfProps<TRow>['table'] | undefined;
 }) {
   const title = state.title ?? (state.kind === 'empty' ? `No ${label}` : `No ${label} match`);
-  const body = <EmptyBody title={title} hint={state.kind === 'empty' ? state.hint : undefined} action={state.kind === 'empty' ? state.action : undefined} />;
-  return table === undefined ? body : (
+  const body = (
+    <EmptyBody
+      title={title}
+      hint={state.kind === 'empty' ? state.hint : undefined}
+      action={state.kind === 'empty' ? state.action : undefined}
+      busy={state.kind === 'empty' ? state.busy : undefined}
+    />
+  );
+  return table === undefined ? (
+    body
+  ) : (
     <div className={styles.tableState}>
       <TableOf label={label} table={table} rows={NO_ROWS} />
       {body}
@@ -145,11 +196,25 @@ function CollectionEmpty<TRow>({ label, state, table }: {
  * @category Tables & lists
  * @icon layout-dashboard
  */
-export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLayout, applied, table, cards, footer, hideFooter, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
+export function DataView<TRow>({
+  label,
+  header,
+  quickFilters,
+  toolbar,
+  toolbarLayout,
+  applied,
+  table,
+  cards,
+  footer,
+  hideFooter,
+  state = { kind: 'ready' },
+  ...rest
+}: DataViewProps<TRow>) {
   const root = useRef<HTMLDivElement>(null);
   const leave = useHandOn(root);
   const inForce = applied !== undefined && applied.items.length > 0 ? applied : undefined;
-  const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
+  const hasHeader =
+    header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
   // The notice has no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state, loading included.
   const region = table === undefined || state.kind === 'error';
   // A selection the caller still holds keeps the footer, in any state: it is where the selection is counted and cleared, and the failure notice is not a reason to leave it holding rows nobody can see.
@@ -161,7 +226,16 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   const hold = useSelectionHold(root, holding, footer.selection?.onFocusLost, footless);
 
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined} onFocus={hold.onFocus} onBlur={hold.onBlur}>
+    <div
+      {...dataAttributes(rest)}
+      ref={root}
+      className={styles.root}
+      data-ov-state={state.kind}
+      data-ov-view={table === undefined ? 'cards' : 'table'}
+      data-ov-footless={footless ? '' : undefined}
+      onFocus={hold.onFocus}
+      onBlur={hold.onBlur}
+    >
       {hasHeader ? (
         <div className={styles.header} data-ov-part="header">
           {header == null ? null : (
@@ -171,25 +245,67 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           )}
           {quickFilters === undefined ? null : (
             <div className={styles.filters} data-ov-block="filters">
-              <QuickFilters {...dataAttributes(quickFilters)} label={quickFilters.label} total={quickFilters.total} filters={quickFilters.filters} selected={quickFilters.selected} narrowed={quickFilters.narrowed} onSelect={quickFilters.onSelect} />
+              <QuickFilters
+                {...dataAttributes(quickFilters)}
+                label={quickFilters.label}
+                total={quickFilters.total}
+                filters={quickFilters.filters}
+                selected={quickFilters.selected}
+                narrowed={quickFilters.narrowed}
+                onSelect={quickFilters.onSelect}
+              />
             </div>
           )}
           {toolbar === undefined || toolbar === null ? null : (
-            <div className={toolbarLayout === 'compact' ? styles.compactToolbar : styles.toolbar} data-ov-block="toolbar">
+            <div
+              className={toolbarLayout === 'compact' ? styles.compactToolbar : styles.toolbar}
+              data-ov-block="toolbar"
+            >
               <PendingContext value={state.kind === 'loading'}>{toolbar}</PendingContext>
             </div>
           )}
-          {inForce === undefined ? null : <AppliedFilters items={inForce.items} onClear={inForce.onClear} clearLabel={inForce.clearLabel} leave={leave} />}
+          {inForce === undefined ? null : (
+            <AppliedFilters
+              items={inForce.items}
+              onClear={inForce.onClear}
+              clearLabel={inForce.clearLabel}
+              leave={leave}
+            />
+          )}
         </div>
       ) : null}
-      <div className={styles.body} data-ov-part="body" data-ov-collection-body={region && state.kind !== 'loading' ? '' : undefined} role={region ? 'region' : undefined} aria-label={region ? label : undefined} data-ov-scroll-region={region ? '' : undefined} tabIndex={region ? 0 : undefined}>
+      <div
+        className={styles.body}
+        data-ov-part="body"
+        data-ov-collection-body={region && state.kind !== 'loading' ? '' : undefined}
+        role={region ? 'region' : undefined}
+        aria-label={region ? label : undefined}
+        data-ov-scroll-region={region ? '' : undefined}
+        tabIndex={region ? 0 : undefined}
+      >
         {/* The loading and the ready table are one element in one place, so the region, its focus and a sort button survive the arrival of the rows. */}
         {table !== undefined && (state.kind === 'ready' || state.kind === 'loading') ? (
-          <TableOf label={label} table={table} rows={state.kind === 'loading' ? NO_ROWS : table.rows} pending={state.kind === 'loading' ? true : undefined} />
+          <TableOf
+            label={label}
+            table={table}
+            rows={state.kind === 'loading' ? NO_ROWS : table.rows}
+            pending={state.kind === 'loading' ? true : undefined}
+          />
         ) : null}
-        {table === undefined && state.kind === 'ready' ? <CardsOf label={label} cards={cards} /> : null}
-        {table === undefined && state.kind === 'loading' ? <CardsLoadingBody label={label} /> : null}
-        {state.kind === 'error' ? <ErrorBody title={state.title ?? `Couldn't load ${label}`} message={state.message} onRetry={state.onRetry} action={state.action} /> : null}
+        {table === undefined && state.kind === 'ready' ? (
+          <CardsOf label={label} cards={cards} />
+        ) : null}
+        {table === undefined && state.kind === 'loading' ? (
+          <CardsLoadingBody label={label} />
+        ) : null}
+        {state.kind === 'error' ? (
+          <ErrorBody
+            title={state.title ?? `Couldn't load ${label}`}
+            message={state.message}
+            onRetry={state.onRetry}
+            action={state.action}
+          />
+        ) : null}
         {state.kind === 'empty' || state.kind === 'no-match' ? (
           <CollectionEmpty label={label} state={state} table={table} />
         ) : null}

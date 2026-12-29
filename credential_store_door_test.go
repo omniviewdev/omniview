@@ -113,8 +113,8 @@ func credentialImportAllowances() []importAllowance {
 	const throughTheDoor = "A plugin's credential records are read and written through plugin.CredentialRecords.OwnerView, which settles an " +
 		"erasure that an uninstall of the plugin left owed before it hands out a view, and refuses while it cannot: a package that opens " +
 		"the store or its key itself reads what an uninstalled plugin's records left to whoever installs the same plugin ID again. Go " +
-		"through the door: WireCredentialStore returns the records."
-	const hostOnly = "The package holds how the host asks a person and ends: only the host's composition uses it. Declare the interface " +
+		"through the door: wireCredentialStore returns the records."
+	const hostOnly = "The package holds how the host asks a person, ends and replaces itself: only the host's composition uses it. Declare the interface " +
 		"you need where you need it, and let main give it to you."
 	return []importAllowance{
 		{
@@ -161,6 +161,12 @@ func credentialImportAllowances() []importAllowance {
 			production: map[string]string{".": "the composition of the host"},
 			tests:      map[string]string{},
 		},
+		{
+			pkg:        "backend/pkg/update",
+			why:        hostOnly,
+			production: map[string]string{".": "the composition of the host"},
+			tests:      map[string]string{},
+		},
 	}
 }
 
@@ -189,7 +195,8 @@ func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *test
 		if walkErr != nil {
 			return walkErr
 		}
-		if entry.IsDir() {
+		// Go can import a testdata, dist or vendor package by its full path, so those are read here too.
+		if entry.IsDir() && !slices.Contains([]string{"testdata", "dist", "vendor"}, entry.Name()) {
 			return hostDirectory(file, entry)
 		}
 		if !strings.HasSuffix(file, ".go") {
@@ -212,7 +219,7 @@ func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *test
 func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *testing.T) {
 	allowances := credentialImportAllowances()
 	today := map[string][]string{
-		"main.go":                                          {modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost"},
+		"main.go":                                          {modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost", modulePath + "backend/pkg/update"},
 		"credential_store.go":                              {storeImportPath, keyImportPath, "fmt"},
 		"credential_store_test.go":                         {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed.go":            {storeImportPath, keyImportPath},
@@ -257,7 +264,7 @@ func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *te
 
 			require.Len(t, problems, 1)
 			assert.Contains(t, problems[0], c.want)
-			assert.Contains(t, problems[0], "Go through the door: WireCredentialStore returns the records.")
+			assert.Contains(t, problems[0], "Go through the door: wireCredentialStore returns the records.")
 			assert.Contains(t, problems[0], "backend/pkg/plugin (the ", "and it says who may")
 		})
 	}

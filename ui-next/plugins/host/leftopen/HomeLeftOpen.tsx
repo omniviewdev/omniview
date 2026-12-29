@@ -23,7 +23,13 @@ function Item({ row: { entry, offReason, run }, look, dismiss, onOpen }: ItemPro
   useLayoutEffect(() => look(entry.id), [look, entry.id]);
   return (
     <li data-row={entry.id}>
-      <LeftOpenRow entry={entry} offReason={offReason} onRun={run} onDismiss={dismiss} onOpen={onOpen} />
+      <LeftOpenRow
+        entry={entry}
+        offReason={offReason}
+        onRun={run}
+        onDismiss={dismiss}
+        onOpen={onOpen}
+      />
     </li>
   );
 }
@@ -42,9 +48,16 @@ function toHeading(from: Element | null): void {
   }
 }
 
-export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { readonly open: OpenSubject }) {
+export default function HomeLeftOpen({
+  list,
+  showActivity,
+  open,
+}: HomeLeft & { readonly open: OpenSubject }) {
   const rows = useSyncExternalStore(list.subscribe, list.getSnapshot);
-  const oldest = useMemo(() => [...rows].sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at)).slice(0, ROWS), [rows]);
+  const oldest = useMemo(
+    () => [...rows].sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at)).slice(0, ROWS),
+    [rows],
+  );
   const section = useRef<HTMLElement>(null);
   /** The row that has the keys. */
   const held = useRef<string>(undefined);
@@ -67,10 +80,16 @@ export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { 
     }
 
     const at = before.indexOf(gone);
-    const next = [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((id) => now.includes(id));
-    const row = [...section.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []].find((one) => one.dataset.row === next);
+    const next = [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((id) =>
+      now.includes(id),
+    );
+    const row = [...(section.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find(
+      (one) => one.dataset.row === next,
+    );
     // To a Dismiss only from the Dismiss that was pressed: the next Enter must not end an entry that nobody chose.
-    const target = row?.querySelector<HTMLElement>(dismissing.current === gone ? '[data-dismiss]' : 'button:not([data-dismiss]), [tabindex="0"]');
+    const target = row?.querySelector<HTMLElement>(
+      dismissing.current === gone ? '[data-dismiss]' : 'button:not([data-dismiss]), [tabindex="0"]',
+    );
     if (target) {
       target.focus();
     } else {
@@ -81,7 +100,9 @@ export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { 
   useLayoutEffect(() => {
     const card = section.current;
     return () => {
-      const had = card?.contains(document.activeElement) === true || (held.current !== undefined && document.activeElement === document.body);
+      const had =
+        card?.contains(document.activeElement) === true ||
+        (held.current !== undefined && document.activeElement === document.body);
       if (had && list.getSnapshot().length === 0) {
         toHeading(card?.parentElement ?? null);
       }
@@ -100,7 +121,15 @@ export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { 
   const openObject = ({ plugin, target }: LeftOpenEntry, event: MouseEvent): void => {
     if (target !== undefined) {
       const { provider, type, id, scope } = target.reference.address;
-      open({ kind: 'resource', plugin, connection: target.route.connection, address: { provider, type, id, scope } }, event);
+      open(
+        {
+          kind: 'resource',
+          plugin,
+          connection: target.route.connection,
+          address: { provider, type, id, scope },
+        },
+        event,
+      );
     }
   };
 
@@ -113,7 +142,12 @@ export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { 
       }}
       onBlur={(event) => {
         // The keys went elsewhere by the person's own doing: a row that goes later moves nothing.
-        if (event.target.isConnected && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+        if (
+          event.target.isConnected &&
+          !(
+            event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+          )
+        ) {
           held.current = undefined;
         }
       }}
@@ -121,15 +155,29 @@ export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { 
       <SectionCard
         title="Left open"
         count={rows.length}
-        actions={(
-          <Button size="compact" variant="ghost" onClick={() => {
-            list.choose(true);
-            showActivity();
-          }}>Show all</Button>
-        )}
+        actions={
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => {
+              list.choose(true);
+              showActivity();
+            }}
+          >
+            Show all
+          </Button>
+        }
       >
         <ul className={styles.rows}>
-          {oldest.map((row) => <Item key={row.entry.id} row={row} look={list.look} dismiss={dismiss} onOpen={openObject} />)}
+          {oldest.map((row) => (
+            <Item
+              key={row.entry.id}
+              row={row}
+              look={list.look}
+              dismiss={dismiss}
+              onOpen={openObject}
+            />
+          ))}
         </ul>
       </SectionCard>
     </section>

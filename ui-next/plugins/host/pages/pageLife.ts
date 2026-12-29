@@ -6,7 +6,10 @@ export type PageLife = {
   readonly onGone: (drop: () => void) => () => void;
 };
 
-export function createPageLife(): PageLife & { readonly begin: () => void; readonly end: () => void } {
+export function createPageLife(): PageLife & {
+  readonly begin: () => void;
+  readonly end: () => void;
+} {
   const drops = new Set<() => void>();
   let gone = false;
   return {

@@ -13,7 +13,10 @@ export type SharingServer = {
 };
 
 /** Says the notice while the answer is open, and takes it away when it is not. Answers what ends the watch. */
-export function watchSharingNotice(server: SharingServer, notices: Pick<NoticesStore, 'notify' | 'remove'>): () => void {
+export function watchSharingNotice(
+  server: SharingServer,
+  notices: Pick<NoticesStore, 'notify' | 'remove'>,
+): () => void {
   let done = false;
   let reads = 0;
   let shown: Pick<NoticeHandle, 'id' | 'dismiss'> | undefined;

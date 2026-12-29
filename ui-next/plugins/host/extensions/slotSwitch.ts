@@ -48,4 +48,7 @@ export const SHOW_SLOTS = 'Show extension slots';
 export const HIDE_SLOTS = 'Hide extension slots';
 
 /** What the window says to a person who cannot see the numbers when the overlay changes. */
-export const slotsAnnouncement = (on: boolean): string => (on ? 'Extension slots shown. The list of them is at the end of the window.' : 'Extension slots hidden.');
+export const slotsAnnouncement = (on: boolean): string =>
+  on
+    ? 'Extension slots shown. The list of them is at the end of the window.'
+    : 'Extension slots hidden.';

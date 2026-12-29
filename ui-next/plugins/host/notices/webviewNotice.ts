@@ -31,7 +31,11 @@ export function webviewNoticeKind(data: unknown): 'unresponsive' | 'crash_loop' 
 }
 
 /** Shows the host's webview notices in the window's notices; answers what ends the watch. `reload` reloads this window. */
-export function watchWebviewNotices(source: WebviewNoticeSource, notices: Pick<NoticesStore, 'notify'>, reload: () => void): () => void {
+export function watchWebviewNotices(
+  source: WebviewNoticeSource,
+  notices: Pick<NoticesStore, 'notify'>,
+  reload: () => void,
+): () => void {
   return source((data) => {
     const kind = webviewNoticeKind(data);
     if (kind === 'unresponsive') {
@@ -41,7 +45,9 @@ export function watchWebviewNotices(source: WebviewNoticeSource, notices: Pick<N
         severity: 'warning',
         initiator: 'system',
         key: WEBVIEW_NOTICES.unresponsive.key,
-        actions: [{ id: 'reload', label: WEBVIEW_NOTICES.unresponsive.reload, primary: true, run: reload }],
+        actions: [
+          { id: 'reload', label: WEBVIEW_NOTICES.unresponsive.reload, primary: true, run: reload },
+        ],
       });
     } else if (kind === 'crash_loop') {
       notices.notify({

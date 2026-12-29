@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { makeNotices } from '../../../shell/core/notices/testing';
-import { CRASH_NOTICES, crashNoticeOf, watchCrashNotices, type CrashNoticeHost, type CrashSendResult } from './crashNotice';
+import {
+  CRASH_NOTICES,
+  crashNoticeOf,
+  watchCrashNotices,
+  type CrashNoticeHost,
+  type CrashSendResult,
+} from './crashNotice';
 
 // What the host tells the window about the crash reports of earlier launches, per consent level (plans/05 section 2.5). The host decides the kind; the window words it and runs the answers.
 
@@ -59,7 +65,9 @@ const flush = async (): Promise<void> => {
   await Promise.resolve();
 };
 
-function actionLabels(record: { readonly actions: ReadonlyArray<{ readonly label: string }> } | undefined): string[] {
+function actionLabels(
+  record: { readonly actions: ReadonlyArray<{ readonly label: string }> } | undefined,
+): string[] {
   return record?.actions.map((action) => action.label) ?? [];
 }
 
@@ -71,7 +79,10 @@ describe('the crash notice, per level', () => {
 
     const [record, ...others] = t.shown();
     expect(others).toEqual([]);
-    expect(record).toMatchObject({ title: 'Omniview quit unexpectedly last time.', initiator: 'system' });
+    expect(record).toMatchObject({
+      title: 'Omniview quit unexpectedly last time.',
+      initiator: 'system',
+    });
     expect(actionLabels(record)).toEqual(['Report a problem…', 'Dismiss']);
   });
 
@@ -178,7 +189,10 @@ describe('the crash notice, per level', () => {
     t.send({ kind: 'loop', count: 3, ids: ['c', 'b', 'a'] });
 
     const [record] = t.shown();
-    expect(record).toMatchObject({ title: 'Omniview keeps quitting unexpectedly', severity: 'error' });
+    expect(record).toMatchObject({
+      title: 'Omniview keeps quitting unexpectedly',
+      severity: 'error',
+    });
     expect(actionLabels(record)).toEqual(['Start without plugins', 'Report a problem…', 'Dismiss']);
 
     t.notices.store.run(record?.id ?? '', 'safe');
@@ -215,7 +229,15 @@ describe('how the window hears the host', () => {
   it('ignores data that is no known notice, and stops listening when asked', () => {
     const t = rig();
     const stop = watchCrashNotices(t.host, t.notices.store);
-    for (const data of [undefined, null, 'quit', {}, { kind: 'other' }, { kind: 3 }, { kind: '' }]) {
+    for (const data of [
+      undefined,
+      null,
+      'quit',
+      {},
+      { kind: 'other' },
+      { kind: 3 },
+      { kind: '' },
+    ]) {
       t.send(data);
     }
 
@@ -227,7 +249,11 @@ describe('how the window hears the host', () => {
   });
 
   it('reads a notice leniently: a bad count or ids fall back to what the ids say', () => {
-    expect(crashNoticeOf({ kind: 'ask', count: 0, ids: ['a', 3, '', 'b'] })).toEqual({ kind: 'ask', count: 2, ids: ['a', 'b'] });
+    expect(crashNoticeOf({ kind: 'ask', count: 0, ids: ['a', 3, '', 'b'] })).toEqual({
+      kind: 'ask',
+      count: 2,
+      ids: ['a', 'b'],
+    });
     expect(crashNoticeOf({ kind: 'quit' })).toEqual({ kind: 'quit', count: 1, ids: [] });
   });
 });

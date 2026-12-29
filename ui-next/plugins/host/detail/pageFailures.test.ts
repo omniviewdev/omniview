@@ -30,7 +30,12 @@ const actionOf = (items: readonly MenuItem[] | undefined, id: string): MenuActio
   return undefined;
 };
 
-const target = (id: string, label: string): MenuAction => ({ kind: 'action', id, label, onSelect: throws });
+const target = (id: string, label: string): MenuAction => ({
+  kind: 'action',
+  id,
+  label,
+  onSelect: throws,
+});
 
 describe('guardCommands', () => {
   it('leaves nothing alone that is nothing: a page with no commands has none', () => {
@@ -39,8 +44,26 @@ describe('guardCommands', () => {
 
   it('keeps everything a command says but the function that runs it: its words, its glyph, why it cannot run, that it is busy', () => {
     const onSelect = vi.fn();
-    const guarded = guardCommands({ primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect, busy: true, disabledReason: 'Not now' } }, reporter());
-    expect(guarded?.primary).toMatchObject({ id: 'scale', label: 'Scale', icon: 'layers', busy: true, disabledReason: 'Not now' });
+    const guarded = guardCommands(
+      {
+        primary: {
+          id: 'scale',
+          label: 'Scale',
+          icon: 'layers',
+          onSelect,
+          busy: true,
+          disabledReason: 'Not now',
+        },
+      },
+      reporter(),
+    );
+    expect(guarded?.primary).toMatchObject({
+      id: 'scale',
+      label: 'Scale',
+      icon: 'layers',
+      busy: true,
+      disabledReason: 'Not now',
+    });
     expect(guarded?.primary?.onSelect).not.toBe(onSelect);
   });
 
@@ -49,7 +72,10 @@ describe('guardCommands', () => {
     const guarded = guardCommands(
       {
         primary: { id: 'a', label: 'A', onSelect: throws },
-        secondary: [{ id: 'b', label: 'B', onSelect: throws }, { id: 'c', label: 'C', onSelect: throws }],
+        secondary: [
+          { id: 'b', label: 'B', onSelect: throws },
+          { id: 'c', label: 'C', onSelect: throws },
+        ],
         danger: { id: 'd', label: 'D', onSelect: throws },
         menu: [{ id: 'e', label: 'E', onSelect: throws, destructive: true, separatorBefore: true }],
       },
@@ -80,7 +106,10 @@ describe('guardCommands', () => {
 
   it('reports a command that throws, with the error, what failed and a way to ask again, and does not throw into the click', () => {
     const failed = reporter();
-    const guarded = guardCommands({ primary: { id: 'a', label: 'Scale', onSelect: throws } }, failed);
+    const guarded = guardCommands(
+      { primary: { id: 'a', label: 'Scale', onSelect: throws } },
+      failed,
+    );
     expect(() => {
       guarded?.primary?.onSelect();
     }).not.toThrow();
@@ -90,14 +119,17 @@ describe('guardCommands', () => {
     expect(failed.mock.calls[0]?.[2]).toEqual({ id: 'a', label: 'Scale' });
   });
 
-  it('reports a command whose promise rejects, once it has: the contract types a handler as returning nothing, and a plugin\'s is async', async () => {
+  it("reports a command whose promise rejects, once it has: the contract types a handler as returning nothing, and a plugin's is async", async () => {
     const failed = reporter();
     const later: () => void = async () => {
       await Promise.resolve();
       throw error;
     };
 
-    guardCommands({ primary: { id: 'a', label: 'Scale', onSelect: later } }, failed)?.primary?.onSelect();
+    guardCommands(
+      { primary: { id: 'a', label: 'Scale', onSelect: later } },
+      failed,
+    )?.primary?.onSelect();
     expect(failed).not.toHaveBeenCalled();
     await vi.waitFor(() => {
       expect(failed).toHaveBeenCalledTimes(1);
@@ -108,7 +140,10 @@ describe('guardCommands', () => {
   it('reports nothing for a promise that resolves', async () => {
     const failed = reporter();
     const fine: () => void = async () => undefined;
-    guardCommands({ primary: { id: 'a', label: 'Scale', onSelect: fine } }, failed)?.primary?.onSelect();
+    guardCommands(
+      { primary: { id: 'a', label: 'Scale', onSelect: fine } },
+      failed,
+    )?.primary?.onSelect();
     await Promise.resolve();
     await Promise.resolve();
     expect(failed).not.toHaveBeenCalled();
@@ -127,13 +162,19 @@ describe('guardCommands', () => {
 
   it('does not let a reporter that throws take the click down: a window must not lose its page to its own error report', () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const guarded = guardCommands({ primary: { id: 'a', label: 'Scale', onSelect: throws } }, () => {
-      throw new Error('the report failed');
-    });
+    const guarded = guardCommands(
+      { primary: { id: 'a', label: 'Scale', onSelect: throws } },
+      () => {
+        throw new Error('the report failed');
+      },
+    );
     expect(() => {
       guarded?.primary?.onSelect();
     }).not.toThrow();
-    expect(report).toHaveBeenCalledExactlyOnceWith('[page] the report of a failed command failed', expect.any(Error));
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      '[page] the report of a failed command failed',
+      expect.any(Error),
+    );
     report.mockRestore();
   });
 });
@@ -151,7 +192,13 @@ describe('guardCommands, the targets of a command', () => {
           menu: [
             { kind: 'group', id: 'replicas', label: 'Replicas', items: [target('a', 'replica a')] },
             { kind: 'separator', id: 'rule' },
-            { kind: 'submenu', id: 'more', label: 'More', icon: 'box', items: [{ kind: 'group', id: 'deep', items: [target('b', 'replica b')] }] },
+            {
+              kind: 'submenu',
+              id: 'more',
+              label: 'More',
+              icon: 'box',
+              items: [{ kind: 'group', id: 'deep', items: [target('b', 'replica b')] }],
+            },
           ],
         },
       },
@@ -160,14 +207,17 @@ describe('guardCommands, the targets of a command', () => {
     const menu = guarded?.primary?.menu;
     actionOf(menu, 'a')?.onSelect();
     actionOf(menu, 'b')?.onSelect();
-    expect(failed.mock.calls.map((call) => call[2])).toEqual([{ id: 'a', label: 'replica a' }, { id: 'b', label: 'replica b' }]);
+    expect(failed.mock.calls.map((call) => call[2])).toEqual([
+      { id: 'a', label: 'replica a' },
+      { id: 'b', label: 'replica b' },
+    ]);
     expect(menu?.map((item) => item.kind)).toEqual(['group', 'separator', 'submenu']);
     expect(menu?.[0]).toMatchObject({ id: 'replicas', label: 'Replicas' });
     expect(menu?.[1]).toEqual({ kind: 'separator', id: 'rule' });
     expect(menu?.[2]).toMatchObject({ id: 'more', label: 'More', icon: 'box' });
   });
 
-  it('guards the targets of a secondary command and of the danger one as it does the primary\'s', () => {
+  it("guards the targets of a secondary command and of the danger one as it does the primary's", () => {
     const failed = reporter();
     const guarded = guardCommands(
       {
@@ -178,13 +228,26 @@ describe('guardCommands, the targets of a command', () => {
     );
     actionOf(guarded?.secondary?.[0]?.menu, 's1')?.onSelect();
     actionOf(guarded?.danger?.menu, 'd1')?.onSelect();
-    expect(failed.mock.calls.map((call) => call[2])).toEqual([{ id: 's1', label: 'one' }, { id: 'd1', label: 'two' }]);
+    expect(failed.mock.calls.map((call) => call[2])).toEqual([
+      { id: 's1', label: 'one' },
+      { id: 'd1', label: 'two' },
+    ]);
   });
 
   it('reports a target that fails with a way to ask for that same target again', () => {
     const failed = reporter();
     const onSelect = vi.fn(throws);
-    const guarded = guardCommands({ primary: { id: 'open', label: 'Open', onSelect: throws, menu: [{ ...target('a', 'replica a'), onSelect }] } }, failed);
+    const guarded = guardCommands(
+      {
+        primary: {
+          id: 'open',
+          label: 'Open',
+          onSelect: throws,
+          menu: [{ ...target('a', 'replica a'), onSelect }],
+        },
+      },
+      failed,
+    );
     actionOf(guarded?.primary?.menu, 'a')?.onSelect();
     failed.mock.calls[0]?.[1]();
     expect(onSelect).toHaveBeenCalledTimes(2);
@@ -192,7 +255,10 @@ describe('guardCommands, the targets of a command', () => {
   });
 
   it('guards a command that has no menu as before, and leaves it with none', () => {
-    const guarded = guardCommands({ primary: { id: 'a', label: 'A', onSelect: throws } }, reporter());
+    const guarded = guardCommands(
+      { primary: { id: 'a', label: 'A', onSelect: throws } },
+      reporter(),
+    );
     expect(guarded?.primary).not.toHaveProperty('menu');
   });
 
@@ -202,17 +268,31 @@ describe('guardCommands, the targets of a command', () => {
       {
         menu: [
           { id: 'copy', label: 'Copy name', onSelect: throws },
-          { id: 'send', label: 'Send to', icon: 'external-link', separatorBefore: true, items: [target('a', 'replica a')] },
+          {
+            id: 'send',
+            label: 'Send to',
+            icon: 'external-link',
+            separatorBefore: true,
+            items: [target('a', 'replica a')],
+          },
         ],
       },
       failed,
     );
     const [copy, send] = guarded?.menu ?? [];
-    expect(send).toMatchObject({ id: 'send', label: 'Send to', icon: 'external-link', separatorBefore: true });
+    expect(send).toMatchObject({
+      id: 'send',
+      label: 'Send to',
+      icon: 'external-link',
+      separatorBefore: true,
+    });
     expect(send).not.toHaveProperty('onSelect');
     expect(send?.items?.map((item) => item.id)).toEqual(['a']);
     actionOf(send?.items, 'a')?.onSelect();
     copy?.onSelect?.();
-    expect(failed.mock.calls.map((call) => call[2])).toEqual([{ id: 'a', label: 'replica a' }, { id: 'copy', label: 'Copy name' }]);
+    expect(failed.mock.calls.map((call) => call[2])).toEqual([
+      { id: 'a', label: 'replica a' },
+      { id: 'copy', label: 'Copy name' },
+    ]);
   });
 });

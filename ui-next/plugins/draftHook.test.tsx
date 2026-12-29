@@ -17,9 +17,12 @@ afterEach(() => {
 
 const loaded = (plugin = 'acme', development = false) => {
   const control = new AbortController();
-  return { useDraft: draftHook(plugin, control.signal, development), end: () => {
-    control.abort();
-  } };
+  return {
+    useDraft: draftHook(plugin, control.signal, development),
+    end: () => {
+      control.abort();
+    },
+  };
 };
 
 const load = (plugin?: string) => loaded(plugin).useDraft;
@@ -33,20 +36,40 @@ function typed<T>(initial: T, value: T): void {
   view.unmount();
 }
 
-const at = (page: string): DraftPlaceValue => ({ tab: 'tab', page, owner: 'acme', offer: undefined, connection: undefined, where: () => page });
-const placed = (page: string) => ({ wrapper: ({ children }: { readonly children: ReactNode }) => createElement(DraftPlace, { value: at(page) }, children) });
+const at = (page: string): DraftPlaceValue => ({
+  tab: 'tab',
+  page,
+  owner: 'acme',
+  offer: undefined,
+  connection: undefined,
+  where: () => page,
+});
+const placed = (page: string) => ({
+  wrapper: ({ children }: { readonly children: ReactNode }) =>
+    createElement(DraftPlace, { value: at(page) }, children),
+});
 
 describe('a kept draft that a new load reads', () => {
   it('is the value that was typed where it has the shape that the form opens with', () => {
     typed({ name: '', tags: [''] }, { name: 'north', tags: ['a'] });
     const useDraft = load();
-    expect(renderHook(() => useDraft('New view', { name: '', tags: [''] })).result.current[0]).toEqual({ name: 'north', tags: ['a'] });
+    expect(
+      renderHook(() => useDraft('New view', { name: '', tags: [''] })).result.current[0],
+    ).toEqual({ name: 'north', tags: ['a'] });
   });
 
   it('is read by parse where the form has one', () => {
     typed({ name: '' }, { name: 'north' });
     const useDraft = load();
-    expect(renderHook(() => useDraft('New view', { title: '' }, { parse: (kept) => ({ title: (kept as { name: string }).name }) })).result.current[0]).toEqual({ title: 'north' });
+    expect(
+      renderHook(() =>
+        useDraft(
+          'New view',
+          { title: '' },
+          { parse: (kept) => ({ title: (kept as { name: string }).name }) },
+        ),
+      ).result.current[0],
+    ).toEqual({ title: 'north' });
   });
 
   it('is said lost where the load cannot read it, also of an installed plugin', async () => {
@@ -70,17 +93,23 @@ describe('a kept draft that a new load reads', () => {
 });
 
 describe('a value that a new load could not read', () => {
-  it.each([['a choice over nothing', null, 'a'], ['a key that the opening value has not', { name: '' }, { name: 'a', note: 'b' }]])('is not kept, so that an update waits for it: %s', (_which, initial: unknown, value: unknown) => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const useDraft = load();
-    const view = renderHook(() => useDraft<unknown>('Pick', initial));
-    act(() => {
-      view.result.current[1](value);
-    });
-    expect(view.result.current[0]).toEqual(value);
-    expect(heldDrafts()).toHaveLength(1);
-    expect(heldDrafts()[0]).not.toHaveProperty('kept');
-  });
+  it.each([
+    ['a choice over nothing', null, 'a'],
+    ['a key that the opening value has not', { name: '' }, { name: 'a', note: 'b' }],
+  ])(
+    'is not kept, so that an update waits for it: %s',
+    (_which, initial: unknown, value: unknown) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const useDraft = load();
+      const view = renderHook(() => useDraft<unknown>('Pick', initial));
+      act(() => {
+        view.result.current[1](value);
+      });
+      expect(view.result.current[0]).toEqual(value);
+      expect(heldDrafts()).toHaveLength(1);
+      expect(heldDrafts()[0]).not.toHaveProperty('kept');
+    },
+  );
 
   it('is judged by its JSON, which makes a `NaN` `null`: it is not kept', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -131,13 +160,17 @@ describe('a value that a new load could not read', () => {
       });
     }
 
-    expect(heldDrafts().map((draft) => draft.kept === true)).toEqual([...Array<boolean>(8).fill(true), false]);
+    expect(heldDrafts().map((draft) => draft.kept === true)).toEqual([
+      ...Array<boolean>(8).fill(true),
+      false,
+    ]);
     expect(warned).toHaveBeenCalledOnce();
   });
 });
 
 describe('a value that no later load gets', () => {
-  const drawnAgain = <T,>(useDraft: ReturnType<typeof load>, title: string, initial: T) => renderHook(() => useDraft(title, initial));
+  const drawnAgain = <T,>(useDraft: ReturnType<typeof load>, title: string, initial: T) =>
+    renderHook(() => useDraft(title, initial));
 
   it('is there when its form is drawn again, though it took the window over its sum', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -150,7 +183,9 @@ describe('a value that no later load gets', () => {
     for (let other = 0; other < 9; other++) {
       const fill = renderHook(() => useDraft('Fill', '', { of: String(other) }));
       act(() => {
-        fill.result.current[1]('x'.repeat(other < 8 ? 1_048_000 : 8_388_608 - 8 * 1_048_002 - '"original"'.length - 2));
+        fill.result.current[1](
+          'x'.repeat(other < 8 ? 1_048_000 : 8_388_608 - 8 * 1_048_002 - '"original"'.length - 2),
+        );
       });
     }
 
@@ -294,7 +329,13 @@ describe('Discard what was typed', () => {
   it('drops what was typed at the place of the notice, and nothing of another page in the tab', () => {
     typedAt('a', 'first');
     typedAt('b', 'second');
-    render(createElement(DraftPlace, { value: at('b') }, createElement(DiscardTyped, { plugin: 'acme', offer: undefined })));
+    render(
+      createElement(
+        DraftPlace,
+        { value: at('b') },
+        createElement(DiscardTyped, { plugin: 'acme', offer: undefined }),
+      ),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Discard what was typed' }));
     expect(heldDrafts().map(({ title }) => title)).toEqual(['New view · a']);
   });

@@ -243,7 +243,6 @@ func TestDescribedKeysThatSayTooMuchAreHeldAsNothing(t *testing.T) {
 	long := strings.Repeat("a", resourcev2.MaxFactTextBytes+1)
 	for name, key := range map[string]string{
 		"no facts":         "like:kubernetes/release",
-		"empty facts":      "like:kubernetes/release?{}",
 		"no type":          `like:kubernetes?{"chart":"a"}`,
 		"no JSON":          "like:kubernetes/release?chart=a",
 		"a number":         `like:kubernetes/release?{"chart":1}`,
@@ -311,4 +310,86 @@ func TestASessionWithoutLabelsTakesNoneAway(t *testing.T) {
 	h.detach(full, h.key("deployment", "web"))
 	h.upsert(index, bare)
 	expectDefault(t, h.style("deployment", "web"))
+}
+
+func TestDescribedThingAnswersWithItsGroupsDefaultAndFollowsThePack(t *testing.T) {
+	h := started(t)
+	// No facts: some object of the type. With facts it is that object, which only a rule, a logo or an owner styles.
+	key := likeKey(t, "example.com/widgets", map[string]resourcev2.FactValue{})
+	said := likeKey(t, "example.com/widgets", map[string]resourcev2.FactValue{"kind": resourcev2.StringFact("Widget")})
+	h.engine.Pin([]string{key, said})
+	expectDefault(t, h.engine.Visual(key))
+
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("example.com/*"), Style: visuals.Style{Icon: "star"}}}})
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "star"})
+	expectDefault(t, h.engine.Visual(said))
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
+	h.settle()
+	expectDefault(t, h.engine.Visual(key))
+	h.engine.SetUserRules(Rules{}, nil)
+	h.settle()
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "star"})
+}
+
+// A window draws kinds before any cluster is connected.
+func TestExactPackTypesAreStyledBeforeAnyCatalog(t *testing.T) {
+	h := started(t)
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{
+		{Target: target("pods"), Style: visuals.Style{Icon: "box"}},
+		{Target: target("apps/*"), Style: visuals.Style{Icon: "star"}},
+	}})
+	pods := TypeKeyPrefix + fixtureProvider + "/pods"
+	styled := h.engine.TypeStyles()
+	if len(styled) != 1 {
+		t.Fatalf("styled %+v", styled)
+	}
+	expectStyle(t, styled[pods], VisualStyle{Icon: "box"})
+	expectStyle(t, h.engine.Visual(pods), VisualStyle{Icon: "box"})
+	// Nobody has told of the type: it is no target of the editor.
+	if targets := h.engine.Catalog().Targets; len(targets) != 0 {
+		t.Fatalf("targets %+v", targets)
+	}
+
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
+	h.settle()
+	if styled = h.engine.TypeStyles(); len(styled) != 0 || len(h.engine.known) != 0 || len(h.engine.typeKeys) != 0 {
+		t.Fatalf("left of a disabled pack: %+v", styled)
+	}
+
+	h.engine.SetUserRules(Rules{}, nil)
+	h.engine.ObserveCatalog("plugin", "one", resourcev2.Catalog{Provider: fixtureProvider, Revision: "1", Types: []resourcev2.ResourceType{{Type: "pods", DisplayName: "Pod"}}})
+	h.settle()
+	if targets := h.engine.Catalog().Targets; len(targets) != 1 {
+		t.Fatalf("targets %+v", targets)
+	}
+	// What a catalog told of stays when its pack goes.
+	h.packs()
+	if len(h.engine.known) != 1 || len(h.engine.TypeStyles()) != 0 {
+		t.Fatalf("known %d", len(h.engine.known))
+	}
+}
+
+func TestAPackOnlyTypeThatGoesLeavesNoStyle(t *testing.T) {
+	h := started(t)
+	styled := visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("pods"), Style: visuals.Style{Icon: "box"}}}}
+	graph := visuals.Pack{ID: "fixture/graph", Plugin: fixtureProvider, Graph: &visuals.GraphHints{Types: []visuals.GraphTypeHint{{Target: target("pods")}}}}
+	h.packs(styled, graph)
+	key := TypeKeyPrefix + fixtureProvider + "/pods"
+	before := len(h.sink.changes)
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
+	h.settle()
+	var last *Change
+	for i := before; i < len(h.sink.changes); i++ {
+		if h.sink.changes[i].Key == key {
+			last = &h.sink.changes[i]
+		}
+	}
+	if last == nil || last.Style != nil {
+		t.Fatalf("the window was not told that the style went: %+v", last)
+	}
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds", "fixture/graph"}}, nil)
+	h.settle()
+	if len(h.engine.styles.byKey) != 0 {
+		t.Fatalf("%d styles held", len(h.engine.styles.byKey))
+	}
 }

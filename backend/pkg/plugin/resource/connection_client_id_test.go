@@ -28,12 +28,12 @@ type clientNaming struct {
 	// read, when set, answers a read of the state instead.
 	read func(context.Context) (types.ConnectionStatus, error)
 	// limited says whether the last read of the state had a time limit of its own.
-	limited bool
+	limited atomic.Bool
 }
 
 func (p *clientNaming) GetConnectionStatus(ctx context.Context, _ string) (types.ConnectionStatus, error) {
 	until, bounded := ctx.Deadline()
-	p.limited = bounded && time.Until(until) <= healthProbeTimeout
+	p.limited.Store(bounded && time.Until(until) <= healthProbeTimeout) // the watches of two starts may ask at once
 	if p.read != nil {
 		return p.read(ctx)
 	}
@@ -130,7 +130,7 @@ func TestAStartAnswerThatIsNotOfTheHeldClientEndsNothingThatRuns(t *testing.T) {
 			status, err := ctrl.StartConnection(testInvocationContext(), "p1", "a")
 			require.Equal(t, 1+c.ended, changes, "changes of client")
 			if c.unread != nil || c.off {
-				require.True(t, plugin.limited, "the read of the state has no limit of its own")
+				require.True(t, plugin.limited.Load(), "the read of the state has no limit of its own")
 			}
 			if c.off {
 				require.NoError(t, err)

@@ -971,7 +971,7 @@ func heldControllerLocks(c *controller, takenByTheCaller ...string) []string {
 		name string
 		lock sync.Locker
 	}{
-		{"profilesMu", &c.profilesMu},
+		{"profiles", c.profiles.plugin("p1")},
 		{"lifecycleMu", &c.lifecycleMu},
 		{"pluginsMu", &c.pluginsMu},
 		{"connsMu", &c.connsMu},
@@ -1050,7 +1050,7 @@ func TestEveryCallOfAStartThatReplacesSourcesIsMadeWithNoLockOfTheControllerHeld
 	}, calls)
 }
 
-// What a watch refresh revokes is revoked under profilesMu, as the transaction that calls it holds it, and not under pluginsMu:
+// What a watch refresh revokes is revoked under the profile lock, as the transaction that calls it holds it, and not under pluginsMu:
 // the manager's registry is a leaf. What a start drops because its plugin lost the sources is dropped with no lock of the
 // controller held.
 func TestTheRevokesOfARefreshAndOfADroppedStartAreMadeUnderTheLocksTheyNeed(t *testing.T) {
@@ -1061,16 +1061,16 @@ func TestTheRevokesOfARefreshAndOfADroppedStartAreMadeUnderTheLocksTheyNeed(t *t
 		var held []string
 		var transaction bool
 		h.hook.revoke = func(string, []string) {
-			if transaction = !h.ctrl.profilesMu.TryLock(); !transaction {
-				h.ctrl.profilesMu.Unlock()
+			if transaction = !h.ctrl.profiles.plugin("p1").TryLock(); !transaction {
+				h.ctrl.profiles.plugin("p1").Unlock()
 			}
-			held = heldControllerLocks(h.ctrl, "profilesMu")
+			held = heldControllerLocks(h.ctrl, "profiles")
 		}
 		h.setList(listedConnection("c1", "One", "https://moved"))
 
 		h.watchRefresh()
 
-		require.True(t, transaction, "the transaction holds profilesMu while it revokes")
+		require.True(t, transaction, "the transaction holds the profile lock while it revokes")
 		require.Empty(t, held, "and no other lock of the controller")
 	})
 	t.Run("a start the plugin failed as unauthorized", func(t *testing.T) {

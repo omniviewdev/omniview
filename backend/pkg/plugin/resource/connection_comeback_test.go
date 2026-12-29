@@ -129,6 +129,10 @@ func (m *mortal) load() {
 		return status, err
 	}
 	state := func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		// A process that has ended answers nothing: asked about the login as its start returned, this one would say that none waits.
+		if alive.Err() != nil {
+			return types.ConnectionStatus{}, resourcev2.NewError("UNAVAILABLE", "")
+		}
 		if m.asking.Load() > 0 && m.loggingIn.Load() {
 			return types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}, nil
 		}
@@ -467,7 +471,7 @@ func TestAConnectionThatFailedToComeBackIsNotTriedAgain(t *testing.T) {
 func TestWhatAWindowShowsComesBackFirst(t *testing.T) {
 	ctrl := newTestController()
 	ctrl.comebacks.plugins = map[string]*comeback{comebackPlugin: {on: map[string]bool{"a": false, "b": true, "c": false, "d": true}}}
-	back, _, _ := ctrl.comingBack(comebackPlugin)
+	back, _, _ := ctrl.comingBack(comebackPlugin, &pluginState{})
 	var order []string
 	for _, one := range back {
 		order = append(order, one.id)

@@ -11,7 +11,12 @@ import { NO_ROUTE } from './pages/route';
 // its page is doing, and reads the list once more for one that comes after its first read.
 
 const loading: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'loading' };
-const ready: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() };
+const ready: PluginEntry = {
+  id: 'acme',
+  name: 'Acme plugin',
+  phase: 'ready',
+  contribution: acme(),
+};
 
 function mount(first: readonly PluginEntry[]) {
   let entries = first;
@@ -42,7 +47,14 @@ function mount(first: readonly PluginEntry[]) {
       };
     },
   };
-  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), connections: api };
+  const props: PluginHostProps = {
+    plugins,
+    inventory: 'ready',
+    link: NO_ROUTE,
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
+    connections: api,
+  };
   render(<PluginHost {...props} />);
   return {
     heard,

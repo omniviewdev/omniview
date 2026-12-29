@@ -1,7 +1,13 @@
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
 import { nameText } from './connectionName';
-import type { ConnectOutcome, ConnectionBusy, ConnectionState, HostConnection, StateFace } from './types';
+import type {
+  ConnectOutcome,
+  ConnectionBusy,
+  ConnectionState,
+  HostConnection,
+  StateFace,
+} from './types';
 
 // The words of a connection (HM1): what each state is called, which of the host's answers is which state, and the one line a person may be shown about a failure. The host says what happened in its own
 // vocabulary (a readiness word, an `apperror` envelope, a status code) and a plugin adds text of its own; this is the one place that turns both into what the window draws. Framework-free, like `published.ts`.
@@ -16,7 +22,11 @@ export type FailedState = Extract<ConnectOutcome, { readonly status: 'failed' }>
 export type Failure = { readonly state: FailedState; readonly reason: string };
 
 /** What the host's readiness says of a connection: the state and, for a failure the host classified, its line and its code. */
-export type Readiness = { readonly state: ConnectionState; readonly reason: string | undefined; readonly code?: string | undefined };
+export type Readiness = {
+  readonly state: ConnectionState;
+  readonly reason: string | undefined;
+  readonly code?: string | undefined;
+};
 
 /** The word and the role of each state, one word for each state so that two states are never told apart by a glyph alone. The words are the design mock's. */
 const FACES: Readonly<Record<ConnectionState, StateFace>> = {
@@ -39,8 +49,16 @@ export const CONNECTING: StateFace = { role: 'progress', word: 'Connecting' };
 const LOGIN_RUNS = 'CONFLICT';
 
 /** What the button about the login of a connection says: sign in where it was refused, start over where it is not done, also after a start that gave up waiting for it. Undefined: it needs nothing. */
-export function loginActOf({ state, loggingIn, code }: Pick<HostConnection, 'state' | 'loggingIn' | 'code'>): 'Sign in' | 'Start over' | undefined {
-  return loggingIn === true || (state === 'failed' && code === LOGIN_RUNS) ? 'Start over' : state === 'unauthorized' ? 'Sign in' : undefined;
+export function loginActOf({
+  state,
+  loggingIn,
+  code,
+}: Pick<HostConnection, 'state' | 'loggingIn' | 'code'>): 'Sign in' | 'Start over' | undefined {
+  return loggingIn === true || (state === 'failed' && code === LOGIN_RUNS)
+    ? 'Start over'
+    : state === 'unauthorized'
+      ? 'Sign in'
+      : undefined;
 }
 
 /** What a person is told when the host gave no line that is safe to show, by the class of the failure. */
@@ -75,7 +93,13 @@ export function faceOf({ state, face }: Pick<HostConnection, 'state' | 'face'>):
  */
 export function plainLine(text: string | undefined, fallback: string): string {
   const line = typeof text === 'string' ? text.trim() : '';
-  if (line === '' || line.length > REASON_LIMIT || line.startsWith('{') || line.startsWith('[') || NOT_A_LINE.test(line)) {
+  if (
+    line === '' ||
+    line.length > REASON_LIMIT ||
+    line.startsWith('{') ||
+    line.startsWith('[') ||
+    NOT_A_LINE.test(line)
+  ) {
     return fallback;
   }
 
@@ -94,11 +118,19 @@ export function safeReason(text: string | undefined, fallback: string): string {
  * code alone, `certificate`; the host says to reconnect, the type says the connection failed or timed out, or the status is a 502, 503 or 504, `unreachable`; anything else `failed`.
  */
 function classOf(error: AppError): FailedState {
-  if (error.status === 401 || error.code === 'UNAUTHORIZED' || error.type === ErrorTypes.RESOURCE_UNAUTHORIZED) {
+  if (
+    error.status === 401 ||
+    error.code === 'UNAUTHORIZED' ||
+    error.type === ErrorTypes.RESOURCE_UNAUTHORIZED
+  ) {
     return 'unauthorized';
   }
 
-  if (error.status === 403 || error.code === 'FORBIDDEN' || error.type === ErrorTypes.RESOURCE_FORBIDDEN) {
+  if (
+    error.status === 403 ||
+    error.code === 'FORBIDDEN' ||
+    error.type === ErrorTypes.RESOURCE_FORBIDDEN
+  ) {
     return 'forbidden';
   }
 
@@ -135,14 +167,16 @@ const CREDENTIAL_REFUSALS: Readonly<Record<string, string>> = {
   CREDENTIAL_AUDIENCE_MISMATCH: 'Its credential is not valid for this server.',
   CREDENTIAL_ISSUER_UNAVAILABLE: 'The plugin that issues its credential is not running.',
   CREDENTIAL_RECORD_DAMAGED: 'A record of its credential is damaged.',
-  CREDENTIAL_UNUSABLE: 'Its credential can\'t be used now.',
-  CREDENTIAL_STORE_UNREADABLE: 'The credential store can\'t be read now.',
+  CREDENTIAL_UNUSABLE: "Its credential can't be used now.",
+  CREDENTIAL_STORE_UNREADABLE: "The credential store can't be read now.",
   CREDENTIAL_REMOVAL_LIST_UNUSABLE: 'Its credentials are unavailable for now.',
 };
 
 /** The window's line for a code the host refused a start on the connection's credential with; nothing for any other code, an inherited member of an object included. */
 function refusalLine(code: string | undefined): string | undefined {
-  return code !== undefined && Object.hasOwn(CREDENTIAL_REFUSALS, code) ? CREDENTIAL_REFUSALS[code] : undefined;
+  return code !== undefined && Object.hasOwn(CREDENTIAL_REFUSALS, code)
+    ? CREDENTIAL_REFUSALS[code]
+    : undefined;
 }
 
 /** Whether the host refused the start on the connection's credential, by the code it kept (`HostConnection.code`): what a person sees as the Credentials page's business, and not as a sign-in. */
@@ -172,6 +206,17 @@ export function failureOf(error: unknown): Failure {
 /** Whether a call's answer was lost: the connection to the host broke under it, which `fetch` says as a `TypeError` in every engine. It says nothing of what the host did with the call. */
 export const isLost = (error: unknown): boolean => error instanceof TypeError;
 
+/** Whether the host is still at the plugin's first list: the window then has no connection of it, and that says nothing of what it has. */
+export const isReading = (
+  state: {
+    readonly reading?: readonly string[] | undefined;
+    readonly connections: ReadonlyArray<{ readonly plugin: string }>;
+  },
+  plugin: string,
+): boolean =>
+  state.reading?.includes(plugin) === true &&
+  !state.connections.some((row) => row.plugin === plugin);
+
 /** The host's codes are upper-case identifiers (`CREDENTIAL_AUDIENCE_MISMATCH`): anything else an envelope says in `code` is not one, and is not kept. */
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
@@ -186,7 +231,14 @@ export function stateOfReadiness(readiness: string, error?: AppError): Readiness
     case 'PENDING':
       return { state: 'connecting', reason: undefined };
     case 'FAILED':
-      return error === undefined ? { state: 'failed', reason: undefined } : { ...describe(error), ...(typeof error.code === 'string' && CODE.test(error.code) ? { code: error.code } : {}) };
+      return error === undefined
+        ? { state: 'failed', reason: undefined }
+        : {
+            ...describe(error),
+            ...(typeof error.code === 'string' && CODE.test(error.code)
+              ? { code: error.code }
+              : {}),
+          };
     default:
       return { state: 'disconnected', reason: undefined };
   }
@@ -201,7 +253,11 @@ function failedWith(state: FailedState, text: string | undefined): ConnectOutcom
  * What a status that a start RETURNED (it did not throw) means: CONNECTED is connected, UNAUTHORIZED and FORBIDDEN are those classes, and every other word (NOT_FOUND, ERROR, FAILED, PENDING, DISCONNECTED,
  * UNKNOWN, one this does not know) is a failure that did not start. The line is the status's error, or its details when it has no error, when it is safe to show.
  */
-export function outcomeOfStatus(status: { readonly status: string; readonly error?: string | undefined; readonly details?: string | undefined }): ConnectOutcome {
+export function outcomeOfStatus(status: {
+  readonly status: string;
+  readonly error?: string | undefined;
+  readonly details?: string | undefined;
+}): ConnectOutcome {
   const text = status.error !== undefined && status.error !== '' ? status.error : status.details;
   switch (status.status) {
     case 'CONNECTED':
@@ -222,7 +278,11 @@ const UNHEALTHY = 'The connection is not healthy.';
  * What the status a check RETURNED says of the connection (`CheckConnection`): undefined when it is healthy (CONNECTED), else the one line to tell the person. UNAUTHORIZED and FORBIDDEN say the class's sentence; a connection that is
  * not connected, or still connecting, says so; any other word (NOT_FOUND, ERROR, one this does not know) says the status's own line when it is safe to show, else that the connection is not healthy.
  */
-export function unhealthyReason(status: { readonly status: string; readonly error?: string | undefined; readonly details?: string | undefined }): string | undefined {
+export function unhealthyReason(status: {
+  readonly status: string;
+  readonly error?: string | undefined;
+  readonly details?: string | undefined;
+}): string | undefined {
   const text = status.error !== undefined && status.error !== '' ? status.error : status.details;
   switch (status.status) {
     case 'CONNECTED':
@@ -259,32 +319,53 @@ export function nameOf(connection: { readonly name?: string | undefined }): stri
 export const DETAIL_MAX = 200;
 
 /** The plugin's secondary text for a connection (the SDK connection's `description`) as one line: whitespace collapsed, at most `DETAIL_MAX` characters; undefined when there is none. */
-export function detailOf(connection: { readonly description?: string | undefined }): string | undefined {
-  const text = typeof connection.description === 'string' ? connection.description.replace(/\s+/g, ' ').trim() : '';
-  return text === '' ? undefined : text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX - 1)}…` : text;
+export function detailOf(connection: {
+  readonly description?: string | undefined;
+}): string | undefined {
+  const text =
+    typeof connection.description === 'string'
+      ? connection.description.replace(/\s+/g, ' ').trim()
+      : '';
+  return text === ''
+    ? undefined
+    : text.length > DETAIL_MAX
+      ? `${text.slice(0, DETAIL_MAX - 1)}…`
+      : text;
 }
 
 /**
  * The labels the plugin's backend put on a connection (the SDK connection's `labels`) that are text, as one frozen record in the order the host gave them; undefined when there are none. The host's list is JSON, so the
  * record may be `null` (a backend that set none), and a label whose value is not text (a number, a list, nothing) is left out: the contract says a label is text.
  */
-export function labelsOf(connection: { readonly labels?: unknown }): Readonly<Record<string, string>> | undefined {
+export function labelsOf(connection: {
+  readonly labels?: unknown;
+}): Readonly<Record<string, string>> | undefined {
   const { labels } = connection;
   if (typeof labels !== 'object' || labels === null || Array.isArray(labels)) {
     return undefined;
   }
 
-  const text = Object.entries(labels).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  const text = Object.entries(labels).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
   return text.length === 0 ? undefined : Object.freeze(Object.fromEntries(text));
 }
 
 /** Whether two label records say the same: the same labels with the same values, whatever the order. */
-export function sameLabels(a: Readonly<Record<string, string>> | undefined, b: Readonly<Record<string, string>> | undefined): boolean {
+export function sameLabels(
+  a: Readonly<Record<string, string>> | undefined,
+  b: Readonly<Record<string, string>> | undefined,
+): boolean {
   if (a === b) {
     return true;
   }
 
-  return a !== undefined && b !== undefined && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && b[key] === value);
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && b[key] === value)
+  );
 }
 
 /** What a start says that goes on although a person cancelled it. */
@@ -307,5 +388,7 @@ const BUSY_WORDS: Readonly<Record<ConnectionBusy, string>> = {
  */
 export function refusalOf(connection: HostConnection): string | undefined {
   const busy = connection.busy ?? (connection.state === 'connecting' ? 'connecting' : undefined);
-  return busy === undefined ? undefined : `${connection.name} is ${BUSY_WORDS[busy]}. Try again when it has finished.`;
+  return busy === undefined
+    ? undefined
+    : `${connection.name} is ${BUSY_WORDS[busy]}. Try again when it has finished.`;
 }

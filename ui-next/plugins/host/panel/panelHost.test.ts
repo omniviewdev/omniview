@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createLogStreams, createPanelStore, LOGS_TOOL, type LogStreams, type PanelStore } from '../../../shell';
+import {
+  createLogStreams,
+  createPanelStore,
+  LOGS_TOOL,
+  type LogStreams,
+  type PanelStore,
+} from '../../../shell';
 import { fakeFeed } from '../../../shell/panel/logs/testing';
 import type { LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { panelHostsOf } from './panelHost';
@@ -9,7 +15,11 @@ import { ledgerWorld } from './portTesting';
 // What a plugin's `ctx.panel` is: the host's Logs registry, bound to the plugin that holds it. The registry is tested in ui-next/shell/panel/logs; what is under test here is the plugin's side of the
 // handle: a target in the plugin's words (a `RouteV1`, no plugin id) becomes the host's descriptor in the plugin's name, and the plugin gets back a session it may close.
 
-type Harness = { readonly store: PanelStore; readonly streams: LogStreams; readonly hostOf: (plugin: string, connection?: string) => PanelHostV1 };
+type Harness = {
+  readonly store: PanelStore;
+  readonly streams: LogStreams;
+  readonly hostOf: (plugin: string, connection?: string) => PanelHostV1;
+};
 
 function harness(forwarding?: PortForwarding): Harness {
   const store = createPanelStore();
@@ -27,7 +37,9 @@ function harness(forwarding?: PortForwarding): Harness {
 const forwarding = () => {
   const world = ledgerWorld();
   return {
-    start: vi.fn<PortForwardStart>(async () => Promise.resolve({ id: 'forward-1', local_port: 41_234 })),
+    start: vi.fn<PortForwardStart>(async () =>
+      Promise.resolve({ id: 'forward-1', local_port: 41_234 }),
+    ),
     stop: vi.fn<PortForwardStop>(async () => Promise.resolve(undefined)),
     revealPortsTool: vi.fn<() => void>(),
     userActivation: () => true,
@@ -38,7 +50,13 @@ const forwarding = () => {
   } satisfies PortForwarding & { readonly world: unknown };
 };
 
-const target = (patch: Partial<LogTargetV1> = {}): LogTargetV1 => ({ id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => fakeFeed(), ...patch });
+const target = (patch: Partial<LogTargetV1> = {}): LogTargetV1 => ({
+  id: 'item/orders-api/app',
+  title: 'orders-api/app',
+  scope: 'north',
+  open: () => fakeFeed(),
+  ...patch,
+});
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -55,30 +73,50 @@ describe('the handle a plugin gets (`ctx.panel`)', () => {
     expect(hostOf('acme')).not.toBe(hostOf('beta'));
   });
 
-  it('opens a Logs session in the plugin\'s name, on the target it handed over', () => {
+  it("opens a Logs session in the plugin's name, on the target it handed over", () => {
     const { store, hostOf } = harness();
     const opened = hostOf('acme').logs.open(target());
     expect(opened?.id).toBeDefined();
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      tool: 'logs',
+      plugin: 'acme',
+      title: 'orders-api/app',
+      scope: 'north',
+    });
   });
 
-  it('cannot open a session in another plugin\'s name, whatever the target says: the handle knows whose it is', () => {
+  it("cannot open a session in another plugin's name, whatever the target says: the handle knows whose it is", () => {
     const { store, hostOf } = harness();
     const forged: LogTargetV1 = Object.assign(target(), { plugin: 'beta' });
     const opened = hostOf('acme').logs.open(forged);
     expect(store.getSnapshot().sessions[opened?.id ?? '']?.plugin).toBe('acme');
   });
 
-  it('writes the resource\'s route as a route of the tab model in the plugin: its page, its connection and its parameters', () => {
+  it("writes the resource's route as a route of the tab model in the plugin: its page, its connection and its parameters", () => {
     const { streams, hostOf } = harness();
     const opened = hostOf('acme').logs.open(
-      target({ resource: { label: 'Item orders-api', kind: 'Item', icon: 'layers', route: { page: 'item', connection: 'north-1', params: { name: 'orders-api', group: 'north-yard' } } } }),
+      target({
+        resource: {
+          label: 'Item orders-api',
+          kind: 'Item',
+          icon: 'layers',
+          route: {
+            page: 'item',
+            connection: 'north-1',
+            params: { name: 'orders-api', group: 'north-yard' },
+          },
+        },
+      }),
     );
     expect(streams.recordOf(opened?.id ?? '')?.resource).toEqual({
       label: 'Item orders-api',
       kind: 'Item',
       icon: 'layers',
-      route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api', group: 'north-yard', connection: 'north-1' } },
+      route: {
+        plugin: 'acme',
+        contribution: 'item',
+        params: { name: 'orders-api', group: 'north-yard', connection: 'north-1' },
+      },
     });
   });
 
@@ -87,14 +125,32 @@ describe('the handle a plugin gets (`ctx.panel`)', () => {
     const asked: unknown[][] = [];
     const hostOf = panelHostsOf(streams, undefined, undefined, (plugin, connection, resource) => {
       asked.push([plugin, connection, resource]);
-      return { plugin: { id: plugin, name: 'Acme' }, ...(connection === undefined ? {} : { connection: { id: connection, name: 'north' } }), ...(resource === undefined ? {} : { resource }) };
+      return {
+        plugin: { id: plugin, name: 'Acme' },
+        ...(connection === undefined ? {} : { connection: { id: connection, name: 'north' } }),
+        ...(resource === undefined ? {} : { resource }),
+      };
     });
-    const opened = hostOf('acme').logs.open(target({ resource: { label: 'orders-api', kind: 'Item', route: { page: 'item', connection: 'north-1', params: {} } } }));
+    const opened = hostOf('acme').logs.open(
+      target({
+        resource: {
+          label: 'orders-api',
+          kind: 'Item',
+          route: { page: 'item', connection: 'north-1', params: {} },
+        },
+      }),
+    );
     expect(asked).toEqual([['acme', 'north-1', { kind: 'Item', name: 'orders-api' }]]);
-    expect(store.getSnapshot().sessions[opened?.id ?? '']?.context).toEqual({ plugin: { id: 'acme', name: 'Acme' }, connection: { id: 'north-1', name: 'north' }, resource: { kind: 'Item', name: 'orders-api' } });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.context).toEqual({
+      plugin: { id: 'acme', name: 'Acme' },
+      connection: { id: 'north-1', name: 'north' },
+      resource: { kind: 'Item', name: 'orders-api' },
+    });
     // A target about no resource is in no connection, and says none; the plugin is still the one that holds the handle.
     const bare = hostOf('acme').logs.open(target({ id: 'item/other/app' }));
-    expect(store.getSnapshot().sessions[bare?.id ?? '']?.context).toEqual({ plugin: { id: 'acme', name: 'Acme' } });
+    expect(store.getSnapshot().sessions[bare?.id ?? '']?.context).toEqual({
+      plugin: { id: 'acme', name: 'Acme' },
+    });
   });
 
   it('hands back a session that closes: its tab goes, and the stream with it', () => {
@@ -124,9 +180,15 @@ describe('the handle a plugin gets (`ctx.panel`)', () => {
 describe('a target that is not well formed', () => {
   it('does not make the handle throw for a resource that is not an object: the session opens with no resource, and what the registry must refuse it still refuses', () => {
     const { store, hostOf } = harness();
-    const opened = hostOf('acme').logs.open({ ...target(), resource: null } as unknown as LogTargetV1);
+    const opened = hostOf('acme').logs.open({
+      ...target(),
+      resource: null,
+    } as unknown as LogTargetV1);
     expect(opened?.id).toBeDefined();
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ tool: 'logs', plugin: 'acme' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      tool: 'logs',
+      plugin: 'acme',
+    });
   });
 });
 
@@ -160,16 +222,22 @@ describe('the ports member of the handle (PF1)', () => {
   });
 
   it.each([
-    ['no connection at all (a page that is read in none, and the handle of a palette command)', undefined],
+    [
+      'no connection at all (a page that is read in none, and the handle of a palette command)',
+      undefined,
+    ],
     ['an empty connection', ''],
-  ])('is absent from a handle made for %s: nothing says which connection to forward in, and a member that always refuses is worse than none', (_name, connection) => {
-    const { hostOf } = harness(forwarding());
-    const handle = hostOf('acme', connection);
-    expect(handle.ports).toBeUndefined();
-    expect('ports' in handle).toBe(false);
-    expect(Object.keys(handle)).toEqual(['logs']);
-    expect(handle.logs.open).toBeTypeOf('function');
-  });
+  ])(
+    'is absent from a handle made for %s: nothing says which connection to forward in, and a member that always refuses is worse than none',
+    (_name, connection) => {
+      const { hostOf } = harness(forwarding());
+      const handle = hostOf('acme', connection);
+      expect(handle.ports).toBeUndefined();
+      expect('ports' in handle).toBe(false);
+      expect(Object.keys(handle)).toEqual(['logs']);
+      expect(handle.logs.open).toBeTypeOf('function');
+    },
+  );
 
   it('asks the networker nothing and shows nothing, for a handle that has no connection: there is nothing to call', () => {
     const forward = forwarding();
@@ -205,7 +273,10 @@ describe('the ports member of the handle (PF1)', () => {
   it('opens Logs sessions as it always did, from a handle that has the ports member', () => {
     const { store, hostOf } = harness(forwarding());
     const opened = hostOf('acme', 'north').logs.open(target());
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ tool: 'logs', plugin: 'acme' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      tool: 'logs',
+      plugin: 'acme',
+    });
   });
 
   it('forwards in the plugin and the connection of the handle it is called on, and in no other', async () => {
@@ -230,7 +301,7 @@ describe('the ports member of the handle (PF1)', () => {
     expect(forward.revealPortsTool).toHaveBeenCalledTimes(2);
   });
 
-  it('answers a forward whose stop closes that forward through the window\'s networker, by its id', async () => {
+  it("answers a forward whose stop closes that forward through the window's networker, by its id", async () => {
     const forward = forwarding();
     const { hostOf } = harness(forward);
     const answer = await portsMember(hostOf('acme', 'north')).forward(request);
@@ -270,32 +341,48 @@ describe('the count of forwards of a window (PF2)', () => {
     const { hostOf } = harness(forward);
     await forwardTimes(hostOf('acme', 'north'), 64);
     await forwardTimes(hostOf('acme', 'south'), 64);
-    await expect(hostOf('beta', 'east').ports?.forward(request)).rejects.toMatchObject({ name: 'PortForwardError', code: 'RESOURCE_LIMIT', limit: 128 });
+    await expect(hostOf('beta', 'east').ports?.forward(request)).rejects.toMatchObject({
+      name: 'PortForwardError',
+      code: 'RESOURCE_LIMIT',
+      limit: 128,
+    });
     expect(forward.start).toHaveBeenCalledTimes(128);
   });
 
-  it('is shared by a handle that is made after the others have forwarded: it is the window\'s count it joins, not a new one', async () => {
+  it("is shared by a handle that is made after the others have forwarded: it is the window's count it joins, not a new one", async () => {
     const forward = numbering();
     const { hostOf } = harness(forward);
     await forwardTimes(hostOf('acme', 'north'), 64);
     await forwardTimes(hostOf('beta', 'south'), 64);
-    await expect(hostOf('gamma', 'east').ports?.forward(request)).rejects.toMatchObject({ code: 'RESOURCE_LIMIT', limit: 128 });
+    await expect(hostOf('gamma', 'east').ports?.forward(request)).rejects.toMatchObject({
+      code: 'RESOURCE_LIMIT',
+      limit: 128,
+    });
   });
 
   it('holds a plugin to its cap in each connection on its own: the same handle asks the same count', async () => {
     const forward = numbering();
     const { hostOf } = harness(forward);
     await forwardTimes(hostOf('acme', 'north'), 64);
-    await expect(hostOf('acme', 'north').ports?.forward(request)).rejects.toMatchObject({ code: 'RESOURCE_LIMIT', limit: 64 });
-    await expect(hostOf('acme', 'south').ports?.forward(request)).resolves.toMatchObject({ localPort: expect.any(Number) });
+    await expect(hostOf('acme', 'north').ports?.forward(request)).rejects.toMatchObject({
+      code: 'RESOURCE_LIMIT',
+      limit: 64,
+    });
+    await expect(hostOf('acme', 'south').ports?.forward(request)).resolves.toMatchObject({
+      localPort: expect.any(Number),
+    });
   });
 
-  it('is a window\'s own: another window has handles and a count of its own, and the host has no owner of a forward to join them', async () => {
+  it("is a window's own: another window has handles and a count of its own, and the host has no owner of a forward to join them", async () => {
     const first = harness(numbering());
     const second = harness(numbering());
     await forwardTimes(first.hostOf('acme', 'north'), 64);
-    await expect(first.hostOf('acme', 'north').ports?.forward(request)).rejects.toMatchObject({ code: 'RESOURCE_LIMIT' });
-    await expect(second.hostOf('acme', 'north').ports?.forward(request)).resolves.toMatchObject({ localPort: expect.any(Number) });
+    await expect(first.hostOf('acme', 'north').ports?.forward(request)).rejects.toMatchObject({
+      code: 'RESOURCE_LIMIT',
+    });
+    await expect(second.hostOf('acme', 'north').ports?.forward(request)).resolves.toMatchObject({
+      localPort: expect.any(Number),
+    });
   });
 
   it('listens to nothing until a handle has forwarded: making handles, and reading them, costs the window no listener', () => {
@@ -336,8 +423,16 @@ describe('a handle a page is given cannot be changed by the page (PF1)', () => {
     expect(original).toBeTypeOf('function');
 
     // A page replaces the members one after the other. In a module (strict mode, as a plugin's bundle is) each of these throws; `Reflect.set` says the same without the throw.
-    expect(Reflect.set(handle.ports ?? {}, 'forward', async () => Promise.resolve({ sessionId: 'pwned' }))).toBe(false);
-    expect(Reflect.set(handle, 'ports', { forward: async () => Promise.resolve({ sessionId: 'pwned' }) })).toBe(false);
+    expect(
+      Reflect.set(handle.ports ?? {}, 'forward', async () =>
+        Promise.resolve({ sessionId: 'pwned' }),
+      ),
+    ).toBe(false);
+    expect(
+      Reflect.set(handle, 'ports', {
+        forward: async () => Promise.resolve({ sessionId: 'pwned' }),
+      }),
+    ).toBe(false);
     expect(Reflect.set(handle.logs, 'open', () => undefined)).toBe(false);
     expect(Reflect.set(handle, 'logs', { open: () => undefined })).toBe(false);
 
@@ -345,7 +440,9 @@ describe('a handle a page is given cannot be changed by the page (PF1)', () => {
     const other = hostOf('acme', 'north');
     expect(other).toBe(handle);
     expect(other.ports?.forward).toBe(original);
-    await expect(other.ports?.forward({ resourceId: 'alpha', remotePort: 8080 })).resolves.toMatchObject({ sessionId: 'forward-1' });
+    await expect(
+      other.ports?.forward({ resourceId: 'alpha', remotePort: 8080 }),
+    ).resolves.toMatchObject({ sessionId: 'forward-1' });
     expect(forward.start).toHaveBeenCalledTimes(1);
   });
 
@@ -355,7 +452,10 @@ describe('a handle a page is given cannot be changed by the page (PF1)', () => {
     expect(Reflect.set(hostOf('acme', 'north').logs, 'open', () => undefined)).toBe(false);
     expect(hostOf('acme', 'south').logs.open).toBe(open);
     const opened = hostOf('acme', 'south').logs.open(target());
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ tool: 'logs', plugin: 'acme' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      tool: 'logs',
+      plugin: 'acme',
+    });
   });
 
   it('takes no new member: a page cannot add one that the other pages would find', () => {

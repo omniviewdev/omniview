@@ -57,7 +57,7 @@ func ConfigApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 		return approver
 	case *GrantApprover:
 		return &SignalsApprover{questionGate: newQuestionGate(window), asking: asking, wired: false, bound: func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
-			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
+			return nil, errBoundUnknown
 		}}
 	}
 	return nil

@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -86,6 +87,8 @@ type resourceShell struct {
 	plugin                  string
 	reference               resourcev2.ResourceReference
 	route                   resourcev2.AccessRoute
+	target                  string                      // what the plugin calls the target in the resource, empty where it names none
+	connection              string                      // the connection's name when it was launched
 	guard                   func(context.Context) error // cheap route generation/authority check, independent of the launch view
 	provider                Provider
 	input                   chan sdkexec.StreamInput
@@ -98,6 +101,15 @@ type resourceShell struct {
 	created time.Time
 	// moved says that the shell is over because its connection was found to reach another system. controller.mu guards it.
 	moved string
+}
+
+// name tells the shell from the others: "shell in web-0 (app) on North".
+func (s *resourceShell) name() string {
+	name := "shell in " + s.reference.Address.ID
+	if s.target != "" {
+		name += " (" + s.target + ")"
+	}
+	return name + " on " + cmp.Or(s.connection, s.route.Connection)
 }
 
 func invalidShellRequest() error {
@@ -154,6 +166,12 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if err != nil {
 		return nil, err
 	}
+	// Asked after closes was read, so that a move that is found after this question is seen by reserveShell.
+	if c.moved != nil {
+		if words := c.moved(plugin, route.Connection); words != "" {
+			return nil, resourcev2.NewError("CONFLICT", words)
+		}
+	}
 	pc := c.getConnectedCtx(admitted, plugin, route.Connection)
 	if pc == nil {
 		return nil, shellUnavailable()
@@ -175,7 +193,7 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		Command:        nil,
 		TTY:            true,
 	}
-	s, err := c.reserveShell(owner, plugin, r.ID, closes, routeCurrent, &opts)
+	s, err := c.reserveShell(owner, plugin, r.ID, pc.Connection.Name, closes, routeCurrent, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +364,7 @@ func shellRefused(reason *ResourceShellReason) error {
 }
 
 func (c *controller) reserveShell(
-	owner shellOwner, plugin, id string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
+	owner shellOwner, plugin, id, connection string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
 ) (*resourceShell, error) {
 	process := resourceProcessPrefix + id + "/" + uuid.NewString()
 	attachment := uuid.NewString()
@@ -393,6 +411,8 @@ func (c *controller) reserveShell(
 		plugin:     plugin,
 		reference:  *opts.Reference,
 		route:      *opts.Route,
+		target:     opts.Params[handler.TargetBuilder.LabelSelector],
+		connection: connection,
 		guard:      guard,
 		provider:   provider,
 		input:      input,

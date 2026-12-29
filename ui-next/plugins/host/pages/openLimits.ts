@@ -9,7 +9,11 @@ export const NEW_TAB_WINDOW_MS = 1000;
  * At most `limit` takes in any `windowMs`. `take()` says whether this one may go and, for one that may not, whether it is the first refusal of its burst, so that a flood is said once and not for every call. A refusal takes nothing: when the window has passed, takes go again. The clock is `performance.now` and is
  * given by a test.
  */
-export function createBurst(limit: number, windowMs: number, now: () => number = () => performance.now()): () => { readonly allowed: boolean; readonly first: boolean } {
+export function createBurst(
+  limit: number,
+  windowMs: number,
+  now: () => number = () => performance.now(),
+): () => { readonly allowed: boolean; readonly first: boolean } {
   let taken: number[] = [];
   let said = Number.NEGATIVE_INFINITY;
   return () => {

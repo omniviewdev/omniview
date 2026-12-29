@@ -15,9 +15,12 @@ describe('the amounts of a view', () => {
     expect(parseAmount(text, 'cores')).toBeUndefined();
   });
 
-  it.each(amounts.notInSeconds)('does not read %j as seconds, where a suffix says two things', (text) => {
-    expect(parseAmount(text, 'seconds')).toBeUndefined();
-  });
+  it.each(amounts.notInSeconds)(
+    'does not read %j as seconds, where a suffix says two things',
+    (text) => {
+      expect(parseAmount(text, 'seconds')).toBeUndefined();
+    },
+  );
 });
 
 describe('the lengths of time of a view', () => {

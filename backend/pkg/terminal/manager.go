@@ -414,8 +414,35 @@ func nonNil(m map[string]string) map[string]string {
 	return maps.Clone(m)
 }
 
-// Running names the shell of every terminal that runs, oldest first.
-func (m *Manager) Running() []string {
+// Running names every terminal that runs, oldest first: its shell, and the program that holds it where one does.
+func (m *Manager) Running() []Named {
+	sessions := m.runningSessions()
+	named := make([]Named, len(sessions))
+	for i, s := range sessions {
+		named[i] = Named{ID: s.info.ID, Name: s.info.Shell.Name}
+		if program := s.holding().Name; program != "" {
+			named[i].Name += " (running " + program + ")"
+		}
+	}
+	return named
+}
+
+// CountRunning is how many terminals run.
+func (m *Manager) CountRunning() int { return len(m.runningSessions()) }
+
+// CountBusy is how many of those hold something besides their shell at its prompt (holding). One that the system cannot say of counts, as
+// a close asks about it.
+func (m *Manager) CountBusy() int {
+	busy := 0
+	for _, s := range m.runningSessions() {
+		if s.holding().State != StateIdle {
+			busy++
+		}
+	}
+	return busy
+}
+
+func (m *Manager) runningSessions() []*session {
 	m.mu.RLock()
 	sessions := make([]*session, 0, len(m.sessions))
 	for _, s := range m.sessions {
@@ -425,11 +452,7 @@ func (m *Manager) Running() []string {
 	}
 	m.mu.RUnlock()
 	slices.SortFunc(sessions, func(a, b *session) int { return a.info.CreatedAt.Compare(b.info.CreatedAt) })
-	names := make([]string, len(sessions))
-	for i, s := range sessions {
-		names[i] = s.info.Shell.Name
-	}
-	return names
+	return sessions
 }
 
 // Start starts a shell on a pty of the size asked for and returns what the host knows about it, with the capability that

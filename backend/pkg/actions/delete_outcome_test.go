@@ -72,6 +72,31 @@ func (p *mutationHistoryProbe) requireChildren(t *testing.T, parentID, actionID 
 	require.Empty(t, p.ends, "each child has one outcome")
 }
 
+// recordedEndOf closes ended once the run on the resource called id has its end recorded.
+type recordedEndOf struct {
+	RunHistory
+	id    string
+	ended chan struct{}
+}
+
+func (h recordedEndOf) BindActionRun(ctx context.Context, start RunStart) RunObserver {
+	observer := h.RunHistory.BindActionRun(ctx, start)
+	if start.Request.Reference.Address.ID != h.id {
+		return observer
+	}
+	return closesOnFinish{RunObserver: observer, ended: h.ended}
+}
+
+type closesOnFinish struct {
+	RunObserver
+	ended chan struct{}
+}
+
+func (o closesOnFinish) Finish(outcome sdkaction.Outcome) {
+	o.RunObserver.Finish(outcome)
+	close(o.ended)
+}
+
 func TestShutdownSkipsOnlyUndispatchedBatchChildren(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
@@ -192,7 +217,9 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	host := diagnosticHost{boundary: invocation.NewBoundary(nil)}
 	hub := New(host, nil)
 	history := newMutationHistoryProbe()
-	hub.SetRecorder(NewRecorder(activity, nil, history))
+	ids := []string{"accepted", "pre-dispatch-timeout", "post-dispatch-timeout"}
+	skippedRecorded := make(chan struct{})
+	hub.SetRecorder(NewRecorder(activity, nil, recordedEndOf{RunHistory: history, id: ids[1], ended: skippedRecorded}))
 	boundBeforeConsent := make(chan int, 1)
 	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		boundBeforeConsent <- len(history.starts)
@@ -200,7 +227,6 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	})))
 	t.Cleanup(func() { stopBulkTestHub(hub) })
 
-	ids := []string{"accepted", "pre-dispatch-timeout", "post-dispatch-timeout"}
 	input := DeleteBatchRequest{
 		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Targets: make([]DeleteBatchTarget, len(ids)),
 		Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
@@ -214,9 +240,10 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		}
 	}
 	var batchID string
-	// A DELETE with no answer stops what has not been sent: it answers once the others are through.
+	// A DELETE with no answer stops what has not been sent, so this one answers only once the others are through: the first sent, and the second's own
+	// failure recorded. Told of the silence while its preflight is still out, the second would rightly say "No answer" instead.
 	var others sync.WaitGroup
-	others.Add(len(ids) - 1)
+	others.Add(1)
 	// The targets are sent at once: what the dispatches note, they note under one lock.
 	var noting sync.Mutex
 	var dispatched []string
@@ -255,8 +282,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 						return request.Reference, nil
 					}
 					others.Wait()
-				} else {
-					others.Done()
+					<-skippedRecorded
 				}
 				timeoutErr := timeout
 				host.Finish(child, &timeoutErr)

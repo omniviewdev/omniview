@@ -1,7 +1,19 @@
-import type { PaletteAnswer, PaletteCandidate, PaletteCommandOutcome, PaletteScope, PaletteSource } from '../../../shell';
+import type {
+  PaletteAnswer,
+  PaletteCandidate,
+  PaletteCommandOutcome,
+  PaletteScope,
+  PaletteSource,
+} from '../../../shell';
 import { PALETTE_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
 import { admitRows, oneLine, type AdmittedRow, type RowRules } from '../../contract/paletteRows';
-import type { PaletteCommandV1, PaletteJsonV1, PaletteProviderV1, PaletteScopeV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  PaletteCommandV1,
+  PaletteJsonV1,
+  PaletteProviderV1,
+  PaletteScopeV1,
+  PanelHostV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { routeInputOf } from '../panel/panel';
 import type { PluginEntry } from '../../loader/pluginStore';
 
@@ -31,14 +43,25 @@ export type ProviderOptions = {
 /** The most distinct problems the host says for one provider: a provider that is wrong in new ways every keystroke is not said a thousand times. */
 const MAX_SAID = 8;
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof value === 'object' && value !== null && 'then' in value && typeof value.then === 'function';
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'then' in value &&
+  typeof value.then === 'function';
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** What a provider is asked in, as the plugin reads it: a frozen copy of what the model holds, with the chips under the plugin's own and the filters a provider is asked in. */
 function scopeOf(scope: PaletteScope): PaletteScopeV1 {
   return Object.freeze({
     plugin: scope.plugin,
-    chips: Object.freeze(scope.chips.flatMap((chip) => (chip.kind === 'plugin' ? [] : [Object.freeze({ kind: chip.kind, id: chip.id, label: chip.label })]))),
+    chips: Object.freeze(
+      scope.chips.flatMap((chip) =>
+        chip.kind === 'plugin'
+          ? []
+          : [Object.freeze({ kind: chip.kind, id: chip.id, label: chip.label })],
+      ),
+    ),
     kind: scope.kind === 'goto' || scope.kind === 'commands' ? scope.kind : 'all',
   });
 }
@@ -47,26 +70,55 @@ function scopeOf(scope: PaletteScope): PaletteScopeV1 {
  * The model's candidate for a row that was read. A row that carries a command is a command, under the id the host will find it again by (`<plugin>:<command>`, so no plugin names a command of another or of the host's); a
  * row that carries a route is a page when its provider answers from a small set it holds and a resource when it answers on demand. The plugin's name is among the words a page is found by, as the host's own pages are.
  */
-function candidateOf(plugin: string, pluginName: string, mode: 'match' | 'search', row: AdmittedRow): PaletteCandidate {
+function candidateOf(
+  plugin: string,
+  pluginName: string,
+  mode: 'match' | 'search',
+  row: AdmittedRow,
+): PaletteCandidate {
   const base = {
-    id: row.id, title: row.label, context: row.secondary, keywords: [pluginName, row.keywords].filter((word) => word !== '').join(' '), icon: row.icon, tone: 'neutral',
+    id: row.id,
+    title: row.label,
+    context: row.secondary,
+    keywords: [pluginName, row.keywords].filter((word) => word !== '').join(' '),
+    icon: row.icon,
+    tone: 'neutral',
     ...(row.subject === undefined ? {} : { subject: row.subject }),
   } as const;
   if (row.command !== undefined) {
-    return { ...base, kind: 'command', command: { id: `${plugin}:${row.command.id}`, ...(row.command.arg === undefined ? {} : { arg: row.command.arg }) } };
+    return {
+      ...base,
+      kind: 'command',
+      command: {
+        id: `${plugin}:${row.command.id}`,
+        ...(row.command.arg === undefined ? {} : { arg: row.command.arg }),
+      },
+    };
   }
 
-  return { ...base, kind: mode === 'match' ? 'page' : 'resource', route: routeInputOf(plugin, row.route) };
+  return {
+    ...base,
+    kind: mode === 'match' ? 'page' : 'resource',
+    route: routeInputOf(plugin, row.route),
+  };
 }
 
 /** The provider of the model for one the plugin declared. */
-function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, options: ProviderOptions): PaletteSource {
+function providerOf(
+  entry: Ready,
+  local: string,
+  declared: PaletteProviderV1,
+  options: ProviderOptions,
+): PaletteSource {
   const { id: plugin } = entry;
   const { contribution } = entry;
   const pluginName = contribution.plugin.name;
   const id = `${plugin}:${local}`;
   const title = declared.section.trim();
-  const rules: RowRules = { pages: contribution.pages, commands: contribution.palette?.commands ?? {} };
+  const rules: RowRules = {
+    pages: contribution.pages,
+    commands: contribution.palette?.commands ?? {},
+  };
   const said = new Set<string>();
   const tell = (problem: string): void => {
     if (said.size < MAX_SAID && !said.has(problem)) {
@@ -85,7 +137,11 @@ function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, op
     ...(options.brand === undefined ? {} : { pluginBrand: options.brand }),
     title,
     section: { id: local, title, kind: declared.filter ?? 'goto' },
-    ...(declared.supports === undefined ? {} : { supports: (scope: PaletteScope): boolean => declared.supports?.(scopeOf(scope)) !== false }),
+    ...(declared.supports === undefined
+      ? {}
+      : {
+          supports: (scope: PaletteScope): boolean => declared.supports?.(scopeOf(scope)) !== false,
+        }),
   };
 
   if (declared.kind === 'match') {
@@ -104,10 +160,15 @@ function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, op
         }
 
         if (answer.length > PALETTE_LIMITS.matchRows) {
-          tell(`returned ${String(answer.length)} rows: at most ${String(PALETTE_LIMITS.matchRows)} are read; a set that large is a search provider`);
+          tell(
+            `returned ${String(answer.length)} rows: at most ${String(PALETTE_LIMITS.matchRows)} are read; a set that large is a search provider`,
+          );
         }
 
-        const read = admitRows(answer, rules, { keep: PALETTE_LIMITS.matchRows, scan: PALETTE_LIMITS.matchRows });
+        const read = admitRows(answer, rules, {
+          keep: PALETTE_LIMITS.matchRows,
+          scan: PALETTE_LIMITS.matchRows,
+        });
         read.problems.forEach(tell);
         return read.rows.map((row) => candidateOf(plugin, pluginName, 'match', row));
       },
@@ -129,16 +190,33 @@ function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, op
         return { rows: [] };
       }
 
-      const list: unknown = Array.isArray(answer) ? answer : isRecord(answer) ? answer.rows : undefined;
+      const list: unknown = Array.isArray(answer)
+        ? answer
+        : isRecord(answer)
+          ? answer.rows
+          : undefined;
       if (!Array.isArray(list)) {
-        throw failed(new TypeError('A search provider must answer with a list of rows, or an answer with `rows`.'));
+        throw failed(
+          new TypeError(
+            'A search provider must answer with a list of rows, or an answer with `rows`.',
+          ),
+        );
       }
 
-      const read = admitRows(list, rules, { keep: PALETTE_LIMITS.answerRows, scan: PALETTE_LIMITS.scanRows });
+      const read = admitRows(list, rules, {
+        keep: PALETTE_LIMITS.answerRows,
+        scan: PALETTE_LIMITS.scanRows,
+      });
       read.problems.forEach(tell);
       const said = isRecord(answer) ? answer : {};
-      const declaredTotal = typeof said.limited === 'number' && Number.isFinite(said.limited) ? Math.floor(said.limited) : 0;
-      const limited = Math.max(declaredTotal, list.length > PALETTE_LIMITS.answerRows ? list.length : 0);
+      const declaredTotal =
+        typeof said.limited === 'number' && Number.isFinite(said.limited)
+          ? Math.floor(said.limited)
+          : 0;
+      const limited = Math.max(
+        declaredTotal,
+        list.length > PALETTE_LIMITS.answerRows ? list.length : 0,
+      );
       const message = oneLine(said.message, PALETTE_LIMITS.message);
       return {
         rows: read.rows.map((row) => candidateOf(plugin, pluginName, 'search', row)),
@@ -153,11 +231,19 @@ function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, op
 /** The providers of the model that a plugin that is ready declares, in the order it declared them. None for a plugin with no palette, or none of its own to offer. */
 export function providersOf(entry: Ready, options: ProviderOptions): readonly PaletteSource[] {
   const declared = entry.contribution.palette?.providers;
-  return declared === undefined ? [] : Object.entries(declared).map(([local, provider]) => providerOf(entry, local, provider, options));
+  return declared === undefined
+    ? []
+    : Object.entries(declared).map(([local, provider]) =>
+        providerOf(entry, local, provider, options),
+      );
 }
 
 /** A command a plugin registers, found again where the palette runs it. */
-export type FoundCommand = { readonly plugin: string; readonly local: string; readonly command: PaletteCommandV1 };
+export type FoundCommand = {
+  readonly plugin: string;
+  readonly local: string;
+  readonly command: PaletteCommandV1;
+};
 
 /**
  * The command a row's command id names, from the plugins as they are NOW: the id is the plugin's own, a colon, and the command's (`commandOf` never reads a plugin that is not ready, a command it no longer has, or a
@@ -172,7 +258,8 @@ export function commandOf(entries: readonly PluginEntry[], id: string): FoundCom
 
     const local = id.slice(prefix.length);
     const commands = entry.contribution.palette?.commands;
-    const command = commands !== undefined && Object.hasOwn(commands, local) ? commands[local] : undefined;
+    const command =
+      commands !== undefined && Object.hasOwn(commands, local) ? commands[local] : undefined;
     if (command !== undefined) {
       return { plugin: entry.id, local, command };
     }
@@ -202,9 +289,17 @@ function outcomeOf(answer: unknown): PaletteCommandOutcome {
  * Runs a command with its argument and what it may use of the host. A throw, or a rejection, is the command's failure: the palette stays open and says so in the host's words, and `onError` is given the plugin's. The
  * answer is what the command said, read by `outcomeOf`, or a promise of it for a command that answers later.
  */
-export function runCommand(found: FoundCommand, arg: PaletteJsonV1 | undefined, panel: PanelHostV1 | undefined, onError: (error: unknown) => void): PaletteCommandOutcome | Promise<PaletteCommandOutcome> {
+export function runCommand(
+  found: FoundCommand,
+  arg: PaletteJsonV1 | undefined,
+  panel: PanelHostV1 | undefined,
+  onError: (error: unknown) => void,
+): PaletteCommandOutcome | Promise<PaletteCommandOutcome> {
   try {
-    const answer: unknown = found.command.run(arg, { plugin: found.plugin, ...(panel === undefined ? {} : { panel }) });
+    const answer: unknown = found.command.run(arg, {
+      plugin: found.plugin,
+      ...(panel === undefined ? {} : { panel }),
+    });
     if (isThenable(answer)) {
       return Promise.resolve(answer).then(outcomeOf, (cause: unknown) => {
         onError(cause);

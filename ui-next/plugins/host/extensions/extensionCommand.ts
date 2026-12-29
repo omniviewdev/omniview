@@ -12,19 +12,39 @@ import { tell } from './extensionDiagnostics';
 export type CommandHost = {
   readonly name: (contributor: string) => string;
   /** Opens a page of the contributor in a new tab, read in `connection` when it names one. False when the contributor has no such page. */
-  readonly openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, connection: string | undefined) => boolean;
+  readonly openPage: (
+    contributor: string,
+    page: string,
+    params: Readonly<Record<string, string>>,
+    connection: string | undefined,
+  ) => boolean;
   /** Whether a toast of this window tells of a run of the contributor that began since `since` and failed (`activity/notice`). Absent: it tells of none. */
   readonly tells?: ((contributor: string, since: number) => Promise<boolean>) | undefined;
 };
 
-export const contributorOf = (binding: ExtensionBinding): string => binding.offer.slice(0, binding.offer.indexOf('/'));
+export const contributorOf = (binding: ExtensionBinding): string =>
+  binding.offer.slice(0, binding.offer.indexOf('/'));
 
 /**
  * What a run is recorded under in the window's record of what runs: the offer at its point, the contributor's load, and what it was chosen for. A menu says its subject, its connection and the scope key of its row or page. An item of a bar is chosen for the host alone and has
  * none of the rest, so it runs once at a time in the window, whatever tab the person is in.
  */
-export function commandKey(binding: ExtensionBinding, chosenFor: { readonly subject: string; readonly connection?: string | undefined; readonly scopeKey?: string | undefined }): string {
-  return JSON.stringify([binding.point, binding.offer, binding.contributorGeneration, chosenFor.subject, chosenFor.connection ?? null, chosenFor.scopeKey ?? null]);
+export function commandKey(
+  binding: ExtensionBinding,
+  chosenFor: {
+    readonly subject: string;
+    readonly connection?: string | undefined;
+    readonly scopeKey?: string | undefined;
+  },
+): string {
+  return JSON.stringify([
+    binding.point,
+    binding.offer,
+    binding.contributorGeneration,
+    chosenFor.subject,
+    chosenFor.connection ?? null,
+    chosenFor.scopeKey ?? null,
+  ]);
 }
 
 /** The items currently busy in this window, including commands waiting for native consent. */
@@ -42,8 +62,8 @@ function createExtensionCommands(): ExtensionCommands {
   const runs = new Set<() => void>();
 
   return {
-    running: key => running.has(key),
-    begin: key => {
+    running: (key) => running.has(key),
+    begin: (key) => {
       if (running.has(key)) {
         return undefined;
       }
@@ -59,7 +79,7 @@ function createExtensionCommands(): ExtensionCommands {
         }
       };
     },
-    subscribe: listener => {
+    subscribe: (listener) => {
       runs.add(listener);
       return () => {
         runs.delete(listener);
@@ -74,7 +94,7 @@ const windows = new WeakMap<ExtensionAuthority, ExtensionCommands>();
 export function commandsOf(authority: ExtensionAuthority): ExtensionCommands {
   let commands = windows.get(authority);
   if (!commands) {
-    windows.set(authority, commands = createExtensionCommands());
+    windows.set(authority, (commands = createExtensionCommands()));
   }
 
   return commands;
@@ -118,10 +138,20 @@ export function noticeTitle(label: string, about: string | undefined): string {
 
 /** Carries out a chosen command (`carryOutCommand`), whose code is loaded with the first one. A choice whose code cannot be loaded is told to the person and ends, as a run does. */
 export function runChosen(choice: CommandChoice, demand: ExtensionDemand): void {
-  void import('./extensionCommandRun').then(async ({ carryOutCommand }) => carryOutCommand(choice, demand), (error: unknown) => {
-    console.error('[extensions] a command could not be carried out', error);
-    choice.notices.forSource(contributorOf(demand.binding)).notify({ title: noticeTitle(demand.binding.declaration.label, choice.about), detail: 'It did not load.', severity: 'error', initiator: 'user' });
-    choice.release();
-    choice.authority.endDemand(demand);
-  });
+  void import('./extensionCommandRun').then(
+    async ({ carryOutCommand }) => carryOutCommand(choice, demand),
+    (error: unknown) => {
+      console.error('[extensions] a command could not be carried out', error);
+      choice.notices
+        .forSource(contributorOf(demand.binding))
+        .notify({
+          title: noticeTitle(demand.binding.declaration.label, choice.about),
+          detail: 'It did not load.',
+          severity: 'error',
+          initiator: 'user',
+        });
+      choice.release();
+      choice.authority.endDemand(demand);
+    },
+  );
 }
