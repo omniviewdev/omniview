@@ -546,6 +546,8 @@ export function createContributions({
           ? undefined
           : (names.named(route.plugin, connection) ??
             (lane === null ? undefined : names.get(route.plugin, connection, lane)));
+      // What a tab is saved with as the name of its connection: the host's own, never what a page said.
+      const given = connection === undefined ? undefined : names.named(route.plugin, connection);
       const scope = connection === undefined ? undefined : { id: connection, label: name ?? '' };
       const facets = name === undefined ? [] : [name];
       if (entry.phase !== 'ready') {
@@ -561,7 +563,7 @@ export function createContributions({
           path: [entry.name],
           scope,
           facets,
-          context: tabContextOf({ entry, connection, connectionName: name }),
+          context: tabContextOf({ entry, connection, connectionName: given }),
           ...standIn,
         };
       }
@@ -583,7 +585,7 @@ export function createContributions({
           context: tabContextOf({
             entry,
             connection,
-            connectionName: name,
+            connectionName: given,
             resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) },
             about: frame?.about,
           }),
@@ -600,7 +602,7 @@ export function createContributions({
             name,
             iconOfOverview(contribution, pageOf(contribution, route), found.definition),
           ),
-          context: tabContextOf({ entry, connection, connectionName: name }),
+          context: tabContextOf({ entry, connection, connectionName: given }),
         };
       }
 
@@ -626,7 +628,7 @@ export function createContributions({
           context: tabContextOf({
             entry,
             connection: found.scope === 'plugin' ? undefined : connection,
-            connectionName: name,
+            connectionName: given,
             ...(found.definition === undefined
               ? {}
               : {
@@ -680,7 +682,7 @@ export function createContributions({
               ),
         scope,
         facets,
-        context: tabContextOf({ entry, connection, connectionName: name, about: frame?.about }),
+        context: tabContextOf({ entry, connection, connectionName: given, about: frame?.about }),
       };
     },
     availability: (route) => {

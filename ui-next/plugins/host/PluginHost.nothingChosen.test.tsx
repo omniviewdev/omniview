@@ -291,11 +291,9 @@ const NO_TABS = JSON.stringify({
   panel: { version: 1 },
 });
 
-/** The plugin with a `page` that says "Choose connection" in its lane where it has no name for its connection, as the pages of real plugins do. */
-const unnamedOn = (page: string): ContributionV1 => {
-  const scope = [
-    { label: 'Connection', role: 'connection', icon: 'server', text: 'Choose connection' },
-  ] as const;
+/** The plugin with a `page` that says `text` in its lane whatever connection it is read in: "Choose connection" where it has no name, or the name of another. */
+const sayingOn = (page: string, text = 'Choose connection'): ContributionV1 => {
+  const scope = [{ label: 'Connection', role: 'connection', icon: 'server', text }] as const;
   const contribution = plugin();
   const list = widgetPage('Widgets', (context) => {
     const view = answering(WIDGETS)(context);
@@ -357,7 +355,7 @@ describe('a page of a plugin whose connection the host lists no more', () => {
   it.each(['widgets', 'region'])(
     "is not called by a word of the plugin's lane, in the first window that follows a link to it or in the next: %s",
     async (page) => {
-      const contribution = unnamedOn(page);
+      const contribution = sayingOn(page);
       const first = await reopen([connected('north')], page, {}, contribution, [], NO_TABS);
       await first.follow('south');
       await gone('This connection');
@@ -370,11 +368,30 @@ describe('a page of a plugin whose connection the host lists no more', () => {
     },
   );
 
-  it('is not called by it where the page was drawn before the list was read', async () => {
-    const window = await reopen(undefined, 'widgets', {}, unnamedOn('widgets'), [], NO_TABS);
-    await window.follow('south');
-    await window.list([connected('north')]);
+  it.each(['Choose connection', 'north'])(
+    'is not called by what the page said of it before the list was read, also not when the list is read anew: %s',
+    async (text) => {
+      const window = await reopen(undefined, 'widgets', {}, sayingOn('widgets', text), [], NO_TABS);
+      await window.follow('south');
+      await window.list([connected('north')]);
+      await gone('This connection');
+      expect(screen.queryByRole('tab', { name: new RegExp(text) })).toBeNull();
+      await window.list(undefined);
+      await window.list([connected('north'), connected('west')]);
+      await gone('This connection');
+    },
+  );
+
+  it('is not called by the name of another that a page said of it, in the window after one that was closed before the list was read', async () => {
+    const contribution = sayingOn('widgets', 'north');
+    const first = await reopen(undefined, 'widgets', {}, contribution, [], NO_TABS);
+    await first.follow('south');
+    expect(screen.getByRole('tab', { name: /north/ })).toBeVisible();
+    const saved = await first.close();
+
+    const second = await reopen([connected('north')], 'widgets', {}, contribution, [], saved);
     await gone('This connection');
+    expect(await second.close()).not.toContain('"north');
   });
 
   it('comes back by itself with what was typed in it when the connection is listed again', async () => {
