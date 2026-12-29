@@ -3299,19 +3299,19 @@ async function containerPartsV3(page, where) {
     if (!read.boxes.some((entry) => entry.example.startsWith(example)))
       fail(where, `${example}: no count box on the parts page`);
 
-  // The heading lane: the search is the row target high and the choice a control high, both on the line of the title, and the lane is no higher than the choice makes it; in a narrow lane they go under the title, at its end.
+  // The heading lane: the search and the choice are the row target high, both on the line of the title, and the lane keeps its height; in a narrow lane they go under the title, at its end.
   const [wide, narrow] = read.lanes;
   if (wide.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilter: no card');
   else {
     const middle = (wide.heading.top + wide.heading.bottom) / 2;
-    if (wide.lane.height > 34)
+    if (wide.lane.height > 29.5)
       fail(
         where,
-        `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high, more than the 34 that a Select in it allows`,
+        `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high, more than 29 with a search and a choice of the row size`,
       );
     for (const [name, box, height] of [
       ['search', wide.input, 24],
-      ['filter', wide.face, 28],
+      ['filter', wide.face, 24],
     ]) {
       if (!near(box.height, height, 0.5))
         fail(

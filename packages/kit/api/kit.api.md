@@ -5222,6 +5222,7 @@ export type SelectProps = {
     readonly placeholder?: string | undefined;
     readonly label?: string | undefined;
     readonly width?: SelectWidth | undefined;
+    readonly size?: 'standard' | 'row' | undefined;
     readonly mono?: boolean | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;

@@ -83,6 +83,7 @@ function SearchableSettings() {
           <Select
             label="Source"
             width="normal"
+            size="row"
             value={source}
             options={SOURCES}
             onValueChange={setSource}
@@ -265,10 +266,30 @@ export const CollapsibleControlled = () => {
   );
 };
 
-/** A card with a part under what it always shows: the part has a heading of its own and opens below, and nothing above it moves. */
-export const WithPart = () => (
-  <SectionCard title="Node pool">
-    <KeyValue rows={[{ label: 'Nodes', value: '12 of 20' }]} />
-    <SectionPart title="Would a node be taken?" rows={3} collapse={{ defaultOpen: true }} />
-  </SectionCard>
-);
+/** A card with a part under what it always shows: the part has a heading of its own, with a choice of the row size, and opens below, and nothing above it moves. */
+export const WithPart = () => {
+  const [size, setSize] = useState('small');
+  return (
+    <SectionCard title="Node pool">
+      <KeyValue rows={[{ label: 'Nodes', value: '12 of 20' }]} />
+      <SectionPart
+        title="Would a node be taken?"
+        rows={3}
+        collapse={{ defaultOpen: true }}
+        actions={
+          <Select
+            label="Node size"
+            width="normal"
+            size="row"
+            value={size}
+            options={[
+              { value: 'small', label: 'Small' },
+              { value: 'large', label: 'Large' },
+            ]}
+            onValueChange={setSize}
+          />
+        }
+      />
+    </SectionCard>
+  );
+};
