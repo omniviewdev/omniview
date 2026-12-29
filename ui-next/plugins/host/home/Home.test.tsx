@@ -241,18 +241,19 @@ describe('what the person organized', () => {
     expect(drawn.filter((glyph) => /lock|shield/.test(glyph ?? ''))).toEqual([]);
   });
 
-  it('counts what is in a folder, and gives no number where a rule adds more', () => {
+  it('says the number that it is given of a folder, and none where nobody knows it', () => {
     mount({
       folders: [
-        { ...shelf(eu), waiting: 2, key: 'a', name: 'By hand', icon: 'folder' },
+        { ...shelf(eu), waiting: 2, count: 3, key: 'a', name: 'By hand', icon: 'folder' },
         {
           ...shelf(eu),
           key: 'b',
           name: 'By rule',
           icon: 'folder',
-          more: "More connections match this folder's rule in Acme.",
+          count: undefined,
+          note: 'Connections that its rule adds are not known now.',
         },
-        { ...NONE, key: 'c', name: 'Empty', icon: 'folder' },
+        { ...NONE, count: 0, key: 'c', name: 'Empty', icon: 'folder' },
       ],
     });
 
@@ -262,7 +263,7 @@ describe('what the person organized', () => {
     expect(first.querySelector('[data-ov-part="lane"]')).toHaveTextContent('By hand3');
     expect(first).toHaveTextContent('2 connections are not read yet');
     expect(second.querySelector('[data-ov-part="lane"]')?.textContent).toBe('By rule');
-    expect(second).toHaveTextContent("More connections match this folder's rule in Acme.");
+    expect(second).toHaveTextContent('Connections that its rule adds are not known now.');
     expect(third).toHaveTextContent('No connections');
   });
 

@@ -80,16 +80,18 @@ type Shelf struct {
 	Unlisted int   `json:"unlisted,omitempty"`
 }
 
-// Folder is a folder and the connections that were put into it by hand.
+// Folder is a folder and its connections: those that were put into it by hand, and those that the rule of a folder adds that a plugin keeps.
 type Folder struct {
 	Shelf
 	Key    string `json:"key"`
 	Name   string `json:"name"`
 	Colour string `json:"colour,omitempty"`
 	Icon   string `json:"icon,omitempty"`
-	// Keeper is the plugin that keeps the folder itself, and Ruled says that a rule adds more connections, which that plugin alone can say.
-	Keeper string `json:"keeper,omitempty"`
-	Ruled  bool   `json:"ruled,omitempty"`
+	// Keeper is the plugin that keeps the folder itself. Count is how many connections its own page shows in it, nil where that is not known, and Rule says why the rule of the folder does
+	// not say all.
+	Keeper string    `json:"keeper,omitempty"`
+	Count  *int      `json:"count,omitempty"`
+	Rule   RuleState `json:"rule,omitempty"`
 	// Parent is the folder that it is shown in, and Noted says that there is a note: Folder reads it.
 	Parent string `json:"parent,omitempty"`
 	Noted  bool   `json:"noted,omitempty"`
@@ -140,7 +142,7 @@ func (s *Service) Home() *Home {
 	if s.home != nil && s.homeOf == snapshot && s.homeWith == k {
 		return s.home
 	}
-	next := homeOf(snapshot.doc, s.named(k), s.now())
+	next := homeOf(snapshot.doc, s.named(k), s.shows, s.now())
 	next.Keepers = s.options.Keepers
 	s.homeOf, s.homeWith = snapshot, k
 	if s.home != nil {
@@ -172,7 +174,7 @@ type making struct {
 	cut    map[string]int
 }
 
-func homeOf(doc *document, k *known, now time.Time) *Home {
+func homeOf(doc *document, k *known, shows func(plugin string) []Shown, now time.Time) *Home {
 	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]string, len(k.laid)), at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
 	for plugin, laid := range k.laid {
 		words := make(map[WordID]string, len(laid.Words))
@@ -184,7 +186,7 @@ func homeOf(doc *document, k *known, now time.Time) *Home {
 	m.index()
 	m.apps()
 	m.Favourites = m.shelf(m.favourites(), false)
-	m.folders()
+	m.folders(shows)
 	m.recents()
 	m.Last = m.last()
 	for _, one := range doc.Recoveries {
@@ -435,7 +437,7 @@ func shortWord(word string) string {
 	return string(runes[:maxWordRunes-1]) + "…"
 }
 
-func (m *making) folders() {
+func (m *making) folders(shows func(plugin string) []Shown) {
 	placed, parents := m.doc.byPlace(), m.doc.shownParents()
 	members := map[string][]Member{}
 	for key, member := range m.doc.Members {
@@ -460,9 +462,11 @@ func (m *making) folders() {
 		m.folder(&placed[i], Folder{Key: placed[i].ID, Parent: parents[placed[i].ID]}, keys) //nolint:exhaustruct // The rest is of the group.
 	}
 	for _, plugin := range slices.Sorted(maps.Keys(m.known.laid)) {
-		for i := range m.known.laid[plugin].Folders {
-			folder := &m.known.laid[plugin].Folders[i]
-			m.folder(&folder.Group, Folder{Key: plugin + "/" + folder.Alias, Keeper: plugin}, keysOf(plugin, folder.Members)) //nolint:exhaustruct // The rest is of the group.
+		of := m.keptOf(plugin, shows)
+		for i := range of.laid.Folders {
+			folder := &of.laid.Folders[i]
+			members, count, rule := of.members(m, folder)
+			m.folder(&folder.Group, Folder{Key: plugin + "/" + folder.Alias, Keeper: plugin, Count: count, Rule: rule}, members) //nolint:exhaustruct // The rest is of the group.
 		}
 	}
 }
@@ -470,7 +474,7 @@ func (m *making) folders() {
 func (m *making) folder(group *Group, folder Folder, members []AddressKey) {
 	folder.Shelf = m.shelf(members, folder.Keeper == "")
 	folder.Name, folder.Colour, folder.Icon = shortName(group.Name.Value), group.Colour.Value, group.Icon.Value
-	folder.Ruled, folder.Noted = group.Rule.Set, group.Note.Set
+	folder.Noted = group.Note.Set
 	weight := folder.weight()
 	if folder.Keeper != "" && m.weight+weight > foldersBytes {
 		m.cut[folder.Keeper]++

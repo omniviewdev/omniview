@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -430,4 +431,45 @@ func TestALoginAloneHidesASystemAndARenameAloneDoesNot(t *testing.T) {
 	assert.True(t, saved(json.Number("6443"), nil).Override.IsZero(), "a rename, as a saved profile is read")
 	assert.False(t, saved(float64(6443), map[string]any{"token": "another"}).Override.IsZero(), "another login")
 	assert.False(t, saved(float64(6443), map[string]any{}).Override.IsZero(), "a login that was cleared")
+}
+
+func TestWhatTheWindowsShowOfAConnectionIsToldWhenItChanges(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(types.Connection{ID: "a", Name: "a", Labels: map[string]any{"region": "eu"}}, types.Connection{ID: "b", Name: "b"})
+	registerMockPlugin(ctrl, "plugin", provider)
+	told := 0
+	ShownConnectionsOf(ctrl).OnChange(func(plugin string) {
+		assert.Equal(t, "plugin", plugin)
+		told++
+	})
+	shown := func() []string {
+		var out []string
+		ShownConnectionsOf(ctrl).Visit("plugin", func(name string, connection *types.Connection, connected bool) {
+			out = append(out, fmt.Sprint(connection.ID, " ", name, " ", connection.Labels["region"], " ", connected))
+		})
+		return out
+	}
+	_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	assert.Positive(t, told)
+	assert.Equal(t, []string{"a a eu false", "b b <nil> false"}, shown())
+	require.NoError(t, ctrl.RenameConnection(testInvocationContext(), "plugin", "a", "mine"))
+
+	say := func(status types.ConnectionStatusCode) int {
+		before := told
+		ctrl.emitConnectionStatus(ConnectionStatusPayload{PluginID: "plugin", ConnectionID: "a", Status: string(status)})
+		return told - before
+	}
+	assert.Zero(t, say(types.ConnectionStatusPending), "it was not connected before")
+	assert.Equal(t, 1, say(types.ConnectionStatusConnected))
+	assert.Zero(t, say(types.ConnectionStatusConnected), "the windows were told so already")
+	assert.Equal(t, []string{"a mine eu true", "b b <nil> false"}, shown())
+	assert.Equal(t, 1, say(types.ConnectionStatusFailed))
+	assert.Equal(t, []string{"a mine eu false", "b b <nil> false"}, shown())
+
+	say(types.ConnectionStatusConnected)
+	before := told
+	require.NoError(t, ctrl.OnPluginStop("plugin", config.PluginMeta{}))
+	assert.Greater(t, told, before)
+	assert.Empty(t, shown())
 }

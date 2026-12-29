@@ -86,7 +86,7 @@ func TestWhatThePluginKeepsIsReadAsThePluginReadsIt(t *testing.T) {
 	assert.Equal(t, organization.Kind{Name: "folders", Read: 6, Taken: 2, Left: []organization.Left{{Why: organization.WhyTwice, Count: 1}, {Why: WhyUnreadable, Count: 3}}}, kinds["folders"])
 	assert.Equal(t, organization.Kind{Name: "members", Read: 5, Taken: 2, Left: []organization.Left{{Why: organization.WhyTwice, Count: 1}, {Why: WhyUnreadable, Count: 2}}}, kinds["members"])
 	assert.Equal(t, organization.Kind{Name: "rules", Read: 4, Taken: 3, Left: left(WhyUnreadable, 1)}, kinds["rules"])
-	assert.Equal(t, organization.Kind{Name: "cards", Read: 4, Taken: 2, Left: left(WhyUnreadable, 2)}, kinds["cards"])
+	assert.Equal(t, organization.Kind{Name: "cards", Read: 5, Taken: 2, Left: left(WhyUnreadable, 3)}, kinds["cards"])
 	assert.Equal(t, organization.Kind{Name: "views", Read: 2, Taken: 0, Left: left(WhyApart, 2)}, kinds["views"])
 	assert.Equal(t, organization.Kind{Name: kindUnknown, Read: 3, Taken: 0, Left: left(WhyUnknown, 3)}, kinds[kindUnknown])
 }

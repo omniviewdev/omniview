@@ -68,7 +68,7 @@ func Read(documents map[string]Document) (organization.Rows, organization.Report
 		order: nil, counts: map[string]*organization.Kind{},
 		rows: organization.Rows{
 			Words: organization.StandardWords(),
-			Marks: map[string]organization.Marks{}, Favourites: nil, Folders: nil, Opened: map[string]time.Time{},
+			Marks: map[string]organization.Marks{}, Tags: map[string][]string{}, Favourites: nil, Folders: nil, Opened: map[string]time.Time{},
 		},
 	}
 	for _, kind := range []string{
@@ -336,15 +336,16 @@ func (r *reading) card(key string, value any) {
 	}
 	note, noteRead := text("note")
 	environment, environmentRead := text("environment")
+	_, colourRead := text("color")
 	tags, tagged := entry["tags"]
 	_, tagsRead := tags.([]any)
-	if key == "" || entry == nil || !noteRead || !environmentRead || tagged && !tagsRead {
+	if key == "" || entry == nil || !noteRead || !environmentRead || !colourRead || tagged && !tagsRead {
 		r.left(organization.KindCards, WhyUnreadable)
 		return
 	}
 	r.unknown(entry, "tags", "note", "color", "environment")
 	var marks organization.Marks
-	marks.Tags = r.tags(list(tags))
+	marks.Tags = r.tags(key, list(tags))
 	if note != "" {
 		marks.Note = said(note)
 	}
@@ -368,7 +369,7 @@ func (r *reading) word(id string) organization.WordID {
 	return word
 }
 
-func (r *reading) tags(items []any) map[string]organization.Tag {
+func (r *reading) tags(connection string, items []any) map[string]organization.Tag {
 	if len(items) == 0 {
 		return nil
 	}
@@ -377,6 +378,9 @@ func (r *reading) tags(items []any) map[string]organization.Tag {
 		tag, _ := item.(string)
 		key := textfold.Fold(tag)
 		_, twice := out[key]
+		if cleaned(tag) != "" {
+			r.rows.Tags[connection] = append(r.rows.Tags[connection], tag)
+		}
 		switch {
 		case cleaned(tag) == "":
 			r.left(kindTags, WhyUnreadable)
@@ -429,4 +433,19 @@ func cleaned(text string) string {
 		return char
 	}, norm.NFC.String(text))
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// PlatformWords is the platform of a cluster as the plugin says it on its pages, by the label that it puts on the connection.
+func PlatformWords(label string) string {
+	switch label {
+	case "eks", "gke", "aks":
+		return strings.ToUpper(label)
+	case "docker-desktop":
+		return "Docker Desktop"
+	case "rancher-desktop":
+		return "Rancher Desktop"
+	case "orbstack":
+		return "OrbStack"
+	}
+	return label
 }
