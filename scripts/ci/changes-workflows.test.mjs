@@ -147,6 +147,9 @@ test('the repository guard runs on every pull request, with nothing before it: n
   const commands = guard.steps.map((step) => step.run ?? '').join('\n');
   assert.match(commands, /node --test scripts\/check-tracked-outputs\.test\.mjs/);
   assert.match(commands, /node scripts\/check-tracked-outputs\.mjs --base HEAD\^1/);
+  assert.match(commands, /node --test scripts\/changes\/\*\.test\.mjs/);
+  assert.match(commands, /node scripts\/changes\.mjs check --base HEAD\^1/);
+  assert.match(commands, /node scripts\/changes\.mjs size --base HEAD\^1/);
   assert.match(commands, /node --test scripts\/ci\/changes\.test\.mjs/, 'a classifier that skipped its own tests would be a classifier nobody checks');
   assert.ok(guard.steps.every((step) => !step.run?.includes('pnpm')), 'the guard needs node and git, not an install: it is the 15-second job');
 });
