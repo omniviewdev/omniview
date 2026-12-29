@@ -1,4 +1,4 @@
-import { NavList, Stack, Text, Workbench } from '@omniviewdev/kit';
+import { NavList, Stack, TabPanel, Text, Workbench } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './Workbench.examples.module.css';
 
@@ -37,15 +37,21 @@ function Bench({ width }: { readonly width: 'wide' | 'narrow' }) {
           />
         }
         list={
-          <NavList
-            id="items"
-            label="Items"
-            groups={[{ id: 'items', items: ITEMS.map((label) => ({ id: label, label })) }]}
-            selected={item ?? ''}
-            onSelect={setItem}
-          />
+          <TabPanel id="shelves" selected={shelf}>
+            <NavList
+              id="items"
+              label="Items"
+              groups={[{ id: 'items', items: ITEMS.map((label) => ({ id: label, label })) }]}
+              selected={item ?? ''}
+              onSelect={setItem}
+            />
+          </TabPanel>
         }
-        detail={<Text variant="heading">{item ?? 'Lamp'}</Text>}
+        detail={
+          <TabPanel id="items" selected={item ?? ''} alone={item === undefined}>
+            <Text variant="heading">{item ?? 'Lamp'}</Text>
+          </TabPanel>
+        }
         panel={<Text variant="title">History</Text>}
       />
     </div>
