@@ -613,6 +613,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "../tabs/state",
               "../tabs/store",
               "../tabs/types",
@@ -650,7 +651,10 @@
       "files": ["ui-next/shell/core/fields/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "rules": {
-        "kit/closed-imports": ["error", { "allow": ["../tabs/json", "../tabs/types"] }],
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../../../listen", "../tabs/json", "../tabs/types"] }
+        ],
         "typescript/no-restricted-types": [
           "error",
           { "types": { "HTMLElement": "A model has no DOM." } }
@@ -731,6 +735,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "../tabs/json",
               "../tabs/persist",
               "../tabs/route",
@@ -795,6 +800,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "../tabs/json",
               "../tabs/persist",
               "../tabs/route",
@@ -856,6 +862,7 @@
           "error",
           {
             "allow": [
+              "../../../listen",
               "@omniviewdev/kit/splitter",
               "../tabs/context",
               "../tabs/json",
@@ -896,7 +903,7 @@
       "files": ["ui-next/shell/core/tabs/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "rules": {
-        "kit/closed-imports": ["error", { "allow": ["../saver", "../title"] }],
+        "kit/closed-imports": ["error", { "allow": ["../../../listen", "../saver", "../title"] }],
         "typescript/no-restricted-types": [
           "error",
           { "types": { "HTMLElement": "A model has no DOM." } }
@@ -923,7 +930,7 @@
         "kit/closed-imports": [
           "error",
           {
-            "allow": ["../saver", "../title"],
+            "allow": ["../../../listen", "../saver", "../title"],
             "names": {
               "@omniviewdev/runtime/internal/extensions-v2": [
                 "isExtensionIdSegment",
@@ -1010,7 +1017,7 @@
       "rules": {
         "kit/closed-imports": [
           "error",
-          { "allow": ["../../core/fields", "../../core/fields/testing"] }
+          { "allow": ["../../../listen", "../../core/fields", "../../core/fields/testing"] }
         ],
         "typescript/no-restricted-types": [
           "error",
