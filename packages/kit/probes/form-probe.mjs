@@ -827,6 +827,10 @@ async function mask(page, where, theme, engine) {
   };
 
   // The engine draws the mask: two different texts of the same shape look the same while masked and not at all like nothing, and look different once shown.
+  // The field's corners are square while it is pictured: no text is drawn there, and Chromium on a runner anti-aliased the curve one level apart from one picture to the next.
+  const square = await page.addStyleTag({
+    content: `[data-example="${name}"] textarea { border-radius: 0 !important; }`,
+  });
   await typeIn('AAAA AAAA\nAAAA AAAA');
   const first = await picture(page, area);
   // The same field with its ink taken away is what "drawn as nothing" looks like.
@@ -860,6 +864,7 @@ async function mask(page, where, theme, engine) {
     'two different texts are drawn alike once shown: Show does not show them',
   );
   await show.click();
+  await square.evaluate((element) => element.remove());
 
   // What assistive technology and the tools of the system read: a covered field must not hold the secret, whatever it paints (a CSS mask is paint, and Chromium
   // reports a textarea's text as its accessibility value; a password field reports none). The accessibility tree is read while the text is covered, and the same
