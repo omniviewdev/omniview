@@ -105,11 +105,11 @@ export function Outline({ outline, label = 'Outline', ...rest }: OutlineProps) {
   const list = useRef<HTMLDivElement>(null);
   const { rows, least, left } = useMemo(() => listed(headings), [headings]);
   const marked = markedIn(rows, headings, current);
-  useLayoutEffect(() => {
+  const follow = () => {
     const box = list.current;
     const row = box?.querySelector<HTMLElement>('[aria-current]');
-    // Whoever moves in the list by keys or pointer is not taken elsewhere. The focus that a press leaves on a row is neither.
-    if (!box || !row || box.matches(':hover') || box.querySelector(':focus-visible') !== null) {
+    // What stands under the pointer stays there. The keys of the list move the focus alone: the mark moves with the text.
+    if (!box || !row || box.matches(':hover')) {
       return;
     }
 
@@ -119,7 +119,9 @@ export function Outline({ outline, label = 'Outline', ...rest }: OutlineProps) {
     if (top < view.top + AROUND * height || bottom > view.bottom - AROUND * height) {
       box.scrollTop += (top + bottom - view.top - view.bottom) / 2;
     }
-  }, [marked, rows]);
+  };
+
+  useLayoutEffect(follow, [marked, rows]);
   if (rows.length === 0) {
     return null;
   }
@@ -129,7 +131,7 @@ export function Outline({ outline, label = 'Outline', ...rest }: OutlineProps) {
       <div className={styles.label} aria-hidden="true">
         {label}
       </div>
-      <div ref={list} className={styles.list}>
+      <div ref={list} className={styles.list} onPointerLeave={follow}>
         <RovingGroup label={label} kind="column">
           <ul>
             {rows.map((heading) => (

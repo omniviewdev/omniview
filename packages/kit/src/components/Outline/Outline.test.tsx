@@ -11,7 +11,10 @@ import '../Markdown/MarkdownContent';
 import { outlineSource } from '../Markdown/outline';
 import { Outline } from './Outline';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 let outline!: MarkdownOutline;
 function Page({ source }: { readonly source: string }) {
@@ -101,4 +104,42 @@ it('lists the first of too many where hardly any would be left', async () => {
 it('lists no heading without words', async () => {
   render(<Page source={'#\n\n## Setup\n\n## Usage'} />);
   expect(await rows()).toHaveLength(2);
+});
+
+/** The list as a box of 100 px in which the row of the current heading stands at 500. */
+function placed() {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.hasAttribute('aria-current')
+      ? new DOMRect(0, 500, 100, 20)
+      : new DOMRect(0, 0, 100, 100);
+  });
+  return screen.getByRole('navigation').lastElementChild!;
+}
+
+it('goes on following the text while the focus of a key is in the list', async () => {
+  render(<Long headings={many(50, () => 2)} />);
+  const [first] = await rows();
+  const list = placed();
+  fireEvent.keyDown(first!, { key: 'Tab' });
+  act(() => {
+    first!.focus();
+  });
+  act(() => {
+    outlineSource(outline)!.follow('h40');
+  });
+  expect(list.scrollTop).toBeGreaterThan(0);
+});
+
+it('brings the mark back into sight when the pointer leaves the list', async () => {
+  render(<Long headings={many(50, () => 2)} />);
+  await rows();
+  const list = placed();
+  const matches = vi.spyOn(list, 'matches').mockReturnValue(true);
+  act(() => {
+    outlineSource(outline)!.follow('h40');
+  });
+  expect(list.scrollTop).toBe(0);
+  matches.mockReturnValue(false);
+  fireEvent.pointerLeave(list);
+  expect(list.scrollTop).toBeGreaterThan(0);
 });
