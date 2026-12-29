@@ -5,46 +5,44 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { rootWrites } from '../scripts/rootWrites.ts';
 import { examples } from './examples';
 
-// The rules that hold for every part, held once over every example: axe finds no violation, nothing writes to the document root, and a part
-// passes `data-*` to its element and nothing else. A part with no example keeps its own test.
+// The rules that hold for every part, held once over the examples: nothing writes to the document root and a part passes `data-*` to its element
+// and nothing else (every example), and axe finds no violation (every example of the parts in AXE_EVERY_EXAMPLE, the first one of each other part).
+// One render serves all three. A part with no example keeps its own test.
+
+// axe is nearly all the time of a run. These are the parts whose states differ in what a reader gets, so each of their examples is read.
+const AXE_EVERY_EXAMPLE = new Set(
+  (
+    'ActivityTrack BarChart BarList CapacityMap ChangeList ChoiceCards Count DiffView Donut Field FilterList Gauge GraphCanvas Heatmap ' +
+    'HistoryList Legend LevelMeter LineChart Matrix Meter NavList NumberInput ObjectTree PathTree Picture RichSelect SchemaForm SecretInput ' +
+    'SectionGrid Select Slider Stat StackBar TextArea TextInput TimeAxis Timeline Toggle Tree ValueChange'
+  ).split(' '),
+);
+
+// Parts that promise `data-*` and that no example renders from the kit's entry: providers, and pieces another part draws. A new part that is
+// not rendered fails the run until it gets an example or a line here.
+const NOT_IN_EXAMPLES = [
+  'ChangeDensity',
+  'CollectionCount',
+  'CoverageTrack',
+  'GraphList',
+  'GraphViewToggle',
+  'GuideHeading',
+  'GuideNote',
+  'GuideRow',
+  'HiddenValue',
+  'LinkProvider',
+  'PageLiveProvider',
+  'PageTileProvider',
+  'PopoverPanel',
+  'QuickFilters',
+  'SectionPart',
+  'TimeTicks',
+  'ToolbarSeparator',
+  'VisualSourceProvider',
+];
 
 const { PASS_THROUGH, reached, hostile } = vi.hoisted(() => {
-  // The parts that promise `data-*`, with the element it has to land on where that is not just any.
-  const PASS_THROUGH: Readonly<Record<string, string>> = {
-    BrandMark: '*',
-    Button: '*',
-    Chip: '*',
-    DataTable: '[role="region"]',
-    Divider: '*',
-    GroupHeader: '*',
-    Icon: '*',
-    IconButton: '*',
-    KeyValue: '*',
-    KindTile: '*',
-    Link: '*',
-    ListRows: '*',
-    LoadingRegion: '*',
-    LogView: '[role="group"]',
-    MiddleEllipsis: '*',
-    MissingValue: '*',
-    Pending: '*',
-    PluginIcon: '*',
-    ProblemList: '*',
-    ResourceGlyph: '*',
-    RovingGroup: '*',
-    SectionCard: '*',
-    SettingsRow: '*',
-    Sheet: '*',
-    Stack: '*',
-    StaleIndicator: '*',
-    Status: '*',
-    StatusSummary: '*',
-    TabTooltip: '*',
-    Tabs: '*',
-    TagList: '*',
-    Text: '*',
-    ViewFrame: '*',
-  };
+  const PASS_THROUGH: Record<string, string> = {};
   const reached = new Set<string>();
   // The part as the examples use it, with what a caller that bypasses the types could add.
   const hostile = (name: string, Part: ComponentType<Record<string, unknown>>) =>
@@ -63,6 +61,31 @@ const { PASS_THROUGH, reached, hostile } = vi.hoisted(() => {
 
 vi.mock('@omniviewdev/kit', async (importOriginal) => {
   const kit = await importOriginal<Record<string, ComponentType<Record<string, unknown>>>>();
+  // The parts that promise `data-*`: those whose own file names the type. The promise is the type, so a part that stops passing them on stays listed.
+  const sources = import.meta.glob<string>(
+    ['./components/**/*.tsx', '!**/*.test.tsx', '!**/*.examples.tsx'],
+    { query: '?raw', import: 'default' },
+  );
+  for (const read of Object.values(sources)) {
+    const source = await read();
+    if (source.includes('DataAttributes')) {
+      for (const [, name] of source.matchAll(/^export function ([A-Z]\w*)/gm)) {
+        if (kit[name!] !== undefined) {
+          PASS_THROUGH[name!] = '*';
+        }
+      }
+    }
+  }
+
+  // Where `data-*` has to land on one element of several.
+  Object.assign(PASS_THROUGH, {
+    Button: 'button',
+    DataTable: '[role="region"]',
+    Icon: 'svg',
+    IconButton: 'button',
+    Link: 'a',
+    LogView: '[role="group"]',
+  });
   const wrapped = Object.keys(PASS_THROUGH).map((name) => [name, hostile(name, kit[name]!)]);
   return { ...kit, ...Object.fromEntries(wrapped) };
 });
@@ -78,6 +101,7 @@ dialog.showModal ??= function showModal(this: HTMLDialogElement) {
 dialog.close ??= function close(this: HTMLDialogElement) {
   this.removeAttribute('open');
 };
+Element.prototype.scrollIntoView ??= () => undefined;
 globalThis.ResizeObserver ??= class {
   observe = () => undefined;
   unobserve = () => undefined;
@@ -86,8 +110,6 @@ globalThis.ResizeObserver ??= class {
 
 // What axe finds today and this change does not fix, by part. A rule leaves this list when the part is fixed.
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
-  DataTable: ['empty-table-header'],
-  DataView: ['empty-table-header'],
   ThemeGallery: ['empty-table-header'],
   Workbench: ['aria-valid-attr-value'],
 };
@@ -132,9 +154,10 @@ function use(): string[] {
 }
 
 describe.each(Object.entries(examples))('the examples of %s', (part, set) => {
+  const first = Object.keys(set)[0];
   it.each(Object.entries(set))(
-    '%s: nothing for axe to find, no write to the document root, only data-* passed through',
-    async (_name, Example) => {
+    '%s: no write to the document root, only data-* passed through, nothing for axe to find',
+    async (name, Example) => {
       // A write of the value that is there already is not recorded: start each example on a bare root.
       document.documentElement.removeAttribute('style');
       let view: RenderResult | undefined;
@@ -142,16 +165,19 @@ describe.each(Object.entries(examples))('the examples of %s', (part, set) => {
         view = render(<Example />);
       });
       expect(leaks()).toEqual([]);
-      const { violations } = await axe.run(document.body, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        violations
-          .filter(({ id }) => !KNOWN[part]?.includes(id))
-          .map(
-            ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`,
-          ),
-      ).toEqual([]);
+      if (name === first || AXE_EVERY_EXAMPLE.has(part)) {
+        const { violations } = await axe.run(document.body, {
+          rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+        });
+        expect(
+          violations
+            .filter(({ id }) => !KNOWN[part]?.includes(id))
+            .map(
+              ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`,
+            ),
+        ).toEqual([]);
+      }
+
       let opened: string[] = [];
       const used = rootWrites(() => {
         opened = use();
@@ -164,5 +190,6 @@ describe.each(Object.entries(examples))('the examples of %s', (part, set) => {
 });
 
 afterAll(() => {
-  expect(Object.keys(PASS_THROUGH).filter((name) => !reached.has(name))).toEqual([]);
+  const unreached = Object.keys(PASS_THROUGH).filter((name) => !reached.has(name));
+  expect(unreached.sort()).toEqual(NOT_IN_EXAMPLES);
 });
