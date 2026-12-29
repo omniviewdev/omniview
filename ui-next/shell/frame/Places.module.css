@@ -72,7 +72,8 @@
 
   .chip[aria-current],
   .chip[aria-current]:hover {
-    background-color: var(--ov-pressed);
+    background-color: var(--ov-surface-content);
+    box-shadow: inset 0 0 0 1px var(--ov-border-popup);
   }
 
   .chip:focus-visible,

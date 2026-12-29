@@ -29,7 +29,7 @@ function Inside({
       <span className={styles.tile}>{tile}</span>
       <span className={styles.words}>
         <span className={styles.title}>
-          <CutName text={name} />
+          <CutName text={name} variant="title" />
         </span>
         {under === undefined ? null : <span className={styles.under}>{under}</span>}
       </span>

@@ -1,0 +1,131 @@
+// The window's new frame (`../newFrame.ts`) over invented places and tabs, for the looks and the geometry of its two rows. Built or served with OMNIVIEW_NEW_FRAME=1.
+//
+//   ?case=three  (default) three folders and one place in none     ?case=sixty  ten folders of six     ?case=home  the window's own page is on screen
+//   &here=<name>  the place on screen     &theme=<id>
+import '@omniviewdev/kit/styles.css';
+import '../../global.css';
+import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { createRoot } from 'react-dom/client';
+import { Shell, type ShellRegistration } from '..';
+import { addListener, tellAll } from '../../listen';
+import type { Place, PlacesSource, PlaceUnit, ShellPlaces } from '../frame/types';
+import { createAnnouncer } from '../palette/host';
+import { makePalette } from '../core/palette/testing';
+import { createSettingsControl } from '../settings/host';
+import { staticPanel } from '../panel/testing';
+import { staticTabs } from '../testing';
+
+const params = new URLSearchParams(window.location.search);
+const CASE = params.get('case') ?? 'three';
+const HERE = params.get('here') ?? (CASE === 'home' ? undefined : 'prod-eu');
+
+const place = (name: string): Place => ({
+  id: name,
+  name,
+  app: 'Kubernetes',
+  identity: { visual: `conn:kubernetes/${name}`, name },
+  kept: false,
+});
+const folder = (name: string, ...of: readonly string[]): PlaceUnit => ({
+  id: `folder:${name}`,
+  folder: { name },
+  places: of.map(place),
+});
+const units: readonly PlaceUnit[] =
+  CASE === 'sixty'
+    ? [
+        'Storefront',
+        'Homelab',
+        'Platform',
+        'Stores',
+        'Customers',
+        'Data',
+        'Edge',
+        'Labs',
+        'Old',
+        'Ops',
+      ].map((name, at) =>
+        folder(
+          name,
+          ...(at === 2 ? ['prod-eu', 'platform-us-cluster-01'] : []),
+          ...['a', 'b', 'c', 'd'].map((letter) => `${name.toLowerCase()}-${letter}`),
+        ),
+      )
+    : [
+        folder('Storefront', 'prod-eu', 'prod-us', 'payments'),
+        folder('Data platform', 'analytics'),
+        folder('Homelab', 'rack-b', 'talos-lab'),
+        { id: 'one', places: [place('platform-us-cluster-01')] },
+      ];
+const all = units.flatMap(({ places }) => places);
+let said: ShellPlaces = { units, chosen: all.find(({ name }) => name === HERE) };
+const listeners = new Set<() => void>();
+const tell = (next: ShellPlaces): void => {
+  said = next;
+  tellAll(listeners);
+};
+const places: PlacesSource = {
+  getSnapshot: () => said,
+  subscribe: (listener) => addListener(listeners, listener),
+  of: () => 'here',
+  here: () => 'here',
+  choose: (id) => {
+    tell({ units, chosen: all.find((one) => one.id === id) });
+  },
+  home: () => {
+    tell({ units });
+  },
+};
+
+const pages = [
+  'checkout · Deployment',
+  'Pods',
+  'Releases',
+  'Nodes',
+  'gateway-7f868866f8-8492q · Pod',
+];
+const tabs = staticTabs(
+  pages.map((title) => ({ title, icon: 'box' as const, path: ['Kubernetes', title] })),
+  1,
+);
+tabs.pin(tabs.getSnapshot().order[0], true);
+const announcer = createAnnouncer();
+const registration: ShellRegistration = {
+  plugin: { name: 'Kubernetes' },
+  sidebar: {
+    label: 'Kubernetes',
+    title: 'Resources',
+    nodes: ['Overview', 'Nodes', 'Pods', 'Deployments'].map((label) => ({
+      id: label,
+      label,
+      icon: 'box' as const,
+    })),
+    current: 'Pods',
+  },
+};
+
+createRoot(document.getElementById('root') ?? document.body).render(
+  <ThemeProvider themeId={params.get('theme') === 'light' ? 'light' : 'dark'}>
+    <TooltipHost />
+    <MenuHost>
+      <Shell
+        registration={HERE === undefined ? { plugin: { name: 'Omniview' } } : registration}
+        tabs={tabs}
+        renderPage={() => null}
+        empty={null}
+        onNewTab={() => undefined}
+        panel={staticPanel()}
+        palette={{
+          store: makePalette({ announce: announcer.announce }).palette,
+          announcer,
+          opening: () => ({}),
+        }}
+        settings={createSettingsControl({ load: async () => new Promise<never>(() => undefined) })}
+        places={places}
+        homeMenu={() => [
+          { kind: 'action', id: 'app', label: 'Kubernetes', onSelect: () => undefined },
+        ]}
+      />
+    </MenuHost>
+  </ThemeProvider>,
+);

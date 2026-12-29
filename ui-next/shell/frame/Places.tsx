@@ -78,12 +78,15 @@ function usePress(act: () => void) {
 function Chip({
   place,
   text,
+  cut = false,
   chosen,
   onChoose,
 }: {
   readonly place: Place;
   /** The width of its name. */
   readonly text: number;
+  /** There is less room than the name needs. */
+  readonly cut?: boolean;
   readonly chosen: boolean;
   readonly onChoose: (id: string) => void;
 }) {
@@ -104,7 +107,7 @@ function Chip({
     >
       <PlaceTile place={place} />
       <span className={styles.name} style={{ '--_name': `${String(text)}px` }}>
-        <CutName text={place.name} />
+        {cut ? <CutName text={place.name} /> : place.name}
       </span>
       <span className={styles.mark} />
     </button>
@@ -197,15 +200,19 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     setHands((now) => new Map(now).set(unit.id, how));
   };
 
-  const chipOf = (place: Place, text = nameOf(place)) => (
-    <Chip
-      key={place.id}
-      place={place}
-      text={text}
-      chosen={place.id === chosen?.id}
-      onChoose={choose}
-    />
-  );
+  const chipOf = (place: Place, room = most) => {
+    const text = textWidth(place.name);
+    return (
+      <Chip
+        key={place.id}
+        place={place}
+        text={Math.min(room, text)}
+        cut={text > room}
+        chosen={place.id === chosen?.id}
+        onChoose={choose}
+      />
+    );
+  };
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
     <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
@@ -313,7 +320,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
         )}
         {chosen === undefined || seen || units.length === 0
           ? null
-          : chipOf(chosen, Math.min(narrow ? 104 : 138, textWidth(chosen.name)))}
+          : chipOf(chosen, narrow ? 104 : 138)}
       </nav>
       <div ref={lane} className={styles.lane} data-shell-part="dragLane" />
       {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={lane} region={row} />}
