@@ -1,4 +1,4 @@
-// A release as scripts/changes/document.mjs compiles it from the change files. A plugin's and a served one have the same shape.
+// A release as packages/omniviewdev-vite-plugin/changes/document.mjs compiles it from the change files. A plugin's and a served one have the same shape.
 
 export type Kind =
   | 'new'

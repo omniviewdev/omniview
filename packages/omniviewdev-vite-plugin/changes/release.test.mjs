@@ -21,7 +21,7 @@ import { markdown } from './markdown.mjs';
 import { compareVersions } from './notes.mjs';
 import { before, notes, ready } from './release.mjs';
 
-const script = fileURLToPath(new URL('../changes.mjs', import.meta.url));
+const script = fileURLToPath(new URL('cli.mjs', import.meta.url));
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
@@ -676,7 +676,7 @@ const told = (changes, more = {}) =>
       })),
       ...more,
     },
-    { previous: '0.37.0' },
+    { previous: '0.37.0', repository: 'https://github.com/omniviewdev/omniview', downloads: true },
   );
 
 test('the notes keep what a file says', () => {
@@ -749,7 +749,7 @@ test('a key is one key', () => {
 });
 
 test('the notes of 0.37.0 name its pictures, and leave out one whose bytes are not those of the file', () => {
-  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const root = fileURLToPath(new URL('../../..', import.meta.url));
   const text = notes(root, '0.37.0');
   assert.match(text, /!\[.+\]\(https:\/\/raw\.githubusercontent\.com\/.+\/v0\.37\.0\/time\.webp\)/);
   assert.match(text, /## Upgrading from 0\.36\.0/);

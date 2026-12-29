@@ -14,6 +14,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readProfile } from './profile.mjs';
+
 const KINDS = ['new', 'improved', 'changed', 'fixed', 'removed', 'deprecated', 'security', 'known'];
 
 // key: [type, allowed values]
@@ -83,7 +85,10 @@ export function parse(text, name) {
   const problems = [];
   if (/^(?:<{7}|>{7}) /m.test(text))
     return { problems: ['has the marks of a merge conflict: resolve it'] };
-  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
+  // Some editors on Windows begin a file with a mark that nobody sees.
+  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(
+    text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'),
+  );
   if (!match) return { problems: ['must start with a front matter block between two "---" lines'] };
   const entry = { id: name };
   for (const line of match[1].split('\n')) {
@@ -96,7 +101,7 @@ export function parse(text, name) {
       continue;
     }
     if (Object.hasOwn(entry, key)) problems.push(`${key} is there twice`);
-    if (raw.replace(/^\[\s*\]$/, '') === '') {
+    if (/^(?:\[\s*\])?$/.test(raw) || (FIELDS[key][0] === 'list' && /^[[\],\s]*$/.test(raw))) {
       problems.push(`${key} is empty: write it, or leave the line out`);
       continue;
     }
@@ -203,7 +208,7 @@ export function lint(entry, areas, pages) {
     out.push('keys are keys, such as "⌘⇧F / Ctrl+Shift+F"');
   if (/[*`]/.test(title)) out.push('title is plain words, with no ** and no `');
   if (/#\d{2,}\b/.test(words))
-    out.push('leave pull request numbers out: people who use Omniview do not know them');
+    out.push('leave pull request numbers out: whoever reads this does not know them');
   if (words.includes('\u2014')) out.push('no em dash');
   if (entry.breaking && !entry.action) out.push('breaking needs action: what the person has to do');
   if (entry.kind === 'removed' && !entry.instead)
@@ -230,12 +235,42 @@ export function lint(entry, areas, pages) {
     out.push(
       'metric is written as "Start with 40 clusters | 4.1 | 1.3 | s": what, before, now, unit',
     );
+  else if (
+    (entry.metric ?? '')
+      .split('|')
+      .slice(1, 3)
+      .some((value) => Number(value) > 1e12)
+  )
+    out.push('metric has a number that nobody can read: take a larger unit');
   if (entry.highlight && !entry.media && !entry.metric && !entry.keys)
     out.push('highlight is chosen when a release is prepared: leave it out');
   return out;
 }
 
-export const readAreas = (dir) => JSON.parse(readFileSync(join(dir, 'areas.json'), 'utf8'));
+export function readAreas(dir) {
+  const wrong = (text) => new Error(`.changes/areas.json ${text}`);
+  let areas;
+  try {
+    areas = JSON.parse(readFileSync(join(dir, 'areas.json'), 'utf8'));
+  } catch (error) {
+    throw wrong(error.code === 'ENOENT' ? 'is missing' : `cannot be read: ${error.message}`);
+  }
+  const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const isText = (value) => typeof value === 'string';
+  if (!isObject(areas)) throw wrong('is an object: each area by a short name');
+  for (const [id, area] of Object.entries(areas))
+    if (
+      !isObject(area) ||
+      !isText(area.label) ||
+      area.label.trim() === '' ||
+      !(area.icon === undefined || isText(area.icon)) ||
+      !(area.paths === undefined || (Array.isArray(area.paths) && area.paths.every(isText)))
+    )
+      throw wrong(
+        `has "${id}" without what an area needs: {"label": "Logs", "icon": "log", "paths": ["pkg/logs/"]}`,
+      );
+  return areas;
+}
 
 /** The pages a change can offer to open, by the names the app uses. */
 export const readPages = (dir) => {
@@ -322,7 +357,7 @@ export function load(dir) {
     if (version !== 'next' && !existsSync(about))
       problems.push({
         where: join(dir, version),
-        text: 'was not made by a release: `node scripts/changes.mjs prepare` does that. Move its files to next/',
+        text: `was not made by a release: \`${readProfile(dir).command} prepare\` does that. Move its files to next/`,
       });
     let release = {};
     try {
@@ -372,8 +407,6 @@ export function load(dir) {
             where: join(dir, version, `${change.id}.md`),
             text: `${key} names "${change[key]}", which is not a change here`,
           });
-  if (!existsSync(join(dir, 'areas.json')))
-    problems.push({ where: join(dir, 'areas.json'), text: 'is missing' });
   return { areas, releases, problems };
 }
 

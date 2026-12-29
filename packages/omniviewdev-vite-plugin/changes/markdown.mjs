@@ -1,7 +1,6 @@
 // The notes of a release on GitHub, from its document. The order and the wording rules are those of CONTRIBUTING.md, "Release notes".
 import { compareVersions } from './notes.mjs';
 
-const REPOSITORY = 'https://github.com/omniviewdev/omniview';
 // The plugin has versions of its own, so the link names none.
 const KUBERNETES = 'https://github.com/omniviewdev/omniview-plugin-kubernetes/releases';
 
@@ -35,17 +34,22 @@ function news({ version, changes }) {
   });
 }
 
-/** `previous` is the version before it, and `known` whether that one has known issues. `picture` answers the address of a picture, or nothing where it cannot be shown: its description is then left out too. */
-export function markdown(release, { previous, known = false, picture = () => undefined }) {
+/** `previous` is the version before it, and `known` whether that one has known issues. `picture` answers the address of a picture, or nothing where it cannot be shown: its description is then left out too. `downloads` are Omniview's own: a plugin comes from the marketplace. */
+export function markdown(
+  release,
+  { previous, known = false, repository, downloads, picture = () => undefined },
+) {
   const { version, summary, why, maintenance, areas } = release;
-  const url = `${REPOSITORY}/releases/download/v${version}`;
-  const earlier = `${REPOSITORY}/releases/tag/v${previous}`;
+  const url = `${repository}/releases/download/v${version}`;
+  const earlier = `${repository}/releases/tag/v${previous}`;
   // A change file holds no link, and this document is one that a plugin author is sent to.
   const linked = (text) =>
-    text.replaceAll(
-      'MIGRATING.md',
-      `[MIGRATING.md](${REPOSITORY}/blob/v${version}/docs/contract/MIGRATING.md)`,
-    );
+    downloads
+      ? text.replaceAll(
+          'MIGRATING.md',
+          `[MIGRATING.md](${repository}/blob/v${version}/docs/contract/MIGRATING.md)`,
+        )
+      : text;
   const told = news(release);
   const people = told.filter(({ audience }) => audience !== 'plugin-author');
   const shown = people
@@ -140,18 +144,28 @@ export function markdown(release, { previous, known = false, picture = () => und
       : []),
   ];
 
+  const heading = previous === undefined ? 'Upgrading' : `Upgrading from ${previous}`;
+  const links = [
+    ...(downloads ? ['[Download](#user-content-downloads)'] : []),
+    ...(downloads && upgrade.length > 0 ? ['[Upgrade notes](#user-content-upgrading)'] : []),
+    // The first release has nothing to be compared with.
+    ...(previous === undefined || !downloads
+      ? []
+      : [`[Omniview ${previous} release notes](${earlier})`]),
+    ...(previous === undefined
+      ? []
+      : [`[Full changelog](${repository}/compare/v${previous}...v${version})`]),
+  ];
   return `${[
-    [
-      '[Download](#user-content-downloads)',
-      ...(upgrade.length > 0 ? ['[Upgrade notes](#user-content-upgrading)'] : []),
-      `[Omniview ${previous} release notes](${earlier})`,
-      `[Full changelog](${REPOSITORY}/compare/v${previous}...v${version})`,
-    ].join(' · '),
+    ...(links.length > 0 ? [links.join(' · ')] : []),
     ...(summary ? [summary] : []),
     ...(why ? [why] : []),
     ...(breaking.length > 0
       ? [
-          '> [!IMPORTANT]\n> This release has breaking changes. Read the [upgrade notes](#user-content-upgrading) before you update.',
+          downloads
+            ? '> [!IMPORTANT]\n> This release has breaking changes. Read the [upgrade notes](#user-content-upgrading) before you update.'
+            : // A plugin's notes are read in Omniview and on the marketplace, which know neither.
+              `> **This release has breaking changes.** Read "${heading}" before you update.`,
         ]
       : []),
     ...(shown.length > 0
@@ -176,13 +190,17 @@ export function markdown(release, { previous, known = false, picture = () => und
     ...section('Features and enhancements', byArea(of('new', 'improved', 'changed', 'deprecated'))),
     ...section('Bug fixes', byArea(of('fixed'))),
     ...(upgrade.length > 0
-      ? ['<a name="upgrading"></a>', `## Upgrading from ${previous}`, ...upgrade]
+      ? [...(downloads ? ['<a name="upgrading"></a>'] : []), `## ${heading}`, ...upgrade]
       : []),
     ...section('Known issues', [
       ...of('known').map((change) =>
         words(`- ${sentence(`${change.title}${where(change)}`)}`, inline(change.text)),
       ),
-      ...(known ? [`- The [known issues of ${previous}](${earlier}) still apply.`] : []),
+      ...(known
+        ? [
+            `- The ${downloads ? `[known issues of ${previous}](${earlier})` : `known issues of ${previous}`} still apply.`,
+          ]
+        : []),
     ]),
     ...section(
       'Plugin development',
@@ -204,17 +222,21 @@ export function markdown(release, { previous, known = false, picture = () => und
         ({ name, from, to }) => `- \`${name}\`: ${from} → ${to}`,
       ),
     ),
-    '<a name="downloads"></a>',
-    '## Downloads',
-    [
-      '| Platform | File |',
-      '|---|---|',
-      ...FILES.map(
-        ([platform, file]) =>
-          `| ${platform} | [Omniview_${version}_${file}](${url}/Omniview_${version}_${file}) |`,
-      ),
-    ].join('\n'),
-    'With Homebrew: `brew install --cask omniviewdev/tap/omniview`',
-    `Checksums are in [checksums_sha256.txt](${url}/checksums_sha256.txt). For the changes in the Kubernetes plugin, see its [release notes](${KUBERNETES}).`,
+    ...(downloads
+      ? [
+          '<a name="downloads"></a>',
+          '## Downloads',
+          [
+            '| Platform | File |',
+            '|---|---|',
+            ...FILES.map(
+              ([platform, file]) =>
+                `| ${platform} | [Omniview_${version}_${file}](${url}/Omniview_${version}_${file}) |`,
+            ),
+          ].join('\n'),
+          'With Homebrew: `brew install --cask omniviewdev/tap/omniview`',
+          `Checksums are in [checksums_sha256.txt](${url}/checksums_sha256.txt). For the changes in the Kubernetes plugin, see its [release notes](${KUBERNETES}).`,
+        ]
+      : []),
   ].join('\n\n')}\n`;
 }
