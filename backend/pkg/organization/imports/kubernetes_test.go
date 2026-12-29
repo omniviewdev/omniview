@@ -75,6 +75,7 @@ func TestWhatThePluginKeepsIsReadAsThePluginReadsIt(t *testing.T) {
 	assert.False(t, rows.Folders[1].Colour.Set, "a colour that the plugin does not have is none")
 
 	assert.Len(t, rows.Marks, 2)
+	assert.Equal(t, []string{"d", "e"}, rows.Unreadable)
 	assert.Equal(t, organization.WordID("production"), rows.Marks["a"].Environment.Value)
 	assert.Equal(t, map[string]organization.Tag{"prod": {Text: "Prod"}}, rows.Marks["a"].Tags)
 	assert.Equal(t, "mine", rows.Marks["a"].Note.Value)

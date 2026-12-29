@@ -39,7 +39,7 @@ type KeptWord struct {
 	// Production says whether the word counts as production. Nothing says it of a word of the plugin's own.
 	Production *bool `json:"production,omitempty"`
 	Doubt      Doubt `json:"doubt,omitempty"`
-	// Unread says that the cards of the plugin cannot be read now. The word is the one that was read last, and without one nobody knows whether there is any.
+	// Unread says that the card, or all of the plugin's, cannot be read now. The word is the one that was read last, and without one nobody knows whether there is any.
 	Unread bool `json:"unread,omitempty"`
 }
 
