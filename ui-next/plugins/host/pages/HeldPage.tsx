@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { ConnectedContext, SignInContext } from '../../../page';
 import { PageSurfaceContext, useSuspendedModals } from '../../../shell/tabs/modals';
-import type { HostConnections } from '../connections';
+import type { HostConnections } from '../../../shell/connections/contracts';
 import { CONNECTING, LOGGING_IN, loginActOf } from '../../../shell/connections/words';
 import { useLongStart } from './longStart';
 import type HeldView from './Held';

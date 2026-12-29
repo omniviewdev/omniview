@@ -9,7 +9,7 @@ import type { PluginSource } from '../../loader/pluginSource';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { tell } from '../extensions/extensionDiagnostics';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
-import type { HostItemStore } from './hostItems';
+import type { HostItemStore } from '../../../shell/chrome/hostItems';
 import { hasItems, pointOf } from './points';
 import { addListener } from '../../../listen';
 

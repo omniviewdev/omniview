@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
-import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
+import type { LeftOpenApi } from './leftopen/model';
 import { createActivityFeed } from '../../shell/panel/activity';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';

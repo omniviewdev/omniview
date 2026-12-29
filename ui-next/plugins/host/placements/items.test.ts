@@ -16,7 +16,7 @@ import { commandActs } from '../extensions/extensionMenu';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import { EXTENSION_DEADLINE_MS } from '../extensions/extensionRoleLoader';
 import { NO_FACTS, type ChromeFacts, type ChromeFactsStore } from './chromeFacts';
-import { createHostItems, type HostBarSpec, type HostPress } from './hostItems';
+import { createHostItems, type HostBarSpec, type HostPress } from '../../../shell/chrome/hostItems';
 import {
   createItemController,
   ITEM_LANE,
@@ -26,7 +26,7 @@ import {
   type ChromeNavigation,
   type ItemController,
 } from './items';
-import type { ItemPlacement } from './itemResult';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 // The host reads these with `import()`: the run of a command at the first press, the `api` entry at the first role it loads. Read with the file, neither is waited for in a test: a first read lasts as long as the machine makes it, and after `settle` a test says that nothing ran.
 import '@omniviewdev/runtime/api';
 import '../extensions/extensionCommandRun';

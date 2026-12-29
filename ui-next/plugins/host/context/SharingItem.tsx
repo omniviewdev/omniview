@@ -1,7 +1,7 @@
 import { Button, Notice, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { PageContextV1 } from '../../../shell/core/context';
-import { useHostBarItem, type HostBarSpec } from '../placements/hostItems';
+import { useHostBarItem, type HostBarSpec } from '../../../shell/chrome/hostItems';
 import type { PageShared } from './publisher';
 import type { SharingServer } from './sharingNotice';
 

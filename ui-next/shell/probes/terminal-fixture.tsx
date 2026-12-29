@@ -74,6 +74,7 @@ import type { HostSnapshot } from '../settings/model/types';
 import { loadSession, windowStorage, type WindowState } from '../session';
 import { createHost, FRAME, fromBase64, KNOWN, toBase64, URLS } from './terminal-host.mjs';
 import { addListener } from '../../listen';
+import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
@@ -1571,31 +1572,33 @@ async function mount(): Promise<void> {
         >
           {control === 'chunk-commit' ? <ChunkCounter /> : null}
           {control === 'idle-commits' ? <IdleTicker /> : null}
-          <PluginHost
-            plugins={plugins}
-            inventory="ready"
-            link={{
-              plugin: params.get('plugin') ?? undefined,
-              page: undefined,
-              connection: undefined,
-              params: {},
-            }}
-            onRetry={() => undefined}
-            onRetryInventory={() => undefined}
-            session={session}
-            terminals={{
-              target: () => localShellTarget(channels),
-              load,
-              restore: async () => restoreLocalTerminals(channels),
-              reattach: (id: string) => attachLocalTerminal(id, undefined, channels),
-              restart: (made, tab: string) => localRestartTarget(made, tab, channels),
-              here: (where) => localHereTarget(where, channels),
-              ...(givesOpenExternal ? { openExternal } : {}),
-              ...(registersOpenFile ? { openFile: recordOpenedFile } : {}),
-              ...(shells === undefined ? {} : { shells }),
-              ...(preferences === undefined ? {} : { preferences }),
-            }}
-          />
+          <ExtensionFactsContext.Provider value={null}>
+            <PluginHost
+              plugins={plugins}
+              inventory="ready"
+              link={{
+                plugin: params.get('plugin') ?? undefined,
+                page: undefined,
+                connection: undefined,
+                params: {},
+              }}
+              onRetry={() => undefined}
+              onRetryInventory={() => undefined}
+              session={session}
+              terminals={{
+                target: () => localShellTarget(channels),
+                load,
+                restore: async () => restoreLocalTerminals(channels),
+                reattach: (id: string) => attachLocalTerminal(id, undefined, channels),
+                restart: (made, tab: string) => localRestartTarget(made, tab, channels),
+                here: (where) => localHereTarget(where, channels),
+                ...(givesOpenExternal ? { openExternal } : {}),
+                ...(registersOpenFile ? { openFile: recordOpenedFile } : {}),
+                ...(shells === undefined ? {} : { shells }),
+                ...(preferences === undefined ? {} : { preferences }),
+              }}
+            />
+          </ExtensionFactsContext.Provider>
         </Profiler>
       </MenuHost>
     </ThemeProvider>,

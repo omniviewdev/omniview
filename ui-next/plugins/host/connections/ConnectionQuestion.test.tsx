@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionQuestion } from './ConnectionQuestion';
-import { createQuestions, type Question } from './questions';
+import { createQuestions } from './questions';
+import { type Question } from '../../../shell/connections/contracts';
 
 // The dialog of a question a verb on a connection asks (questions.ts): the kit's confirm dialog, and for a removal that may clear the history of the connection, the option as a checkbox that is unchecked until the person checks it, with
 // what it deletes and that it cannot be undone under it. What the person chose goes back to the verb with the yes.

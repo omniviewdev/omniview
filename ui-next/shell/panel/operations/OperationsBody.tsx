@@ -58,7 +58,7 @@ import {
 } from '../../activity/rows';
 import { runningFor, runOfBatch } from '../../activity/run/model';
 import { LeftOpenRow } from '../../activity/leftopen/LeftOpenRow';
-import type { LeftOpen, LeftOpenRowData } from '../../activity/leftopen/model';
+import type { LeftOpen, LeftOpenRowData } from '../../activity/leftopen/types';
 import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView';
 import { hasEnded, placeOf, StopQuestion } from '../../activity/run/StopQuestion';
 import { useListFocus } from '../../activity/useListFocus';

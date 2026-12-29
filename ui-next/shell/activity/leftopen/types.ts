@@ -27,3 +27,25 @@ export type LeftOpenEntry = {
     | { readonly reference: ResourceReference; readonly route: { readonly connection: string } }
     | undefined;
 };
+
+export type LeftOpenRowData = {
+  readonly entry: LeftOpenEntry;
+  readonly offReason?: string | undefined;
+  /** Runs the opposite, as the action it is, with its own question. Absent: it cannot be run now. */
+  readonly run?: (() => void) | undefined;
+};
+
+/** What was left open, as the window holds it (the plugin host makes it, `plugins/host/leftopen`). */
+export type LeftOpen = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => readonly LeftOpenRowData[];
+  readonly getDropped: () => number;
+  readonly getUnsaved: () => boolean;
+  /** Whether the person looks at what was left open: Activity shows that filter. `choose(true)` before Activity is opened shows it there. */
+  readonly isChosen: () => boolean;
+  readonly choose: (next: boolean) => void;
+  /** A place draws this row: ask what the person may do with it. Returns the end of the look. */
+  readonly look: (id: string) => () => void;
+  /** Answers whether the entry is gone. */
+  readonly dismiss: (entry: LeftOpenEntry) => Promise<boolean>;
+};

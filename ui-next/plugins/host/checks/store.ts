@@ -12,7 +12,7 @@ import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/
 import type { FindingRef } from '../../../shell/panel/problems/types';
 import type { PreviewStep } from '../actions/ActionPreview';
 import { reading } from '../../../shell/core/reading';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import type { FindingApi } from '../../../shell/checks/api';
 import { uncovered, type Absent } from '../../../shell/checks/coverage';
 import {

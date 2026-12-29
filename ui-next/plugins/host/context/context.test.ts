@@ -11,7 +11,7 @@ import { acme, widgetPage, WIDGETS } from '../../testing';
 import type { ActionEvidence } from '../actions/host';
 import { createPageContext, readInOf, type PageContextSource } from './context';
 import { routeKey, type PageFrame } from './contributions';
-import { registerHostPage } from '../hostPages';
+import { registerHostPage } from '../../../shell/hostPages';
 import { connection, connectionStore, pluginSource } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from './published';

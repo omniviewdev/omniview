@@ -5,11 +5,11 @@ import type {
   CatalogueEntry,
   DeclaredExtensionPoint,
   ExtensionCatalogue,
-  ExtensionState,
   ExtensionSwitches,
   Selector,
   SourceInfo,
 } from '../extensions/extensionAuthority';
+import type { ExtensionState } from '../../../shell/plugins-page/extensionTypes';
 import { pluginOf } from '../extensions/extensionDeclarations';
 import type { ExtensionRecord } from '../extensions/extensionDiagnostics';
 import type { RuntimeCalls } from '../extensions/extensionRuntime';
@@ -22,7 +22,7 @@ import {
   STATE_ROLE,
   STATE_WORD,
   STATES,
-} from '../extensions/extensionWords';
+} from '../../../shell/plugins-page/extensionWords';
 
 // The Extensions page's rows (EX5b): every point a running plugin declares, grouped by its owner, with the extensions bound to it in the order the host takes them, then the extensions that wait for an owner, the plugins whose manifest was refused and the plugins that are installed and
 // not running. It is a pure function of what the authority says (its catalogue, its diagnostics, the facts of each plugin's load) and what the person chose (a search, filters), so it runs nothing of any plugin and is the same for the same facts. Every sentence in it is the authority's, in the

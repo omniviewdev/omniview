@@ -5,7 +5,7 @@ import {
   OfferConnectionTone,
   SetConnectionIdentity,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
-import type { ConnectionLooksApi, ConnectionLookState } from './identityEdits';
+import type { ConnectionLooksApi, ConnectionLookState } from '../../../shell/connections/contracts';
 
 /** The runtime's own calls. Needs the Wails runtime, so nothing tests it: the editor's tests use a fake. */
 export const productionLooks: ConnectionLooksApi = {

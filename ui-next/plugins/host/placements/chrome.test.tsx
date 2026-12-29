@@ -35,8 +35,12 @@ import type { PluginSource } from '../../loader/pluginSource';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type * as Chunk from './chrome';
-import { createHostItems, type HostBarSpec, type HostItemStore } from './hostItems';
-import type { ItemPlacement } from './itemResult';
+import {
+  createHostItems,
+  type HostBarSpec,
+  type HostItemStore,
+} from '../../../shell/chrome/hostItems';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { useChromeBindings } from './useChromeBindings';
 
 // The status bar and the top row as a person sees them, from the window's gate to the pixels' DOM: the real shell regions, the real gate (`useChromeBindings`), the chunk it reads, the real item controller, the real extension authority and the real role loader, with invented contributors

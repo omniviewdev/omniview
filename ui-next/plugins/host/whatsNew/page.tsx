@@ -1,7 +1,7 @@
 import { ErrorBody, LoadingBody } from '@omniviewdev/kit';
 import { lazy, Suspense, useMemo } from 'react';
 import { useReportSettled } from '../../../shell/tabs/settle';
-import type { HostPageDefinition, HostPageProps } from '../hostPages';
+import type { HostPageDefinition, HostPageProps } from '../../../shell/hostPages';
 import { openerOf } from './opener';
 
 // What every start of the window holds of the page: its name in the palette. The page and the releases it tells of are a chunk that is read when it is opened.

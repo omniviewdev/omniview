@@ -19,8 +19,9 @@ import {
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
 import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
-import type { HostPageProps } from '../hostPages';
-import { createSlotSwitch, type SlotSwitch } from '../extensions/slotSwitch';
+import type { HostPageProps } from '../../../shell/hostPages';
+import { createSlotSwitch } from '../extensions/slotSwitch';
+import { type SlotSwitch } from '../../../shell/slotSwitch';
 import { extensionsPage } from './ExtensionsPage';
 
 // The Extensions page on the real authority (EX5b): what it lists of the points and the extensions at them in every state, what each row says in its two lines, what the switches do, and what it says when the host saved a change and did not take it into effect. jsdom lays nothing out, so

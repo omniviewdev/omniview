@@ -74,21 +74,18 @@ import { followActive, triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
 import { laneNameOf, type ConnectionNames } from '../../../shell/connections/connectionName';
 import { disconnectLabel } from '../connections/picker';
-import type { ConnectionVerbs, HostConnections } from '../connections';
+import type { ConnectionVerbs } from '../connections';
+import type { HostConnections } from '../../../shell/connections/contracts';
 import type { HostConnection } from '../../../shell/connections/types';
 import { faceOf } from '../../../shell/connections/words';
 import { connectionOf, objectOf, placeOf, routeKey } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
 import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
-import { allHostPages, HOME_PAGE_ID, openHostPage } from '../hostPages';
+import { allHostPages, HOME_PAGE_ID, openHostPage } from '../../../shell/hostPages';
 import { layoutOn, PAGES_WITH_LAYOUTS } from '../../../page/columnLayout/pageLayouts';
 import type { PageLayoutStore } from '../../../page/columnLayout';
-import {
-  HIDE_SLOTS,
-  SHOW_SLOTS,
-  slotsAnnouncement,
-  type SlotSwitch,
-} from '../extensions/slotSwitch';
+import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement } from '../extensions/slotSwitch';
+import { type SlotSwitch } from '../../../shell/slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { Published } from '../context/published';

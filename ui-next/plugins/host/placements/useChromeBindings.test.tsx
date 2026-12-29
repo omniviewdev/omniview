@@ -10,8 +10,8 @@ import type { PluginSource } from '../../loader/pluginSource';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type { ChromeStart } from './chrome';
-import { createHostItems, type HostItemStore } from './hostItems';
-import type { ItemPlacement } from './itemResult';
+import { createHostItems, type HostItemStore } from '../../../shell/chrome/hostItems';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { useChromeBindings, type ChromeSources } from './useChromeBindings';
 
 // The gate that reads the code that draws the bars: when it reads it, how often, and what it holds while it waits. The chunk is a stand-in here (what it makes is `chrome.test.tsx`'s, over the real one).

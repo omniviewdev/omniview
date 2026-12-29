@@ -2,7 +2,7 @@ import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { lazy } from 'react';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { HostSection } from '../detail/HostSection';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import { SECTION_ID, TITLE } from './section';
 import type { FindingsSubject } from './subject';
 

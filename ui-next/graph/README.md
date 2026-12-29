@@ -2,7 +2,7 @@
 
 The Graph page shows how the resources of a connection, and the relationships between them, changed over time: a resource and its neighbourhood on a canvas, a time axis under it, and the details of what is selected. It reads the host's graph history (`GraphQueryClient`, `backend/pkg/graphhistory`); it does not record anything.
 
-It is a host page (`plugins/host/hostPages.ts`): `PluginHost` registers `graphPage` (`index.ts`), the palette's command "Graph" opens a new tab each time, and a tab is named for the resource it shows (`titleOf`). Its body loads when a tab first draws it (see "Loading").
+It is a host page (`shell/hostPages.ts`): `PluginHost` registers `graphPage` (`index.ts`), the palette's command "Graph" opens a new tab each time, and a tab is named for the resource it shows (`titleOf`). Its body loads when a tab first draws it (see "Loading").
 
 ## Diagnosing a relationship read
 

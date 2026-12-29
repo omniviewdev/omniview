@@ -10,7 +10,7 @@ import {
 } from '@testing-library/react';
 import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageProps } from '../hostPages';
 import { createDevPluginsPage } from './DevPluginsPage';
 import { createDevPluginsStore, type DevPluginsStore } from './store';
 import { createMemoryHost, devPlugin, stoppedPlugin, type MemoryHost } from './testing';

@@ -3,7 +3,7 @@ import { HOST_SOURCE } from '../../../shell/panel/activity';
 import type { Condition, Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import { FINDING_KEY } from '../../../shell/checks/words';
-import type { HostProblems } from './store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 
 // A row of the host's list as the window draws it, in the Problems tool and on the page of the object it is of.
 

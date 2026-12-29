@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cardCalls } from './cardTesting';
-import { createOrganization, type OrganizationApi } from './store';
-import type { SaidPage, SaidRow } from './types';
+import { createOrganization } from './store';
+import { type OrganizationApi } from '../../../shell/organization/contracts';
+import type { SaidPage, SaidRow } from '../../../shell/organization/types';
 
 // The window's copy of what the host says (store.ts), over a host that a test speaks for.
 

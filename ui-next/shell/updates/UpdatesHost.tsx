@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../shell';
-import { useHostBarItem, type HostBarSpec } from '../../plugins/host/placements/hostItems';
+import { useHostBarItem, type HostBarSpec } from '../chrome/hostItems';
 import type { Updates } from './store';
 import type { PluginUpdate } from './types';
 import { channelName, percentOf, restartLabel } from './words';

@@ -2,7 +2,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLeftOpen, type LeftOpenApi } from '../../../shell/activity/leftopen/model';
+import { createLeftOpen, type LeftOpenApi } from './model';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import { Home } from '../home/Home';

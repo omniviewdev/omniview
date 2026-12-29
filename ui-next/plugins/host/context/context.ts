@@ -30,12 +30,12 @@ import {
 import type { PanelState, PanelStore } from '../../../shell/core/panel';
 import type { TabContext, TabRoute, TabsState } from '../../../shell/core/tabs';
 import type { ActionEvidence, ActionHost } from '../actions/host';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import { pageConnection, samePageConnection, type PageConnection } from './connection';
 import { pageOf, readsNoConnection } from './contributions';
 import { type PluginSource } from '../../loader/pluginSource';
-import { hostPageOf } from '../hostPages';
+import { hostPageOf } from '../../../shell/hostPages';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { ScopeSelectionStore } from '../scopes';

@@ -4,7 +4,7 @@ import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/s
 import type { Condition } from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from '../problems/condition';
 import { reading } from '../../../shell/core/reading';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import type { FindingApi } from '../../../shell/checks/api';
 import { uncovered, unjudged, type Uncovered } from '../../../shell/checks/coverage';
 import { FINDING_KEY } from '../../../shell/checks/words';

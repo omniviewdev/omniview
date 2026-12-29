@@ -1,4 +1,10 @@
-import type { CardStep, SaidCard, SaidLink, SaidRow, SaidTag } from './types';
+import type {
+  CardStep,
+  SaidCard,
+  SaidLink,
+  SaidRow,
+  SaidTag,
+} from '../../../shell/organization/types';
 
 // What the person changed of a card and did not save yet. The card under it is told anew while it is open, and shows through wherever they changed nothing. A field that they changed keeps the revision that they saw when they began: the host then knows whether
 // another window wrote it since. Nothing is judged here that the host judges: what is sent is what differs.

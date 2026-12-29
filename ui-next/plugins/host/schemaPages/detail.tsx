@@ -42,7 +42,7 @@ import {
 } from '../../../shell';
 import type { WindowActionHost } from '../actions/host';
 import type { ConnectionNames } from '../../../shell/connections/connectionName';
-import type { HostConnections } from '../connections';
+import type { HostConnections } from '../../../shell/connections/contracts';
 import { routeKey, textParamsOf } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
 import { PAGE_POINTS, useOwnerOutlets, useResourceOffers } from '../detail/DetailOutlets';

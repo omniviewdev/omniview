@@ -3,7 +3,7 @@ import * as ResourceVisuals from '../../../../packages/omniviewdev-runtime/src/b
 import { useResourceCatalog } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Served } from '../../../../packages/omniviewdev-runtime/src/ui/extensions/outletTests';
 import type { TabsStore } from '../../../shell';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { servedOf } from '../extensions/servedCatalog';
 import type { LabelAsk } from './model';
 import { labelWords, servedWords } from './served';

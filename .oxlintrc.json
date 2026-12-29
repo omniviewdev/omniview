@@ -507,22 +507,8 @@
         "**/*.test.*",
         "**/*.spec.*",
         "**/probes/**",
-        "ui-next/shell/activity/leftopen/model.ts",
-        "ui-next/shell/activity/page/OperationsPage.tsx",
-        "ui-next/shell/activity/page/index.tsx",
-        "ui-next/shell/credentials-page/CredentialsPage.tsx",
-        "ui-next/shell/credentials-page/marks.tsx",
-        "ui-next/shell/data-sources-page/DataSourcesPage.tsx",
-        "ui-next/shell/data-sources-page/lazyPage.tsx",
-        "ui-next/shell/data-sources-page/needs/SourceGap.tsx",
-        "ui-next/shell/data-sources-page/windowPage.tsx",
-        "ui-next/shell/dev-plugins-page/DevPluginsPage.tsx",
-        "ui-next/shell/plugins-page/DetailsCard.tsx",
-        "ui-next/shell/plugins-page/ExtensionsCard.tsx",
-        "ui-next/shell/plugins-page/PluginsPage.tsx",
         "ui-next/shell/plugins-page/ViewTypes.tsx",
-        "ui-next/shell/settings/view/coreSlots.tsx",
-        "ui-next/shell/updates/UpdatesHost.tsx"
+        "ui-next/shell/settings/view/coreSlots.tsx"
       ],
       "rules": {
         "no-restricted-imports": [

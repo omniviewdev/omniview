@@ -15,11 +15,11 @@ import { createTabsStore, Shell, type Location, type TabsStore } from '../../she
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { category, fakeHost, setting } from '../../shell/settings/model/testing';
 import { liveStatus } from '../../shell/settings/runtime';
-import type { HostConnections } from '../../plugins/host/connections';
+import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
-import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { HOST_PLUGIN } from '../../shell/hostPage';
+import { registerHostPage, type HostPageDefinition } from '../../shell/hostPages';
+import { HOST_PLUGIN } from '../../shell/hostPages';
 import { createLinkHandler } from '../../plugins/host/pages/links';
 import { Published } from '../../plugins/host/context/published';
 import { GRAPH_PAGE, paramsOf } from '../route';

@@ -8,7 +8,7 @@ import {
   type Arrangement,
   type Ranked,
 } from '../extensions/extensionOrder';
-import type { ItemPlacement } from './itemResult';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 
 // The order and hiding of a bar's items: what the person arranged is the layout store's (`chrome` of the layout document), and the authority takes it as one `Arrangement` for each place. The bar holds the host's items beside the offers of plugins, so
 // the order that a person sees is one order over both, made with the authority's own functions (`hostOrder`, `arrangedView`), which keeps the order of the plugins' offers what `eligible()` answers for them.

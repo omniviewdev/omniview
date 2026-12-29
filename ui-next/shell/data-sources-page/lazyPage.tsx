@@ -1,6 +1,6 @@
 import { ErrorBody, LoadingBody } from '@omniviewdev/kit';
 import { lazy, Suspense } from 'react';
-import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageDefinition, HostPageProps } from '../hostPages';
 import { useReportSettled } from '../tabs/settle';
 import { DATA_SOURCES_PAGE } from './route';
 

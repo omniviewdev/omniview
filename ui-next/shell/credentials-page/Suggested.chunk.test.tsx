@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import type { HostConnections } from '../../plugins/host/connections';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostConnections } from '../connections/contracts';
+import type { HostPageProps } from '../hostPages';
 import type { TabsStore } from '../../shell';
 import { installPopover, teardown } from '../notices/testing';
 import { createCredentialsPage } from './CredentialsPage';

@@ -1,7 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { clip } from '../../../shell';
 import type { NoticesStore } from '../../../shell/core/notices';
-import type { OrganizationStore } from './store';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
 
 /** How much of a name the notice says: its sentence is one line. */
 const NAME = 60;

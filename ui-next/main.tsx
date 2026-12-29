@@ -32,7 +32,7 @@ import { ConsentPrompt } from './shell/consent/ConsentPrompt';
 import { useInteractive, windowInteractive } from './shell/consent/windowInteractive';
 import { providePageTelemetry } from './plugins/loader/pageTelemetry';
 import { provideSlotFailureReporter } from './shell/settings/plugins/hostPluginViews';
-import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
+import { ChromeItemsProvider } from './shell/chrome/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
 import {

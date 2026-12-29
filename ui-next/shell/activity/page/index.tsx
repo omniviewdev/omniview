@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import type { HostPageDefinition, HostPageProps } from '../../../plugins/host/hostPages';
+import type { HostPageDefinition, HostPageProps } from '../../hostPages';
 import { OPERATIONS_ICON, OPERATIONS_WORDS } from '../../panel/operations/tool';
 import { OPERATIONS_PAGE, runNameOf } from './route';
 
