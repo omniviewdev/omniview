@@ -186,6 +186,7 @@ describe('pluginRelease', () => {
       sent({ changes: [{ id: 'a' }] }),
       sent({ changes: {} }),
       sent({ handwritten: true, changes: [] }),
+      sent({ summary: ['Warning'] }),
       ...[
         { platforms: ['Linux'] },
         { platforms: [] },

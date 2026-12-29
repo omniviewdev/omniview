@@ -197,6 +197,7 @@ export function pluginRelease(answer: string | undefined, version: string): Rele
       release.partial !== true &&
       // A person wrote its notes, and an older command sent it without them.
       wire.handwritten !== true &&
+      (wire.summary ?? '') === (release.summary ?? '') &&
       [version, version.split('-')[0]].includes(release.version) &&
       list(wire.changes).every(isKnown) &&
       release.changes.length <= MOST.changes &&
