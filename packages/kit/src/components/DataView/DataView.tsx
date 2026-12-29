@@ -31,6 +31,7 @@ export type DataViewState =
       readonly title?: string | undefined;
       readonly hint?: string | undefined;
       readonly action?: FormAction | undefined;
+      readonly busy?: boolean | undefined;
     }
   | { readonly kind: 'no-match'; readonly title?: string | undefined }
   | {
@@ -174,6 +175,7 @@ function CollectionEmpty<TRow>({
       title={title}
       hint={state.kind === 'empty' ? state.hint : undefined}
       action={state.kind === 'empty' ? state.action : undefined}
+      busy={state.kind === 'empty' ? state.busy : undefined}
     />
   );
   return table === undefined ? (

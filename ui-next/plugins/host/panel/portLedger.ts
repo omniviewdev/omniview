@@ -43,11 +43,15 @@ export type Place = {
 };
 
 /** A place, or the cap that is full and the number of it. A connection's cap is said before the window's when both are full: it is the one a person can do something about. */
-export type Taken = { readonly kind: 'place'; readonly place: Place } | { readonly kind: 'full'; readonly scope: 'connection' | 'window'; readonly limit: number };
+export type Taken =
+  | { readonly kind: 'place'; readonly place: Place }
+  | { readonly kind: 'full'; readonly scope: 'connection' | 'window'; readonly limit: number };
 
 export type ForwardLedger = {
   /** Takes a place for a forward of `plugin` in `connection`, or says which cap is full. Counts at the call: nothing awaits. */
   readonly reserve: (plugin: string, connection: string) => Taken;
+  /** What was asked to be forwarded and not heard of: the answer was lost, so it may be running (`portForward.ts`). The window's, as the count is. */
+  readonly unheard: Set<string>;
 };
 
 /** What the ledger knows of a place that is taken. */
@@ -165,7 +169,11 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
   const caughtUp = async (): Promise<void> => {
     const asked = [...bySession.values()];
     try {
-      const sessions = new Map((await deps.ends.list() ?? []).flatMap((session) => (session === null ? [] : [[session.id, session] as const])));
+      const sessions = new Map(
+        ((await deps.ends.list()) ?? []).flatMap((session) =>
+          session === null ? [] : [[session.id, session] as const],
+        ),
+      );
       for (const held of asked) {
         const session = sessions.get(held.session ?? '');
         if (session !== undefined && hasEnded(session.state)) {
@@ -198,9 +206,11 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
       stops.push(deps.onClosed(closed));
       stops.push(deps.plugins.subscribe(changed));
       stops.push(deps.ends.onEnded(heardEnd));
-      stops.push(deps.ends.onReconnect(() => {
-        void caughtUp();
-      }));
+      stops.push(
+        deps.ends.onReconnect(() => {
+          void caughtUp();
+        }),
+      );
     } catch (error) {
       stop();
       throw error;
@@ -210,6 +220,7 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
   };
 
   return {
+    unheard: new Set(),
     reserve: (plugin, connection) => {
       const key = JSON.stringify([plugin, connection]);
       if ((perConnection.get(key) ?? 0) >= limits.connection) {

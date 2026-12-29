@@ -4,14 +4,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StartStatus, StateRecord } from './api';
 import { NAME_MAX } from './connectionName';
 import { unusedVerbs } from '../home/homeTesting';
-import { createConnectionsStore, type ConnectionsStore, type ConnectionsStoreOptions, type Hold } from './store';
+import {
+  createConnectionsStore,
+  type ConnectionsStore,
+  type ConnectionsStoreOptions,
+  type Hold,
+} from './store';
 import type { ConnectOutcome, ConnectionState } from './types';
 import { DETAIL_MAX } from './words';
 
 // The connection store (store.ts) over a fake host: every call it makes is a promise the test settles, so the order in which the host answers is the test's. No runtime, no host, no timers except where a test says so.
 
 type Answer = Readonly<Record<string, readonly StateRecord[]>>;
-type Deferred<T> = { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: unknown) => void };
+type Deferred<T> = {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason: unknown) => void;
+};
 type Start = Deferred<StartStatus> & { readonly plugin: string; readonly key: string };
 type Timer = { readonly run: () => void; readonly ms: number; isCancelled: boolean };
 
@@ -72,13 +81,25 @@ function fakeApi(overrides: Partial<ConnectionsApi> = {}) {
       }
     },
     /** What the window follows now: how many status handlers, and the plugins whose sync has a handler. */
-    following: () => ({ status: statusListeners.size, sync: [...syncListeners].filter(([, set]) => set.size > 0).map(([plugin]) => plugin).sort() }),
+    following: () => ({
+      status: statusListeners.size,
+      sync: [...syncListeners]
+        .filter(([, set]) => set.size > 0)
+        .map(([plugin]) => plugin)
+        .sort(),
+    }),
   };
 }
 
-type World = ReturnType<typeof fakeApi> & { readonly store: ConnectionsStore; readonly timers: Timer[] };
+type World = ReturnType<typeof fakeApi> & {
+  readonly store: ConnectionsStore;
+  readonly timers: Timer[];
+};
 
-function build(options: ConnectionsStoreOptions = {}, overrides: Partial<ConnectionsApi> = {}): World {
+function build(
+  options: ConnectionsStoreOptions = {},
+  overrides: Partial<ConnectionsApi> = {},
+): World {
   const fake = fakeApi(overrides);
   const timers: Timer[] = [];
   const schedule = (run: () => void, ms: number): (() => void) => {
@@ -92,34 +113,110 @@ function build(options: ConnectionsStoreOptions = {}, overrides: Partial<Connect
   return { ...fake, timers, store: createConnectionsStore(fake.api, { schedule, ...options }) };
 }
 
-const record = (id: string, name: string | undefined, readiness = 'CONNECTED', readinessError?: AppError): StateRecord => ({
+const record = (
+  id: string,
+  name: string | undefined,
+  readiness = 'CONNECTED',
+  readinessError?: AppError,
+): StateRecord => ({
   connection: name === undefined ? { id } : { id, name },
   readiness,
   ...(readinessError === undefined ? {} : { readinessError }),
 });
 
 /** The envelope as the host sends it, and as Wails delivers it. */
-const envelope = (patch: Partial<AppError>): AppError => ({ type: 'omniview:internal', title: 'Operation failed', status: 500, detail: 'The operation could not be completed.', ...patch });
-const wails = (body: AppError): Error => Object.assign(new Error(JSON.stringify(body)), { cause: body });
-const UNAUTHORIZED = envelope({ type: 'omniview:resource/unauthorized', title: 'Authentication required', status: 401, detail: 'The connection needs you to sign in.', code: 'UNAUTHORIZED', recovery: 'none' });
-const FORBIDDEN = envelope({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The role may not connect.', code: 'FORBIDDEN', recovery: 'none' });
-const NOT_RESPONDING = envelope({ type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The server refused the connection.', code: 'UNAVAILABLE', recovery: 'reconnect' });
-const TIMED_OUT = envelope({ type: 'omniview:resource/timeout', title: 'Timed out', status: 408, detail: 'TLS handshake timed out.', code: 'TIMEOUT' });
+const envelope = (patch: Partial<AppError>): AppError => ({
+  type: 'omniview:internal',
+  title: 'Operation failed',
+  status: 500,
+  detail: 'The operation could not be completed.',
+  ...patch,
+});
+const wails = (body: AppError): Error =>
+  Object.assign(new Error(JSON.stringify(body)), { cause: body });
+const UNAUTHORIZED = envelope({
+  type: 'omniview:resource/unauthorized',
+  title: 'Authentication required',
+  status: 401,
+  detail: 'The connection needs you to sign in.',
+  code: 'UNAUTHORIZED',
+  recovery: 'none',
+});
+const FORBIDDEN = envelope({
+  type: 'omniview:resource/forbidden',
+  title: 'Access denied',
+  status: 403,
+  detail: 'The role may not connect.',
+  code: 'FORBIDDEN',
+  recovery: 'none',
+});
+const NOT_RESPONDING = envelope({
+  type: 'omniview:connection/failed',
+  title: 'Source unavailable',
+  status: 503,
+  detail: 'The server refused the connection.',
+  code: 'UNAVAILABLE',
+  recovery: 'reconnect',
+});
+const TIMED_OUT = envelope({
+  type: 'omniview:resource/timeout',
+  title: 'Timed out',
+  status: 408,
+  detail: 'TLS handshake timed out.',
+  code: 'TIMEOUT',
+});
 const BROKEN = envelope({ detail: 'The plugin could not open it.' });
-const REFUSED = envelope({ type: 'omniview:credential/store-unavailable', title: 'Credential not valid for this server', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', recovery: 'none', detail: 'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(2) });
+const REFUSED = envelope({
+  type: 'omniview:credential/store-unavailable',
+  title: 'Credential not valid for this server',
+  status: 424,
+  code: 'CREDENTIAL_AUDIENCE_MISMATCH',
+  recovery: 'none',
+  detail:
+    'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(
+      2,
+    ),
+});
 
 /**
  * What the host's list can say of a connection whose start failed: the readiness FAILED with its error (the host's public form, `readinessError`), the state that error is and the host's own line (none when the host gave no
  * error). The store keeps nothing of its own about a failed start: the connection is what the last list said, whoever made the start.
  */
-const HOST_SAYS: Array<[name: string, error: AppError | undefined, state: ConnectionState, reason: string | undefined]> = [
+const HOST_SAYS: Array<
+  [name: string, error: AppError | undefined, state: ConnectionState, reason: string | undefined]
+> = [
   ['a sign-in is needed', UNAUTHORIZED, 'unauthorized', 'The connection needs you to sign in.'],
   ['access is denied', FORBIDDEN, 'forbidden', 'The role may not connect.'],
-  ['the server refused the connection', NOT_RESPONDING, 'unreachable', 'The server refused the connection.'],
-  ['the host name is unknown', envelope({ ...NOT_RESPONDING, detail: 'Host lookup failed.' }), 'unreachable', 'Host lookup failed.'],
-  ['the start got no answer', TIMED_OUT, 'unreachable', 'Does not answer. TLS handshake timed out.'],
-  ['the host refused the start on its credential', REFUSED, 'failed', 'Its credential is not valid for this server.'],
-  ['the start failed and the host did not classify it', BROKEN, 'failed', 'The plugin could not open it.'],
+  [
+    'the server refused the connection',
+    NOT_RESPONDING,
+    'unreachable',
+    'The server refused the connection.',
+  ],
+  [
+    'the host name is unknown',
+    envelope({ ...NOT_RESPONDING, detail: 'Host lookup failed.' }),
+    'unreachable',
+    'Host lookup failed.',
+  ],
+  [
+    'the start got no answer',
+    TIMED_OUT,
+    'unreachable',
+    'Does not answer. TLS handshake timed out.',
+  ],
+  [
+    'the host refused the start on its credential',
+    REFUSED,
+    'failed',
+    'Its credential is not valid for this server.',
+  ],
+  [
+    'the start failed and the host did not classify it',
+    BROKEN,
+    'failed',
+    'The plugin could not open it.',
+  ],
   ['the start failed and the host gave no error', undefined, 'failed', undefined],
 ];
 
@@ -131,7 +228,10 @@ const flush = async (): Promise<void> => {
 };
 
 /** Whether a promise has settled, and with what, without waiting for it. */
-function watch<T>(promise: Promise<T>): { readonly isDone: () => boolean; readonly value: () => T | undefined } {
+function watch<T>(promise: Promise<T>): {
+  readonly isDone: () => boolean;
+  readonly value: () => T | undefined;
+} {
   let isFinished = false;
   let result: T | undefined;
   void promise.then((value) => {
@@ -148,9 +248,14 @@ async function loadedWith(world: World, answer: Answer): Promise<void> {
   await done;
 }
 
-const connection = (world: World, plugin: string, key: string) => world.store.getSnapshot().connections.find((entry) => entry.plugin === plugin && entry.key === key);
-const stateOf = (world: World, plugin: string, key: string): ConnectionState | undefined => connection(world, plugin, key)?.state;
-const keys = (world: World): string[] => world.store.getSnapshot().connections.map((entry) => `${entry.plugin}/${entry.key}`);
+const connection = (world: World, plugin: string, key: string) =>
+  world.store
+    .getSnapshot()
+    .connections.find((entry) => entry.plugin === plugin && entry.key === key);
+const stateOf = (world: World, plugin: string, key: string): ConnectionState | undefined =>
+  connection(world, plugin, key)?.state;
+const keys = (world: World): string[] =>
+  world.store.getSnapshot().connections.map((entry) => `${entry.plugin}/${entry.key}`);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -158,7 +263,13 @@ afterEach(() => {
 });
 
 describe('a list the host refuses while a connection is changing', () => {
-  const CHANGING = envelope({ type: 'omniview:resource/unavailable', title: 'Unavailable', status: 503, code: 'UNAVAILABLE', detail: 'Connection configuration is changing.' });
+  const CHANGING = envelope({
+    type: 'omniview:resource/unavailable',
+    title: 'Unavailable',
+    status: 503,
+    code: 'UNAVAILABLE',
+    detail: 'Connection configuration is changing.',
+  });
 
   it('is asked again by the window itself, and is not said to have failed', async () => {
     const world = build();
@@ -175,6 +286,23 @@ describe('a list the host refuses while a connection is changing', () => {
     await flush();
     expect(world.store.getSnapshot().failed).toBe(false);
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('is asked again with what the host is still reading asked again, so that a plugin that listed none in between is not said to be at it', async () => {
+    let atIt: readonly string[] = ['acme'];
+    const world = build({}, { reading: async () => atIt });
+
+    void world.store.refresh();
+    await flush();
+    world.reads[0].reject(wails(CHANGING));
+    await flush();
+    atIt = [];
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[1].resolve({});
+    await flush();
+
+    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: false, connections: [] });
   });
 
   it('is the only refusal that waits: a plugin that is unavailable for another reason is said to have failed at once', async () => {
@@ -249,17 +377,25 @@ describe('a list the host refuses while a connection is changing', () => {
     }
 
     expect(world.reads).toHaveLength(5);
-    expect(world.store.getSnapshot()).toMatchObject({ failed: true, connections: [{ key: 'main' }] });
+    expect(world.store.getSnapshot()).toMatchObject({
+      failed: true,
+      connections: [{ key: 'main' }],
+    });
   });
 });
 
 describe('a hold the host says ahead of its list', () => {
   it('is applied at once, is not undone by a read that began before it, and gives way to one that began after it', async () => {
     let say: (plugin: string, key: string, held: boolean) => void = () => undefined;
-    const world = build({}, { onHeld: (listener) => {
-      say = listener;
-      return () => undefined;
-    } });
+    const world = build(
+      {},
+      {
+        onHeld: (listener) => {
+          say = listener;
+          return () => undefined;
+        },
+      },
+    );
     const detach = world.store.attach();
     await loadedWith(world, { acme: [record('north', 'North')] });
     const before = world.store.refresh();
@@ -288,7 +424,9 @@ describe('the list', () => {
     const done = world.store.refresh();
     expect(world.reads).toHaveLength(1);
     expect(world.store.getSnapshot().loaded).toBe(false);
-    world.reads[0].resolve({ acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')] });
+    world.reads[0].resolve({
+      acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')],
+    });
     await done;
 
     expect(world.store.getSnapshot()).toEqual({
@@ -301,6 +439,65 @@ describe('the list', () => {
     });
   });
 
+  it('says which plugins the host is still reading, asked before the list', async () => {
+    const asked: string[] = [];
+    let atIt: readonly string[] = ['acme'];
+    const world = build(
+      {},
+      {
+        reading: async () => {
+          asked.push('reading');
+          return atIt;
+        },
+      },
+    );
+    void world.store.refresh();
+    await flush();
+    expect([asked.length, world.reads.length]).toEqual([1, 1]);
+    world.reads[0].resolve({});
+    await flush();
+    expect(world.store.getSnapshot()).toEqual({
+      loaded: true,
+      failed: false,
+      connections: [],
+      reading: ['acme'],
+    });
+
+    atIt = [];
+    void world.store.changed();
+    await flush();
+    world.reads[1].resolve({});
+    await flush();
+    expect(world.store.getSnapshot().reading).toBeUndefined();
+  });
+
+  it('takes no plugin out of what is still being read without its list, and adds those named, where the list could not be read', async () => {
+    let atIt: readonly string[] = ['acme'];
+    const world = build({}, { reading: async () => atIt });
+    const read = async (at: number) => {
+      void world.store.changed();
+      await flush();
+      return world.reads[at];
+    };
+    (await read(0)).resolve({});
+    await flush();
+
+    atIt = [];
+    (await read(1)).reject(wails(NOT_RESPONDING));
+    await flush();
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, reading: ['acme'] });
+
+    atIt = ['beta'];
+    (await read(2)).reject(wails(NOT_RESPONDING));
+    await flush();
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, reading: ['acme', 'beta'] });
+
+    atIt = [];
+    (await read(3)).resolve({});
+    await flush();
+    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: false, connections: [] });
+  });
+
   it('is loaded with nothing in it when the host has no connections', async () => {
     const world = build();
 
@@ -309,29 +506,49 @@ describe('the list', () => {
     expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: false, connections: [] });
   });
 
-  it('carries the plugin\'s description as the connection\'s detail, as one line, and none when the plugin gave none', async () => {
+  it("carries the plugin's description as the connection's detail, as one line, and none when the plugin gave none", async () => {
     const world = build();
 
     await loadedWith(world, {
       acme: [
-        { connection: { id: 'with', name: 'With', description: '  EKS \n us-east-1 ' }, readiness: 'CONNECTED' },
-        { connection: { id: 'without', name: 'Without', description: '   ' }, readiness: 'CONNECTED' },
+        {
+          connection: { id: 'with', name: 'With', description: '  EKS \n us-east-1 ' },
+          readiness: 'CONNECTED',
+        },
+        {
+          connection: { id: 'without', name: 'Without', description: '   ' },
+          readiness: 'CONNECTED',
+        },
         record('absent', 'Absent'),
       ],
     });
 
-    expect(world.store.getSnapshot().connections.map((entry) => [entry.key, entry.detail])).toEqual([
-      ['absent', undefined],
-      ['with', 'EKS us-east-1'],
-      ['without', undefined],
-    ]);
+    expect(world.store.getSnapshot().connections.map((entry) => [entry.key, entry.detail])).toEqual(
+      [
+        ['absent', undefined],
+        ['with', 'EKS us-east-1'],
+        ['without', undefined],
+      ],
+    );
   });
 
-  it('clips a name that is too long where the host\'s list comes in, with the same limit as a name a page\'s lane says: one million characters are NAME_MAX, and a name that fits is untouched (N2)', async () => {
+  it("clips a name that is too long where the host's list comes in, with the same limit as a name a page's lane says: one million characters are NAME_MAX, and a name that fits is untouched (N2)", async () => {
     const world = build();
     const normal = 'gke_project-123456_europe-west1-b_production-cluster-1';
 
-    await loadedWith(world, { acme: [{ connection: { id: 'huge', name: 'n'.repeat(1_000_000), description: 'd'.repeat(1_000_000) }, readiness: 'CONNECTED' }, record('normal', normal)] });
+    await loadedWith(world, {
+      acme: [
+        {
+          connection: {
+            id: 'huge',
+            name: 'n'.repeat(1_000_000),
+            description: 'd'.repeat(1_000_000),
+          },
+          readiness: 'CONNECTED',
+        },
+        record('normal', normal),
+      ],
+    });
 
     expect(connection(world, 'acme', 'huge')?.name).toBe(`${'n'.repeat(NAME_MAX - 1)}…`);
     expect(connection(world, 'acme', 'huge')?.detail).toHaveLength(DETAIL_MAX);
@@ -340,18 +557,24 @@ describe('the list', () => {
 
   it('makes a new connection when only the detail changed, and keeps the very object when nothing did', async () => {
     const world = build();
-    await loadedWith(world, { acme: [{ connection: { id: 'a', name: 'A', description: 'one' }, readiness: 'CONNECTED' }] });
+    await loadedWith(world, {
+      acme: [{ connection: { id: 'a', name: 'A', description: 'one' }, readiness: 'CONNECTED' }],
+    });
     const first = connection(world, 'acme', 'a');
 
-    await loadedWith(world, { acme: [{ connection: { id: 'a', name: 'A', description: 'one' }, readiness: 'CONNECTED' }] });
+    await loadedWith(world, {
+      acme: [{ connection: { id: 'a', name: 'A', description: 'one' }, readiness: 'CONNECTED' }],
+    });
     expect(connection(world, 'acme', 'a')).toBe(first);
 
-    await loadedWith(world, { acme: [{ connection: { id: 'a', name: 'A', description: 'two' }, readiness: 'CONNECTED' }] });
+    await loadedWith(world, {
+      acme: [{ connection: { id: 'a', name: 'A', description: 'two' }, readiness: 'CONNECTED' }],
+    });
     expect(connection(world, 'acme', 'a')).not.toBe(first);
     expect(connection(world, 'acme', 'a')?.detail).toBe('two');
   });
 
-  it('says each connection\'s state as the host\'s readiness says it, with the host\'s own line for a failure it classified', async () => {
+  it("says each connection's state as the host's readiness says it, with the host's own line for a failure it classified", async () => {
     const world = build();
 
     await loadedWith(world, {
@@ -367,7 +590,9 @@ describe('the list', () => {
       ],
     });
 
-    expect(world.store.getSnapshot().connections.map((entry) => [entry.key, entry.state, entry.reason])).toEqual([
+    expect(
+      world.store.getSnapshot().connections.map((entry) => [entry.key, entry.state, entry.reason]),
+    ).toEqual([
       ['a', 'connected', undefined],
       ['b', 'connecting', undefined],
       ['c', 'disconnected', undefined],
@@ -383,11 +608,32 @@ describe('the list', () => {
     const world = build();
 
     await loadedWith(world, {
-      west: [record('z', 'Zulu'), record('n10', 'Item 10'), record('n2', 'Item 2'), record('t2', 'Same'), record('t1', 'Same')],
-      acme: [record('k1', 'Beta'), record('k2', 'alpha'), record('k3', 'Alpha'), record('k4', undefined)],
+      west: [
+        record('z', 'Zulu'),
+        record('n10', 'Item 10'),
+        record('n2', 'Item 2'),
+        record('t2', 'Same'),
+        record('t1', 'Same'),
+      ],
+      acme: [
+        record('k1', 'Beta'),
+        record('k2', 'alpha'),
+        record('k3', 'Alpha'),
+        record('k4', undefined),
+      ],
     });
 
-    expect(keys(world)).toEqual(['acme/k2', 'acme/k3', 'acme/k1', 'acme/k4', 'west/n2', 'west/n10', 'west/t1', 'west/t2', 'west/z']);
+    expect(keys(world)).toEqual([
+      'acme/k2',
+      'acme/k3',
+      'acme/k1',
+      'acme/k4',
+      'west/n2',
+      'west/n10',
+      'west/t1',
+      'west/t2',
+      'west/z',
+    ]);
   });
 
   it('orders two connections that differ only in case the same way whatever order the host gave them in', async () => {
@@ -403,14 +649,25 @@ describe('the list', () => {
   it('says a name trimmed, and "Unnamed connection" when there is none: never the key', async () => {
     const world = build();
 
-    await loadedWith(world, { acme: [record('k1', '  Main  '), record('k2', undefined), record('k3', '   ')] });
+    await loadedWith(world, {
+      acme: [record('k1', '  Main  '), record('k2', undefined), record('k3', '   ')],
+    });
 
-    expect(world.store.getSnapshot().connections.map((entry) => [entry.name, entry.unnamed])).toEqual([['Main', undefined], ['Unnamed connection', true], ['Unnamed connection', true]]);
+    expect(
+      world.store.getSnapshot().connections.map((entry) => [entry.name, entry.unnamed]),
+    ).toEqual([
+      ['Main', undefined],
+      ['Unnamed connection', true],
+      ['Unnamed connection', true],
+    ]);
   });
 
   it('keeps the connections of two plugins that use the same key apart', async () => {
     const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')], west: [record('main', 'Main', 'DISCONNECTED')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main', 'DISCONNECTED')],
+      west: [record('main', 'Main', 'DISCONNECTED')],
+    });
 
     void world.store.connect('west', 'main');
 
@@ -422,12 +679,16 @@ describe('the list', () => {
 describe('the snapshot', () => {
   it('is the same object, and tells nobody, after a read that says what the last one said', async () => {
     const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')],
+    });
     const before = world.store.getSnapshot();
     const listener = vi.fn();
     world.store.subscribe(listener);
 
-    await loadedWith(world, { acme: [record('spare', 'Spare', 'DISCONNECTED'), record('main', 'Main')] });
+    await loadedWith(world, {
+      acme: [record('spare', 'Spare', 'DISCONNECTED'), record('main', 'Main')],
+    });
 
     expect(world.store.getSnapshot()).toBe(before);
     expect(listener).not.toHaveBeenCalled();
@@ -435,12 +696,16 @@ describe('the snapshot', () => {
 
   it('is a new object, and tells the listeners once, when something changed; the connections that did not change are the same objects', async () => {
     const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')],
+    });
     const before = world.store.getSnapshot();
     const listener = vi.fn();
     const stop = world.store.subscribe(listener);
 
-    await loadedWith(world, { acme: [record('main', 'Main'), record('spare', 'Spare', 'CONNECTED')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main'), record('spare', 'Spare', 'CONNECTED')],
+    });
 
     const after = world.store.getSnapshot();
     expect(after).not.toBe(before);
@@ -498,11 +763,14 @@ describe('a read', () => {
   });
 
   it('is a failure, never a rejection, when the host throws instead of rejecting or answers what is not a list', async () => {
-    const throwing = build({}, {
-      states: () => {
-        throw new Error('no runtime');
+    const throwing = build(
+      {},
+      {
+        states: () => {
+          throw new Error('no runtime');
+        },
       },
-    });
+    );
     await expect(throwing.store.refresh()).resolves.toBeUndefined();
     expect(throwing.store.getSnapshot()).toEqual({ loaded: true, failed: true, connections: [] });
 
@@ -584,7 +852,10 @@ describe('connect', () => {
 
     expect(world.starts).toHaveLength(1);
     expect(world.starts[0]).toMatchObject({ plugin: 'acme', key: 'main' });
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connecting', reason: undefined });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'connecting',
+      reason: undefined,
+    });
 
     world.starts[0].resolve({ status: 'CONNECTED' });
     await flush();
@@ -635,35 +906,212 @@ describe('connect', () => {
     const outcome = watch(world.store.connect('acme', 'main'));
     world.starts[0].reject(new TypeError('Failed to fetch'));
     await flush();
-    world.reads[1].resolve({ acme: [{ ...record('main', 'Main', 'CONNECTED'), pending: 'login' }] });
+    world.reads[1].resolve({
+      acme: [{ ...record('main', 'Main', 'CONNECTED'), pending: 'login' }],
+    });
     await flush();
 
     expect(outcome.value()).toMatchObject({ status: 'failed' });
   });
 
-  it('is connected for all that wait, where a login is started over during a start and that answer was lost', async () => {
-    const overs: Array<(error: Error) => void> = [];
-    const world = build({}, {
-      startOver: async () => new Promise((_resolve, reject) => {
-        overs.push(reject);
-      }),
-    });
-    const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
-    await loadedWith(world, { acme: [open] });
-    const first = watch(world.store.connect('acme', 'main'));
-    const second = watch(world.store.startOver('acme', 'main'));
-    expect(overs).toHaveLength(1);
+  it.each([
+    ['during a start', false],
+    ['during a start that was taken back', true],
+  ])(
+    'is connected for all that wait, where a login is started over %s and that answer was lost',
+    async (_, takesBack) => {
+      const overs: Array<(error: Error) => void> = [];
+      const world = build(
+        {},
+        {
+          cancel: async () => undefined,
+          startOver: async () =>
+            new Promise((_resolve, reject) => {
+              overs.push(reject);
+            }),
+        },
+      );
+      const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
+      await loadedWith(world, { acme: [open] });
+      const first = watch(world.store.connect('acme', 'main'));
+      if (takesBack) {
+        void world.store.cancel('acme', 'main');
+      }
 
-    world.starts[0].reject(new Error('ended for the other'));
-    overs[0](new TypeError('Failed to fetch'));
-    for (let read = 1; read < 6; read += 1) {
+      const second = watch(world.store.startOver('acme', 'main'));
+      expect(overs).toHaveLength(1);
+
+      world.starts[0].reject(new Error('ended for the other'));
+      overs[0](new TypeError('Failed to fetch'));
+      for (let read = 1; read < 6; read += 1) {
+        await flush();
+        world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+      }
+
       await flush();
-      world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+
+      expect([first.value(), second.value()]).toEqual([
+        { status: 'connected' },
+        { status: 'connected' },
+      ]);
+    },
+  );
+
+  /** A start whose answer was lost, and the reads that follow it: each answer is one read's, `undefined` one that fails. The window reads again when the test runs its timer. */
+  async function lost(
+    reads: Array<Answer | undefined>,
+    before: () => Promise<void> = async () => undefined,
+  ) {
+    const world = build({}, { cancel: async () => undefined });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    await before();
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    for (const answer of reads) {
+      await flush();
+      const read = world.reads[world.reads.length - 1];
+      if (answer === undefined) {
+        read.reject(new Error('the host is not there'));
+      } else {
+        read.resolve(answer);
+      }
+
+      await flush();
+      expect(outcome.isDone()).toBe(answer === reads[reads.length - 1]);
+      if (!outcome.isDone()) {
+        expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+        world.timers
+          .filter((timer) => !timer.isCancelled)
+          .at(-1)
+          ?.run();
+      }
+    }
+
+    return outcome.value();
+  }
+
+  const pending: Answer = { acme: [record('main', 'Main', 'PENDING')] };
+  const connected: Answer = { acme: [record('main', 'Main', 'CONNECTED')] };
+
+  it('waits for the list to say how a start ended whose answer was lost while the host was still at it', async () => {
+    expect(await lost([pending, pending, connected])).toEqual({ status: 'connected' });
+  });
+
+  it('waits for a read that lands where the answer was lost and the reads fail too', async () => {
+    expect(await lost([undefined, undefined, connected])).toEqual({ status: 'connected' });
+  });
+
+  it('says the failure that the list says of a start whose answer was lost', async () => {
+    expect(
+      await lost([pending, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] }]),
+    ).toMatchObject({
+      status: 'failed',
+      state: 'unauthorized',
+      reason: 'The connection needs you to sign in.',
+    });
+  });
+
+  it('waits while the host is reading the plugin’s first list, which has no row of the connection to say anything by', async () => {
+    let atIt: readonly string[] = [];
+    const world = build({}, { reading: async () => atIt });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    atIt = ['acme'];
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[world.reads.length - 1].resolve({});
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    atIt = [];
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
+    await flush();
+    world.reads[world.reads.length - 1].resolve(connected);
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('waits for the list where the answer was lost of the start that followed a sign-in', async () => {
+    const world = build({}, { signIn: async () => ({ status: 'signed-in' }) });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(UNAUTHORIZED));
+    await flush();
+    world.starts[1].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[world.reads.length - 1].resolve(pending);
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
+    await flush();
+    world.reads[world.reads.length - 1].resolve(connected);
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('reads nothing more once the window that waits for the list has gone', async () => {
+    const world = build();
+    const detach = world.store.attach();
+    await flush();
+    world.reads[0].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[1].resolve(pending);
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    detach();
+    await flush();
+
+    expect(outcome.isDone()).toBe(true);
+    expect(world.timers.filter((timer) => !timer.isCancelled)).toEqual([]);
+    expect(world.reads).toHaveLength(2);
+  });
+
+  it('stays cancelled where a person took back a start whose answer was lost', async () => {
+    const world = build({}, { cancel: async () => undefined });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    world.store.attach();
+    await flush();
+    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    void world.store.cancel('acme', 'main');
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    for (let turn = 0; turn < 4 && !outcome.isDone(); turn += 1) {
+      await flush();
+      world.reads[world.reads.length - 1].resolve({
+        acme: [record('main', 'Main', 'DISCONNECTED')],
+      });
     }
 
     await flush();
-
-    expect([first.value(), second.value()]).toEqual([{ status: 'connected' }, { status: 'connected' }]);
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
   });
 
   it('says that a start connected where the read after it fails, whatever the row said before', async () => {
@@ -717,14 +1165,17 @@ describe('connect', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it.each(['PENDING', 'DISCONNECTED', 'UNKNOWN', 'FAILED'])('starts a connection that is listed as %s', async (readiness) => {
-    const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main', readiness)] });
+  it.each(['PENDING', 'DISCONNECTED', 'UNKNOWN', 'FAILED'])(
+    'starts a connection that is listed as %s',
+    async (readiness) => {
+      const world = build();
+      await loadedWith(world, { acme: [record('main', 'Main', readiness)] });
 
-    void world.store.connect('acme', 'main');
+      void world.store.connect('acme', 'main');
 
-    expect(world.starts).toHaveLength(1);
-  });
+      expect(world.starts).toHaveLength(1);
+    },
+  );
 
   it('still starts a connection the list does not hold: the host decides, and there is nothing to mark', async () => {
     const world = build();
@@ -748,23 +1199,37 @@ describe('connect', () => {
 
   it('shares one start between the calls for one connection that overlap, before the start ended and while the list is read after it, and not with another connection', async () => {
     const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED'), record('spare', 'Spare', 'DISCONNECTED')], west: [record('main', 'Main', 'DISCONNECTED')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main', 'DISCONNECTED'), record('spare', 'Spare', 'DISCONNECTED')],
+      west: [record('main', 'Main', 'DISCONNECTED')],
+    });
 
     const first = watch(world.store.connect('acme', 'main'));
     const second = watch(world.store.connect('acme', 'main'));
     const spare = watch(world.store.connect('acme', 'spare'));
     const other = watch(world.store.connect('west', 'main'));
-    expect(world.starts.map((start) => `${start.plugin}/${start.key}`)).toEqual(['acme/main', 'acme/spare', 'west/main']);
+    expect(world.starts.map((start) => `${start.plugin}/${start.key}`)).toEqual([
+      'acme/main',
+      'acme/spare',
+      'west/main',
+    ]);
 
     world.starts[0].resolve({ status: 'CONNECTED' });
     await flush();
     const third = watch(world.store.connect('acme', 'main'));
     expect(world.starts).toHaveLength(3);
 
-    world.reads[1].resolve({ acme: [record('main', 'Main', 'CONNECTED'), record('spare', 'Spare', 'DISCONNECTED')], west: [record('main', 'Main', 'DISCONNECTED')] });
+    world.reads[1].resolve({
+      acme: [record('main', 'Main', 'CONNECTED'), record('spare', 'Spare', 'DISCONNECTED')],
+      west: [record('main', 'Main', 'DISCONNECTED')],
+    });
     await flush();
 
-    expect([first.value(), second.value(), third.value()]).toEqual([{ status: 'connected' }, { status: 'connected' }, { status: 'connected' }]);
+    expect([first.value(), second.value(), third.value()]).toEqual([
+      { status: 'connected' },
+      { status: 'connected' },
+      { status: 'connected' },
+    ]);
     expect(spare.isDone()).toBe(false);
     expect(other.isDone()).toBe(false);
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
@@ -773,7 +1238,10 @@ describe('connect', () => {
   });
 
   describe('that fails', () => {
-    type Watched = { readonly isDone: () => boolean; readonly value: () => ConnectOutcome | undefined };
+    type Watched = {
+      readonly isDone: () => boolean;
+      readonly value: () => ConnectOutcome | undefined;
+    };
 
     function rejecting(error: Error): (start: Start) => void {
       return (start) => {
@@ -787,18 +1255,57 @@ describe('connect', () => {
       };
     }
 
-    const FAILURES: Array<[name: string, fail: (start: Start) => void, state: ConnectionState, reason: string]> = [
-      ['a sign-in is needed', rejecting(wails(UNAUTHORIZED)), 'unauthorized', 'The connection needs you to sign in.'],
+    const FAILURES: Array<
+      [name: string, fail: (start: Start) => void, state: ConnectionState, reason: string]
+    > = [
+      [
+        'a sign-in is needed',
+        rejecting(wails(UNAUTHORIZED)),
+        'unauthorized',
+        'The connection needs you to sign in.',
+      ],
       ['access is denied', rejecting(wails(FORBIDDEN)), 'forbidden', 'The role may not connect.'],
-      ['the server does not answer', rejecting(wails(NOT_RESPONDING)), 'unreachable', 'The server refused the connection.'],
-      ['the host says it did not start', rejecting(wails(BROKEN)), 'failed', 'The plugin could not open it.'],
-      ['the host answers UNAUTHORIZED', answering({ status: 'UNAUTHORIZED', error: 'The token has expired.' }), 'unauthorized', 'The token has expired.'],
-      ['the host answers FORBIDDEN', answering({ status: 'FORBIDDEN' }), 'forbidden', 'You do not have access to this connection.'],
-      ['the host answers FAILED', answering({ status: 'FAILED', details: 'The server is starting.' }), 'failed', 'The server is starting.'],
-      ['the host answers PENDING, which is no connection', answering({ status: 'PENDING' }), 'failed', 'The connection did not start.'],
+      [
+        'the server does not answer',
+        rejecting(wails(NOT_RESPONDING)),
+        'unreachable',
+        'The server refused the connection.',
+      ],
+      [
+        'the host says it did not start',
+        rejecting(wails(BROKEN)),
+        'failed',
+        'The plugin could not open it.',
+      ],
+      [
+        'the host answers UNAUTHORIZED',
+        answering({ status: 'UNAUTHORIZED', error: 'The token has expired.' }),
+        'unauthorized',
+        'The token has expired.',
+      ],
+      [
+        'the host answers FORBIDDEN',
+        answering({ status: 'FORBIDDEN' }),
+        'forbidden',
+        'You do not have access to this connection.',
+      ],
+      [
+        'the host answers FAILED',
+        answering({ status: 'FAILED', details: 'The server is starting.' }),
+        'failed',
+        'The server is starting.',
+      ],
+      [
+        'the host answers PENDING, which is no connection',
+        answering({ status: 'PENDING' }),
+        'failed',
+        'The connection did not start.',
+      ],
     ];
 
-    async function failed(fail: (start: Start) => void): Promise<{ world: World; outcome: Watched }> {
+    async function failed(
+      fail: (start: Start) => void,
+    ): Promise<{ world: World; outcome: Watched }> {
       const world = build();
       await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
       const outcome = watch(world.store.connect('acme', 'main'));
@@ -807,21 +1314,27 @@ describe('connect', () => {
       return { world, outcome };
     }
 
-    it.each(FAILURES)('when %s: is connecting until the list was read again, and answers its caller then with what the start came to', async (_name, fail, state, reason) => {
-      const { world, outcome } = await failed(fail);
+    it.each(FAILURES)(
+      'when %s: is connecting until the list was read again, and answers its caller then with what the start came to',
+      async (_name, fail, state, reason) => {
+        const { world, outcome } = await failed(fail);
 
-      // The start ended and the list is being read again. The window says nothing of its own about why it failed: the connection is connecting still, and the answer waits for the read.
-      expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connecting', reason: undefined });
-      expect(outcome.isDone()).toBe(false);
+        // The start ended and the list is being read again. The window says nothing of its own about why it failed: the connection is connecting still, and the answer waits for the read.
+        expect(connection(world, 'acme', 'main')).toMatchObject({
+          state: 'connecting',
+          reason: undefined,
+        });
+        expect(outcome.isDone()).toBe(false);
 
-      world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
-      await flush();
+        world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+        await flush();
 
-      // The caller is answered from the start itself (its rejection, or the status it answered), whatever the list says: nothing of it is stored.
-      expect(outcome.value()).toEqual({ status: 'failed', state, reason });
-    });
+        // The caller is answered from the start itself (its rejection, or the status it answered), whatever the list says: nothing of it is stored.
+        expect(outcome.value()).toEqual({ status: 'failed', state, reason });
+      },
+    );
 
-    it('shows no text the plugin wrote when what the host threw is not its envelope: the answer is failed, with the runtime\'s own sentence, and the store holds none of it', async () => {
+    it("shows no text the plugin wrote when what the host threw is not its envelope: the answer is failed, with the runtime's own sentence, and the store holds none of it", async () => {
       const { world, outcome } = await failed((start) => {
         start.reject(new Error('boom: token=abc123'));
       });
@@ -834,11 +1347,14 @@ describe('connect', () => {
     });
 
     it('is a failure, not a rejection, when the host throws instead of rejecting, and when it answers what is not a status', async () => {
-      const throwing = build({}, {
-        start: () => {
-          throw new Error('no runtime');
+      const throwing = build(
+        {},
+        {
+          start: () => {
+            throw new Error('no runtime');
+          },
         },
-      });
+      );
       const thrown = watch(throwing.store.connect('acme', 'main'));
       await flush();
       throwing.reads[0].resolve({});
@@ -858,13 +1374,23 @@ describe('connect', () => {
       const { world, outcome } = await failed((start) => {
         start.reject(wails(UNAUTHORIZED));
       });
-      expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connecting', reason: undefined });
+      expect(connection(world, 'acme', 'main')).toMatchObject({
+        state: 'connecting',
+        reason: undefined,
+      });
 
       world.reads[1].reject(new Error('the host is gone'));
       await flush();
 
-      expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason: 'The connection needs you to sign in.' });
-      expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'disconnected', reason: undefined });
+      expect(outcome.value()).toEqual({
+        status: 'failed',
+        state: 'unauthorized',
+        reason: 'The connection needs you to sign in.',
+      });
+      expect(connection(world, 'acme', 'main')).toMatchObject({
+        state: 'disconnected',
+        reason: undefined,
+      });
       expect(world.store.getSnapshot().failed).toBe(true);
     });
   });
@@ -873,41 +1399,54 @@ describe('connect', () => {
 // The host remembers why a start failed (its list says FAILED with the error, and a `connection/status` event tells every window that something changed): the store keeps nothing of its own, so a connection is what the last list said,
 // whichever window made the start, and a list that says something else the next time is believed.
 describe('what the host says of a start that failed', () => {
-  it.each(HOST_SAYS)('is %s: an event from the host makes the window read a list that says FAILED, with no start made by this window', async (_name, error, state, reason) => {
-    const world = build({ plugins: () => ['acme'] });
-    const stop = world.store.attach();
-    world.reads[0].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
-    await flush();
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'disconnected', reason: undefined });
-    const listener = vi.fn();
-    world.store.subscribe(listener);
+  it.each(HOST_SAYS)(
+    'is %s: an event from the host makes the window read a list that says FAILED, with no start made by this window',
+    async (_name, error, state, reason) => {
+      const world = build({ plugins: () => ['acme'] });
+      const stop = world.store.attach();
+      world.reads[0].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+      await flush();
+      expect(connection(world, 'acme', 'main')).toMatchObject({
+        state: 'disconnected',
+        reason: undefined,
+      });
+      const listener = vi.fn();
+      world.store.subscribe(listener);
 
-    // A start of another window fails. The event says that something changed, not what: the window reads the list, and the list says it.
-    world.emitStatus();
-    expect(world.timers).toHaveLength(1);
-    world.timers[0].run();
-    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', error)] });
-    await flush();
+      // A start of another window fails. The event says that something changed, not what: the window reads the list, and the list says it.
+      world.emitStatus();
+      expect(world.timers).toHaveLength(1);
+      world.timers[0].run();
+      world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', error)] });
+      await flush();
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state, reason });
-    expect(world.starts).toHaveLength(0);
-    expect(listener).toHaveBeenCalledTimes(1);
-    stop();
-  });
+      expect(connection(world, 'acme', 'main')).toMatchObject({ state, reason });
+      expect(world.starts).toHaveLength(0);
+      expect(listener).toHaveBeenCalledTimes(1);
+      stop();
+    },
+  );
 
-  it.each(HOST_SAYS)('is %s: after a start of this window that failed the state is what the list says, whatever the start said, and the caller is told the line the row shows', async (_name, error, state, reason) => {
-    const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
-    const outcome = watch(world.store.connect('acme', 'main'));
-    world.starts[0].resolve({ status: 'PENDING' });
-    await flush();
+  it.each(HOST_SAYS)(
+    'is %s: after a start of this window that failed the state is what the list says, whatever the start said, and the caller is told the line the row shows',
+    async (_name, error, state, reason) => {
+      const world = build();
+      await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+      const outcome = watch(world.store.connect('acme', 'main'));
+      world.starts[0].resolve({ status: 'PENDING' });
+      await flush();
 
-    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', error)] });
-    await flush();
+      world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', error)] });
+      await flush();
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state, reason });
-    expect(outcome.value()).toEqual(reason === undefined ? { status: 'failed', state: 'failed', reason: 'The connection did not start.' } : { status: 'failed', state, reason });
-  });
+      expect(connection(world, 'acme', 'main')).toMatchObject({ state, reason });
+      expect(outcome.value()).toEqual(
+        reason === undefined
+          ? { status: 'failed', state: 'failed', reason: 'The connection did not start.' }
+          : { status: 'failed', state, reason },
+      );
+    },
+  );
 
   it('is connected, with no reason, when a later list says CONNECTED', async () => {
     const world = build();
@@ -917,22 +1456,42 @@ describe('what the host says of a start that failed', () => {
     await flush();
     world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
     await flush();
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: 'The server refused the connection.' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'unreachable',
+      reason: 'The server refused the connection.',
+    });
 
     await loadedWith(world, { acme: [record('main', 'Main', 'CONNECTED')] });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected', reason: undefined });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'connected',
+      reason: undefined,
+    });
   });
 
-  it('keeps the host\'s code of a failure on the connection, leaves the snapshot alone for the same code again, and follows a change of the code', async () => {
+  it("keeps the host's code of a failure on the connection, leaves the snapshot alone for the same code again, and follows a change of the code", async () => {
     const world = build();
-    const audience = envelope({ type: 'omniview:credential/store-unavailable', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', detail: 'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(2) });
+    const audience = envelope({
+      type: 'omniview:credential/store-unavailable',
+      status: 424,
+      code: 'CREDENTIAL_AUDIENCE_MISMATCH',
+      detail:
+        'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(
+          2,
+        ),
+    });
     await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', audience)] });
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'Its credential is not valid for this server.', code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'failed',
+      reason: 'Its credential is not valid for this server.',
+      code: 'CREDENTIAL_AUDIENCE_MISMATCH',
+    });
     const before = world.store.getSnapshot();
     await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', audience)] });
     expect(world.store.getSnapshot()).toBe(before);
-    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', { ...audience, code: 'CREDENTIAL_TARGET_MISMATCH' })] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main', 'FAILED', { ...audience, code: 'CREDENTIAL_TARGET_MISMATCH' })],
+    });
     expect(connection(world, 'acme', 'main')?.code).toBe('CREDENTIAL_TARGET_MISMATCH');
     await loadedWith(world, { acme: [record('main', 'Main', 'CONNECTED')] });
     expect(connection(world, 'acme', 'main')).not.toHaveProperty('code');
@@ -947,7 +1506,10 @@ describe('what the host says of a start that failed', () => {
 
     world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
     await flush();
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'disconnected', reason: undefined });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'disconnected',
+      reason: undefined,
+    });
 
     const before = world.store.getSnapshot();
     const listener = vi.fn();
@@ -965,12 +1527,21 @@ describe('what the host says of a start that failed', () => {
       return connection(world, 'acme', 'main');
     };
 
-    expect(await says('FAILED', FORBIDDEN)).toMatchObject({ state: 'forbidden', reason: 'The role may not connect.' });
+    expect(await says('FAILED', FORBIDDEN)).toMatchObject({
+      state: 'forbidden',
+      reason: 'The role may not connect.',
+    });
     const first = world.store.getSnapshot();
-    expect(await says('FAILED', FORBIDDEN)).toMatchObject({ state: 'forbidden', reason: 'The role may not connect.' });
+    expect(await says('FAILED', FORBIDDEN)).toMatchObject({
+      state: 'forbidden',
+      reason: 'The role may not connect.',
+    });
     expect(world.store.getSnapshot()).toBe(first);
     expect(await says('DISCONNECTED')).toMatchObject({ state: 'disconnected', reason: undefined });
-    expect(await says('FAILED', NOT_RESPONDING)).toMatchObject({ state: 'unreachable', reason: 'The server refused the connection.' });
+    expect(await says('FAILED', NOT_RESPONDING)).toMatchObject({
+      state: 'unreachable',
+      reason: 'The server refused the connection.',
+    });
   });
 
   it('is connecting at once, with no reason, when a connection the list says FAILED is started again, and is what the list says when that start ended', async () => {
@@ -979,16 +1550,29 @@ describe('what the host says of a start that failed', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('unauthorized');
 
     const outcome = watch(world.store.connect('acme', 'main'));
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connecting', reason: undefined });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'connecting',
+      reason: undefined,
+    });
 
     world.starts[0].reject(wails(FORBIDDEN));
     await flush();
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connecting', reason: undefined });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'connecting',
+      reason: undefined,
+    });
     world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', FORBIDDEN)] });
     await flush();
 
-    expect(outcome.value()).toEqual({ status: 'failed', state: 'forbidden', reason: 'The role may not connect.' });
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'forbidden', reason: 'The role may not connect.' });
+    expect(outcome.value()).toEqual({
+      status: 'failed',
+      state: 'forbidden',
+      reason: 'The role may not connect.',
+    });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'forbidden',
+      reason: 'The role may not connect.',
+    });
   });
 });
 
@@ -1179,15 +1763,18 @@ describe('attach', () => {
 
   it('is attached to nothing when the events cannot be followed: the next attach starts from the beginning', () => {
     let isBroken = true;
-    const world = build({}, {
-      onStatus: (listener) => {
-        if (isBroken) {
-          throw new Error('no runtime');
-        }
+    const world = build(
+      {},
+      {
+        onStatus: (listener) => {
+          if (isBroken) {
+            throw new Error('no runtime');
+          }
 
-        return fakeApi().api.onStatus(listener);
+          return fakeApi().api.onStatus(listener);
+        },
       },
-    });
+    );
 
     expect(() => world.store.attach()).toThrow('no runtime');
     expect(world.reads).toHaveLength(0);
@@ -1219,9 +1806,17 @@ describe('attach', () => {
 describe('labels', () => {
   it('carries the labels that are text, none for a backend that put none, and keeps the connection the same object while a read says the same labels again, in a new object and in another order', async () => {
     const world = build();
-    const labelled = (labels: unknown): StateRecord => ({ connection: { id: 'main', name: 'Main', labels }, readiness: 'CONNECTED' });
-    const others = [record('plain', 'Plain'), { connection: { id: 'none', name: 'None', labels: null }, readiness: 'CONNECTED' }];
-    await loadedWith(world, { acme: [labelled({ env: 'prod', team: 'core', replicas: 3 }), ...others] });
+    const labelled = (labels: unknown): StateRecord => ({
+      connection: { id: 'main', name: 'Main', labels },
+      readiness: 'CONNECTED',
+    });
+    const others = [
+      record('plain', 'Plain'),
+      { connection: { id: 'none', name: 'None', labels: null }, readiness: 'CONNECTED' },
+    ];
+    await loadedWith(world, {
+      acme: [labelled({ env: 'prod', team: 'core', replicas: 3 }), ...others],
+    });
     const first = connection(world, 'acme', 'main');
 
     expect(first?.labels).toEqual({ env: 'prod', team: 'core' });
@@ -1240,12 +1835,24 @@ describe('labels', () => {
 describe('source names', () => {
   it('carries the name the source gave a connection a person named, cut as a name is, and none for one nobody named: the connection is the same object while the host says the same and another when it stops', async () => {
     const world = build();
-    const named = (sourceName?: string): StateRecord => ({ connection: { id: 'main', name: 'North prod' }, readiness: 'CONNECTED', ...(sourceName === undefined ? {} : { sourceName }) });
-    const huge: StateRecord = { connection: { id: 'huge', name: 'Huge' }, sourceName: 'n'.repeat(1_000_000), readiness: 'CONNECTED' };
+    const named = (sourceName?: string): StateRecord => ({
+      connection: { id: 'main', name: 'North prod' },
+      readiness: 'CONNECTED',
+      ...(sourceName === undefined ? {} : { sourceName }),
+    });
+    const huge: StateRecord = {
+      connection: { id: 'huge', name: 'Huge' },
+      sourceName: 'n'.repeat(1_000_000),
+      readiness: 'CONNECTED',
+    };
     await loadedWith(world, { acme: [named('  kind-dev '), record('plain', 'Plain'), huge] });
     const first = connection(world, 'acme', 'main');
 
-    expect([first?.sourceName, connection(world, 'acme', 'plain')?.sourceName, connection(world, 'acme', 'huge')?.sourceName]).toEqual(['kind-dev', undefined, `${'n'.repeat(NAME_MAX - 1)}…`]);
+    expect([
+      first?.sourceName,
+      connection(world, 'acme', 'plain')?.sourceName,
+      connection(world, 'acme', 'huge')?.sourceName,
+    ]).toEqual(['kind-dev', undefined, `${'n'.repeat(NAME_MAX - 1)}…`]);
     await loadedWith(world, { acme: [named('kind-dev'), record('plain', 'Plain'), huge] });
     expect(connection(world, 'acme', 'main')).toBe(first);
     await loadedWith(world, { acme: [named('kind-dev-2'), record('plain', 'Plain'), huge] });
@@ -1267,22 +1874,33 @@ const releaseOf = async (held: Hold): Promise<void> => {
 describe('hold', () => {
   it('marks the connection busy and refuses every other verb on it, a start included, until it is released: the list is read again first, and the mark goes after the read has landed', async () => {
     const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main'), record('spare', 'Spare', 'DISCONNECTED')],
+    });
 
     const held = world.store.hold('acme', 'main', 'disconnecting');
 
     expect(held.ok).toBe(true);
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected', busy: 'disconnecting' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'connected',
+      busy: 'disconnecting',
+    });
     expect(connection(world, 'acme', 'spare')?.busy).toBeUndefined();
     const refusal = 'Main is disconnecting. Try again when it has finished.';
     expect(world.store.hold('acme', 'main', 'checking')).toEqual({ ok: false, reason: refusal });
-    await expect(world.store.connect('acme', 'main')).resolves.toEqual({ status: 'failed', state: 'failed', reason: refusal });
+    await expect(world.store.connect('acme', 'main')).resolves.toEqual({
+      status: 'failed',
+      state: 'failed',
+      reason: refusal,
+    });
     expect(world.starts).toHaveLength(0);
 
     const released = watch(releaseOf(held));
     expect(world.reads).toHaveLength(2);
     expect(connection(world, 'acme', 'main')?.busy).toBe('disconnecting');
-    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED'), record('spare', 'Spare', 'DISCONNECTED')] });
+    world.reads[1].resolve({
+      acme: [record('main', 'Main', 'DISCONNECTED'), record('spare', 'Spare', 'DISCONNECTED')],
+    });
     await flush();
 
     expect(released.isDone()).toBe(true);
@@ -1291,29 +1909,44 @@ describe('hold', () => {
     expect(world.store.hold('acme', 'main', 'removing').ok).toBe(true);
   });
 
-  it('does not hold what is not listed, nor a connection that is connecting, whether this window started it or the host says so: the host\'s stop would wait behind the start', async () => {
+  it("does not hold what is not listed, nor a connection that is connecting, whether this window started it or the host says so: the host's stop would wait behind the start", async () => {
     const world = build();
-    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED'), record('other', 'Other', 'PENDING')] });
+    await loadedWith(world, {
+      acme: [record('main', 'Main', 'DISCONNECTED'), record('other', 'Other', 'PENDING')],
+    });
 
-    expect(world.store.hold('acme', 'gone', 'removing')).toEqual({ ok: false, reason: 'This connection is not in the list.' });
-    expect(world.store.hold('acme', 'other', 'disconnecting')).toEqual({ ok: false, reason: 'Other is connecting. Try again when it has finished.' });
+    expect(world.store.hold('acme', 'gone', 'removing')).toEqual({
+      ok: false,
+      reason: 'This connection is not in the list.',
+    });
+    expect(world.store.hold('acme', 'other', 'disconnecting')).toEqual({
+      ok: false,
+      reason: 'Other is connecting. Try again when it has finished.',
+    });
 
     void world.store.connect('acme', 'main');
 
-    expect(world.store.hold('acme', 'main', 'disconnecting')).toEqual({ ok: false, reason: 'Main is connecting. Try again when it has finished.' });
+    expect(world.store.hold('acme', 'main', 'disconnecting')).toEqual({
+      ok: false,
+      reason: 'Main is connecting. Try again when it has finished.',
+    });
   });
 });
 
 describe('reload', () => {
-  it('asks the plugin\'s backend to load its connections and reads the list only after it has answered, and calls that overlap share one load', async () => {
-    const loads: Array<{ readonly plugin: string; readonly resolve: (value: unknown) => void }> = [];
-    const world = build({}, {
-      load: async (plugin) => {
-        const load = deferred<unknown>();
-        loads.push({ plugin, resolve: load.resolve });
-        return load.promise;
+  it("asks the plugin's backend to load its connections and reads the list only after it has answered, and calls that overlap share one load", async () => {
+    const loads: Array<{ readonly plugin: string; readonly resolve: (value: unknown) => void }> =
+      [];
+    const world = build(
+      {},
+      {
+        load: async (plugin) => {
+          const load = deferred<unknown>();
+          loads.push({ plugin, resolve: load.resolve });
+          return load.promise;
+        },
       },
-    });
+    );
     await loadedWith(world, { acme: [record('main', 'Main')] });
 
     const first = watch(world.store.reload('acme'));
@@ -1331,12 +1964,15 @@ describe('reload', () => {
     expect(keys(world)).toEqual(['acme/main', 'acme/new']);
   });
 
-  it('says the connections could not be read when the load failed, since the host clears the plugin\'s list for it, until a read lands that no failed load came before', async () => {
-    const world = build({}, {
-      load: async () => {
-        throw new Error('the plugin could not read its connections');
+  it("says the connections could not be read when the load failed, since the host clears the plugin's list for it, until a read lands that no failed load came before", async () => {
+    const world = build(
+      {},
+      {
+        load: async () => {
+          throw new Error('the plugin could not read its connections');
+        },
       },
-    });
+    );
     await loadedWith(world, { acme: [record('main', 'Main')] });
 
     const done = world.store.reload('acme');
@@ -1344,10 +1980,17 @@ describe('reload', () => {
     world.reads[1].resolve({});
     await done;
 
-    expect(world.store.getSnapshot()).toMatchObject({ loaded: true, failed: true, connections: [] });
+    expect(world.store.getSnapshot()).toMatchObject({
+      loaded: true,
+      failed: true,
+      connections: [],
+    });
 
     await loadedWith(world, { acme: [record('main', 'Main')] });
-    expect(world.store.getSnapshot()).toMatchObject({ failed: false, connections: [{ key: 'main' }] });
+    expect(world.store.getSnapshot()).toMatchObject({
+      failed: false,
+      connections: [{ key: 'main' }],
+    });
   });
 });
 
@@ -1355,10 +1998,18 @@ describe('a loss of health the host found', () => {
   it('lists a started connection the host says is not answering as not responding, by name and since when it was found, and as connected again when the host says so', async () => {
     const world = build();
     const found = '2026-12-07T14:32:10Z';
-    await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: found }] });
+    await loadedWith(world, {
+      acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: found }],
+    });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: silentSentence(undefined, Date.parse(found), 'The server refused the connection.'), since: Date.parse(found) });
-    expect(connection(world, 'acme', 'main')?.reason).toMatch(/^Does not answer since .*\d\d:\d\d\. The server refused the connection\.$/);
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'unreachable',
+      reason: silentSentence(undefined, Date.parse(found), 'The server refused the connection.'),
+      since: Date.parse(found),
+    });
+    expect(connection(world, 'acme', 'main')?.reason).toMatch(
+      /^Does not answer since .*\d\d:\d\d\. The server refused the connection\.$/,
+    );
 
     const again = world.store.refresh();
     world.reads[1].resolve({ acme: [record('main', 'Main')] });
@@ -1369,10 +2020,23 @@ describe('a loss of health the host found', () => {
 
   it('says a server that answered with an error as a connection that failed, not as a silent one', async () => {
     const world = build();
-    const failing = envelope({ type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' });
-    await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' }] });
+    const failing = envelope({
+      type: 'omniview:resource/provider',
+      title: 'Provider operation failed',
+      status: 502,
+      detail: 'The provider could not complete the operation.',
+      code: 'PROVIDER_ERROR',
+    });
+    await loadedWith(world, {
+      acme: [
+        { ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' },
+      ],
+    });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'No reason was given.' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({
+      state: 'failed',
+      reason: 'No reason was given.',
+    });
   });
 
   it('answers a start that met a connection the host had lost with what the list says of it', async () => {
@@ -1382,10 +2046,21 @@ describe('a loss of health the host found', () => {
     world.starts[0].resolve({ status: 'FAILED' });
     await flush();
 
-    world.reads[1].resolve({ acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: '2026-12-07T14:32:10Z' }] });
+    world.reads[1].resolve({
+      acme: [
+        {
+          ...record('main', 'Main', 'FAILED', NOT_RESPONDING),
+          readinessSince: '2026-12-07T14:32:10Z',
+        },
+      ],
+    });
     await flush();
 
-    expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unreachable', reason: expect.stringMatching(/^Does not answer since /) });
+    expect(outcome.value()).toMatchObject({
+      status: 'failed',
+      state: 'unreachable',
+      reason: expect.stringMatching(/^Does not answer since /),
+    });
   });
 
   it('asks nothing of the host on its own: the only reads are the ones events and verbs ask for', async () => {
@@ -1404,11 +2079,17 @@ describe('a start that no person pressed for', () => {
   const both = () => {
     const signIn = vi.fn(async () => ({ status: 'signed-in' as const }));
     const plain: Array<Deferred<StartStatus>> = [];
-    const world = build({}, { signIn, startUnasked: async () => {
-      const start = deferred<StartStatus>();
-      plain.push(start);
-      return start.promise;
-    } });
+    const world = build(
+      {},
+      {
+        signIn,
+        startUnasked: async () => {
+          const start = deferred<StartStatus>();
+          plain.push(start);
+          return start.promise;
+        },
+      },
+    );
     return { world, signIn, plain };
   };
 
@@ -1424,7 +2105,9 @@ describe('a start that no person pressed for', () => {
     await flush();
 
     expect(signIn).not.toHaveBeenCalled();
-    expect(world.starts, 'the person\'s start, which would end a hold, is not asked').toHaveLength(0);
+    expect(world.starts, "the person's start, which would end a hold, is not asked").toHaveLength(
+      0,
+    );
     expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unauthorized' });
   });
 
@@ -1451,7 +2134,13 @@ describe('a start that no person pressed for', () => {
 
     void world.store.startUnasked('acme', 'main');
     const pressed = watch(world.store.connect('acme', 'main'));
-    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    plain[0]?.reject({
+      type: 'omniview:cancelled',
+      title: 'Cancelled',
+      status: 499,
+      detail: 'The operation was cancelled.',
+      code: 'CANCELLED',
+    });
     await flush();
     world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
     await flush();
@@ -1467,7 +2156,13 @@ describe('a start that no person pressed for', () => {
 
     void world.store.startUnasked('acme', 'main');
     void world.store.connect('acme', 'main');
-    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    plain[0]?.reject({
+      type: 'omniview:cancelled',
+      title: 'Cancelled',
+      status: 499,
+      detail: 'The operation was cancelled.',
+      code: 'CANCELLED',
+    });
     await flush();
     world.reads[1].resolve({ acme: [record('main', 'Main', 'PENDING')] });
     await flush();
@@ -1479,7 +2174,9 @@ describe('a start that no person pressed for', () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
 
-    await expect(world.store.startUnasked('acme', 'main')).resolves.toMatchObject({ status: 'failed' });
+    await expect(world.store.startUnasked('acme', 'main')).resolves.toMatchObject({
+      status: 'failed',
+    });
     expect(world.starts).toHaveLength(0);
   });
 
@@ -1527,8 +2224,16 @@ describe('a start that needs a sign-in', () => {
   });
 
   it.each([
-    ['the connection has no sign-in the host can run', { status: 'unavailable' as const }, 'The connection needs you to sign in.'],
-    ['a person cancelled the sign-in', { status: 'cancelled' as const }, 'The connection needs you to sign in.'],
+    [
+      'the connection has no sign-in the host can run',
+      { status: 'unavailable' as const },
+      'The connection needs you to sign in.',
+    ],
+    [
+      'a person cancelled the sign-in',
+      { status: 'cancelled' as const },
+      'The connection needs you to sign in.',
+    ],
     [
       'the person did not approve it',
       { status: 'ended' as const, reason: 'The sign-in was denied.' },
@@ -1554,7 +2259,13 @@ describe('a start that needs a sign-in', () => {
     await loadedWith(world, { acme: [before] });
 
     const outcome = watch(world.store.connect('acme', 'main'));
-    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    world.starts[0].reject({
+      type: 'omniview:cancelled',
+      title: 'Cancelled',
+      status: 499,
+      detail: 'The operation was cancelled.',
+      code: 'CANCELLED',
+    });
     await flush();
     world.reads[1].resolve({ acme: [before] });
     await flush();
@@ -1562,17 +2273,27 @@ describe('a start that needs a sign-in', () => {
     expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
   });
 
-  it('says the failure where a cancelled start left the row a new one: the plugin\'s own cancel, or another window that started over and failed', async () => {
+  it("says the failure where a cancelled start left the row a new one: the plugin's own cancel, or another window that started over and failed", async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
 
     const outcome = watch(world.store.connect('acme', 'main'));
-    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    world.starts[0].reject({
+      type: 'omniview:cancelled',
+      title: 'Cancelled',
+      status: 499,
+      detail: 'The operation was cancelled.',
+      code: 'CANCELLED',
+    });
     await flush();
     world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', BROKEN)] });
     await flush();
 
-    expect(outcome.value()).toEqual({ status: 'failed', state: expect.any(String), reason: 'The plugin could not open it.' });
+    expect(outcome.value()).toEqual({
+      status: 'failed',
+      state: expect.any(String),
+      reason: 'The plugin could not open it.',
+    });
   });
 
   it('is not asked of a host that offers no sign-in', async () => {

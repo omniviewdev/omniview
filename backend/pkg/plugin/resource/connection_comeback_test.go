@@ -471,7 +471,7 @@ func TestAConnectionThatFailedToComeBackIsNotTriedAgain(t *testing.T) {
 func TestWhatAWindowShowsComesBackFirst(t *testing.T) {
 	ctrl := newTestController()
 	ctrl.comebacks.plugins = map[string]*comeback{comebackPlugin: {on: map[string]bool{"a": false, "b": true, "c": false, "d": true}}}
-	back, _, _ := ctrl.comingBack(comebackPlugin)
+	back, _, _ := ctrl.comingBack(comebackPlugin, &pluginState{})
 	var order []string
 	for _, one := range back {
 		order = append(order, one.id)

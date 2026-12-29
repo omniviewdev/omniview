@@ -225,8 +225,8 @@ func runtimeRequest(body string) auditgate.RuntimeRequest {
 	}
 }
 
-// The plugin service answers a local caller where nothing was wired to decide (localAccess in backend/pkg/plugin), so main has to say who may
-// install a plugin and reach a private registry.
+// Where nothing was wired to decide, the plugin service refuses the person's own window too (localAccess in backend/pkg/plugin), so main has to say
+// who may install a plugin and reach a private registry.
 func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
 	require.NoError(t, err)

@@ -68,6 +68,9 @@ type Controller interface {
 	// CountSessions is how many shells run on a connection, with no connection named how many run on those of the plugin, and with neither
 	// named how many terminals run in all.
 	CountSessions(pluginID, connectionID string) int
+	// CountBusySessions is how many of all terminals have more than a shell at its prompt. A shell inside a resource counts: the host does
+	// not see what runs in it.
+	CountBusySessions() int
 	// CloseSessionsOf closes every shell of a connection.
 	CloseSessionsOf(pluginID, connectionID string)
 	// SetMovedConnections says which connections reach another system now, for what a shell that ends is told. Set before the first shell.
@@ -543,11 +546,25 @@ func (c *controller) RunningTerminals() []terminal.Named {
 func (s *resourceShell) running() bool { return !s.created.IsZero() && s.lifetime.Err() == nil }
 
 func (c *controller) CountSessions(pluginID, connectionID string) int {
+	count := c.countResourceShells(pluginID, connectionID)
+	if pluginID == "" && connectionID == "" && c.terminalManager != nil {
+		count += c.terminalManager.CountRunning()
+	}
+	return count
+}
+
+func (c *controller) CountBusySessions() int {
+	count := c.countResourceShells("", "")
+	if c.terminalManager != nil {
+		count += c.terminalManager.CountBusy()
+	}
+	return count
+}
+
+// countResourceShells is the shells inside resources that CountSessions counts.
+func (c *controller) countResourceShells(pluginID, connectionID string) int {
 	all := pluginID == "" && connectionID == ""
 	count := 0
-	if all && c.terminalManager != nil {
-		count = c.terminalManager.CountRunning()
-	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, shell := range c.resourceShells {

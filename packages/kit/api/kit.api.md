@@ -1102,6 +1102,7 @@ export type DataViewState = {
     readonly title?: string | undefined;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
+    readonly busy?: boolean | undefined;
 } | {
     readonly kind: 'no-match';
     readonly title?: string | undefined;
@@ -1459,6 +1460,7 @@ export function EmptyBody(input: {
     readonly title: string;
     readonly hint?: string | undefined;
     readonly action?: FormAction | undefined;
+    readonly busy?: boolean | undefined;
 }): JSX.Element;
 
 // @public
@@ -1470,6 +1472,7 @@ export type EmptyStateProps = {
     readonly title: string;
     readonly hint?: string | undefined;
     readonly compact?: boolean | undefined;
+    readonly busy?: boolean | undefined;
     readonly action?: {
         readonly label: string;
         readonly icon?: IconName | undefined;

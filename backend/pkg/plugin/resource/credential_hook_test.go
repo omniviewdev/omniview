@@ -437,7 +437,7 @@ func TestTheCredentialHookRunsUnderTheRegistrationOfItsStartAndWithNoLockOfTheCo
 			try    func() bool
 			unlock func()
 		}{
-			{"profilesMu", h.ctrl.profilesMu.TryLock, h.ctrl.profilesMu.Unlock},
+			{"profiles", h.ctrl.profiles.plugin("p1").TryLock, h.ctrl.profiles.plugin("p1").Unlock},
 			{"lifecycleMu", h.ctrl.lifecycleMu.TryLock, h.ctrl.lifecycleMu.Unlock},
 			{"pluginsMu", h.ctrl.pluginsMu.TryLock, h.ctrl.pluginsMu.Unlock},
 			{"connsMu", h.ctrl.connsMu.TryLock, h.ctrl.connsMu.Unlock},
@@ -672,14 +672,14 @@ func TestTheCredentialSourcesAreRevokedBeforeTheOverlayOfAReplayIsApplied(t *tes
 	}
 }
 
-// The revoke runs under profilesMu, as the transaction that calls it does, and not under pluginsMu: it is the manager's own
+// The revoke runs under the profile lock, as the transaction that calls it does, and not under pluginsMu: it is the manager's own
 // registry that it touches, which is a leaf.
 func TestTheCredentialRevokeRunsUnderProfilesMuAndNotUnderPluginsMu(t *testing.T) {
 	h := newHookHarness(t, listedConnection("c1", "One", "https://one"))
 	var profilesHeld, pluginsFree bool
 	h.hook.revoke = func(string, []string) {
-		if h.ctrl.profilesMu.TryLock() {
-			h.ctrl.profilesMu.Unlock()
+		if h.ctrl.profiles.plugin("p1").TryLock() {
+			h.ctrl.profiles.plugin("p1").Unlock()
 		} else {
 			profilesHeld = true
 		}
@@ -692,7 +692,7 @@ func TestTheCredentialRevokeRunsUnderProfilesMuAndNotUnderPluginsMu(t *testing.T
 	_, err := h.ctrl.SaveConnectionProfile(testInvocationContext(), failurePlugin, listedConnection("c1", "One", "https://moved"), nil)
 
 	require.NoError(t, err)
-	require.True(t, profilesHeld, "the transaction holds profilesMu while it revokes")
+	require.True(t, profilesHeld, "the transaction holds the profile lock while it revokes")
 	require.True(t, pluginsFree, "and pluginsMu is free")
 }
 

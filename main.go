@@ -1195,8 +1195,8 @@ func main() {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
 	}, update.ActiveWorkLister(execController, logsController, networkerController, activityService, endings))
-	// macOS keeps what a quit asks about as it was: the operations and the unsaved changes.
-	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, runtime.GOOS != "darwin")
+	// A quit on macOS asks only where something runs.
+	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, runtime.GOOS == "darwin")
 	execController.SetMovedConnections(resourceController.MovedWords)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.

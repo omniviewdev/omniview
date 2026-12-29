@@ -353,6 +353,82 @@ describe('the visual store', () => {
     expect(store.get('res:pod#container/app')).toBeUndefined();
   });
 
+  it('keeps the visual of a key that is watched again before its unwatch left, with what the host told meanwhile', async () => {
+    const { host, tell } = fakeHost();
+    const store = new VisualStore(host);
+    host.watch.mockResolvedValueOnce({
+      bindings: [
+        ['res:pod', style(1)],
+        ['res:pod#container/app', style(2)],
+      ],
+    });
+    const release = store.watch('res:pod');
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    release();
+    tell({ epoch: 'e1', set: [['res:pod', style(3)]] });
+    const again = store.watch('res:pod');
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.unwatch).not.toHaveBeenCalled();
+    expect(host.watch).toHaveBeenCalledTimes(1);
+    expect(store.get('res:pod')?.id).toBe(3);
+    expect(store.get('res:pod#container/app')?.id).toBe(2);
+
+    again();
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(['res:pod']);
+    expect(store.get('res:pod')).toBeUndefined();
+    expect(store.get('res:pod#container/app')).toBeUndefined();
+  });
+
+  it('drops the visual of a key that left while the window reconnected', async () => {
+    const fake = fakeHost();
+    const store = new VisualStore(fake.host);
+    fake.host.watch.mockResolvedValueOnce({ bindings: [['res:pod', style(1)]] });
+    const release = store.watch('res:pod');
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    release();
+    fake.reconnect();
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(store.get('res:pod')).toBeUndefined();
+  });
+
+  it.each(['watch', 'view'])(
+    "clears a record's parts when its watch and its view both go, the %s first",
+    async (first) => {
+      const { host } = fakeHost();
+      const store = new VisualStore(host);
+      const unwatch = store.watch('res:pod');
+      store.hold('pod');
+      store.admit('pod', { self: style(1), parts: { 'container/app': style(2) } });
+      await settle();
+      vi.advanceTimersByTime(50);
+      store.admit('pod', { self: style(1), parts: { 'container/app': style(2) } });
+      await settle();
+      const leave = [
+        unwatch,
+        () => {
+          store.release('pod');
+        },
+      ];
+      for (const go of first === 'watch' ? leave : leave.reverse()) {
+        go();
+      }
+
+      vi.advanceTimersByTime(50);
+      await settle();
+      expect(store.get('res:pod')).toBeUndefined();
+      expect(store.get('res:pod#container/app')).toBeUndefined();
+    },
+  );
+
   it('asks nothing for a watch released before its batch left', async () => {
     const fake = fakeHost();
     const store = new VisualStore(fake.host);
@@ -373,7 +449,7 @@ describe('the visual store', () => {
     const logo = style(7, { src: '/_visuals/a.png', mode: 'image' });
     host.watch.mockResolvedValue({ bindings: [[key('redis'), logo]] });
     const read = vi.fn();
-    store.subscribe(key('redis'), read);
+    const unread = store.subscribe(key('redis'), read);
     const stop = store.watch(key('redis'));
     await settle();
     vi.advanceTimersByTime(50);
@@ -384,6 +460,7 @@ describe('the visual store', () => {
     expect(read).toHaveBeenCalledTimes(1);
 
     // Out of the list and back in: nothing is asked, and nothing blinks.
+    unread();
     stop();
     vi.advanceTimersByTime(50);
     await settle();
@@ -403,6 +480,103 @@ describe('the visual store', () => {
     await settle();
     expect(host.unwatch).toHaveBeenCalledExactlyOnceWith([key('redis')]);
     expect(store.get(key('redis'))).toBeUndefined();
+  });
+
+  it('watches a described thing that anybody reads, once however many read it, and asks nothing of one that left before the batch', async () => {
+    const { host } = fakeHost();
+    const store = new VisualStore(host);
+    const key = (name: string) => describedVisualKey('kubernetes', 'k8s:x/y', { kind: name });
+    host.watch.mockResolvedValue({ bindings: [[key('a'), style(7, { icon: 'box' })]] });
+    // Strict mode and a glyph that leaves and returns within a frame: subscribe, let go, subscribe.
+    store.subscribe(key('a'), vi.fn())();
+    const first = store.subscribe(key('a'), vi.fn());
+    const second = store.subscribe(key('a'), vi.fn());
+    store.subscribe(typeVisualKey('kubernetes', 'k8s:x/y'), vi.fn());
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.watch).toHaveBeenCalledExactlyOnceWith([key('a')]);
+    expect(store.get(key('a'))?.id).toBe(7);
+
+    first();
+    first();
+    second();
+    const again = store.subscribe(key('a'), vi.fn());
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.watch).toHaveBeenCalledTimes(1);
+    expect(host.unwatch).not.toHaveBeenCalled();
+    again();
+  });
+
+  it('lets the described things that nobody reads give their places to those the host had no room for', async () => {
+    const { host } = fakeHost();
+    const store = new VisualStore(host);
+    const key = (name: string) => describedVisualKey('kubernetes', 'k8s:x/y', { kind: name });
+    store.subscribe(key('gone'), vi.fn())();
+    store.subscribe(key('gone'), vi.fn())();
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    host.watch.mockResolvedValueOnce({ bindings: [], skipped: [key('new')] });
+    store.subscribe(key('new'), vi.fn());
+    vi.advanceTimersByTime(50);
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith([key('gone')]);
+    expect(host.watch).toHaveBeenLastCalledWith([key('new')]);
+  });
+
+  it.each(['answers', 'fails'])(
+    'sends a watch that needs freed places only once the unwatch %s',
+    async (how) => {
+      const { host } = fakeHost();
+      const store = new VisualStore(host);
+      const first = store.watch('res:a');
+      await settle();
+      vi.advanceTimersByTime(50);
+      await settle();
+      let finish: () => void = () => undefined;
+      host.unwatch.mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve, reject) => {
+            finish = how === 'answers' ? () => resolve(undefined) : () => reject(new Error('gone'));
+          }),
+      );
+      first();
+      store.watch('res:b');
+      vi.advanceTimersByTime(50);
+      await settle();
+      expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(['res:a']);
+      expect(host.watch).toHaveBeenCalledTimes(1);
+      finish();
+      await settle();
+      expect(host.watch).toHaveBeenLastCalledWith(['res:b']);
+    },
+  );
+
+  it('sends a waiting watch before it lets go of what left during the unwatch', async () => {
+    const { host } = fakeHost();
+    const store = new VisualStore(host);
+    const first = store.watch('res:a');
+    const second = store.watch('res:b');
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    const answer = Promise.withResolvers<undefined>();
+    // The host never answers the second one.
+    const never = Promise.withResolvers<undefined>();
+    host.unwatch.mockReturnValueOnce(answer.promise).mockReturnValueOnce(never.promise);
+    first();
+    vi.advanceTimersByTime(50);
+    await settle();
+    store.watch('res:new');
+    second();
+    answer.resolve(undefined);
+    await settle();
+    expect(host.unwatch).toHaveBeenLastCalledWith(['res:b']);
+    expect(host.watch).toHaveBeenLastCalledWith(['res:new']);
   });
 
   it('names a described thing by its facts alone, whatever their order', () => {
