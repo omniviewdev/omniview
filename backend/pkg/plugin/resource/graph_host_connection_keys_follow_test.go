@@ -59,7 +59,7 @@ func TestConnectionWriterFollowsAChangeOfTheListThatThePluginDidNotMakeByListing
 			events: 2, closed: true,
 		},
 		"a load that failed and emptied the list": {
-			change: func(rig *hostRig) { rig.ctrl.emptyConnections("acme", generationOf(rig)) },
+			change: func(rig *hostRig) { rig.ctrl.settleFailedList("acme", generationOf(rig), false, nil, nil) },
 			events: 2, closed: true,
 		},
 		"a connection that is retired": {

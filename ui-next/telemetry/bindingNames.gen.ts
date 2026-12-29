@@ -194,6 +194,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1701679938: '_desktop_service.ForSubject',
   1717300783: 'PluginManager.ListPluginUpdates',
   1737425188: '_resource_servicewrapper.ResolveSchema',
+  1746873912: '_resource_servicewrapper.ReadingConnections',
   1752598114: '_activity_frontendservice.ClearHistory',
   1756334367: '_metric_servicewrapper.GetMetricDefinitions',
   1762441314: '_logs_servicewrapper.CreateSession',

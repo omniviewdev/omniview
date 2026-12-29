@@ -3,7 +3,15 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { HostConnection } from '../connections';
 import { homePage } from './homePage';
-import { connection, connectionStore, hostConnections, pluginSource, readyEntry, type FakeHost, type FakePlugins } from './homeTesting';
+import {
+  connection,
+  connectionStore,
+  hostConnections,
+  pluginSource,
+  readyEntry,
+  type FakeHost,
+  type FakePlugins,
+} from './homeTesting';
 import { NoTabs } from '../pages/NoTabs';
 
 // Home as the window makes it (homePage.tsx): what it reads of the plugins and the connections, what a choice does, the menu of a row, the Retry, and what it tells a person who cannot see it. The tab's page and the empty window are one
@@ -26,18 +34,37 @@ type Mounted = {
 };
 
 /** What the window knows: `connections: null` is a window with no connection API; `menu: false` mounts no menu host. */
-type Options = { readonly connections?: readonly HostConnection[] | null; readonly loaded?: boolean; readonly failed?: boolean; readonly menu?: boolean };
+type Options = {
+  readonly connections?: readonly HostConnection[] | null;
+  readonly loaded?: boolean;
+  readonly failed?: boolean;
+  readonly menu?: boolean;
+  readonly reading?: readonly string[];
+};
 
 /** Home in the surface, over fake stores. */
 function mount(surface: Surface, options: Options = {}): Mounted {
   const plugins = pluginSource([acme, beta]);
-  const host = hostConnections(connectionStore(options.connections ?? STARTING, { loaded: options.loaded ?? true, failed: options.failed ?? false }));
+  const host = hostConnections(
+    connectionStore(options.connections ?? STARTING, {
+      loaded: options.loaded ?? true,
+      failed: options.failed ?? false,
+      reading: options.reading,
+    }),
+  );
   const openPlugin = vi.fn<(plugin: string, event: unknown) => void>();
   const connections = options.connections === null ? undefined : host;
   const { Page } = homePage;
   const content =
     surface === 'tab' ? (
-      <Page tabs={undefined as never} tabId="tab-1" plugins={plugins} onRetry={vi.fn()} openPlugin={openPlugin} connections={connections} />
+      <Page
+        tabs={undefined as never}
+        tabId="tab-1"
+        plugins={plugins}
+        onRetry={vi.fn()}
+        openPlugin={openPlugin}
+        connections={connections}
+      />
     ) : (
       <NoTabs
         plugins={plugins}
@@ -53,8 +80,11 @@ function mount(surface: Surface, options: Options = {}): Mounted {
 
 const connections = () => screen.getByRole('region', { name: 'Connections' });
 const recent = () => screen.getByRole('region', { name: 'Recent' });
-const rowsOf = (region: HTMLElement): HTMLElement[] => [...region.querySelectorAll<HTMLElement>('[data-home-part="connection"]')];
-const nameOf = (row: HTMLElement): string | null | undefined => row.querySelector('[data-ov-clip]')?.textContent;
+const rowsOf = (region: HTMLElement): HTMLElement[] => [
+  ...region.querySelectorAll<HTMLElement>('[data-home-part="connection"]'),
+];
+const nameOf = (row: HTMLElement): string | null | undefined =>
+  row.querySelector('[data-ov-clip]')?.textContent;
 /** The row of the connection called `name`, in `region` (the whole page by default): by its name, so that a test of what a row does does not depend on what else the row says. */
 const row = (name: string, region: HTMLElement = document.body): HTMLElement => {
   const found = rowsOf(region).find((each) => nameOf(each) === name);
@@ -65,7 +95,8 @@ const row = (name: string, region: HTMLElement = document.body): HTMLElement => 
   return found;
 };
 
-const announced = (): string => document.querySelector('[data-home-part="announcement"]')?.textContent ?? '';
+const announced = (): string =>
+  document.querySelector('[data-home-part="announcement"]')?.textContent ?? '';
 const menu = (name: string) => screen.queryByRole('menu', { name });
 const item = (name: string) => screen.getByRole('menuitem', { name });
 const focus = (element: HTMLElement) => {
@@ -74,7 +105,8 @@ const focus = (element: HTMLElement) => {
   });
 };
 
-const rightClick = (element: Element) => fireEvent.contextMenu(element, { button: 2, clientX: 30, clientY: 40 });
+const rightClick = (element: Element) =>
+  fireEvent.contextMenu(element, { button: 2, clientX: 30, clientY: 40 });
 
 let shown: HTMLStyleElement;
 
@@ -93,7 +125,11 @@ afterEach(() => {
 });
 
 describe('one component for the tab and for the empty window', () => {
-  const column = (name: string): string => (document.querySelector(`[data-home-part="${name}"]`)?.outerHTML ?? '').replace(/ data-ov-menu="[^"]*"/g, '');
+  const column = (name: string): string =>
+    (document.querySelector(`[data-home-part="${name}"]`)?.outerHTML ?? '').replace(
+      / data-ov-menu="[^"]*"/g,
+      '',
+    );
   /** What the two columns of the page hold. The ids that the menu's hook makes for each mounted component are left out: they say nothing of what is drawn. */
   const drawn = (): string[] => [column('main'), column('side')];
 
@@ -108,7 +144,12 @@ describe('one component for the tab and for the empty window', () => {
       return columns;
     };
 
-    for (const state of [{}, { failed: true }, { loaded: false, connections: [] }, { connections: null }] as const) {
+    for (const state of [
+      {},
+      { failed: true },
+      { loaded: false, connections: [] },
+      { connections: null },
+    ] as const) {
       const tab = drawnWith('tab', state);
       expect(tab[0], 'the plugins').toContain('Plugins you can open');
       expect(drawnWith('window', state)).toEqual(tab);
@@ -126,28 +167,55 @@ describe('one component for the tab and for the empty window', () => {
 });
 
 describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
-  it('lists the connections of every plugin that contributes, by name, with the plugin\'s own text under it and the state each is in, and follows the store', () => {
+  it("lists the connections of every plugin that contributes, by name, with the plugin's own text under it and the state each is in, and follows the store", () => {
     const { host } = mount(surface);
 
-    expect(rowsOf(connections()).map((each) => each.textContent)).toEqual(['staging managed · north-1 Connected', 'production Connected', 'sandbox Disconnected']);
-    expect(rowsOf(connections()).map((each) => each.getAttribute('data-home-plugin'))).toEqual(['acme', 'acme', 'beta']);
+    expect(rowsOf(connections()).map((each) => each.textContent)).toEqual([
+      'staging managed · north-1 Connected',
+      'production Connected',
+      'sandbox Disconnected',
+    ]);
+    expect(rowsOf(connections()).map((each) => each.getAttribute('data-home-plugin'))).toEqual([
+      'acme',
+      'acme',
+      'beta',
+    ]);
 
     act(() => {
-      host.store.set({ connections: [...STARTING.slice(0, 1), connection('acme', 'a2', 'production', 'unauthorized', { reason: 'The connection needs you to sign in.' }), ...STARTING.slice(2)] });
+      host.store.set({
+        connections: [
+          ...STARTING.slice(0, 1),
+          connection('acme', 'a2', 'production', 'unauthorized', {
+            reason: 'The connection needs you to sign in.',
+          }),
+          ...STARTING.slice(2),
+        ],
+      });
     });
 
-    expect(rowsOf(connections()).map((each) => each.textContent)).toEqual(['staging managed · north-1 Connected', 'production The connection needs you to sign in. Needs sign-in', 'sandbox Disconnected']);
+    expect(rowsOf(connections()).map((each) => each.textContent)).toEqual([
+      'staging managed · north-1 Connected',
+      'production The connection needs you to sign in. Needs sign-in',
+      'sandbox Disconnected',
+    ]);
   });
 
   it('lists a plugin that arrives later with its connections, where the rail puts it', () => {
-    const { plugins } = mount(surface, { connections: [...STARTING, connection('gamma', 'g1', 'elsewhere')] });
+    const { plugins } = mount(surface, {
+      connections: [...STARTING, connection('gamma', 'g1', 'elsewhere')],
+    });
     expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'sandbox']);
 
     act(() => {
       plugins.set([acme, readyEntry('gamma', 'Gamma', { order: 1.5 }), beta]);
     });
 
-    expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'elsewhere', 'sandbox']);
+    expect(rowsOf(connections()).map(nameOf)).toEqual([
+      'staging',
+      'production',
+      'elsewhere',
+      'sandbox',
+    ]);
   });
 
   it('draws no connections for a window that has no connection API, and says nothing of them', () => {
@@ -158,7 +226,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(screen.queryByText('Reading connections…')).toBeNull();
   });
 
-  it('opens a connection through the window\'s actions: its plugin, its key, from Home, and the disposition the click chose', () => {
+  it("opens a connection through the window's actions: its plugin, its key, from Home, and the disposition the click chose", () => {
     const { host } = mount(surface);
 
     fireEvent.click(row('staging'));
@@ -173,7 +241,12 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
   });
 
   it('opens nothing, and starts nothing, for a connection that is connecting: its row says so and a press on it does nothing', () => {
-    const { host } = mount(surface, { connections: [connection('acme', 'a1', 'staging', 'connecting'), connection('acme', 'a2', 'production')] });
+    const { host } = mount(surface, {
+      connections: [
+        connection('acme', 'a1', 'staging', 'connecting'),
+        connection('acme', 'a2', 'production'),
+      ],
+    });
 
     fireEvent.click(row('staging'));
 
@@ -184,14 +257,18 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
   it('opens a plugin through the window', () => {
     const { openPlugin } = mount(surface);
 
-    fireEvent.click(within(screen.getByRole('region', { name: 'Plugins you can open' })).getByRole('button', { name: 'Beta' }));
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Plugins you can open' })).getByRole('button', {
+        name: 'Beta',
+      }),
+    );
 
     expect(openPlugin).toHaveBeenCalledTimes(1);
     expect(openPlugin.mock.calls[0]?.[0]).toBe('beta');
   });
 
   describe('Recent', () => {
-    it('lists the connections the window used last, most recent first, above the others and not among them, and follows the window\'s uses', () => {
+    it("lists the connections the window used last, most recent first, above the others and not among them, and follows the window's uses", () => {
       const { host } = mount(surface);
       expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull();
 
@@ -207,7 +284,11 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(rowsOf(recent()).map(nameOf)).toEqual(['sandbox', 'production']);
       expect(rowsOf(connections()).map(nameOf)).toEqual(['staging']);
       // The plugin's name stands over the list as before: the person has the connections of two plugins, whatever Recent took.
-      expect(within(connections()).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Acme']);
+      expect(
+        within(connections())
+          .getAllByRole('heading', { level: 3 })
+          .map((heading) => heading.textContent),
+      ).toEqual(['Acme']);
     });
 
     it('skips a use of a connection that is not listed any more, and shows it again when it is', () => {
@@ -226,7 +307,9 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     });
 
     it('shows five connections at the most', () => {
-      const six = Array.from({ length: 6 }, (_, at) => connection('acme', `k${String(at)}`, `connection ${String(at)}`));
+      const six = Array.from({ length: 6 }, (_, at) =>
+        connection('acme', `k${String(at)}`, `connection ${String(at)}`),
+      );
       const { host } = mount(surface, { connections: six });
 
       act(() => {
@@ -235,7 +318,13 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         }
       });
 
-      expect(rowsOf(recent()).map(nameOf)).toEqual(['connection 5', 'connection 4', 'connection 3', 'connection 2', 'connection 1']);
+      expect(rowsOf(recent()).map(nameOf)).toEqual([
+        'connection 5',
+        'connection 4',
+        'connection 3',
+        'connection 2',
+        'connection 1',
+      ]);
       expect(rowsOf(connections()).map(nameOf)).toEqual(['connection 0']);
     });
   });
@@ -264,6 +353,29 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     });
   });
 
+  describe('a plugin that is still reading its connections', () => {
+    it('is said to be read beside the rows of the others, until its list comes', () => {
+      const { host } = mount(surface, { connections: STARTING, reading: ['globex'] });
+      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      expect(rowsOf(connections())).toHaveLength(3);
+      // One plugin that does not answer keeps nobody waiting for the page: it is not busy, and its keyboard entry is not held.
+      expect(connections()).not.toHaveAttribute('aria-busy');
+      expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
+
+      act(() => {
+        host.store.set({ reading: undefined });
+      });
+
+      expect(screen.queryByText('Reading connections…')).toBeNull();
+    });
+
+    it('is said to be read also where there is no row yet, without holding the page', () => {
+      mount(surface, { connections: [], reading: ['globex'] });
+      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
+    });
+  });
+
   describe('the menu of a row', () => {
     it('opens on a right click, with Open, Open in new tab and Copy name, named after the connection', () => {
       mount(surface);
@@ -271,7 +383,9 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       rightClick(row('staging'));
 
       expect(menu('staging actions')).toBeInTheDocument();
-      expect(screen.getAllByRole('menuitem').map((each) => each.getAttribute('aria-label'))).toEqual(['Open', 'Open in new tab', 'Copy name']);
+      expect(
+        screen.getAllByRole('menuitem').map((each) => each.getAttribute('aria-label')),
+      ).toEqual(['Open', 'Open in new tab', 'Copy name']);
     });
 
     it('opens on the Menu key and on Shift+F10 with the focus on the row, and gives the focus back to the row when it closes', () => {
@@ -306,7 +420,10 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
 
       fireEvent.click(item('Open'));
 
-      expect(host.go).toHaveBeenCalledExactlyOnceWith('acme', 'a2', { how: 'smart', source: 'home' });
+      expect(host.go).toHaveBeenCalledExactlyOnceWith('acme', 'a2', {
+        how: 'smart',
+        source: 'home',
+      });
       expect(screen.queryByRole('menu')).toBeNull();
     });
 
@@ -319,14 +436,19 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(host.go).toHaveBeenCalledExactlyOnceWith('beta', 'b1', { how: 'new', source: 'home' });
     });
 
-    it('is of the record that was pointed at, not of the row\'s place: two plugins that use one key are two connections', () => {
-      const { host } = mount(surface, { connections: [connection('acme', 'same', 'north'), connection('beta', 'same', 'north')] });
+    it("is of the record that was pointed at, not of the row's place: two plugins that use one key are two connections", () => {
+      const { host } = mount(surface, {
+        connections: [connection('acme', 'same', 'north'), connection('beta', 'same', 'north')],
+      });
       const [, second] = rowsOf(connections());
       rightClick(second);
 
       fireEvent.click(item('Open'));
 
-      expect(host.go).toHaveBeenCalledExactlyOnceWith('beta', 'same', { how: 'smart', source: 'home' });
+      expect(host.go).toHaveBeenCalledExactlyOnceWith('beta', 'same', {
+        how: 'smart',
+        source: 'home',
+      });
     });
 
     it('Copy name puts the name on the clipboard and says Copied <name> politely, and says it again when it is told again', async () => {
@@ -357,7 +479,10 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     });
 
     it('does not say Copied when the clipboard refused: it says it could not copy', async () => {
-      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) } });
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        clipboard: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) },
+      });
       mount(surface);
 
       rightClick(row('staging'));
@@ -366,16 +491,24 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         await Promise.resolve();
       });
 
-      expect(announced()).toBe('Couldn\'t copy the name. The clipboard isn\'t available here.');
+      expect(announced()).toBe("Couldn't copy the name. The clipboard isn't available here.");
     });
 
     it('refuses Open and Open in new tab on a connection that is connecting, with the reason on the items, and still copies the name', () => {
-      const { host } = mount(surface, { connections: [connection('acme', 'a1', 'staging', 'connecting'), connection('acme', 'a2', 'production')] });
+      const { host } = mount(surface, {
+        connections: [
+          connection('acme', 'a1', 'staging', 'connecting'),
+          connection('acme', 'a2', 'production'),
+        ],
+      });
       rightClick(row('staging'));
 
       for (const name of ['Open', 'Open in new tab']) {
         expect(item(name)).toHaveAttribute('aria-disabled', 'true');
-        expect(item(name)).toHaveAttribute('data-ov-tip', 'This connection is still connecting. Open it when it has connected.');
+        expect(item(name)).toHaveAttribute(
+          'data-ov-tip',
+          'This connection is still connecting. Open it when it has connected.',
+        );
         fireEvent.click(item(name));
       }
 
@@ -384,13 +517,23 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     });
 
     it('offers Open again for the connection that has connected since: the items are made when the menu opens', () => {
-      const { host } = mount(surface, { connections: [connection('acme', 'a1', 'staging', 'connecting'), connection('acme', 'a2', 'production')] });
+      const { host } = mount(surface, {
+        connections: [
+          connection('acme', 'a1', 'staging', 'connecting'),
+          connection('acme', 'a2', 'production'),
+        ],
+      });
       rightClick(row('staging'));
       expect(item('Open')).toHaveAttribute('aria-disabled', 'true');
       fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
       act(() => {
-        host.store.set({ connections: [connection('acme', 'a1', 'staging', 'connected'), connection('acme', 'a2', 'production')] });
+        host.store.set({
+          connections: [
+            connection('acme', 'a1', 'staging', 'connected'),
+            connection('acme', 'a2', 'production'),
+          ],
+        });
       });
       rightClick(row('staging'));
 
@@ -403,7 +546,13 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(menu('production actions')).toBeInTheDocument();
 
       act(() => {
-        host.store.set({ connections: [STARTING[0], connection('acme', 'a2', 'production', 'connecting'), STARTING[2]] });
+        host.store.set({
+          connections: [
+            STARTING[0],
+            connection('acme', 'a2', 'production', 'connecting'),
+            STARTING[2],
+          ],
+        });
       });
 
       expect(screen.queryByRole('menu')).toBeNull();
@@ -414,7 +563,14 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       rightClick(row('production'));
 
       act(() => {
-        host.store.set({ connections: [connection('acme', 'a1', 'staging', 'unauthorized', { reason: 'The connection needs you to sign in.' }), ...STARTING.slice(1)] });
+        host.store.set({
+          connections: [
+            connection('acme', 'a1', 'staging', 'unauthorized', {
+              reason: 'The connection needs you to sign in.',
+            }),
+            ...STARTING.slice(1),
+          ],
+        });
       });
 
       expect(menu('production actions')).toBeInTheDocument();
@@ -427,7 +583,13 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       const before = rowsOf(connections());
 
       act(() => {
-        host.store.set({ connections: [STARTING[0], connection('acme', 'a2', 'production', 'failed', { reason: 'It did not start.' }), STARTING[2]] });
+        host.store.set({
+          connections: [
+            STARTING[0],
+            connection('acme', 'a2', 'production', 'failed', { reason: 'It did not start.' }),
+            STARTING[2],
+          ],
+        });
       });
 
       const after = rowsOf(connections());
