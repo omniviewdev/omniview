@@ -4,6 +4,7 @@ import {
   effectiveSession,
   identifier,
   own,
+  paneGroupOf,
   patch,
   refuse,
   sessionVisible,
@@ -54,6 +55,48 @@ const slot = (number: number): PaneId => `p${String(number)}`;
 
 /** The group of a tool, when it has one. */
 const groupOf = (state: PanelState, tool: ToolId): PaneGroup | undefined => own(state.panes, tool);
+
+/**
+ * Shows two tools side by side, the session each is on, with the keyboard where it was. Refused while one of them has no session to show, or shows panes of its own.
+ */
+export function showBeside(state: PanelState, first: ToolId, second: ToolId): Step<PanelResult> {
+  if (
+    first === second ||
+    own(state.panes, first) !== undefined ||
+    own(state.panes, second) !== undefined ||
+    effectiveSession(state, first) === null ||
+    effectiveSession(state, second) === null
+  ) {
+    return refuse(
+      state,
+      'missing',
+      'Two tools side by side are two, each with a session and no panes of its own.',
+    );
+  }
+
+  const tool = state.tool === second ? second : first;
+  return {
+    state: settle(
+      patch(state, {
+        open: true,
+        tool,
+        pair: Object.freeze({
+          tools: Object.freeze([first, second] as const),
+          share: 0.5,
+          active: tool,
+        }),
+      }),
+    ),
+    result: DONE,
+  };
+}
+
+/** Ends the pair: `tool` stands alone. */
+export function showAlone(state: PanelState, tool: ToolId): Step<PanelResult> {
+  return state.pair?.tools.includes(tool) === true
+    ? { state: settle(patch(state, { pair: null, tool })), result: DONE }
+    : unchanged(state);
+}
 
 /**
  * Opens a NEW session in a new pane beside the active one. The session is made here, with the id the model gives it (or one the caller gives that nobody has: a session that exists is `taken`, so a split is never
@@ -131,6 +174,7 @@ export function splitPane(
   const next = patch(opened.state, {
     open: true,
     tool: id,
+    pair: opened.state.pair?.tools.includes(id) === true ? null : opened.state.pair,
     active: Object.freeze({ ...opened.state.active, [id]: made }),
     panes: Object.freeze({
       ...opened.state.panes,
@@ -148,7 +192,7 @@ export function splitPane(
 
 /** Makes a pane the tool's active one: its session is the tool's session. A pane whose session is hidden cannot be active. The same pane changes nothing. */
 export function focusPane(state: PanelState, tool: ToolId, pane: PaneId): Step<PanelResult> {
-  const group = groupOf(state, tool);
+  const group = paneGroupOf(state, tool);
   const found = group?.panes.find((one) => one.id === pane);
   const session = found === undefined ? undefined : own(state.sessions, found.session);
   if (
@@ -160,8 +204,15 @@ export function focusPane(state: PanelState, tool: ToolId, pane: PaneId): Step<P
     return refuse(state, 'missing', `There is no pane ${pane} in ${tool}.`);
   }
 
-  if (group.active === pane && own(state.active, tool) === found.session) {
+  if (group.active === pane && own(state.active, session.tool) === found.session) {
     return unchanged(state);
+  }
+
+  if (state.pair !== null && own(state.panes, tool) === undefined) {
+    return {
+      state: settle(patch(state, { pair: Object.freeze({ ...state.pair, active: pane }) })),
+      result: DONE,
+    };
   }
 
   const next = patch(state, {
@@ -185,10 +236,10 @@ function sized(
     );
   }
 
-  const group = groupOf(state, tool);
+  const group = paneGroupOf(state, tool);
   return group === undefined
     ? refuse(state, 'missing', `${tool} shows one session: it has no panes.`)
-    : { group, min: minRatio(extent, group.panes.length) };
+    : { group, min: minRatio(extent, group.panes.length, group.min) };
 }
 
 const withShares = (
@@ -200,12 +251,17 @@ const withShares = (
   sameShares(ratios, group.ratios)
     ? unchanged(state)
     : {
-        state: patch(state, {
-          panes: Object.freeze({
-            ...state.panes,
-            [tool]: Object.freeze({ ...group, ratios: Object.freeze(ratios) }),
-          }),
-        }),
+        state: patch(
+          state,
+          state.pair !== null && own(state.panes, tool) === undefined
+            ? { pair: Object.freeze({ ...state.pair, share: ratios[0] }) }
+            : {
+                panes: Object.freeze({
+                  ...state.panes,
+                  [tool]: Object.freeze({ ...group, ratios: Object.freeze(ratios) }),
+                }),
+              },
+        ),
         result: DONE,
       };
 

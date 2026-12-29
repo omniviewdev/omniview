@@ -1,6 +1,6 @@
 // The Terminal tool (T1, T2a): the real host's window with no plugin and a synthetic shell behind the real exec feed (ui-next/shell/probes/terminal-fixture.tsx, which invents only the far end: the host's exec bindings, with the host's
 // credit flow control, its ordered input calls, its typed end, its busy fact and its typed refusals), in a production build of the fixture (the measurements) and a development one (React's Profiler counts commits there), against the
-// mock's own terminal body (ui-next/shell/probes/mock-terminal.json, measured by mock-terminal-measure.mjs) within 1 px.
+// reference (ui-next/shell/probes/terminal-reference.json, what the probe read when a person looked at its pictures) within 1 px.
 //
 // THE PROBE IS TWO UNITS. The whole probe took 238 s on the runner (head 8c54c3a7: the laptop's 206 s), and no unit may pass half a shard (216 s), so it runs in two parts that cover every section once (`PART=` in terminal-probe.mjs, which
 // refuses to start when a section is in neither part or in both): `terminal` is PART=view, the sections of the page (the rectangles, the words, the tab named by the shell, how a process ended, a refused start, the keys, the close
@@ -20,7 +20,7 @@
 export const units = [
   {
     id: 'terminal',
-    name: 'Probe the Terminal tool against the pinned mock reference',
+    name: 'Probe the Terminal tool against its pinned reference',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40', PART: 'view', REPORT: '$RUNNER_TEMP/terminal-probe.json' },
     seconds: 220,

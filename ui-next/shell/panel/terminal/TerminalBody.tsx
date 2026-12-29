@@ -6,8 +6,9 @@ import { focusIsFree } from '../bodyFocus';
 import { copyToClipboard } from '../logs/clipboard';
 import { useOptionalPanel } from '../context';
 import { PRESS } from '../linkPress';
+import { useBesideEntry } from '../Beside';
 import { useOtherPage } from '../SessionPlace';
-import { PanelEmpty } from '../PanelEmpty';
+import { GoneSession } from '../SessionRow';
 import { useStatusSeat } from '../status';
 import { usePaneRoom, usePaneSeat } from '../panes/room';
 import { useMaybeRenaming } from '../renaming';
@@ -202,7 +203,9 @@ export function TerminalBody({
         : session.cause === UNREAD_CAUSE
           ? TERMINAL_UNREAD
           : TERMINAL_GONE;
-    return <PanelEmpty icon={TERMINAL_ICON} title={said.title} hint={said.hint} />;
+    return (
+      <GoneSession session={session} icon={TERMINAL_ICON} title={said.title} hint={said.hint} />
+    );
   }
 
   const takeBack = () => {
@@ -610,6 +613,7 @@ function TerminalView({
       panel?.linkOf(route).open(PRESS);
     }
   };
+  const besideEntry = useBesideEntry(session.id);
   const menu = useTerminalMenu({
     mend: takeable
       ? { label: 'Take it back', run: takeBack }
@@ -617,6 +621,15 @@ function TerminalView({
         ? { label: 'Restart', run: restartNow }
         : undefined,
     show: shows === undefined ? undefined : { label: `Show ${shows}`, run: showPage },
+    beside:
+      besideEntry === undefined
+        ? undefined
+        : {
+            label: besideEntry.label,
+            ...(besideEntry.reason === undefined
+              ? { run: besideEntry.run }
+              : { reason: besideEntry.reason }),
+          },
     rename:
       renaming === null
         ? undefined

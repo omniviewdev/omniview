@@ -13,6 +13,7 @@ import {
   visibleSessions,
   type Step,
   groupOf,
+  onTool,
 } from './state';
 import { paneKey } from './sidebarPanes';
 import {
@@ -54,11 +55,15 @@ export function show(state: PanelState, options: ShowOptions = {}): Step<PanelRe
       : state.open
         ? state.tool
         : (state.tool ?? effectiveTool(state));
-  if (state.open && tool === state.tool) {
+  const on = tool === null ? { tool, pair: state.pair } : onTool(state, tool);
+  if (state.open && tool === state.tool && (named === undefined || on.pair === state.pair)) {
     return unchanged(state);
   }
 
-  return { state: settle(patch(state, { open: true, tool })), result: DONE };
+  return {
+    state: settle(patch(state, { open: true, ...(named === undefined ? { tool } : on) })),
+    result: DONE,
+  };
 }
 
 export function hide(state: PanelState): Step<PanelResult> {
@@ -209,11 +214,12 @@ export function activateTool(state: PanelState, id: ToolId): Step<PanelResult> {
     return refuse(state, 'missing', `There is no tool ${id}.`);
   }
 
-  if (state.tool === id && effectiveTool(state) === id) {
+  const on = onTool(state, id);
+  if (state.tool === id && effectiveTool(state) === id && on.pair === state.pair) {
     return unchanged(state);
   }
 
-  return { state: settle(patch(state, { tool: id })), result: DONE };
+  return { state: settle(patch(state, on)), result: DONE };
 }
 
 /** Chooses a session: its tool comes on screen and it is its tool's session. A session that is hidden, or not there, is refused. It does not open the panel. */
@@ -223,16 +229,18 @@ export function activateSession(state: PanelState, id: SessionId): Step<PanelRes
     return refuse(state, 'missing', `There is no session ${id}.`);
   }
 
-  if (state.tool === session.tool && own(state.active, session.tool) === id) {
+  const on = onTool(state, session.tool);
+  if (
+    state.tool === session.tool &&
+    own(state.active, session.tool) === id &&
+    on.pair === state.pair
+  ) {
     return unchanged(state);
   }
 
   return {
     state: settle(
-      patch(state, {
-        tool: session.tool,
-        active: Object.freeze({ ...state.active, [session.tool]: id }),
-      }),
+      patch(state, { ...on, active: Object.freeze({ ...state.active, [session.tool]: id }) }),
     ),
     result: DONE,
   };
@@ -253,7 +261,13 @@ export function revealSession(state: PanelState, id: SessionId): Step<PanelResul
     return refuse(state, 'missing', `There is no session ${id}.`);
   }
 
-  if (state.open && state.tool === session.tool && own(state.active, session.tool) === id) {
+  const on = onTool(state, session.tool);
+  if (
+    state.open &&
+    state.tool === session.tool &&
+    own(state.active, session.tool) === id &&
+    on.pair === state.pair
+  ) {
     return unchanged(state);
   }
 
@@ -261,7 +275,7 @@ export function revealSession(state: PanelState, id: SessionId): Step<PanelResul
     state: settle(
       patch(state, {
         open: true,
-        tool: session.tool,
+        ...on,
         active: Object.freeze({ ...state.active, [session.tool]: id }),
       }),
     ),

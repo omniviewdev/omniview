@@ -13,6 +13,7 @@ import {
   shownOf,
   visibleSessions,
   visibleTools,
+  paneGroupOf,
 } from './state';
 import type {
   PaneLayout,
@@ -282,7 +283,11 @@ function layoutOf(state: PanelState, tool: ToolId): PaneLayout | null {
     return null;
   }
 
-  const group = own(state.panes, tool);
+  const group = paneGroupOf(state, tool);
+  if (group !== undefined && own(state.panes, tool) === undefined) {
+    return group;
+  }
+
   const visible =
     group === undefined
       ? []
@@ -471,8 +476,8 @@ export function createSelectors(): Selectors {
       // Every pane of the shown tool's group is on screen with it: one lookup in the group, not a layout built for each body.
       const session = own(state.sessions, id);
       return (
-        session?.tool === shown.tool &&
-        own(state.panes, shown.tool)?.panes.some((pane) => pane.session === id) === true &&
+        session !== undefined &&
+        paneGroupOf(state, shown.tool)?.panes.some((pane) => pane.session === id) === true &&
         sessionVisible(state, session)
       );
     },

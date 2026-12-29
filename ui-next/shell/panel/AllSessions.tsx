@@ -6,9 +6,9 @@ import { connectionGroup } from '../core/tabs/context';
 import { normaliseIdentity } from '../core/tabs/subject';
 import { Plate } from '../Plate';
 import { StripList, StripRows, type StripRow } from '../StripList';
+import { closeSessions, focusAfterClose } from './afterClose';
 import { askBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
-import { focusTab } from './focus';
 import { usePanelSelector, useSessionIds } from './hooks';
 import { SessionLead } from './SessionLead';
 import { useEnvironment } from './SessionPlace';
@@ -119,19 +119,15 @@ function Rows({
           <Button
             size="compact"
             onClick={() => {
-              for (const id of over) {
-                store.closeSession(id);
-              }
-
+              closeSessions(store, tool, over);
               onDone();
               // The list gives the keyboard back to its button, which goes when every tab has room.
               requestAnimationFrame(() => {
-                const stays = store.selectors.activeSession(store.getSnapshot(), tool);
-                if (stays === null) {
-                  focusTab('panelTools', tool);
-                } else {
-                  focusTab('sessionTabs', stays);
-                }
+                focusAfterClose(
+                  store,
+                  tool,
+                  store.selectors.activeSession(store.getSnapshot(), tool),
+                );
               });
             }}
           >

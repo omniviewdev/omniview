@@ -1,7 +1,9 @@
-import { useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useRef, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { HOST, type Session } from '../core/panel';
+import { BesideButtons } from './Beside';
+import { PanelEmpty } from './PanelEmpty';
 import { useOptionalPanel } from './context';
-import { SessionPlace } from './SessionPlace';
+import { SessionPlace, useOtherPage } from './SessionPlace';
 import { useGiveWay } from './useGiveWay';
 import styles from './SessionRow.module.css';
 
@@ -65,6 +67,27 @@ export function SessionRow({ session, other, part, children }: Props) {
         home={home ? 'This computer' : undefined}
       />
       {children(step)}
+    </div>
+  );
+}
+
+/** A session that has nothing to show, a log or a terminal of the last run: its row stays, with whose it is and the way out of a pair, and says why under it. */
+export function GoneSession({
+  session,
+  ...said
+}: { readonly session: Session } & ComponentProps<typeof PanelEmpty>) {
+  const other = useOtherPage(session.context);
+  return (
+    <div className={styles.gone}>
+      <SessionRow session={session} other={other} part="goneRow">
+        {() => (
+          <>
+            <span className={styles.rest} />
+            <BesideButtons id={session.id} />
+          </>
+        )}
+      </SessionRow>
+      <PanelEmpty {...said} />
     </div>
   );
 }

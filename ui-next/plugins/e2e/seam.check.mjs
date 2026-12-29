@@ -9873,7 +9873,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     return { name, text, badge };
   };
   const select = async (id) => {
-    await toolTab(id).click();
+    await chooseTool(page, id);
     await waitUntil(
       `the tool ${id} to be on screen`,
       async () => (await toolTab(id).getAttribute('aria-selected')) === 'true',
@@ -21052,9 +21052,10 @@ async function checkTerminalFindMenu(page, base, engine) {
       'Open link',
       'Rename session…',
       'Split terminal',
+      'Show a log beside',
       'New terminal here',
     ],
-    `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link, Rename session, Split terminal and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,
+    `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link, Rename session, Split terminal, Show a log beside and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,
   );
   assert.ok(
     commandItems.length === 0 ||
@@ -26705,6 +26706,12 @@ async function checkSignals(browser, engine, binary, work) {
  * header menu and the board's header and card menus show the contributor's items after the owner's for the facts they publish, a choice of the last item of a row's menu opens the tool, and the contributor uninstalled with a row's menu open closes it and leaves the owner's items. Then the commands (EX8: the tasks list, held and released by the check). Last, the contributor is installed again as a build with no backend at all, and the host tells it so, in its tab and in Problems (EX9). Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`asserting`; EXTENSIONS_CONTROLS).
  * THE SWITCHES (EX5a): a person turns every extension off and on, and one offer off, through the host's settings (`extensions.enabled`, `extensions.disabled`); the window follows within a moment, in the same document, and a window opened afterwards reads them before it draws anything.
  */
+/** Shows a tool of an open panel. A press on the tool that is shown hides the panel, so that one is left as it is. */
+async function chooseTool(page, id) {
+  const tool = page.getByRole('tablist', { name: 'Panel tools' }).locator(`[data-tab-id="${id}"]`);
+  if ((await tool.getAttribute('aria-selected')) !== 'true') await tool.click();
+}
+
 async function checkExtensions(browser, engine, binary, work) {
   const dir = await mkdtemp(path.join(work, `extensions-${engine}-`));
   let pair;
@@ -27240,7 +27247,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const panelTools = page.getByRole('tablist', { name: 'Panel tools' });
     const panelWasOpen = await panelTools.isVisible();
     if (!panelWasOpen) await page.locator('[data-shell-part="panelToggle"]').click();
-    await panelTools.locator('[data-tab-id="problems"]').click();
+    await chooseTool(page, 'problems');
     const problemRows = async () =>
       page
         .getByRole('region', { name: 'Problems', exact: true })
@@ -29150,7 +29157,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await refused.waitFor({ timeout: 30_000 });
     const problemsWasShut = !(await panelTools.isVisible());
     if (problemsWasShut) await page.locator('[data-shell-part="panelToggle"]').click();
-    await panelTools.locator('[data-tab-id="problems"]').click();
+    await chooseTool(page, 'problems');
     const REFUSAL_ROW = (row) =>
       row.includes('Extension failed') && row.includes('The fixture refuses on purpose.');
     await waitUntil(
@@ -29404,7 +29411,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await refusal().waitFor({ timeout: 30_000 });
     if (!(await panelTools.isVisible()))
       await page.locator('[data-shell-part="panelToggle"]').click();
-    await panelTools.locator('[data-tab-id="problems"]').click();
+    await chooseTool(page, 'problems');
     const NO_BACKEND_ROW = (row) =>
       row.includes('Extension failed') &&
       row.includes('It has no backend, so it has no data to read.');

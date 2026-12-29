@@ -46,6 +46,6 @@ export { restorePanel, serialise, LAYOUT_MIGRATIONS, MIGRATIONS, RESTORED_CAUSE 
 export type { MigrateResult, Migration, RestoreOptions, RestoreResult } from './persist';
 export { createPanelSaver } from './saver';
 export type { PanelSaverOptions } from './saver';
-export { checkInvariants, emptyPanel } from './state';
+export { checkInvariants, emptyPanel, paneGroupOf } from './state';
 export { HOST, LAYOUT_VERSION, LIMITS, PANEL_VERSION } from './types';
 export type * from './types';

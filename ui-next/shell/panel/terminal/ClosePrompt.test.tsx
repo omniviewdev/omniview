@@ -43,6 +43,14 @@ function mount(): Rig {
     questionOf: (id) =>
       id === ids[0] || id === ids[1] ? closeQuestionOf({ state: 'running' }) : undefined,
     nameOf: (id) => store.getSnapshot().sessions[id]?.title ?? '',
+    closedLater: (result) => {
+      if (result.status === 'done') {
+        focusTab(
+          result.active === null ? 'panelTools' : 'sessionTabs',
+          result.active ?? TERMINAL_TOOL_ID,
+        );
+      }
+    },
   });
   render(<ClosePrompt guard={guard} />);
   return { store, guard, guarded: guard.guard(store), ids };

@@ -2,7 +2,7 @@
 //
 // What it measures, per engine (webkit, chromium) and viewport (1440x900, 1280x800), in a FRESH page with the mock's default context (no text scale, default density, default theme; the UI font normalized as probe-lib's normalizeFont
 // does for the other probes, which leaves the CODE face of the mapping as the mock draws it; the page runs in UTC and en-US). The data is the probe's OWN: a producer (`probe.forwards`, registered through Shell.panel.producers.register) and
-// a provider that adds the Connection column, so the rows are exactly what the probe made, as the Logs toolbar's measurement does (mock-logs-toolbar-measure.mjs). Three scenarios:
+// a provider that adds the Connection column, so the rows are exactly what the probe made. Three scenarios:
 //   - table:  the panel on Ports at its DEFAULT height with five forwards: running (8081 to 8080), stopped (an exited one), failed (with its cause and next step, which the mock draws as the second line of the Resource cell),
 //             stopping (Stop pressed, the producer never answers) and one whose name is longer than the 44 characters the mock keeps whole. The panel, the scroller, the table, the header row and every header cell, every row and every cell
 //             of it (rectangle, padding, font, colour), the Resource cell's name and second line, the mapping's text and the width of its text, the state (its icon, its word, the glyph's name from the mock's own role table, the paint of its

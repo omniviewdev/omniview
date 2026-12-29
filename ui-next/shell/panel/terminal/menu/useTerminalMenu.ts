@@ -57,6 +57,7 @@ export type TerminalMenuOptions = {
   /** What the buttons of the row do with the session. Absent: the menu has no such item. */
   readonly rename?: TerminalMenuTool | undefined;
   readonly split?: TerminalMenuTool | undefined;
+  readonly beside?: (TerminalMenuTool & { readonly label: string }) | undefined;
   readonly mend?: (TerminalMenuTool & { readonly label: string }) | undefined;
   readonly show?: (TerminalMenuTool & { readonly label: string }) | undefined;
 };
@@ -150,7 +151,7 @@ export function useTerminalMenu({
   links,
   rename,
   split,
-
+  beside,
   show,
   mend,
 }: TerminalMenuOptions): TerminalMenu {
@@ -169,7 +170,7 @@ export function useTerminalMenu({
     links,
     rename,
     split,
-
+    beside,
     show,
     mend,
   });
@@ -183,11 +184,11 @@ export function useTerminalMenu({
       links,
       rename,
       split,
-
+      beside,
       show,
       mend,
     };
-  }, [screen, openFind, copy, input, here, links, rename, split, show, mend]);
+  }, [screen, openFind, copy, input, here, links, rename, split, beside, show, mend]);
 
   // Whether something is selected and whether the terminal takes input are the revision of the menu: the host closes an open menu when it changes (its Copy would be unavailable, or would have something to copy that the menu did not
   // offer; its Paste would have nowhere to go). A menu shows the state it opened in. The items themselves are read when the menu opens, and not from what this render heard.
@@ -251,6 +252,7 @@ export function useTerminalMenu({
               }),
           rename: latest.current.rename,
           split: latest.current.split,
+          beside: latest.current.beside,
           show: latest.current.show,
           mend: latest.current.mend,
           // The items are in the menu of a terminal that has commands: one with no shell integration, or none run yet, has nothing for them to act on, and five items that are all unavailable are noise.

@@ -32,6 +32,8 @@ export type TerminalMenuActions = {
   /** What the row's buttons of the session do, for a pane that has no room for them. Absent: the menu has no such item. */
   readonly rename?: TerminalMenuTool | undefined;
   readonly split?: TerminalMenuTool | undefined;
+  /** A log beside the terminal, or the terminal alone again. */
+  readonly beside?: (TerminalMenuTool & { readonly label: string }) | undefined;
   /** What can be done about a terminal that is over, or in another tab. */
   readonly mend?: (TerminalMenuTool & { readonly label: string }) | undefined;
   /** The page of what the terminal is of, while another connection's is shown. */
@@ -194,8 +196,8 @@ export function terminalMenu(
       }
     },
   });
-  const { newHere, rename, split, show, mend } = actions;
-  if ([newHere, rename, split, show, mend].some((one) => one !== undefined)) {
+  const { newHere, rename, split, beside, show, mend } = actions;
+  if ([newHere, rename, split, beside, show, mend].some((one) => one !== undefined)) {
     items.push({ kind: 'separator', id: 'terminals' });
   }
 
@@ -209,6 +211,10 @@ export function terminalMenu(
 
   if (split !== undefined) {
     items.push(tool('split', 'Split terminal', 'columns', split));
+  }
+
+  if (beside !== undefined) {
+    items.push(tool('beside', beside.label, 'columns', beside));
   }
 
   if (show !== undefined) {

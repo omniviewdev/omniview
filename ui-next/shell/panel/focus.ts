@@ -155,3 +155,63 @@ export function equaliseTool(store: PanelStore, tool: ToolId): boolean {
     layout === undefined || deck === null ? 0 : extentOf(deck, layout.axis, layout.panes.length);
   return extent > 0 && store.equalisePanes(tool, extent).status !== 'refused';
 }
+
+const rests = new WeakMap<PanelStore['getSnapshot'], () => void>();
+const closing = new WeakSet<Event>();
+
+/**
+ * The session beside another closed: the one that stays has the panel, and its tab has the keyboard, not what runs in it: a person who goes on to type meant the one that went. So the key that closes a session closes none until it was released, or they pressed something else (`closeKeyRests`): one that is held, or pressed again under a held Command,
+ * must not end a shell.
+ */
+export function focusWhatStays(store: PanelStore): void {
+  rests.get(store.getSnapshot)?.();
+  const wake = () => {
+    rests.delete(store.getSnapshot);
+    globalThis.removeEventListener('pointerdown', wake, true);
+    globalThis.removeEventListener('keydown', onKey, true);
+    globalThis.removeEventListener('keyup', wake, true);
+  };
+
+  const onKey = (event: KeyboardEvent) => {
+    if (['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) {
+      return;
+    }
+
+    if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+      wake();
+      return;
+    }
+
+    // Whether a chord is the one that closes is known once it was routed.
+    setTimeout(() => {
+      if (!closing.has(event)) {
+        wake();
+      }
+    });
+  };
+
+  rests.set(store.getSnapshot, wake);
+  globalThis.addEventListener('pointerdown', wake, true);
+  globalThis.addEventListener('keydown', onKey, true);
+  // A Mac says nothing of a letter that is released under Command, and says it of Command.
+  globalThis.addEventListener('keyup', wake, true);
+  focusOnTab(store);
+}
+
+/** The keyboard goes to the tab on screen of the tool on screen, or to the tool where it has none. */
+export function focusOnTab(store: PanelStore): void {
+  const state = store.getSnapshot();
+  const tool = store.selectors.activeTool(state);
+  const stays = tool === null ? null : store.selectors.activeSession(state, tool);
+  if (stays !== null) {
+    focusTab('sessionTabs', stays);
+  } else if (tool !== null) {
+    focusTab('panelTools', tool);
+  }
+}
+
+/** Whether the key that closes a session closes none now. `event` is that key. */
+export function closeKeyRests(store: PanelStore, event: Event): boolean {
+  closing.add(event);
+  return rests.has(store.getSnapshot);
+}

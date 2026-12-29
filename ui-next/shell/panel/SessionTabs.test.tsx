@@ -360,6 +360,21 @@ describe('the menu of a session tab', () => {
     });
   });
 
+  it('leaves the keyboard on the tab that is on screen next after the × of the tab that had it', async () => {
+    mountMenu(['a', 'b', 'c']);
+    fireEvent.click(tab('b'));
+    tab('b').focus();
+    const close = tab('b')
+      .closest('[data-shell-part="sessionTab"]')
+      ?.querySelector('[data-shell-part="sessionClose"]');
+    fireEvent.click(close!);
+
+    expect(names()).toEqual(['a', 'c']);
+    await waitFor(() => {
+      expect(tab('c')).toHaveFocus();
+    });
+  });
+
   it('offers Stop session after Rename when the host can stop sessions, and stops the session it opened on', () => {
     const stop = vi.fn();
     const store = createPanelStore();

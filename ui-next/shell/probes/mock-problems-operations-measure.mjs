@@ -1,6 +1,6 @@
 // Measures the design mock's Problems and Operations tools (the bottom panel's two table tools): the REFERENCE the shell's real tools are built to (step PT1).
 //
-// Per engine (webkit, chromium) and viewport (1440x900, 1280x800), every scene in a FRESH page of the mock's start screen (default theme and density, font normalized as mock-panel-measure.mjs does):
+// Per engine (webkit, chromium) and viewport (1440x900, 1280x800), every scene in a FRESH page of the mock's start screen (default theme and density, font normalized):
 //   - problems-empty:         Shell.panel.show('problems'), no condition, every plugin healthy.
 //   - problems-rows:          seven neutral conditions through Shell.condition (plugins `alpha` and `beta`, which the mock names Alpha and Beta): errors, warnings, an info, a long target, no target, a row whose Open works
 //                             and rows whose Open is disabled; plus the plugin-health condition the mock itself raises when Shell.plugins.report marks `flux` failed (the mock has no neutral plugin: Flux is one of its own).

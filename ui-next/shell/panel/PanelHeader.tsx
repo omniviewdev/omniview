@@ -63,6 +63,7 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
       {add === undefined ? null : (
         <NewSession
           label={add.label}
+          where={add.where}
           onStart={add.start}
           {...(add.menu === undefined ? {} : { menu: add.menu })}
         />

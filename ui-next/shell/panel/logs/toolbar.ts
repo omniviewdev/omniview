@@ -22,7 +22,8 @@ export type LogToolId =
   | 'timestamps'
   | 'written'
   | 'copy'
-  | 'export';
+  | 'export'
+  | 'beside';
 
 /** One entry of the menu a button opens. */
 export type LogToolChoice = { readonly id: ExportFormat; readonly label: string };
@@ -53,6 +54,8 @@ export type LogToolsInput = {
   readonly steps?: boolean | undefined;
   /** An export is being written. */
   readonly exporting: boolean;
+  /** The shell that can stand beside the log. Absent: there is no panel to stand in. */
+  readonly beside?: { readonly label: string; readonly reason: string | undefined } | undefined;
 };
 
 const NO_LINES = 'There are no lines yet';
@@ -72,6 +75,7 @@ export function logToolsOf({
   wrap,
   steps = false,
   exporting,
+  beside,
 }: LogToolsInput): readonly LogTool[] {
   const copyReason = state.drawn ? undefined : state.held ? 'No lines match the filters' : NO_LINES;
   return [
@@ -120,6 +124,16 @@ export function logToolsOf({
       choices: EXPORT_CHOICES,
       disabledReason: exporting ? EXPORT_BUSY : copyReason,
     },
+    ...(beside === undefined
+      ? []
+      : [
+          {
+            id: 'beside',
+            label: beside.label,
+            icon: 'columns',
+            disabledReason: beside.reason,
+          } as const,
+        ]),
   ];
 }
 
@@ -150,7 +164,7 @@ export function announcementOf(announcement: LogAnnouncement): string {
 
 /** How many tools stand in the row: Clear gives way where it is narrow, and Wrap lines too where the sources need their room there or it is tight. The rest are behind More actions. */
 export const toolsInRow = (room: LogViewRoom): number =>
-  room === 'wide' ? 4 : room === 'narrow' ? 2 : room === 'last' ? 0 : 1;
+  room === 'wide' ? 4 : room === 'narrow' ? 2 : room === 'last' || room === 'bare' ? 0 : 1;
 
 /**
  * What an overflow entry says for a button. A toggle in the row keeps one name and says its state in `aria-pressed`; the overflow uses command labels that say what pressing the entry does.
@@ -178,6 +192,7 @@ function nameInMenu(tool: LogTool): string {
     case 'clear':
     case 'copy':
     case 'export':
+    case 'beside':
       return tool.label;
   }
 }

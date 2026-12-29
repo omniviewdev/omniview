@@ -1,12 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import type {
-  PaneLayout,
-  PanelState,
-  Session,
-  SessionId,
-  SessionItem,
-  ToolId,
-  ToolItem,
+import {
+  paneGroupOf,
+  type PaneLayout,
+  type PanelState,
+  type Session,
+  type SessionId,
+  type SessionItem,
+  type ToolId,
+  type ToolItem,
 } from '../core/panel';
 import type { TabContext, TabsStore } from '../core/tabs';
 import { useTabs } from '../tabs/context';
@@ -161,8 +162,7 @@ const NO_GROUP = -1;
 export function usePaneIndex(id: SessionId): number {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group =
-      tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     return group === undefined ? NO_GROUP : group.panes.findIndex((pane) => pane.session === id);
   });
 }
@@ -171,8 +171,7 @@ export function usePaneIndex(id: SessionId): number {
 export function usePaneShare(id: SessionId): number {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group =
-      tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     const at =
       group === undefined ? NO_GROUP : group.panes.findIndex((pane) => pane.session === id);
     return group === undefined || at === NO_GROUP ? 1 : group.ratios[at];
@@ -183,8 +182,7 @@ export function usePaneShare(id: SessionId): number {
 export function usePaneId(id: SessionId): string {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group =
-      tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     return group?.panes.find((pane) => pane.session === id)?.id ?? '';
   });
 }
@@ -201,8 +199,7 @@ export function usePaneLayout(tool: ToolId | null): PaneLayout | null {
 export function usePaneActive(id: SessionId): boolean {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group =
-      tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     return group?.panes.some((pane) => pane.session === id && pane.id === group.active) === true;
   });
 }
@@ -212,7 +209,7 @@ export function usePaneSeatOf(id: SessionId): string {
   const { store } = usePanel();
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    if (tool === undefined || !Object.hasOwn(state.panes, tool)) {
+    if (tool === undefined || paneGroupOf(state, tool) === undefined) {
       return '';
     }
 

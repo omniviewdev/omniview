@@ -1,5 +1,6 @@
 import { Button, tip } from '@omniviewdev/kit';
 import type { Session } from '../../core/panel';
+import { BesideButtons } from '../Beside';
 import { FEWER_WORDS, MENU_ALONE, NO_WORDS, NONE_OF_THE_PAGE, SessionRow } from '../SessionRow';
 import { TerminalToolbar, type TerminalToolbarProps } from './TerminalToolbar';
 import styles from './TerminalBody.module.css';
@@ -18,7 +19,7 @@ type Props = Omit<TerminalToolbarProps, 'room'> & {
 };
 
 /**
- * The row over a terminal. What gives way for lack of room, in this order: Copy, Rename and Split; then Find and Clear, all of which More actions has; then what an end means, and the words of the other page, which are read out all the same; the way to its page is in the menu too; and last the connection stands over
+ * The row over a terminal. What gives way for lack of room, in this order: Copy, Rename and Split; then Find, Clear and the way to its log, all of which More actions has; then what an end means, and the words of the other page, which are read out all the same; the way to its page is in the menu too; and last the connection stands over
  * its environment. How it ended, what the person can do about it and More actions are there down to a pane of 240 px; under it the words go, and then all is in the menu.
  */
 export function TerminalRow({
@@ -80,6 +81,7 @@ export function TerminalRow({
               {step < FEWER_WORDS ? `Show ${shows}` : 'Show'}
             </Button>
           )}
+          <BesideButtons id={session.id} spare={step >= 2} />
           <TerminalToolbar
             {...tools}
             room={step === 0 ? 'wide' : step === 1 ? 'narrow' : 'tight'}

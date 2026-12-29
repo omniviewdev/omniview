@@ -24,6 +24,8 @@ import {
   type LogToolChoice,
   type LogToolId,
 } from './toolbar';
+import { BesideButtons, useBesideEntry } from '../Beside';
+import { usePaneSeat } from '../panes/room';
 import { SessionPlace, useOtherPage } from '../SessionPlace';
 import { useStatusSeat } from '../status';
 import type { TabContext } from '../../core/tabs';
@@ -223,6 +225,9 @@ export function LogSession({
       case 'clear':
         controls.clear();
         break;
+      case 'beside':
+        beside?.run();
+        break;
       case 'copy': {
         const lines = controls.copy(timestamps);
         if (lines !== undefined) {
@@ -244,7 +249,9 @@ export function LogSession({
   };
 
   const other = useOtherPage(context);
-  const seat = useStatusSeat(true);
+  const pane = usePaneSeat();
+  const seat = useStatusSeat(pane === null || pane.active);
+  const beside = useBesideEntry(session);
   const step = useGiveWay({
     row: () => view.current?.querySelector<HTMLElement>('[aria-label="Log filters"]') ?? null,
     last: ROOMS.length - 1,
@@ -272,6 +279,7 @@ export function LogSession({
           keepsSources: select !== undefined,
           end: (gone) => (
             <>
+              <BesideButtons id={session} spare={step >= 2} />
               <LogToolbar
                 tools={logToolsOf({
                   state,
@@ -279,6 +287,7 @@ export function LogSession({
                   wrap,
                   steps: step >= 2,
                   exporting: exporter.running,
+                  beside,
                 })}
                 inRow={toolsInRow(room)}
                 more={

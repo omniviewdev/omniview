@@ -52,6 +52,8 @@ export type PanelCard = {
 /** How a session starts from its tool: the label of the `+` and of the empty tool's button, and the start. */
 export type PanelNewSession = {
   readonly label: string;
+  /** Where it starts, in words, for the tip of the `+`. */
+  readonly where?: string | undefined;
   readonly start: () => void;
   readonly menu?: PanelNewSessionMenu | undefined;
 };

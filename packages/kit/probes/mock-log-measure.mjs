@@ -18,7 +18,7 @@
 //   - facts:        the resting texts and aria/role facts (read at 1440x900; the two engines agree, else they are kept per engine under webkit and chromium).
 //
 // Serve the mock first or let the script do it: without MOCK_URL it serves the mock itself (MOCK_DIR, default: the lab's frontend/mock) from a CommonJS copy of its server.js with `root` set, on port
-// 49475 (see mock-panel-measure.mjs):
+// 49475:
 //   sed 's#const root=__dirname#const root="<mock dir>"#' <mock dir>/server.js > /tmp/server.cjs && PORT=49471 node /tmp/server.cjs
 // Run:  node packages/kit/probes/mock-log-measure.mjs         (MOCK_URL=http://127.0.0.1:49471/ to use a server of your own; ENGINES=chromium or SCENARIOS=list,find to narrow a run: nothing is written then)
 // Writes mock-log.json. Exits non-zero when a scenario misses a part; the file is then not replaced (what it read goes to the temp directory).
