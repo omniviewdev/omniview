@@ -112,7 +112,7 @@ export const WithSearchAndFilter = () => (
   </div>
 );
 
-/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end. */
+/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end, one under the other where they do not fit side by side. */
 export const WithSearchAndFilterNarrow = () => (
   <div className={styles.narrow}>
     <SearchableSettings />
