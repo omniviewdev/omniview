@@ -200,8 +200,9 @@ jobs:
   # Publish nightly — rolling tag
   # ─────────────────────────────────────────────────────────────────────────────
   publish-nightly:
-    # Our own runners: the queue for GitHub's runners is often full, and they hold a finished nightly back.
+    # Our own runners: the queue for GitHub's runners can be full, and then it holds a finished nightly back.
     runs-on: [omniview]
+    timeout-minutes: 30
     needs: [check-changes, build, check-homebrew, publish-npm]
     steps:
       - name: Verify Homebrew publication credentials
@@ -235,23 +236,28 @@ jobs:
         working-directory: release
         run: sha256sum * > checksums_sha256.txt
 
-      # Our runners have no gh.
+      # Our runners have no gh. From here until the cask is updated, one lost request would leave people without a nightly,
+      # so each step tries again.
       - name: Delete previous nightly release
         uses: actions/github-script@v7
         with:
+          retries: 3
           script: |
             const { repo } = context;
             const unlessMissing = (...statuses) => (error) => {
               if (!statuses.includes(error.status)) throw error;
             };
             const release = await github.rest.repos.getReleaseByTag({ ...repo, tag: 'nightly' }).catch(unlessMissing(404));
-            if (release) await github.rest.repos.deleteRelease({ ...repo, release_id: release.data.id });
+            // 404: a try whose answer was lost has deleted it.
+            if (release) await github.rest.repos.deleteRelease({ ...repo, release_id: release.data.id }).catch(unlessMissing(404));
             // GitHub answers 422 for a tag that does not exist.
             await github.rest.git.deleteRef({ ...repo, ref: 'tags/nightly' }).catch(unlessMissing(404, 422));
 
       - name: Create nightly release
-        uses: softprops/action-gh-release@v2
-        with:
+        id: release
+        continue-on-error: true
+        uses: &release-action softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with: &release
           tag_name: nightly
           name: "Nightly Build (${{ needs.check-changes.outputs.nightly_version }})"
           body: |
@@ -267,6 +273,12 @@ jobs:
           prerelease: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # It finds the release that the first try made, if any, and replaces the files.
+      - name: Create nightly release, second try
+        if: steps.release.outcome == 'failure'
+        uses: *release-action
+        with: *release
+
       - name: Update Homebrew Nightly Cask
         shell: bash
         env:
@@ -277,7 +289,14 @@ jobs:
           SHA256=$(sha256sum "$DMG_FILE")
           SHA256=${SHA256%% *}
 
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/omniviewdev/homebrew-tap.git" tap
+          again() {
+            for wait in 5 20; do
+              "$@" && return
+              sleep "$wait"
+            done
+            "$@"
+          }
+          again git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/omniviewdev/homebrew-tap.git" tap
           node build/homebrew/update-cask.mjs tap/Casks/omniview-nightly.rb "$VERSION" "$SHA256"
           cd tap
 
@@ -286,7 +305,7 @@ jobs:
           git add Casks/omniview-nightly.rb
           git diff --cached --quiet && echo "No changes to commit" && exit 0
           git commit -m "Update omniview-nightly to ${VERSION}"
-          git push
+          again git push
 
       # Said after the publication, so that a red Mac test opens the alarm without holding the nightly back.
       - name: Fail if the tests on the Mac build failed
