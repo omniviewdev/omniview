@@ -5,12 +5,17 @@ import { BINDING_NAMES } from '../bindingNames.gen';
 import { OP_DOMAINS } from '../registry';
 import { opFor } from '../bindingTracer';
 
-const services = new Set(Object.values(BINDING_NAMES).map((name) => name.slice(0, name.indexOf('.'))));
+const services = new Set(
+  Object.values(BINDING_NAMES).map((name) => name.slice(0, name.indexOf('.'))),
+);
 
 test('every service the table places in a domain still exists, and every domain is declared', () => {
   for (const [service, domain] of Object.entries(SERVICE_DOMAINS)) {
     assert.ok(services.has(service), `${service} is not in bindingNames.gen.ts: renamed in Go?`);
-    assert.ok((OP_DOMAINS as readonly string[]).includes(domain), `${domain} is not an omniview.op.domain value`);
+    assert.ok(
+      (OP_DOMAINS as readonly string[]).includes(domain),
+      `${domain} is not an omniview.op.domain value`,
+    );
   }
 });
 
@@ -22,7 +27,16 @@ test('the allow-list holds every generated method once, named as the table names
   }
 
   assert.equal(opFor(BINDING_ALLOW_LIST, '_resource_servicewrapper', 'Get').domain, 'resource');
-  assert.equal(opFor(BINDING_ALLOW_LIST, 'SettingsService', Object.values(BINDING_NAMES).find((n) => n.startsWith('SettingsService.'))!.split('.')[1]).domain, 'settings');
+  assert.equal(
+    opFor(
+      BINDING_ALLOW_LIST,
+      'SettingsService',
+      Object.values(BINDING_NAMES)
+        .find((n) => n.startsWith('SettingsService.'))!
+        .split('.')[1],
+    ).domain,
+    'settings',
+  );
 });
 
 test('a service no domain names is other; an unknown method is other/other', () => {

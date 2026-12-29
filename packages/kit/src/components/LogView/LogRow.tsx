@@ -12,10 +12,15 @@ import { MissingValue } from '../MissingValue';
 import styles from './LogView.module.css';
 
 /** The glyph is the severity scale's own for the level's step (`SEVERITY_PRESENTATION`: six glyphs, none shared), the word the level in the capitals a log's level column and a copied line say it in (`TRACE` to `FATAL`, five letters at most). */
-const levelOf = (level: LogLevel): { readonly glyph: IconName; readonly word: string } => ({ glyph: SEVERITY_PRESENTATION[LEVEL_SEVERITY[level]].glyph, word: level.toUpperCase() });
+const levelOf = (level: LogLevel): { readonly glyph: IconName; readonly word: string } => ({
+  glyph: SEVERITY_PRESENTATION[LEVEL_SEVERITY[level]].glyph,
+  word: level.toUpperCase(),
+});
 
 /** The glyph and the word of each level. The tone is the stylesheet's: a row says its level in `data-ov-level`, and `LogView.module.css` paints the glyph, the word and the edge of the row from it. */
-export const LEVELS: Readonly<Record<LogLevel, { readonly glyph: IconName; readonly word: string }>> = {
+export const LEVELS: Readonly<
+  Record<LogLevel, { readonly glyph: IconName; readonly word: string }>
+> = {
   trace: levelOf('trace'),
   debug: levelOf('debug'),
   info: levelOf('info'),
@@ -59,24 +64,48 @@ function Run({ run }: { readonly run: RowRun | PaintedRun }) {
   }
 
   return (
-    <span data-ov-hue={run.hue} data-ov-bold={run.bold === true ? 'true' : undefined} data-ov-mark={mark}>
+    <span
+      data-ov-hue={run.hue}
+      data-ov-bold={run.bold === true ? 'true' : undefined}
+      data-ov-mark={mark}
+    >
       {run.text}
     </span>
   );
 }
 
 /** The text of a line: a string and nothing else for the common line, its painted runs, and the runs a search match cuts. The wrapped row draws it in a block of its own (LogWrappedRow). */
-export function Text({ text, runs, current, pattern }: { readonly text: string; readonly runs: readonly PaintedRun[] | undefined; readonly current: boolean; readonly pattern: RegExp | undefined }) {
+export function Text({
+  text,
+  runs,
+  current,
+  pattern,
+}: {
+  readonly text: string;
+  readonly runs: readonly PaintedRun[] | undefined;
+  readonly current: boolean;
+  readonly pattern: RegExp | undefined;
+}) {
   if (pattern === undefined) {
     // The common line: a string and nothing else (HLT-3).
     return runs === undefined ? text : runs.map((run, index) => <Run key={index} run={run} />);
   }
 
-  return rowRuns(text, runs, matchRanges(text, pattern), current ? 'current' : 'found').map((run, index) => <Run key={index} run={run} />);
+  return rowRuns(text, runs, matchRanges(text, pattern), current ? 'current' : 'found').map(
+    (run, index) => <Run key={index} run={run} />,
+  );
 }
 
 /** A line that is JSON: its message, then its other fields, quieter. A search is marked over both as one text, so a match may run from one into the other. */
-function Fields({ structured: { message, fields }, current, pattern }: { readonly structured: Structured; readonly current: boolean; readonly pattern: RegExp | undefined }) {
+function Fields({
+  structured: { message, fields },
+  current,
+  pattern,
+}: {
+  readonly structured: Structured;
+  readonly current: boolean;
+  readonly pattern: RegExp | undefined;
+}) {
   const rest = fields === '' ? '' : ` ${fields}`;
   if (pattern === undefined) {
     return (
@@ -88,7 +117,12 @@ function Fields({ structured: { message, fields }, current, pattern }: { readonl
   }
 
   const whole = message + rest;
-  const runs = rowRuns(whole, [{ text: message }, { text: rest }], matchRanges(whole, pattern), current ? 'current' : 'found');
+  const runs = rowRuns(
+    whole,
+    [{ text: message }, { text: rest }],
+    matchRanges(whole, pattern),
+    current ? 'current' : 'found',
+  );
   let first = 0;
   for (let at = 0; at < message.length; first += 1) {
     at += runs[first]?.text.length ?? message.length;
@@ -96,8 +130,14 @@ function Fields({ structured: { message, fields }, current, pattern }: { readonl
 
   return (
     <>
-      {runs.slice(0, first).map((run, index) => <Run key={index} run={run} />)}
-      <span className={styles.fields}>{runs.slice(first).map((run, index) => <Run key={index} run={run} />)}</span>
+      {runs.slice(0, first).map((run, index) => (
+        <Run key={index} run={run} />
+      ))}
+      <span className={styles.fields}>
+        {runs.slice(first).map((run, index) => (
+          <Run key={index} run={run} />
+        ))}
+      </span>
     </>
   );
 }
@@ -110,13 +150,40 @@ function Fields({ structured: { message, fields }, current, pattern }: { readonl
  * otherwise the tip only while the name is cut. The clock is `HH:MM:SS.mmm` in the viewer's time, or `HH:MM:SS.mmmZ`
  * in UTC; its tip is the line's own timestamp (the source's text: the date, the zone and every digit of the fraction), an attribute the one tooltip of the window reads, so a row adds no element and no handler for it.
  */
-export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps, formatted }: LogRowProps) {
+export const LogRow = memo(function LogRow({
+  entry,
+  id,
+  position,
+  selected,
+  current,
+  pattern,
+  sourceColumn,
+  timeColumn,
+  levelColumn,
+  source,
+  timestamps,
+  formatted,
+}: LogRowProps) {
   if (entry.kind !== 'line') {
     return (
-      <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind={entry.kind}>
-        <span role="gridcell" aria-colspan={1 + Number(timeColumn) + Number(levelColumn) + Number(sourceColumn)} className={styles.markerCell}>
+      <div
+        role="row"
+        id={id}
+        aria-rowindex={position}
+        aria-selected={selected ? 'true' : undefined}
+        className={styles.marker}
+        data-n={entry.n}
+        data-ov-kind={entry.kind}
+      >
+        <span
+          role="gridcell"
+          aria-colspan={1 + Number(timeColumn) + Number(levelColumn) + Number(sourceColumn)}
+          className={styles.markerCell}
+        >
           <Icon name="status-info" />
-          {entry.kind === 'gap' ? `${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped` : entry.text}
+          {entry.kind === 'gap'
+            ? `${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped`
+            : entry.text}
         </span>
       </div>
     );
@@ -126,7 +193,12 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
   const clock = formatStamp(lineInstant(entry), timestamps);
   const read = formatted ? structuredOf(entry) : undefined;
   // A search is shown where it matched: a line that matches only as written is drawn as written.
-  const structured = read !== undefined && pattern !== undefined && matchRanges(textOf(read), pattern, 1).length === 0 ? undefined : read;
+  const structured =
+    read !== undefined &&
+    pattern !== undefined &&
+    matchRanges(textOf(read), pattern, 1).length === 0
+      ? undefined
+      : read;
   return (
     <div
       role="row"
@@ -139,7 +211,11 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
       data-ov-current={current ? 'true' : undefined}
     >
       {timeColumn ? (
-        <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
+        <span
+          role="gridcell"
+          className={styles.time}
+          data-ov-tip={clock === '' ? undefined : timeText(entry)}
+        >
           {clock}
         </span>
       ) : null}
@@ -159,13 +235,22 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
         <span role="gridcell" className={styles.source}>
           {source === undefined ? null : (
             <span className={styles.chip} data-ov-hue={source.hue}>
-              <MiddleEllipsis tail={wholeEnd(source.text)} data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
+              <MiddleEllipsis
+                tail={wholeEnd(source.text)}
+                data-ov-tip={source.text === source.label ? undefined : source.label}
+              >
+                {source.text}
+              </MiddleEllipsis>
             </span>
           )}
         </span>
       ) : null}
       <span role="gridcell" className={styles.text} data-ov-selectable>
-        {structured === undefined ? <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} /> : <Fields structured={structured} current={current} pattern={pattern} />}
+        {structured === undefined ? (
+          <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} />
+        ) : (
+          <Fields structured={structured} current={current} pattern={pattern} />
+        )}
       </span>
     </div>
   );

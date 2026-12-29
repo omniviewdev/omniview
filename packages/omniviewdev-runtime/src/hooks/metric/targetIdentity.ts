@@ -11,9 +11,17 @@ export function targetIdentity(target: MetricTarget): string {
   let identity = identities.get(target);
   if (identity === undefined) {
     const address = target.reference.address;
-    identity = JSON.stringify([target.route.connection, address.provider, address.authority, address.type,
-      [...(address.scope ?? [])].map(scope => [scope.dimension, scope.value]).sort(([a], [b]) => a.localeCompare(b)),
-      address.id, target.reference.incarnation ?? null]);
+    identity = JSON.stringify([
+      target.route.connection,
+      address.provider,
+      address.authority,
+      address.type,
+      [...(address.scope ?? [])]
+        .map((scope) => [scope.dimension, scope.value])
+        .sort(([a], [b]) => a.localeCompare(b)),
+      address.id,
+      target.reference.incarnation ?? null,
+    ]);
     identities.set(target, identity);
   }
   return identity;

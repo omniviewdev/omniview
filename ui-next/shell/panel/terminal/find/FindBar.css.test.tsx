@@ -48,7 +48,11 @@ function shorthand(value: string): Flex {
     default: {
       const parts = value.split(/\s+/);
       const factors = parts.filter((part) => NUMBER.test(part)).map(Number);
-      return { grow: factors[0] ?? 1, shrink: factors[1] ?? 1, basis: parts.find((part) => !NUMBER.test(part)) ?? '0%' };
+      return {
+        grow: factors[0] ?? 1,
+        shrink: factors[1] ?? 1,
+        basis: parts.find((part) => !NUMBER.test(part)) ?? '0%',
+      };
     }
   }
 }
@@ -60,8 +64,13 @@ function flexOf(declarations: Declarations): Flex | undefined {
     return undefined;
   }
 
-  const read: Flex = flex === undefined ? { grow: 0, shrink: 1, basis: 'auto' } : shorthand(flex.trim());
-  return { grow: grow === undefined ? read.grow : Number(grow), shrink: shrink === undefined ? read.shrink : Number(shrink), basis: basis ?? read.basis };
+  const read: Flex =
+    flex === undefined ? { grow: 0, shrink: 1, basis: 'auto' } : shorthand(flex.trim());
+  return {
+    grow: grow === undefined ? read.grow : Number(grow),
+    shrink: shrink === undefined ? read.shrink : Number(shrink),
+    basis: basis ?? read.basis,
+  };
 }
 
 /** The selectors of the boxes that give a flex basis in pixels and no width of the same size: the boxes WebKit sizes the bar wrongly from. */
@@ -69,7 +78,12 @@ function basesWithoutWidth(found: readonly Rule[]): string[] {
   return found
     .filter((rule) => {
       const basis = flexOf(rule.declarations)?.basis;
-      return basis !== undefined && LENGTH.test(basis) && rule.declarations['inline-size'] !== basis && rule.declarations.width !== basis;
+      return (
+        basis !== undefined &&
+        LENGTH.test(basis) &&
+        rule.declarations['inline-size'] !== basis &&
+        rule.declarations.width !== basis
+      );
     })
     .map((rule) => rule.selector);
 }
@@ -87,19 +101,43 @@ afterEach(() => {
   cleanup();
 });
 
-describe('how the checks read a box\'s flex', () => {
+describe("how the checks read a box's flex", () => {
   it.each<[string, Record<string, string>, Flex | undefined]>([
     ['nothing when the box says nothing about flex', { display: 'flex' }, undefined],
-    ['the shorthand with its three parts', { flex: '0 1 280px' }, { grow: 0, shrink: 1, basis: '280px' }],
+    [
+      'the shorthand with its three parts',
+      { flex: '0 1 280px' },
+      { grow: 0, shrink: 1, basis: '280px' },
+    ],
     ['a basis that is auto', { flex: '0 1 auto' }, { grow: 0, shrink: 1, basis: 'auto' }],
-    ['none as a box that neither grows nor shrinks', { flex: 'none' }, { grow: 0, shrink: 0, basis: 'auto' }],
+    [
+      'none as a box that neither grows nor shrinks',
+      { flex: 'none' },
+      { grow: 0, shrink: 0, basis: 'auto' },
+    ],
     ['auto as a box that does both', { flex: 'auto' }, { grow: 1, shrink: 1, basis: 'auto' }],
-    ['a number alone as a grow factor over a basis of 0%', { flex: '2' }, { grow: 2, shrink: 1, basis: '0%' }],
-    ['a length alone as a basis with a grow factor of 1', { flex: '280px' }, { grow: 1, shrink: 1, basis: '280px' }],
+    [
+      'a number alone as a grow factor over a basis of 0%',
+      { flex: '2' },
+      { grow: 2, shrink: 1, basis: '0%' },
+    ],
+    [
+      'a length alone as a basis with a grow factor of 1',
+      { flex: '280px' },
+      { grow: 1, shrink: 1, basis: '280px' },
+    ],
     ['a grow factor and a basis', { flex: '0 280px' }, { grow: 0, shrink: 1, basis: '280px' }],
     ['a shrink factor of 0', { flex: '1 0 200px' }, { grow: 1, shrink: 0, basis: '200px' }],
-    ['the longhands', { 'flex-basis': '280px', 'flex-shrink': '0' }, { grow: 0, shrink: 0, basis: '280px' }],
-    ['a longhand over the shorthand', { flex: '0 1 auto', 'flex-basis': '280px' }, { grow: 0, shrink: 1, basis: '280px' }],
+    [
+      'the longhands',
+      { 'flex-basis': '280px', 'flex-shrink': '0' },
+      { grow: 0, shrink: 0, basis: '280px' },
+    ],
+    [
+      'a longhand over the shorthand',
+      { flex: '0 1 auto', 'flex-basis': '280px' },
+      { grow: 0, shrink: 1, basis: '280px' },
+    ],
   ])('reads %s', (_what, declarations, expected) => {
     expect(flexOf(declarations)).toEqual(expected);
   });
@@ -109,8 +147,10 @@ describe('how the checks read a box\'s flex', () => {
 describe('the check for a flex basis in pixels with no width of its size', () => {
   const found = (text: string): string[] => basesWithoutWidth(rulesOf(`@layer x { ${text} }`));
 
-  it('finds the field\'s box as it was: a basis of 280 px and no width', () => {
-    expect(found('.field { display: flex; flex: 0 1 280px; min-inline-size: 200px; }')).toEqual(['.field']);
+  it("finds the field's box as it was: a basis of 280 px and no width", () => {
+    expect(found('.field { display: flex; flex: 0 1 280px; min-inline-size: 200px; }')).toEqual([
+      '.field',
+    ]);
   });
 
   it('finds a basis written as a longhand, and a width that is not the basis', () => {
@@ -120,33 +160,41 @@ describe('the check for a flex basis in pixels with no width of its size', () =>
   });
 
   it('finds each box that is wrong and none that is right', () => {
-    expect(found('.a { flex: 0 1 280px; } .b { flex: 0 1 100px; inline-size: 100px; } .c { flex: 1 1 40px; }')).toEqual(['.a', '.c']);
+    expect(
+      found(
+        '.a { flex: 0 1 280px; } .b { flex: 0 1 100px; inline-size: 100px; } .c { flex: 1 1 40px; }',
+      ),
+    ).toEqual(['.a', '.c']);
   });
 
   it('finds nothing in a box with the width its basis says, as `inline-size` or as `width`', () => {
-    expect(found('.field { display: flex; flex: 0 1 280px; inline-size: 280px; min-inline-size: 0; }')).toEqual([]);
+    expect(
+      found('.field { display: flex; flex: 0 1 280px; inline-size: 280px; min-inline-size: 0; }'),
+    ).toEqual([]);
     expect(found('.a { flex: 0 1 280px; width: 280px; }')).toEqual([]);
   });
 
   it('finds nothing in a box whose basis is not a length: auto and a share of the bar are not read from a width', () => {
-    expect(found('.a { flex: 0 1 auto; } .b { flex: 1; } .c { flex: none; } .d { display: flex; }')).toEqual([]);
+    expect(
+      found('.a { flex: 0 1 auto; } .b { flex: 1; } .c { flex: none; } .d { display: flex; }'),
+    ).toEqual([]);
   });
 });
 
-describe('the find bar\'s stylesheet', () => {
-  it('gives every box that has a flex basis in pixels a width of the same size: WebKit sizes the absolutely positioned bar from its parts\' widths and never from a basis', () => {
+describe("the find bar's stylesheet", () => {
+  it("gives every box that has a flex basis in pixels a width of the same size: WebKit sizes the absolutely positioned bar from its parts' widths and never from a basis", () => {
     expect(basesWithoutWidth(rules)).toEqual([]);
   });
 
-  it('gives the field\'s box the 280 px of the written bar as its WIDTH, not only as its flex basis', () => {
+  it("gives the field's box the 280 px of the written bar as its WIDTH, not only as its flex basis", () => {
     expect(declared('.field')['inline-size']).toBe('280px');
   });
 
-  it('keeps the field\'s box shrinking, from a basis of 280 px, and never growing: it is the box that gives way when the bar is held to the room the panel has', () => {
+  it("keeps the field's box shrinking, from a basis of 280 px, and never growing: it is the box that gives way when the bar is held to the room the panel has", () => {
     expect(flexOf(declared('.field'))).toEqual({ grow: 0, shrink: 1, basis: '280px' });
   });
 
-  it('lets the field\'s box shrink as far as the bar needs, as the design mock\'s does: it has no least width of its own', () => {
+  it("lets the field's box shrink as far as the bar needs, as the design mock's does: it has no least width of its own", () => {
     expect(declared('.field')['min-inline-size']).toBe('0');
   });
 
@@ -157,11 +205,19 @@ describe('the find bar\'s stylesheet', () => {
     }
 
     expect(bar['min-inline-size']).toBe('0');
-    expect(declared('.dock')).toMatchObject({ position: 'absolute', 'inset-inline': 'var(--ov-spacing-12)', display: 'flex' });
+    expect(declared('.dock')).toMatchObject({
+      position: 'absolute',
+      'inset-inline': 'var(--ov-spacing-12)',
+      display: 'flex',
+    });
   });
 
   it('is the three rules of the three boxes the component draws, and no other: nothing in it is dead', () => {
-    const classes = new Set(rules.flatMap((rule) => [...rule.selector.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((found) => found[1])));
+    const classes = new Set(
+      rules.flatMap((rule) =>
+        [...rule.selector.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((found) => found[1]),
+      ),
+    );
     expect([...classes].sort()).toEqual(['bar', 'dock', 'field']);
     expect(rules).toHaveLength(3);
   });
@@ -170,8 +226,21 @@ describe('the find bar\'s stylesheet', () => {
 describe('the bar the component draws', () => {
   const nothing = () => undefined;
 
-  it('is the box of `.bar` and holds, in this order, the box of `.field` with the kit\'s field in it, and the row of buttons: the rules above are for these boxes, and the box of the field is a direct child of the bar', () => {
-    render(<FindBar input={INITIAL_FIND} valid unavailable={false} result={undefined} platform="other" onQuery={nothing} onToggle={nothing} onStep={nothing} onFind={nothing} onClose={nothing} />);
+  it("is the box of `.bar` and holds, in this order, the box of `.field` with the kit's field in it, and the row of buttons: the rules above are for these boxes, and the box of the field is a direct child of the bar", () => {
+    render(
+      <FindBar
+        input={INITIAL_FIND}
+        valid
+        unavailable={false}
+        result={undefined}
+        platform="other"
+        onQuery={nothing}
+        onToggle={nothing}
+        onStep={nothing}
+        onFind={nothing}
+        onClose={nothing}
+      />,
+    );
     expect(styles.bar).toBeTruthy();
     expect(styles.field).toBeTruthy();
     const bar = document.querySelector('[data-shell-part="terminalFind"]');

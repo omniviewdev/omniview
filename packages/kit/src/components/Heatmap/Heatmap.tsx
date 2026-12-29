@@ -46,18 +46,18 @@ export type HeatmapProps = {
   readonly format?: ((value: number) => string) | undefined;
 } & (
   | {
-    /** Cells that flow on lines as wide as the container: a waffle of members, a history strip. */
-    readonly cells: readonly HeatmapCell[];
-    /** Lines of this many cells: a calendar, a map of blocks. */
-    readonly columns?: number | undefined;
-    readonly rows?: undefined;
-  }
+      /** Cells that flow on lines as wide as the container: a waffle of members, a history strip. */
+      readonly cells: readonly HeatmapCell[];
+      /** Lines of this many cells: a calendar, a map of blocks. */
+      readonly columns?: number | undefined;
+      readonly rows?: undefined;
+    }
   | {
-    /** Labelled rows of cells on shared columns: members by hour. */
-    readonly rows: readonly HeatmapRow[];
-    readonly cells?: undefined;
-    readonly columns?: undefined;
-  }
+      /** Labelled rows of cells on shared columns: members by hour. */
+      readonly rows: readonly HeatmapRow[];
+      readonly cells?: undefined;
+      readonly columns?: undefined;
+    }
 ) &
   DataAttributes;
 
@@ -67,7 +67,8 @@ const plain = (value: number) => NUMBER.format(value);
 const STEPS = 5;
 const RAMP = Array.from({ length: STEPS }, (_, index) => index + 1);
 
-const finite = (value: number | null | undefined): value is number => value !== null && value !== undefined && Number.isFinite(value);
+const finite = (value: number | null | undefined): value is number =>
+  value !== null && value !== undefined && Number.isFinite(value);
 
 /** The step of a value on the ramp from `low` to `high`: `none` for no data, 0 for the empty cell, 1 to 5 above it. */
 function stepOf(value: number | null | undefined, low: number, high: number): number | 'none' {
@@ -79,7 +80,9 @@ function stepOf(value: number | null | undefined, low: number, high: number): nu
     return 0;
   }
 
-  return high > low ? Math.min(STEPS, Math.max(1, Math.ceil(((value - low) / (high - low)) * STEPS))) : STEPS;
+  return high > low
+    ? Math.min(STEPS, Math.max(1, Math.ceil(((value - low) / (high - low)) * STEPS)))
+    : STEPS;
 }
 
 /**
@@ -89,7 +92,20 @@ function stepOf(value: number | null | undefined, low: number, high: number): nu
  * @category Charts & metrics
  * @icon brick-wall
  */
-export function Heatmap({ label, hue, min, max, size = 'standard', ticks, legend = false, format = plain, cells, columns, rows, ...rest }: HeatmapProps) {
+export function Heatmap({
+  label,
+  hue,
+  min,
+  max,
+  size = 'standard',
+  ticks,
+  legend = false,
+  format = plain,
+  cells,
+  columns,
+  rows,
+  ...rest
+}: HeatmapProps) {
   const all = rows === undefined ? (cells ?? []) : rows.flatMap((row) => row.cells);
   let lowest = Infinity;
   let highest = -Infinity;
@@ -104,27 +120,54 @@ export function Heatmap({ label, hue, min, max, size = 'standard', ticks, legend
   const low = min ?? 0;
   const high = max ?? (valued ? highest : low);
   const width = rows === undefined ? columns : Math.max(0, ...rows.map((row) => row.cells.length));
-  const shape = rows === undefined ? '' : `, ${String(rows.length)} rows by ${String(width)} columns`;
+  const shape =
+    rows === undefined ? '' : `, ${String(rows.length)} rows by ${String(width)} columns`;
   const name = `${label}${shape}${valued ? `, ${format(lowest)} to ${format(highest)}` : ''}`;
   const cellOf = (cell: HeatmapCell, key: number) => (
-    <span key={key} {...dataAttributes(tip(cell.label))} className={styles.cell} data-ov-part="cell" data-ov-tone={cell.tone} data-ov-step={cell.tone === undefined ? stepOf(cell.value, low, high) : undefined} />
+    <span
+      key={key}
+      {...dataAttributes(tip(cell.label))}
+      className={styles.cell}
+      data-ov-part="cell"
+      data-ov-tone={cell.tone}
+      data-ov-step={cell.tone === undefined ? stepOf(cell.value, low, high) : undefined}
+    />
   );
   // The labels under the columns, in their own row after the last line of cells; the first column of labelled rows holds the names.
-  const lines = rows === undefined ? Math.ceil(all.length / Math.max(1, columns ?? 1)) : rows.length;
+  const lines =
+    rows === undefined ? Math.ceil(all.length / Math.max(1, columns ?? 1)) : rows.length;
   const offset = rows === undefined ? 1 : 2;
   const tickRow =
     width === undefined || ticks === undefined
       ? null
       : ticks.map((tick) => (
-        <span key={tick.at} className={styles.tick} style={{ '--_row': lines + 1, '--_at': tick.at + offset }} data-ov-part="tick">
-          {tick.label}
-        </span>
-      ));
+          <span
+            key={tick.at}
+            className={styles.tick}
+            style={{ '--_row': lines + 1, '--_at': tick.at + offset }}
+            data-ov-part="tick"
+          >
+            {tick.label}
+          </span>
+        ));
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="img" aria-label={name} data-ov-part="heatmap" data-ov-hue={hue} data-ov-size={size}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="img"
+      aria-label={name}
+      data-ov-part="heatmap"
+      data-ov-hue={hue}
+      data-ov-size={size}
+    >
       {rows === undefined ? (
-        <div className={styles.cells} data-ov-part="cells" data-ov-columns={columns === undefined ? undefined : true} style={{ '--_columns': columns ?? 1 }}>
+        <div
+          className={styles.cells}
+          data-ov-part="cells"
+          data-ov-columns={columns === undefined ? undefined : true}
+          style={{ '--_columns': columns ?? 1 }}
+        >
           {all.map(cellOf)}
           {tickRow}
         </div>

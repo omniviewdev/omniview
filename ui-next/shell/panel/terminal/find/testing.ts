@@ -5,7 +5,11 @@ import type { FindScreen } from './findSession';
 // the counters a test asks for. A screen can HOLD its answer (`held`), so that a test decides when the finder arrives, and in which order, with no timer. Invented text; nothing here is an emulator.
 
 /** A step of the finder: which way, what was looked for, and how. */
-export type FindCall = { readonly direction: 'next' | 'previous'; readonly query: string; readonly options: FindOptions };
+export type FindCall = {
+  readonly direction: 'next' | 'previous';
+  readonly query: string;
+  readonly options: FindOptions;
+};
 
 export type FakeFinder = Finder & {
   /** Every step, in order. */
@@ -73,7 +77,10 @@ export type FakeFindScreenOptions = {
 };
 
 export function fakeFindScreen(config: FakeFindScreenOptions = {}): FakeFindScreen {
-  const waiting: Array<{ readonly resolve: (finder: Finder | undefined) => void; readonly reject: (error: unknown) => void }> = [];
+  const waiting: Array<{
+    readonly resolve: (finder: Finder | undefined) => void;
+    readonly reject: (error: unknown) => void;
+  }> = [];
   let asks = 0;
   let focuses = 0;
   return {

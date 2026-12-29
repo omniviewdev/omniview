@@ -6,7 +6,11 @@ import { lex, nextOf, type LexMode } from './lexer';
 // and the page's own reading of a statement (`names.ts`) and this agree on every word, name, string and comment. A line that starts inside a comment, a string or a name continues it, as what it was: the editor does not read the lines before it again.
 
 /** What a line leaves to the next: what it ends inside (and what that token is), and where the statement is. */
-export type LineState = { readonly mode: LexMode; readonly role: Role; readonly position: Position };
+export type LineState = {
+  readonly mode: LexMode;
+  readonly role: Role;
+  readonly position: Position;
+};
 
 /** The name of the token that each role is drawn as. A role with no name (a character the language has no use for) is plain text. */
 export const TOKEN_OF: Readonly<Partial<Record<Role, string>>> = {
@@ -51,7 +55,14 @@ export const STATEMENT_TOKENIZER: EditorTokenizer<LineState> = {
     let role = state.role;
     for (const [index, piece] of pieces.entries()) {
       // The first piece of a line that starts inside a token is the rest of it: it is what it was, and the statement is where the line before left it.
-      const read: Step = index === 0 && state.mode !== 'root' ? { role: state.role, position } : advance(position, { kind: piece.kind, text: line.slice(piece.start, piece.end), next: nextOf(line, pieces, index) });
+      const read: Step =
+        index === 0 && state.mode !== 'root'
+          ? { role: state.role, position }
+          : advance(position, {
+              kind: piece.kind,
+              text: line.slice(piece.start, piece.end),
+              next: nextOf(line, pieces, index),
+            });
       position = read.position;
       role = read.role;
       const token = TOKEN_OF[read.role];

@@ -28,14 +28,21 @@ test('reads the cached module info when Go omits Origin from download output', (
   try {
     const info = join(dir, 'sdk.info');
     writeFileSync(info, JSON.stringify({ Origin: { Hash: hash } }));
-    assert.equal(resolveSDKSource('/host', {}, () => JSON.stringify({ Info: info })), hash);
+    assert.equal(
+      resolveSDKSource('/host', {}, () => JSON.stringify({ Info: info })),
+      hash,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('rejects missing or malformed SDK commit metadata', () => {
-  for (const metadata of [{}, { Origin: { Hash: 'abc' } }, { Origin: { Hash: hash.toUpperCase() } }]) {
+  for (const metadata of [
+    {},
+    { Origin: { Hash: 'abc' } },
+    { Origin: { Hash: hash.toUpperCase() } },
+  ]) {
     assert.throws(() => resolveSDKSource('/host', {}, () => JSON.stringify(metadata)), {
       message: 'SDK module download metadata has no full Origin.Hash',
     });
@@ -44,12 +51,19 @@ test('rejects missing or malformed SDK commit metadata', () => {
 
 test('preserves command and metadata parsing failures as causes', () => {
   const cause = new Error('go failed');
-  assert.throws(() => resolveSDKSource('/host', {}, () => { throw cause; }), {
-    message: 'Failed to resolve SDK source from host go.mod', cause,
-  });
-  assert.throws(() => resolveSDKSource('/host', {}, () => '{'), error => {
-    assert.equal(error.message, 'Invalid SDK module download metadata');
-    assert.ok(error.cause instanceof SyntaxError);
-    return true;
-  });
+  assert.throws(
+    () =>
+      resolveSDKSource('/host', {}, () => {
+        throw cause;
+      }),
+    { message: 'Failed to resolve SDK source from host go.mod', cause },
+  );
+  assert.throws(
+    () => resolveSDKSource('/host', {}, () => '{'),
+    (error) => {
+      assert.equal(error.message, 'Invalid SDK module download metadata');
+      assert.ok(error.cause instanceof SyntaxError);
+      return true;
+    },
+  );
 });

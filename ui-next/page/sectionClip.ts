@@ -61,26 +61,51 @@ export function clipText(text: string, limit: number, tail = 0): string {
 
 type Members = Readonly<Record<string, unknown>>;
 
-export const isRecord = (value: unknown): value is Members => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Members =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The texts of each kind that have a limit, with the limit. Every other member of a kind is a shape, not a length. */
-const TEXTS: Readonly<Record<string, ReadonlyArray<readonly [member: string, limit: number]>>> = Object.freeze({
-  text: [['text', CELL_LIMITS.text], ['tip', CELL_LIMITS.tip]],
-  ref: [['text', CELL_LIMITS.text], ['tip', CELL_LIMITS.tip]],
-  status: [['label', CELL_LIMITS.word], ['tip', CELL_LIMITS.tip]],
-  none: [['reason', CELL_LIMITS.word]],
-  ratio: [['label', CELL_LIMITS.word], ['text', CELL_LIMITS.word]],
-  bool: [['trueLabel', CELL_LIMITS.word], ['falseLabel', CELL_LIMITS.word]],
-  mark: [['tip', CELL_LIMITS.tip]],
-  sparkline: [['label', CELL_LIMITS.word]],
-  stackbar: [['label', CELL_LIMITS.word]],
-});
+const TEXTS: Readonly<Record<string, ReadonlyArray<readonly [member: string, limit: number]>>> =
+  Object.freeze({
+    text: [
+      ['text', CELL_LIMITS.text],
+      ['tip', CELL_LIMITS.tip],
+    ],
+    ref: [
+      ['text', CELL_LIMITS.text],
+      ['tip', CELL_LIMITS.tip],
+    ],
+    status: [
+      ['label', CELL_LIMITS.word],
+      ['tip', CELL_LIMITS.tip],
+    ],
+    none: [['reason', CELL_LIMITS.word]],
+    ratio: [
+      ['label', CELL_LIMITS.word],
+      ['text', CELL_LIMITS.word],
+    ],
+    bool: [
+      ['trueLabel', CELL_LIMITS.word],
+      ['falseLabel', CELL_LIMITS.word],
+    ],
+    mark: [['tip', CELL_LIMITS.tip]],
+    sparkline: [['label', CELL_LIMITS.word]],
+    stackbar: [['label', CELL_LIMITS.word]],
+  });
 
 /** The members of an item (a tag, a part of a bar) that are texts, with their limit. */
-const ITEM_TEXTS: ReadonlyArray<readonly [member: string, limit: number]> = [['text', CELL_LIMITS.word], ['value', CELL_LIMITS.word], ['label', CELL_LIMITS.word]];
+const ITEM_TEXTS: ReadonlyArray<readonly [member: string, limit: number]> = [
+  ['text', CELL_LIMITS.word],
+  ['value', CELL_LIMITS.word],
+  ['label', CELL_LIMITS.word],
+];
 
 /** The members of a record with the texts of `specs` clipped, and an empty one left out (an empty text is no text: the member is not there). The record itself when nothing changed. `kept` is the tail the first member keeps. */
-function clipMembers(record: Members, specs: ReadonlyArray<readonly [member: string, limit: number]>, kept = 0): Members {
+function clipMembers(
+  record: Members,
+  specs: ReadonlyArray<readonly [member: string, limit: number]>,
+  kept = 0,
+): Members {
   // What each text member becomes: its clipped text, or nothing when it is empty.
   const edits = new Map<string, string | undefined>();
   for (const [index, [member, limit]] of specs.entries()) {
@@ -101,18 +126,33 @@ function clipMembers(record: Members, specs: ReadonlyArray<readonly [member: str
     return record;
   }
 
-  return Object.freeze(Object.fromEntries(Object.entries(record).flatMap(([member, value]) => (edits.has(member) ? (edits.get(member) === undefined ? [] : [[member, edits.get(member)]]) : [[member, value]]))));
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(record).flatMap(([member, value]) =>
+        edits.has(member)
+          ? edits.get(member) === undefined
+            ? []
+            : [[member, edits.get(member)]]
+          : [[member, value]],
+      ),
+    ),
+  );
 }
 
 /** The tags of a cell: each tag clipped, and more than the limit is the first of them and one more tag that says how many were left out. */
 function clipTags(items: readonly unknown[]): readonly unknown[] {
-  const clipped = items.map((item) => (isRecord(item) ? clipMembers(item, ITEM_TEXTS.slice(0, 2)) : item));
+  const clipped = items.map((item) =>
+    isRecord(item) ? clipMembers(item, ITEM_TEXTS.slice(0, 2)) : item,
+  );
   if (clipped.length <= CELL_LIMITS.tags) {
     return clipped.every((item, index) => item === items[index]) ? items : Object.freeze(clipped);
   }
 
   const shown = CELL_LIMITS.tags - 1;
-  return Object.freeze([...clipped.slice(0, shown), Object.freeze({ text: `${String(clipped.length - shown)} more` })]);
+  return Object.freeze([
+    ...clipped.slice(0, shown),
+    Object.freeze({ text: `${String(clipped.length - shown)} more` }),
+  ]);
 }
 
 /**
@@ -127,12 +167,16 @@ export function clipCell(cell: unknown, tail: number): unknown {
 
   const { kind } = cell;
   if (kind === 'tags') {
-    return Array.isArray(cell.items) ? withMember(cell, 'items', clipTags(cell.items as readonly unknown[])) : cell;
+    return Array.isArray(cell.items)
+      ? withMember(cell, 'items', clipTags(cell.items as readonly unknown[]))
+      : cell;
   }
 
   if (kind === 'stackbar') {
     const labelled = clipMembers(cell, TEXTS.stackbar ?? []);
-    return Array.isArray(labelled.parts) ? withMember(labelled, 'parts', clipParts(labelled.parts as readonly unknown[])) : labelled;
+    return Array.isArray(labelled.parts)
+      ? withMember(labelled, 'parts', clipParts(labelled.parts as readonly unknown[]))
+      : labelled;
   }
 
   const specs = Object.hasOwn(TEXTS, kind) ? TEXTS[kind] : undefined;
@@ -141,7 +185,9 @@ export function clipCell(cell: unknown, tail: number): unknown {
 
 /** The parts of a bar: the label of each clipped. */
 function clipParts(parts: readonly unknown[]): readonly unknown[] {
-  const clipped = parts.map((part) => (isRecord(part) ? clipMembers(part, ITEM_TEXTS.slice(2)) : part));
+  const clipped = parts.map((part) =>
+    isRecord(part) ? clipMembers(part, ITEM_TEXTS.slice(2)) : part,
+  );
   return clipped.every((part, index) => part === parts[index]) ? parts : Object.freeze(clipped);
 }
 

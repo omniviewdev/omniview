@@ -1,4 +1,9 @@
-import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, judgedTarget } from '../../../plugins/host/actions/availability';
+import {
+  ACCESS_CHECKING,
+  ACCESS_NOT_CHECKED,
+  ACCESS_UNKNOWN,
+  judgedTarget,
+} from '../../../plugins/host/actions/availability';
 import type { WindowActionHost } from '../../../plugins/host/actions/host';
 import { RunIssue } from '../../../plugins/host/actions/run';
 import type { ActionItemV1, ActionTargetV1 } from '../../../plugins/host/actions/types';
@@ -7,7 +12,11 @@ import type { LeftOpenEntry } from './types';
 /** The host's service of what was left open (`leftopen/desktop`) and its event `leftopen:changed`. */
 export type LeftOpenApi = {
   /** `dropped`: how many were let go to stay within the host's bound. `unsaved`: the host could not write the list, or found it damaged. */
-  readonly list: () => Promise<{ readonly entries: readonly LeftOpenEntry[]; readonly dropped: number; readonly unsaved: boolean }>;
+  readonly list: () => Promise<{
+    readonly entries: readonly LeftOpenEntry[];
+    readonly dropped: number;
+    readonly unsaved: boolean;
+  }>;
   readonly dismiss: (id: string) => Promise<void>;
   readonly subscribe: (changed: () => void) => () => void;
 };
@@ -21,7 +30,9 @@ export type LeftOpenRowData = {
 
 export type LeftOpenDeps = {
   readonly api: LeftOpenApi;
-  readonly actions?: Pick<WindowActionHost, 'store' | 'runner' | 'connectionReady' | 'subscribe'> | undefined;
+  readonly actions?:
+    | Pick<WindowActionHost, 'store' | 'runner' | 'connectionReady' | 'subscribe'>
+    | undefined;
   readonly fail: (entry: LeftOpenEntry, error: unknown) => void;
 };
 
@@ -34,11 +45,18 @@ const ASKED_AT_ONCE = 4;
 
 /** What the opposite runs on. The host gives it only while a held record shows the object open. */
 const targetOf = ({ plugin, state, target }: LeftOpenEntry): ActionTargetV1 | undefined =>
-  (target === undefined || state !== 'open' ? undefined : judgedTarget({ pluginID: plugin, route: target.route, reference: target.reference }));
+  target === undefined || state !== 'open'
+    ? undefined
+    : judgedTarget({ pluginID: plugin, route: target.route, reference: target.reference });
 
 /** Whether a read of the list still holds this row, on the same object. A read makes new objects: they are told apart by what they name. */
 const stillOpen = (entries: readonly LeftOpenEntry[], { id, target }: LeftOpenEntry): boolean =>
-  entries.some((next) => next.id === id && next.target?.reference.incarnation === target?.reference.incarnation && next.target !== undefined);
+  entries.some(
+    (next) =>
+      next.id === id &&
+      next.target?.reference.incarnation === target?.reference.incarnation &&
+      next.target !== undefined,
+  );
 
 /**
  * The one store of what was left open, for Activity and Home: it reads the list while someone listens, and again at each change. The catalog of a row's opposite is held only then too: it is what says whether the person may run it.
@@ -70,12 +88,15 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
     }
 
     const { store, runner, connectionReady } = actions;
-    const item: ActionItemV1 | undefined = store.items(target).find(({ descriptor }) => descriptor.id === entry.reverse.id);
+    const item: ActionItemV1 | undefined = store
+      .items(target)
+      .find(({ descriptor }) => descriptor.id === entry.reverse.id);
     if (item === undefined) {
       return { entry };
     }
 
-    const current = () => store.current(item) && connectionReady(entry.plugin, target.route.connection);
+    const current = () =>
+      store.current(item) && connectionReady(entry.plugin, target.route.connection);
     return {
       entry,
       offReason: item.disabledReason,
@@ -86,23 +107,26 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
 
         // The run holds the catalog of its own: the row may go, and the list be left, while it is under way.
         const release = store.retain(target);
-        void runner.runAction(item, {
-          current,
-          // Before it is sent, a row that has gone takes its run with it. Once sent, its going is what the run was for.
-          authorize: async () => stillOpen(entries, entry),
-          watch: (changed) => {
-            const stops = [store.subscribe(changed), actions.subscribe(changed)];
-            return () => {
-              for (const one of stops) {
-                one();
-              }
-            };
-          },
-        }).catch((error: unknown) => {
-          if (!(error instanceof RunIssue)) {
-            throw error;
-          }
-        }).finally(release);
+        void runner
+          .runAction(item, {
+            current,
+            // Before it is sent, a row that has gone takes its run with it. Once sent, its going is what the run was for.
+            authorize: async () => stillOpen(entries, entry),
+            watch: (changed) => {
+              const stops = [store.subscribe(changed), actions.subscribe(changed)];
+              return () => {
+                for (const one of stops) {
+                  one();
+                }
+              };
+            },
+          })
+          .catch((error: unknown) => {
+            if (!(error instanceof RunIssue)) {
+              throw error;
+            }
+          })
+          .finally(release);
       },
     };
   };
@@ -139,16 +163,24 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
       if (row?.offReason === ACCESS_UNKNOWN && rights.has(id) && !unsure.has(id)) {
         const pause = unsurePause.get(id) ?? RETRY_MS;
         unsurePause.set(id, Math.min(pause * 2, RETRY_MOST_MS));
-        unsure.set(id, setTimeout(() => {
-          unsure.delete(id);
-          // The lease holds the answer: without it the row has none, and is asked again.
-          giveUp(id);
-          publish();
-        }, pause));
+        unsure.set(
+          id,
+          setTimeout(() => {
+            unsure.delete(id);
+            // The lease holds the answer: without it the row has none, and is asked again.
+            giveUp(id);
+            publish();
+          }, pause),
+        );
       }
 
-      const out = [...rights.keys()].filter((held) => current.get(held)?.offReason === ACCESS_CHECKING).length;
-      const target = row?.offReason === ACCESS_NOT_CHECKED && out < ASKED_AT_ONCE ? targetOf(row.entry) : undefined;
+      const out = [...rights.keys()].filter(
+        (held) => current.get(held)?.offReason === ACCESS_CHECKING,
+      ).length;
+      const target =
+        row?.offReason === ACCESS_NOT_CHECKED && out < ASKED_AT_ONCE
+          ? targetOf(row.entry)
+          : undefined;
       if (target !== undefined) {
         // A lease of a catalog that was read anew says nothing: it is given up for the new question.
         giveUp(id);
@@ -164,8 +196,14 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
     const needed = new Map<string, ActionTargetV1>();
     for (const entry of actions === undefined || stop === undefined ? [] : entries) {
       const target = targetOf(entry);
-      if (target?.reference !== undefined && actions?.connectionReady(entry.plugin, target.route.connection)) {
-        needed.set(JSON.stringify([entry.plugin, target.route.connection, target.reference.address.type]), target);
+      if (
+        target?.reference !== undefined &&
+        actions?.connectionReady(entry.plugin, target.route.connection)
+      ) {
+        needed.set(
+          JSON.stringify([entry.plugin, target.route.connection, target.reference.address.type]),
+          target,
+        );
       }
     }
 
@@ -194,27 +232,35 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
     const ticket = ++asked;
     clearTimeout(again);
     // A read that fails leaves what is held: a row never goes because it could not be read.
-    void api.list().then((next) => {
-      if (ticket === asked && stop !== undefined) {
-        pause = RETRY_MS;
-        entries = next.entries;
-        dropped = next.dropped;
-        unsaved = next.unsaved;
-        // The filter goes with its last row: it must not come back by itself over the list of runs.
-        chosen &&= entries.length > 0 || unsaved;
-        publish();
-      }
-    }, (error: unknown) => {
-      console.warn('Could not read what was left open', error);
-      if (ticket === asked && stop !== undefined) {
-        again = setTimeout(read, pause);
-        pause = Math.min(pause * 2, RETRY_MOST_MS);
-      }
-    });
+    void api.list().then(
+      (next) => {
+        if (ticket === asked && stop !== undefined) {
+          pause = RETRY_MS;
+          entries = next.entries;
+          dropped = next.dropped;
+          unsaved = next.unsaved;
+          // The filter goes with its last row: it must not come back by itself over the list of runs.
+          chosen &&= entries.length > 0 || unsaved;
+          publish();
+        }
+      },
+      (error: unknown) => {
+        console.warn('Could not read what was left open', error);
+        if (ticket === asked && stop !== undefined) {
+          again = setTimeout(read, pause);
+          pause = Math.min(pause * 2, RETRY_MOST_MS);
+        }
+      },
+    );
   }
 
   function start(): () => void {
-    const stops = [api.subscribe(read), ...(actions === undefined ? [] : [actions.store.subscribe(publish), actions.subscribe(publish)])];
+    const stops = [
+      api.subscribe(read),
+      ...(actions === undefined
+        ? []
+        : [actions.store.subscribe(publish), actions.subscribe(publish)]),
+    ];
     return () => {
       for (const one of stops) {
         one();
@@ -272,20 +318,26 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
     },
     /** Answers whether the entry is gone. */
     dismiss: async (entry: LeftOpenEntry): Promise<boolean> =>
-      api.dismiss(entry.id).then(() => {
-        read();
-        return true;
-      }, async (error: unknown) => {
-        // Another window may have dismissed it first: it is a failure only while the host still lists it.
-        const held = await api.list().then((next) => next.entries.some(({ id }) => id === entry.id), () => true);
-        if (held) {
-          fail(entry, error);
-        } else {
+      api.dismiss(entry.id).then(
+        () => {
           read();
-        }
+          return true;
+        },
+        async (error: unknown) => {
+          // Another window may have dismissed it first: it is a failure only while the host still lists it.
+          const held = await api.list().then(
+            (next) => next.entries.some(({ id }) => id === entry.id),
+            () => true,
+          );
+          if (held) {
+            fail(entry, error);
+          } else {
+            read();
+          }
 
-        return !held;
-      }),
+          return !held;
+        },
+      ),
   };
 }
 

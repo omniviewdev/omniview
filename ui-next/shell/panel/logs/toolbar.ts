@@ -61,7 +61,13 @@ const EXPORT_CHOICES: readonly LogToolChoice[] = [
  * numbers, colours, density) is a later slice. Wrap lines draws `wrap-text` (Lucide's text-wrap) and Export draws `download`. Copy and Export write the same rows,
  * so they cannot apply for the same reasons.
  */
-export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogToolsInput): readonly LogTool[] {
+export function logToolsOf({
+  state,
+  timestamps,
+  wrap,
+  copied,
+  exporting,
+}: LogToolsInput): readonly LogTool[] {
   const copyReason = state.drawn ? undefined : state.held ? 'No lines match the filters' : NO_LINES;
   return [
     { id: 'follow', label: 'Follow', icon: 'arrow-down-to-line', pressed: state.following },
@@ -71,13 +77,35 @@ export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogTo
       icon: 'pause',
       pressed: state.paused,
       // The mock disables it for a stream that has ended ('The stream has ended'); one that failed is as over, and a pause on it holds nothing.
-      disabledReason: state.feed === 'ended' ? 'The stream has ended' : state.feed === 'failed' ? 'The stream has failed' : undefined,
+      disabledReason:
+        state.feed === 'ended'
+          ? 'The stream has ended'
+          : state.feed === 'failed'
+            ? 'The stream has failed'
+            : undefined,
     },
     { id: 'wrap', label: 'Wrap lines', icon: 'wrap-text', pressed: wrap },
-    { id: 'timestamps', label: 'Show timestamps in UTC', icon: 'globe', pressed: timestamps === 'utc' },
-    { id: 'clear', label: 'Clear', icon: 'eraser', disabledReason: state.held ? undefined : NO_LINES },
+    {
+      id: 'timestamps',
+      label: 'Show timestamps in UTC',
+      icon: 'globe',
+      pressed: timestamps === 'utc',
+    },
+    {
+      id: 'clear',
+      label: 'Clear',
+      icon: 'eraser',
+      disabledReason: state.held ? undefined : NO_LINES,
+    },
     { id: 'copy', label: 'Copy', icon: copied ? 'check' : 'copy', disabledReason: copyReason },
-    { id: 'export', label: 'Export', icon: 'download', busy: exporting, choices: EXPORT_CHOICES, disabledReason: exporting ? EXPORT_BUSY : copyReason },
+    {
+      id: 'export',
+      label: 'Export',
+      icon: 'download',
+      busy: exporting,
+      choices: EXPORT_CHOICES,
+      disabledReason: exporting ? EXPORT_BUSY : copyReason,
+    },
   ];
 }
 
@@ -85,17 +113,21 @@ export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogTo
  * The tooltip of a button: its name, and under it the reason when it cannot apply (the mock's `H.tip({ label, keys, reason })`: the reason is a second muted line). No key hint: the mock gives these four commands
  * no chord (shell-panel.js 2815-2844 binds only Find and Close session in the panel) and its toolbar buttons pass none (shell-regions.js 312).
  */
-export const tipOf = (tool: LogTool): string => (tool.disabledReason === undefined ? tool.label : `${tool.label}\n${tool.disabledReason}`);
+export const tipOf = (tool: LogTool): string =>
+  tool.disabledReason === undefined ? tool.label : `${tool.label}\n${tool.disabledReason}`;
 
 /** What a person who cannot see the toolbar is told: a copy that was made, and one that was not. */
-export type LogAnnouncement = { readonly kind: 'copied'; readonly lines: number } | { readonly kind: 'copy-failed' };
+export type LogAnnouncement =
+  | { readonly kind: 'copied'; readonly lines: number }
+  | { readonly kind: 'copy-failed' };
 
-const plural = (count: number, word: string): string => `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string): string =>
+  `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
 
 /** The polite announcement: the mock's `N lines copied` (shell-panel.js 1450), and its failure in the words of its toast (1452), which the host has no toast layer for yet. */
 export function announcementOf(announcement: LogAnnouncement): string {
   if (announcement.kind === 'copy-failed') {
-    return 'Couldn\'t copy. The clipboard isn\'t available here. Select the lines and copy them with the keyboard.';
+    return "Couldn't copy. The clipboard isn't available here. Select the lines and copy them with the keyboard.";
   }
 
   // The mock says `N lines copied` with the count of all its lines, also when a level filter wrote fewer (shell-panel.js 2067: `rt.lineCount`); this says how many were written.
@@ -107,13 +139,17 @@ const TOOL_PITCH = 32;
 const TOOL_PAD = 4;
 
 /** How many buttons a body of this height holds (the mock's `slotsFor`, shell-regions.js 302). */
-export const slotsFor = (height: number): number => Math.max(0, Math.floor((height - TOOL_PAD) / TOOL_PITCH));
+export const slotsFor = (height: number): number =>
+  Math.max(0, Math.floor((height - TOOL_PAD) / TOOL_PITCH));
 
 /**
  * The buttons that stay in the column and the ones behind the More button (the mock's `toolbarOf`, shell-regions.js 303-308): all of them when they fit, else the first ones, and the More button takes the last slot,
  * so the buttons that hide first are the last ones. A body that holds none keeps none: every button is behind it.
  */
-export function fitTools<T>(tools: readonly T[], slots: number): { readonly shown: readonly T[]; readonly rest: readonly T[] } {
+export function fitTools<T>(
+  tools: readonly T[],
+  slots: number,
+): { readonly shown: readonly T[]; readonly rest: readonly T[] } {
   if (tools.length <= slots) {
     return { shown: tools, rest: [] };
   }

@@ -45,7 +45,18 @@ export type ColumnChooserProps = {
  * @category Tables & lists
  * @icon eye
  */
-export function ColumnChooser({ label, columns, layout, onLayoutChange, available, missing, disabledReason, iconOnly, below, ...rest }: ColumnChooserProps) {
+export function ColumnChooser({
+  label,
+  columns,
+  layout,
+  onLayoutChange,
+  available,
+  missing,
+  disabledReason,
+  iconOnly,
+  below,
+  ...rest
+}: ColumnChooserProps) {
   return (
     <Popover
       {...dataAttributes(rest)}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The timing campaign of the column bench in one engine: the BEFORE (the built kit, `s`; the old table, `r`, for the resize it has) against the resize
+# The timing campaign of the column bench in one engine: the BEFORE (the built kit, `s`) against the resize
 # strategies. The resize workloads (cr0, cr1) run every config for ROUNDS rounds (default 10); visibility, order and horizontal scroll (cv, co, ch) run
 # the built kit against P-B only, for ROUNDS_SMALL rounds (default 8), because the strategies differ only in what a drag does. Rounds rotate the order of the
 # configs. The page is built once, here, and frozen:
@@ -32,11 +32,11 @@ run() {
   node bench/table/columns.mjs --engine "$engine" --workload "$workload" --rounds "$rounds" --max-load "$load" --no-build --dist "$dist" --tag "$prefix-$engine-$workload$suffix" "$@" || printf 'FAILED %s\n' "$workload$suffix"
 }
 
-# Resize. The kit has no handle, so the old table (r) is the reference; pe is the naive caller (a new columns array every step); +cv is content-visibility on
+# Resize. pe is the naive caller (a new columns array every step); +cv is content-visibility on
 # the rows (cr0 only).
-run cr0 "" "$normal" --configs r,pa,pa+sync,pb,pb+cv,pc,pd,pe
-run cr1 "" "$normal" --configs r,pa,pa+sync,pb,pc,pd,pe
-run cr0 -identity "$normal" --column identity --configs r,pa,pb,pc,pd
+run cr0 "" "$normal" --configs pa,pa+sync,pb,pb+cv,pc,pd,pe
+run cr1 "" "$normal" --configs pa,pa+sync,pb,pc,pd,pe
+run cr0 -identity "$normal" --column identity --configs pa,pb,pc,pd
 # Visibility, order and horizontal scroll: the built kit (s) against P-B's table (the strategies share every line these workloads run).
 rounds="$small"
 run cv "" "$normal" --configs s,pb
@@ -47,7 +47,7 @@ rounds="${ROUNDS:-10}"
 run cr0 -net150 "$normal" --net-px 150 --configs pa,pb,pc,pd
 # The counts: React commits and renders (the profiling build; it costs time, so it never gives a frame time). Deterministic: three rounds.
 rounds="${ROUNDS_COUNT:-3}"
-run cr0 -count "$profiling" --count --configs r,pa,pb,pc,pd,pe
-run cr0 -identity-count "$profiling" --count --column identity --configs r,pa,pb,pc,pd
+run cr0 -count "$profiling" --count --configs pa,pb,pc,pd,pe
+run cr0 -identity-count "$profiling" --count --column identity --configs pa,pb,pc,pd
 run cv -count "$profiling" --count --configs s,pb
 run co -count "$profiling" --count --configs s,pb

@@ -3,8 +3,8 @@ version: '3'
 # Ignore parent go.work/GOFLAGS, including ambient tags and module overrides.
 # GO_MODFILE is an optional effective host input; prepared output is separate.
 env:
-  GOWORK: "off"
-  GOFLAGS: ""
+  GOWORK: 'off'
+  GOFLAGS: ''
   EXTRA_TAGS: '{{if ne .RELEASE "true"}}{{.EXTRA_TAGS | default ""}}{{end}}'
   WAILS_MCP: '{{if ne .RELEASE "true"}}{{.WAILS_MCP | default ""}}{{end}}'
   GO_MODFILE: '{{.GO_MODFILE | default ""}}'
@@ -18,8 +18,8 @@ includes:
   linux: ./build/linux/Taskfile.yml
 
 vars:
-  APP_NAME: "Omniview"
-  BIN_DIR: "bin"
+  APP_NAME: 'Omniview'
+  BIN_DIR: 'bin'
   GO_MODFILE: '{{.GO_MODFILE | default ""}}'
   HOST_INPUT_MODFILE: '{{.GO_MODFILE | default ""}}'
   SDK_SOURCE: '{{.SDK_SOURCE | default ""}}'
@@ -77,23 +77,23 @@ tasks:
   build:
     summary: Builds the application
     cmds:
-      - task: "{{OS}}:build"
+      - task: '{{OS}}:build'
 
   package:
     summary: Packages a production build of the application
     cmds:
-      - task: "{{OS}}:package"
+      - task: '{{OS}}:package'
         vars:
-          RELEASE: "true"
-          DEV: "false"
+          RELEASE: 'true'
+          DEV: 'false'
 
   run:
     summary: Runs the application
     cmds:
-      - task: "{{OS}}:run"
+      - task: '{{OS}}:run'
 
   run:lowend:
-    summary: "Run a development build on an emulated low-end (PROFILE=low) or mid-range (PROFILE=mid) machine"
+    summary: 'Run a development build on an emulated low-end (PROFILE=low) or mid-range (PROFILE=mid) machine'
     desc: |
       task run:lowend PROFILE=low|mid
       low  Linux: 2 CPUs, 150% CPU quota, 6 GiB memory, 1 GiB swap, GOMAXPROCS=2. Reports perf tier low.
@@ -106,9 +106,9 @@ tasks:
       a release build ignores the variable. The app is built first with DEV=true.
     preconditions:
       - sh: '[ "{{.PROFILE}}" = "low" ] || [ "{{.PROFILE}}" = "mid" ]'
-        msg: "PROFILE must be low or mid: task run:lowend PROFILE=low"
+        msg: 'PROFILE must be low or mid: task run:lowend PROFILE=low'
     cmds:
-      - task: "run:lowend:{{OS}}"
+      - task: 'run:lowend:{{OS}}'
         vars:
           PROFILE: '{{.PROFILE}}'
 
@@ -117,7 +117,7 @@ tasks:
     cmds:
       - task: linux:build
         vars:
-          DEV: "true"
+          DEV: 'true'
       - 'scripts/perf/lowend-run.sh {{.PROFILE}} -- "{{.BIN_DIR}}/{{.APP_NAME}}"'
 
   run:lowend:darwin:
@@ -125,7 +125,7 @@ tasks:
     cmds:
       - task: darwin:build
         vars:
-          DEV: "true"
+          DEV: 'true'
       - task: darwin:create:dev:app:bundle
       - 'scripts/perf/lowend-run.sh {{.PROFILE}} -- "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS/{{.APP_NAME}}"'
 
@@ -135,17 +135,11 @@ tasks:
       - echo "task run:lowend is not supported on Windows yet" >&2; exit 1
 
   dev:
-    summary: "Start the selected managed workspace and return its ready descriptor (detached)"
+    summary: 'Start the selected managed workspace and return its ready descriptor (detached)'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: 'workspace up --mode {{if eq .SERVER "true"}}browser{{else}}native{{end}}{{if eq .WAILS_MCP "1"}} --mcp{{end}}'
-
-  ui:update:
-    summary: Refresh published UI packages to the newest patch allowed by their manifests
-    cmds:
-      - pnpm --filter omniview --filter @omniviewdev/runtime update --depth 0 @omniviewdev/base-ui @omniviewdev/ai-ui @omniviewdev/editors
-
 
   dev:cli:build:
     summary: Build/cache the workspace CLI and print its actual immutable executable path
@@ -163,119 +157,119 @@ tasks:
         {{.CLI_ENVIRONMENT}} "$DEV_CLI" {{.CLI_COMMAND}} {{.CLI_ARGS}}
 
   workspace:inspect:
-    summary: "Inspect selected workspace; arguments after -- are passed to the CLI"
+    summary: 'Inspect selected workspace; arguments after -- are passed to the CLI'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace inspect
 
   workspace:paths:
-    summary: "Print selected workspace paths; arguments after -- are passed to the CLI"
+    summary: 'Print selected workspace paths; arguments after -- are passed to the CLI'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace paths
 
   workspace:profile:
-    summary: "Bind an explicitly selected stopped workspace to a custom state root"
+    summary: 'Bind an explicitly selected stopped workspace to a custom state root'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace profile
 
   workspace:init:
-    summary: "Initialize a workspace collection; forward arguments after --"
+    summary: 'Initialize a workspace collection; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace init
 
   workspace:create:
-    summary: "Create a named workspace; forward arguments after --"
+    summary: 'Create a named workspace; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace create
 
   workspace:up:
-    summary: "Start a workspace; forward arguments after --"
+    summary: 'Start a workspace; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace up
 
   workspace:down:
-    summary: "Stop a workspace; forward arguments after --"
+    summary: 'Stop a workspace; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace down
 
   workspace:restart:
-    summary: "Restart a workspace; forward arguments after --"
+    summary: 'Restart a workspace; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace restart
 
   workspace:edit:
-    summary: "Edit workspace selection; forward arguments after --"
+    summary: 'Edit workspace selection; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace edit
 
   workspace:link:
-    summary: "Apply workspace dependency links; forward arguments after --"
+    summary: 'Apply workspace dependency links; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace link
 
   workspace:unlink:
-    summary: "Remove workspace dependency links; forward arguments after --"
+    summary: 'Remove workspace dependency links; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace unlink
 
   workspace:reset-modules:
-    summary: "Delete and reinstall owned dependency trees of a stopped workspace; forward arguments after --"
+    summary: 'Delete and reinstall owned dependency trees of a stopped workspace; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace reset-modules
 
   workspace:remove:
-    summary: "Remove a stopped workspace; forward arguments after --"
+    summary: 'Remove a stopped workspace; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace remove
 
   workspace:list:
-    summary: "List registered workspaces; forward arguments after --"
+    summary: 'List registered workspaces; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace list
 
   workspace:resume:
-    summary: "Resume workspace source setup; forward arguments after --"
+    summary: 'Resume workspace source setup; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace resume
 
   workspace:rollback:
-    summary: "Roll back workspace source setup; forward arguments after --"
+    summary: 'Roll back workspace source setup; forward arguments after --'
     cmds:
       - task: dev:cli:run
         vars:
           CLI_COMMAND: workspace rollback
 
   dev:native-next:
-    summary: "Build the native macOS app (new UI), install plugins from checkouts into an isolated data directory, and launch it there"
+    summary: 'Build the native macOS app (new UI), install plugins from checkouts into an isolated data directory, and launch it there'
     desc: |
       task dev:native-next [PLUGIN_DIRS="<checkout> ..."] [NAME=default] [CHANNEL=feature-nn-<NAME>] [DATA_DIR=~/.omniview-dev/native-next/<NAME>] [KUBECONFIG=<yours>] [LAUNCH=true] [CLEAN=false]
       PLUGIN_DIRS plugin checkouts, space or comma separated (default none); each is built with its hack/package.sh and installed into DATA_DIR.
@@ -285,7 +279,7 @@ tasks:
       KUBECONFIG  linked, read-only, as the app's ~/.kube/config (default: $KUBECONFIG, else ~/.kube/config).
       LAUNCH      false builds and installs only.
       CLEAN       true replaces DATA_DIR, removed only once the builds succeeded (and only a directory this task made).
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     platforms: [darwin]
     vars:
       NAME: '{{.NAME | default "default"}}'
@@ -307,13 +301,13 @@ tasks:
       - '{{if ne (.LAUNCH | default "true") "false"}}node scripts/native-next.mjs launch{{end}}'
 
   build:wkperf:
-    summary: "Build the native macOS host with the opt-in profiling probe (docs/development-wkperf.md)"
+    summary: 'Build the native macOS host with the opt-in profiling probe (docs/development-wkperf.md)'
     desc: |
       task build:wkperf
       Builds the host with the `wkperf` Go tag (no `production`) and the frontend with OMNIVIEW_WKPERF=1. Only this build contains the recorder, its loopback listener, the profiling binding and the page hook;
       the other builds carry inert stubs. It is a development build, and RELEASE ignores the tag, so a release never has it.
       The profiling binding's generated bindings are not part of the tree: run `git status` afterwards and discard them (`task bindings` without the tag regenerates the committed set).
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     platforms: [darwin]
     cmds:
       - '{{if .UI}}{{if ne .UI "next"}}echo "UI={{.UI}}: the old window is removed; leave UI out" >&2; exit 1{{end}}{{end}}'
@@ -325,7 +319,7 @@ tasks:
 
   build:server:
     vars:
-      SERVER: "true"
+      SERVER: 'true'
       BUILD_TAGS: *composeTags
       COMPOSED_BUILD_FLAGS: *composeFlags
       BUILD_FLAGS: '{{if eq .RELEASE "true"}}{{.COMPOSED_BUILD_FLAGS}}{{else}}{{.BUILD_FLAGS | default .COMPOSED_BUILD_FLAGS}}{{end}}'
@@ -341,7 +335,7 @@ tasks:
         vars:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
-          OUTPUT: "{{.BIN_DIR}}/{{.APP_NAME}}-server"
+          OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-server'
           HOST_TARGET: server
 
   # ──────────────────────────────────────────────
@@ -396,7 +390,7 @@ tasks:
         GOWORK=off GOFLAGS= go vet -modfile="$HOST_MODFILE" ./...
 
   check:go-test:
-    summary: "Run the Go tests. A pull request passes -short, which skips the slow tests: task check:go-test -- -short (docs/ui-next/AGENTS.md, rule 40)"
+    summary: 'Run the Go tests. A pull request passes -short, which skips the slow tests: task check:go-test -- -short (docs/ui-next/AGENTS.md, rule 40)'
     cmds:
       - |
         set -e
@@ -598,7 +592,7 @@ tasks:
     cmds:
       - pnpm lint
       # The plugin-vocabulary guard of decision A13: it runs in CI inside the kit's whole test run, and here alone so that a lint run says so before a push.
-      - pnpm --filter @omniviewdev/kit exec vitest run eslint/vocabulary.test.mjs
+      - pnpm --filter @omniviewdev/kit exec vitest run lint/vocabulary.test.mjs
 
   check:ui-typecheck:
     cmds:
@@ -612,23 +606,20 @@ tasks:
 
   # The checks that do not run on a pull request (N34, docs/ui-next/AGENTS.md rule 39): one command each, scripts/ci/local-checks.mjs.
   local:probes:
-    summary: "Run kit probe units locally, both engines, with their controls: task local:probes -- <unit>,<unit> | --changed | --all"
+    summary: 'Run kit probe units locally, both engines, with their controls: task local:probes -- <unit>,<unit> | --changed | --all'
     cmds:
       - node scripts/ci/local-checks.mjs probes {{.CLI_ARGS}}
 
   local:seam:
-    summary: "Run seam units locally, both engines: task local:seam -- <unit>,<unit> | --all"
+    summary: 'Run seam units locally, both engines: task local:seam -- <unit>,<unit> | --all'
     cmds:
       - node scripts/ci/local-checks.mjs seam {{.CLI_ARGS}}
 
   packages:
     summary: Build all workspace packages in dependency order
     cmds:
-      - pnpm --filter @omniviewdev/providers run build
       - pnpm --filter @omniviewdev/kit run build
       - pnpm --filter @omniviewdev/runtime run build
-      # The committed dev-mode shims against the runtime bundle just built, before the vite-plugin build regenerates them (after it the check would read what it had just written): a stale shim fails here. Fix: `pnpm --filter @omniviewdev/vite-plugin run generate-shims` and commit the shims.
-      - pnpm --filter @omniviewdev/vite-plugin run check-shims
       - pnpm --filter @omniviewdev/vite-plugin run build
 
   # ──────────────────────────────────────────────
@@ -636,6 +627,6 @@ tasks:
   # ──────────────────────────────────────────────
 
   perf:coldstart:
-    summary: "Build the production bundle and measure cold start (macOS). Args after --, e.g. task perf:coldstart -- -n 10"
+    summary: 'Build the production bundle and measure cold start (macOS). Args after --, e.g. task perf:coldstart -- -n 10'
     cmds:
       - scripts/perf/coldstart.sh {{.CLI_ARGS}}

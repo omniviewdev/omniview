@@ -224,7 +224,7 @@ func refreshPhaseFixture(t *testing.T) (*Manager, Workspace, UpdatePlan) {
 	}
 	put("package.json", `{"name":"phase-host","private":true,"packageManager":"pnpm@12.14.0"}`)
 	put("pnpm-workspace.yaml", "packages:\n  - packages/*\n")
-	for _, name := range []string{"runtime", "providers", "vite-plugin"} {
+	for _, name := range []string{"runtime", "vite-plugin"} {
 		put("packages/omniviewdev-"+name+"/package.json", `{"name":"@omniviewdev/`+name+`","version":"1.0.0"}`)
 	}
 	fixtureGit(t, source, "add", ".")

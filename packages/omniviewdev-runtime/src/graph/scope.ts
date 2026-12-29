@@ -30,16 +30,21 @@ function escapePart(text: string): string {
 
 /** The entries in order of dimension (by bytes, as Go sorts). The entries given are not reordered. */
 export function sortedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] {
-  return [...scope].sort((a, b) => (a.dimension < b.dimension ? -1 : a.dimension > b.dimension ? 1 : 0));
+  return [...scope].sort((a, b) =>
+    a.dimension < b.dimension ? -1 : a.dimension > b.dimension ? 1 : 0,
+  );
 }
 
 /** The scope key of a resource's identity dimensions, as the host writes it: empty for none. */
 export function scopeKeyOf(scope: readonly ScopeEntry[]): string {
-  return sortedScope(scope).map(({ dimension, value }) => `${escapePart(dimension)}=${escapePart(value)}`).join('&');
+  return sortedScope(scope)
+    .map(({ dimension, value }) => `${escapePart(dimension)}=${escapePart(value)}`)
+    .join('&');
 }
 
 /** The population a resource belongs to, as a key: its type and its scope key. The environment is the same for every resource of one read. */
-export const populationOf = (address: ResourceAddress): string => JSON.stringify([address.type, scopeKeyOf(address.scope)]);
+export const populationOf = (address: ResourceAddress): string =>
+  JSON.stringify([address.type, scopeKeyOf(address.scope)]);
 
 /** The populations a read could not observe, as a set that tests a resource against them. */
 export type UnobservedPopulations = {
@@ -64,11 +69,17 @@ export function unobservedSet(populations: readonly GraphPopulation[]): Unobserv
 }
 
 /** The populations a read names, for a coverage read: each distinct type and scope among the addresses given, at most `limit` (256 by default), and whether more were left out. */
-export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit = 256): { readonly units: readonly GraphUnit[]; readonly cut: boolean } {
+export function coverageUnitsOf(
+  addresses: readonly ResourceAddress[],
+  limit = 256,
+): { readonly units: readonly GraphUnit[]; readonly cut: boolean } {
   const seen = new Map<string, GraphUnit>();
   for (const address of addresses) {
     const scope = sortedScope(address.scope).map((entry) => ({ ...entry }));
-    const key = JSON.stringify([address.type, scope.map((entry) => [entry.dimension, entry.value])]);
+    const key = JSON.stringify([
+      address.type,
+      scope.map((entry) => [entry.dimension, entry.value]),
+    ]);
     if (!seen.has(key)) {
       seen.set(key, { type: address.type, scope });
     }

@@ -5,7 +5,14 @@ import type { ReadEndReason, ReadVersion } from './read';
 // What the history recorded of a resource in one version, as data: its labels, its details, and when the version began and ended. The versions of a list are newest first, as the host gives them. Pure.
 
 /** A line of the details a version recorded: its name, its value, and whether the value is an identifier. A value that is `undefined` was recorded as nothing. `items`: the value is a list of scalars, drawn as its items (`value` holds the same list as one line of text); `moreItems`: how many it holds past the ones listed. */
-export type RecordedFact = { readonly id: string; readonly label: string; readonly value: string | undefined; readonly mono: boolean; readonly items?: readonly string[]; readonly moreItems?: number };
+export type RecordedFact = {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string | undefined;
+  readonly mono: boolean;
+  readonly items?: readonly string[];
+  readonly moreItems?: number;
+};
 
 /** When a version began or ended, as far as the history knows: the instant the host noticed it and, when it noticed it only after a gap in what it observed, the start of that gap (`after`): it happened some time after `after` and no later than `at`. `after` is empty when the host saw it happen. */
 export type RecordedWhen = { readonly at: string; readonly after: string };
@@ -25,7 +32,11 @@ export type RecordedVersion = {
 };
 
 /** The version of a resource that was current at an instant (`at`, or now when `undefined`): the newest whose interval holds it. */
-export function versionAt(versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): ReadVersion | undefined {
+export function versionAt(
+  versions: readonly ReadVersion[],
+  at: string | undefined,
+  kit: Pick<GraphKit, 'parseInstant'>,
+): ReadVersion | undefined {
   const point = at === undefined ? undefined : kit.parseInstant(at);
   return versions.find((version) => {
     const from = kit.parseInstant(version.from);
@@ -49,12 +60,20 @@ const LONGEST_VALUE = 240;
 /** The most items of a list that are listed in a line of details. */
 export const MOST_ITEMS = 12;
 
-const cut = (text: string): string => (text.length > LONGEST_VALUE ? `${text.slice(0, LONGEST_VALUE - 1)}…` : text);
+const cut = (text: string): string =>
+  text.length > LONGEST_VALUE ? `${text.slice(0, LONGEST_VALUE - 1)}…` : text;
 
-const scalarText = (value: unknown): string | undefined => (typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : undefined);
+const scalarText = (value: unknown): string | undefined =>
+  typeof value === 'string'
+    ? value
+    : typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : undefined;
 
 /** The items of a list of scalars (strings, numbers, booleans), each cut as a value is, and at most `MOST_ITEMS`; nothing for anything else: an empty list, or a list with a list or an object in it, which stay text. */
-function listItems(value: unknown): { readonly items: readonly string[]; readonly more: number } | undefined {
+function listItems(
+  value: unknown,
+): { readonly items: readonly string[]; readonly more: number } | undefined {
   if (!Array.isArray(value) || value.length === 0) {
     return undefined;
   }
@@ -64,7 +83,10 @@ function listItems(value: unknown): { readonly items: readonly string[]; readonl
     return undefined;
   }
 
-  return { items: texts.slice(0, MOST_ITEMS).map((text) => cut(text ?? '')), more: Math.max(0, texts.length - MOST_ITEMS) };
+  return {
+    items: texts.slice(0, MOST_ITEMS).map((text) => cut(text ?? '')),
+    more: Math.max(0, texts.length - MOST_ITEMS),
+  };
 }
 
 function valueText(value: unknown): string | undefined {
@@ -76,7 +98,9 @@ function valueText(value: unknown): string | undefined {
 }
 
 /** The details of a version: one line for each key of the object the host recorded, in the order it gave them. Nothing, when the version has no object. */
-export function attributeFacts(attributes: unknown): { readonly facts: readonly RecordedFact[]; readonly more: number } | undefined {
+export function attributeFacts(
+  attributes: unknown,
+): { readonly facts: readonly RecordedFact[]; readonly more: number } | undefined {
   if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) {
     return undefined;
   }
@@ -86,15 +110,30 @@ export function attributeFacts(attributes: unknown): { readonly facts: readonly 
     facts: entries.slice(0, MOST_DETAILS).map(([key, value]) => {
       const list = listItems(value);
       return list === undefined
-        ? { id: key, label: key, value: valueText(value), mono: typeof value === 'string' && value !== '' }
-        : { id: key, label: key, value: list.items.join(', '), mono: true, items: list.items, moreItems: list.more };
+        ? {
+            id: key,
+            label: key,
+            value: valueText(value),
+            mono: typeof value === 'string' && value !== '',
+          }
+        : {
+            id: key,
+            label: key,
+            value: list.items.join(', '),
+            mono: true,
+            items: list.items,
+            moreItems: list.more,
+          };
     }),
     more: Math.max(0, entries.length - MOST_DETAILS),
   };
 }
 
 /** The labels of a version, in order of key. A label with no value is a key alone. */
-export const labelItemsOf = (labels: ReadVersion['labels']): readonly TagItem[] => Object.entries(labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, value]) => ({ key, value }));
+export const labelItemsOf = (labels: ReadVersion['labels']): readonly TagItem[] =>
+  Object.entries(labels)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => ({ key, value }));
 
 /** What the history recorded in one version of a resource: its labels (the ones it holds, and the keys of the ones it holds by name only), its details, and when the version began and ended. */
 export function recordedOfVersion(version: ReadVersion): RecordedVersion {
@@ -105,6 +144,9 @@ export function recordedOfVersion(version: ReadVersion): RecordedVersion {
     attributes: details?.facts,
     moreAttributes: details?.more ?? 0,
     began: { at: version.from, after: version.fromGap },
-    ended: version.to === '' ? undefined : { when: { at: version.to, after: version.toGap }, reason: version.endReason },
+    ended:
+      version.to === ''
+        ? undefined
+        : { when: { at: version.to, after: version.toGap }, reason: version.endReason },
   };
 }

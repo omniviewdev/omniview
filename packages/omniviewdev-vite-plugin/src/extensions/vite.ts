@@ -20,8 +20,16 @@ function misplacedViews(root: string): string[] {
   }
 
   return readdirSync(src, { recursive: true, encoding: 'utf8' })
-    .filter(name => name.endsWith('.view.ts') && path.dirname(name) !== 'views' && readFileSync(path.join(src, name), 'utf8').includes('defineView('))
-    .map(name => `src/${name.replaceAll('\\', '/')} is not read: a view file stands in src/views itself`);
+    .filter(
+      (name) =>
+        name.endsWith('.view.ts') &&
+        path.dirname(name) !== 'views' &&
+        readFileSync(path.join(src, name), 'utf8').includes('defineView('),
+    )
+    .map(
+      (name) =>
+        `src/${name.replaceAll('\\', '/')} is not read: a view file stands in src/views itself`,
+    );
 }
 
 function removeBundleFile(bundle: OutputBundle, fileName: string): void {
@@ -32,7 +40,12 @@ function removeBundleFile(bundle: OutputBundle, fileName: string): void {
 
 /** Stage all bytes before touching the old build. Withdraw its manifest first and publish the new one last.
  * Each rename is atomic within the output filesystem. A failed update cannot advertise half-written modules. */
-async function publish(outDir: string, assets: ReadonlyMap<string, string>, removePage: boolean, keep: ReadonlySet<string>): Promise<void> {
+async function publish(
+  outDir: string,
+  assets: ReadonlyMap<string, string>,
+  removePage: boolean,
+  keep: ReadonlySet<string>,
+): Promise<void> {
   const dir = path.join(outDir, 'assets');
   if (assets.size) {
     await mkdir(dir, { recursive: true });
@@ -44,7 +57,10 @@ async function publish(outDir: string, assets: ReadonlyMap<string, string>, remo
     throw new Error('Expected an assets directory inside the configured Vite output');
   }
 
-  if (!assets.size && !reserved.some(name => !keep.has(`assets/${name}`) && existsSync(path.join(dir, name)))) {
+  if (
+    !assets.size &&
+    !reserved.some((name) => !keep.has(`assets/${name}`) && existsSync(path.join(dir, name)))
+  ) {
     return;
   }
 
@@ -98,7 +114,11 @@ export type PresetOptions = {
  * A build writes what it compiles into the package. A dev server serves it to the host, with the page, at /__omniview (see ./dev).
  * It is the last part of `omniviewBundleV1()`.
  */
-export function extensionsPreset({ page: entryPath, descriptor: compiles, evidence }: PresetOptions): Plugin {
+export function extensionsPreset({
+  page: entryPath,
+  descriptor: compiles,
+  evidence,
+}: PresetOptions): Plugin {
   let config: ResolvedConfig;
   let assets = new Map<string, string>();
   let routeLess = false;
@@ -107,17 +127,25 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
   let stopDevServer: (() => Promise<void>) | undefined;
   const staged = new WeakMap<OutputBundle, OutputAsset[]>();
   return {
-    name: 'omniview-extensions-v2', enforce: 'post',
+    name: 'omniview-extensions-v2',
+    enforce: 'post',
     config(user, env) {
       // The workspace owns the project's node_modules and names where Vite may keep its cache instead (OMNIVIEW_VITE_CACHE_DIRECTORY): a project that has set no directory of its own gets that one, so no project needs a line for it.
       const named = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
-      const cache = named !== undefined && named !== '' && user.cacheDir === undefined ? { cacheDir: named } : undefined;
+      const cache =
+        named !== undefined && named !== '' && user.cacheDir === undefined
+          ? { cacheDir: named }
+          : undefined;
       if (env.command !== 'build') {
         return cache;
       }
 
       // The host's managed build owns where the output goes, of every project: applied here, after the config of the project's own plugins, so none of them takes the build elsewhere. The dev server's build of the page writes to a directory of its own.
-      if (!user.plugins?.some(plugin => plugin && 'name' in plugin && plugin.name === devPageBuildMarker)) {
+      if (
+        !user.plugins?.some(
+          (plugin) => plugin && 'name' in plugin && plugin.name === devPageBuildMarker,
+        )
+      ) {
         configureWorkspaceOutput(user);
       }
 
@@ -126,10 +154,14 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
         return cache;
       }
 
-      const build = user.build ??= {}, rollup = build.rollupOptions ??= {};
+      const build = (user.build ??= {}),
+        rollup = (build.rollupOptions ??= {});
       const page = path.resolve(root, entryPath);
       if (!existsSync(page)) {
-        if (rollup.input && !(typeof rollup.input === 'string' && path.resolve(root, rollup.input) === page)) {
+        if (
+          rollup.input &&
+          !(typeof rollup.input === 'string' && path.resolve(root, rollup.input) === page)
+        ) {
           throw new Error('Route-less extensions cannot replace another configured Vite entry');
         }
 
@@ -140,7 +172,7 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
     },
     configResolved(resolved) {
       config = resolved;
-      pageBuild = resolved.plugins.some(plugin => plugin.name === devPageBuildMarker);
+      pageBuild = resolved.plugins.some((plugin) => plugin.name === devPageBuildMarker);
     },
     resolveId(id) {
       if (id === emptyEntry) {
@@ -157,7 +189,8 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
         return;
       }
 
-      const root = realpathSync(config.root), descriptor = path.join(root, 'src/extension.ts');
+      const root = realpathSync(config.root),
+        descriptor = path.join(root, 'src/extension.ts');
       for (const misplaced of misplacedViews(root)) {
         this.warn(misplaced);
       }
@@ -166,7 +199,7 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
       if (existsSync(path.join(root, 'src/views')) || existsSync(path.join(root, '../views'))) {
         const { checksViews, writeViews } = await import('./viewfiles');
         // A check writes nothing: what is committed must already be what the sources say.
-        writeViews(root, checksViews(), file => {
+        writeViews(root, checksViews(), (file) => {
           this.addWatchFile(file);
         });
       }
@@ -185,75 +218,93 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
         return;
       }
 
-      if (config.publicDir && reserved.some(name => existsSync(path.join(config.publicDir, 'assets', name)))) {
-        this.error('Extension assets are generated; remove hand-authored copies from public/assets');
+      if (
+        config.publicDir &&
+        reserved.some((name) => existsSync(path.join(config.publicDir, 'assets', name)))
+      ) {
+        this.error(
+          'Extension assets are generated; remove hand-authored copies from public/assets',
+        );
       }
 
       // Loading the compiler here keeps normal page builds and dev servers off the TypeScript/Rollup compiler graph.
       const { prepareExtensions } = await import('./build');
-      assets = await prepareExtensions(root, descriptor, !config.isProduction, file => {
-        this.addWatchFile(file);
-      }, read, message => {
-        this.warn(message);
-      });
+      assets = await prepareExtensions(
+        root,
+        descriptor,
+        !config.isProduction,
+        (file) => {
+          this.addWatchFile(file);
+        },
+        read,
+        (message) => {
+          this.warn(message);
+        },
+      );
     },
-    generateBundle: { order: 'post', handler(_options, bundle, isWrite) {
-      if (pageBuild) {
-        return;
-      }
-
-      for (const [name, item] of Object.entries(bundle)) {
-        if (item.type === 'chunk' && item.facadeModuleId === emptyEntry) {
-          removeBundleFile(bundle, name);
-          removeBundleFile(bundle, `${name}.map`);
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle, isWrite) {
+        if (pageBuild) {
+          return;
         }
-      }
 
-      if (!assets.size) {
-        return;
-      }
-
-      if (reserved.some(name => Object.hasOwn(bundle, `assets/${name}`))) {
-        this.error('Page build collides with a fixed extension asset');
-      }
-
-      if (routeLess && Object.hasOwn(bundle, 'assets/entry.js')) {
-        this.error('Unexpected page asset in route-less extension');
-      }
-
-      const pending: OutputAsset[] = [];
-      for (const [name, source] of assets) {
-        const fileName = `assets/${name}`;
-        this.emitFile({ type: 'asset', fileName, source });
-        if (isWrite) {
-          const asset = bundle[fileName];
-          if (asset?.type !== 'asset') {
-            this.error('Rollup did not produce the fixed extension asset');
+        for (const [name, item] of Object.entries(bundle)) {
+          if (item.type === 'chunk' && item.facadeModuleId === emptyEntry) {
+            removeBundleFile(bundle, name);
+            removeBundleFile(bundle, `${name}.map`);
           }
-
-          // Rollup would otherwise write each final pathname directly. Restore the real assets after atomic publication.
-          pending.push(asset);
-          removeBundleFile(bundle, fileName);
         }
-      }
 
-      if (isWrite) {
-        staged.set(bundle, pending);
-      }
-    } },
-    writeBundle: { order: 'post', async handler(output, bundle) {
-      if (pageBuild) {
-        return;
-      }
+        if (!assets.size) {
+          return;
+        }
 
-      const dir = output.dir ?? path.resolve(config.root, config.build.outDir);
-      await publish(dir, assets, routeLess, new Set(Object.keys(bundle)));
-      for (const asset of staged.get(bundle) ?? []) {
-        bundle[asset.fileName] = asset;
-      }
+        if (reserved.some((name) => Object.hasOwn(bundle, `assets/${name}`))) {
+          this.error('Page build collides with a fixed extension asset');
+        }
 
-      staged.delete(bundle);
-    } },
+        if (routeLess && Object.hasOwn(bundle, 'assets/entry.js')) {
+          this.error('Unexpected page asset in route-less extension');
+        }
+
+        const pending: OutputAsset[] = [];
+        for (const [name, source] of assets) {
+          const fileName = `assets/${name}`;
+          this.emitFile({ type: 'asset', fileName, source });
+          if (isWrite) {
+            const asset = bundle[fileName];
+            if (asset?.type !== 'asset') {
+              this.error('Rollup did not produce the fixed extension asset');
+            }
+
+            // Rollup would otherwise write each final pathname directly. Restore the real assets after atomic publication.
+            pending.push(asset);
+            removeBundleFile(bundle, fileName);
+          }
+        }
+
+        if (isWrite) {
+          staged.set(bundle, pending);
+        }
+      },
+    },
+    writeBundle: {
+      order: 'post',
+      async handler(output, bundle) {
+        if (pageBuild) {
+          return;
+        }
+
+        const dir = output.dir ?? path.resolve(config.root, config.build.outDir);
+        await publish(dir, assets, routeLess, new Set(Object.keys(bundle)));
+        for (const asset of staged.get(bundle) ?? []) {
+          bundle[asset.fileName] = asset;
+        }
+
+        staged.delete(bundle);
+      },
+    },
     async configureServer(server) {
       stopDevServer = attachExtensionDevServer(server, entryPath, compiles);
       // A test runner's server writes nothing.
@@ -261,7 +312,8 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
         return;
       }
 
-      const root = server.config.root, views = path.join(root, 'src/views');
+      const root = server.config.root,
+        views = path.join(root, 'src/views');
       for (const misplaced of misplacedViews(root)) {
         server.config.logger.warn(`[omniview] ${misplaced}`, { timestamp: true });
       }

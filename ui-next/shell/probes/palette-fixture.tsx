@@ -1,6 +1,6 @@
 // The real shell and the real palette over invented sources, for the probe (palette-probe.mjs): the window with the command palette's Search control, and a store whose providers are the probe's. The
 // shell, the palette's view, the model and the tab model are the product's own; only what the providers offer is invented. NOTHING HERE IS WHAT THE HOST LISTS: the host's own sources are the ones in
-// ui-next/plugins/host/palette.ts (pages, tabs, and five commands), and its palette does not say New window. The forty commands and their chords are stand-ins that give the mock's scenes their
+// ui-next/plugins/host/palette/palette.ts (pages, tabs, and five commands), and its palette does not say New window. The forty commands and their chords are stand-ins that give the mock's scenes their
 // geometry, and `windows: true` below gives the footer the mock's five open keys for the same reason. A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
 //
 //   ?case=geometry  (default) the sources the mock's reference scenes are compared on: seven plugin homes (the first with a context, each searchable inside), eight pages (a context each, the last four
@@ -14,12 +14,24 @@
 // profiler; the probe builds this entry with the development build of React DOM for the counts); `window.__announced` lists what the live region was told; `window.__tabs` is the tab model.
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { ThemeProvider, TooltipHost, VisualSourceProvider, type TileVisual } from '@omniviewdev/kit';
+import {
+  ThemeProvider,
+  TooltipHost,
+  VisualSourceProvider,
+  type TileVisual,
+} from '@omniviewdev/kit';
 import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createAnnouncer, createPaletteStore, seedChips, type PaletteBindings, type PaletteCandidate, type PaletteSource } from '..';
-import { observedResourceSource } from '../../plugins/host/resourceSearch';
+import {
+  createAnnouncer,
+  createPaletteStore,
+  seedChips,
+  type PaletteBindings,
+  type PaletteCandidate,
+  type PaletteSource,
+} from '..';
+import { observedResourceSource } from '../../plugins/host/palette/resourceSearch';
 import { createSettingsControl } from '../settings/host';
 import { StaticShell, staticTabs, STATIC_RAIL } from '../testing';
 
@@ -39,11 +51,27 @@ const announcer = createAnnouncer();
 const announced: string[] = [];
 Reflect.set(window, '__announced', announced);
 
-const GLYPHS = ['box', 'layers', 'server', 'folder-tree', 'columns', 'clock', 'scroll-text'] as const;
+const GLYPHS = [
+  'box',
+  'layers',
+  'server',
+  'folder-tree',
+  'columns',
+  'clock',
+  'scroll-text',
+] as const;
 const route = (contribution: string) => ({ plugin: 'acme', contribution });
 
 /** Seven plugin homes, each searchable inside; only the first says where it is (the mock's empty list: a context on its first row). */
-const homes: readonly PaletteCandidate[] = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta'].map((name, index) => ({
+const homes: readonly PaletteCandidate[] = [
+  'Alpha',
+  'Beta',
+  'Gamma',
+  'Delta',
+  'Epsilon',
+  'Zeta',
+  'Eta',
+].map((name, index) => ({
   id: `home:${name.toLowerCase()}`,
   kind: 'home' as const,
   title: name,
@@ -55,7 +83,16 @@ const homes: readonly PaletteCandidate[] = ['Alpha', 'Beta', 'Gamma', 'Delta', '
 }));
 
 /** Eight pages with a context each; the last four are searchable inside (the mock's suggestions: a muted column, and a chevron on some rows). */
-const pages: readonly PaletteCandidate[] = ['Gadgets', 'Widgets', 'Sprockets', 'Cogs', 'Valves', 'Gears', 'Levers', 'Pulleys'].map((name, index) => ({
+const pages: readonly PaletteCandidate[] = [
+  'Gadgets',
+  'Widgets',
+  'Sprockets',
+  'Cogs',
+  'Valves',
+  'Gears',
+  'Levers',
+  'Pulleys',
+].map((name, index) => ({
   id: `page:${name.toLowerCase()}`,
   kind: 'page' as const,
   title: name,
@@ -80,7 +117,9 @@ const commands: readonly PaletteCandidate[] = Array.from({ length: 40 }, (_, ind
   context: CATEGORIES[index % CATEGORIES.length],
   icon: index % 2 === 0 ? 'close' : 'panel-bottom',
   command: { id: `cmd.${String(index)}` },
-  ...(index % 3 === 0 ? { shortcut: index === 0 ? 'Ctrl+Alt+O' : index % 6 === 0 ? '⌘W' : '⌘J' } : {}),
+  ...(index % 3 === 0
+    ? { shortcut: index === 0 ? 'Ctrl+Alt+O' : index % 6 === 0 ? '⌘W' : '⌘J' }
+    : {}),
 }));
 
 /** What the host's own tabs provider says: one tab for each open tab, with the context the shell's real provider writes. */
@@ -104,11 +143,39 @@ const tabsSource = (): readonly PaletteCandidate[] => {
 };
 
 /** Words for the bulk provider: titles of two or three of them, so a query of one to eight characters ranks a thousand candidates and finds some. */
-const WORDS = ['alpha', 'bravo', 'cedar', 'delta', 'ember', 'fjord', 'garnet', 'harbor', 'indigo', 'juniper', 'kernel', 'lantern', 'meadow', 'nickel', 'orchid', 'pepper', 'quartz', 'raven', 'saffron', 'tundra'] as const;
+const WORDS = [
+  'alpha',
+  'bravo',
+  'cedar',
+  'delta',
+  'ember',
+  'fjord',
+  'garnet',
+  'harbor',
+  'indigo',
+  'juniper',
+  'kernel',
+  'lantern',
+  'meadow',
+  'nickel',
+  'orchid',
+  'pepper',
+  'quartz',
+  'raven',
+  'saffron',
+  'tundra',
+] as const;
 const bulk: readonly PaletteCandidate[] = Array.from({ length: 1000 }, (_, index) => {
   const first = WORDS[index % WORDS.length] ?? 'alpha';
   const second = WORDS[(index * 7 + 3) % WORDS.length] ?? 'bravo';
-  return { id: `bulk:${String(index)}`, kind: 'page' as const, title: `${first} ${second} ${String(index)}`, context: `Group ${String(index % 13)}`, icon: GLYPHS[index % GLYPHS.length], route: route(`bulk-${String(index)}`) };
+  return {
+    id: `bulk:${String(index)}`,
+    kind: 'page' as const,
+    title: `${first} ${second} ${String(index)}`,
+    context: `Group ${String(index % 13)}`,
+    icon: GLYPHS[index % GLYPHS.length],
+    route: route(`bulk-${String(index)}`),
+  };
 });
 
 const CATALOG = 'example-catalog';
@@ -118,16 +185,51 @@ const ARCHIVE = 'example/archive';
 const UNKNOWN_KIND = 'example/undocumented';
 const long = (word: string) => `${word}-${'long'.repeat(25)}`;
 
-function resourceHit(handle: string, name: string, resourceKey: string, kindLabel: string | undefined, scopeValue: string, connectionID: string) {
+function resourceHit(
+  handle: string,
+  name: string,
+  resourceKey: string,
+  kindLabel: string | undefined,
+  scopeValue: string,
+  connectionID: string,
+) {
   return {
-    handle, name, resourceKey, kindLabel, scopeValue, connectionID,
-    pluginID: 'acme', id: name, tier: name === 'widget' ? 'exact' : 'prefix',
-    addressKey: JSON.stringify(['omniview.address.v1', CATALOG, connectionID, resourceKey, scopeValue === '' ? [] : [['area', scopeValue]], name]),
+    handle,
+    name,
+    resourceKey,
+    kindLabel,
+    scopeValue,
+    connectionID,
+    pluginID: 'acme',
+    id: name,
+    tier: name === 'widget' ? 'exact' : 'prefix',
+    addressKey: JSON.stringify([
+      'omniview.address.v1',
+      CATALOG,
+      connectionID,
+      resourceKey,
+      scopeValue === '' ? [] : [['area', scopeValue]],
+      name,
+    ]),
   };
 }
 
-const brandedResource = resourceHit('assembly-east', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'north');
-const brandedPeer = resourceHit('assembly-peer', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'south');
+const brandedResource = resourceHit(
+  'assembly-east',
+  'widget',
+  ASSEMBLY,
+  'Control Assembly',
+  'east',
+  'north',
+);
+const brandedPeer = resourceHit(
+  'assembly-peer',
+  'widget',
+  ASSEMBLY,
+  'Control Assembly',
+  'east',
+  'south',
+);
 
 const resourceHits = [
   brandedResource,
@@ -137,12 +239,33 @@ const resourceHits = [
   resourceHit('unknown-kind', 'widget', UNKNOWN_KIND, ' ', '', 'unlisted'),
 ];
 const archiveHits = [
-  resourceHit('archive-controller', 'archive-index-compaction-controller-7dddbf49f6', ARCHIVE, 'File', '', 'north'),
+  resourceHit(
+    'archive-controller',
+    'archive-index-compaction-controller-7dddbf49f6',
+    ARCHIVE,
+    'File',
+    '',
+    'north',
+  ),
   resourceHit('archive-snapshot', 'archive-snapshot', ARCHIVE, 'File', '', 'north'),
 ];
 const oversizedHits = [
-  resourceHit('oversized-north', long('oversized-north'), ASSEMBLY, long('Assembly'), long('zone'), 'north'),
-  resourceHit('oversized-remote', long('oversized-remote'), ASSEMBLY, long('Assembly'), long('zone'), long('connection')),
+  resourceHit(
+    'oversized-north',
+    long('oversized-north'),
+    ASSEMBLY,
+    long('Assembly'),
+    long('zone'),
+    'north',
+  ),
+  resourceHit(
+    'oversized-remote',
+    long('oversized-remote'),
+    ASSEMBLY,
+    long('Assembly'),
+    long('zone'),
+    long('connection'),
+  ),
   resourceHit('oversized-kind', 'oversized-kind', ASSEMBLY, long('Assembly'), 'east', 'north'),
 ];
 const visuals = new Map<string, TileVisual>([
@@ -154,15 +277,25 @@ const visuals = new Map<string, TileVisual>([
 ]);
 const visualSource = { get: (key: string) => visuals.get(key), subscribe: () => () => undefined };
 
-const observed = observedResourceSource({
-  search: async (query, _limit, { connectionID }) => {
-    const hits = query === 'archive' ? archiveHits : query === 'oversized' ? oversizedHits : resourceHits;
-    return { hits: connectionID === undefined ? hits : hits.filter((hit) => hit.connectionID === connectionID), nameWordCount: 1 };
+const observed = observedResourceSource(
+  {
+    search: async (query, _limit, { connectionID }) => {
+      const hits =
+        query === 'archive' ? archiveHits : query === 'oversized' ? oversizedHits : resourceHits;
+      return {
+        hits:
+          connectionID === undefined
+            ? hits
+            : hits.filter((hit) => hit.connectionID === connectionID),
+        nameWordCount: 1,
+      };
+    },
+    resolve: async () => undefined,
+    changed: () => () => undefined,
   },
-  resolve: async () => undefined,
-  changed: () => () => undefined,
-}, { read: () => undefined, kindHints: () => undefined, subscribe: () => () => undefined },
-(_plugin, id) => id === 'north' ? 'Northern lab' : id === 'south' ? 'Southern lab' : undefined);
+  { read: () => undefined, kindHints: () => undefined, subscribe: () => () => undefined },
+  (_plugin, id) => (id === 'north' ? 'Northern lab' : id === 'south' ? 'Southern lab' : undefined),
+);
 
 const failing = (id: string, name: string): PaletteSource => ({
   id: `${id}:pages`,
@@ -175,16 +308,22 @@ const failing = (id: string, name: string): PaletteSource => ({
   },
 });
 
-const activation = CASE === 'activation' ? new Promise<void>((resolve) => {
-  Reflect.set(window, '__releaseActivation', resolve);
-}) : undefined;
+const activation =
+  CASE === 'activation'
+    ? new Promise<void>((resolve) => {
+        Reflect.set(window, '__releaseActivation', resolve);
+      })
+    : undefined;
 
 const store = createPaletteStore({
   open: (destination, options) => tabs.open(destination, options),
-  openDeferred: activation === undefined ? undefined : async (ref, options) => {
-    await activation;
-    return () => tabs.open({ route: route(ref) }, options);
-  },
+  openDeferred:
+    activation === undefined
+      ? undefined
+      : async (ref, options) => {
+          await activation;
+          return () => tabs.open({ route: route(ref) }, options);
+        },
   activate: (id) => tabs.activate(id),
   run: () => true,
   announce: (text) => {
@@ -201,33 +340,103 @@ Reflect.set(window, '__palette', store);
 const sources: PaletteSource[] =
   CASE === 'perf'
     ? [
-      { id: 'host:bulk', plugin: 'host', pluginName: 'Omniview', title: 'Bulk', section: 'goto', match: () => bulk },
-      { id: 'host:tabs', plugin: 'host', pluginName: 'Omniview', title: 'Tabs', section: 'tabs', match: tabsSource },
-      { id: 'host:commands', plugin: 'host', pluginName: 'Omniview', title: 'Commands', section: 'commands', match: () => commands },
-    ]
+        {
+          id: 'host:bulk',
+          plugin: 'host',
+          pluginName: 'Omniview',
+          title: 'Bulk',
+          section: 'goto',
+          match: () => bulk,
+        },
+        {
+          id: 'host:tabs',
+          plugin: 'host',
+          pluginName: 'Omniview',
+          title: 'Tabs',
+          section: 'tabs',
+          match: tabsSource,
+        },
+        {
+          id: 'host:commands',
+          plugin: 'host',
+          pluginName: 'Omniview',
+          title: 'Commands',
+          section: 'commands',
+          match: () => commands,
+        },
+      ]
     : [
-      { id: 'acme:pages', plugin: 'acme', pluginName: 'Acme Cloud', pluginIcon: 'layers', title: 'Pages', section: 'goto', match: () => pages },
-      { id: 'acme:homes', plugin: 'acme', pluginName: 'Acme Cloud', pluginIcon: 'layers', title: 'Homes', section: 'goto', match: () => homes },
-      { id: 'host:tabs', plugin: 'host', pluginName: 'Omniview', title: 'Tabs', section: 'tabs', match: tabsSource },
-      { id: 'host:commands', plugin: 'host', pluginName: 'Omniview', title: 'Commands', section: 'commands', match: () => commands },
-      ...(CASE === 'resources' ? [observed] : []),
-      ...(CASE === 'runs' ? ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => failing(`bad-${name.toLowerCase()}`, name)) : []),
-    ];
+        {
+          id: 'acme:pages',
+          plugin: 'acme',
+          pluginName: 'Acme Cloud',
+          pluginIcon: 'layers',
+          title: 'Pages',
+          section: 'goto',
+          match: () => pages,
+        },
+        {
+          id: 'acme:homes',
+          plugin: 'acme',
+          pluginName: 'Acme Cloud',
+          pluginIcon: 'layers',
+          title: 'Homes',
+          section: 'goto',
+          match: () => homes,
+        },
+        {
+          id: 'host:tabs',
+          plugin: 'host',
+          pluginName: 'Omniview',
+          title: 'Tabs',
+          section: 'tabs',
+          match: tabsSource,
+        },
+        {
+          id: 'host:commands',
+          plugin: 'host',
+          pluginName: 'Omniview',
+          title: 'Commands',
+          section: 'commands',
+          match: () => commands,
+        },
+        ...(CASE === 'resources' ? [observed] : []),
+        ...(CASE === 'runs'
+          ? ['One', 'Two', 'Three', 'Four', 'Five'].map((name) =>
+              failing(`bad-${name.toLowerCase()}`, name),
+            )
+          : []),
+      ];
 if (activation === undefined) {
   for (const source of sources) {
     store.registerProvider(source);
   }
 } else {
   const before = tabs.getSnapshot().active;
-  const first: PaletteCandidate = { id: 'first-valve', kind: 'resource', title: 'Valve', context: 'North lab', openRef: 'p1' };
-  const second: PaletteCandidate = { id: 'second-valve', kind: 'resource', title: 'Valve', context: 'North lab', openRef: 'p0' };
+  const first: PaletteCandidate = {
+    id: 'first-valve',
+    kind: 'resource',
+    title: 'Valve',
+    context: 'North lab',
+    openRef: 'p1',
+  };
+  const second: PaletteCandidate = {
+    id: 'second-valve',
+    kind: 'resource',
+    title: 'Valve',
+    context: 'North lab',
+    openRef: 'p0',
+  };
   store.registerProvider({
-    id: 'host:activation', plugin: 'host', section: 'goto',
-    match: () => tabs.getSnapshot().active === before ? [first, second] : [second],
+    id: 'host:activation',
+    plugin: 'host',
+    section: 'goto',
+    match: () => (tabs.getSnapshot().active === before ? [first, second] : [second]),
   });
   tabs.subscribe(() => {
     const current = tabs.getSnapshot();
-    const shown = current.active === null ? undefined : current.tabs[current.active]?.location.route;
+    const shown =
+      current.active === null ? undefined : current.tabs[current.active]?.location.route;
     store.refresh({ route: shown?.kind === 'extension-view' ? undefined : shown });
   });
 }
@@ -236,7 +445,18 @@ const palette: PaletteBindings = {
   store,
   announcer,
   // The palette opens narrowed to the tab on screen's place when the probe says it is opened from inside one (S69).
-  opening: () => (Reflect.get(window, '__scoped') === true ? { scope: seedChips({ plugin: 'acme', pluginName: 'Acme Cloud', pluginIcon: 'layers', scope: { id: 'north', label: 'north · Everything' }, scopeIcon: 'server' }) } : {}),
+  opening: () =>
+    Reflect.get(window, '__scoped') === true
+      ? {
+          scope: seedChips({
+            plugin: 'acme',
+            pluginName: 'Acme Cloud',
+            pluginIcon: 'layers',
+            scope: { id: 'north', label: 'north · Everything' },
+            scopeIcon: 'server',
+          }),
+        }
+      : {},
 };
 
 // The row's gear, as the app has it: the Search control stands before it. Nothing here opens it, so its code is never asked for.
@@ -255,7 +475,12 @@ createRoot(document.getElementById('root')!).render(
           commits.push({ phase, actualDuration });
         }}
       >
-        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} tabs={tabs} palette={palette} settings={settings}>
+        <StaticShell
+          registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }}
+          tabs={tabs}
+          palette={palette}
+          settings={settings}
+        >
           <button type="button">A control in the page</button>
         </StaticShell>
       </Profiler>

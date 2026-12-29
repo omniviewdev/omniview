@@ -6,7 +6,9 @@ import { block, line, name, sentenceCase } from './text';
 
 describe('line: one line of text', () => {
   it('collapses white space and control characters into one space and trims', () => {
-    expect(line('  Scaled \t cart-api \n to 3  replicas  ', 80)).toBe('Scaled cart-api to 3 replicas');
+    expect(line('  Scaled \t cart-api \n to 3  replicas  ', 80)).toBe(
+      'Scaled cart-api to 3 replicas',
+    );
     expect(line('a\u0000b\u0007c\u007fd', 80)).toBe('a b c d');
   });
 
@@ -25,7 +27,9 @@ describe('line: one line of text', () => {
     const text = `${'a'.repeat(78)}😀😀😀`;
     const cut = line(text, 80);
     expect(cut.endsWith('…')).toBe(true);
-    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(cut)).toBe(false);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(cut)).toBe(
+      false,
+    );
     expect(cut.length).toBeLessThanOrEqual(80);
   });
 
@@ -47,14 +51,20 @@ describe('line: one line of text', () => {
 
 describe('a text that is too long', () => {
   it('ends after a whole word, where one is near', () => {
-    expect(line('Not ready: service checkout has 1 of 3 instances', 30)).toBe('Not ready: service checkout…');
+    expect(line('Not ready: service checkout has 1 of 3 instances', 30)).toBe(
+      'Not ready: service checkout…',
+    );
     expect(line(`Because ${'x'.repeat(40)}`, 20)).toBe(`Because ${'x'.repeat(11)}…`);
   });
 
   it('keeps both ends when it is a name, and no character in two', () => {
-    expect(name('Upgrade payments-reconciliation-worker-europe-west-4 orders-api', 40)).toBe('Upgrade payments-rec…e-west-4 orders-api');
+    expect(name('Upgrade payments-reconciliation-worker-europe-west-4 orders-api', 40)).toBe(
+      'Upgrade payments-rec…e-west-4 orders-api',
+    );
     const cut = name(`${'a'.repeat(38)}😀${'b'.repeat(60)}😀${'c'.repeat(37)}`, 80);
-    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(cut)).toBe(false);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(cut)).toBe(
+      false,
+    );
     expect(cut.length).toBeLessThanOrEqual(80);
     expect(name('Upgrade checkout', 80)).toBe('Upgrade checkout');
   });

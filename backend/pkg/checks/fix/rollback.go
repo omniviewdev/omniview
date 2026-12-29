@@ -130,7 +130,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 		return nil, undo{}, bound{}, resourcev2.NewError("NOT_FOUND", noSuchRun)
 	}
 	of := c.ledger[at]
-	run, err := c.ledger.reserve(of.finding, of.fixID)
+	run, err := c.ledger.reserve(of.finding, of.fixID, maxLivePerConnection)
 	if err != nil {
 		return nil, undo{}, bound{}, err
 	}

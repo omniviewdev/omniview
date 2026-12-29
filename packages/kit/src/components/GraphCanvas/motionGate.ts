@@ -28,9 +28,11 @@ function motionGate() {
 
   let away = false;
   return {
-    getSnapshot: () => !away && !document.hidden && document.visibilityState !== 'hidden' && !reducedMotion(),
+    getSnapshot: () =>
+      !away && !document.hidden && document.visibilityState !== 'hidden' && !reducedMotion(),
     subscribe(changed: () => void) {
-      const root = typeof MutationObserver === 'function' ? new MutationObserver(changed) : undefined;
+      const root =
+        typeof MutationObserver === 'function' ? new MutationObserver(changed) : undefined;
       root?.observe(document.documentElement, { attributes: true, attributeFilter: [ATTRIBUTE] });
       const media = typeof matchMedia === 'function' ? matchMedia(REDUCE) : undefined;
       media?.addEventListener?.('change', changed);
@@ -60,6 +62,6 @@ function motionGate() {
 
 /** Whether a canvas that is asked to animate may play now. Neither the app's setting nor the system's preference can opt back in for the other, except that the app's `normal` overrides the system's. A canvas that is not asked subscribes to nothing. */
 export function useGraphMotionAllowed(animate: boolean): boolean {
-  const gate = useMemo(() => animate ? motionGate() : disabled, [animate]);
+  const gate = useMemo(() => (animate ? motionGate() : disabled), [animate]);
   return useSyncExternalStore(gate.subscribe, gate.getSnapshot, still);
 }

@@ -1,45 +1,86 @@
 import { PluginManager, SettingsService, WindowClient } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
-import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/loader/lifecycle';
 import { isNativeWindow } from '../core/native';
 import { draftHold } from '../core/drafts';
 import { MAIN_WINDOW } from '../session/window';
 import { changeOf, SETTINGS_CHANGED } from './changes';
 import { pageClock } from './clock';
-import { createLiveStatusStore, type LiveStatusClient, type LiveStatusStore } from './model/liveStatus';
-import { createRecordedStore, type RecordedClient, type RecordedStore } from './model/recordedConnections';
+import {
+  createLiveStatusStore,
+  type LiveStatusClient,
+  type LiveStatusStore,
+} from './model/liveStatus';
+import {
+  createRecordedStore,
+  type RecordedClient,
+  type RecordedStore,
+} from './model/recordedConnections';
 import { createSettingsSession, type SettingsSession } from './model/session';
-import type { PickOutcome, SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
+import type {
+  PickOutcome,
+  SettingsClient,
+  SettingsRequest,
+  SettingsWindowClient,
+} from './model/types';
 import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
 
 // PluginInfo.capabilities comes from the backend handshake; metadata.capabilities is only the manifest.
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
+const INVENTORY_EVENTS = [
+  'plugin/init_complete',
+  'plugin/inventory_changed',
+  'plugin/enablement_changed',
+  'plugin/install_finished',
+  'plugin/update_complete',
+  'plugin/dev_install_complete',
+  'plugin/dev_reload_complete',
+  'plugin/recovered',
+  'plugin/unloaded',
+] as const;
 
-const OUTCOMES: readonly PickOutcome[] = ['added', 'saved', 'there', 'cancelled', 'failed', 'busy', 'unavailable'];
-const outcomeOf = (word: string): PickOutcome => OUTCOMES.find((known) => known === word) ?? 'failed';
+const OUTCOMES: readonly PickOutcome[] = [
+  'added',
+  'saved',
+  'there',
+  'cancelled',
+  'failed',
+  'busy',
+  'unavailable',
+];
+const outcomeOf = (word: string): PickOutcome =>
+  OUTCOMES.find((known) => known === word) ?? 'failed';
 
 export function runtimeClient(): SettingsClient {
   return {
     snapshot: async (scope) => SettingsService.GetSnapshot(scope),
     validate: async (scope, id, value) => SettingsService.Validate(scope, id, value),
     commit: async (scope, values) => SettingsService.Commit(scope, values),
-    browse: !isNativeWindow() ? undefined : async (scope, id) => outcomeOf(await SettingsService.BrowsePath(scope, id)),
-    inventory: async () => ((await PluginManager.ListPlugins()) ?? [])
-      .filter(({ capabilities }) => capabilities?.includes(PluginCapability.Settings))
-      .map(({ id, metadata, iconUrl, revision, phase, extension }) => ({
-        id, name: metadata.name, description: metadata.description, icon: metadata.icon, iconUrl,
-        // The host issues `extension.generation` on every load of the plugin; the revision and version cover a plugin that declares no extension manifest, and the phase a stop.
-        generation: [extension?.generation ?? '', revision, metadata.version, phase].join('|'),
-      })),
+    browse: !isNativeWindow()
+      ? undefined
+      : async (scope, id) => outcomeOf(await SettingsService.BrowsePath(scope, id)),
+    inventory: async () =>
+      ((await PluginManager.ListPlugins()) ?? [])
+        .filter(({ capabilities }) => capabilities?.includes(PluginCapability.Settings))
+        .map(({ id, metadata, iconUrl, revision, phase, extension }) => ({
+          id,
+          name: metadata.name,
+          description: metadata.description,
+          icon: metadata.icon,
+          iconUrl,
+          // The host issues `extension.generation` on every load of the plugin; the revision and version cover a plugin that declares no extension manifest, and the phase a stop.
+          generation: [extension?.generation ?? '', revision, metadata.version, phase].join('|'),
+        })),
     onInventoryChanged: (listener) => {
       const stops = INVENTORY_EVENTS.map((name) => Events.On(name, listener));
       // A normal reload completes with this transition, not a dev-install or inventory event.
-      stops.push(Events.On(STATE_CHANGE_EVENT, ({ data }) => {
-        if (readRunning(data) !== undefined) {
-          listener();
-        }
-      }));
+      stops.push(
+        Events.On(STATE_CHANGE_EVENT, ({ data }) => {
+          if (readRunning(data) !== undefined) {
+            listener();
+          }
+        }),
+      );
       return () => {
         for (const stop of stops) {
           stop();
@@ -91,11 +132,24 @@ export function recordedConnections(client?: RecordedClient): RecordedStore {
 
 /** The session of one opening or of the Settings window's life: over the client the host passed (a fixture's, in a probe) or the runtime's. */
 export function createSession(client: SettingsClient | undefined): SettingsSession {
-  return createSettingsSession({ client: client ?? runtimeClient(), scheduler: pageClock, draftHold });
+  return createSettingsSession({
+    client: client ?? runtimeClient(),
+    scheduler: pageClock,
+    draftHold,
+  });
 }
 
 function isRequest(value: unknown): value is SettingsRequest {
-  return typeof value === 'object' && value !== null && 'requestId' in value && typeof value.requestId === 'number' && 'target' in value && typeof value.target === 'string' && 'visible' in value && typeof value.visible === 'boolean';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'requestId' in value &&
+    typeof value.requestId === 'number' &&
+    'target' in value &&
+    typeof value.target === 'string' &&
+    'visible' in value &&
+    typeof value.visible === 'boolean'
+  );
 }
 
 /** The window service as the Settings window reads it: `GetSettingsState`, the `settings/state` event, `SettingsRendered` and `HideSettings` (`backend/window/settings.go`). */
@@ -110,15 +164,21 @@ export function runtimeWindowClient(): SettingsWindowClient {
         }
       }),
     hide: async () => WindowClient.HideSettings(),
-    unsaved: !isNativeWindow() ? undefined : async (drafts) => WindowClient.SetUnsaved(await Window.Name(), [...drafts]),
+    unsaved: !isNativeWindow()
+      ? undefined
+      : async (drafts) => WindowClient.SetUnsaved(await Window.Name(), [...drafts]),
     // Only a native window is held back for it; a browser's page is no window the host shows.
-    rendered: !isNativeWindow() ? undefined : async (requestId) => WindowClient.SettingsRendered(requestId),
-    findMoreThemes: !isNativeWindow() ? undefined : () => {
-      void Events.Emit(FIND_MORE_THEMES_EVENT, null)
-        .then(async () => WindowClient.Focus(MAIN_WINDOW))
-        .catch((error: unknown) => {
-          console.error('[settings] could not open the theme registry', error);
-        });
-    },
+    rendered: !isNativeWindow()
+      ? undefined
+      : async (requestId) => WindowClient.SettingsRendered(requestId),
+    findMoreThemes: !isNativeWindow()
+      ? undefined
+      : () => {
+          void Events.Emit(FIND_MORE_THEMES_EVENT, null)
+            .then(async () => WindowClient.Focus(MAIN_WINDOW))
+            .catch((error: unknown) => {
+              console.error('[settings] could not open the theme registry', error);
+            });
+        },
   };
 }

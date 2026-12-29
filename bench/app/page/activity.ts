@@ -57,18 +57,23 @@ export function installActivityFixture(): ActivityFixture {
   /** View subscriptions: removed by Unsubscribe, armed by Attach. */
   const subscriptions = new Map<string, { armed: boolean; withText: boolean }>();
   const callCounts: Record<string, number> = {};
-  const counted = <A extends unknown[], R>(name: string, fn: (...args: A) => R) => (...args: A): R => {
-    callCounts[name] = (callCounts[name] ?? 0) + 1;
-    return fn(...args);
-  };
+  const counted =
+    <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+    (...args: A): R => {
+      callCounts[name] = (callCounts[name] ?? 0) + 1;
+      return fn(...args);
+    };
 
   const snapshot = () => ({
     revision,
-    records: [...records.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))),
+    records: [...records.values()].sort((a, b) =>
+      String(a.createdAt).localeCompare(String(b.createdAt)),
+    ),
   });
   const publish = (change: Json) => {
     for (const [id, subscription] of subscriptions) {
-      if (subscription.armed) emit(`activity/${subscription.withText ? 'text' : 'change'}/${id}`, change);
+      if (subscription.armed)
+        emit(`activity/${subscription.withText ? 'text' : 'change'}/${id}`, change);
     }
   };
   const commit = (record: Json): Json => {
@@ -79,7 +84,8 @@ export function installActivityFixture(): ActivityFixture {
     return record;
   };
   const session = (id: unknown) => {
-    if (typeof id !== 'string' || !sessions.has(id)) throw new Error('activity session unavailable');
+    if (typeof id !== 'string' || !sessions.has(id))
+      throw new Error('activity session unavailable');
   };
   const refuseProvenance = (spec: Json) => {
     if (spec.source && (spec.source.pluginID || spec.source.resource)) {
@@ -87,7 +93,11 @@ export function installActivityFixture(): ActivityFixture {
     }
   };
   const create = (spec: Json, kind: 'task' | 'alert' | 'message'): Json => {
-    if (!spec.presentation || typeof spec.presentation.title !== 'string' || !spec.presentation.title) {
+    if (
+      !spec.presentation ||
+      typeof spec.presentation.title !== 'string' ||
+      !spec.presentation.title
+    ) {
       throw new Error('activity presentation requires a title');
     }
     return {
@@ -103,11 +113,17 @@ export function installActivityFixture(): ActivityFixture {
       visibility: { collapsed: false, toastDismissed: false, read: false },
     };
   };
-  const active = (record: Json) => record.kind === 'task' && ['starting', 'running', 'paused'].includes(record.task?.state);
+  const active = (record: Json) =>
+    record.kind === 'task' && ['starting', 'running', 'paused'].includes(record.task?.state);
   const held = (id: unknown): Json => {
     const record = typeof id === 'string' ? records.get(id) : undefined;
     if (!record) throw new Error('activity unavailable for producer');
-    return { ...record, task: record.task && { ...record.task }, alert: record.alert && { ...record.alert }, visibility: { ...record.visibility } };
+    return {
+      ...record,
+      task: record.task && { ...record.task },
+      alert: record.alert && { ...record.alert },
+      visibility: { ...record.visibility },
+    };
   };
 
   const subscribe = () => {
@@ -135,77 +151,104 @@ export function installActivityFixture(): ActivityFixture {
     'activity.FrontendService.Snapshot': counted('Snapshot', () => snapshot()),
     // Every window asks it as it opens: no notification of the system was pressed.
     'activity.FrontendService.TakeOpened': counted('TakeOpened', () => ({ open: false })),
-    'activity.FrontendService.Heartbeat': counted('Heartbeat', (id: string) => { session(id); }),
-    'activity.FrontendService.Unsubscribe': counted('Unsubscribe', (id: string) => { session(id); subscriptions.delete(id); }),
-    'activity.FrontendService.BeginTask': counted('BeginTask', (sessionID: string, encoded: string) => {
-      session(sessionID);
-      const spec = parse(encoded);
-      refuseProvenance(spec);
-      const record = create(spec, 'task');
-      record.task = { state: 'starting', cancellation: 'unsupported' };
-      return commit(record);
+    'activity.FrontendService.Heartbeat': counted('Heartbeat', (id: string) => {
+      session(id);
     }),
-    'activity.FrontendService.ReportTask': counted('ReportTask', (sessionID: string, encoded: string) => {
-      session(sessionID);
-      const request = parse(encoded);
-      const record = held(request.id);
-      if (!active(record)) throw new Error('task is not active');
-      if (request.state && request.state !== 'running' && request.state !== 'paused') throw new Error('invalid task state');
-      if (request.observedAt) record.observedAt = request.observedAt;
-      record.presentation = request.presentation;
-      record.task.state = request.state || 'running';
-      return commit(record);
+    'activity.FrontendService.Unsubscribe': counted('Unsubscribe', (id: string) => {
+      session(id);
+      subscriptions.delete(id);
     }),
-    'activity.FrontendService.FinishTask': counted('FinishTask', (sessionID: string, encoded: string) => {
-      session(sessionID);
-      const request = parse(encoded);
-      const record = held(request.id);
-      if (!active(record)) throw new Error('task already terminal');
-      if (!['succeeded', 'failed', 'cancelled', 'unknown'].includes(request.state)) throw new Error('invalid terminal state');
-      if (request.presentation) record.presentation = request.presentation;
-      record.task.state = request.state;
-      if (request.state === 'cancelled') record.task.cancellation = 'acknowledged';
-      return commit(record);
-    }),
-    'activity.FrontendService.PublishMessage': counted('PublishMessage', (sessionID: string, encoded: string) => {
-      session(sessionID);
-      const spec = parse(encoded);
-      refuseProvenance(spec);
-      return commit(create(spec, 'message'));
-    }),
-    'activity.FrontendService.UpsertAlert': counted('UpsertAlert', (sessionID: string, encoded: string) => {
-      session(sessionID);
-      const request = parse(encoded);
-      refuseProvenance(request);
-      if (!request.key || String(request.key).length > 1024) throw new Error('invalid alert key');
-      if (Number.isNaN(Date.parse(request.observedAt))) throw new Error('invalid alert observation time');
-      for (const record of records.values()) {
-        if (record.alert?.key !== request.key) continue;
-        if (!(Date.parse(request.observedAt) > Date.parse(record.observedAt ?? ''))) return record;
-        const next = held(record.id);
-        next.alert.state = 'firing';
-        next.alert.occurrences++;
-        next.observedAt = request.observedAt;
-        next.presentation = request.presentation;
-        if (request.severity) next.severity = request.severity;
-        return commit(next);
-      }
-      const record = create(request, 'alert');
-      record.observedAt = request.observedAt;
-      record.alert = { key: request.key, state: 'firing', occurrences: 1 };
-      return commit(record);
-    }),
-    'activity.FrontendService.ResolveAlert': counted('ResolveAlert', (sessionID: string, request: Json) => {
-      session(sessionID);
-      for (const record of records.values()) {
-        if (record.alert?.key !== request.key) continue;
-        const next = held(record.id);
-        next.alert.state = 'resolved';
-        next.observedAt = request.observedAt;
-        return commit(next);
-      }
-      throw new Error('alert unavailable');
-    }),
+    'activity.FrontendService.BeginTask': counted(
+      'BeginTask',
+      (sessionID: string, encoded: string) => {
+        session(sessionID);
+        const spec = parse(encoded);
+        refuseProvenance(spec);
+        const record = create(spec, 'task');
+        record.task = { state: 'starting', cancellation: 'unsupported' };
+        return commit(record);
+      },
+    ),
+    'activity.FrontendService.ReportTask': counted(
+      'ReportTask',
+      (sessionID: string, encoded: string) => {
+        session(sessionID);
+        const request = parse(encoded);
+        const record = held(request.id);
+        if (!active(record)) throw new Error('task is not active');
+        if (request.state && request.state !== 'running' && request.state !== 'paused')
+          throw new Error('invalid task state');
+        if (request.observedAt) record.observedAt = request.observedAt;
+        record.presentation = request.presentation;
+        record.task.state = request.state || 'running';
+        return commit(record);
+      },
+    ),
+    'activity.FrontendService.FinishTask': counted(
+      'FinishTask',
+      (sessionID: string, encoded: string) => {
+        session(sessionID);
+        const request = parse(encoded);
+        const record = held(request.id);
+        if (!active(record)) throw new Error('task already terminal');
+        if (!['succeeded', 'failed', 'cancelled', 'unknown'].includes(request.state))
+          throw new Error('invalid terminal state');
+        if (request.presentation) record.presentation = request.presentation;
+        record.task.state = request.state;
+        if (request.state === 'cancelled') record.task.cancellation = 'acknowledged';
+        return commit(record);
+      },
+    ),
+    'activity.FrontendService.PublishMessage': counted(
+      'PublishMessage',
+      (sessionID: string, encoded: string) => {
+        session(sessionID);
+        const spec = parse(encoded);
+        refuseProvenance(spec);
+        return commit(create(spec, 'message'));
+      },
+    ),
+    'activity.FrontendService.UpsertAlert': counted(
+      'UpsertAlert',
+      (sessionID: string, encoded: string) => {
+        session(sessionID);
+        const request = parse(encoded);
+        refuseProvenance(request);
+        if (!request.key || String(request.key).length > 1024) throw new Error('invalid alert key');
+        if (Number.isNaN(Date.parse(request.observedAt)))
+          throw new Error('invalid alert observation time');
+        for (const record of records.values()) {
+          if (record.alert?.key !== request.key) continue;
+          if (!(Date.parse(request.observedAt) > Date.parse(record.observedAt ?? '')))
+            return record;
+          const next = held(record.id);
+          next.alert.state = 'firing';
+          next.alert.occurrences++;
+          next.observedAt = request.observedAt;
+          next.presentation = request.presentation;
+          if (request.severity) next.severity = request.severity;
+          return commit(next);
+        }
+        const record = create(request, 'alert');
+        record.observedAt = request.observedAt;
+        record.alert = { key: request.key, state: 'firing', occurrences: 1 };
+        return commit(record);
+      },
+    ),
+    'activity.FrontendService.ResolveAlert': counted(
+      'ResolveAlert',
+      (sessionID: string, request: Json) => {
+        session(sessionID);
+        for (const record of records.values()) {
+          if (record.alert?.key !== request.key) continue;
+          const next = held(record.id);
+          next.alert.state = 'resolved';
+          next.observedAt = request.observedAt;
+          return commit(next);
+        }
+        throw new Error('alert unavailable');
+      },
+    ),
     'activity.FrontendService.SetPresentation': counted('SetPresentation', (request: Json) => {
       const record = held(request.id);
       if (request.collapsed != null) record.visibility.collapsed = request.collapsed;
@@ -214,14 +257,18 @@ export function installActivityFixture(): ActivityFixture {
       if (request.snoozedUntil != null || request.acknowledged != null) {
         if (!record.alert) throw new Error('presentation control requires alert');
         if (request.snoozedUntil != null) record.alert.snoozedUntil = request.snoozedUntil;
-        if (request.acknowledged != null) record.alert.acknowledgedAt = request.acknowledged ? iso() : '';
+        if (request.acknowledged != null)
+          record.alert.acknowledgedAt = request.acknowledged ? iso() : '';
       }
       return commit(record);
     }),
     'activity.FrontendService.ClearHistory': counted('ClearHistory', () => {
       const removedIds: string[] = [];
       for (const [id, record] of records) {
-        if (!active(record) && record.alert?.state !== 'firing') { records.delete(id); removedIds.push(id); }
+        if (!active(record) && record.alert?.state !== 'firing') {
+          records.delete(id);
+          removedIds.push(id);
+        }
       }
       if (!removedIds.length) return;
       revision++;
@@ -238,7 +285,8 @@ export function installActivityFixture(): ActivityFixture {
   return {
     records: () => snapshot().records,
     revision: () => revision,
-    armedSubscriptions: () => [...subscriptions.values()].filter((subscription) => subscription.armed).length,
+    armedSubscriptions: () =>
+      [...subscriptions.values()].filter((subscription) => subscription.armed).length,
     calls: () => ({ ...callCounts }),
   };
 }

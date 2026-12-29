@@ -47,8 +47,51 @@ export type Prose = {
   readonly kind: 'text' | 'tip' | 'tip-line';
 };
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const DAYS = ['mon', 'tue', 'tues', 'wed', 'thu', 'thur', 'thurs', 'fri', 'sat', 'sun', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const MONTHS = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'sept',
+  'oct',
+  'nov',
+  'dec',
+  'january',
+  'february',
+  'march',
+  'april',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+const DAYS = [
+  'mon',
+  'tue',
+  'tues',
+  'wed',
+  'thu',
+  'thur',
+  'thurs',
+  'fri',
+  'sat',
+  'sun',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+];
 /** The words of a time that are not prose: the names of its parts, and `ago`. */
 const TIME_WORDS: ReadonlySet<string> = new Set([...MONTHS, ...DAYS, 'am', 'pm', 'ago']);
 
@@ -58,8 +101,13 @@ function withoutNames(text: string, names: readonly string[] | undefined): strin
     return text;
   }
 
-  const listed = [...names].sort((a, b) => b.length - a.length).map((name) => name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`));
-  return text.replaceAll(new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${listed.join('|')})(?![\p{L}\p{N}])`, 'gu'), ' ');
+  const listed = [...names]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`));
+  return text.replaceAll(
+    new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${listed.join('|')})(?![\p{L}\p{N}])`, 'gu'),
+    ' ',
+  );
 }
 
 /** The words of a text, as the rule counts them: runs of letters that are not a number, a time, a code in capitals, a part of a date or one of the `names` of the caller. */
@@ -67,11 +115,18 @@ export function wordsOf(text: string, names?: readonly string[]): readonly strin
   return withoutNames(text, names)
     .split(/\s+/u)
     .map((token) => token.replaceAll(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
-    .filter((token) => /\p{L}/u.test(token) && !/\p{N}/u.test(token) && !/^\p{Lu}{2,}$/u.test(token) && !TIME_WORDS.has(token.toLowerCase()));
+    .filter(
+      (token) =>
+        /\p{L}/u.test(token) &&
+        !/\p{N}/u.test(token) &&
+        !/^\p{Lu}{2,}$/u.test(token) &&
+        !TIME_WORDS.has(token.toLowerCase()),
+    );
 }
 
 /** What a part of the page that is not read is: it is not drawn, or it is the words that were moved off the page. */
-const NOT_READ = 'script, style, template, [hidden], [role="tooltip"], [role="dialog"], [role="alertdialog"], dialog, [popover], [data-ov-prose="data"]';
+const NOT_READ =
+  'script, style, template, [hidden], [role="tooltip"], [role="dialog"], [role="alertdialog"], dialog, [popover], [data-ov-prose="data"]';
 
 /** What is not read for a tip: what is not drawn, and data. A tip in a dialog or a popover is read, since the rule is for every tip. */
 const TIP_NOT_READ = 'script, style, template, [hidden], [data-ov-prose="data"]';
@@ -84,7 +139,10 @@ const normal = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
 /** Whether the element, or one of its ancestors up to `root`, is a part of the page that is not read. */
 function unread(element: Element, root: Element, selector: string): boolean {
   for (let at: Element | null = element; at !== null; at = at.parentElement) {
-    if ((selector !== '' && at.matches(selector)) || [...at.classList].some((name) => VISUALLY_HIDDEN.test(name))) {
+    if (
+      (selector !== '' && at.matches(selector)) ||
+      [...at.classList].some((name) => VISUALLY_HIDDEN.test(name))
+    ) {
       return true;
     }
 
@@ -106,7 +164,9 @@ export function proseOf(root: Element, options: ProseOptions = {}): readonly Pro
   const found: Prose[] = [];
 
   // A banner is counted whole, and what is inside it is not counted again.
-  const notices = [...root.querySelectorAll('[data-ov-part="notice"]')].filter((notice) => !unread(notice, root, skip));
+  const notices = [...root.querySelectorAll('[data-ov-part="notice"]')].filter(
+    (notice) => !unread(notice, root, skip),
+  );
   for (const notice of notices) {
     const message = notice.querySelector('[data-ov-part="message"]');
     if (message === null) {
@@ -165,7 +225,12 @@ function ownText(element: Element): string {
 }
 
 /** All the text under `element` that is read: not what is skipped, and not a name the caller exempts. */
-function textOf(element: Element, root: Element, skip: string, exempt: ProseOptions['exempt']): string {
+function textOf(
+  element: Element,
+  root: Element,
+  skip: string,
+  exempt: ProseOptions['exempt'],
+): string {
   const parts: string[] = [];
   const walk = (at: Element): void => {
     if (unread(at, root, skip)) {
@@ -205,7 +270,13 @@ export function tipProse(element: Element, names?: readonly string[]): readonly 
   const last = lines.length - 1;
   for (const [index, line] of lines.entries()) {
     if (chord === '' || line !== chord || index !== last) {
-      found.push({ text: line, words: wordsOf(line, names).length, limit: 0, element, kind: 'tip-line' });
+      found.push({
+        text: line,
+        words: wordsOf(line, names).length,
+        limit: 0,
+        element,
+        kind: 'tip-line',
+      });
     }
   }
 
@@ -232,10 +303,18 @@ const LABEL_MEMBERS: ReadonlySet<string> = new Set(['label', 'title', 'header', 
  *
  * Only what stands in the data is read: no hook, component or getter of the bundle is run, so an empty answer says nothing about the texts that code makes. The pages drawn from those are tested with `expectNoProse`.
  */
-export function wordyLabels(contribution: unknown, options: Pick<ProseOptions, 'names'> = {}): readonly WordyLabel[] {
+export function wordyLabels(
+  contribution: unknown,
+  options: Pick<ProseOptions, 'names'> = {},
+): readonly WordyLabel[] {
   const plugin = data(contribution, 'plugin');
   const pages = data(contribution, 'pages');
-  if (typeof plugin !== 'object' || plugin === null || typeof pages !== 'object' || pages === null) {
+  if (
+    typeof plugin !== 'object' ||
+    plugin === null ||
+    typeof pages !== 'object' ||
+    pages === null
+  ) {
     throw new Error('wordyLabels: expected a contribution, with plugin and pages');
   }
 
@@ -264,7 +343,11 @@ export function wordyLabels(contribution: unknown, options: Pick<ProseOptions, '
     above.add(value);
     for (const key of Object.getOwnPropertyNames(value)) {
       const member = data(value, key);
-      const where = Array.isArray(value) ? `${at}[${key}]` : /^[A-Za-z_$][\w$]*$/u.test(key) ? `${at}${at === '' ? '' : '.'}${key}` : `${at}[${JSON.stringify(key)}]`;
+      const where = Array.isArray(value)
+        ? `${at}[${key}]`
+        : /^[A-Za-z_$][\w$]*$/u.test(key)
+          ? `${at}${at === '' ? '' : '.'}${key}`
+          : `${at}[${JSON.stringify(key)}]`;
       if (typeof member !== 'string') {
         walk(member, where, key === 'words');
       } else if (key === 'tip') {
@@ -287,7 +370,9 @@ export function wordyLabels(contribution: unknown, options: Pick<ProseOptions, '
 
 /** A member that an object holds as data: `undefined` for an accessor, which is not run, and for what is no object. */
 function data(of: unknown, key: string): unknown {
-  return typeof of === 'object' && of !== null ? (Object.getOwnPropertyDescriptor(of, key)?.value as unknown) : undefined;
+  return typeof of === 'object' && of !== null
+    ? (Object.getOwnPropertyDescriptor(of, key)?.value as unknown)
+    : undefined;
 }
 
 /** Whether a value is a list or a plain object of data, of this realm or another: not an element or a component that React made, and not an instance of a class. */
@@ -297,7 +382,9 @@ function isData(value: object): boolean {
   }
 
   const above: object | null = Object.getPrototypeOf(value) as object | null;
-  return (above === null || Object.getPrototypeOf(above) === null) && !Object.hasOwn(value, '$$typeof');
+  return (
+    (above === null || Object.getPrototypeOf(above) === null) && !Object.hasOwn(value, '$$typeof')
+  );
 }
 
 /** What one entry says, for the message of a failure. */
@@ -316,7 +403,9 @@ function described(entry: Prose): string {
 export function expectNoProse(root: Element, options: ProseOptions = {}): void {
   const prose = proseOf(root, options);
   if (prose.length > 0) {
-    throw new Error(`A main surface carries no sentence, and this one does:\n${prose.map((entry) => `  ${described(entry)}`).join('\n')}`);
+    throw new Error(
+      `A main surface carries no sentence, and this one does:\n${prose.map((entry) => `  ${described(entry)}`).join('\n')}`,
+    );
   }
 }
 
@@ -330,12 +419,19 @@ export type TipWatch = {
  * Reads every tip that is set under `root` from now on, in whatever state the surface passes through (a tip that a later render replaces is read too), and not only the ones that stand when a test looks. `within` limits it to what is inside an
  * element that matches (the page, and not the window around it); `ignore` and `names` are those of `proseOf`.
  */
-export function watchTips(root: Element, options: Pick<ProseOptions, 'ignore' | 'names'> & { readonly within?: string } = {}): TipWatch {
+export function watchTips(
+  root: Element,
+  options: Pick<ProseOptions, 'ignore' | 'names'> & { readonly within?: string } = {},
+): TipWatch {
   const ignored = typeof options.ignore === 'string' ? [options.ignore] : (options.ignore ?? []);
   const skip = [TIP_NOT_READ, ...ignored].join(', ');
   const seen = new Map<string, Prose>();
   const read = (element: Element): void => {
-    if (!element.hasAttribute('data-ov-tip') || (options.within !== undefined && element.closest(options.within) === null) || unread(element, element.ownerDocument.documentElement, skip)) {
+    if (
+      !element.hasAttribute('data-ov-tip') ||
+      (options.within !== undefined && element.closest(options.within) === null) ||
+      unread(element, element.ownerDocument.documentElement, skip)
+    ) {
       return;
     }
 
@@ -368,7 +464,12 @@ export function watchTips(root: Element, options: Pick<ProseOptions, 'ignore' | 
   // What stands when the watch begins was set before it, and is read first.
   walk(root);
   const observer = new MutationObserver(take);
-  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-ov-tip', 'data-ov-tip-shortcut'] });
+  observer.observe(root, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['data-ov-tip', 'data-ov-tip-shortcut'],
+  });
   return {
     stop: () => {
       take(observer.takeRecords());

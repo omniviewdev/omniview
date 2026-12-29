@@ -20,7 +20,12 @@ function install(): void {
 
   installed = true;
   const draw = ItemRenderer.prototype.renderElement;
-  ItemRenderer.prototype.renderElement = function renderElement(this: unknown, element, index, data) {
+  ItemRenderer.prototype.renderElement = function renderElement(
+    this: unknown,
+    element,
+    index,
+    data,
+  ) {
     draw.call(this, element, index, data);
     placed.get(data.icon)?.remove();
     placed.delete(data.icon);
@@ -35,7 +40,10 @@ function install(): void {
 }
 
 /** Gives the row of `suggestion` a node to draw in place of the icon of its kind. */
-export function drawGlyphOf(suggestion: languages.CompletionItem, draw: () => ChildNode | undefined): void {
+export function drawGlyphOf(
+  suggestion: languages.CompletionItem,
+  draw: () => ChildNode | undefined,
+): void {
   draws.set(suggestion, draw);
   install();
 }

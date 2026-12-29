@@ -13,12 +13,18 @@ import type { Condition } from './types';
 // The columns a person chose for the Problems tool, which no plugin owns: the host keeps them under `host:problems`. The Columns command is in the column of tools at the left of the tool's body (the mock's `.panel__tools`); the table
 // draws the layout the host holds from its first frame, and a choice costs what the kit's table says it costs. jsdom lays nothing out: the geometry of the column of tools is the probe's.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
 type Table = Parameters<typeof Kit.DataView<never>>[0]['table'];
@@ -61,15 +67,29 @@ const condition = (key: string, over: Partial<Condition> = {}): Condition => ({
   subject: { kind: 'plugin', plugin: 'alpha' },
   ...over,
 });
-const conditions = (count: number): Condition[] => Array.from({ length: count }, (_, index) => condition(`c${String(index)}`));
-const stored = (columns: unknown) => ({ version: 1, lists: { [SCOPE]: { columns }, [OTHER]: { columns: [{ id: 'operation' }, { id: 'progress', hidden: true }] } } });
+const conditions = (count: number): Condition[] =>
+  Array.from({ length: count }, (_, index) => condition(`c${String(index)}`));
+const stored = (columns: unknown) => ({
+  version: 1,
+  lists: {
+    [SCOPE]: { columns },
+    [OTHER]: { columns: [{ id: 'operation' }, { id: 'progress', hidden: true }] },
+  },
+});
 /** The person's choice: Source is off. */
 const HIDING = [{ id: 'condition' }, { id: 'source', hidden: true }, { id: 'target' }];
 
-type Options = { readonly document?: unknown; readonly answered?: boolean; readonly provided?: boolean };
+type Options = {
+  readonly document?: unknown;
+  readonly answered?: boolean;
+  readonly provided?: boolean;
+};
 
 /** The window as the screen builds it: the host's store over a stand-in for the host's saved state, started when the window is, and the body in a Profiler. */
-function mount(rows: readonly Condition[], { document, answered = true, provided = true }: Options = {}) {
+function mount(
+  rows: readonly Condition[],
+  { document, answered = true, provided = true }: Options = {},
+) {
   const { backend, layouts } = hostWindow(document, { answered });
   const problems = createProblems();
   if (rows.length > 0) {
@@ -87,7 +107,13 @@ function mount(rows: readonly Condition[], { document, answered = true, provided
       <ProblemsBody details={() => null} problems={problems} open={vi.fn<OpenSubject>()} />
     </Profiler>
   );
-  const view = render(provided ? <ColumnLayoutsContext.Provider value={layouts}>{body}</ColumnLayoutsContext.Provider> : body);
+  const view = render(
+    provided ? (
+      <ColumnLayoutsContext.Provider value={layouts}>{body}</ColumnLayoutsContext.Provider>
+    ) : (
+      body
+    ),
+  );
   return { view, backend, layouts, problems, commits };
 }
 
@@ -162,11 +188,19 @@ describe('the Columns command of the Problems tool', () => {
     expect(within(dialog()).queryByText('connection')).toBeNull();
   });
 
-  it('lists the columns the table draws, the Condition as required and the row\'s commands not at all, and one a person hid unchecked', () => {
+  it("lists the columns the table draws, the Condition as required and the row's commands not at all, and one a person hid unchecked", () => {
     mount(conditions(1), { document: stored(HIDING) });
     fireEvent.click(trigger());
 
-    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['Source', false], ['Connection', true], ['Target', true]]);
+    expect(
+      within(dialog())
+        .getAllByRole('checkbox')
+        .map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked]),
+    ).toEqual([
+      ['Source', false],
+      ['Connection', true],
+      ['Target', true],
+    ]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Actions')).toBeNull();
   });
@@ -178,7 +212,10 @@ describe('the columns the host holds for the Problems tool', () => {
 
     expect(headers()).toEqual(['Condition', 'Target', 'Actions']);
     expect(held.tables).toHaveLength(1);
-    expect(lastTable()?.layout).toEqual({ order: ['condition', 'source', 'target'], hidden: ['source'] });
+    expect(lastTable()?.layout).toEqual({
+      order: ['condition', 'source', 'target'],
+      hidden: ['source'],
+    });
     expect(held.cells.get('condition')).toBe(3);
     expect(held.cells.get('source')).toBeUndefined();
   });
@@ -191,7 +228,10 @@ describe('the columns the host holds for the Problems tool', () => {
     commits.length = 0;
 
     act(() => {
-      problems.say('p', rows.map((row, index) => (index === 1 ? { ...row, label: 'Another label' } : row)));
+      problems.say(
+        'p',
+        rows.map((row, index) => (index === 1 ? { ...row, label: 'Another label' } : row)),
+      );
     });
 
     expect(commits).toEqual(['update']);
@@ -201,7 +241,13 @@ describe('the columns the host holds for the Problems tool', () => {
   });
 
   it('applies them to the table that has the fix commands as well: it is the same list under the same ids', () => {
-    mount([condition('f', { fixes: [{ label: 'Restart the plugin', run: vi.fn() }] }), ...conditions(2)], { document: stored(HIDING) });
+    mount(
+      [
+        condition('f', { fixes: [{ label: 'Restart the plugin', run: vi.fn() }] }),
+        ...conditions(2),
+      ],
+      { document: stored(HIDING) },
+    );
     expect(headers()).toEqual(['Condition', 'Target', 'Actions']);
     expect(held.cells.get('source')).toBeUndefined();
   });
@@ -247,7 +293,9 @@ describe('what a choice costs the Problems tool', () => {
     const handle = handleOf('target');
     handle.focus();
     act(() => {
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      handle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+      );
     });
 
     expect(lastTable()?.layout?.widths?.target).toBeGreaterThan(200);
@@ -255,7 +303,7 @@ describe('what a choice costs the Problems tool', () => {
     expect([...held.cells.keys()]).toEqual([]);
   });
 
-  it('writes the choice once, for the scope of the tool, and leaves the other tables\' lists as they were read', async () => {
+  it("writes the choice once, for the scope of the tool, and leaves the other tables' lists as they were read", async () => {
     const { backend } = mount(conditions(2), { document: stored(HIDING) });
     fireEvent.click(trigger());
     fireEvent.click(box('Source'));
@@ -270,7 +318,14 @@ describe('what a choice costs the Problems tool', () => {
     expect(backend.host().value).toEqual({
       version: 1,
       lists: {
-        [SCOPE]: { columns: [{ id: 'condition' }, { id: 'source' }, { id: 'connection' }, { id: 'target', hidden: true }] },
+        [SCOPE]: {
+          columns: [
+            { id: 'condition' },
+            { id: 'source' },
+            { id: 'connection' },
+            { id: 'target', hidden: true },
+          ],
+        },
         [OTHER]: { columns: [{ id: 'operation' }, { id: 'progress', hidden: true }] },
       },
     });
@@ -278,7 +333,7 @@ describe('what a choice costs the Problems tool', () => {
 });
 
 describe('the choices persist', () => {
-  it('for the tool\'s scope, across a start of the window, and a change of another table\'s choices commits nothing here', async () => {
+  it("for the tool's scope, across a start of the window, and a change of another table's choices commits nothing here", async () => {
     const first = mount(conditions(2), { document: stored(HIDING) });
     fireEvent.click(trigger());
     fireEvent.click(box('Source'));
@@ -296,9 +351,17 @@ describe('the choices persist', () => {
 
     next.commits.length = 0;
     held.cells.clear();
-    const current = next.backend.host().value as { readonly lists: Readonly<Record<string, unknown>> };
+    const current = next.backend.host().value as {
+      readonly lists: Readonly<Record<string, unknown>>;
+    };
     act(() => {
-      next.backend.remote({ version: 1, lists: { ...current.lists, [OTHER]: { columns: [{ id: 'operation' }, { id: 'started', hidden: true }] } } });
+      next.backend.remote({
+        version: 1,
+        lists: {
+          ...current.lists,
+          [OTHER]: { columns: [{ id: 'operation' }, { id: 'started', hidden: true }] },
+        },
+      });
     });
     expect(next.commits).toEqual([]);
     expect([...held.cells.keys()]).toEqual([]);

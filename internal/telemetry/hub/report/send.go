@@ -353,17 +353,6 @@ func (s *Service) Cancel() {
 
 var errStale = errors.New("the report changed since it was prepared: review and send again")
 
-// clip cuts s to at most n bytes at a character boundary.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
 // finalOf describes what was frozen: the scrubbed text as it is in the archive and the images as they are in it.
 func finalOf(b *bundle.Bundle, r *bundle.Reviewed) Prepared {
 	var out Prepared

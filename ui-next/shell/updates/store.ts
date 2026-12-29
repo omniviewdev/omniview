@@ -1,5 +1,17 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { NO_PLUGIN_UPDATES, parseActiveWork, parsePluginUpdates, parseProgress, parseStatus, type ActiveWork, type DownloadProgress, type PluginUpdateRefusal, type PluginUpdates, type UpdateClient, type UpdateStatus } from './types';
+import {
+  NO_PLUGIN_UPDATES,
+  parseActiveWork,
+  parsePluginUpdates,
+  parseProgress,
+  parseStatus,
+  type ActiveWork,
+  type DownloadProgress,
+  type PluginUpdateRefusal,
+  type PluginUpdates,
+  type UpdateClient,
+  type UpdateStatus,
+} from './types';
 
 // The window's one model of updates: the app's status, the plugins' updates, the restart question and whether the dialog is open. Framework-free, over an injected client. Nothing polls: the host's events say what changed.
 
@@ -11,10 +23,18 @@ export const MODAL_RETRY_MS = 500;
 export const RESTART_WAIT_MS = 45_000;
 
 // The states in which the host is already at work on an update. A staged one (`ready`) is not among them: a check looks for something newer than it.
-export const BUSY_STATES: ReadonlySet<string> = new Set(['checking', 'downloading', 'verifying', 'installing']);
+export const BUSY_STATES: ReadonlySet<string> = new Set([
+  'checking',
+  'downloading',
+  'verifying',
+  'installing',
+]);
 const WORK_REFUSAL = 'active work would be lost';
 
-export type Restart = { readonly phase: 'none' | 'reading' | 'confirm' | 'restarting' | 'stuck'; readonly work: readonly ActiveWork[] };
+export type Restart = {
+  readonly phase: 'none' | 'reading' | 'confirm' | 'restarting' | 'stuck';
+  readonly work: readonly ActiveWork[];
+};
 
 export type UpdatesSnapshot = {
   /** Undefined until the host has answered. */
@@ -63,12 +83,30 @@ export type Updates = {
   readonly openURL: (url: string) => void;
 };
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 const NO_RESTART: Restart = Object.freeze({ phase: 'none', work: [] });
 
-export function createUpdates(client: UpdateClient, options: { readonly modalOpen?: () => boolean } = {}): Updates {
+export function createUpdates(
+  client: UpdateClient,
+  options: { readonly modalOpen?: () => boolean } = {},
+): Updates {
   const { modalOpen = () => false } = options;
-  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: NO_RESTART, error: '', open: false };
+  let snapshot: UpdatesSnapshot = {
+    status: undefined,
+    main: undefined,
+    progress: undefined,
+    plugins: NO_PLUGIN_UPDATES,
+    checking: false,
+    updating: false,
+    step: undefined,
+    updated: 0,
+    refused: [],
+    unstarted: false,
+    restart: NO_RESTART,
+    error: '',
+    open: false,
+  };
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<UpdatesSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
@@ -102,7 +140,10 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
         if (wanted === 'auto') {
           await firstStatus;
           // A status that is not known may say manual.
-          if (wanted === 'auto' && (snapshot.status === undefined || snapshot.status.mode === 'manual')) {
+          if (
+            wanted === 'auto' &&
+            (snapshot.status === undefined || snapshot.status.mode === 'manual')
+          ) {
             wanted = undefined;
             continue;
           }
@@ -131,7 +172,12 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     }
 
     // It came back: the restart failed after the host had accepted it.
-    if (swapping && status.state === 'ready' && status.error !== '' && snapshot.restart.phase === 'restarting') {
+    if (
+      swapping &&
+      status.state === 'ready' &&
+      status.error !== '' &&
+      snapshot.restart.phase === 'restarting'
+    ) {
       clearTimeout(restartWait);
       publish({ restart: NO_RESTART });
     }
@@ -139,14 +185,22 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     swapping = false;
     publish({
       status,
-      progress: status.state === 'downloading' && before?.state === 'downloading' ? snapshot.progress : undefined,
+      progress:
+        status.state === 'downloading' && before?.state === 'downloading'
+          ? snapshot.progress
+          : undefined,
       ...(before?.state !== status.state ? { error: '' } : {}),
     });
     // A background check follows the person's interval: it is when the plugins' updates are looked at again.
     // The first answer may come after the read that was waiting for it gave up.
     if (snapshot.main === true && primed && before === undefined && flight === undefined) {
       void readPlugins('auto');
-    } else if (snapshot.main === true && primed && before !== undefined && before.lastCheckedAt !== status.lastCheckedAt) {
+    } else if (
+      snapshot.main === true &&
+      primed &&
+      before !== undefined &&
+      before.lastCheckedAt !== status.lastCheckedAt
+    ) {
       readDuringCheck = true;
       void readPlugins('auto');
     }
@@ -250,7 +304,13 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
         },
       });
       // Where the offers could not be read again, what was installed is still listed: it is no offer any more.
-      publish({ ...pass, plugins: { ...snapshot.plugins, available: snapshot.plugins.available.filter((offer) => !installed.has(offer)) } });
+      publish({
+        ...pass,
+        plugins: {
+          ...snapshot.plugins,
+          available: snapshot.plugins.available.filter((offer) => !installed.has(offer)),
+        },
+      });
     } catch (error) {
       console.warn('[updates] the plugins could not be updated', error);
     } finally {
@@ -281,13 +341,19 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
         const { code, detail } = parseAppError(error);
         await readStatus();
         // A person who kept what runs took the restart back: there is nothing to say.
-        publish({ restart: NO_RESTART, error: code === 'DECLINED' ? '' : code === 'CONFIRMATION_UNAVAILABLE' ? detail : unsaid(error) });
+        publish({
+          restart: NO_RESTART,
+          error:
+            code === 'DECLINED' ? '' : code === 'CONFIRMATION_UNAVAILABLE' ? detail : unsaid(error),
+        });
         return;
       }
 
       // Work started after the list was read: the person is asked again, with what there is now.
       try {
-        publish({ restart: { phase: 'confirm', work: parseActiveWork(await client.activeWork()) } });
+        publish({
+          restart: { phase: 'confirm', work: parseActiveWork(await client.activeWork()) },
+        });
       } catch (readError) {
         publish({ restart: NO_RESTART, error: messageOf(readError) });
       }
@@ -361,7 +427,10 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
       return;
     }
 
-    pending = { check: pending?.check === true || intent.check === true, restart: pending?.restart === true || intent.restart === true };
+    pending = {
+      check: pending?.check === true || intent.check === true,
+      restart: pending?.restart === true || intent.restart === true,
+    };
     if (snapshot.main === true) {
       tryOpen();
     }
@@ -399,7 +468,10 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
       client.on('plugin/inventory_changed', followed),
       client.on('update/open', (data) => {
         if (snapshot.main !== false) {
-          request({ check: typeof data === 'object' && data !== null && 'check' in data && data.check === true });
+          request({
+            check:
+              typeof data === 'object' && data !== null && 'check' in data && data.check === true,
+          });
         }
       }),
     ];
@@ -455,7 +527,12 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     close: () => {
       if (snapshot.restart.phase !== 'restarting') {
         // What a pass ended on is told once.
-        publish({ open: false, restart: snapshot.restart.phase === 'stuck' ? snapshot.restart : NO_RESTART, error: '', ...(snapshot.updating ? {} : { updated: 0, refused: [] }) });
+        publish({
+          open: false,
+          restart: snapshot.restart.phase === 'stuck' ? snapshot.restart : NO_RESTART,
+          error: '',
+          ...(snapshot.updating ? {} : { updated: 0, refused: [] }),
+        });
       }
     },
     refresh: async () => {

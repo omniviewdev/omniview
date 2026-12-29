@@ -23,7 +23,12 @@ interface Scope {
   readonly onOld: ((since: number) => () => void) | undefined;
 }
 
-const Live = createContext<Scope>({ cadence: 'normal', asked: 0, onReading: undefined, onOld: undefined });
+const Live = createContext<Scope>({
+  cadence: 'normal',
+  asked: 0,
+  onReading: undefined,
+  onOld: undefined,
+});
 
 export interface LiveSignalsScopeProps {
   readonly cadence: LiveCadence;
@@ -36,8 +41,17 @@ export interface LiveSignalsScopeProps {
   readonly children?: Drawn;
 }
 
-export function LiveSignalsScope({ cadence, asked = 0, onReading, onOld, children }: LiveSignalsScopeProps): Drawn {
-  const scope = useMemo(() => ({ cadence, asked, onReading, onOld }), [cadence, asked, onReading, onOld]);
+export function LiveSignalsScope({
+  cadence,
+  asked = 0,
+  onReading,
+  onOld,
+  children,
+}: LiveSignalsScopeProps): Drawn {
+  const scope = useMemo(
+    () => ({ cadence, asked, onReading, onOld }),
+    [cadence, asked, onReading, onOld],
+  );
   return createElement(Live, { value: scope }, children);
 }
 
@@ -49,7 +63,10 @@ export function paced(intervalMs: number, cadence: LiveCadence): number {
 /** The choice and how often the values were asked for, for a reader that says how often it reads values again and again, or nothing when it does not. */
 export function useLiveSignals(intervalMs: number | undefined): Pick<Scope, 'cadence' | 'asked'> {
   const { cadence, asked, onReading } = useContext(Live);
-  useEffect(() => (intervalMs === undefined ? undefined : onReading?.(intervalMs)), [intervalMs, onReading]);
+  useEffect(
+    () => (intervalMs === undefined ? undefined : onReading?.(intervalMs)),
+    [intervalMs, onReading],
+  );
   return { cadence, asked };
 }
 

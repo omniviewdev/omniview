@@ -10,9 +10,18 @@ import { RichSelect, type RichSelectOption, type RichSelectProps } from './RichS
 import * as examples from './RichSelect.examples';
 
 const OPTIONS: readonly RichSelectOption[] = [
-  { value: 'atlas', label: 'Atlas Deploy', visual: { icon: 'puzzle', tone: 'teal', image: '/_/plugins/atlas/icon?v=1' } },
+  {
+    value: 'atlas',
+    label: 'Atlas Deploy',
+    visual: { icon: 'puzzle', tone: 'teal', image: '/_/plugins/atlas/icon?v=1' },
+  },
   { value: 'borealis', label: 'Borealis Registry', visual: { icon: 'package', tone: 'blue' } },
-  { value: 'cirrus', label: 'Cirrus Metrics', visual: { icon: 'package' }, disabledReason: 'Not running.' },
+  {
+    value: 'cirrus',
+    label: 'Cirrus Metrics',
+    visual: { icon: 'package' },
+    disabledReason: 'Not running.',
+  },
   { value: 'delta', label: 'Delta Vault' },
 ];
 
@@ -46,9 +55,11 @@ const trigger = () => screen.getByRole('combobox', { name: 'Plugin' });
 const list = () => screen.getByRole('listbox', { name: 'Plugin' });
 const rows = () => screen.queryAllByRole('option');
 /** The words of a row: its label, without anything drawn beside it. */
-const label = (row: HTMLElement | null | undefined) => row?.querySelector('[data-ov-part="option-label"]')?.textContent ?? null;
+const label = (row: HTMLElement | null | undefined) =>
+  row?.querySelector('[data-ov-part="option-label"]')?.textContent ?? null;
 /** The row the list says is active. */
-const active = () => label(document.getElementById(list().getAttribute('aria-activedescendant') ?? ''));
+const active = () =>
+  label(document.getElementById(list().getAttribute('aria-activedescendant') ?? ''));
 const open = () => {
   fireEvent.click(trigger());
   return list();
@@ -75,7 +86,9 @@ describe('RichSelect', () => {
     expect(trigger().querySelector('svg[data-ov-glyph="package"]')).not.toBeNull();
     rerender(<Harness key="delta" initial="delta" />);
     expect(trigger().textContent).toBe('Delta Vault');
-    expect(trigger().querySelector('[data-ov-part="value"] svg, [data-ov-part="value"] img')).toBeNull();
+    expect(
+      trigger().querySelector('[data-ov-part="value"] svg, [data-ov-part="value"] img'),
+    ).toBeNull();
 
     // A value that no option has is not said to be another option's: the placeholder stands.
     rerender(<Harness key="gone" initial="gone" />);
@@ -92,7 +105,13 @@ describe('RichSelect', () => {
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
     expect(trigger().getAttribute('aria-controls')).toBe(box.id);
     expect(box.getAttribute('aria-multiselectable')).toBeNull();
-    expect(rows().map((row) => [label(row), row.getAttribute('aria-selected'), row.getAttribute('aria-disabled')])).toEqual([
+    expect(
+      rows().map((row) => [
+        label(row),
+        row.getAttribute('aria-selected'),
+        row.getAttribute('aria-disabled'),
+      ]),
+    ).toEqual([
       ['Atlas Deploy', 'false', null],
       ['Borealis Registry', 'true', null],
       ['Cirrus Metrics', 'false', 'true'],
@@ -102,7 +121,12 @@ describe('RichSelect', () => {
     expect(rows()[1]?.querySelector('svg[data-ov-glyph="package"]')).not.toBeNull();
     expect(rows()[3]?.querySelector('img, [data-ov-part="facet-label"] svg')).toBeNull();
     // The chosen row has the tick, and no other does; no row has the box of a list of several.
-    expect(rows().map((row) => row.querySelector('svg[data-ov-glyph="check"]') !== null)).toEqual([false, true, false, false]);
+    expect(rows().map((row) => row.querySelector('svg[data-ov-glyph="check"]') !== null)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
     expect(rows().some((row) => row.hasAttribute('data-ov-checkable'))).toBe(false);
     // The option that cannot be chosen says why, in its second line and its tooltip.
     expect(rows()[2]?.textContent).toContain('Not running.');
@@ -111,8 +135,15 @@ describe('RichSelect', () => {
     expect(document.activeElement).toBe(box);
     expect(active()).toBe('Borealis Registry');
 
-    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-    expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+    const result = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(
+      result.violations.map(
+        (violation) =>
+          `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 
   it('opens on the first row that can be chosen while nothing is chosen', () => {
@@ -120,15 +151,33 @@ describe('RichSelect', () => {
     const box = open();
     expect(box.getAttribute('aria-activedescendant')).not.toBeNull();
     expect(active()).toBe('Atlas Deploy');
-    expect(rows().map((row) => row.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false', 'false']);
+    expect(rows().map((row) => row.getAttribute('aria-selected'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
   });
 
   it('keeps an option whose value is the empty string: it is what the select says, and the list ticks it and opens on it', () => {
-    render(<Harness options={[{ value: 'atlas', label: 'Atlas Deploy' }, { value: '', label: 'None' }]} />);
+    render(
+      <Harness
+        options={[
+          { value: 'atlas', label: 'Atlas Deploy' },
+          { value: '', label: 'None' },
+        ]}
+      />,
+    );
     expect(trigger().textContent).toBe('None');
     const box = open();
-    expect(rows().map((row) => [label(row), row.getAttribute('aria-selected')])).toEqual([['Atlas Deploy', 'false'], ['None', 'true']]);
-    expect(rows().map((row) => row.querySelector('svg[data-ov-glyph="check"]') !== null)).toEqual([false, true]);
+    expect(rows().map((row) => [label(row), row.getAttribute('aria-selected')])).toEqual([
+      ['Atlas Deploy', 'false'],
+      ['None', 'true'],
+    ]);
+    expect(rows().map((row) => row.querySelector('svg[data-ov-glyph="check"]') !== null)).toEqual([
+      false,
+      true,
+    ]);
     expect(box.getAttribute('aria-activedescendant')).not.toBeNull();
     expect(active()).toBe('None');
   });
@@ -247,7 +296,9 @@ describe('RichSelect', () => {
     const { rerender } = render(<Harness select={{ disabledReason: 'The plugin is chosen.' }} />);
     expect(trigger().getAttribute('aria-disabled')).toBe('true');
     expect(trigger().getAttribute('data-ov-tip')).toBe('The plugin is chosen.');
-    expect(screen.getByRole('combobox', { name: 'Plugin', description: 'The plugin is chosen.' })).toBe(trigger());
+    expect(
+      screen.getByRole('combobox', { name: 'Plugin', description: 'The plugin is chosen.' }),
+    ).toBe(trigger());
     fireEvent.click(trigger());
     fireEvent.keyDown(trigger(), { key: 'ArrowDown' });
     expect(screen.queryByRole('listbox')).toBeNull();
@@ -262,7 +313,12 @@ describe('RichSelect', () => {
   it('is named and marked invalid by its field, and is a Tab stop of its own', () => {
     render(
       <Field label="Plugin" required message={{ kind: 'error', text: 'Choose a plugin.' }}>
-        <RichSelect value="" options={OPTIONS} placeholder="Choose a plugin" onValueChange={() => undefined} />
+        <RichSelect
+          value=""
+          options={OPTIONS}
+          placeholder="Choose a plugin"
+          onValueChange={() => undefined}
+        />
       </Field>,
     );
     expect(trigger().getAttribute('aria-invalid')).toBe('true');
@@ -276,10 +332,20 @@ describe('RichSelect', () => {
   });
 
   it('keeps its props closed, and draws no markup of an option: the words are text', () => {
-    // @ts-expect-error props are closed: no className
-    const withClass: RichSelectProps = { value: '', options: [], onValueChange: () => undefined, className: 'x' };
-    // @ts-expect-error props are closed: no style
-    const withStyle: RichSelectProps = { value: '', options: [], onValueChange: () => undefined, style: { color: 'red' } };
+    const withClass: RichSelectProps = {
+      value: '',
+      options: [],
+      onValueChange: () => undefined,
+      // @ts-expect-error props are closed: no className
+      className: 'x',
+    };
+    const withStyle: RichSelectProps = {
+      value: '',
+      options: [],
+      onValueChange: () => undefined,
+      // @ts-expect-error props are closed: no style
+      style: { color: 'red' },
+    };
     expect([withClass, withStyle]).toHaveLength(2);
     render(<Harness options={[{ value: 'a', label: '<b>Bold</b>' }]} />);
     open();
@@ -291,8 +357,16 @@ describe('RichSelect', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
       expect(within(container).getAllByRole('combobox').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+        name,
+      ).toEqual([]);
       unmount();
     }
   });
@@ -376,7 +450,14 @@ describe('RichSelect typeahead', () => {
 
   it('takes no typing when it is locked', () => {
     const onValueChange = vi.fn();
-    render(<Harness initial="atlas" options={WORDS} select={{ disabledReason: 'The plugin is chosen.' }} onValueChange={onValueChange} />);
+    render(
+      <Harness
+        initial="atlas"
+        options={WORDS}
+        select={{ disabledReason: 'The plugin is chosen.' }}
+        onValueChange={onValueChange}
+      />,
+    );
     typeOn(trigger(), 'b');
     expect(onValueChange).not.toHaveBeenCalled();
     expect(trigger().textContent).toBe('Atlas Deploy');
@@ -465,11 +546,18 @@ describe('the RichSelect stylesheet', () => {
 
   it('draws the select as the face of a field, with the room at its end for the arrow, and the words cut where they are long', () => {
     expect(rule('.trigger')).toMatchObject({ display: 'flex', width: '100%' });
-    expect(rule('.value')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
+    expect(rule('.value')).toMatchObject({
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap',
+    });
     expect(rule('.placeholder').color).toBe('var(--ov-fg-muted)');
   });
 
   it('dims the arrow of a select that is locked: the arrow is inside the select, so the rule reaches into it', () => {
-    expect(rule('.trigger[aria-disabled=\'true\'] .chevron')).toMatchObject({ '--_arrow': 'var(--ov-icon-disabled)' });
+    expect(rule(".trigger[aria-disabled='true'] .chevron")).toMatchObject({
+      '--_arrow': 'var(--ov-icon-disabled)',
+    });
   });
 });

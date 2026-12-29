@@ -24,14 +24,24 @@ export const normalizeSearch = (typed: string): string => typed.trim().toLowerCa
  *   holds nothing, no-match when rows exist and the search hides them all, and ready otherwise; a failure that came after rows does not replace them;
  * - the count is exact once the set is complete, and "as far as loaded" while it is not.
  */
-export function deriveListView<TRow>(definition: ListPageDefinition<TRow>, source: ListSource<TRow>, text: string): ListView<TRow> {
+export function deriveListView<TRow>(
+  definition: ListPageDefinition<TRow>,
+  source: ListSource<TRow>,
+  text: string,
+): ListView<TRow> {
   const { rows } = source;
-  const shown = text === '' ? rows : rows.filter((row) => definition.searchText(row).includes(text));
+  const shown =
+    text === '' ? rows : rows.filter((row) => definition.searchText(row).includes(text));
 
   return {
     rows: shown,
     state: bodyState(source, shown.length),
-    footer: { shown: shown.length, total: source.complete ? { kind: 'exact', value: rows.length } : { kind: 'unknown', loaded: rows.length } },
+    footer: {
+      shown: shown.length,
+      total: source.complete
+        ? { kind: 'exact', value: rows.length }
+        : { kind: 'unknown', loaded: rows.length },
+    },
     active: text !== '',
   };
 }

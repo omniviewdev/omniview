@@ -1,4 +1,9 @@
-import { SchemaForm, type SchemaFormField, type SchemaFormObject, type SchemaFormSubmission } from '@omniviewdev/kit';
+import {
+  SchemaForm,
+  type SchemaFormField,
+  type SchemaFormObject,
+  type SchemaFormSubmission,
+} from '@omniviewdev/kit';
 import { useState, type ReactElement } from 'react';
 import styles from './SchemaForm.examples.module.css';
 
@@ -17,16 +22,47 @@ function useDraft(initial: SchemaFormObject): {
     value,
     onValueChange: setValue,
     onSubmit: setSent,
-    note: <pre className={styles.note}>{sent === undefined ? 'Nothing sent yet.' : `Asked to send changes to ${changed === '' ? 'nothing' : (changed ?? 'nothing')}`}</pre>,
+    note: (
+      <pre className={styles.note}>
+        {sent === undefined
+          ? 'Nothing sent yet.'
+          : `Asked to send changes to ${changed === '' ? 'nothing' : (changed ?? 'nothing')}`}
+      </pre>
+    ),
   };
 }
 
 const WIDGET: readonly SchemaFormField[] = [
-  { name: 'name', label: 'Name', types: ['string'], required: true, description: 'The name the widget is ordered by.', default: 'bolt-m6' },
-  { name: 'quantity', label: 'Quantity', types: ['integer'], description: 'How many are in stock.', default: 100 },
-  { name: 'finish', label: 'Finish', types: ['string'], enum: ['zinc', 'black', 'plain'], default: 'zinc' },
+  {
+    name: 'name',
+    label: 'Name',
+    types: ['string'],
+    required: true,
+    description: 'The name the widget is ordered by.',
+    default: 'bolt-m6',
+  },
+  {
+    name: 'quantity',
+    label: 'Quantity',
+    types: ['integer'],
+    description: 'How many are in stock.',
+    default: 100,
+  },
+  {
+    name: 'finish',
+    label: 'Finish',
+    types: ['string'],
+    enum: ['zinc', 'black', 'plain'],
+    default: 'zinc',
+  },
   { name: 'active', label: 'Active', types: ['boolean'] },
-  { name: 'notes', label: 'Notes', types: ['string'], format: 'textarea', description: 'Anything the packer should know.' },
+  {
+    name: 'notes',
+    label: 'Notes',
+    types: ['string'],
+    format: 'textarea',
+    description: 'Anything the packer should know.',
+  },
   { name: 'created', label: 'Created', types: ['string'], readOnly: true },
 ];
 
@@ -35,7 +71,14 @@ export const Basics = () => {
   const draft = useDraft({});
   return (
     <div className={styles.frame}>
-      <SchemaForm label="Widget" fields={WIDGET} value={draft.value} onValueChange={draft.onValueChange} onSubmit={draft.onSubmit} submit={{ label: 'Save' }} />
+      <SchemaForm
+        label="Widget"
+        fields={WIDGET}
+        value={draft.value}
+        onValueChange={draft.onValueChange}
+        onSubmit={draft.onSubmit}
+        submit={{ label: 'Save' }}
+      />
       {draft.note}
     </div>
   );
@@ -51,14 +94,27 @@ const SERVICE: readonly SchemaFormField[] = [
     conditions: [{ when: [{ path: ['mode'], equals: ['tls'] }] }],
     description: 'Drawn while the mode is tls.',
   },
-  { name: 'token', label: 'Token', types: ['string'], writeOnly: true, default: 'never-shown', description: 'Its value is never shown back.' },
+  {
+    name: 'token',
+    label: 'Token',
+    types: ['string'],
+    writeOnly: true,
+    default: 'never-shown',
+    description: 'Its value is never shown back.',
+  },
   {
     name: 'limits',
     label: 'Limits',
     types: ['object'],
     children: [
       { name: 'cpu', label: 'CPU', types: ['number'], description: 'Cores.' },
-      { name: 'memory', label: 'Memory', types: ['integer'], description: 'Mebibytes.', deprecated: true },
+      {
+        name: 'memory',
+        label: 'Memory',
+        types: ['integer'],
+        description: 'Mebibytes.',
+        deprecated: true,
+      },
     ],
   },
   { name: 'ports', label: 'Port', types: ['array'], items: { types: ['integer'] } },
@@ -69,7 +125,14 @@ export const Conditional = () => {
   const draft = useDraft({ mode: 'plain', ports: [80] });
   return (
     <div className={styles.frame}>
-      <SchemaForm label="Service" fields={SERVICE} value={draft.value} onValueChange={draft.onValueChange} onSubmit={draft.onSubmit} submit={{ label: 'Save' }} />
+      <SchemaForm
+        label="Service"
+        fields={SERVICE}
+        value={draft.value}
+        onValueChange={draft.onValueChange}
+        onSubmit={draft.onSubmit}
+        submit={{ label: 'Save' }}
+      />
       {draft.note}
     </div>
   );
@@ -92,7 +155,12 @@ const ROUTES: readonly SchemaFormField[] = [
             types: ['object'],
             children: [
               { name: 'prefix', label: 'Path prefix', types: ['string'] },
-              { name: 'match', label: 'Match', types: ['string'], enum: ['exact', 'prefix', 'regular expression'] },
+              {
+                name: 'match',
+                label: 'Match',
+                types: ['string'],
+                enum: ['exact', 'prefix', 'regular expression'],
+              },
               { name: 'weight', label: 'Weight', types: ['integer'] },
             ],
           },
@@ -104,10 +172,19 @@ const ROUTES: readonly SchemaFormField[] = [
 
 /** A list of objects that hold a list of objects. In a narrow place a field's label stands above its control, and a group takes little of the width. */
 export const Nested = () => {
-  const draft = useDraft({ rules: [{ host: 'shop.example.com', paths: [{ prefix: '/cart', weight: 10 }] }] });
+  const draft = useDraft({
+    rules: [{ host: 'shop.example.com', paths: [{ prefix: '/cart', weight: 10 }] }],
+  });
   return (
     <div className={styles.frame}>
-      <SchemaForm label="Routes" fields={ROUTES} value={draft.value} onValueChange={draft.onValueChange} onSubmit={draft.onSubmit} submit={{ label: 'Save' }} />
+      <SchemaForm
+        label="Routes"
+        fields={ROUTES}
+        value={draft.value}
+        onValueChange={draft.onValueChange}
+        onSubmit={draft.onSubmit}
+        submit={{ label: 'Save' }}
+      />
       {draft.note}
     </div>
   );
@@ -124,7 +201,11 @@ export const WithErrors = () => {
         value={draft.value}
         onValueChange={draft.onValueChange}
         onSubmit={draft.onSubmit}
-        errors={{ '/name': 'Name taken. Choose another.', '/quantity': 'Must be at least 10.', '/weight': 'Not a field of this widget.' }}
+        errors={{
+          '/name': 'Name taken. Choose another.',
+          '/quantity': 'Must be at least 10.',
+          '/weight': 'Not a field of this widget.',
+        }}
         submit={{ label: 'Save' }}
         cancel={{ label: 'Cancel', onSelect: () => undefined }}
       />

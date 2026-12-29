@@ -128,11 +128,7 @@ export const Busy = () => (
 );
 
 /** Without an icon there is nothing to replace: only aria-busy says so. */
-export const BusyWithoutIcon = () => (
-  <Button busy>
-    Save
-  </Button>
-);
+export const BusyWithoutIcon = () => <Button busy>Save</Button>;
 
 /** In a table row or a dense lane: the row target. */
 export const Row = () => <Button size="row">Retry</Button>;

@@ -22,7 +22,7 @@ const (
 func levelOptions() []settings.SettingOption {
 	return []settings.SettingOption{
 		{Value: string(privacy.LevelOff), Label: "Off", Description: "Don't record diagnostics."},
-		{Value: string(privacy.LevelLocal), Label: "This computer only", Description: "Record diagnostics on this computer and share nothing."},
+		{Value: string(privacy.LevelLocal), Label: "This computer only", Description: "Record diagnostics on this computer and share none of them."},
 		{Value: string(privacy.LevelCrash), Label: "Crash reports", Description: "Share crash reports."},
 		{Value: string(privacy.LevelError), Label: "Crashes and errors", Description: "Share crash reports and errors."},
 		{Value: string(privacy.LevelAll), Label: "Crashes, errors and performance", Description: "Share crash reports, errors and performance data."},
@@ -38,8 +38,11 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 		telemetryLevel: {
 			ID:    telemetryLevel,
 			Label: "What Omniview shares",
-			Description: "Omniview records diagnostics on this computer and shares only what you choose here. " +
-				"Your organization's policy can lower this.",
+			Description: "Omniview records diagnostics on this computer and shares them only as you choose here. " +
+				"Your organization's policy can lower this. " +
+				"Requests for updates and plugins always name the app version, system and processor type. " +
+				"Checks for plugin updates list the plugins you installed from a registry. " +
+				"Our update and plugin servers log the IP address of each request.",
 			Type:    settings.Text,
 			Default: string(defaults.UserLevel),
 			Options: levelOptions(),

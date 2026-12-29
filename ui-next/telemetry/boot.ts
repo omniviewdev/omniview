@@ -20,8 +20,11 @@ const LEVELS: readonly ConsentLevel[] = ['off', 'local', 'crash', 'error', 'all'
 
 /** A level the host published, as this page can use it: anything else is `off`. */
 export function consentLevelOf(state: unknown): ConsentLevel {
-  const level = typeof state === 'object' && state !== null ? (state as { level?: unknown }).level : state;
-  return typeof level === 'string' && (LEVELS as readonly string[]).includes(level) ? (level as ConsentLevel) : 'off';
+  const level =
+    typeof state === 'object' && state !== null ? (state as { level?: unknown }).level : state;
+  return typeof level === 'string' && (LEVELS as readonly string[]).includes(level)
+    ? (level as ConsentLevel)
+    : 'off';
 }
 
 /** Where the level comes from: the host's binding for the first read, its event after that (shell/settings/view/telemetryLevel.ts). */
@@ -35,13 +38,17 @@ export type BootOptions = {
   readonly levels: LevelFeed;
   /** The host's heartbeat pings and the Pong binding; without them the page answers no pings. `visible` defaults to the
    * document's visibility. */
-  readonly heartbeat?: Omit<HeartbeatOptions, 'visible'> & { readonly visible?: HeartbeatOptions['visible'] };
+  readonly heartbeat?: Omit<HeartbeatOptions, 'visible'> & {
+    readonly visible?: HeartbeatOptions['visible'];
+  };
   /** The surface the window shows now; `other` until the shell says more. */
   readonly getSurface?: () => string;
   /** Told each level the host gives, after the telemetry has it: the first answer or event, and each change after it. Not told the `off` the page starts at. */
   readonly onLevel?: (level: ConsentLevel) => void;
   /** Tests only: what installUiTelemetry gets besides the above. */
-  readonly install?: Partial<Omit<InstallOptions<Record<string, unknown>>, 'ingest' | 'level' | 'getSurface'>>;
+  readonly install?: Partial<
+    Omit<InstallOptions<Record<string, unknown>>, 'ingest' | 'level' | 'getSurface'>
+  >;
 };
 
 export type BootedTelemetry = {
@@ -52,7 +59,10 @@ export type BootedTelemetry = {
 };
 
 function documentVisible(): boolean {
-  return (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === 'visible';
+  return (
+    (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState ===
+    'visible'
+  );
 }
 
 export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
@@ -88,16 +98,14 @@ export function bootUiTelemetry(opts: BootOptions): BootedTelemetry {
       apply(state);
     }
   });
-  void opts.levels
-    .read()
-    .then(
-      (state) => {
-        if (!heard && !disposed) {
-          apply(state);
-        }
-      },
-      () => undefined,
-    );
+  void opts.levels.read().then(
+    (state) => {
+      if (!heard && !disposed) {
+        apply(state);
+      }
+    },
+    () => undefined,
+  );
 
   return {
     telemetry,

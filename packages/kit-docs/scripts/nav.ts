@@ -19,26 +19,38 @@ export const UNCATEGORIZED_ICON = 'circle-help' satisfies IconName;
 
 export type NavConfig = {
   /** A section lists pages (`scripts/pages.ts`), which come first in the sidebar, and categories of components. */
-  sections: readonly { id: string; label: string; pages?: readonly PageId[]; categories?: readonly string[] }[];
+  sections: readonly {
+    id: string;
+    label: string;
+    pages?: readonly PageId[];
+    categories?: readonly string[];
+  }[];
   /**
    * Every category a section lists has an entry, with the `icon` that stands for it (a glyph of Kit: the sidebar, the search, the breadcrumb and the overview draw it,
    * and a part with no `@icon` of its own takes it). The rest is optional: relabel or describe a category without touching its members; `layout` is how its parts'
    * previews sit in their frames unless a part or an example says otherwise.
    */
-  categories: Readonly<Record<string, { icon: IconName; label?: string; description?: string; layout?: PreviewLayout }>>;
+  categories: Readonly<
+    Record<string, { icon: IconName; label?: string; description?: string; layout?: PreviewLayout }>
+  >;
   /** Fallback for parts without `@category`. First match wins. */
   rules: readonly (readonly [RegExp, string])[];
   /** Editorial overrides. Keys must be public parts. */
-  components?: Readonly<Record<string, {
-    category?: string;
-    label?: string;
-    /** Position inside the category: lower first, then alphabetical. */
-    order?: number;
-    /** `nav`: no sidebar entry; `all`: no page and no search record. */
-    hidden?: 'nav' | 'all';
-    /** How the part's previews sit in their frames, where its category's default does not suit it. An example's `@layout` still wins. */
-    layout?: PreviewLayout;
-  }>>;
+  components?: Readonly<
+    Record<
+      string,
+      {
+        category?: string;
+        label?: string;
+        /** Position inside the category: lower first, then alphabetical. */
+        order?: number;
+        /** `nav`: no sidebar entry; `all`: no page and no search record. */
+        hidden?: 'nav' | 'all';
+        /** How the part's previews sit in their frames, where its category's default does not suit it. An example's `@layout` still wins. */
+        layout?: PreviewLayout;
+      }
+    >
+  >;
 };
 
 export type PartFacts = {
@@ -90,7 +102,9 @@ export type ResolvedNav = {
 
 /** The export a part is known by: the one named like it, else `<Part>Host`, else `use<Part>`, else the first its barrel has. */
 export function mainExport(part: string, exports: readonly string[]): string {
-  return [part, `${part}Host`, `use${part}`].find((name) => exports.includes(name)) ?? exports[0] ?? part;
+  return (
+    [part, `${part}Host`, `use${part}`].find((name) => exports.includes(name)) ?? exports[0] ?? part
+  );
 }
 
 export function slugify(text: string): string {
@@ -122,7 +136,11 @@ function fromExports(facts: PartFacts): { category: string; reason: string } | u
  * `icons` is every glyph Kit has: a category or a part that names another is an error, so that a name that is not a glyph fails the build and never
  * reaches a page that would draw nothing.
  */
-export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons: ReadonlySet<string>): ResolvedNav {
+export function resolveNav(
+  parts: readonly PartFacts[],
+  config: NavConfig,
+  icons: ReadonlySet<string>,
+): ResolvedNav {
   const errors: string[] = [];
   const warnings: string[] = [];
   const listed = new Map<string, string>();
@@ -130,19 +148,25 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons
   for (const section of config.sections) {
     for (const category of section.categories ?? []) {
       const owner = listed.get(category);
-      if (owner !== undefined) errors.push(`Category "${category}" is listed in sections "${owner}" and "${section.id}"`);
+      if (owner !== undefined)
+        errors.push(`Category "${category}" is listed in sections "${owner}" and "${section.id}"`);
       else listed.set(category, section.id);
     }
     for (const page of section.pages ?? []) {
       const owner = placedPages.get(page);
-      if (owner !== undefined) errors.push(`Page "${page}" is listed in sections "${owner}" and "${section.id}"`);
+      if (owner !== undefined)
+        errors.push(`Page "${page}" is listed in sections "${owner}" and "${section.id}"`);
       else placedPages.set(page, section.id);
     }
   }
   for (const name of listed.keys()) {
     const icon = config.categories[name]?.icon;
-    if (!icon) errors.push(`Category "${name}" has no icon: give it one in the categories of content/nav.ts`);
-    else if (!icons.has(icon)) errors.push(`Category "${name}" names the icon "${icon}", which Kit does not have`);
+    if (!icon)
+      errors.push(
+        `Category "${name}" has no icon: give it one in the categories of content/nav.ts`,
+      );
+    else if (!icons.has(icon))
+      errors.push(`Category "${name}" names the icon "${icon}", which Kit does not have`);
   }
   // A page that no section lists has no sidebar entry and no route: it would be built and unreachable.
   for (const page of PAGE_IDS) {
@@ -151,7 +175,8 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons
   const overrides = config.components ?? {};
   const known = new Set(parts.map(({ part }) => part));
   for (const key of Object.keys(overrides)) {
-    if (!known.has(key)) errors.push(`content/nav.ts overrides "${key}", which is not a public part`);
+    if (!known.has(key))
+      errors.push(`content/nav.ts overrides "${key}", which is not a public part`);
   }
 
   const resolved = parts.map((facts): ResolvedPart => {
@@ -159,7 +184,11 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons
     const override = overrides[part];
     let placed: { category: string; source: NavSource; reason: string };
     if (override?.category !== undefined) {
-      placed = { category: override.category, source: 'override', reason: 'content/nav.ts override' };
+      placed = {
+        category: override.category,
+        source: 'override',
+        reason: 'content/nav.ts override',
+      };
     } else if (facts.category) {
       placed = { category: facts.category.trim(), source: 'tag', reason: '@category tag' };
     } else {
@@ -168,16 +197,25 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons
       if (shape) placed = { ...shape, source: 'export' };
       else if (rule) placed = { category: rule[1], source: 'rule', reason: `rule ${rule[0]}` };
       else {
-        placed = { category: UNCATEGORIZED, source: 'none', reason: 'add @category or a content/nav.ts override' };
+        placed = {
+          category: UNCATEGORIZED,
+          source: 'none',
+          reason: 'add @category or a content/nav.ts override',
+        };
       }
     }
-    if (placed.source === 'rule') warnings.push(`${part} is placed by ${placed.reason}: add @category ${placed.category}`);
-    if (placed.source === 'none') warnings.push(`${part} has no category: add @category or a content/nav.ts override`);
+    if (placed.source === 'rule')
+      warnings.push(`${part} is placed by ${placed.reason}: add @category ${placed.category}`);
+    if (placed.source === 'none')
+      warnings.push(`${part} has no category: add @category or a content/nav.ts override`);
     if (placed.source !== 'none' && !listed.has(placed.category)) {
-      errors.push(`${part} names category "${placed.category}" (${placed.reason}), which no section lists`);
+      errors.push(
+        `${part} names category "${placed.category}" (${placed.reason}), which no section lists`,
+      );
     }
     if (facts.icon === '') errors.push(`${part} has an @icon tag with no icon name`);
-    else if (facts.icon !== undefined && !icons.has(facts.icon)) errors.push(`${part} has @icon "${facts.icon}", which Kit does not have`);
+    else if (facts.icon !== undefined && !icons.has(facts.icon))
+      errors.push(`${part} has @icon "${facts.icon}", which Kit does not have`);
     return {
       part,
       slug: slugify(part),
@@ -213,7 +251,8 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons
     for (const { part, order } of list) {
       if (order === undefined) continue;
       const other = seen.get(order);
-      if (other !== undefined) warnings.push(`${other} and ${part} share order ${order} in ${list[0]?.category}`);
+      if (other !== undefined)
+        warnings.push(`${other} and ${part} share order ${order} in ${list[0]?.category}`);
       else seen.set(order, part);
     }
   }
@@ -229,23 +268,40 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig, icons
       parts: byCategory.get(name) ?? [],
     };
   };
-  const sections: NavSection[] = config.sections.map(({ id, label, pages = [], categories = [] }) => ({
-    id,
-    label,
-    pages: [...pages],
-    categories: categories.map((name) => {
-      const entry = category(name);
-      if (entry.parts.length === 0) warnings.push(`Category "${name}" is listed but has no parts`);
-      return entry;
+  const sections: NavSection[] = config.sections.map(
+    ({ id, label, pages = [], categories = [] }) => ({
+      id,
+      label,
+      pages: [...pages],
+      categories: categories.map((name) => {
+        const entry = category(name);
+        if (entry.parts.length === 0)
+          warnings.push(`Category "${name}" is listed but has no parts`);
+        return entry;
+      }),
     }),
-  }));
+  );
   if (byCategory.has(UNCATEGORIZED)) {
-    sections.push({ id: 'uncategorized', label: UNCATEGORIZED, pages: [], categories: [category(UNCATEGORIZED)] });
+    sections.push({
+      id: 'uncategorized',
+      label: UNCATEGORIZED,
+      pages: [],
+      categories: [category(UNCATEGORIZED)],
+    });
   }
   return { sections, parts: resolved, errors, warnings };
 }
 
-export type NavFilePart = { part: string; slug: string; label: string; icon: string; summary: string; examples: number; source: NavSource; hidden?: 'nav' | 'all' };
+export type NavFilePart = {
+  part: string;
+  slug: string;
+  label: string;
+  icon: string;
+  summary: string;
+  examples: number;
+  source: NavSource;
+  hidden?: 'nav' | 'all';
+};
 
 /** The shape of `public/nav.json`. */
 export type NavFile = {
@@ -274,8 +330,9 @@ export const storyTitle = (categoryLabel: string, partLabel: string, parity: boo
   parity ? `QA/${partLabel} parity` : `Kit/${categoryLabel}/${partLabel}`;
 
 /** The id prefix Storybook derives from a title (its own `sanitize`). */
-export const storyPrefix = (title: string) => title
-  .toLowerCase()
-  .replace(/[ ’–—―′¿'`~!@#$%^&*()_|+\-=?;:'",.<>{}[\]\\/]/g, '-')
-  .replace(/-+/g, '-')
-  .replace(/^-+|-+$/g, '');
+export const storyPrefix = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[ ’–—―′¿'`~!@#$%^&*()_|+\-=?;:'",.<>{}[\]\\/]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');

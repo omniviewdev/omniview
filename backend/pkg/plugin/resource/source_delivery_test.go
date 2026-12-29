@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -85,23 +84,19 @@ func (c *deliveryClock) advance(by time.Duration) {
 	}
 }
 
-// deliveryWindows says which window serves each owner, as the realm of windows does: the owner that is not reached has the error the realm gives.
+// deliveryWindows says which window serves each owner, as the realm of windows does: the owner that is not reached has no window.
 type deliveryWindows struct {
 	mu      sync.Mutex
 	windows map[string]application.Window
-	failing map[string]error
 }
 
 func newDeliveryWindows() *deliveryWindows {
-	return &deliveryWindows{mu: sync.Mutex{}, windows: make(map[string]application.Window), failing: make(map[string]error)}
+	return &deliveryWindows{mu: sync.Mutex{}, windows: make(map[string]application.Window)}
 }
 
 func (w *deliveryWindows) WindowOf(owner string) (application.Window, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if err := w.failing[owner]; err != nil {
-		return nil, err
-	}
 	if window, ok := w.windows[owner]; ok {
 		return window, nil
 	}
@@ -112,13 +107,6 @@ func (w *deliveryWindows) reach(owner string, window application.Window) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.windows[owner] = window
-	delete(w.failing, owner)
-}
-
-func (w *deliveryWindows) fail(owner string, err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.failing[owner] = err
 }
 
 // deliveredWindow is a native window as Wails builds it, to the extent that a batch reaches it: through its own, and it records what it was told.
@@ -178,14 +166,13 @@ func viewEventOf(view, kind, sequence string) viewdata.Event {
 	return event
 }
 
-// deliveryUnderTest is a delivery on a clock that a test moves, with the windows a test gives it. resynced lists the owners whose views it asked to be built again. The delivery
+// deliveryUnderTest is a delivery on a clock that a test moves, with the windows a test gives it. The delivery
 // itself is tested in package viewdata; what is tested here is what the views of the coordinator do with it.
 type deliveryUnderTest struct {
 	*viewdata.Delivery
-	clock    *deliveryClock
-	windows  *deliveryWindows
-	mu       sync.Mutex
-	resynced []string
+	clock   *deliveryClock
+	windows *deliveryWindows
+	mu      sync.Mutex
 	// announced lists the owners whose views the delivery asked to tell their window their status again, in order: each time what the budget of their window says of them changed.
 	announced []string
 	views     map[string]*sourceView
@@ -196,11 +183,7 @@ type deliveryUnderTest struct {
 
 func newDeliveryUnderTest(options ...viewdata.Option) *deliveryUnderTest {
 	d := &deliveryUnderTest{clock: newDeliveryClock(), windows: newDeliveryWindows(), views: make(map[string]*sourceView), interval: viewdata.BatchInterval}
-	d.resync = func(owner string) {
-		d.mu.Lock()
-		d.resynced = append(d.resynced, owner)
-		d.mu.Unlock()
-	}
+	d.resync = func(string) {}
 	d.announce = func(owner string) {
 		d.mu.Lock()
 		d.announced = append(d.announced, owner)
@@ -234,12 +217,6 @@ func (d *deliveryUnderTest) add(owner string, event viewdata.Event, bytes int, d
 
 func (d *deliveryUnderTest) pageBatch(owner, id, cursor string) viewdata.Batch {
 	return d.pull(owner, []string{id}, map[string]string{id: cursor})
-}
-
-func (d *deliveryUnderTest) resyncs() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.resynced)
 }
 
 func noCharge() {}

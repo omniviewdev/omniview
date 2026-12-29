@@ -77,7 +77,8 @@
 
   /* The pointer lights all of the row, not a box inside it. */
   .pane[data-ov-press] > .header:hover {
-    background: linear-gradient(var(--ov-hover-row), var(--ov-hover-row)), var(--ov-surface-content);
+    background:
+      linear-gradient(var(--ov-hover-row), var(--ov-hover-row)), var(--ov-surface-content);
   }
 
   .pane[data-ov-press] .title:hover {

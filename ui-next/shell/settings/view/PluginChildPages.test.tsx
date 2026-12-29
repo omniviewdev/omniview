@@ -6,13 +6,22 @@ import { mount, teardown } from '../testing';
 afterEach(teardown);
 
 describe('a plugin that declares more than one page', () => {
-  it('routes each declared page under the plugin, with its own title and rows, and the root keeps the plugin\'s id', async () => {
+  it("routes each declared page under the plugin, with its own title and rows, and the root keeps the plugin's id", async () => {
     const m = await mount({
       prepare: (host) => {
         host.plugin(
           { id: 'example', name: 'Example', description: 'Example preferences.', icon: '' },
           [setting('root', 'toggle', 'Root switch', '', false)],
-          [category('tuning', 'Tuning', 'Fine tuning', '', [setting('knob', 'toggle', 'Knob', '', false)], { parent: 'plugin' })],
+          [
+            category(
+              'tuning',
+              'Tuning',
+              'Fine tuning',
+              '',
+              [setting('knob', 'toggle', 'Knob', '', false)],
+              { parent: 'plugin' },
+            ),
+          ],
         );
       },
     });

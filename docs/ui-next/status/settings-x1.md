@@ -44,7 +44,7 @@ Also covered: no bundle imported for a host page, a search or another plugin's p
 - The telemetry event `settings.slot.failed` is not declared in `telemetry/registry.yaml` (it needs `task telemetry:gen` and the ingest allow-list); thrown view errors are reported as placement errors of the plugin (`ui.error`, source `placement`) instead.
 - No seam-check scenario (rule 37) and no fixture-plugin build entry yet: the fixture bundle is exercised in vitest and the probe fixture, not through `importBundle` over HTTP.
 - Rule 36 review: this touches the plugin channel; it needs an independent review before merge.
-- 8 tests fail at the base commit as well (`Surface.test.tsx` ×5, `Appearance.test.tsx`, `PrivacySettings.test.tsx` ×2: focus after a search jump; H3Nav's tree rows, per `settings-h4.md`). `ui-next/shell/settings/view/Nav.tsx` fails eslint `no-restricted-imports` at the base too.
+- 8 tests fail at the base commit as well (`Surface.test.tsx` ×5, `Appearance.test.tsx`, `PrivacySettings.test.tsx` ×2: focus after a search jump; H3Nav's tree rows). `ui-next/shell/settings/view/Nav.tsx` fails eslint `no-restricted-imports` at the base too.
 
 Checks: `pnpm vitest run ui-next/shell/settings ui-next/plugins`, `cd packages/omniviewdev-runtime && npx vitest run`, `tsc -p tsconfig.app.json`, `tsc -p tsconfig.test.json`, `pnpm lint:css`, eslint on the touched files, `GOWORK=off go test ./backend/pkg/plugin/extplace/...`, `node scripts/gen-placements.mjs --check`. Evidence: `/tmp/settings-evidence/X1-plugin-page-{void,light}.png`, `X1-fallback-{void,light}.png`.
 

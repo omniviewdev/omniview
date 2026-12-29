@@ -10,7 +10,11 @@ import type { GraphChangeKind, GraphResource, GraphTruncation } from '@omniviewd
 // cannot be trusted: a reset, a cut page, a page that has more, a window that reaches before the history or does not cover a connection. What is told while a read is in flight is one more read, and no more (the model's lanes).
 
 /** A change of a resource, as the host tells it in a delta and in a page of changes. */
-export type NodeChange = { readonly kind: GraphChangeKind; readonly at: string; readonly resource: GraphResource };
+export type NodeChange = {
+  readonly kind: GraphChangeKind;
+  readonly at: string;
+  readonly resource: GraphResource;
+};
 
 /** A change of a relationship. */
 export type EdgeChange = {
@@ -36,7 +40,13 @@ export type Changes = {
   /** Set on a delta whose window has another page: what it holds is not all of the window. */
   readonly more?: boolean | undefined;
   /** What the page covers: a window that reaches before the history, or one that left out a connection, is missing changes. */
-  readonly coverage?: { readonly partial: boolean; readonly beforeHistoryStart: boolean; readonly skipped: readonly unknown[] } | undefined;
+  readonly coverage?:
+    | {
+        readonly partial: boolean;
+        readonly beforeHistoryStart: boolean;
+        readonly skipped: readonly unknown[];
+      }
+    | undefined;
   /** The keys that resources began or stopped to carry, which a watch tells and a read of changes does not: absent on a page that omits them, and empty on one that tells there were none. */
   readonly keys?: readonly unknown[] | undefined;
 };
@@ -56,19 +66,23 @@ export function readsAgain(pages: readonly Changes[], after: bigint | undefined)
 
   for (const page of pages) {
     if (
-      page.reset !== undefined
-      || page.truncation.truncated
-      || (page.next ?? '') !== ''
-      || page.more === true
-      || page.coverage?.beforeHistoryStart === true
-      || (page.coverage?.skipped.length ?? 0) > 0
+      page.reset !== undefined ||
+      page.truncation.truncated ||
+      (page.next ?? '') !== '' ||
+      page.more === true ||
+      page.coverage?.beforeHistoryStart === true ||
+      (page.coverage?.skipped.length ?? 0) > 0
     ) {
       return true;
     }
 
     const floor = upTo;
     // A change of keys opens no version, so it is no change of a resource or a relationship that the page tells. A page that cannot tell them reaches past what the read holds when it is complete up to a later instant, or says none.
-    if (page.nodes.some(({ at }) => isUnseen(at, floor)) || page.edges.some(({ at }) => isUnseen(at, floor)) || (page.keys === undefined ? isUnseen(page.settled ?? '', floor) : page.keys.length > 0)) {
+    if (
+      page.nodes.some(({ at }) => isUnseen(at, floor)) ||
+      page.edges.some(({ at }) => isUnseen(at, floor)) ||
+      (page.keys === undefined ? isUnseen(page.settled ?? '', floor) : page.keys.length > 0)
+    ) {
       return true;
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { unloadedFailure } from '../../../plugins/loader/failure';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
 import { createPluginsModel } from './model';
 import { acme } from '../../../plugins/testing';
 import { fakeEntries, harness, inventoryEntry, settle } from './testing';
@@ -9,8 +9,18 @@ import type { InventoryEntry } from './types';
 // The page's model: what the host's inventory, the window's plugin store and the host's events say of the installed plugins, as one list of rows. Nothing here runs a plugin or a host: the inventory is a function the test
 // answers, the plugin store a table the test sets, the events a table of handlers the test calls (`testing.ts`).
 
-const gone = (id: string, cause: 'crashed' | 'reloaded' | 'failed' | 'timeout'): PluginEntry => ({ id, name: id, phase: 'failed', failure: unloadedFailure(cause) });
-const four = [inventoryEntry('delta'), inventoryEntry('alpha'), inventoryEntry('gamma'), inventoryEntry('beta')];
+const gone = (id: string, cause: 'crashed' | 'reloaded' | 'failed' | 'timeout'): PluginEntry => ({
+  id,
+  name: id,
+  phase: 'failed',
+  failure: unloadedFailure(cause),
+});
+const four = [
+  inventoryEntry('delta'),
+  inventoryEntry('alpha'),
+  inventoryEntry('gamma'),
+  inventoryEntry('beta'),
+];
 
 describe('opening', () => {
   it('says it is loading until the host has listed the plugins', () => {
@@ -26,7 +36,11 @@ describe('opening', () => {
     model.refresh();
     await settle();
 
-    expect(model.getSnapshot()).toMatchObject({ status: 'ready', ids: ['alpha', 'beta', 'delta', 'gamma'], selected: 'alpha' });
+    expect(model.getSnapshot()).toMatchObject({
+      status: 'ready',
+      ids: ['alpha', 'beta', 'delta', 'gamma'],
+      selected: 'alpha',
+    });
     expect(model.row('delta')?.plugin.name).toBe('Delta');
   });
 
@@ -56,8 +70,14 @@ describe('opening', () => {
     model.refresh();
     await settle();
 
-    expect(model.getSnapshot()).toMatchObject({ status: 'ready', ids: ['alpha', 'beta', 'delta', 'gamma'] });
-    expect(report).toHaveBeenCalledExactlyOnceWith('[plugins] the list of installed plugins could not be read', expect.any(Error));
+    expect(model.getSnapshot()).toMatchObject({
+      status: 'ready',
+      ids: ['alpha', 'beta', 'delta', 'gamma'],
+    });
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      '[plugins] the list of installed plugins could not be read',
+      expect.any(Error),
+    );
     report.mockRestore();
   });
 
@@ -71,8 +91,14 @@ describe('opening', () => {
     model.refresh();
     await settle();
 
-    expect(model.getSnapshot()).toMatchObject({ status: 'ready', ids: ['alpha', 'beta', 'delta', 'gamma'] });
-    expect(report).toHaveBeenCalledExactlyOnceWith('[plugins] the list of installed plugins could not be read', expect.any(Error));
+    expect(model.getSnapshot()).toMatchObject({
+      status: 'ready',
+      ids: ['alpha', 'beta', 'delta', 'gamma'],
+    });
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      '[plugins] the list of installed plugins could not be read',
+      expect.any(Error),
+    );
     report.mockRestore();
   });
 
@@ -103,7 +129,9 @@ describe('opening', () => {
 
 describe('what the page keeps of the plugin the person was reading', () => {
   it('shows the plugin the page kept, when it is still listed', async () => {
-    const { deps } = harness(four, { memory: { read: () => ({ selected: 'gamma', other: 1 }), write: vi.fn() } });
+    const { deps } = harness(four, {
+      memory: { read: () => ({ selected: 'gamma', other: 1 }), write: vi.fn() },
+    });
     const model = createPluginsModel(deps);
     model.refresh();
     await settle();
@@ -112,7 +140,9 @@ describe('what the page keeps of the plugin the person was reading', () => {
   });
 
   it('shows the first plugin when the one it kept is gone', async () => {
-    const { deps } = harness(four, { memory: { read: () => ({ selected: 'removed' }), write: vi.fn() } });
+    const { deps } = harness(four, {
+      memory: { read: () => ({ selected: 'removed' }), write: vi.fn() },
+    });
     const model = createPluginsModel(deps);
     model.refresh();
     await settle();
@@ -122,7 +152,9 @@ describe('what the page keeps of the plugin the person was reading', () => {
 
   it('writes the choice the person makes, keeping the other members the host holds, and nothing when the choice does not change', async () => {
     const write = vi.fn();
-    const { deps } = harness(four, { memory: { read: () => ({ scroll: { top: 40, left: 0 } }), write } });
+    const { deps } = harness(four, {
+      memory: { read: () => ({ scroll: { top: 40, left: 0 } }), write },
+    });
     const model = createPluginsModel(deps);
     model.refresh();
     await settle();
@@ -131,7 +163,10 @@ describe('what the page keeps of the plugin the person was reading', () => {
     model.select('delta');
 
     expect(model.getSnapshot().selected).toBe('delta');
-    expect(write).toHaveBeenCalledExactlyOnceWith({ scroll: { top: 40, left: 0 }, selected: 'delta' });
+    expect(write).toHaveBeenCalledExactlyOnceWith({
+      scroll: { top: 40, left: 0 },
+      selected: 'delta',
+    });
   });
 
   it('refuses to select a plugin that is not listed', async () => {
@@ -185,7 +220,9 @@ describe('a row is one object until what it says changes', () => {
     model.subscribeRow('alpha', onAlpha);
     model.subscribeRow('beta', onBeta);
 
-    list.current = four.map((entry) => (entry.id === 'beta' ? { ...entry, phase: 'Degraded' } : entry));
+    list.current = four.map((entry) =>
+      entry.id === 'beta' ? { ...entry, phase: 'Degraded' } : entry,
+    );
     model.refresh();
     await settle();
 
@@ -239,7 +276,17 @@ describe('what the host says while the page is open', () => {
   it('is the two events about one plugin and the five that change the list, and no others', async () => {
     const { events, detach } = await open();
 
-    expect(events.names()).toEqual(['plugin/dev_install_complete', 'plugin/dev_install_error', 'plugin/enablement_changed', 'plugin/init_complete', 'plugin/install_finished', 'plugin/inventory_changed', 'plugin/state_change', 'plugin/unloaded', 'plugin/update_complete']);
+    expect(events.names()).toEqual([
+      'plugin/dev_install_complete',
+      'plugin/dev_install_error',
+      'plugin/enablement_changed',
+      'plugin/init_complete',
+      'plugin/install_finished',
+      'plugin/inventory_changed',
+      'plugin/state_change',
+      'plugin/unloaded',
+      'plugin/update_complete',
+    ]);
 
     detach();
   });
@@ -254,7 +301,12 @@ describe('what the host says while the page is open', () => {
     model.subscribeRow('beta', onBeta);
     model.subscribeRow('alpha', onAlpha);
 
-    events.emit('plugin/state_change', { pluginID: 'beta', from: 'Running', to: 'Stopping', reason: 'a reason of the plugin\'s own' });
+    events.emit('plugin/state_change', {
+      pluginID: 'beta',
+      from: 'Running',
+      to: 'Stopping',
+      reason: "a reason of the plugin's own",
+    });
 
     expect(model.row('beta')?.state).toMatchObject({ kind: 'stopping', word: 'Stopping' });
     expect(model.row('alpha')).toBe(alpha);
@@ -275,7 +327,14 @@ describe('what the host says while the page is open', () => {
     expect(model.getSnapshot().ids).toContain('epsilon');
   });
 
-  it.each(['plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/init_complete', 'plugin/dev_install_error', 'plugin/dev_install_complete'])('asks the host again after %s', async (name) => {
+  it.each([
+    'plugin/inventory_changed',
+    'plugin/install_finished',
+    'plugin/update_complete',
+    'plugin/init_complete',
+    'plugin/dev_install_error',
+    'plugin/dev_install_complete',
+  ])('asks the host again after %s', async (name) => {
     const { events, read } = await open();
 
     events.emit(name, undefined);
@@ -286,7 +345,9 @@ describe('what the host says while the page is open', () => {
 
   it('shows a plugin the person turned off as disabled at once, and asks the host again', async () => {
     const { model, events, read, list } = await open();
-    list.current = four.map((entry) => (entry.id === 'gamma' ? { ...entry, enabled: false, phase: 'Installed' } : entry));
+    list.current = four.map((entry) =>
+      entry.id === 'gamma' ? { ...entry, enabled: false, phase: 'Installed' } : entry,
+    );
 
     events.emit('plugin/enablement_changed', { pluginID: 'gamma', enabled: false });
 
@@ -299,8 +360,14 @@ describe('what the host says while the page is open', () => {
   });
 
   it('shows a plugin turned on as no longer disabled', async () => {
-    const { model, events, list } = await open([...four.slice(0, 3), inventoryEntry('beta', { enabled: false, phase: 'Installed' })]);
-    list.current = [...four.slice(0, 3), inventoryEntry('beta', { enabled: true, phase: 'Installed' })];
+    const { model, events, list } = await open([
+      ...four.slice(0, 3),
+      inventoryEntry('beta', { enabled: false, phase: 'Installed' }),
+    ]);
+    list.current = [
+      ...four.slice(0, 3),
+      inventoryEntry('beta', { enabled: true, phase: 'Installed' }),
+    ];
 
     events.emit('plugin/enablement_changed', { pluginID: 'beta', enabled: true });
     await settle();
@@ -426,8 +493,8 @@ describe('what the host says while the page is open', () => {
   });
 });
 
-describe('what the window says of a plugin\'s interface is what the page says', () => {
-  it('shows the rail\'s word for a plugin that stopped, in that row only', async () => {
+describe("what the window says of a plugin's interface is what the page says", () => {
+  it("shows the rail's word for a plugin that stopped, in that row only", async () => {
     const { deps, entries } = harness(four);
     const model = createPluginsModel(deps);
     const detach = model.attach();
@@ -438,7 +505,12 @@ describe('what the window says of a plugin\'s interface is what the page says', 
 
     entries.set([gone('beta', 'crashed')]);
 
-    expect(model.row('beta')?.state).toMatchObject({ kind: 'failed', word: 'Stopped', cause: 'crashed', faulted: true });
+    expect(model.row('beta')?.state).toMatchObject({
+      kind: 'failed',
+      word: 'Stopped',
+      cause: 'crashed',
+      faulted: true,
+    });
     expect(model.row('alpha')).toBe(alpha);
     expect(onBeta).toHaveBeenCalledOnce();
 
@@ -462,7 +534,11 @@ describe('what the window says of a plugin\'s interface is what the page says', 
 
     expect(model.getSnapshot().ids).toEqual(['alpha', 'beta', 'delta', 'gamma']);
     expect(model.row('gamma')?.plugin.name).toBe('Gamma');
-    expect(model.row('gamma')?.state).toMatchObject({ kind: 'starting', word: 'Starting again', busy: true });
+    expect(model.row('gamma')?.state).toMatchObject({
+      kind: 'starting',
+      word: 'Starting again',
+      busy: true,
+    });
 
     // The reload ended and the plugin runs again: the host lists it.
     list.current = four;
@@ -480,28 +556,54 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     model.attach();
     await settle();
 
-    entries.set([{ id: 'newcomer', name: 'Newcomer', phase: 'failed', failure: unloadedFailure('reloaded') }]);
+    entries.set([
+      { id: 'newcomer', name: 'Newcomer', phase: 'failed', failure: unloadedFailure('reloaded') },
+    ]);
 
     expect(model.getSnapshot().ids).toEqual(['alpha', 'newcomer']);
-    expect(model.row('newcomer')?.plugin).toMatchObject({ id: 'newcomer', name: 'Newcomer', version: '' });
+    expect(model.row('newcomer')?.plugin).toMatchObject({
+      id: 'newcomer',
+      name: 'Newcomer',
+      version: '',
+    });
   });
 
-  it('draws a plugin with the rail\'s glyph and colour once its interface has loaded, and with the host\'s own glyph before', async () => {
+  it("draws a plugin with the rail's glyph and colour once its interface has loaded, and with the host's own glyph before", async () => {
     const { deps, entries } = harness(four);
     const model = createPluginsModel(deps);
     const detach = model.attach();
     await settle();
 
-    expect(model.row('beta')?.tile).toEqual({ icon: 'package', accent: undefined, image: undefined, status: undefined });
+    expect(model.row('beta')?.tile).toEqual({
+      icon: 'package',
+      accent: undefined,
+      image: undefined,
+      status: undefined,
+    });
 
-    entries.set([{ id: 'beta', name: 'Beta', phase: 'ready', contribution: acme({ rail: { label: 'Beta', icon: 'server', order: 1 } }) }]);
+    entries.set([
+      {
+        id: 'beta',
+        name: 'Beta',
+        phase: 'ready',
+        contribution: acme({ rail: { label: 'Beta', icon: 'server', order: 1 } }),
+      },
+    ]);
 
-    expect(model.row('beta')?.tile).toEqual({ icon: 'server', accent: 'blue', image: undefined, status: undefined });
+    expect(model.row('beta')?.tile).toEqual({
+      icon: 'server',
+      accent: 'blue',
+      image: undefined,
+      status: undefined,
+    });
     detach();
   });
 
   it('draws a plugin whose interface never placed it by the glyph of the category its manifest declares, else by the generic one', async () => {
-    const { deps } = harness([inventoryEntry('stored', { metadata: { category: 'Database' } }), inventoryEntry('plain', { metadata: { category: 'networking' } })]);
+    const { deps } = harness([
+      inventoryEntry('stored', { metadata: { category: 'Database' } }),
+      inventoryEntry('plain', { metadata: { category: 'networking' } }),
+    ]);
     const model = createPluginsModel(deps);
     const detach = model.attach();
     await settle();
@@ -511,8 +613,11 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     detach();
   });
 
-  it('draws a plugin by the brand its manifest\'s icon names, whether or not its interface has loaded, and by none when it names none', async () => {
-    const { deps } = harness([inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }), inventoryEntry('terraform', { metadata: { icon: 'SiTerraform' } })]);
+  it("draws a plugin by the brand its manifest's icon names, whether or not its interface has loaded, and by none when it names none", async () => {
+    const { deps } = harness([
+      inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }),
+      inventoryEntry('terraform', { metadata: { icon: 'SiTerraform' } }),
+    ]);
     const model = createPluginsModel(deps);
     const detach = model.attach();
     await settle();
@@ -527,12 +632,26 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     const model = createPluginsModel(deps);
     const detach = model.attach();
     await settle();
-    entries.set([{ id: 'beta', name: 'Beta', phase: 'ready', contribution: acme({ rail: { label: 'Beta', icon: 'server', order: 1 } }) }]);
+    entries.set([
+      {
+        id: 'beta',
+        name: 'Beta',
+        phase: 'ready',
+        contribution: acme({ rail: { label: 'Beta', icon: 'server', order: 1 } }),
+      },
+    ]);
 
-    entries.set([{ id: 'beta', name: 'Beta', phase: 'failed', failure: unloadedFailure('reloaded') }]);
+    entries.set([
+      { id: 'beta', name: 'Beta', phase: 'failed', failure: unloadedFailure('reloaded') },
+    ]);
 
     // It is on its way back, which is work and not a fault: the loader on the glyph it had.
-    expect(model.row('beta')?.tile).toEqual({ icon: 'server', accent: 'blue', image: undefined, status: 'progress' });
+    expect(model.row('beta')?.tile).toEqual({
+      icon: 'server',
+      accent: 'blue',
+      image: undefined,
+      status: 'progress',
+    });
     detach();
   });
 
@@ -550,7 +669,10 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     const detach = model.attach();
     await settle();
 
-    const seen = (id: string) => ({ image: model.row(id)?.tile.image, status: model.row(id)?.tile.status });
+    const seen = (id: string) => ({
+      image: model.row(id)?.tile.image,
+      status: model.row(id)?.tile.status,
+    });
     expect(seen('alpha')).toEqual({ image: icon('alpha'), status: undefined });
     expect(seen('beta')).toEqual({ image: icon('beta'), status: 'progress' });
     expect(seen('gamma')).toEqual({ image: icon('gamma'), status: 'error' });
@@ -559,7 +681,9 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     expect(seen('zeta')).toEqual({ image: undefined, status: undefined });
 
     // The window's store says the interface of a plugin that runs did not load: still its own icon, with the error on it.
-    entries.set([{ id: 'alpha', name: 'Alpha', phase: 'failed', failure: unloadedFailure('crashed') }]);
+    entries.set([
+      { id: 'alpha', name: 'Alpha', phase: 'failed', failure: unloadedFailure('crashed') },
+    ]);
     expect(seen('alpha')).toEqual({ image: icon('alpha'), status: 'error' });
     detach();
   });
@@ -593,7 +717,7 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     expect(heardBeta).not.toHaveBeenCalled();
   });
 
-  it('listens to the window\'s store only while it is attached', async () => {
+  it("listens to the window's store only while it is attached", async () => {
     const entries = fakeEntries();
     const { deps } = harness(four, { entries });
     const model = createPluginsModel(deps);

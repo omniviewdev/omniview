@@ -4,11 +4,23 @@ import { CHECKED_FORMATS, LONGEST, PATTERNS, warningOf } from './formats';
 // What a value is held against its field's format: a line of what is wrong and what to do, or nothing. The examples are the vendors' own documentation examples, never a real value.
 
 const FITS: Readonly<Record<string, readonly string[]>> = {
-  'bearer-token': ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl', 'ghp_xxxxxxxxxxxxxxxxxxxx'],
+  'bearer-token': [
+    'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl',
+    'ghp_xxxxxxxxxxxxxxxxxxxx',
+  ],
   'pem-certificate-chain': ['-----BEGIN CERTIFICATE-----\nMIIBzTCC\n-----END CERTIFICATE-----\n'],
-  'pem-private-key': ['-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----', '-----BEGIN EC PRIVATE KEY-----\nMHcCAQ\n-----END EC PRIVATE KEY-----'],
-  'openssh-private-key': ['-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n', '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----'],
-  'openssh-user-certificate': ['ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29t alice@example\n'],
+  'pem-private-key': [
+    '-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----',
+    '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----',
+    '-----BEGIN EC PRIVATE KEY-----\nMHcCAQ\n-----END EC PRIVATE KEY-----',
+  ],
+  'openssh-private-key': [
+    '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n',
+    '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----',
+  ],
+  'openssh-user-certificate': [
+    'ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29t alice@example\n',
+  ],
   'aws-access-key-id': ['AKIAIOSFODNN7EXAMPLE', 'ASIAIOSFODNN7EXAMPLE'],
   'aws-secret-access-key': ['wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'],
   'aws-arn': ['arn:aws:iam::123456789012:role/Admin', 'arn:aws-us-gov:s3:::bucket/key'],
@@ -21,34 +33,80 @@ const FITS: Readonly<Record<string, readonly string[]>> = {
   uuid: ['123e4567-e89b-12d3-a456-426614174000'],
   duration: ['15m', '1h30m', '3600', '1.5h', '250ms'],
   json: ['{"a":1}', '[]', '"text"'],
-  uri: ['postgres://user:password@db.example.com:5432/app?sslmode=require', 'redis://localhost:6379'],
+  uri: [
+    'postgres://user:password@db.example.com:5432/app?sslmode=require',
+    'redis://localhost:6379',
+  ],
 };
 
 const MISFITS: Readonly<Record<string, readonly string[]>> = {
-  'bearer-token': ['Bearer eyJhbGciOiJSUzI1NiJ9.e30.c2ln', 'eyJhbGciOiJSUzI1NiJ9 e30 c2ln', 'eyJhbGciOiJSUzI1NiJ9.e30.c2ln\n', ' eyJhbGciOiJSUzI1NiJ9.e30.c2ln'],
-  'pem-certificate-chain': ['a plain sentence that is not a certificate', '-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----'],
-  'pem-private-key': ['-----BEGIN CERTIFICATE-----\nMIIBzTCC\n-----END CERTIFICATE-----', '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBO\n-----END ENCRYPTED PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123\n\nMIIEow\n-----END RSA PRIVATE KEY-----'],
-  'openssh-private-key': ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl alice@example', '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBO\n-----END ENCRYPTED PRIVATE KEY-----'],
-  'openssh-user-certificate': ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl alice@example', 'not a certificate at all'],
-  'aws-access-key-id': ['AKIAIOSFODNN7EXAMPL', 'AKIAIOSFODNN7EXAMPLEE', 'AGPAIOSFODNN7EXAMPLE', 'akiaiosfodnn7example', '123456789012'],
-  'aws-secret-access-key': ['wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEYY', 'wJalrXUtnFEMI K7MDENG bPxRfiCYEXAMPLEKEY'],
+  'bearer-token': [
+    'Bearer eyJhbGciOiJSUzI1NiJ9.e30.c2ln',
+    'eyJhbGciOiJSUzI1NiJ9 e30 c2ln',
+    'eyJhbGciOiJSUzI1NiJ9.e30.c2ln\n',
+    ' eyJhbGciOiJSUzI1NiJ9.e30.c2ln',
+  ],
+  'pem-certificate-chain': [
+    'a plain sentence that is not a certificate',
+    '-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----',
+  ],
+  'pem-private-key': [
+    '-----BEGIN CERTIFICATE-----\nMIIBzTCC\n-----END CERTIFICATE-----',
+    '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBO\n-----END ENCRYPTED PRIVATE KEY-----',
+    '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123\n\nMIIEow\n-----END RSA PRIVATE KEY-----',
+  ],
+  'openssh-private-key': [
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl alice@example',
+    '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBO\n-----END ENCRYPTED PRIVATE KEY-----',
+  ],
+  'openssh-user-certificate': [
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl alice@example',
+    'not a certificate at all',
+  ],
+  'aws-access-key-id': [
+    'AKIAIOSFODNN7EXAMPL',
+    'AKIAIOSFODNN7EXAMPLEE',
+    'AGPAIOSFODNN7EXAMPLE',
+    'akiaiosfodnn7example',
+    '123456789012',
+  ],
+  'aws-secret-access-key': [
+    'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE',
+    'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEYY',
+    'wJalrXUtnFEMI K7MDENG bPxRfiCYEXAMPLEKEY',
+  ],
   'aws-arn': ['arn:aws:iam:role/Admin', 'role/Operator', 'arn:gcp:iam::210987654321:role/Admin'],
   'aws-region': ['us_east_1', 'useast1', 'US-EAST-1', 'eu-central'],
   'aws-account-id': ['12345678901', '1234567890123', '12345678901a'],
   url: ['vault.example.com', 'localhost:8200', 'ftp://example.com', 'http:', 'not a url'],
-  host: ['https://warehouse.example.net', 'warehouse.example.net/path', 'db example', 'warehouse.example.net:5432'],
+  host: [
+    'https://warehouse.example.net',
+    'warehouse.example.net/path',
+    'db example',
+    'warehouse.example.net:5432',
+  ],
   port: ['0', '65536', '54a2', '-1', '5432.5'],
-  email: ['alice', 'alice@', '@example.org', 'alice@example', 'alice smith@example.org', 'a@.com', 'a@b..c', 'a@b@example.org'],
+  email: [
+    'alice',
+    'alice@',
+    '@example.org',
+    'alice@example',
+    'alice smith@example.org',
+    'a@.com',
+    'a@b..c',
+    'a@b@example.org',
+  ],
   uuid: ['123e4567e89b12d3a456426614174000', '123e4567-e89b-12d3-a456-42661417400', 'not-a-uuid'],
   duration: ['fifteen minutes', '15 m', '1d', 'm15', '-5s'],
-  json: ['{"a":1', '{\'a\': 1}', 'plain text', '{"a":1,}'],
+  json: ['{"a":1', "{'a': 1}", 'plain text', '{"a":1,}'],
   uri: ['db.example.com:5432', 'redis:/user@db', 'just some words, no scheme'],
 };
 
 /** Every run of `size` characters of a text. */
-const runs = (text: string, size: number): string[] => Array.from({ length: Math.max(0, text.length - size + 1) }, (_, at) => text.slice(at, at + size));
+const runs = (text: string, size: number): string[] =>
+  Array.from({ length: Math.max(0, text.length - size + 1) }, (_, at) => text.slice(at, at + size));
 
-describe('warningOf: a value held against its field\'s format', () => {
+describe("warningOf: a value held against its field's format", () => {
   it('says nothing for a value that fits, for each format that has a check', () => {
     for (const [format, values] of Object.entries(FITS)) {
       for (const value of values) {
@@ -84,15 +142,29 @@ describe('warningOf: a value held against its field\'s format', () => {
   });
 
   it('says the same of two values that are wrong in the same way, so that what it says depends on nothing of what was typed', () => {
-    expect(warningOf('aws-access-key-id', 'AKIAIOSFODNN7EXAMPL')).toBe(warningOf('aws-access-key-id', 'AKIAIOSFODNN7EXAMPLEE'));
-    expect(warningOf('aws-secret-access-key', 'short')).toBe(warningOf('aws-secret-access-key', 'a-much-longer-value-that-is-just-as-wrong-as-it-was'));
-    expect(warningOf('pem-private-key', 'one')).toBe(warningOf('pem-private-key', 'a second text that is not a key at all'));
+    expect(warningOf('aws-access-key-id', 'AKIAIOSFODNN7EXAMPL')).toBe(
+      warningOf('aws-access-key-id', 'AKIAIOSFODNN7EXAMPLEE'),
+    );
+    expect(warningOf('aws-secret-access-key', 'short')).toBe(
+      warningOf('aws-secret-access-key', 'a-much-longer-value-that-is-just-as-wrong-as-it-was'),
+    );
+    expect(warningOf('pem-private-key', 'one')).toBe(
+      warningOf('pem-private-key', 'a second text that is not a key at all'),
+    );
   });
 
-  it('knows a sample of each side for every format it checks, and checks the formats of the SDK\'s canonical types', () => {
+  it("knows a sample of each side for every format it checks, and checks the formats of the SDK's canonical types", () => {
     expect([...CHECKED_FORMATS].sort()).toEqual(Object.keys(FITS).sort());
     expect(Object.keys(MISFITS).sort()).toEqual(Object.keys(FITS).sort());
-    for (const canonical of ['bearer-token', 'pem-certificate-chain', 'pem-private-key', 'openssh-private-key', 'openssh-user-certificate', 'aws-access-key-id', 'aws-secret-access-key']) {
+    for (const canonical of [
+      'bearer-token',
+      'pem-certificate-chain',
+      'pem-private-key',
+      'openssh-private-key',
+      'openssh-user-certificate',
+      'aws-access-key-id',
+      'aws-secret-access-key',
+    ]) {
       expect(CHECKED_FORMATS, canonical).toContain(canonical);
     }
   });
@@ -137,7 +209,10 @@ describe('the cost of a check', () => {
   const offered = (run: () => void): number => {
     let total = 0;
     const original = RegExp.prototype.test;
-    const spy = vi.spyOn(RegExp.prototype, 'test').mockImplementation(function (this: RegExp, text: string): boolean {
+    const spy = vi.spyOn(RegExp.prototype, 'test').mockImplementation(function (
+      this: RegExp,
+      text: string,
+    ): boolean {
       total += String(text).length;
       return original.call(this, text);
     });
@@ -187,11 +262,22 @@ describe('the cost of a check', () => {
   });
 
   it('sees the nested repeats it is meant to see, and none in a repeat that has a bound', () => {
-    for (const bad of ['^(a+)+$', '^(a*)*$', '^(\\w+\\s?)*$', '^(a|b+)+$', '^(a+){2,}$', '^(?:\\.[a-z]+)+$']) {
+    for (const bad of [
+      '^(a+)+$',
+      '^(a*)*$',
+      '^(\\w+\\s?)*$',
+      '^(a|b+)+$',
+      '^(a+){2,}$',
+      '^(?:\\.[a-z]+)+$',
+    ]) {
       expect(NESTED.test(bad), bad).toBe(true);
     }
 
-    for (const good of ['^(?:\\.[a-z]{1,8}){1,4}$', '^(?:[A-Z]+ )?X$', '^[a-z]+(?:-[a-z]{1,4}){0,3}$']) {
+    for (const good of [
+      '^(?:\\.[a-z]{1,8}){1,4}$',
+      '^(?:[A-Z]+ )?X$',
+      '^[a-z]+(?:-[a-z]{1,4}){0,3}$',
+    ]) {
       expect(NESTED.test(good), good).toBe(false);
     }
   });

@@ -24,7 +24,8 @@ export function loadSearch(revision: string, name: ShardName) {
   const key = `${revision}/${name}`;
   if (store.shards[name] || requested.has(key)) return;
   requested.add(key);
-  if (store.failed.includes(name)) publish({ ...store, failed: store.failed.filter((failed) => failed !== name) });
+  if (store.failed.includes(name))
+    publish({ ...store, failed: store.failed.filter((failed) => failed !== name) });
   fetch(siteURL(`search/${revision}/${name}.json`))
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -36,18 +37,24 @@ export function loadSearch(revision: string, name: ShardName) {
 }
 
 export function useShards(): Store {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  }, () => store);
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    () => store,
+  );
 }
 
 /** Load `core` when nothing else is going on: by the time search is reached for, it is there. */
 export function useWarmSearch(revision: string | undefined) {
   useEffect(() => {
     if (!revision) return;
-    const idle = window.requestIdleCallback?.(() => loadSearch(revision, 'core'), { timeout: 4000 });
-    const timer = idle === undefined ? window.setTimeout(() => loadSearch(revision, 'core'), 1500) : undefined;
+    const idle = window.requestIdleCallback?.(() => loadSearch(revision, 'core'), {
+      timeout: 4000,
+    });
+    const timer =
+      idle === undefined ? window.setTimeout(() => loadSearch(revision, 'core'), 1500) : undefined;
     return () => {
       if (idle !== undefined) window.cancelIdleCallback(idle);
       if (timer !== undefined) window.clearTimeout(timer);
@@ -78,8 +85,11 @@ export const isApple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigat
 const recentKey = 'kit-docs:recent-search';
 const recentLimit = 8;
 
-const isStored = (value: unknown): value is Stored => typeof value === 'object' && value !== null
-  && KINDS.some((kind) => kind === Reflect.get(value, 'k')) && typeof Reflect.get(value, 'n') === 'string';
+const isStored = (value: unknown): value is Stored =>
+  typeof value === 'object' &&
+  value !== null &&
+  KINDS.some((kind) => kind === Reflect.get(value, 'k')) &&
+  typeof Reflect.get(value, 'n') === 'string';
 
 export function readRecents(): Stored[] {
   try {
@@ -94,7 +104,10 @@ export function readRecents(): Stored[] {
 export function rememberRecent(hit: Stored) {
   const { k, n, p, s, d, a, u } = hit;
   const same = (other: Stored) => other.k === k && other.n === n && other.p === p;
-  const next = [{ k, n, p, s, d, a, u }, ...readRecents().filter((other) => !same(other))].slice(0, recentLimit);
+  const next = [{ k, n, p, s, d, a, u }, ...readRecents().filter((other) => !same(other))].slice(
+    0,
+    recentLimit,
+  );
   try {
     localStorage.setItem(recentKey, JSON.stringify(next));
   } catch {

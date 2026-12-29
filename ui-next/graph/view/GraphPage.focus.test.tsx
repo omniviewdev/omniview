@@ -1,5 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { Activity, createElement, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Activity,
+  createElement,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import { subjectFromJSON } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -9,14 +16,29 @@ import { boot } from '../../shell/core/panel/testing';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { DrawnPageContext, type DrawnPage } from '../../shell/tabs/drawn';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/contributions';
-import { createPageContext, PageContextSourceContext } from '../../plugins/host/context';
-import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { createLinkHandler } from '../../plugins/host/links';
-import { Published } from '../../plugins/host/published';
+import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
+import { createPageContext, PageContextSourceContext } from '../../plugins/host/context/context';
+import {
+  HOST_PLUGIN,
+  registerHostPage,
+  type HostPageDefinition,
+} from '../../plugins/host/hostPages';
+import { createLinkHandler } from '../../plugins/host/pages/links';
+import { Published } from '../../plugins/host/context/published';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { address, edge, fakeConnections, fakeKinds, fakeRecorded, info, neighbourhood, node, REQUEST, settle } from '../testing';
+import {
+  address,
+  edge,
+  fakeConnections,
+  fakeKinds,
+  fakeRecorded,
+  info,
+  neighbourhood,
+  node,
+  REQUEST,
+  settle,
+} from '../testing';
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
@@ -38,12 +60,26 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/subject', async (
 afterEach(cleanup);
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
-const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+const READ = neighbourhood(
+  [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+  [edge(0, 1)],
+);
 
 /** The page host's own layer for a page that stays in its place while its tab moves within it: drawn for the place the tab is at now. */
-function Place({ tabs, id, children }: { readonly tabs: TabsStore; readonly id: TabId; readonly children: ReactNode }) {
+function Place({
+  tabs,
+  id,
+  children,
+}: {
+  readonly tabs: TabsStore;
+  readonly id: TabId;
+  readonly children: ReactNode;
+}) {
   const location = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().tabs[id].location);
-  const drawn = useMemo<DrawnPage>(() => ({ id, location, current: () => tabs.getSnapshot().tabs[id]?.location === location }), [tabs, id, location]);
+  const drawn = useMemo<DrawnPage>(
+    () => ({ id, location, current: () => tabs.getSnapshot().tabs[id]?.location === location }),
+    [tabs, id, location],
+  );
   return <DrawnPageContext value={drawn}>{children}</DrawnPageContext>;
 }
 
@@ -72,24 +108,60 @@ function mount(follow = false, retained = false) {
   const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
-  const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
-  tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf(REQUEST) } }, { how: 'new' });
+  const tabs: TabsStore = createTabsStore({
+    contributions: createContributions({ plugins, frames: new Published() }),
+  });
+  tabs.open(
+    { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf(REQUEST) } },
+    { how: 'new' },
+  );
   const tabId = tabs.getSnapshot().order[0] ?? '';
   const parts = createTabContextStore();
   parts.attach(tabs);
-  const real = createPageContext({ tabs, plugins, connections: undefined, scopes: undefined, parts, panel: boot().store, actions: () => undefined });
+  const real = createPageContext({
+    tabs,
+    plugins,
+    connections: undefined,
+    scopes: undefined,
+    parts,
+    panel: boot().store,
+    actions: () => undefined,
+  });
   const setFocus = vi.fn(real.setFocus);
   const source = { ...real, setFocus };
   const location = tabs.getSnapshot().tabs[tabId].location;
-  const drawn: DrawnPage = { id: tabId, location, current: () => tabs.getSnapshot().tabs[tabId]?.location === location };
-  const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
-  const shown = createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() });
+  const drawn: DrawnPage = {
+    id: tabId,
+    location,
+    current: () => tabs.getSnapshot().tabs[tabId]?.location === location,
+  };
+  const handler = createLinkHandler({
+    tabs,
+    platform: 'other',
+    plugin: HOST_PLUGIN,
+    connection: undefined,
+  });
+  const shown = createElement(page.Page, {
+    tabs,
+    tabId,
+    plugins,
+    onRetry: vi.fn(),
+    openPlugin: vi.fn(),
+    connections: { store: connections.source } as unknown as HostConnections,
+    openSettings: vi.fn(),
+  });
   const body = retained ? <Retained>{shown}</Retained> : shown;
   const view = render(
     <MenuHost>
       <LinkProvider handler={handler}>
         <PageContextSourceContext value={source}>
-          {follow ? <Place tabs={tabs} id={tabId}>{body}</Place> : <DrawnPageContext value={drawn}>{body}</DrawnPageContext>}
+          {follow ? (
+            <Place tabs={tabs} id={tabId}>
+              {body}
+            </Place>
+          ) : (
+            <DrawnPageContext value={drawn}>{body}</DrawnPageContext>
+          )}
         </PageContextSourceContext>
       </LinkProvider>
     </MenuHost>,
@@ -122,13 +194,25 @@ describe('the Graph page and the page context', () => {
   it('says the resource that is selected, as the record of its tab, and says none once it is closed', async () => {
     const made = mount();
     await ready(made);
-    expect(made.source.get()).toMatchObject({ page: { plugin: 'acme', kind: 'graph' }, connection: 'north' });
+    expect(made.source.get()).toMatchObject({
+      page: { plugin: 'acme', kind: 'graph' },
+      connection: 'north',
+    });
     expect(made.source.get()?.focus).toBeUndefined();
 
     choose(/^s1\b/u);
-    expect(made.source.get()?.focus).toMatchObject({ kind: 'resource', route: { connection: 'north' }, reference: { address: { provider: 'acme', type: 'sprockets', id: 's1' } }, label: 's1' });
+    expect(made.source.get()?.focus).toMatchObject({
+      kind: 'resource',
+      route: { connection: 'north' },
+      reference: { address: { provider: 'acme', type: 'sprockets', id: 's1' } },
+      label: 's1',
+    });
 
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', { name: /close/iu }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', {
+        name: /close/iu,
+      }),
+    );
     expect(made.source.get()?.focus).toBeUndefined();
     expect(made.parts.get(made.tabId)).toBeUndefined();
   });
@@ -165,7 +249,13 @@ describe('the Graph page and the page context', () => {
     await ready(made);
     const left = made.tabs.getSnapshot().tabs[made.tabId].location;
     act(() => {
-      made.tabs.navigate(made.tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf({ ...REQUEST, connection: 'south', resource: undefined }) } });
+      made.tabs.navigate(made.tabId, {
+        route: {
+          plugin: HOST_PLUGIN,
+          contribution: GRAPH_PAGE,
+          params: paramsOf({ ...REQUEST, connection: 'south', resource: undefined }),
+        },
+      });
     });
     expect(made.tabs.getSnapshot().tabs[made.tabId].location).not.toBe(left);
 
@@ -193,8 +283,14 @@ describe('the Graph page and the page context', () => {
     act(() => {
       visibility.set('visible');
     });
-    expect(made.source.get()?.focus, 'what the page held is what it read before it was away').toBeUndefined();
-    expect(told.filter((said) => said !== undefined), 'at no notification').toEqual([]);
+    expect(
+      made.source.get()?.focus,
+      'what the page held is what it read before it was away',
+    ).toBeUndefined();
+    expect(
+      told.filter((said) => said !== undefined),
+      'at no notification',
+    ).toEqual([]);
 
     await act(async () => {
       for (const call of made.history.calls.neighbourhood.slice(reads)) {
@@ -213,15 +309,29 @@ describe('the Graph page and the page context', () => {
     expect(made.source.get()?.focus).toBeDefined();
 
     // What a person reading the record is told, in each notification: the connection and resource the page is on, and what it is focused on.
-    const told: Array<{ readonly connection: string | undefined; readonly centre: string | undefined; readonly focus: string | undefined }> = [];
+    const told: Array<{
+      readonly connection: string | undefined;
+      readonly centre: string | undefined;
+      readonly focus: string | undefined;
+    }> = [];
     made.source.subscribe(() => {
       const record = made.source.get();
       const subject = record?.subject;
-      told.push({ connection: record?.connection, centre: subject?.kind === 'resource' ? subject.reference.address.id : undefined, focus: record?.focus?.kind === 'resource' ? record.focus.reference.address.id : undefined });
+      told.push({
+        connection: record?.connection,
+        centre: subject?.kind === 'resource' ? subject.reference.address.id : undefined,
+        focus: record?.focus?.kind === 'resource' ? record.focus.reference.address.id : undefined,
+      });
     });
 
     act(() => {
-      made.tabs.navigate(made.tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf({ ...REQUEST, connection: 'south', resource: undefined }) } });
+      made.tabs.navigate(made.tabId, {
+        route: {
+          plugin: HOST_PLUGIN,
+          contribution: GRAPH_PAGE,
+          params: paramsOf({ ...REQUEST, connection: 'south', resource: undefined }),
+        },
+      });
     });
     await act(async () => {
       await settle();
@@ -233,7 +343,13 @@ describe('the Graph page and the page context', () => {
       await settle();
     });
     act(() => {
-      made.tabs.navigate(made.tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf({ ...REQUEST, resource: address('widgets', 'w2', CHECKOUT) }) } });
+      made.tabs.navigate(made.tabId, {
+        route: {
+          plugin: HOST_PLUGIN,
+          contribution: GRAPH_PAGE,
+          params: paramsOf({ ...REQUEST, resource: address('widgets', 'w2', CHECKOUT) }),
+        },
+      });
     });
     await act(async () => {
       await settle();
@@ -241,7 +357,11 @@ describe('the Graph page and the page context', () => {
 
     expect(told.length, 'the record was told of each step').toBeGreaterThan(0);
     // The only node selected was a sprocket of the widget w1 of the connection north.
-    expect(told.filter((one) => one.focus !== undefined && (one.connection !== 'north' || one.centre !== 'w1'))).toEqual([]);
+    expect(
+      told.filter(
+        (one) => one.focus !== undefined && (one.connection !== 'north' || one.centre !== 'w1'),
+      ),
+    ).toEqual([]);
     expect(made.source.get()?.focus).toBeUndefined();
   });
 });

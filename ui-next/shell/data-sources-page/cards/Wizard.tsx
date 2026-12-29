@@ -12,7 +12,13 @@ import type { Datasource } from '../types';
 import styles from './Cards.module.css';
 
 /** The four steps as a wizard: one at a time, with what was chosen so far beside it. */
-export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSaved: (made: Datasource, product: Product) => void }) {
+export function Wizard({
+  page,
+  onSaved,
+}: {
+  readonly page: Page;
+  readonly onSaved: (made: Datasource, product: Product) => void;
+}) {
   const adding = useAdding(page, onSaved);
   const { draft, product, step } = adding;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -24,15 +30,28 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
     <div className={styles.wizard}>
       <Scroller store={page.store} at={`adding:${step}`} className={styles.scroll}>
         <div className={styles.top}>
-          <Button variant="ghost" icon="arrow-left" onClick={adding.leave}>Sources</Button>
-          <WizardSteps label="Steps" steps={STEPS} current={step} onSelect={draft.saving || page.busy ? undefined : (id) => {
-            adding.go(id as Step);
-          }} />
+          <Button variant="ghost" icon="arrow-left" onClick={adding.leave}>
+            Sources
+          </Button>
+          <WizardSteps
+            label="Steps"
+            steps={STEPS}
+            current={step}
+            onSelect={
+              draft.saving || page.busy
+                ? undefined
+                : (id) => {
+                    adding.go(id as Step);
+                  }
+            }
+          />
         </div>
         <div className={styles.columns}>
           <div className={styles.step}>
             <Stack gap={12}>
-              <h2 ref={heading} tabIndex={-1} className={styles.heading}>{adding.title}</h2>
+              <h2 ref={heading} tabIndex={-1} className={styles.heading}>
+                {adding.title}
+              </h2>
               {adding.body}
             </Stack>
           </div>
@@ -41,9 +60,19 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
               <div className={styles.asideHead}>
                 <SourceMark icon={page.iconOf(product)} />
                 <span>
-                  <strong><bdi>{nameOf(draft.name)}</bdi></strong>
-                  {adding.maker === undefined ? null : <Text as="p" variant="caption" tone="muted">{adding.maker}</Text>}
-                  {product.type === undefined ? null : <Text as="p" variant="caption" tone="muted">{nameOf(product.type.description)}</Text>}
+                  <strong>
+                    <bdi>{nameOf(draft.name)}</bdi>
+                  </strong>
+                  {adding.maker === undefined ? null : (
+                    <Text as="p" variant="caption" tone="muted">
+                      {adding.maker}
+                    </Text>
+                  )}
+                  {product.type === undefined ? null : (
+                    <Text as="p" variant="caption" tone="muted">
+                      {nameOf(product.type.description)}
+                    </Text>
+                  )}
                 </span>
               </div>
               <KeyValue
@@ -61,7 +90,12 @@ export function Wizard({ page, onSaved }: { readonly page: Page; readonly onSave
         </div>
       </Scroller>
       <div className={styles.wizardFoot}>
-        <Button onClick={adding.cancel} disabledReason={draft.saving && !page.asking ? 'Working' : undefined}>Cancel</Button>
+        <Button
+          onClick={adding.cancel}
+          disabledReason={draft.saving && !page.asking ? 'Working' : undefined}
+        >
+          Cancel
+        </Button>
         {adding.back}
         {adding.actions}
       </div>

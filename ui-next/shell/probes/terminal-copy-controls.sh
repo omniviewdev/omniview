@@ -101,10 +101,10 @@ control "page one line has no spaces" $terminal/pastePolicy.ts "s/    .join(' ')
 control "page control characters drawn raw" $terminal/pastePolicy.ts "s/const shown = line.replace(CONTROLS, picture);/const shown = line;/" vt $terminal/pastePolicy.test.ts
 control "page a second question replaces the first" $terminal/pasteGuard.ts 's/      if (current === undefined) {/      if (true) {/' vt $terminal/pasteGuard.test.ts
 control "page the question of a closed terminal stays" $terminal/pasteGuard.ts 's/      if (current?.request.owner === owner) {/      if (false) {/' vt $terminal/pasteGuard.test.ts
-control "page paste not asked of the guard" $terminal/xtermEngine.ts 's/if (ask \&\& pasteGuard !== undefined/if (false \&\& pasteGuard !== undefined/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
+control "page paste not asked of the guard" $terminal/xtermEngine.ts 's/^      pasteGuard !== undefined \&\&$/      false \&\& pasteGuard !== undefined \&\&/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page bracketed mode not told" $terminal/xtermEngine.ts 's/{ bracketed: terminal.modes.bracketedPasteMode }/{ bracketed: false }/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page a click is a drag" $terminal/xtermEngine.ts 's/const DRAG_PX = 2;/const DRAG_PX = 0;/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
-control "page another button selects" $terminal/xtermEngine.ts 's/ || event.button !== 0 ||/ ||/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
+control "page another button selects" $terminal/xtermEngine.ts '/^      event.button !== 0 ||$/d' vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page the window keeps listening after dispose" $terminal/xtermEngine.ts "/window.removeEventListener('mouseup', released, true);/d" vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page copy ignores the setting" $terminal/screen.ts "s/if (text !== '' \&\& preferences.getSnapshot().copyOnSelect) {/if (text !== '') {/" vt $terminal/screen.test.ts -t "copy on select"
 control "page warning ignores the setting" $terminal/screen.ts "s/needsWarning(preferences.getSnapshot().multiLinePasteWarning, text, state.bracketed)/needsWarning('always', text, state.bracketed)/" vt $terminal/screen.test.ts -t "the paste warning"

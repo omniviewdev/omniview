@@ -9,13 +9,13 @@ import type { TabRoute } from '../../shell/core/tabs';
 import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import * as hostActions from './actions/host';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { HOME_ROUTE } from './hostPages';
-import * as palette from './palette';
+import * as palette from './palette/palette';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import type { ObservedRankingContext } from './resourceSearch';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import type { ObservedRankingContext } from './palette/resourceSearch';
+import { NO_ROUTE } from './pages/route';
 import { createScopeValues, loadScopes } from './scopes';
 import { zones } from './scopes/testing';
 

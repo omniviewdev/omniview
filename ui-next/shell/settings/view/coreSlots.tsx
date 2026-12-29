@@ -3,7 +3,12 @@ import { createContext, lazy, Suspense, useState, useSyncExternalStore } from 'r
 import { useAppearanceCapabilities } from '../../../appearance';
 import type { FormStore } from '../../core/fields';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
-import { GLASS_STYLE, MATERIAL_FIELDS, materialResetBlock, WINDOW_MATERIAL } from '../model/material';
+import {
+  GLASS_STYLE,
+  MATERIAL_FIELDS,
+  materialResetBlock,
+  WINDOW_MATERIAL,
+} from '../model/material';
 import type { ScopeSession } from '../model/session';
 import { CustomizeThemes } from '../themes/CustomizeThemes';
 import { useFindMoreThemes } from '../useFindMoreThemes';
@@ -42,31 +47,54 @@ const AgentServer = lazy(loadAgentServer);
 const Checks = lazy(async () => import('../../checks-settings/page'));
 
 /** The connections with the agent server around them. Where the server's code cannot be read, the connections are drawn under a line that says so, and Retry reads it again. */
-function AgentAccessPage({ level, agents, server }: { readonly level: 'h3' | 'h4'; readonly agents: AgentAccessClient; readonly server: AgentServerClient | undefined }) {
+function AgentAccessPage({
+  level,
+  agents,
+  server,
+}: {
+  readonly level: 'h3' | 'h4';
+  readonly agents: AgentAccessClient;
+  readonly server: AgentServerClient | undefined;
+}) {
   // A lazy component keeps its failure, so each try has one of its own.
   const [tried, setTried] = useState(() => ({ count: 0, Server: AgentServer }));
   const connections = <AgentAccessSettings level={level} client={agents} />;
   const retry = (
-    <Button size="row" onClick={() => {
-      setTried(({ count }) => ({ count: count + 1, Server: lazy(loadAgentServer) }));
-    }}>Retry</Button>
+    <Button
+      size="row"
+      onClick={() => {
+        setTried(({ count }) => ({ count: count + 1, Server: lazy(loadAgentServer) }));
+      }}
+    >
+      Retry
+    </Button>
   );
   const failed = (
     <Stack gap={12}>
-      <Notice tone="error" live="alert" actions={retry}>Couldn’t load the agent server’s settings.</Notice>
+      <Notice tone="error" live="alert" actions={retry}>
+        Couldn’t load the agent server’s settings.
+      </Notice>
       {connections}
     </Stack>
   );
   return (
     <PluginSlotBoundary key={tried.count} onCrash={() => undefined} fallback={failed}>
       <Suspense fallback={<p role="status">Loading</p>}>
-        <tried.Server level={level} client={server}>{connections}</tried.Server>
+        <tried.Server level={level} client={server}>
+          {connections}
+        </tried.Server>
       </Suspense>
     </PluginSlotBoundary>
   );
 }
 
-function ResetMaterial({ form, session }: { readonly form: FormStore; readonly session: ScopeSession }) {
+function ResetMaterial({
+  form,
+  session,
+}: {
+  readonly form: FormStore;
+  readonly session: ScopeSession;
+}) {
   const blocked = useSyncExternalStore(form.subscribe, () => materialResetBlock(form));
   const [failed, setFailed] = useState(false);
   return (
@@ -93,7 +121,11 @@ function ThemeActions() {
   return (
     <div className={styles.action}>
       <CustomizeThemes />
-      {findMoreThemes ? <Button size="row" variant="ghost" icon="search" onClick={findMoreThemes}>Find more themes</Button> : null}
+      {findMoreThemes ? (
+        <Button size="row" variant="ghost" icon="search" onClick={findMoreThemes}>
+          Find more themes
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -103,7 +135,10 @@ function useMaterialRules(fieldId: string): RowRules {
   const { glass, translucent, forcedOpaque } = useAppearanceCapabilities();
   const solid = forcedOpaque || !translucent ? 'Transparency unavailable.' : undefined;
   if (fieldId === WINDOW_MATERIAL) {
-    return { unavailableOption: (value) => (value === 'glass' && !glass) || (value === 'translucent' && !translucent) };
+    return {
+      unavailableOption: (value) =>
+        (value === 'glass' && !glass) || (value === 'translucent' && !translucent),
+    };
   }
 
   if (fieldId === GLASS_STYLE) {
@@ -115,7 +150,10 @@ function useMaterialRules(fieldId: string): RowRules {
 
 /** The host's slots, with the views of plugins as `views` loads them, the policy for agents of `agents`, the updates of `updates` and the agent server of `server` (the window's own unless a test gives its own). */
 export function createHostSlots(
-  views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess, updates: UpdateClient = hostUpdateClient, server?: AgentServerClient,
+  views: PluginViews = pluginViews,
+  agents: AgentAccessClient = hostAgentAccess,
+  updates: UpdateClient = hostUpdateClient,
+  server?: AgentServerClient,
 ): SlotRegistry {
   const slots = createSlotRegistry();
   slots.registerPage({
@@ -132,9 +170,21 @@ export function createHostSlots(
       </Suspense>
     ),
   });
-  slots.registerPage({ id: 'host:layout', position: 'replace', render: ({ level }) => <LayoutSettings level={level} /> });
-  slots.registerPage({ id: 'host:resource-visuals', position: 'after-rows', render: ({ level }) => <ResourceVisualSettings level={level} /> });
-  slots.registerPage({ id: 'host:extensions-disabled', position: 'after-rows', render: ({ level }) => <PluginRegistrySettings level={level} /> });
+  slots.registerPage({
+    id: 'host:layout',
+    position: 'replace',
+    render: ({ level }) => <LayoutSettings level={level} />,
+  });
+  slots.registerPage({
+    id: 'host:resource-visuals',
+    position: 'after-rows',
+    render: ({ level }) => <ResourceVisualSettings level={level} />,
+  });
+  slots.registerPage({
+    id: 'host:extensions-disabled',
+    position: 'after-rows',
+    render: ({ level }) => <PluginRegistrySettings level={level} />,
+  });
   slots.registerPage({
     id: 'host:checks',
     on: ['checks.background'],
@@ -145,7 +195,12 @@ export function createHostSlots(
       </Suspense>
     ),
   });
-  slots.registerPage({ id: 'host:privacy-summary', on: [LEVEL_FIELD], position: 'before-rows', render: ({ form }) => <PrivacySummary form={form} /> });
+  slots.registerPage({
+    id: 'host:privacy-summary',
+    on: [LEVEL_FIELD],
+    position: 'before-rows',
+    render: ({ form }) => <PrivacySummary form={form} />,
+  });
   // The Resource history page keeps the explanation of each setting in a tip, and the page's own in its guide.
   slots.registerPage({
     id: 'host:graph-history',
@@ -160,7 +215,12 @@ export function createHostSlots(
       </>
     ),
   });
-  slots.registerPage({ id: 'host:graph-history-guide', on: ['host:recorded-connections'], position: 'title-aside', render: () => <GraphHistoryGuide /> });
+  slots.registerPage({
+    id: 'host:graph-history-guide',
+    on: ['host:recorded-connections'],
+    position: 'title-aside',
+    render: () => <GraphHistoryGuide />,
+  });
   slots.registerEditor({
     id: 'host:theme-picker',
     concise: true,
@@ -169,26 +229,54 @@ export function createHostSlots(
       <ThemePicker
         label={field.label}
         value={typeof field.value === 'string' ? field.value : ''}
-        scheme={field.id === THEME_DARK_FIELD ? 'dark' : field.id === THEME_LIGHT_FIELD ? 'light' : undefined}
+        scheme={
+          field.id === THEME_DARK_FIELD
+            ? 'dark'
+            : field.id === THEME_LIGHT_FIELD
+              ? 'light'
+              : undefined
+        }
         onChoose={choose}
       />
     ),
   });
   // Each of these says in a line what surface it paints, beside the sketch of it behind the info button; the rows stay concise otherwise.
-  slots.registerPolicy({ id: 'host:material', fields: MATERIAL_FIELDS, concise: true, helpLine: true, rollback: true, useRules: (fieldId) => useMaterialRules(fieldId) });
+  slots.registerPolicy({
+    id: 'host:material',
+    fields: MATERIAL_FIELDS,
+    concise: true,
+    helpLine: true,
+    rollback: true,
+    useRules: (fieldId) => useMaterialRules(fieldId),
+  });
   slots.registerPolicy({
     id: 'host:appearance-live',
-    fields: ['appearance.density', 'appearance.textSize', 'appearance.tabLabels', 'appearance.motion'],
+    fields: [
+      'appearance.density',
+      'appearance.textSize',
+      'appearance.tabLabels',
+      'appearance.motion',
+    ],
     rollback: true,
     useRules: () => ({}),
   });
-  slots.registerPolicy({ id: 'host:privacy-level', fields: [LEVEL_FIELD], useRules: () => usePrivacyRules() });
+  slots.registerPolicy({
+    id: 'host:privacy-level',
+    fields: [LEVEL_FIELD],
+    useRules: () => usePrivacyRules(),
+  });
   slots.registerResolver(createPluginSlotResolver(views));
-  slots.registerGroup({ id: 'general/updates', render: () => <UpdatesSettings client={updates} /> });
+  slots.registerGroup({
+    id: 'general/updates',
+    render: ({ form }) => <UpdatesSettings client={updates} form={form} />,
+  });
   slots.registerGroup({ id: 'appearance/theme', render: () => <ThemeActions /> });
   slots.registerGroup({
     id: 'appearance/opacity',
-    render: ({ form, session, fields }) => (MATERIAL_FIELDS.every((id) => fields.includes(id)) ? <ResetMaterial form={form} session={session} /> : null),
+    render: ({ form, session, fields }) =>
+      MATERIAL_FIELDS.every((id) => fields.includes(id)) ? (
+        <ResetMaterial form={form} session={session} />
+      ) : null,
   });
   return slots;
 }

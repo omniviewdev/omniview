@@ -109,6 +109,7 @@ export type ConnectionsHostV1 = {
     readonly getSnapshot: () => ConnectionsViewV1;
     readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
     readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
+    readonly cancel?: ((key: string) => Promise<void>) | undefined;
     readonly check: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly disconnect: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly remove: (key: string) => Promise<ConnectionVerbResultV1>;
@@ -316,12 +317,19 @@ export type DetailMetersSection = DetailSectionBase & {
 };
 
 // @public
-export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+export type DetailOutlet = {
+    readonly point: string;
+    readonly context: Readonly<Record<string, unknown>>;
+};
 
 // @public (undocumented)
 export type DetailPageDefinition = {
     readonly kind: string;
-    readonly tile: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined };
+    readonly tile: {
+        readonly icon: IconName;
+        readonly tone?: KindTileTone | undefined;
+        readonly type?: string | undefined;
+    };
     readonly identity: DetailIdentity;
     readonly list?: { readonly page: string; readonly label: string } | undefined;
     readonly tabs: readonly DetailTab[];
@@ -352,14 +360,30 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection =
+| DetailKvSection
+| DetailTableSection<any>
+| DetailTagsSection
+| DetailListSection
+| DetailStatsSection
+| DetailMetersSection
+| DetailBarSection
+| DetailChartSection
+| DetailBucketsSection
+| DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {
     readonly id: string;
     readonly title: string;
     readonly count?: number | undefined;
-    readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
+    readonly action?:
+    | {
+        readonly label: string;
+        readonly icon?: IconName | undefined;
+        readonly onSelect: () => void;
+    }
+    | undefined;
     readonly priority?: number | undefined;
     readonly covers?: readonly string[] | undefined;
 };
@@ -377,10 +401,20 @@ export type DetailSource = {
 export type DetailState =
 | { readonly kind: 'loading' }
 | { readonly kind: 'ready' }
-| { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
+| {
+    readonly kind: 'not-found';
+    readonly title?: string | undefined;
+    readonly message?: string | undefined;
+}
 | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
 /** `retry` and `reread` are as those of a list (`ListSourceState`). */
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
+| {
+    readonly kind: 'failed';
+    readonly traceId?: string;
+    readonly message?: string | undefined;
+    readonly retry?: (() => void) | undefined;
+    readonly reread?: (() => void) | undefined;
+};
 
 // @public
 export type DetailStatsSection = DetailSectionBase & {
@@ -511,11 +545,21 @@ export type ListFilterField<TRow> = ListFilterLabel & {
     readonly id: string;
     readonly aliases?: readonly string[];
 } & (
-| { readonly kind: 'choice'; readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }>; readonly read: (row: TRow) => string | undefined | null }
-| { readonly kind: 'string'; readonly suggest: 'observed'; readonly read: (row: TRow) => string | undefined | null }
+| {
+    readonly kind: 'choice';
+    readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }>;
+    readonly read: (row: TRow) => string | undefined | null;
+}
+| {
+    readonly kind: 'string';
+    readonly suggest: 'observed';
+    readonly read: (row: TRow) => string | undefined | null;
+}
 | {
     readonly kind: 'keyed';
-    readonly keys: (row: TRow) => { readonly names: Iterable<string>; readonly complete: boolean } | null;
+    readonly keys: (
+    row: TRow,
+    ) => { readonly names: Iterable<string>; readonly complete: boolean } | null;
     readonly read: (row: TRow, key: string) => string | true | undefined | null;
     readonly keyMode: (key: string) => 'hidden' | 'presence' | 'values';
 }
@@ -547,7 +591,13 @@ export type ListFilterSource<TRow> = ListSource<TRow> & {
 export type ListPageDefinition<TRow> = {
     readonly title: string;
     readonly nouns: { readonly one: string; readonly other: string };
-    readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined } | undefined;
+    readonly tile?:
+    | {
+        readonly icon: IconName;
+        readonly tone?: KindTileTone | undefined;
+        readonly type?: string | undefined;
+    }
+    | undefined;
     readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly defaultSort?: DataTableSort | undefined;
@@ -556,7 +606,14 @@ export type ListPageDefinition<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly searchText: (row: TRow) => string;
     readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
-    readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined; readonly destructive?: boolean | undefined }> | undefined;
+    readonly rowActions?:
+    | ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly icon?: string | undefined;
+        readonly destructive?: boolean | undefined;
+    }>
+    | undefined;
     readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
     readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
     readonly refreshNotice?: 'updated' | 'none' | undefined;
@@ -611,7 +668,13 @@ export type ListSourceState =
 * person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
 * connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
 */
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
+| {
+    readonly kind: 'failed';
+    readonly traceId?: string;
+    readonly message?: string | undefined;
+    readonly retry?: (() => void) | undefined;
+    readonly reread?: (() => void) | undefined;
+};
 
 // @public
 export type ListSummaryV1 = {
@@ -822,7 +885,10 @@ export type LogTargetV1 = {
 export { MenuActionItemV1 }
 
 // @public
-export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+export type MenuOutlet = {
+    readonly point: string;
+    readonly context: Readonly<Record<string, unknown>>;
+};
 
 // @public
 export type OpenExternalRefusalV1 =
@@ -1158,7 +1224,11 @@ export type RouteV1 = {
 };
 
 // @public
-export type RowDetail = { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; readonly key?: string | undefined };
+export type RowDetail = {
+    readonly page: string;
+    readonly params?: Readonly<Record<string, string>> | undefined;
+    readonly key?: string | undefined;
+};
 
 // @public
 export type ScopeDimensionV1 = {

@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type RefObject, type ClipboardEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  type ClipboardEvent,
+} from 'react';
 import type { LogViewModel, ViewSnapshot } from '../../log/logViewModel';
 import type { LogTimestamps } from '../../log/types';
 import { LogRow } from './LogRow';
@@ -39,12 +47,24 @@ type LogListProps = {
  * of event, on the scroller, whatever the rows (T-07). Follow pins to the end after every commit that the model asked it to (HLT-9); nothing here decides
  * what follows: the model does, and the list reports what it measures and where it scrolls.
  */
-export function LogList({ model, snapshot, label, listRef, timestamps, formatted, timeColumn, levelColumn, grows }: LogListProps) {
+export function LogList({
+  model,
+  snapshot,
+  label,
+  listRef,
+  timestamps,
+  formatted,
+  timeColumn,
+  levelColumn,
+  grows,
+}: LogListProps) {
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   // The last scroll command applied, with the model that issued it: each model numbers its commands from 1, so a number means something only with its owner.
-  const applied = useRef<{ readonly model: LogViewModel; readonly id: number } | undefined>(undefined);
+  const applied = useRef<{ readonly model: LogViewModel; readonly id: number } | undefined>(
+    undefined,
+  );
   // What a list that wraps measures, in a row nobody reads: the width of the message cell, a character cell and a line of its text.
   const widthRef = useRef<HTMLSpanElement>(null);
   const charRef = useRef<HTMLSpanElement>(null);
@@ -90,7 +110,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps, formatted
     }
 
     const measure = () => {
-      model.setWrapMetrics({ width: width.getBoundingClientRect().width, cellWidth: character.getBoundingClientRect().width / CELLS_IN_PROBE, lineHeight: line.getBoundingClientRect().height });
+      model.setWrapMetrics({
+        width: width.getBoundingClientRect().width,
+        cellWidth: character.getBoundingClientRect().width / CELLS_IN_PROBE,
+        lineHeight: line.getBoundingClientRect().height,
+      });
     };
 
     measure();
@@ -170,7 +194,12 @@ export function LogList({ model, snapshot, label, listRef, timestamps, formatted
       return;
     }
 
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'a'
+    ) {
       event.preventDefault();
       letGoOfText();
       model.selectAll();
@@ -212,7 +241,8 @@ export function LogList({ model, snapshot, label, listRef, timestamps, formatted
   };
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-n]') : null;
+    const row =
+      event.target instanceof Element ? event.target.closest<HTMLElement>('[data-n]') : null;
     // Only a row of this grid is a line: `data-*` passes through to the root of the view, so an ancestor of the list may carry a `data-n` that is its caller's.
     if (row === null) {
       return;
@@ -331,7 +361,10 @@ export function LogList({ model, snapshot, label, listRef, timestamps, formatted
       aria-activedescendant={activeId}
       onScroll={(event) => {
         const list = event.currentTarget;
-        model.onScroll(list.scrollTop, { clientHeight: list.clientHeight, scrollHeight: list.scrollHeight });
+        model.onScroll(list.scrollTop, {
+          clientHeight: list.clientHeight,
+          scrollHeight: list.scrollHeight,
+        });
       }}
       onWheel={(event) => {
         if (event.deltaY < 0) {
@@ -372,7 +405,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps, formatted
           </div>
         ) : (
           <div className={styles.sizer} style={{ '--_total': snapshot.wrap.height }}>
-            <div className={styles.window} data-ov-columns={snapshot.wrap.columns > 0 ? snapshot.wrap.columns : undefined} style={{ '--_top': snapshot.wrap.top, '--_cols': snapshot.wrap.columns }}>
+            <div
+              className={styles.window}
+              data-ov-columns={snapshot.wrap.columns > 0 ? snapshot.wrap.columns : undefined}
+              style={{ '--_top': snapshot.wrap.top, '--_cols': snapshot.wrap.columns }}
+            >
               {rows}
             </div>
           </div>

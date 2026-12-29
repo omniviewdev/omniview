@@ -6,10 +6,10 @@ import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
-import type { PageContextSource } from '../context';
-import type { PluginSource } from '../contributions';
-import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAuthority';
-import { sameLoad, type PluginEntry } from '../pluginStore';
+import type { PageContextSource } from '../context/context';
+import type { PluginSource } from '../context/contributions';
+import type { ExtensionActionProvider, ExtensionAuthority } from '../extensions/extensionAuthority';
+import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import type { Runs } from './firstAnswer';
 import { createActionRunner, type ActionRunner } from './run';
@@ -44,7 +44,7 @@ export type ActionHost = {
   evidence(): ActionEvidence | undefined;
   /**
    * The record the page on screen published as its instance, verified now as an invocation of the page's own action is (the publication is the live foreground's, its evidence is current, and its list
-   * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
+   * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pages/pageApply.ts`).
    */
   applyRecord(): AppliedRecord | undefined;
   /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
@@ -114,7 +114,7 @@ type HostDeps = {
   readonly plugins: PluginSource;
   /** Listened to for a change of the page on screen. What the page is, is read from `facts`. */
   readonly tabs: Pick<TabsStore, 'subscribe'>;
-  /** The window's one answer for the page on screen (`../context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
+  /** The window's one answer for the page on screen (`../context/context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
   readonly facts: PageContextSource['facts'];
   readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;

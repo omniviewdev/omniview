@@ -40,7 +40,12 @@ export type UseTerminalFindOptions = {
 
 const nothing = (): (() => void) => () => undefined;
 
-export function useTerminalFind({ screen, visible, ready, session }: UseTerminalFindOptions): TerminalFind {
+export function useTerminalFind({
+  screen,
+  visible,
+  ready,
+  session,
+}: UseTerminalFindOptions): TerminalFind {
   const [own] = useState(createFindSession);
   const found = session ?? own;
   const platform = platformOf(navigator);
@@ -96,5 +101,12 @@ export function useTerminalFind({ screen, visible, ready, session }: UseTerminal
     />
   ) : null;
 
-  return { open: found.open, close: found.close, closeIfOpen: found.closeIfOpen, step: found.step, isOpen: state.isOpen, element };
+  return {
+    open: found.open,
+    close: found.close,
+    closeIfOpen: found.closeIfOpen,
+    step: found.step,
+    isOpen: state.isOpen,
+    element,
+  };
 }

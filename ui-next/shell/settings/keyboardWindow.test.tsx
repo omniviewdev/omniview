@@ -15,7 +15,12 @@ import SettingsWindow from './window';
 const ENV = { platform: 'other', nativeWindow: true } as const;
 
 /** The chords a row of the tree draws: the glyphs of each keycap run, pluses and all. */
-const shownChords = (name: string): string[] => [...screen.getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`, 'u') }).querySelectorAll('kbd [aria-hidden="true"]')].map((node) => node.textContent ?? '');
+const shownChords = (name: string): string[] =>
+  [
+    ...screen
+      .getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`, 'u') })
+      .querySelectorAll('kbd [aria-hidden="true"]'),
+  ].map((node) => node.textContent ?? '');
 
 // The Keyboard page is a lazy slot: its first import transforms a large module graph, which under load outlasts a `findBy` wait. Load it before any test so the wait is only for the page to render.
 beforeAll(async () => {
@@ -39,9 +44,14 @@ const settle = async (): Promise<void> => {
 };
 
 /** The pages of the navigation: the Keyboard page draws a tree of its own, which is not one of them. */
-const pageIds = (): Array<string | null> => within(screen.getByRole('navigation', { name: 'Settings pages' })).getAllByRole('treeitem').flatMap((item) => (item.dataset.ovId === undefined ? [] : [item.dataset.ovId]));
+const pageIds = (): Array<string | null> =>
+  within(screen.getByRole('navigation', { name: 'Settings pages' }))
+    .getAllByRole('treeitem')
+    .flatMap((item) => (item.dataset.ovId === undefined ? [] : [item.dataset.ovId]));
 
-async function mountWindow(windows = fakeWindows({ requestId: 1, target: '/settings?category=keymap', visible: true })) {
+async function mountWindow(
+  windows = fakeWindows({ requestId: 1, target: '/settings?category=keymap', visible: true }),
+) {
   render(<SettingsWindow client={withKeymap(fakeHost().client)} windows={windows.client} />);
   await settle();
   return windows;
@@ -59,7 +69,7 @@ describe('the pages of Settings', () => {
 });
 
 describe('the Keyboard page in the window', () => {
-  it('lists the host\'s commands and changes a chord for the workspace too, with no reload there', async () => {
+  it("lists the host's commands and changes a chord for the workspace too, with no reload there", async () => {
     const host = memoryHost();
     const workspace = createKeymapBindings(createHostDocument(host.client, KEYMAP_DOCUMENT), ENV);
     const heard = vi.fn();
@@ -72,12 +82,24 @@ describe('the Keyboard page in the window', () => {
     const user = userEvent.setup();
     (await screen.findByRole('treeitem', { name: /^Toggle panel/u })).focus();
     await user.keyboard('{Enter}');
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'New shortcut' }), { code: 'KeyY', key: 'y', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'New shortcut' }), {
+      code: 'KeyY',
+      key: 'y',
+      ctrlKey: true,
+      shiftKey: true,
+    });
     await user.click(screen.getByRole('button', { name: 'Save shortcut' }));
     await settle();
 
-    expect(host.document().schemes[0]?.bindings).toEqual([{ command: 'host.panel.toggle', chords: ['Mod+J', 'Mod+Shift+Y'] }]);
-    expect(workspace.getSnapshot().keymap.bindings().some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y')).toBe(true);
+    expect(host.document().schemes[0]?.bindings).toEqual([
+      { command: 'host.panel.toggle', chords: ['Mod+J', 'Mod+Shift+Y'] },
+    ]);
+    expect(
+      workspace
+        .getSnapshot()
+        .keymap.bindings()
+        .some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y'),
+    ).toBe(true);
     expect(heard).toHaveBeenCalled();
     expect(shownChords('Toggle panel')).toEqual(['Ctrl+J', 'Ctrl+Shift+Y']);
     stop();
@@ -85,19 +107,26 @@ describe('the Keyboard page in the window', () => {
 
   it('shows what the workspace changed, as it happens', async () => {
     const host = memoryHost();
-    provideKeymapBindings(window, createKeymapBindings(createHostDocument(host.client, KEYMAP_DOCUMENT), ENV));
+    provideKeymapBindings(
+      window,
+      createKeymapBindings(createHostDocument(host.client, KEYMAP_DOCUMENT), ENV),
+    );
     await mountWindow();
     await screen.findByRole('treeitem', { name: /^Toggle panel/u });
     expect(shownChords('Toggle panel')).toEqual(['Ctrl+J']);
-    host.write(() => customDocument({ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' }));
+    host.write(() =>
+      customDocument({ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' }),
+    );
     await settle();
     expect(shownChords('Toggle panel')).toEqual(['Ctrl+Shift+Y']);
   });
 });
 
 describe('the keys of the window itself', () => {
-  it('follow the person\'s bindings, and not the defaults', async () => {
-    const host = memoryHost(customDocument({ kind: 'command', command: 'host.settings.close', chord: 'Mod+Shift+Y' }));
+  it("follow the person's bindings, and not the defaults", async () => {
+    const host = memoryHost(
+      customDocument({ kind: 'command', command: 'host.settings.close', chord: 'Mod+Shift+Y' }),
+    );
     const { bindings } = await memoryBindings({ host, platform: 'other', nativeWindow: true });
     provideKeymapBindings(window, bindings);
     const windows = await mountWindow();
@@ -113,7 +142,9 @@ describe('the keys of the window itself', () => {
     const { bindings } = await memoryBindings({ host, platform: 'other', nativeWindow: true });
     provideKeymapBindings(window, bindings);
     const windows = await mountWindow();
-    host.write(() => customDocument({ kind: 'command', command: 'host.settings.close', chord: 'Mod+Shift+Y' }));
+    host.write(() =>
+      customDocument({ kind: 'command', command: 'host.settings.close', chord: 'Mod+Shift+Y' }),
+    );
     await settle();
     const user = userEvent.setup();
     await user.keyboard('{Control>}{Shift>}y{/Shift}{/Control}');

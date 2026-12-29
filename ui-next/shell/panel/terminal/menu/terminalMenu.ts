@@ -56,7 +56,9 @@ export type TerminalMenuState = {
   /** The name of the platform's file manager, for the words of a file's item. */
   readonly fileManager?: string | undefined;
   /** What the screen holds of commands now, read only when the menu has `commands` actions: how many there are, whether the one the actions are for printed output, and why it cannot be typed again (`undefined`: it can). */
-  readonly commands?: { readonly count: number; readonly output: boolean; readonly rerun: string | undefined } | undefined;
+  readonly commands?:
+    | { readonly count: number; readonly output: boolean; readonly rerun: string | undefined }
+    | undefined;
 };
 
 /**
@@ -64,13 +66,29 @@ export type TerminalMenuState = {
  * does Paste when the terminal takes no input, and New terminal here when the terminal cannot say where it is. Paste and Select all have no glyph yet: the kit has none for either, and an item with none keeps its label on the same track
  * as the ones that have.
  */
-export function terminalMenu(actions: TerminalMenuActions, { selected, input, here, commands, links, files, fileManager }: TerminalMenuState): readonly MenuItem[] {
+export function terminalMenu(
+  actions: TerminalMenuActions,
+  { selected, input, here, commands, links, files, fileManager }: TerminalMenuState,
+): readonly MenuItem[] {
   // No item passes a `shortcut`, the hint the kit draws at the end of a row, though the terminal takes the chords (`keys.ts`). The kit's `MenuPanel` (packages/kit/src/components/Menu/MenuPanel.tsx) names an item with
   // `aria-label={entry.label}` and leaves the drawn shortcut out of that name, so an item that draws one fails Label in Name (WCAG 2.5.3, axe `label-content-name-mismatch`): the terminal's probe measured it, and found that hiding the
   // shortcut from the accessibility tree does not help where not drawing it does. Add the hints back, written with `chordText` as the Find button's tip is, when the kit names an item together with its shortcut.
   const items: MenuItem[] = [
-    { kind: 'action', id: 'copy', label: 'Copy', icon: 'copy', disabled: selected ? undefined : NO_SELECTION, onSelect: actions.copy },
-    { kind: 'action', id: 'paste', label: 'Paste', disabled: input ? undefined : NO_INPUT, onSelect: actions.paste },
+    {
+      kind: 'action',
+      id: 'copy',
+      label: 'Copy',
+      icon: 'copy',
+      disabled: selected ? undefined : NO_SELECTION,
+      onSelect: actions.copy,
+    },
+    {
+      kind: 'action',
+      id: 'paste',
+      label: 'Paste',
+      disabled: input ? undefined : NO_INPUT,
+      onSelect: actions.paste,
+    },
     { kind: 'action', id: 'select-all', label: 'Select all', onSelect: actions.selectAll },
     { kind: 'separator', id: 'tools' },
     { kind: 'action', id: 'clear', label: 'Clear', icon: 'eraser', onSelect: actions.clear },
@@ -116,18 +134,58 @@ export function terminalMenu(actions: TerminalMenuActions, { selected, input, he
     const output = none ?? (commands.output ? undefined : NO_OUTPUT);
     items.push(
       { kind: 'separator', id: 'commands' },
-      { kind: 'action', id: 'previous-command', label: 'Previous command', disabled: none, onSelect: go.previous },
-      { kind: 'action', id: 'next-command', label: 'Next command', disabled: none, onSelect: go.next },
-      { kind: 'action', id: 'select-command-output', label: 'Select command output', disabled: output, onSelect: go.selectOutput },
-      { kind: 'action', id: 'copy-command-output', label: 'Copy command output', disabled: output, onSelect: go.copyOutput },
-      { kind: 'action', id: 'rerun-command', label: 'Run command again', disabled: none ?? commands.rerun, onSelect: go.rerun },
+      {
+        kind: 'action',
+        id: 'previous-command',
+        label: 'Previous command',
+        disabled: none,
+        onSelect: go.previous,
+      },
+      {
+        kind: 'action',
+        id: 'next-command',
+        label: 'Next command',
+        disabled: none,
+        onSelect: go.next,
+      },
+      {
+        kind: 'action',
+        id: 'select-command-output',
+        label: 'Select command output',
+        disabled: output,
+        onSelect: go.selectOutput,
+      },
+      {
+        kind: 'action',
+        id: 'copy-command-output',
+        label: 'Copy command output',
+        disabled: output,
+        onSelect: go.copyOutput,
+      },
+      {
+        kind: 'action',
+        id: 'rerun-command',
+        label: 'Run command again',
+        disabled: none ?? commands.rerun,
+        onSelect: go.rerun,
+      },
     );
   }
 
   const { newHere } = actions;
   if (newHere !== undefined) {
     // It does not depend on the input: a terminal that ended is still a place to open a new one from (the directory it started in).
-    items.push({ kind: 'separator', id: 'terminals' }, { kind: 'action', id: 'new-here', label: 'New terminal here', icon: 'plus', disabled: here === true ? undefined : NO_DIRECTORY, onSelect: newHere });
+    items.push(
+      { kind: 'separator', id: 'terminals' },
+      {
+        kind: 'action',
+        id: 'new-here',
+        label: 'New terminal here',
+        icon: 'plus',
+        disabled: here === true ? undefined : NO_DIRECTORY,
+        onSelect: newHere,
+      },
+    );
   }
 
   return items;

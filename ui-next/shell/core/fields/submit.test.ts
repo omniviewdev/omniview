@@ -20,7 +20,13 @@ const RECORD = schemaOf(
   { id: 'tls', kind: 'boolean', label: 'Verify TLS', default: true },
   { id: 'note', kind: 'text', label: 'Note' },
   { id: 'fact', kind: 'text', label: 'Fact', readonly: true, default: 'fixed' },
-  { id: 'extra', kind: 'text', label: 'Extra', default: 'e', visibleWhen: { field: 'tls', equals: false } },
+  {
+    id: 'extra',
+    kind: 'text',
+    label: 'Extra',
+    default: 'e',
+    visibleWhen: { field: 'tls', equals: false },
+  },
 );
 
 describe('a submit', () => {
@@ -31,7 +37,11 @@ describe('a submit', () => {
     store.setValue('note', 'n');
     const done = store.submit();
     expect(submits).toHaveLength(1);
-    expect(submits[0]).toMatchObject({ mode: 'explicit', values: { name: 'api', note: 'n' }, changed: ['name', 'note'] });
+    expect(submits[0]).toMatchObject({
+      mode: 'explicit',
+      values: { name: 'api', note: 'n' },
+      changed: ['name', 'note'],
+    });
     expect(submits[0]?.signal.aborted).toBe(false);
     expect(store.getSnapshot().submit.status).toBe('submitting');
     expect(store.getSnapshot().canSubmit).toBe(false);
@@ -42,10 +52,18 @@ describe('a submit', () => {
   });
 
   it('sends everything that is shown and can be edited when the form says so, and never a hidden field, a read-only fact or a kind it does not know', async () => {
-    const { store, submits } = makeForm(schemaOf(...RECORD.sections[0]?.fields ?? [], { id: 'future', kind: 'duration' }), { send: 'all' });
+    const { store, submits } = makeForm(
+      schemaOf(...(RECORD.sections[0]?.fields ?? []), { id: 'future', kind: 'duration' }),
+      { send: 'all' },
+    );
     store.setValue('name', 'api');
     await store.submit();
-    expect(submits[0]?.values).toEqual({ name: 'api', url: 'https://example.com', tls: true, note: '' });
+    expect(submits[0]?.values).toEqual({
+      name: 'api',
+      url: 'https://example.com',
+      tls: true,
+      note: '',
+    });
     expect(submits[0]?.changed).toEqual(['name']);
   });
 
@@ -72,7 +90,7 @@ describe('a submit', () => {
     expect(store.getSnapshot().submit.attempts).toBe(1);
   });
 
-  it('refuses every change to the draft while it runs, and does not lose the user\'s typing: they were refused, not dropped', async () => {
+  it("refuses every change to the draft while it runs, and does not lose the user's typing: they were refused, not dropped", async () => {
     const gate = deferred<SubmitOutcome>();
     const { store, clock } = makeForm(RECORD, { submit: async () => gate.promise });
     store.setValue('name', 'api');
@@ -95,7 +113,11 @@ describe('a submit', () => {
   it('is refused when the form is locked, and says nothing was sent', async () => {
     const { store, submits } = makeForm(RECORD);
     store.setValue('name', 'api');
-    store.setFormLock({ reason: 'Start the plugin to change this.', source: 'plugin', readonly: false });
+    store.setFormLock({
+      reason: 'Start the plugin to change this.',
+      source: 'plugin',
+      readonly: false,
+    });
     expect(await store.submit()).toEqual({ status: 'refused', reason: 'locked' });
     expect(submits).toEqual([]);
   });
@@ -105,13 +127,23 @@ describe('a submit that is not valid', () => {
   it('says what is wrong in every lane, sends nothing, keeps the draft, and names the first field to focus (VL1)', async () => {
     const { store, submits } = makeForm(RECORD, { send: 'all' });
     store.setValue('url', 'not a url');
-    expect(await store.submit()).toEqual({ status: 'invalid', firstInvalid: 'name', invalid: ['name', 'url'] });
+    expect(await store.submit()).toEqual({
+      status: 'invalid',
+      firstInvalid: 'name',
+      invalid: ['name', 'url'],
+    });
     expect(submits).toEqual([]);
     const state = store.getSnapshot();
     expect(state.firstInvalid).toBe('name');
     expect(state.submit).toMatchObject({ status: 'idle', attempted: true, attempts: 1 });
-    expect(field(state, 'name').message).toMatchObject({ kind: 'error', text: 'Name is required.' });
-    expect(field(state, 'url')).toMatchObject({ value: 'not a url', message: { kind: 'error', code: 'url' } });
+    expect(field(state, 'name').message).toMatchObject({
+      kind: 'error',
+      text: 'Name is required.',
+    });
+    expect(field(state, 'url')).toMatchObject({
+      value: 'not a url',
+      message: { kind: 'error', code: 'url' },
+    });
   });
 
   it('each try is counted, and the lanes follow the draft as it is fixed', async () => {
@@ -151,12 +183,19 @@ describe('a submit that succeeded', () => {
 
   it('takes what the host says about a success: the values it applied, and a notice ("saved, but not applied")', async () => {
     const { store } = makeForm(schemaOf({ id: 'c', kind: 'color' }), {
-      submit: (): SubmitOutcome => ({ ok: true, values: { c: '#3871E1' }, notice: { kind: 'warning', text: 'Saved, but not applied. Restart Omniview.' } }),
+      submit: (): SubmitOutcome => ({
+        ok: true,
+        values: { c: '#3871E1' },
+        notice: { kind: 'warning', text: 'Saved, but not applied. Restart Omniview.' },
+      }),
     });
     store.setValue('c', '#3871e1');
     await store.submit();
     expect(field(store.getSnapshot(), 'c')).toMatchObject({ value: '#3871E1', dirty: false });
-    expect(store.getSnapshot().submit.notice).toEqual({ kind: 'warning', text: 'Saved, but not applied. Restart Omniview.' });
+    expect(store.getSnapshot().submit.notice).toEqual({
+      kind: 'warning',
+      text: 'Saved, but not applied. Restart Omniview.',
+    });
   });
 
   it('a setting that needs a restart is pending after it was submitted', async () => {
@@ -164,19 +203,35 @@ describe('a submit that succeeded', () => {
     store.setValue('inspect', true);
     await store.submit();
     expect(store.getSnapshot().pendingRestart).toEqual(['inspect']);
-    expect(field(store.getSnapshot(), 'inspect')).toMatchObject({ restart: 'plugin', pendingRestart: true });
+    expect(field(store.getSnapshot(), 'inspect')).toMatchObject({
+      restart: 'plugin',
+      pendingRestart: true,
+    });
   });
 });
 
 describe('a submit that the host rejected', () => {
   it('puts the reasons on the fields they name and the sentence on the form, keeps the draft, and says the submit failed', async () => {
-    const { store } = makeForm(RECORD, { submit: (): SubmitOutcome => ({ ok: false, errors: { name: 'That name is taken.', missing: 'No such field.' }, message: 'The connection was not saved.' }) });
+    const { store } = makeForm(RECORD, {
+      submit: (): SubmitOutcome => ({
+        ok: false,
+        errors: { name: 'That name is taken.', missing: 'No such field.' },
+        message: 'The connection was not saved.',
+      }),
+    });
     store.setValue('name', 'api');
     store.setValue('note', 'keep me');
     expect(await store.submit()).toEqual({ status: 'failed' });
     const state = store.getSnapshot();
     expect(state.submit.status).toBe('failed');
-    expect(field(state, 'name')).toMatchObject({ value: 'api', dirty: true, message: { kind: 'error', text: 'That name is taken.' }, issues: [{ code: 'rejected', text: 'That name is taken.', source: 'host', severity: 'error' }] });
+    expect(field(state, 'name')).toMatchObject({
+      value: 'api',
+      dirty: true,
+      message: { kind: 'error', text: 'That name is taken.' },
+      issues: [
+        { code: 'rejected', text: 'That name is taken.', source: 'host', severity: 'error' },
+      ],
+    });
     expect(field(state, 'note').value).toBe('keep me');
     expect(state.invalidIds).toEqual(['name']);
     expect(state.firstInvalid).toBe('name');
@@ -187,19 +242,43 @@ describe('a submit that the host rejected', () => {
   });
 
   it('is shown as the host said it when it said it as an apperror: its title and sentence, its suggestions, its recovery, its request id', async () => {
-    const host = JSON.stringify({ type: 'omniview:validation', title: 'Invalid request', status: 400, detail: 'The URL is not reachable.', code: 'INVALID_REQUEST', requestId: 'abc-123', recovery: 'correctRequest', suggestions: ['Check the address.'] });
-    const { store } = makeForm(RECORD, { submit: () => {
-      throw new Error(host); 
-    } });
+    const host = JSON.stringify({
+      type: 'omniview:validation',
+      title: 'Invalid request',
+      status: 400,
+      detail: 'The URL is not reachable.',
+      code: 'INVALID_REQUEST',
+      requestId: 'abc-123',
+      recovery: 'correctRequest',
+      suggestions: ['Check the address.'],
+    });
+    const { store } = makeForm(RECORD, {
+      submit: () => {
+        throw new Error(host);
+      },
+    });
     store.setValue('name', 'api');
     expect(await store.submit()).toEqual({ status: 'failed' });
-    expect(store.getSnapshot().issues).toEqual([{ kind: 'error', title: 'Invalid request', text: 'The URL is not reachable.', suggestions: ['Check the address.'], actions: [], recovery: 'correctRequest', requestId: 'abc-123', code: 'INVALID_REQUEST' }]);
+    expect(store.getSnapshot().issues).toEqual([
+      {
+        kind: 'error',
+        title: 'Invalid request',
+        text: 'The URL is not reachable.',
+        suggestions: ['Check the address.'],
+        actions: [],
+        recovery: 'correctRequest',
+        requestId: 'abc-123',
+        code: 'INVALID_REQUEST',
+      },
+    ]);
   });
 
   it('is a generic sentence, never the raw message, when the error is not one the host made', async () => {
-    const { store } = makeForm(RECORD, { submit: () => {
-      throw new TypeError('x.y is not a function at /Users/ana/work/file.ts:12'); 
-    } });
+    const { store } = makeForm(RECORD, {
+      submit: () => {
+        throw new TypeError('x.y is not a function at /Users/ana/work/file.ts:12');
+      },
+    });
     store.setValue('name', 'api');
     await store.submit();
     const [issue] = store.getSnapshot().issues;
@@ -207,14 +286,22 @@ describe('a submit that the host rejected', () => {
     expect(JSON.stringify(store.getSnapshot())).not.toContain('/Users/ana');
   });
 
-  it('is cleared as the user fixes it: editing a field clears what the host said about it, and editing anything clears the form\'s sentence', async () => {
-    const { store } = makeForm(RECORD, { submit: (): SubmitOutcome => ({ ok: false, errors: { name: 'Taken.' }, message: 'Not saved.' }) });
+  it("is cleared as the user fixes it: editing a field clears what the host said about it, and editing anything clears the form's sentence", async () => {
+    const { store } = makeForm(RECORD, {
+      submit: (): SubmitOutcome => ({
+        ok: false,
+        errors: { name: 'Taken.' },
+        message: 'Not saved.',
+      }),
+    });
     store.setValue('name', 'api');
     await store.submit();
     store.setValue('note', 'n');
     expect(store.getSnapshot().issues).toEqual([]);
     expect(store.getSnapshot().submit.status).toBe('idle');
-    expect(field(store.getSnapshot(), 'name').issues.map((issue) => issue.code)).toEqual(['rejected']);
+    expect(field(store.getSnapshot(), 'name').issues.map((issue) => issue.code)).toEqual([
+      'rejected',
+    ]);
     store.setValue('name', 'api2');
     expect(field(store.getSnapshot(), 'name').issues).toEqual([]);
     expect(store.getSnapshot().invalidIds).toEqual([]);
@@ -222,11 +309,13 @@ describe('a submit that the host rejected', () => {
 
   it('can be tried again: the same draft is sent again', async () => {
     let tries = 0;
-    const { store, submits } = makeForm(RECORD, { submit: () => {
-      if (++tries === 1) {
-        throw new Error('down'); 
-      } 
-    } });
+    const { store, submits } = makeForm(RECORD, {
+      submit: () => {
+        if (++tries === 1) {
+          throw new Error('down');
+        }
+      },
+    });
     store.setValue('name', 'api');
     expect(await store.submit()).toEqual({ status: 'failed' });
     expect(await store.submit()).toEqual({ status: 'succeeded' });
@@ -235,10 +324,18 @@ describe('a submit that the host rejected', () => {
   });
 
   it('an error the host marks "retry" is offered as an action the form can take', async () => {
-    const host = JSON.stringify({ type: 'omniview:internal', title: 'Unavailable', status: 503, detail: 'Try again in a moment.', actions: [{ type: 'retry', label: 'Retry' }] });
-    const { store } = makeForm(RECORD, { submit: () => {
-      throw new Error(host); 
-    } });
+    const host = JSON.stringify({
+      type: 'omniview:internal',
+      title: 'Unavailable',
+      status: 503,
+      detail: 'Try again in a moment.',
+      actions: [{ type: 'retry', label: 'Retry' }],
+    });
+    const { store } = makeForm(RECORD, {
+      submit: () => {
+        throw new Error(host);
+      },
+    });
     store.setValue('name', 'api');
     await store.submit();
     expect(store.getSnapshot().issues[0]?.actions).toEqual([{ type: 'retry', label: 'Retry' }]);
@@ -293,8 +390,10 @@ describe('the draft as a tab guards it (S27)', () => {
     expect(await guard.save()).toBe('saved');
   });
 
-  it('answers `failed` with the host\'s sentence when the host rejected it, and keeps the draft', async () => {
-    const { store } = makeForm(RECORD, { submit: (): SubmitOutcome => ({ ok: false, message: 'The store is full.' }) });
+  it("answers `failed` with the host's sentence when the host rejected it, and keeps the draft", async () => {
+    const { store } = makeForm(RECORD, {
+      submit: (): SubmitOutcome => ({ ok: false, message: 'The store is full.' }),
+    });
     const guard = store.draft();
     store.setValue('name', 'api');
     expect(await guard.save()).toEqual({ result: 'failed', reason: 'The store is full.' });

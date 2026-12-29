@@ -13,7 +13,7 @@ name: UI next kit probes
 on:
   # The nightly run: everything (N30).
   schedule:
-    - cron: "17 3 * * *"
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 # A run is never cancelled by a newer one (a group keeps one running and one pending run).
@@ -120,10 +120,7 @@ jobs:
           node --test scripts/ci/probe-*.test.mjs
 
       - name: Build the workspace packages (the kit among them)
-        run: |
-          task packages
-          # `task packages` rewrites this tracked shim (docs/ui-next/AGENTS.md, Commands); it is not part of the change under test.
-          git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs
+        run: task packages
 
       # The kit's probes (parts, table, fonts, tooltip, log view) read one production build of ui-next, made here once; the shell's probes build their own fixtures, so a shard that has none of the first skips this step
       # (the plan says so: `dist`). The `runner` context does not exist in a workflow-level `env`, so the directory is exported from a step.

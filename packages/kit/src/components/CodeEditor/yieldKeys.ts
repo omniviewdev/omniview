@@ -1,11 +1,38 @@
-import { editor, KeyCode, KeyMod, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import {
+  editor,
+  KeyCode,
+  KeyMod,
+  type IDisposable,
+} from 'monaco-editor/esm/vs/editor/editor.api.js';
 
 /** The keys of a chord's notation that are no letter or digit, as the engine names them. */
 const NAMED: Readonly<Record<string, KeyCode | undefined>> = {
-  '[': KeyCode.BracketLeft, ']': KeyCode.BracketRight, ',': KeyCode.Comma, '.': KeyCode.Period, '/': KeyCode.Slash, '`': KeyCode.Backquote, '-': KeyCode.Minus, '=': KeyCode.Equal, Plus: KeyCode.Equal,
-  ';': KeyCode.Semicolon, '\'': KeyCode.Quote, '\\': KeyCode.Backslash,
-  ArrowUp: KeyCode.UpArrow, ArrowDown: KeyCode.DownArrow, ArrowLeft: KeyCode.LeftArrow, ArrowRight: KeyCode.RightArrow,
-  Tab: KeyCode.Tab, Enter: KeyCode.Enter, Escape: KeyCode.Escape, Space: KeyCode.Space, Backspace: KeyCode.Backspace, Delete: KeyCode.Delete, Home: KeyCode.Home, End: KeyCode.End, PageUp: KeyCode.PageUp, PageDown: KeyCode.PageDown,
+  '[': KeyCode.BracketLeft,
+  ']': KeyCode.BracketRight,
+  ',': KeyCode.Comma,
+  '.': KeyCode.Period,
+  '/': KeyCode.Slash,
+  '`': KeyCode.Backquote,
+  '-': KeyCode.Minus,
+  '=': KeyCode.Equal,
+  Plus: KeyCode.Equal,
+  ';': KeyCode.Semicolon,
+  "'": KeyCode.Quote,
+  '\\': KeyCode.Backslash,
+  ArrowUp: KeyCode.UpArrow,
+  ArrowDown: KeyCode.DownArrow,
+  ArrowLeft: KeyCode.LeftArrow,
+  ArrowRight: KeyCode.RightArrow,
+  Tab: KeyCode.Tab,
+  Enter: KeyCode.Enter,
+  Escape: KeyCode.Escape,
+  Space: KeyCode.Space,
+  Backspace: KeyCode.Backspace,
+  Delete: KeyCode.Delete,
+  Home: KeyCode.Home,
+  End: KeyCode.End,
+  PageUp: KeyCode.PageUp,
+  PageDown: KeyCode.PageDown,
 };
 
 function keyOf(name: string): KeyCode | undefined {
@@ -56,8 +83,13 @@ let yielded: IDisposable | undefined;
 export function yieldKeys(chords: readonly string[]): void {
   yielded?.dispose();
   const mac = typeof navigator !== 'undefined' && navigator.userAgent.includes('Macintosh');
-  yielded = chords.length === 0 ? undefined : editor.addKeybindingRules(chords.flatMap((chord) => {
-    const keybinding = keybindingOf(chord, mac);
-    return keybinding === undefined ? [] : [{ keybinding, command: null }];
-  }));
+  yielded =
+    chords.length === 0
+      ? undefined
+      : editor.addKeybindingRules(
+          chords.flatMap((chord) => {
+            const keybinding = keybindingOf(chord, mac);
+            return keybinding === undefined ? [] : [{ keybinding, command: null }];
+          }),
+        );
 }

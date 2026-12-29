@@ -84,7 +84,10 @@ export function createSetNextTransport(setNext: (traceparent: string) => unknown
 
 // ---------------------------------------------------------------- (c) request scope (recommended)
 
-export type FetchLike = (input: unknown, init?: { [k: string]: unknown; headers?: unknown }) => unknown;
+export type FetchLike = (
+  input: unknown,
+  init?: { [k: string]: unknown; headers?: unknown },
+) => unknown;
 export type FetchHost = { fetch: FetchLike };
 
 export const TRACEPARENT_HEADER = 'traceparent';
@@ -147,7 +150,9 @@ function isChunked(headers: unknown): boolean {
 /** `consumed`: headers attached to the dispatching request (a hit). `spent`: the call's runtime request was seen, without them. */
 type Slot = { traceparent: string; op: string; consumed: boolean; spent: boolean };
 
-export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void): RequestScopeTransport {
+export function createRequestScopeTransport(
+  onMiss?: (call: BindingCall) => void,
+): RequestScopeTransport {
   let pending: Slot | undefined;
   let hits = 0;
   let misses = 0;
@@ -155,7 +160,12 @@ export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void
   return {
     name: 'request-scope',
     invoke(call, fn, args) {
-      const slot: Slot = { traceparent: call.traceparent, op: `${call.op.domain}.${call.op.name}`, consumed: false, spent: false };
+      const slot: Slot = {
+        traceparent: call.traceparent,
+        op: `${call.op.domain}.${call.op.name}`,
+        consumed: false,
+        spent: false,
+      };
       const previous = pending;
       pending = slot;
       try {
@@ -184,7 +194,13 @@ export function createRequestScopeTransport(onMiss?: (call: BindingCall) => void
             slot.spent = true;
           } else {
             slot.consumed = true;
-            init = { ...(init ?? {}), headers: mergeHeaders(init?.headers, { [TRACEPARENT_HEADER]: slot.traceparent, [OP_HEADER]: slot.op }) };
+            init = {
+              ...(init ?? {}),
+              headers: mergeHeaders(init?.headers, {
+                [TRACEPARENT_HEADER]: slot.traceparent,
+                [OP_HEADER]: slot.op,
+              }),
+            };
           }
         }
 

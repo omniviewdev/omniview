@@ -4,25 +4,42 @@ import { useSignalQuery, useTableSignalDemand } from '@omniviewdev/runtime/ui/v2
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostCategory, HostSnapshot, SettingsChange, SettingsClient } from '../settings/model/types';
+import type {
+  HostCategory,
+  HostSnapshot,
+  SettingsChange,
+  SettingsClient,
+} from '../settings/model/types';
 import type * as Runtime from '@omniviewdev/runtime';
-import { createLiveSetting, PageLiveMetrics, WindowLiveMetrics, type LiveSetting } from './LiveMetrics';
+import {
+  createLiveSetting,
+  PageLiveMetrics,
+  WindowLiveMetrics,
+  type LiveSetting,
+} from './LiveMetrics';
 
 const reads = vi.hoisted(() => ({ count: 0 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
-  // A call of the bindings is a promise that can be cancelled.
-  Query: (): unknown => {
-    reads.count += 1;
-    return Object.assign(Promise.resolve({ frames: [], noData: [] }), { cancel: () => undefined });
-  },
-  Watch: async () => ({ key: '' }),
-  Ack: async () => undefined,
-  Close: async () => undefined,
-  ListSessions: async () => [],
-}));
+vi.mock(
+  '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service',
+  () => ({
+    // A call of the bindings is a promise that can be cancelled.
+    Query: (): unknown => {
+      reads.count += 1;
+      return Object.assign(Promise.resolve({ frames: [], noData: [] }), {
+        cancel: () => undefined,
+      });
+    },
+    Watch: async () => ({ key: '' }),
+    Ack: async () => undefined,
+    Close: async () => undefined,
+    ListSessions: async () => [],
+  }),
+);
 
 // What a binding under a page tells its header of an old answer goes through the runtime's scope, whose own test is the binding's: here the test tells the page itself.
-const told = vi.hoisted(() => ({ onOld: undefined as ((since: number) => () => void) | undefined }));
+const told = vi.hoisted(() => ({
+  onOld: undefined as ((since: number) => () => void) | undefined,
+}));
 vi.mock('@omniviewdev/runtime', async (importOriginal) => {
   const real = await importOriginal<typeof Runtime>();
   return {
@@ -48,9 +65,15 @@ function host(initial: string) {
   const commits: Array<Readonly<Record<string, unknown>>> = [];
   const listeners = new Set<(change: SettingsChange) => void>();
   const api = {
-    snapshot: async () => ({
-      categories: { general: { id: 'general', settings: { live_metrics: { value: held } } } as unknown as HostCategory },
-    }) as unknown as HostSnapshot,
+    snapshot: async () =>
+      ({
+        categories: {
+          general: {
+            id: 'general',
+            settings: { live_metrics: { value: held } },
+          } as unknown as HostCategory,
+        },
+      }) as unknown as HostSnapshot,
     commit: async (_scope: unknown, values: Readonly<Record<string, unknown>>) => {
       commits.push(values);
       held = String(values['general.live_metrics']);
@@ -65,30 +88,71 @@ function host(initial: string) {
 }
 
 const row = {};
-const rows = new WeakMap([[row, {
-  key: 'one', targetId: 'host-target', addressKey: 'one', route: { connection: 'tenant' },
-  record: {
-    reference: { incarnation: 'i', address: { provider: 'inventory', authority: 'a', type: 'machines', id: 'one', scope: [] } },
-    body: { kind: 'map', value: {} }, coverage: { kind: 'complete', paths: [] }, representation: { id: 'json', revision: '1' },
-  },
-}]]) as Parameters<typeof useTableSignalDemand>[0]['recordsByBody'];
+const rows = new WeakMap([
+  [
+    row,
+    {
+      key: 'one',
+      targetId: 'host-target',
+      addressKey: 'one',
+      route: { connection: 'tenant' },
+      record: {
+        reference: {
+          incarnation: 'i',
+          address: {
+            provider: 'inventory',
+            authority: 'a',
+            type: 'machines',
+            id: 'one',
+            scope: [],
+          },
+        },
+        body: { kind: 'map', value: {} },
+        coverage: { kind: 'complete', paths: [] },
+        representation: { id: 'json', revision: '1' },
+      },
+    },
+  ],
+]) as Parameters<typeof useTableSignalDemand>[0]['recordsByBody'];
 
 /** A page's list that reads the CPU of the row it draws. */
 function Reads() {
-  const { register } = useTableSignalDemand({ ownerPluginID: 'inventory', ownerConnectionID: 'tenant', resourceKey: 'machines', signalIDs: ['cpu'], recordsByBody: rows });
+  const { register } = useTableSignalDemand({
+    ownerPluginID: 'inventory',
+    ownerConnectionID: 'tenant',
+    resourceKey: 'machines',
+    signalIDs: ['cpu'],
+    recordsByBody: rows,
+  });
   useEffect(() => register(row), [register]);
   return null;
 }
 
 /** Past the quiet the table waits for before it says which rows it draws. */
-const drawn = async () => act(async () => {
-  await vi.advanceTimersByTimeAsync(500);
-});
+const drawn = async () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
 
 /** An object's page that reads the CPU of its object. */
 function Machine() {
   useSignalQuery({
-    subjects: [{ pluginId: 'inventory', route: { connection: 'tenant' }, reference: { address: { provider: 'inventory', authority: 'a', type: 'machines', id: 'one', scope: [] }, incarnation: 'i' } }],
+    subjects: [
+      {
+        pluginId: 'inventory',
+        route: { connection: 'tenant' },
+        reference: {
+          address: {
+            provider: 'inventory',
+            authority: 'a',
+            type: 'machines',
+            id: 'one',
+            scope: [],
+          },
+          incarnation: 'i',
+        },
+      },
+    ],
     signals: ['cpu'],
     intervalMs: 15_000,
   });
@@ -216,14 +280,19 @@ describe('live metrics', () => {
     expect(screen.getByRole('button', { name: 'Off' })).toBeTruthy();
   });
 
-  it('read once, while off, at each press of the page\'s Refresh', async () => {
+  it("read once, while off, at each press of the page's Refresh", async () => {
     const { setting } = host('off');
     const refreshed = vi.fn();
     render(
       <MenuHost>
         <WindowLiveMetrics setting={setting}>
           <PageLiveMetrics setting={setting}>
-            <PageHeader title="Machine" commands={{ utility: { id: 'refresh', label: 'Refresh machine', onSelect: refreshed } }} />
+            <PageHeader
+              title="Machine"
+              commands={{
+                utility: { id: 'refresh', label: 'Refresh machine', onSelect: refreshed },
+              }}
+            />
             <Machine />
           </PageLiveMetrics>
         </WindowLiveMetrics>
@@ -250,11 +319,14 @@ describe('live metrics', () => {
 
   it('keeps the choice the host holds when a commit is refused', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const setting = createLiveSetting(async () => ({
-      snapshot: async () => ({ categories: {} }) as unknown as HostSnapshot,
-      commit: async () => Promise.reject(new Error('refused')),
-      onChanged: () => () => undefined,
-    }) as unknown as SettingsClient);
+    const setting = createLiveSetting(
+      async () =>
+        ({
+          snapshot: async () => ({ categories: {} }) as unknown as HostSnapshot,
+          commit: async () => Promise.reject(new Error('refused')),
+          onChanged: () => () => undefined,
+        }) as unknown as SettingsClient,
+    );
     render(page(setting, true));
     await flush();
     await drawn();
@@ -265,7 +337,10 @@ describe('live metrics', () => {
     await flush();
 
     expect(screen.getByRole('button', { name: 'Live' })).toBeTruthy();
-    expect(warn).toHaveBeenCalledWith('[settings] the live metrics choice could not be saved', expect.any(Error));
+    expect(warn).toHaveBeenCalledWith(
+      '[settings] the live metrics choice could not be saved',
+      expect.any(Error),
+    );
     warn.mockRestore();
   });
 });

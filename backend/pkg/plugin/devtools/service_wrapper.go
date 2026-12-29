@@ -5,6 +5,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 )
@@ -25,7 +26,7 @@ func watchedEvents() []string {
 	}
 }
 
-// ServiceWrapper is the window's binding to the development plugins. It is
+// ServiceWrapper is the window's binding to the development plugins: what it asks for, a person pressed. The relay's tools call the Service. It is
 // the host's own: the runtime package shared with plugins does not export it.
 type ServiceWrapper struct {
 	Service *Service
@@ -61,22 +62,22 @@ func (w *ServiceWrapper) Start(ctx context.Context, id string) (Plugin, error) {
 
 // Stop stops a development plugin and keeps it linked.
 func (w *ServiceWrapper) Stop(ctx context.Context, id string) (Plugin, error) {
-	return w.Service.Stop(ctx, id)
+	return w.Service.Stop(invocation.ByPerson(ctx), id)
 }
 
 // Restart stops a development plugin and starts it again.
 func (w *ServiceWrapper) Restart(ctx context.Context, id string) (Plugin, error) {
-	return w.Service.Restart(ctx, id)
+	return w.Service.Restart(invocation.ByPerson(ctx), id)
 }
 
 // Rebuild builds a development plugin's backend again and reloads it.
 func (w *ServiceWrapper) Rebuild(ctx context.Context, id string) (Plugin, error) {
-	return w.Service.Rebuild(ctx, id)
+	return w.Service.Rebuild(invocation.ByPerson(ctx), id)
 }
 
 // Reload loads a development plugin again from what is built.
 func (w *ServiceWrapper) Reload(ctx context.Context, id string) (Plugin, error) {
-	return w.Service.Reload(ctx, id)
+	return w.Service.Reload(invocation.ByPerson(ctx), id)
 }
 
 // Logs returns at most limit lines of a plugin's development output written

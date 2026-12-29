@@ -4,13 +4,18 @@ import type { SessionId } from '../../core/panel';
 // to get there: the bodies keep the order they were mounted in, and the panes of the group take the places the group's own members hold in it, in the group's order. A split makes a NEW session, which is mounted last and takes the place of
 // a member that is after it in the group, so every body that was there keeps its place and the new one is inserted; a close removes one. Each sash is keyed by the pane it comes before, so it follows that pane when a split puts another before it.
 
-export type DeckItem = { readonly kind: 'body'; readonly session: SessionId } | { readonly kind: 'sash'; readonly session: SessionId; readonly boundary: number };
+export type DeckItem =
+  | { readonly kind: 'body'; readonly session: SessionId }
+  | { readonly kind: 'sash'; readonly session: SessionId; readonly boundary: number };
 
 /**
  * What the deck draws, in the document's order: every mounted body, and for a group of panes (`panes`, in the group's order; empty or one for a tool that shows one session) the sash before each pane after the first. The mounted bodies
  * that are not in the group stay where they are.
  */
-export function deckOrder(mounted: readonly SessionId[], panes: readonly SessionId[]): readonly DeckItem[] {
+export function deckOrder(
+  mounted: readonly SessionId[],
+  panes: readonly SessionId[],
+): readonly DeckItem[] {
   const group = panes.filter((one) => mounted.includes(one));
   if (group.length < 2) {
     return mounted.map((session) => ({ kind: 'body', session }));

@@ -11,11 +11,11 @@ export const PROBLEMS_LABEL = 'Problems';
 export const SEARCH_LABEL = 'Search problems';
 
 /** The name of the group of what the host could not evaluate. */
-export const UNSURE_LABEL = 'Couldn\'t evaluate';
+export const UNSURE_LABEL = "Couldn't evaluate";
 
 /** What a search that matches nothing says, and what a list that could not be read says: never that there is nothing wrong. */
 export const NO_MATCH = 'No problem matches';
-export const READ_FAILED = 'Couldn\'t read the list of problems';
+export const READ_FAILED = "Couldn't read the list of problems";
 
 /** The group of what resolved, under the open ones; also the word of Home's card. */
 export const RESOLVED_LABEL = 'Resolved';
@@ -23,10 +23,14 @@ export const RESOLVED_LABEL = 'Resolved';
 export const RETRY_LABEL = 'Retry';
 
 /** What the tool says of the problems that the host's list had no room for. */
-export const leftOutLabel = (count: number): string => `${String(count)} more ${count === 1 ? 'problem is' : 'problems are'} not listed: the list is full.`;
+export const leftOutLabel = (count: number): string =>
+  `${String(count)} more ${count === 1 ? 'problem is' : 'problems are'} not listed: the list is full.`;
 
 /** Until when a snoozed problem is hidden: the time that the host says, or none for one that shows again when what it says changes. */
-export const snoozedWords = (until: string | undefined): string => (until === undefined || until === '' ? 'Snoozed until it changes' : `Snoozed until ${new Date(until).toLocaleString()}`);
+export const snoozedWords = (until: string | undefined): string =>
+  until === undefined || until === ''
+    ? 'Snoozed until it changes'
+    : `Snoozed until ${new Date(until).toLocaleString()}`;
 
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
@@ -47,27 +51,46 @@ export const NO_TARGET = 'No target';
 export const NO_PAGE = 'This problem has no page of its own';
 
 /** The kit's role of each severity: the glyph of the Condition cell is the role's, and the word beside it is the condition's own. A warning is `attention`: it needs a look, and nothing is broken. */
-export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = { fatal: 'error', error: 'error', warning: 'attention', info: 'info' };
+export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = {
+  fatal: 'error',
+  error: 'error',
+  warning: 'attention',
+  info: 'info',
+};
 
 /** What a row is about, and its connection where the row names one that the object does not. */
-const aboutOf = (condition: Condition): { readonly object: string; readonly connection: string | undefined } => {
+const aboutOf = (
+  condition: Condition,
+): { readonly object: string; readonly connection: string | undefined } => {
   const object = condition.target ?? condition.source.name;
   return { object, connection: condition.connection === object ? undefined : condition.connection };
 };
 
-const within = (connection: string | undefined): string => (connection === undefined ? '' : ` (${connection})`);
+const within = (connection: string | undefined): string =>
+  connection === undefined ? '' : ` (${connection})`;
 
 /** The name of the button of a folded row, which is pressed while its members are listed. */
-export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string => `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
+export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string =>
+  `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
 
-export const underIt = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} under it`;
-export const inTheList = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} of it in the list`;
+export const underIt = (count: number): string =>
+  `${String(count)} ${count === 1 ? 'problem' : 'problems'} under it`;
+export const inTheList = (count: number): string =>
+  `${String(count)} ${count === 1 ? 'problem' : 'problems'} of it in the list`;
 export const headLabel = (condition: Condition, count: number): string =>
   `${String(count)} ${count === 1 ? 'problem' : 'problems'} under ${condition.label}${condition.target === undefined ? '' : ` (${condition.target})`}${within(condition.connection)}`;
-export const causeLabel = (cause: NonNullable<Condition['cause']>): string => `${cause.part ? 'Part of' : cause.probable ? 'Probably caused by' : 'Caused by'} ${cause.name}`;
+export const causeLabel = (cause: NonNullable<Condition['cause']>): string =>
+  `${cause.part ? 'Part of' : cause.probable ? 'Probably caused by' : 'Caused by'} ${cause.name}`;
 
 /** How many problems rows stand for: a folded row for all of its members, which are not counted again where they are listed. */
-export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group === undefined || row.group.under === true ? 1 : row.group.count)), 0);
+export const problemCount = (rows: readonly Condition[]): number =>
+  rows.reduce(
+    (count, row) =>
+      row.member === true
+        ? count
+        : count + (row.group === undefined || row.group.under === true ? 1 : row.group.count),
+    0,
+  );
 
 export const DETAILS_ICON = 'info';
 

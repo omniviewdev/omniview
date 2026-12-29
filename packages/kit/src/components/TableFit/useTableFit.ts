@@ -68,7 +68,10 @@ function canvasContext(doc: Document) {
   }
 }
 
-function sameSamples(a: ReadonlyMap<string, ColumnSample> | undefined, b: ReadonlyMap<string, ColumnSample>): boolean {
+function sameSamples(
+  a: ReadonlyMap<string, ColumnSample> | undefined,
+  b: ReadonlyMap<string, ColumnSample>,
+): boolean {
   if (a?.size !== b.size) {
     return false;
   }
@@ -104,7 +107,11 @@ function sourceOf<TRow>(column: FitColumn<TRow>): WeakKey {
   return column.source ?? column;
 }
 
-function grow<TRow>(columns: ReadonlyArray<FitColumn<TRow>>, measure: TextMeasurer, fresh: ReadonlyMap<string, ColumnSample>): ReadonlyMap<string, ColumnSample> {
+function grow<TRow>(
+  columns: ReadonlyArray<FitColumn<TRow>>,
+  measure: TextMeasurer,
+  fresh: ReadonlyMap<string, ColumnSample>,
+): ReadonlyMap<string, ColumnSample> {
   let remembered = widest.get(measure);
   if (remembered === undefined) {
     remembered = new WeakMap();
@@ -137,7 +144,10 @@ function grow<TRow>(columns: ReadonlyArray<FitColumn<TRow>>, measure: TextMeasur
 }
 
 /** The rows that hold the longest text of each column, found in one pass over the rows for the columns that have not been read in these rows yet. */
-function longestRows<TRow>(rows: readonly TRow[], columns: ReadonlyArray<FitColumn<TRow>>): ReadonlyMap<string, readonly number[]> {
+function longestRows<TRow>(
+  rows: readonly TRow[],
+  columns: ReadonlyArray<FitColumn<TRow>>,
+): ReadonlyMap<string, readonly number[]> {
   let known = longestByRows.get(rows);
   if (known === undefined) {
     known = new WeakMap();
@@ -165,7 +175,15 @@ export type TableFit = { readonly plan: FitPlan; readonly inputs: FitInput[] };
  * a width only grows from one measurement to the next with the same measurer. The plan is arithmetic over those numbers and runs for every
  * change of container width. A column that has a width of the person's (`user`) is not measured at all.
  */
-export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch, initialFit }: TableFitOptions<TRow>): TableFit {
+export function useTableFit<TRow>({
+  columns,
+  rows,
+  window,
+  available,
+  scope,
+  epoch,
+  initialFit,
+}: TableFitOptions<TRow>): TableFit {
   const hint = useRef(initialFit);
   const [measure, setMeasure] = useState<TextMeasurer>(() => {
     if (!initialFit || typeof document === 'undefined') {
@@ -173,7 +191,9 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     }
 
     const context = canvasContext(document);
-    return context ? createTextMeasurer(faces(initialFit.fontSize, initialFit.fontFamily, '400'), context) : estimator();
+    return context
+      ? createTextMeasurer(faces(initialFit.fontSize, initialFit.fontFamily, '400'), context)
+      : estimator();
   });
 
   useLayoutEffect(() => {
@@ -194,7 +214,11 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
         return;
       }
 
-      const current = faces(Number.parseFloat(style.fontSize) || 13, style.fontFamily || 'sans-serif', style.fontWeight);
+      const current = faces(
+        Number.parseFloat(style.fontSize) || 13,
+        style.fontFamily || 'sans-serif',
+        style.fontWeight,
+      );
       if (!warmed.has(doc)) {
         warmed.add(doc);
         warmTextMeasurer(current, context);
@@ -207,7 +231,13 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     // Activity reconnect must measure afresh even if the font changes back.
     const initial = hint.current;
     hint.current = undefined;
-    if (!initial || doc !== document || initial.fontSize !== Number.parseFloat(style.fontSize) || initial.fontFamily !== style.fontFamily || style.fontWeight !== '400') {
+    if (
+      !initial ||
+      doc !== document ||
+      initial.fontSize !== Number.parseFloat(style.fontSize) ||
+      initial.fontFamily !== style.fontFamily ||
+      style.fontWeight !== '400'
+    ) {
       read();
     }
 
@@ -235,9 +265,15 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
   }, [scope, epoch]);
 
   // Only the flexible columns are measured: a fixed column has the width it declares, and a column the person sized the width they gave.
-  const flexible = useMemo(() => columns.filter((column) => column.kind !== 'fixed' && column.user === undefined), [columns]);
+  const flexible = useMemo(
+    () => columns.filter((column) => column.kind !== 'fixed' && column.user === undefined),
+    [columns],
+  );
   // When head and tail meet, ranking strings can only select rows already in the sample.
-  const longest = useMemo(() => rows.length <= SAMPLE_HEAD + SAMPLE_TAIL ? undefined : longestRows(rows, flexible), [rows, flexible]);
+  const longest = useMemo(
+    () => (rows.length <= SAMPLE_HEAD + SAMPLE_TAIL ? undefined : longestRows(rows, flexible)),
+    [rows, flexible],
+  );
   // grow keeps the maximum, so the fixed sample and overlapping rows cannot add anything
   // on a scroll. Reset the interval whenever the data, column readers or font changes.
   const sampleWindow = useMemo(() => {
@@ -245,7 +281,11 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     let samples: ReadonlyMap<string, ColumnSample> | undefined;
     return (visible: TableFitOptions<TRow>['window']) => {
       if (samples === undefined) {
-        samples = grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
+        samples = grow(
+          columns,
+          measure,
+          measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest),
+        );
       } else if (visible !== undefined) {
         const first = Math.max(SAMPLE_HEAD, visible.first);
         const last = Math.min(rows.length - SAMPLE_TAIL - 1, visible.last);

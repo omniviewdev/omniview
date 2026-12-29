@@ -32,7 +32,15 @@ import react from '@vitejs/plugin-react';
 import { build, transformWithEsbuild } from 'vite';
 import { omniviewBundleV1 } from '../../../packages/omniviewdev-vite-plugin/dist/index.js';
 import { foldCssIntoLayer } from '../../../packages/omniviewdev-vite-plugin/src/bundle/css.ts';
-import { compile, OWNER, OWNER_CONNECTION, ownerProject, packOwnerContract, PEER, peerProject } from '../../../packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts';
+import {
+  compile,
+  OWNER,
+  OWNER_CONNECTION,
+  ownerProject,
+  packOwnerContract,
+  PEER,
+  peerProject,
+} from '../../../packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts';
 import { readDependencies } from '../../../packages/omniviewdev-runtime/src/ui/bundle/imports.ts';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
 import { manifestOf } from './src/manifest.ts';
@@ -51,8 +59,16 @@ export const plugin = { Button };
 // `rail` is what each plugin's entry in the window's rail says (the build writes it into the bundle, `define` below): its name and its place, so the two plugins that contribute can be told
 // apart in the rail and are listed in the order they declare; `tool` is the label of the tool each brings to the bottom panel, so the two are told apart in its strip too.
 export const PLUGINS = {
-  'fixture-a-ok': { variant: 'ok', name: 'Seam Fixture', rail: { label: 'Seam Fixture', order: 10, tool: 'Streams' } },
-  'fixture-b-dup': { variant: 'duplicate', name: 'Seam Fixture Copy', rail: { label: 'Seam Fixture Copy', order: 20, tool: 'Streams copy' } },
+  'fixture-a-ok': {
+    variant: 'ok',
+    name: 'Seam Fixture',
+    rail: { label: 'Seam Fixture', order: 10, tool: 'Streams' },
+  },
+  'fixture-b-dup': {
+    variant: 'duplicate',
+    name: 'Seam Fixture Copy',
+    rail: { label: 'Seam Fixture Copy', order: 20, tool: 'Streams copy' },
+  },
   'fixture-c-old': { variant: 'old', name: 'Seam Fixture Old' },
   'fixture-d-missing': { variant: 'missing', name: 'Seam Fixture Missing' },
 };
@@ -61,10 +77,18 @@ export const PLUGINS = {
 // plugin added there would change what they see. It has a process (`./connections-process`, built by `buildConnectionsProcess`) with a `resource` capability and two connections (`north` and `south`), and a
 // check that wants it writes it itself with `writeConnectionsPlugin(root, binary)` (scenario u of the seam check, `checkConnectionsAndHome`, does). Its bundle is `src/entry-connections.tsx`: an overview, the page a connection lands on (HM3: the plugin's home and the first entry of its sidebar), and a list of items whose row names open that item's Logs session in the host's panel.
 export const CONNECTIONS_ID = 'fixture-f-conn';
-const CONNECTIONS = { variant: 'connections', name: 'Seam Connections', rail: { label: 'Seam Connections', order: 30 } };
+const CONNECTIONS = {
+  variant: 'connections',
+  name: 'Seam Connections',
+  rail: { label: 'Seam Connections', order: 30 },
+};
 
 // The signals plugin is NOT in `PLUGINS` either; a check that wants it writes it with `writeSignalsPlugin(root, binary)`. Its process (`./signals-process`) serves signals of two stations of one connection.
-const SIGNALS = { variant: 'signals', name: 'Seam Signals', rail: { label: 'Seam Signals', order: 40 } };
+const SIGNALS = {
+  variant: 'signals',
+  name: 'Seam Signals',
+  rail: { label: 'Seam Signals', order: 40 },
+};
 
 // The ports plugin is NOT in `PLUGINS` either, for the same reason, and a check that wants it writes it with `writePortsPlugin(root, binary)`. It has one connection, `harbor`, because the host starts a forward in a connection
 // it knows, and a `networker` capability whose forwarder relays to a TCP server of the plugin's own (`./ports-process`, built by `buildPortsProcess`, and `./portforward`, the Go package it is made of). Its bundle is
@@ -97,7 +121,10 @@ const PORTS = { variant: 'ports', name: PORTS_NAME };
  * The one file the fixture takes from outside its own directory: the kit's synthetic feed (`src/logs.ts`), which gives its Logs sessions their lines. No entry of the kit exports it (it is development and
  * documentation only), so a plugin cannot import it by name; the fixture bundles the file itself, named here by path as the import writes it (no extension). It imports nothing at run time.
  */
-const SYNTHETIC_FEED = path.resolve(here, '../../../packages/kit/src/components/LogView/syntheticFeed');
+const SYNTHETIC_FEED = path.resolve(
+  here,
+  '../../../packages/kit/src/components/LogView/syntheticFeed',
+);
 
 /**
  * The synthetic feed lies outside the fixture's project and is a file of the kit, and the build helper refuses both: the bundle takes its text as a module of the fixture's own, which no file of a package is.
@@ -108,10 +135,19 @@ function syntheticFeed() {
     name: 'fixture-synthetic-feed',
     enforce: 'pre',
     resolveId(source, importer) {
-      return importer !== undefined && source.startsWith('.') && path.resolve(path.dirname(importer), source) === SYNTHETIC_FEED ? feed : null;
+      return importer !== undefined &&
+        source.startsWith('.') &&
+        path.resolve(path.dirname(importer), source) === SYNTHETIC_FEED
+        ? feed
+        : null;
     },
     async load(id) {
-      return id === feed ? transformWithEsbuild(await readFile(`${SYNTHETIC_FEED}.ts`, 'utf8'), `${SYNTHETIC_FEED}.ts`) : null;
+      return id === feed
+        ? transformWithEsbuild(
+            await readFile(`${SYNTHETIC_FEED}.ts`, 'utf8'),
+            `${SYNTHETIC_FEED}.ts`,
+          )
+        : null;
     },
   };
 }
@@ -125,7 +161,16 @@ function virtualOldEntry() {
 }
 
 /** The entry of the bundle of each variant that has one of its own; every other variant builds `src/entry.tsx`. */
-const ENTRIES = { connections: 'src/entry-connections.tsx', connectionSettings: 'src/entry-connection-settings.tsx', extensionOwner: 'src/entry-extension-owner.tsx', landing: 'src/entry-landing.tsx', panes: 'src/entry-panes.tsx', ports: 'src/entry-ports.tsx', scopes: 'src/entry-scopes.tsx', signals: 'src/entry-signals.tsx' };
+const ENTRIES = {
+  connections: 'src/entry-connections.tsx',
+  connectionSettings: 'src/entry-connection-settings.tsx',
+  extensionOwner: 'src/entry-extension-owner.tsx',
+  landing: 'src/entry-landing.tsx',
+  panes: 'src/entry-panes.tsx',
+  ports: 'src/entry-ports.tsx',
+  scopes: 'src/entry-scopes.tsx',
+  signals: 'src/entry-signals.tsx',
+};
 
 async function buildBundle(id, variant, directory, rail) {
   const old = variant === 'old';
@@ -151,22 +196,24 @@ async function buildBundle(id, variant, directory, rail) {
       outDir: directory,
       emptyOutDir: false,
       sourcemap: false,
-      ...(wrong ? {
-        cssCodeSplit: false,
-        rollupOptions: {
-          input: old ? OLD_ENTRY : path.join(here, entry),
-          external,
-          output: {
-            entryFileNames: 'assets/entry.js',
-            chunkFileNames: 'assets/[name].js',
-            assetFileNames: 'assets/[name].[ext]',
-            format: 'system',
-            // Keep the duplicate-kit control a single file even when the kit loads a document lazily.
-            inlineDynamicImports: variant === 'duplicate',
-          },
-          preserveEntrySignatures: 'exports-only',
-        },
-      } : {}),
+      ...(wrong
+        ? {
+            cssCodeSplit: false,
+            rollupOptions: {
+              input: old ? OLD_ENTRY : path.join(here, entry),
+              external,
+              output: {
+                entryFileNames: 'assets/entry.js',
+                chunkFileNames: 'assets/[name].js',
+                assetFileNames: 'assets/[name].[ext]',
+                format: 'system',
+                // Keep the duplicate-kit control a single file even when the kit loads a document lazily.
+                inlineDynamicImports: variant === 'duplicate',
+              },
+              preserveEntrySignatures: 'exports-only',
+            },
+          }
+        : {}),
     },
   });
   return readDependencies(await readFile(path.join(directory, 'assets/entry.js'), 'utf8')) ?? [];
@@ -185,7 +232,10 @@ async function buildGo(directory, program) {
   const output = path.resolve(directory);
   await mkdir(output, { recursive: true });
   const binary = path.join(output, 'plugin');
-  await promisify(execFile)('go', ['build', '-o', binary, `./ui-next/plugins/fixture/${program}`], { cwd: repository, env: { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'local', GOFLAGS: '' } });
+  await promisify(execFile)('go', ['build', '-o', binary, `./ui-next/plugins/fixture/${program}`], {
+    cwd: repository,
+    env: { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'local', GOFLAGS: '' },
+  });
   return binary;
 }
 
@@ -228,9 +278,27 @@ export async function writePlugin(root, id, binary = undefined) {
  * (LH5, `src/connection-settings-pages.tsx`); the process is the same, and its setting is one that each connection may hold (`ConnectionOverridable`). Another variant, never combined with `landing` or `scopes`.
  * With `panes` it has its landing and two more trees in its sidebar (`src/entry-panes.tsx`), for a look at the panes in a real host.
  */
-export async function writeConnectionsPlugin(root, binary = undefined, { landing = false, panes = false, scopes = false, connectionSettings = false } = {}) {
-  const variant = panes ? 'panes' : landing ? 'landing' : scopes ? 'scopes' : connectionSettings ? 'connectionSettings' : undefined;
-  return install(root, CONNECTIONS_ID, variant === undefined ? CONNECTIONS : { ...CONNECTIONS, variant }, binary, ['resource']);
+export async function writeConnectionsPlugin(
+  root,
+  binary = undefined,
+  { landing = false, panes = false, scopes = false, connectionSettings = false } = {},
+) {
+  const variant = panes
+    ? 'panes'
+    : landing
+      ? 'landing'
+      : scopes
+        ? 'scopes'
+        : connectionSettings
+          ? 'connectionSettings'
+          : undefined;
+  return install(
+    root,
+    CONNECTIONS_ID,
+    variant === undefined ? CONNECTIONS : { ...CONNECTIONS, variant },
+    binary,
+    ['resource'],
+  );
 }
 
 /**
@@ -264,16 +332,25 @@ export async function writePortsPlugin(root, binary = undefined) {
   return install(root, PORTS_ID, PORTS, binary, ['resource', 'networker']);
 }
 
-export { OWNER as EXTENSION_OWNER_ID, PEER as EXTENSION_PEER_ID, OWNER_CONNECTION as EXTENSION_OWNER_CONNECTION };
+export {
+  OWNER as EXTENSION_OWNER_ID,
+  PEER as EXTENSION_PEER_ID,
+  OWNER_CONNECTION as EXTENSION_OWNER_CONNECTION,
+};
 /** The one connection that the contributor's own backend serves, in the place of north and south (its file `connections`, which `../connections-process` reads). Its id is not the owner's north, so the owner's connection is one that the contributor's backend does not have. */
-export const EXTENSION_PEER_CONNECTION = { id: 'tarn-2b8f6a4c19', name: 'tarn', description: 'The contributor\u2019s own backend' };
+export const EXTENSION_PEER_CONNECTION = {
+  id: 'tarn-2b8f6a4c19',
+  name: 'tarn',
+  description: 'The contributor\u2019s own backend',
+};
 const EXTENSION_OWNER = { variant: 'extensionOwner', name: 'Seam Extension Owner' };
 
 /** A gzipped ustar archive of the regular files `[name, content, mode]` (mode 0644 unless given, 0755 for a program): the form of a plugin package that a person installs from a file. Written here, so that no tool of the machine (an extended attribute on macOS, another tar on Linux) adds to it. */
 function tarGz(files) {
   const blocks = [];
   for (const [name, content, mode = 0o644] of files) {
-    if (Buffer.byteLength(name) > 100) throw new Error(`"${name}" is longer than the 100 bytes that a ustar name holds`);
+    if (Buffer.byteLength(name) > 100)
+      throw new Error(`"${name}" is longer than the 100 bytes that a ustar name holds`);
     const data = Buffer.isBuffer(content) ? content : Buffer.from(content);
     const header = Buffer.alloc(512);
     header.write(name, 0, 100);
@@ -282,7 +359,13 @@ function tarGz(files) {
     header.write('        ', 148);
     header.write('0', 156);
     header.write('ustar\x0000', 257);
-    header.write(`${header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0')}\0 `, 148);
+    header.write(
+      `${header
+        .reduce((sum, byte) => sum + byte, 0)
+        .toString(8)
+        .padStart(6, '0')}\0 `,
+      148,
+    );
     blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
   }
 
@@ -302,8 +385,14 @@ function tarGz(files) {
  * its own backend is refused for.
  */
 export async function writeExtensionPair(root, binary, scratch) {
-  const sides = { first: path.join(scratch, 'contract-1.0.0'), next: path.join(scratch, 'contract-1.1.0') };
-  for (const [side, version, legacy] of [[sides.first, '1.0.0', 'original'], [sides.next, '1.1.0', 'widened']]) {
+  const sides = {
+    first: path.join(scratch, 'contract-1.0.0'),
+    next: path.join(scratch, 'contract-1.1.0'),
+  };
+  for (const [side, version, legacy] of [
+    [sides.first, '1.0.0', 'original'],
+    [sides.next, '1.1.0', 'widened'],
+  ]) {
     await mkdir(side, { recursive: true });
     packOwnerContract(side, version, legacy);
   }
@@ -314,13 +403,21 @@ export async function writeExtensionPair(root, binary, scratch) {
   };
 
   const owner = await install(root, OWNER, EXTENSION_OWNER, binary, ['resource']);
-  await copyFile(path.join(await packaged(ownerProject(sides.next)), 'extensions.v2.json'), path.join(owner.directory, 'assets/extensions.v2.json'));
+  await copyFile(
+    path.join(await packaged(ownerProject(sides.next)), 'extensions.v2.json'),
+    path.join(owner.directory, 'assets/extensions.v2.json'),
+  );
   const program = await readFile(binary);
   const archive = async (name, project, backend) => {
     const assets = await packaged(project);
     const files = [['plugin.yaml', manifestOf(PEER, 'Seam Extension Peer', backend, ['resource'])]];
-    if (backend) files.push(['bin/plugin', program, 0o755], ['connections', JSON.stringify([EXTENSION_PEER_CONNECTION])]);
-    for (const file of await readdir(assets)) files.push([`assets/${file}`, await readFile(path.join(assets, file))]);
+    if (backend)
+      files.push(
+        ['bin/plugin', program, 0o755],
+        ['connections', JSON.stringify([EXTENSION_PEER_CONNECTION])],
+      );
+    for (const file of await readdir(assets))
+      files.push([`assets/${file}`, await readFile(path.join(assets, file))]);
     const target = path.join(scratch, `${name}.tar.gz`);
     await writeFile(target, tarGz(files));
     return target;
@@ -341,14 +438,21 @@ async function install(root, id, { variant, name, rail }, binary, served) {
   const directory = path.join(root, id);
   await rm(directory, { recursive: true, force: true });
   await mkdir(path.join(directory, 'assets'), { recursive: true });
-  await writeFile(path.join(directory, 'plugin.yaml'), manifestOf(id, name, binary !== undefined, served, variant === 'ok' || variant === 'duplicate'));
+  await writeFile(
+    path.join(directory, 'plugin.yaml'),
+    manifestOf(id, name, binary !== undefined, served, variant === 'ok' || variant === 'duplicate'),
+  );
   if (binary !== undefined) {
     await mkdir(path.join(directory, 'bin'), { recursive: true });
     await copyFile(binary, path.join(directory, 'bin', 'plugin'));
     await chmod(path.join(directory, 'bin', 'plugin'), 0o755);
   }
 
-  return { id, directory, dependencies: variant === 'missing' ? [] : await buildBundle(id, variant, directory, rail) };
+  return {
+    id,
+    directory,
+    dependencies: variant === 'missing' ? [] : await buildBundle(id, variant, directory, rail),
+  };
 }
 
 export async function writeAll(root) {
@@ -360,7 +464,10 @@ export async function writeAll(root) {
   return written;
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   const root = process.argv[2];
   if (root === undefined) {
     throw new Error('Usage: node ui-next/plugins/fixture/build.mjs <plugins-directory>');

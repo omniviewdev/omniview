@@ -97,8 +97,6 @@ type answerSettings struct {
 	now func() time.Time
 	// after arms the pause of a panel that is hidden ([Hidden]).
 	after func(time.Duration, func()) func() bool
-	// limit is the most JSON bytes that one answer holds.
-	limit int
 }
 
 // AnswerOption says how an arm differs from the host's: a test of what is told when moves the clock.
@@ -114,14 +112,9 @@ func WithAnswerAfter(afterFunc func(time.Duration, func()) func() bool) AnswerOp
 	return func(s *answerSettings) { s.after = afterFunc }
 }
 
-// WithAnswerLimit sets the most JSON bytes that one answer holds.
-func WithAnswerLimit(most int) AnswerOption {
-	return func(s *answerSettings) { s.limit = min(most, MaxAnswerBytes) }
-}
-
 // newAnswerArm makes the arm over an owner. Every view tells its window on the delivery that it is given, which is the one delivery of every arm.
 func newAnswerArm[B Binding, P any](kind answerKind[B, P], owner AnswerOwner[B, P], delivery *Delivery, options []AnswerOption) *AnswerArm[B, P] {
-	settings := answerSettings{now: time.Now, after: AfterFunc, limit: MaxAnswerBytes}
+	settings := answerSettings{now: time.Now, after: AfterFunc}
 	for _, option := range options {
 		option(&settings)
 	}
@@ -610,10 +603,10 @@ func (u *answerUpstream[B, P]) run() {
 // finish keeps what a read said, and tells the views what changed. An answer that equals the one the upstream holds, by the bytes of its JSON, is told to nobody, unless a read failed since.
 func (u *answerUpstream[B, P]) finish(epoch uint64, payload P, readErr error) {
 	var text []byte
-	over := readErr == nil && u.arm.kind.oversized != nil && u.arm.kind.oversized(payload, u.arm.limit)
+	over := readErr == nil && u.arm.kind.oversized != nil && u.arm.kind.oversized(payload, MaxAnswerBytes)
 	if readErr == nil && !over {
 		text, readErr = jsonv2.Marshal(payload)
-		over = len(text) > u.arm.limit
+		over = len(text) > MaxAnswerBytes
 	}
 	now := u.arm.now()
 	u.mu.Lock()

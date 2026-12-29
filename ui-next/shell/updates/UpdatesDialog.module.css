@@ -25,6 +25,15 @@
     padding-block: var(--ov-spacing-8);
   }
 
+  .channel {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: stretch;
+    gap: var(--ov-spacing-8);
+    margin-block-start: var(--ov-spacing-8);
+  }
+
   .links {
     display: flex;
     flex-wrap: wrap;

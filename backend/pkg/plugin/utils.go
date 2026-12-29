@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -445,72 +444,4 @@ func isGzippedTarball(filePath string) bool {
 
 	// Successfully read at least one header, so it's likely a gzipped tarball
 	return true
-}
-
-// CopyDir copies the content of src to dst. src should be a full path.
-func CopyDir(dst, src string) error {
-	return filepath.Walk(src, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// copy to this path
-		outpath := filepath.Join(dst, strings.TrimPrefix(path, src))
-
-		if info.IsDir() {
-			_ = os.MkdirAll(outpath, info.Mode())
-			return nil // means recursive
-		}
-
-		// handle irregular files
-		if !info.Mode().IsRegular() {
-			if info.Mode().Type()&os.ModeType == os.ModeSymlink {
-				return copySymlinkWithinTree(src, path, outpath)
-			}
-			return nil
-		}
-
-		// copy contents of regular file efficiently
-
-		// open input
-		in, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-
-		// create output
-		fh, err := os.Create(outpath)
-		if err != nil {
-			return err
-		}
-		defer fh.Close()
-
-		// make it the same
-		_ = fh.Chmod(info.Mode())
-
-		// copy content
-		_, err = io.Copy(fh, in)
-		return err
-	})
-}
-
-// copySymlinkWithinTree recreates the symlink at path as outpath, refusing
-// links whose target resolves outside the source tree src.
-func copySymlinkWithinTree(src, path, outpath string) error {
-	link, err := os.Readlink(path)
-	if err != nil {
-		return err
-	}
-	// Resolve symlink target and verify it stays within the source tree.
-	resolvedTarget := link
-	if !filepath.IsAbs(link) {
-		resolvedTarget = filepath.Join(filepath.Dir(path), link)
-	}
-	resolvedTarget = filepath.Clean(resolvedTarget)
-	cleanSrc := filepath.Clean(src)
-	if !strings.HasPrefix(resolvedTarget, cleanSrc+string(os.PathSeparator)) && resolvedTarget != cleanSrc {
-		return fmt.Errorf("symlink %s points outside source tree: %s", path, link)
-	}
-	return os.Symlink(link, outpath)
 }

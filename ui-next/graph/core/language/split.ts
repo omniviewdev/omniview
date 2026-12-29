@@ -5,10 +5,20 @@ import { lex } from './lexer';
 // terminator it does not take), and it must see what the person wrote. All pure.
 
 /** A piece of a text between two terminators, from `start` to `end` (not included), exactly as written, without the terminator that ends it. Put back with `;` between them, the pieces are the text. `code` is whether it holds a piece that is no comment. */
-export type Segment = { readonly start: number; readonly end: number; readonly code: boolean; readonly first: number };
+export type Segment = {
+  readonly start: number;
+  readonly end: number;
+  readonly code: boolean;
+  readonly first: number;
+};
 
 /** A segment that holds something to run. `first` is where its first piece starts (a comment before the statement counts), and `through` is where its terminator ends (`end` when it has none): a caret from `first` up to there is at the statement. */
-export type Statement = { readonly start: number; readonly end: number; readonly first: number; readonly through: number };
+export type Statement = {
+  readonly start: number;
+  readonly end: number;
+  readonly first: number;
+  readonly through: number;
+};
 
 /** A place in a text: a caret when `start` and `end` are the same, else a selection (either way round). */
 export type Range = { readonly start: number; readonly end: number };
@@ -24,7 +34,11 @@ export function segmentsOf(text: string): readonly Segment[] {
   };
 
   for (const token of lex(text).tokens) {
-    if (token.kind === 'punct' && text.charAt(token.start) === ';' && token.end - token.start === 1) {
+    if (
+      token.kind === 'punct' &&
+      text.charAt(token.start) === ';' &&
+      token.end - token.start === 1
+    ) {
       close(token.start);
       start = token.end;
       first = -1;
@@ -48,15 +62,24 @@ export function segmentsOf(text: string): readonly Segment[] {
  * holds the rest of the text.
  */
 export function statementsOf(text: string): readonly Statement[] {
-  return segmentsOf(text).flatMap(({ start, end, code, first }): Statement[] => (code ? [{ start, end, first, through: text.charAt(end) === ';' ? end + 1 : end }] : []));
+  return segmentsOf(text).flatMap(({ start, end, code, first }): Statement[] =>
+    code ? [{ start, end, first, through: text.charAt(end) === ';' ? end + 1 : end }] : [],
+  );
 }
 
 /**
  * The statement a caret is at: the first whose words and terminator hold the caret (so a caret between two with nothing between is at the first); else the last one that starts before it (the caret is in the space or the comment after a terminator, which is
  * between two); else the first (the caret is before them all). None when there is no statement.
  */
-export function statementAt(statements: readonly Statement[], caret: number): Statement | undefined {
-  return statements.find((statement) => statement.first <= caret && caret <= statement.through) ?? statements.findLast((statement) => statement.first <= caret) ?? statements[0];
+export function statementAt(
+  statements: readonly Statement[],
+  caret: number,
+): Statement | undefined {
+  return (
+    statements.find((statement) => statement.first <= caret && caret <= statement.through) ??
+    statements.findLast((statement) => statement.first <= caret) ??
+    statements[0]
+  );
 }
 
 /**
@@ -64,7 +87,10 @@ export function statementAt(statements: readonly Statement[], caret: number): St
  * nothing to run, and never the text around it. With no caret known, the caret is at the start.
  */
 export function partOf(text: string, selection: Range | undefined): Range | undefined {
-  const [from, to] = selection === undefined ? [0, 0] : [Math.min(selection.start, selection.end), Math.max(selection.start, selection.end)];
+  const [from, to] =
+    selection === undefined
+      ? [0, 0]
+      : [Math.min(selection.start, selection.end), Math.max(selection.start, selection.end)];
   const [start, end] = [Math.min(from, text.length), Math.min(to, text.length)];
   if (start < end) {
     return text.slice(start, end).trim() === '' ? { start, end: start } : { start, end };

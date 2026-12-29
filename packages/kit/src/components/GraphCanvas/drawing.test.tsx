@@ -17,7 +17,14 @@ const canvas: GraphCanvasReady = {
   layout: 'flow',
   kinds: SAMPLE_KINDS,
   nouns: SAMPLE_NOUNS,
-  nodes: ids.map((id): CanvasNode => ({ id, label: id, kind: 'application', step: 1, state: 'present', groupId: `frame-${id}` })),
+  nodes: ids.map((id): CanvasNode => ({
+    id,
+    label: id,
+    kind: 'application',
+    step: 1,
+    state: 'present',
+    groupId: `frame-${id}`,
+  })),
   edges: [],
   groups: ids.map((id) => ({ id: `frame-${id}`, label: id })),
   onSelect: vi.fn(),
@@ -30,7 +37,11 @@ type Shown = { readonly size: GraphSize; readonly laid: Drawing | undefined };
 /** What the canvas does: it hands the drawing it showed last back to the next observation. */
 function mount(size: GraphSize) {
   const start: Shown = { size, laid: undefined };
-  const hook = renderHook((input: Shown) => useDrawing(canvas, input.size, undefined, input.laid, undefined, newPatience()), { initialProps: start });
+  const hook = renderHook(
+    (input: Shown) =>
+      useDrawing(canvas, input.size, undefined, input.laid, undefined, newPatience()),
+    { initialProps: start },
+  );
   hook.rerender({ size, laid: hook.result.current.drawing });
   return {
     current: () => hook.result.current,
@@ -44,9 +55,30 @@ function mount(size: GraphSize) {
 }
 
 describe('Bundled lines in a live flow', () => {
-  const ends = ['hub', 'relay'].map((id): CanvasNode => ({ id, label: id, kind: 'application', step: 1, state: 'present' }));
-  const parallel = (id: string, look: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from: 'hub', to: 'relay', role: 'flow', state: 'present', ...look });
-  const shown = (edges: readonly CanvasEdge[]): GraphCanvasReady => ({ state: 'ready', layout: 'flow', kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, nodes: ends, edges, onSelect: vi.fn() });
+  const ends = ['hub', 'relay'].map((id): CanvasNode => ({
+    id,
+    label: id,
+    kind: 'application',
+    step: 1,
+    state: 'present',
+  }));
+  const parallel = (id: string, look: Partial<CanvasEdge> = {}): CanvasEdge => ({
+    id,
+    from: 'hub',
+    to: 'relay',
+    role: 'flow',
+    state: 'present',
+    ...look,
+  });
+  const shown = (edges: readonly CanvasEdge[]): GraphCanvasReady => ({
+    state: 'ready',
+    layout: 'flow',
+    kinds: SAMPLE_KINDS,
+    nouns: SAMPLE_NOUNS,
+    nodes: ends,
+    edges,
+    onSelect: vi.fn(),
+  });
   type Seen = { readonly canvas: GraphCanvasReady; readonly laid: Drawing | undefined };
 
   it.each<[string, Partial<CanvasEdge>]>([
@@ -54,22 +86,32 @@ describe('Bundled lines in a live flow', () => {
     ['mark', { mark: 'added' }],
     ['strength', { strength: 'weak' }],
     ['dimming', { dimmed: true }],
-  ])('draws a line apart from its bundle when its %s changes, and in it again when it changes back', (_look, change) => {
-    const start: Seen = { canvas: shown([parallel('a'), parallel('b')]), laid: undefined };
-    const hook = renderHook((seen: Seen) => useDrawing(seen.canvas, WIDE, undefined, seen.laid, undefined, newPatience()), { initialProps: start });
-    const show = (edges: readonly CanvasEdge[]) => {
-      hook.rerender({ canvas: shown(edges), laid: hook.result.current.drawing });
-    };
+  ])(
+    'draws a line apart from its bundle when its %s changes, and in it again when it changes back',
+    (_look, change) => {
+      const start: Seen = { canvas: shown([parallel('a'), parallel('b')]), laid: undefined };
+      const hook = renderHook(
+        (seen: Seen) =>
+          useDrawing(seen.canvas, WIDE, undefined, seen.laid, undefined, newPatience()),
+        { initialProps: start },
+      );
+      const show = (edges: readonly CanvasEdge[]) => {
+        hook.rerender({ canvas: shown(edges), laid: hook.result.current.drawing });
+      };
 
-    const lines = () => hook.result.current.drawing!.layout.edges.map(({ id, route }) => `${id} x${String(route.path.count ?? 1)}`);
+      const lines = () =>
+        hook.result.current.drawing!.layout.edges.map(
+          ({ id, route }) => `${id} x${String(route.path.count ?? 1)}`,
+        );
 
-    show([parallel('a'), parallel('b')]);
-    expect(lines()).toEqual(['a x2']);
-    show([parallel('a'), parallel('b', change)]);
-    expect(lines()).toEqual(['a x1', 'b x1']);
-    show([parallel('a'), parallel('b')]);
-    expect(lines()).toEqual(['a x2']);
-  });
+      show([parallel('a'), parallel('b')]);
+      expect(lines()).toEqual(['a x2']);
+      show([parallel('a'), parallel('b', change)]);
+      expect(lines()).toEqual(['a x1', 'b x1']);
+      show([parallel('a'), parallel('b')]);
+      expect(lines()).toEqual(['a x2']);
+    },
+  );
 });
 
 describe('Re-arrange of a flow', () => {

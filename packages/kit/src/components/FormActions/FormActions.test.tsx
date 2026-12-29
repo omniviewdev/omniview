@@ -20,9 +20,20 @@ describe('FormActions', () => {
     const group = screen.getByRole('group');
     expect(group.hasAttribute('aria-label')).toBe(false);
     expect(group.hasAttribute('aria-labelledby')).toBe(false);
-    expect([...group.children].map((child) => child.textContent)).toEqual(['2 changes', 'Cancel', 'Save draft', 'Preview', 'Publish']);
+    expect([...group.children].map((child) => child.textContent)).toEqual([
+      '2 changes',
+      'Cancel',
+      'Save draft',
+      'Preview',
+      'Publish',
+    ]);
     const buttons = screen.getAllByRole('button');
-    expect(buttons.map((button) => button.textContent)).toEqual(['Cancel', 'Save draft', 'Preview', 'Publish']);
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Cancel',
+      'Save draft',
+      'Preview',
+      'Publish',
+    ]);
     for (const button of buttons) {
       expect(button.tagName).toBe('BUTTON');
       expect(button.getAttribute('tabindex')).toBe('0');
@@ -40,7 +51,11 @@ describe('FormActions', () => {
     const draft = vi.fn();
     const publish = vi.fn();
     render(
-      <FormActions cancel={{ label: 'Cancel', onSelect: cancel }} secondary={[{ label: 'Save draft', onSelect: draft }]} primary={{ label: 'Publish', onSelect: publish }} />,
+      <FormActions
+        cancel={{ label: 'Cancel', onSelect: cancel }}
+        secondary={[{ label: 'Save draft', onSelect: draft }]}
+        primary={{ label: 'Publish', onSelect: publish }}
+      />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(draft).toHaveBeenCalledTimes(1);
@@ -54,8 +69,13 @@ describe('FormActions', () => {
 
   it('keeps a command that is unavailable for a reason in the Tab order, does nothing, and says why', () => {
     const onSelect = vi.fn();
-    render(<FormActions primary={{ label: 'Create', onSelect, disabledReason: 'Enter a name first' }} />);
-    const button = screen.getByRole('button', { name: 'Create', description: 'Enter a name first' });
+    render(
+      <FormActions primary={{ label: 'Create', onSelect, disabledReason: 'Enter a name first' }} />,
+    );
+    const button = screen.getByRole('button', {
+      name: 'Create',
+      description: 'Enter a name first',
+    });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.getAttribute('tabindex')).toBe('0');
@@ -64,17 +84,30 @@ describe('FormActions', () => {
   });
 
   it('says that the primary is busy at once, and fills only the primary with the error role when the lane is a danger lane', () => {
-    render(<FormActions tone="danger" secondary={[{ label: 'Archive', onSelect: noop }]} primary={{ label: 'Remove', onSelect: noop, busy: true }} />);
+    render(
+      <FormActions
+        tone="danger"
+        secondary={[{ label: 'Archive', onSelect: noop }]}
+        primary={{ label: 'Remove', onSelect: noop, busy: true }}
+      />,
+    );
     const primary = screen.getByRole('button', { name: 'Remove' });
     expect(primary.getAttribute('aria-busy')).toBe('true');
     expect(primary).toHaveProperty('dataset.ovVariant', 'primary');
     expect(primary).toHaveProperty('dataset.ovTone', 'danger');
-    expect(screen.getByRole('button', { name: 'Archive' })).toHaveProperty('dataset.ovTone', 'neutral');
+    expect(screen.getByRole('button', { name: 'Archive' })).toHaveProperty(
+      'dataset.ovTone',
+      'neutral',
+    );
   });
 
   it('takes the focus on Cancel or on the primary when it mounts, and on nothing when it is not asked to', () => {
     const lane = (autoFocus?: 'cancel' | 'primary') => (
-      <FormActions autoFocus={autoFocus} cancel={{ label: 'Cancel', onSelect: noop }} primary={{ label: 'Remove', onSelect: noop }} />
+      <FormActions
+        autoFocus={autoFocus}
+        cancel={{ label: 'Cancel', onSelect: noop }}
+        primary={{ label: 'Remove', onSelect: noop }}
+      />
     );
     const none = render(lane());
     expect(document.activeElement).toBe(document.body);

@@ -87,7 +87,8 @@ describe('a change of state reaches the listeners (the runtime publishes every o
 
 describe('the bound (maxHeld)', () => {
   const MAX = 1000;
-  const lines = (feed: SyntheticFeed, from: number, count: number) => Array.from({ length: count }, (_, index) => feed.line(`line ${from + index}`));
+  const lines = (feed: SyntheticFeed, from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => feed.line(`line ${from + index}`));
 
   it('holds at most maxHeld lines while paused, however many the source produces, and drops the oldest', () => {
     const feed = new SyntheticFeed({ maxHeld: MAX });
@@ -104,7 +105,9 @@ describe('the bound (maxHeld)', () => {
     feed.resume();
     const batch = feed.read(10 * MAX);
     expect(batch.lines).toHaveLength(MAX);
-    expect(batch.lines.map((line) => line.text)).toEqual(Array.from({ length: MAX }, (_, index) => `line ${4 * MAX + index}`));
+    expect(batch.lines.map((line) => line.text)).toEqual(
+      Array.from({ length: MAX }, (_, index) => `line ${4 * MAX + index}`),
+    );
     expect(batch.dropped).toBe(4 * MAX);
     expect(batch.held).toBe(0);
   });
@@ -150,7 +153,17 @@ describe('the bound (maxHeld)', () => {
 
     feed.push(lines(feed, 17, 3));
     const rest = feed.read(100);
-    expect(rest.lines.map((line) => line.text)).toEqual(['line 11', 'line 12', 'line 13', 'line 14', 'line 15', 'line 16', 'line 17', 'line 18', 'line 19']);
+    expect(rest.lines.map((line) => line.text)).toEqual([
+      'line 11',
+      'line 12',
+      'line 13',
+      'line 14',
+      'line 15',
+      'line 16',
+      'line 17',
+      'line 18',
+      'line 19',
+    ]);
     expect(rest.dropped).toBe(0);
     expect(rest.held).toBe(0);
     expect(feed.stored()).toBeLessThanOrEqual(10);
@@ -187,19 +200,28 @@ describe('the bound (maxHeld)', () => {
   it('grows its storage as the backlog does, and keeps the order while it does', () => {
     const feed = new SyntheticFeed({ maxHeld: 100_000 });
     feed.push(lines(feed, 0, 10));
-    expect(feed.read(4).lines.map((line) => line.text)).toEqual(['line 0', 'line 1', 'line 2', 'line 3']);
+    expect(feed.read(4).lines.map((line) => line.text)).toEqual([
+      'line 0',
+      'line 1',
+      'line 2',
+      'line 3',
+    ]);
     // Six held with the oldest not at the start of the storage; then enough to grow it twice over.
     feed.push(lines(feed, 10, 5000));
     const all = feed.read(100_000).lines;
     expect(all).toHaveLength(5006);
-    expect(all.map((line) => line.text)).toEqual(Array.from({ length: 5006 }, (_, index) => `line ${index + 4}`));
+    expect(all.map((line) => line.text)).toEqual(
+      Array.from({ length: 5006 }, (_, index) => `line ${index + 4}`),
+    );
     expect(feed.stored()).toBeLessThan(100_000);
   });
 });
 
 describe('driving it', () => {
   it('makes `rate` lines a second between start() and stop(), and none after', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+    });
     try {
       const feed = new SyntheticFeed({ rate: 100 });
       feed.start();
@@ -234,7 +256,12 @@ describe('driving it', () => {
       // Six seconds pass before the first callback: 300,000 lines are due.
       now += 6000;
       ticks[0]?.();
-      expect(late.stats()).toEqual({ received: 300_000, dropped: 299_000, held: 1000, live: 300_000 });
+      expect(late.stats()).toEqual({
+        received: 300_000,
+        dropped: 299_000,
+        held: 1000,
+        live: 300_000,
+      });
       const batch = late.read(5000);
       expect(batch.dropped).toBe(299_000);
       expect(batch.lines).toHaveLength(1000);
@@ -244,7 +271,9 @@ describe('driving it', () => {
       // They are the lines a feed of its own seed makes first: no line that was not kept was made.
       const fresh = new SyntheticFeed({ rate: 0, maxHeld: 1000, seed: 3 });
       fresh.emit(1000);
-      expect(batch.lines.map((line) => line.text)).toEqual(fresh.read(5000).lines.map((line) => line.text));
+      expect(batch.lines.map((line) => line.text)).toEqual(
+        fresh.read(5000).lines.map((line) => line.text),
+      );
     } finally {
       vi.restoreAllMocks();
     }
@@ -255,7 +284,9 @@ describe('whenDrained: the example that must begin once the reader has what the 
   // A pause or a gap that an example shows has to come AFTER the view has read the lines before it. A fixed time does not say that when the view mounts late (the stage of the parts
   // page mounts an example when it comes near the screen), so the example waits for the read.
   it('calls back once, in a turn of its own after the first read that leaves nothing held, and not before', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+    });
     try {
       const feed = new SyntheticFeed();
       feed.push([feed.line('a'), feed.line('b'), feed.line('c')]);
@@ -283,7 +314,9 @@ describe('whenDrained: the example that must begin once the reader has what the 
   });
 
   it('is not met by a read of a paused feed, which returns nothing and leaves its lines held; and it can be cancelled, up to the turn it runs in', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+    });
     try {
       const feed = new SyntheticFeed();
       feed.pause();
@@ -331,11 +364,25 @@ describe('sources (L2)', () => {
     expect('sources' in feed.getSnapshot()).toBe(false);
   });
 
-  it('makes its lines in turn from the sources it is given, and lists them with their labels, as the runtime\'s stream lists what it has heard of', () => {
-    const feed = new SyntheticFeed({ sources: [{ id: 'item/app', label: 'app' }, 'item/worker', { id: 'item/audit' }] });
+  it("makes its lines in turn from the sources it is given, and lists them with their labels, as the runtime's stream lists what it has heard of", () => {
+    const feed = new SyntheticFeed({
+      sources: [{ id: 'item/app', label: 'app' }, 'item/worker', { id: 'item/audit' }],
+    });
     feed.emit(7);
-    expect(sourcesOf(feed)).toEqual(['item/app', 'item/worker', 'item/audit', 'item/app', 'item/worker', 'item/audit', 'item/app']);
-    expect(feed.getSnapshot().sources).toEqual([{ id: 'item/app', label: 'app' }, { id: 'item/worker' }, { id: 'item/audit' }]);
+    expect(sourcesOf(feed)).toEqual([
+      'item/app',
+      'item/worker',
+      'item/audit',
+      'item/app',
+      'item/worker',
+      'item/audit',
+      'item/app',
+    ]);
+    expect(feed.getSnapshot().sources).toEqual([
+      { id: 'item/app', label: 'app' },
+      { id: 'item/worker' },
+      { id: 'item/audit' },
+    ]);
   });
 
   it('makes the same text and levels whatever sources it has: the seed decides them, not the sources', () => {
@@ -343,7 +390,9 @@ describe('sources (L2)', () => {
     const several = new SyntheticFeed({ seed: 9, sources: ['a', 'b'] });
     plain.emit(40);
     several.emit(40);
-    expect(several.read(100).lines.map((line) => [line.text, line.level])).toEqual(plain.read(100).lines.map((line) => [line.text, line.level]));
+    expect(several.read(100).lines.map((line) => [line.text, line.level])).toEqual(
+      plain.read(100).lines.map((line) => [line.text, line.level]),
+    );
   });
 
   it('keeps the list of sources through a change of state, a pause and a resume, and gives a new status object for each', () => {
@@ -353,7 +402,12 @@ describe('sources (L2)', () => {
     feed.resume();
     feed.setState('failed', cause);
     expect(feed.getSnapshot().sources).toBe(listed);
-    expect(feed.getSnapshot()).toEqual({ state: 'failed', paused: false, cause, sources: [{ id: 'a' }, { id: 'b' }] });
+    expect(feed.getSnapshot()).toEqual({
+      state: 'failed',
+      paused: false,
+      cause,
+      sources: [{ id: 'a' }, { id: 'b' }],
+    });
   });
 
   it('names the source of a line it was told to write, and `source/main` (or its first source) for one it was not', () => {
@@ -379,8 +433,17 @@ describe('sources (L2)', () => {
   });
 
   it('declares the dimensions it is given in its status, beside the sources, and none when it is given none', () => {
-    const dimensions = [{ key: 'group', label: 'Group' }, { key: 'part', label: 'Part' }];
-    const feed = new SyntheticFeed({ sources: [{ id: 'a', labels: { group: 'g0', part: 'app' } }, { id: 'b', labels: { group: 'g0', part: 'sidecar' } }], dimensions });
+    const dimensions = [
+      { key: 'group', label: 'Group' },
+      { key: 'part', label: 'Part' },
+    ];
+    const feed = new SyntheticFeed({
+      sources: [
+        { id: 'a', labels: { group: 'g0', part: 'app' } },
+        { id: 'b', labels: { group: 'g0', part: 'sidecar' } },
+      ],
+      dimensions,
+    });
     expect(feed.getSnapshot().dimensions).toEqual(dimensions);
     // The declaration stays through a change of state and a new listing, as the sources do.
     feed.pause();
@@ -406,12 +469,17 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
     return feed.read(count * 2).lines;
   };
 
-  const bySeq = (lines: readonly LogFeedLine[]) => [...lines].sort((first, second) => first.seq - second.seq);
+  const bySeq = (lines: readonly LogFeedLine[]) =>
+    [...lines].sort((first, second) => first.seq - second.seq);
 
   it('writes a line at the instant of the clock and one ms after the line before it, in the order it accepts them, when it has neither skew nor jitter', () => {
     const lines = accepted({}, 12);
-    expect(lines.map((line) => line.seq)).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
-    expect(lines.map((line) => Date.parse(line.timestamp))).toEqual(Array.from({ length: 12 }, (_, index) => BASE + index));
+    expect(lines.map((line) => line.seq)).toEqual(
+      Array.from({ length: 12 }, (_, index) => index + 1),
+    );
+    expect(lines.map((line) => Date.parse(line.timestamp))).toEqual(
+      Array.from({ length: 12 }, (_, index) => BASE + index),
+    );
   });
 
   it('gives each source a clock of its own with a skew: one offset within the skew that every line of the source carries, and the sources are not all alike', () => {
@@ -421,7 +489,12 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
     skewed.forEach((line, index) => {
       const was = plain[index];
       expect(line.seq).toBe(was?.seq);
-      offsets.set(line.source, (offsets.get(line.source) ?? new Set()).add(Date.parse(line.timestamp) - Date.parse(was?.timestamp ?? '')));
+      offsets.set(
+        line.source,
+        (offsets.get(line.source) ?? new Set()).add(
+          Date.parse(line.timestamp) - Date.parse(was?.timestamp ?? ''),
+        ),
+      );
     });
 
     expect([...offsets.keys()].sort()).toEqual(IDS);
@@ -438,7 +511,9 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
     const lines = accepted({ jitter: 50 }, 300);
     expect(lines).toHaveLength(300);
     // Some line comes after a line that was written after it.
-    expect(lines.some((line, index) => index > 0 && line.seq < (lines[index - 1]?.seq ?? 0))).toBe(true);
+    expect(lines.some((line, index) => index > 0 && line.seq < (lines[index - 1]?.seq ?? 0))).toBe(
+      true,
+    );
     for (const id of IDS) {
       const mine = lines.filter((line) => line.source === id).map((line) => line.seq);
       expect(mine).toEqual([...mine].sort((first, second) => first - second));
@@ -457,8 +532,12 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
 
   it('makes the same disorder for the same seed, and the same text and levels with it as without it', () => {
     const options = { jitter: 40, skew: 60 };
-    expect(accepted(options, 90).map((line) => line.seq)).toEqual(accepted(options, 90).map((line) => line.seq));
-    expect(bySeq(accepted(options, 90)).map((line) => [line.text, line.level])).toEqual(accepted({}, 90).map((line) => [line.text, line.level]));
+    expect(accepted(options, 90).map((line) => line.seq)).toEqual(
+      accepted(options, 90).map((line) => line.seq),
+    );
+    expect(bySeq(accepted(options, 90)).map((line) => [line.text, line.level])).toEqual(
+      accepted({}, 90).map((line) => [line.text, line.level]),
+    );
   });
 
   it('keeps the lines that are still on their way when it stops making them, and accepts them in a later emit, or all at once when it lands', () => {
@@ -477,9 +556,17 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
   // writes in the order of its own clock is the premise of everything the view does with several (a line is never moved before the line before it in its source). That is also what makes a jitter of 100 ms mean 100 ms
   // of the real clock, which the hold of the view is measured in.
   it('writes the lines of a running source on the real clock when it has disorder: the time of each source only goes forward, and 4,000 lines a second span a second', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+    });
     try {
-      const feed = new SyntheticFeed({ rate: 4000, sources: IDS, jitter: 100, skew: 50, maxHeld: 100_000 });
+      const feed = new SyntheticFeed({
+        rate: 4000,
+        sources: IDS,
+        jitter: 100,
+        skew: 50,
+        maxHeld: 100_000,
+      });
       feed.start();
       vi.advanceTimersByTime(1000);
       feed.stop();
@@ -492,7 +579,9 @@ describe('disorder: skew and jitter (LOGS-MS 4.2)', () => {
       expect(Math.max(...instants) - Math.min(...instants)).toBeLessThanOrEqual(1200);
       for (const id of IDS) {
         const mine = lines.filter((line) => line.source === id);
-        expect(mine.map((line) => line.seq)).toEqual(mine.map((line) => line.seq).sort((first, second) => first - second));
+        expect(mine.map((line) => line.seq)).toEqual(
+          mine.map((line) => line.seq).sort((first, second) => first - second),
+        );
         const clock = mine.map((line) => Date.parse(line.timestamp));
         expect(clock).toEqual([...clock].sort((first, second) => first - second));
       }

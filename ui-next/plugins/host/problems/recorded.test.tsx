@@ -23,7 +23,14 @@ async function draw(recorded: unknown, connecting: HostProblems['connecting'] = 
     onChange: () => () => undefined,
     findings: async () => new Promise(() => undefined),
   };
-  const problems = createProblemsList(createHostProblems(api, (plugin) => plugin, (_plugin, id) => NAMES[id], connecting));
+  const problems = createProblemsList(
+    createHostProblems(
+      api,
+      (plugin) => plugin,
+      (_plugin, id) => NAMES[id],
+      connecting,
+    ),
+  );
   render(
     <MenuHost>
       <ProblemsBody problems={problems} open={vi.fn()} details={() => null} />
@@ -31,12 +38,12 @@ async function draw(recorded: unknown, connecting: HostProblems['connecting'] = 
   );
 }
 
-describe('the Problems tool over the host\'s recorded answers', () => {
+describe("the Problems tool over the host's recorded answers", () => {
   it('says which connection it checks while the checks of it have not first answered, over what could not be evaluated', async () => {
     await draw(checking);
     expect(await screen.findByText('Checking staging-eu')).toBeTruthy();
     // What waits is not something that could not be evaluated; what was refused is.
-    expect(screen.getByText('Couldn\'t evaluate (1)')).toBeTruthy();
+    expect(screen.getByText("Couldn't evaluate (1)")).toBeTruthy();
     expect(screen.queryByText(/\(waiting\)/)).toBeNull();
     expect(screen.queryByText('No problems found')).toBeNull();
   });

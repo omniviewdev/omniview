@@ -1044,40 +1044,26 @@ const (
 	SpanBindingThemeClone                                            = "binding.theme.clone"
 	SpanBindingThemeReceiptRead                                      = "binding.theme.receipt_read"
 	SpanBindingThemeRecordsWait                                      = "binding.theme.records_wait"
-	SpanExecAttachSession                                            = "exec.attach_session"
-	SpanExecAttachTerminal                                           = "exec.attach_terminal"
 	SpanExecChannelTerminalBusy                                      = "exec.channel_terminal_busy"
 	SpanExecChannelTerminalCommands                                  = "exec.channel_terminal_commands"
 	SpanExecChannelTerminalCwd                                       = "exec.channel_terminal_cwd"
 	SpanExecChannelTerminalResolveLink                               = "exec.channel_terminal_resolve_link"
 	SpanExecChannelTerminalRevealFile                                = "exec.channel_terminal_reveal_file"
 	SpanExecCloseChannelTerminal                                     = "exec.close_channel_terminal"
-	SpanExecCloseSession                                             = "exec.close_session"
-	SpanExecCreateSession                                            = "exec.create_session"
 	SpanExecCreateTerminal                                           = "exec.create_terminal"
-	SpanExecDetachSession                                            = "exec.detach_session"
-	SpanExecDetachTerminal                                           = "exec.detach_terminal"
 	SpanExecDismissChannelTerminal                                   = "exec.dismiss_channel_terminal"
-	SpanExecGetCwd                                                   = "exec.get_cwd"
 	SpanExecGetHandler                                               = "exec.get_handler"
 	SpanExecGetHandlers                                              = "exec.get_handlers"
 	SpanExecGetNativeTerminalApplications                            = "exec.get_native_terminal_applications"
 	SpanExecGetNativeTerminalSupport                                 = "exec.get_native_terminal_support"
 	SpanExecGetPluginHandlers                                        = "exec.get_plugin_handlers"
-	SpanExecGetSession                                               = "exec.get_session"
 	SpanExecHasPlugin                                                = "exec.has_plugin"
-	SpanExecIsBusy                                                   = "exec.is_busy"
 	SpanExecListPlugins                                              = "exec.list_plugins"
-	SpanExecListSessions                                             = "exec.list_sessions"
 	SpanExecOnPluginDestroy                                          = "exec.on_plugin_destroy"
 	SpanExecOnPluginInit                                             = "exec.on_plugin_init"
 	SpanExecOnPluginStart                                            = "exec.on_plugin_start"
 	SpanExecOnPluginStop                                             = "exec.on_plugin_stop"
 	SpanExecOpenNativeSession                                        = "exec.open_native_session"
-	SpanExecResizeSession                                            = "exec.resize_session"
-	SpanExecResizeTerminal                                           = "exec.resize_terminal"
-	SpanExecWriteSession                                             = "exec.write_session"
-	SpanExecWriteTerminal                                            = "exec.write_terminal"
 	SpanExtensionConfirmCommand                                      = "extension.confirm_command"
 	SpanFrontendConnectionReadiness                                  = "frontend.connection.readiness"
 	SpanFrontendErrorBoundary                                        = "frontend.error.boundary"
@@ -1342,10 +1328,8 @@ const (
 	SpanPluginUnlinkDev                                              = "plugin.unlink_dev"
 	SpanPluginUnload                                                 = "plugin.unload"
 	SpanRegistryDownloadPlugin                                       = "registry.download_plugin"
-	SpanRegistryGetPluginDownloadStats                               = "registry.get_plugin_download_stats"
 	SpanRegistryGetPluginReadme                                      = "registry.get_plugin_readme"
 	SpanRegistryGetPluginReviews                                     = "registry.get_plugin_reviews"
-	SpanRegistryGetPluginVersions                                    = "registry.get_plugin_versions"
 	SpanRegistryHTTP                                                 = "registry.http"
 	SpanRegistryListPlugins                                          = "registry.list_plugins"
 	SpanRegistrySearchPlugins                                        = "registry.search_plugins"
@@ -1472,40 +1456,26 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanBindingThemeClone:                                            {AttrPyroscopeProfileID},
 	SpanBindingThemeReceiptRead:                                      {AttrPyroscopeProfileID},
 	SpanBindingThemeRecordsWait:                                      {AttrPyroscopeProfileID},
-	SpanExecAttachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecAttachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExecChannelTerminalBusy:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecChannelTerminalCommands:                                  {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecChannelTerminalCwd:                                       {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecChannelTerminalResolveLink:                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecChannelTerminalRevealFile:                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecCloseChannelTerminal:                                     {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
-	SpanExecCloseSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecCreateSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExecCreateTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecDetachSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecDetachTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExecDismissChannelTerminal:                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
-	SpanExecGetCwd:                                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExecGetHandler:                                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
 	SpanExecGetHandlers:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecGetNativeTerminalApplications:                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecGetNativeTerminalSupport:                                 {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecGetPluginHandlers:                                        {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanExecGetSession:                                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExecHasPlugin:                                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanExecIsBusy:                                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExecListPlugins:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
-	SpanExecListSessions:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanExecOnPluginDestroy:                                          {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanExecOnPluginInit:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanExecOnPluginStart:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanExecOnPluginStop:                                             {AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanExecOpenNativeSession:                                        {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanExecResizeSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecResizeTerminal:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecWriteSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanExecWriteTerminal:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
 	SpanExtensionConfirmCommand:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanFrontendConnectionReadiness:                                  {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake, AttrTransition},
 	SpanFrontendErrorBoundary:                                        {AttrBoundary, AttrPluginIDSnake},
@@ -1770,10 +1740,8 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanPluginUnlinkDev:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanPluginUnload:                                                 {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryDownloadPlugin:                                       {AttrBytes, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrVersion},
-	SpanRegistryGetPluginDownloadStats:                               {AttrDays, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryGetPluginReadme:                                      {AttrBytes, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryGetPluginReviews:                                     {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPage, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanRegistryGetPluginVersions:                                    {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryHTTP:                                                 {AttrArtifact, AttrErrorType, AttrErrorClassSnake, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanRegistryListPlugins:                                          {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanRegistrySearchPlugins:                                        {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrHasCategory, AttrHasQuery, AttrHasSort, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},

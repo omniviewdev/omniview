@@ -94,8 +94,8 @@ func (m *Manager) observeUI(ctx context.Context, status *Status, marker string) 
 		if capture.Err() != nil || entry.WindowName == "" || entry.RegisteredAt.IsZero() {
 			break
 		}
-		response, err := client.Call(capture, "documents.inspect", devcontrol.ExtensionParams{
-			WindowName: entry.WindowName, TimeoutMS: documentTimeoutMS, Options: extensiondiagnostics.Options{Query: marker, IncludeSensitive: false, PluginID: "", PointID: "", IssuesOnly: false, ResourceKey: ""},
+		response, err := client.Call(capture, "documents.inspect", devcontrol.DocumentParams{
+			WindowName: entry.WindowName, TimeoutMS: documentTimeoutMS, Query: marker,
 		})
 		if err != nil {
 			continue

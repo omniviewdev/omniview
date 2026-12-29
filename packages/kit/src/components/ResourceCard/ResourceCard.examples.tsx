@@ -31,14 +31,26 @@ const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
 const TARGET: PageLinkTarget = { page: 'connection', params: { id: 'connection-a' } };
 
-function Frame({ children, narrow = false }: { readonly children: ReactNode; readonly narrow?: boolean }) {
+function Frame({
+  children,
+  narrow = false,
+}: {
+  readonly children: ReactNode;
+  readonly narrow?: boolean;
+}) {
   return <div className={narrow ? styles.narrow : styles.frame}>{children}</div>;
 }
 
 /** The identity, one muted line and three facts: a card that has nothing to do. */
 export const Plain = () => (
   <Frame>
-    <ResourceCard title="Connection A" lead={<KindTile icon="server" />} status={<Status role="healthy">Connected</Status>} meta="production" metrics={METRICS} />
+    <ResourceCard
+      title="Connection A"
+      lead={<KindTile icon="server" />}
+      status={<Status role="healthy">Connected</Status>}
+      meta="production"
+      metrics={METRICS}
+    />
   </Frame>
 );
 
@@ -117,8 +129,14 @@ export const MissingMetric = () => (
       meta="development"
       metrics={[
         { label: 'Platform', value: 'Generic' },
-        { label: 'Region', value: <MissingValue name="Not set" reason="No region is configured." /> },
-        { label: 'Version', value: <MissingValue name="Not loaded" reason="Connect to see the version." /> },
+        {
+          label: 'Region',
+          value: <MissingValue name="Not set" reason="No region is configured." />,
+        },
+        {
+          label: 'Version',
+          value: <MissingValue name="Not loaded" reason="Connect to see the version." />,
+        },
       ]}
     />
   </Frame>
@@ -127,7 +145,12 @@ export const MissingMetric = () => (
 /** Without a lead the title starts at the card's edge, and the muted line under it with it. */
 export const NoLead = () => (
   <Frame>
-    <ResourceCard title="Connection E" status={<Status role="running">Running</Status>} meta="testing" metrics={METRICS} />
+    <ResourceCard
+      title="Connection E"
+      status={<Status role="running">Running</Status>}
+      meta="testing"
+      metrics={METRICS}
+    />
   </Frame>
 );
 
@@ -148,23 +171,23 @@ export const WithMenu = () => {
     key === undefined
       ? []
       : [
-        {
-          kind: 'action',
-          id: 'open',
-          label: 'Open',
-          onSelect: () => {
-            setLast(`Open ${key}`);
+          {
+            kind: 'action',
+            id: 'open',
+            label: 'Open',
+            onSelect: () => {
+              setLast(`Open ${key}`);
+            },
           },
-        },
-        {
-          kind: 'action',
-          id: 'copy',
-          label: 'Copy identifier',
-          onSelect: () => {
-            setLast(`Copy identifier of ${key}`);
+          {
+            kind: 'action',
+            id: 'copy',
+            label: 'Copy identifier',
+            onSelect: () => {
+              setLast(`Copy identifier of ${key}`);
+            },
           },
-        },
-      ],
+        ],
   );
 
   return (
@@ -182,7 +205,12 @@ export const WithMenu = () => {
             actions={
               <>
                 <Button>Open</Button>
-                <IconButton {...menuTrigger(menu, 'connection-a')} variant="ghost" icon="ellipsis" label="Actions for Connection A" />
+                <IconButton
+                  {...menuTrigger(menu, 'connection-a')}
+                  variant="ghost"
+                  icon="ellipsis"
+                  label="Actions for Connection A"
+                />
               </>
             }
           />

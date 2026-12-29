@@ -5,19 +5,58 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liveSurface, useAppearanceCapabilities, useThemePreview, WindowAppearance, type AppearanceSource } from './appearance';
-import { useLivePreview, type LivePreview, type PreviewChannel, type PreviewMessage } from './livePreview';
+import {
+  liveSurface,
+  useAppearanceCapabilities,
+  useThemePreview,
+  WindowAppearance,
+  type AppearanceSource,
+} from './appearance';
+import {
+  useLivePreview,
+  type LivePreview,
+  type PreviewChannel,
+  type PreviewMessage,
+} from './livePreview';
 import { useRegistryThemePreview } from './registryThemePreview';
 import { mount, settle, teardown } from './shell/settings/testing';
 import type { ThemeCatalogRead, ThemeCatalogSource } from './themeCatalog';
 
 const root = document.documentElement;
 
-function snapshot(revision: number, preferences: Partial<AppearanceSnapshot['preferences']> = {}, material: Partial<AppearanceSnapshot['material']> = {}): AppearanceSnapshot {
+function snapshot(
+  revision: number,
+  preferences: Partial<AppearanceSnapshot['preferences']> = {},
+  material: Partial<AppearanceSnapshot['material']> = {},
+): AppearanceSnapshot {
   return {
     revision,
-    preferences: { windowMaterial: 'glass', glassStyle: 'clear', chromeOpacity: 62, contentOpacity: 94, menuOpacity: 90, sheetOpacity: 96, theme: 'light', themeMode: 'fixed', themeDark: 'void', themeLight: 'light', density: 'compact', reduceTransparency: false, textSize: '110', motion: 'system', tabLabels: 'full', ...preferences },
-    material: { effective: 'in-page', glass: false, translucent: true, forcedOpaque: false, reason: 'unsupported', ...material },
+    preferences: {
+      windowMaterial: 'glass',
+      glassStyle: 'clear',
+      chromeOpacity: 62,
+      contentOpacity: 94,
+      menuOpacity: 90,
+      sheetOpacity: 96,
+      theme: 'light',
+      themeMode: 'fixed',
+      themeDark: 'void',
+      themeLight: 'light',
+      density: 'compact',
+      reduceTransparency: false,
+      textSize: '110',
+      motion: 'system',
+      tabLabels: 'full',
+      ...preferences,
+    },
+    material: {
+      effective: 'in-page',
+      glass: false,
+      translucent: true,
+      forcedOpaque: false,
+      reason: 'unsupported',
+      ...material,
+    },
   };
 }
 
@@ -40,13 +79,24 @@ function client() {
       };
     },
   };
-  return { source, read, change: (revision: number) => changed?.(revision), reconnect: () => reconnected?.() };
+  return {
+    source,
+    read,
+    change: (revision: number) => changed?.(revision),
+    reconnect: () => reconnected?.(),
+  };
 }
 
 function mediaControls() {
   const lists = new Map<string, MediaQueryList & { matches: boolean }>();
   vi.spyOn(window, 'matchMedia').mockImplementation((media) => {
-    const list = Object.assign(new EventTarget(), { media, matches: false, onchange: null, addListener: vi.fn(), removeListener: vi.fn() });
+    const list = Object.assign(new EventTarget(), {
+      media,
+      matches: false,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    });
     lists.set(media, list);
     return list;
   });
@@ -62,7 +112,9 @@ function mediaControls() {
 function Consumer() {
   const { activeTheme } = useTheme();
   const { glass, forcedOpaque } = useAppearanceCapabilities();
-  return <output>{`${activeTheme.id}:${glass ? 'glass' : 'no-glass'}:${forcedOpaque ? 'forced' : 'normal'}`}</output>;
+  return (
+    <output>{`${activeTheme.id}:${glass ? 'glass' : 'no-glass'}:${forcedOpaque ? 'forced' : 'normal'}`}</output>
+  );
 }
 
 afterEach(() => {
@@ -114,7 +166,11 @@ describe('live preview of a surface percentage', () => {
     fx.read.mockResolvedValue(snapshot(1));
     const clock = frames();
     const sink: { current: LivePreview | undefined } = { current: undefined };
-    const mounted = render(<WindowAppearance source={fx.source}><SinkProbe into={sink} /></WindowAppearance>);
+    const mounted = render(
+      <WindowAppearance source={fx.source}>
+        <SinkProbe into={sink} />
+      </WindowAppearance>,
+    );
     await waitFor(() => {
       expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
     });
@@ -137,7 +193,12 @@ describe('live preview of a surface percentage', () => {
 
   it('declares which settings preview: the four percentages, nothing else', async () => {
     const { clock, live } = await mountWithSink();
-    for (const setting of ['appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity']) {
+    for (const setting of [
+      'appearance.chromeOpacity',
+      'appearance.contentOpacity',
+      'appearance.menuOpacity',
+      'appearance.sheetOpacity',
+    ]) {
       expect(live.supports(setting)).toBe(true);
     }
 
@@ -190,17 +251,20 @@ describe('live preview of a surface percentage', () => {
     expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
   });
 
-  it.each(['saved', 'failed'] as const)('ignores an earlier gesture that settles "%s" while a later one is under the thumb', async (outcome) => {
-    const { clock, live } = await mountWithSink();
-    live.preview('appearance.chromeOpacity', 30);
-    const first = live.commit('appearance.chromeOpacity')!;
-    live.preview('appearance.chromeOpacity', 45);
-    await act(async () => {
-      live.release(first, outcome);
-    });
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '45');
-  });
+  it.each(['saved', 'failed'] as const)(
+    'ignores an earlier gesture that settles "%s" while a later one is under the thumb',
+    async (outcome) => {
+      const { clock, live } = await mountWithSink();
+      live.preview('appearance.chromeOpacity', 30);
+      const first = live.commit('appearance.chromeOpacity')!;
+      live.preview('appearance.chromeOpacity', 45);
+      await act(async () => {
+        live.release(first, outcome);
+      });
+      clock.run();
+      expect(root).toHaveAttribute('data-ov-chrome-opacity', '45');
+    },
+  );
 
   it('renders nothing for a preview', async () => {
     const fx = client();
@@ -208,7 +272,14 @@ describe('live preview of a surface percentage', () => {
     const clock = frames();
     const commits = vi.fn();
     const sink: { current: LivePreview | undefined } = { current: undefined };
-    render(<WindowAppearance source={fx.source}><Profiler id="shell" onRender={commits}><SinkProbe into={sink} /><Consumer /></Profiler></WindowAppearance>);
+    render(
+      <WindowAppearance source={fx.source}>
+        <Profiler id="shell" onRender={commits}>
+          <SinkProbe into={sink} />
+          <Consumer />
+        </Profiler>
+      </WindowAppearance>,
+    );
     await screen.findByText('light:no-glass:normal');
     const before = commits.mock.calls.length;
     sink.current!.preview('appearance.chromeOpacity', 10);
@@ -219,7 +290,13 @@ describe('live preview of a surface percentage', () => {
   });
 
   it('does not preview a row of the table that has no `live`', () => {
-    const rows = [{ setting: 'appearance.menuOpacity', preference: 'menuOpacity', attribute: 'data-ov-menu-opacity' }] as const;
+    const rows = [
+      {
+        setting: 'appearance.menuOpacity',
+        preference: 'menuOpacity',
+        attribute: 'data-ov-menu-opacity',
+      },
+    ] as const;
     expect(liveSurface('appearance.menuOpacity', rows)).toBeUndefined();
     expect(liveSurface('appearance.menuOpacity')).toBeDefined();
   });
@@ -265,14 +342,22 @@ describe('a preview in another window of the app', () => {
     const bus = channel();
     const receiver = client();
     receiver.read.mockResolvedValue(snapshot(1));
-    render(<WindowAppearance source={{ ...receiver.source, previews: bus.previews }}>{null}</WindowAppearance>);
+    render(
+      <WindowAppearance source={{ ...receiver.source, previews: bus.previews }}>
+        {null}
+      </WindowAppearance>,
+    );
     await waitFor(() => {
       expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
     });
     const sender = client();
     sender.read.mockReturnValue(new Promise(() => undefined));
     const sink: { current: LivePreview | undefined } = { current: undefined };
-    const mounted = render(<WindowAppearance source={{ ...sender.source, previews: bus.previews }}><SinkProbe into={sink} /></WindowAppearance>);
+    const mounted = render(
+      <WindowAppearance source={{ ...sender.source, previews: bus.previews }}>
+        <SinkProbe into={sink} />
+      </WindowAppearance>,
+    );
     const step = () => {
       // The sender's frame sends; the receiver's frame paints.
       clock.run();
@@ -324,26 +409,34 @@ describe('a preview in another window of the app', () => {
     expect(root).toHaveAttribute('data-ov-menu-opacity', '31');
   });
 
-  it.each(['is closed', 'reloads or closes its page'])('drops the hold when the sending window %s mid-drag', async (how) => {
-    const { step, live, mounted } = await twoWindows();
-    live.preview('appearance.sheetOpacity', 30);
-    step();
-    if (how === 'is closed') {
-      mounted.unmount();
-    } else {
-      act(() => {
-        window.dispatchEvent(new Event('pagehide'));
-      });
-    }
+  it.each(['is closed', 'reloads or closes its page'])(
+    'drops the hold when the sending window %s mid-drag',
+    async (how) => {
+      const { step, live, mounted } = await twoWindows();
+      live.preview('appearance.sheetOpacity', 30);
+      step();
+      if (how === 'is closed') {
+        mounted.unmount();
+      } else {
+        act(() => {
+          window.dispatchEvent(new Event('pagehide'));
+        });
+      }
 
-    step();
-    expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
-  });
+      step();
+      expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
+    },
+  );
 
   it('drops the hold of a sender that died silently when this window gets the focus', async () => {
     const { bus, clock } = await twoWindows();
     act(() => {
-      bus.previews.send({ from: 'gone', seq: 1, setting: 'appearance.sheetOpacity', hold: { value: 30, state: 'open' } });
+      bus.previews.send({
+        from: 'gone',
+        seq: 1,
+        setting: 'appearance.sheetOpacity',
+        hold: { value: 30, state: 'open' },
+      });
     });
     clock.run();
     expect(root).toHaveAttribute('data-ov-sheet-opacity', '30');
@@ -358,7 +451,12 @@ describe('a preview in another window of the app', () => {
     const { bus, clock } = await twoWindows();
     act(() => {
       bus.previews.send({ from: 'other', seq: 2, setting: 'appearance.sheetOpacity', hold: null });
-      bus.previews.send({ from: 'other', seq: 1, setting: 'appearance.sheetOpacity', hold: { value: 30, state: 'open' } });
+      bus.previews.send({
+        from: 'other',
+        seq: 1,
+        setting: 'appearance.sheetOpacity',
+        hold: { value: 30, state: 'open' },
+      });
       bus.previews.send({ setting: 'appearance.sheetOpacity' } as unknown as PreviewMessage);
     });
     clock.run();
@@ -373,7 +471,8 @@ describe('a drag in Settings over the real reader', () => {
   });
 
   const pointer = { button: 0, isPrimary: true, pointerId: 4 };
-  const input = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Window frame opacity' });
+  const input = () =>
+    screen.getByRole<HTMLInputElement>('slider', { name: 'Window frame opacity' });
   const move = (value: number) => fireEvent.input(input(), { target: { value: String(value) } });
   const painted = () => root.getAttribute('data-ov-chrome-opacity');
 
@@ -403,53 +502,59 @@ describe('a drag in Settings over the real reader', () => {
     return { fx, clock, m, elsewhere };
   }
 
-  it.each(['returns to the start and releases', 'presses Escape'])('shows the value saved elsewhere mid-drag when the person %s', async (how) => {
-    const { clock, m, elsewhere } = await open();
-    fireEvent.pointerDown(input(), pointer);
-    move(30);
-    await elsewhere(40);
-    clock.run();
-    expect(painted()).toBe('30');
-    if (how === 'presses Escape') {
-      fireEvent.keyDown(input(), { key: 'Escape' });
-    } else {
-      move(62);
-    }
-
-    fireEvent.pointerUp(input(), pointer);
-    clock.run();
-    expect(painted()).toBe('40');
-    expect(input().valueAsNumber).toBe(40);
-    expect(m.host.calls.commit).toEqual([]);
-  });
-
-  it.each([true, false])('keeps the second drag under the thumb when the first save settles (took: %s)', async (took) => {
-    const { fx, clock, m } = await open();
-    const first = Promise.withResolvers<void>();
-    const answer = m.host.client.commit.bind(m.host.client);
-    vi.spyOn(m.host.client, 'commit').mockImplementationOnce(async (...args) => {
-      await first.promise;
-      return answer(...args);
-    });
-    fireEvent.pointerDown(input(), pointer);
-    move(30);
-    fireEvent.pointerUp(input(), pointer);
-    fireEvent.pointerDown(input(), pointer);
-    move(45);
-    clock.run();
-    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: took ? 30 : 62 }));
-    await act(async () => {
-      if (took) {
-        first.resolve();
+  it.each(['returns to the start and releases', 'presses Escape'])(
+    'shows the value saved elsewhere mid-drag when the person %s',
+    async (how) => {
+      const { clock, m, elsewhere } = await open();
+      fireEvent.pointerDown(input(), pointer);
+      move(30);
+      await elsewhere(40);
+      clock.run();
+      expect(painted()).toBe('30');
+      if (how === 'presses Escape') {
+        fireEvent.keyDown(input(), { key: 'Escape' });
       } else {
-        first.reject(new Error('disk unavailable'));
+        move(62);
       }
-    });
-    await settle(m.clock);
-    clock.run();
-    expect(painted()).toBe('45');
-    fireEvent.keyDown(input(), { key: 'Escape' });
-  });
+
+      fireEvent.pointerUp(input(), pointer);
+      clock.run();
+      expect(painted()).toBe('40');
+      expect(input().valueAsNumber).toBe(40);
+      expect(m.host.calls.commit).toEqual([]);
+    },
+  );
+
+  it.each([true, false])(
+    'keeps the second drag under the thumb when the first save settles (took: %s)',
+    async (took) => {
+      const { fx, clock, m } = await open();
+      const first = Promise.withResolvers<void>();
+      const answer = m.host.client.commit.bind(m.host.client);
+      vi.spyOn(m.host.client, 'commit').mockImplementationOnce(async (...args) => {
+        await first.promise;
+        return answer(...args);
+      });
+      fireEvent.pointerDown(input(), pointer);
+      move(30);
+      fireEvent.pointerUp(input(), pointer);
+      fireEvent.pointerDown(input(), pointer);
+      move(45);
+      clock.run();
+      fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: took ? 30 : 62 }));
+      await act(async () => {
+        if (took) {
+          first.resolve();
+        } else {
+          first.reject(new Error('disk unavailable'));
+        }
+      });
+      await settle(m.clock);
+      clock.run();
+      expect(painted()).toBe('45');
+      fireEvent.keyDown(input(), { key: 'Escape' });
+    },
+  );
 
   it('gives the saved value back when the row goes mid-drag', async () => {
     const { clock, m } = await open();
@@ -493,44 +598,106 @@ describe('committed window appearance', () => {
       }
     }
     vi.stubGlobal('CSSStyleSheet', Sheet);
-    Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
+    Object.defineProperty(document, 'adoptedStyleSheets', {
+      configurable: true,
+      writable: true,
+      value: [],
+    });
     try {
       const fx = client();
       const id = 'plugin:test-pack/ice/night';
-      const variant = { id: 'night', name: 'Night', scheme: 'dark', extends: 'builtin:void', colors: {
-        accent: '{palette.ice}', 'focus-ring': '#81A1C1', link: '#88C0D0', 'bg-island': '#141E2880',
-        'border-control': '#808A98', 'fg-secondary': '#98A4B0', 'status-error-tint': '#22161D', 'status-info-tint': '#17242C',
-      } } as const;
-      const family = { schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice', palette: { ice: '#486884' }, variants: [variant] } as const satisfies CompileThemeFamily;
-      const owner = { ownerID: 'test-pack', lifetime: 'installed', revision: 'initial', families: [family], variantLifetimes: { [id]: 'night-installed' } };
-      const other = { ownerID: 'other', lifetime: 'other-life', revision: 'other-added', families: [family] };
-      const reply = (revision: string, owners: ThemeCatalogRead['owners']): ThemeCatalogRead => ({ revision, owners });
+      const variant = {
+        id: 'night',
+        name: 'Night',
+        scheme: 'dark',
+        extends: 'builtin:void',
+        colors: {
+          accent: '{palette.ice}',
+          'focus-ring': '#81A1C1',
+          link: '#88C0D0',
+          'bg-island': '#141E2880',
+          'border-control': '#808A98',
+          'fg-secondary': '#98A4B0',
+          'status-error-tint': '#22161D',
+          'status-info-tint': '#17242C',
+        },
+      } as const;
+      const family = {
+        schema: 'omniview.theme/v1',
+        contract: 3,
+        id: 'ice',
+        name: 'Ice',
+        palette: { ice: '#486884' },
+        variants: [variant],
+      } as const satisfies CompileThemeFamily;
+      const owner = {
+        ownerID: 'test-pack',
+        lifetime: 'installed',
+        revision: 'initial',
+        families: [family],
+        variantLifetimes: { [id]: 'night-installed' },
+      };
+      const other = {
+        ownerID: 'other',
+        lifetime: 'other-life',
+        revision: 'other-added',
+        families: [family],
+      };
+      const reply = (revision: string, owners: ThemeCatalogRead['owners']): ThemeCatalogRead => ({
+        revision,
+        owners,
+      });
       const stale = Promise.withResolvers<ThemeCatalogRead>();
-      const read = vi.fn<ThemeCatalogSource['read']>().mockResolvedValueOnce(reply('initial', [owner]));
+      const read = vi
+        .fn<ThemeCatalogSource['read']>()
+        .mockResolvedValueOnce(reply('initial', [owner]));
       const report = vi.fn();
-      const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
-      const writeCache = vi.fn<NonNullable<ThemeCatalogSource['writeCache']>>().mockResolvedValue(undefined);
-      const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
+      const confirm = vi
+        .fn<NonNullable<ThemeCatalogSource['confirm']>>()
+        .mockResolvedValue(undefined);
+      const writeCache = vi
+        .fn<NonNullable<ThemeCatalogSource['writeCache']>>()
+        .mockResolvedValue(undefined);
+      const dropCache = vi
+        .fn<NonNullable<ThemeCatalogSource['dropCache']>>()
+        .mockResolvedValue(undefined);
       let refresh: (() => void) | undefined;
       fx.read.mockResolvedValue(snapshot(1, { theme: id }));
       const mounted = render(
-        <WindowAppearance source={fx.source} themeSource={{ read, report, confirm, writeCache, dropCache, changed: listener => {
-          refresh = listener;
-          return () => {
-            refresh = undefined;
-          };
-        } }}>
+        <WindowAppearance
+          source={fx.source}
+          themeSource={{
+            read,
+            report,
+            confirm,
+            writeCache,
+            dropCache,
+            changed: (listener) => {
+              refresh = listener;
+              return () => {
+                refresh = undefined;
+              };
+            },
+          }}
+        >
           <Consumer />
         </WindowAppearance>,
       );
       await screen.findByText(`${id}:no-glass:normal`);
       expect(root).toHaveAttribute('data-ov-theme', id);
       expect(document.adoptedStyleSheets).toHaveLength(1);
-      expect(document.adoptedStyleSheets[0]).toMatchObject({ css: expect.stringContaining('--ov-bg-island: #141E2880;') });
+      expect(document.adoptedStyleSheets[0]).toMatchObject({
+        css: expect.stringContaining('--ov-bg-island: #141E2880;'),
+      });
       const fixed = expect.objectContaining({ id, scheme: '', highContrast: false });
       await waitFor(() => {
         expect(confirm).toHaveBeenCalledWith(id, 'initial', fixed, true);
-        expect(writeCache).toHaveBeenCalledWith(id, 'initial', fixed, expect.objectContaining({ accent: '#486884' }));
+        expect(writeCache).toHaveBeenCalledWith(
+          id,
+          'initial',
+          fixed,
+          expect.objectContaining({ accent: '#486884' }),
+        );
       });
       expect(dropCache).not.toHaveBeenCalled();
       expect(root).toHaveAttribute('data-ov-material', 'in-page');
@@ -542,18 +709,32 @@ describe('committed window appearance', () => {
       });
       expect(root).toHaveAttribute('data-ov-theme-revision', revision);
       expect(document.adoptedStyleSheets[0]).toBe(ownedSheet);
-      expect(document.adoptedStyleSheets[1]).toMatchObject({ css: expect.stringContaining('plugin:other/ice/night') });
+      expect(document.adoptedStyleSheets[1]).toMatchObject({
+        css: expect.stringContaining('plugin:other/ice/night'),
+      });
 
       const unreadable = {
-        ...owner, revision: 'unreadable', families: [{
-          ...family, variants: [{ ...variant, material: 'opaque-only', colors: { ...variant.colors, fg: '#151617' } }],
-        }],
+        ...owner,
+        revision: 'unreadable',
+        families: [
+          {
+            ...family,
+            variants: [
+              { ...variant, material: 'opaque-only', colors: { ...variant.colors, fg: '#151617' } },
+            ],
+          },
+        ],
       } as const;
       read.mockResolvedValueOnce(reply('unreadable', [unreadable]));
       await act(async () => {
         refresh?.();
       });
-      expect(report).toHaveBeenCalledWith('test-pack', 'unreadable', [expect.objectContaining({ id, issues: expect.arrayContaining([expect.objectContaining({ code: 'contrast_failed' })]) })]);
+      expect(report).toHaveBeenCalledWith('test-pack', 'unreadable', [
+        expect.objectContaining({
+          id,
+          issues: expect.arrayContaining([expect.objectContaining({ code: 'contrast_failed' })]),
+        }),
+      ]);
       expect(confirm).toHaveBeenCalledWith(id, 'unreadable', fixed, false);
       expect(confirm).not.toHaveBeenCalledWith(id, 'unreadable', fixed, true);
       expect(dropCache).not.toHaveBeenCalled();
@@ -569,8 +750,14 @@ describe('committed window appearance', () => {
       expect(document.adoptedStyleSheets[0]).toBe(ownedSheet);
 
       const edit = {
-        ...owner, revision: 'edited', families: [
-          { ...family, palette: { ice: '#546E85' }, variants: [{ ...variant, material: 'opaque-only' }] },
+        ...owner,
+        revision: 'edited',
+        families: [
+          {
+            ...family,
+            palette: { ice: '#546E85' },
+            variants: [{ ...variant, material: 'opaque-only' }],
+          },
         ],
       } as const;
       const confirmation = Promise.withResolvers<void>();
@@ -629,7 +816,13 @@ describe('committed window appearance', () => {
     const fx = client();
     const commits = vi.fn();
     fx.read.mockResolvedValue(snapshot(1));
-    render(<WindowAppearance source={fx.source}><Profiler id="shell" onRender={commits}><Consumer /></Profiler></WindowAppearance>);
+    render(
+      <WindowAppearance source={fx.source}>
+        <Profiler id="shell" onRender={commits}>
+          <Consumer />
+        </Profiler>
+      </WindowAppearance>,
+    );
     await screen.findByText('light:no-glass:normal');
     expect(root).toHaveAttribute('data-ov-theme', 'light');
     expect(root).toHaveAttribute('data-ov-density', 'compact');
@@ -637,7 +830,9 @@ describe('committed window appearance', () => {
     expect(root).toHaveAttribute('data-ov-material', 'in-page');
     const before = commits.mock.calls.length;
     const style = root.getAttribute('style');
-    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 0, contentOpacity: 100, menuOpacity: 1, sheetOpacity: 99 }));
+    fx.read.mockResolvedValue(
+      snapshot(2, { chromeOpacity: 0, contentOpacity: 100, menuOpacity: 1, sheetOpacity: 99 }),
+    );
     await act(async () => {
       fx.change(2);
     });
@@ -658,11 +853,20 @@ describe('committed window appearance', () => {
     const fx = client();
     const commits = vi.fn();
     fx.read.mockResolvedValueOnce(snapshot(1, { motion: 'reduced' }));
-    const mounted = render(<WindowAppearance source={fx.source}><Profiler id="shell" onRender={commits}><Consumer /></Profiler></WindowAppearance>);
+    const mounted = render(
+      <WindowAppearance source={fx.source}>
+        <Profiler id="shell" onRender={commits}>
+          <Consumer />
+        </Profiler>
+      </WindowAppearance>,
+    );
     await screen.findByText('light:no-glass:normal');
     expect(root).toHaveAttribute('data-ov-motion', 'reduced');
     const before = commits.mock.calls.length;
-    for (const [revision, motion] of [[2, 'normal'], [3, 'system']] as const) {
+    for (const [revision, motion] of [
+      [2, 'normal'],
+      [3, 'system'],
+    ] as const) {
       fx.read.mockResolvedValueOnce(snapshot(revision, { motion }));
       await act(async () => {
         fx.change(revision);
@@ -679,7 +883,11 @@ describe('committed window appearance', () => {
     const fx = client();
     const delayed = Promise.withResolvers<AppearanceSnapshot>();
     fx.read.mockReturnValueOnce(delayed.promise);
-    const mounted = render(<WindowAppearance source={fx.source}><Consumer /></WindowAppearance>);
+    const mounted = render(
+      <WindowAppearance source={fx.source}>
+        <Consumer />
+      </WindowAppearance>,
+    );
     await waitFor(() => {
       expect(fx.read).toHaveBeenCalledTimes(1);
     });
@@ -715,7 +923,11 @@ describe('committed window appearance', () => {
   it('keeps a not-ready window solid and recovers a missed native transition when shown again', async () => {
     const fx = client();
     fx.read.mockResolvedValueOnce(snapshot(1, {}, { effective: 'opaque', reason: 'not-ready' }));
-    render(<WindowAppearance source={fx.source}><Consumer /></WindowAppearance>);
+    render(
+      <WindowAppearance source={fx.source}>
+        <Consumer />
+      </WindowAppearance>,
+    );
     await waitFor(() => expect(root).toHaveAttribute('data-ov-material', 'opaque'));
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     fx.read.mockResolvedValueOnce(snapshot(2, {}, { effective: 'glass', glass: true, reason: '' }));
@@ -736,11 +948,26 @@ describe('committed window appearance', () => {
   it('follows live color scheme and contrast without replacing the independent saved slots', async () => {
     const media = mediaControls();
     const fx = client();
-    const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
-    const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm };
-    const preferences = { themeMode: 'system', theme: 'obsidian', themeDark: 'dark', themeLight: 'solarized-light' };
+    const confirm = vi
+      .fn<NonNullable<ThemeCatalogSource['confirm']>>()
+      .mockResolvedValue(undefined);
+    const themeSource: ThemeCatalogSource = {
+      read: async () => ({ revision: 'themes', owners: [] }),
+      changed: () => () => undefined,
+      confirm,
+    };
+    const preferences = {
+      themeMode: 'system',
+      theme: 'obsidian',
+      themeDark: 'dark',
+      themeLight: 'solarized-light',
+    };
     fx.read.mockResolvedValueOnce(snapshot(1, preferences));
-    render(<WindowAppearance source={fx.source} themeSource={themeSource}><Consumer /></WindowAppearance>);
+    render(
+      <WindowAppearance source={fx.source} themeSource={themeSource}>
+        <Consumer />
+      </WindowAppearance>,
+    );
     await screen.findByText('solarized-light:no-glass:normal');
 
     media('(prefers-color-scheme: dark)', true);
@@ -749,7 +976,12 @@ describe('committed window appearance', () => {
     media('(prefers-contrast: more)', true);
     expect(screen.getByText('dark:no-glass:forced')).toBeInTheDocument();
     expect(root).toHaveAttribute('data-ov-material', 'opaque');
-    expect(confirm).toHaveBeenLastCalledWith('dark', 'themes', expect.objectContaining({ id: 'dark', scheme: 'dark', highContrast: true }), false);
+    expect(confirm).toHaveBeenLastCalledWith(
+      'dark',
+      'themes',
+      expect.objectContaining({ id: 'dark', scheme: 'dark', highContrast: true }),
+      false,
+    );
 
     media('(prefers-color-scheme: dark)', false);
     expect(screen.getByText('solarized-light:no-glass:forced')).toBeInTheDocument();
@@ -767,7 +999,9 @@ describe('committed window appearance', () => {
     media('(prefers-color-scheme: dark)', true);
     expect(screen.getByText('carbon:no-glass:normal')).toBeInTheDocument();
 
-    fx.read.mockResolvedValueOnce(snapshot(3, { ...preferences, themeMode: 'fixed', themeDark: 'carbon' }));
+    fx.read.mockResolvedValueOnce(
+      snapshot(3, { ...preferences, themeMode: 'fixed', themeDark: 'carbon' }),
+    );
     await act(async () => {
       fx.change(3);
     });
@@ -779,73 +1013,114 @@ describe('committed window appearance', () => {
   it.each([
     { id: 'high-contrast-dark', slot: 'themeDark', active: 'solarized-light', dark: false },
     { id: 'high-contrast-light', slot: 'themeLight', active: 'carbon', dark: true },
-  ] as const)('waits for the $slot save and follows the OS after committing $id', async ({ id, slot, active, dark }) => {
-    const media = mediaControls();
-    const user = userEvent.setup();
-    const fx = client();
-    const commit = Promise.withResolvers<boolean>();
-    const authoritative = Promise.withResolvers<AppearanceSnapshot>();
-    const save = vi.fn<NonNullable<AppearanceSource['commit']>>().mockReturnValue(commit.promise);
-    const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
-    const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
-    const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm, dropCache };
-    const preferences = { themeMode: 'system', theme: 'obsidian', themeDark: 'carbon', themeLight: 'solarized-light' };
-    fx.read.mockResolvedValueOnce(snapshot(1, preferences));
+  ] as const)(
+    'waits for the $slot save and follows the OS after committing $id',
+    async ({ id, slot, active, dark }) => {
+      const media = mediaControls();
+      const user = userEvent.setup();
+      const fx = client();
+      const commit = Promise.withResolvers<boolean>();
+      const authoritative = Promise.withResolvers<AppearanceSnapshot>();
+      const save = vi.fn<NonNullable<AppearanceSource['commit']>>().mockReturnValue(commit.promise);
+      const confirm = vi
+        .fn<NonNullable<ThemeCatalogSource['confirm']>>()
+        .mockResolvedValue(undefined);
+      const dropCache = vi
+        .fn<NonNullable<ThemeCatalogSource['dropCache']>>()
+        .mockResolvedValue(undefined);
+      const themeSource: ThemeCatalogSource = {
+        read: async () => ({ revision: 'themes', owners: [] }),
+        changed: () => () => undefined,
+        confirm,
+        dropCache,
+      };
+      const preferences = {
+        themeMode: 'system',
+        theme: 'obsidian',
+        themeDark: 'carbon',
+        themeLight: 'solarized-light',
+      };
+      fx.read.mockResolvedValueOnce(snapshot(1, preferences));
 
-    function PreviewControls() {
-      const theme = useThemePreview()!;
-      return <>
-        <button onClick={() => {
-          theme.preview(id);
-        }}>Preview</button>
-        <button onClick={() => {
-          theme.preview(undefined);
-        }}>Cancel</button>
-        <button onClick={async () => {
-          if (await theme.commit(id)) {
-            theme.preview(undefined);
-          }
-        }}>Apply</button>
-      </>;
-    }
+      function PreviewControls() {
+        const theme = useThemePreview()!;
+        return (
+          <>
+            <button
+              onClick={() => {
+                theme.preview(id);
+              }}
+            >
+              Preview
+            </button>
+            <button
+              onClick={() => {
+                theme.preview(undefined);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              onClick={async () => {
+                if (await theme.commit(id)) {
+                  theme.preview(undefined);
+                }
+              }}
+            >
+              Apply
+            </button>
+          </>
+        );
+      }
 
-    render(<WindowAppearance source={{ ...fx.source, commit: save }} themeSource={themeSource}><Consumer /><PreviewControls /></WindowAppearance>);
-    media('(prefers-color-scheme: dark)', dark);
-    await screen.findByText(`${active}:no-glass:normal`);
-    await waitFor(() => {
+      render(
+        <WindowAppearance source={{ ...fx.source, commit: save }} themeSource={themeSource}>
+          <Consumer />
+          <PreviewControls />
+        </WindowAppearance>,
+      );
+      media('(prefers-color-scheme: dark)', dark);
+      await screen.findByText(`${active}:no-glass:normal`);
+      await waitFor(() => {
+        expect(dropCache).toHaveBeenCalledTimes(1);
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Preview' }));
+      expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
+      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(confirm).toHaveBeenCalledTimes(1);
       expect(dropCache).toHaveBeenCalledTimes(1);
-    });
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+      expect(save).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'in-page');
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(dropCache).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
-    expect(save).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Preview' }));
+      await user.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(save).toHaveBeenCalledExactlyOnceWith(id, slot);
+      fx.read.mockReturnValueOnce(authoritative.promise);
+      await act(async () => {
+        commit.resolve(true);
+      });
+      expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
+      await act(async () => {
+        authoritative.resolve(snapshot(2, { ...preferences, [slot]: id }));
+      });
+      expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+      expect(confirm).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(save).toHaveBeenCalledExactlyOnceWith(id, slot);
-    fx.read.mockReturnValueOnce(authoritative.promise);
-    await act(async () => {
-      commit.resolve(true);
-    });
-    expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
-    await act(async () => {
-      authoritative.resolve(snapshot(2, { ...preferences, [slot]: id }));
-    });
-    expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
-    expect(confirm).toHaveBeenCalledTimes(1);
-
-    media('(prefers-color-scheme: dark)', !dark);
-    expect(screen.getByText(`${id}:no-glass:forced`)).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'opaque');
-    expect(confirm).toHaveBeenLastCalledWith(id, 'themes', expect.objectContaining({ id, scheme: dark ? 'light' : 'dark' }), false);
-    media('(prefers-color-scheme: dark)', dark);
-    expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
-  });
+      media('(prefers-color-scheme: dark)', !dark);
+      expect(screen.getByText(`${id}:no-glass:forced`)).toBeInTheDocument();
+      expect(root).toHaveAttribute('data-ov-material', 'opaque');
+      expect(confirm).toHaveBeenLastCalledWith(
+        id,
+        'themes',
+        expect.objectContaining({ id, scheme: dark ? 'light' : 'dark' }),
+        false,
+      );
+      media('(prefers-color-scheme: dark)', dark);
+      expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+    },
+  );
 
   it('keeps registry preview out of the picker and cache, and drops it after close or reconnect', async () => {
     class Sheet {
@@ -855,38 +1130,96 @@ describe('committed window appearance', () => {
       }
     }
     vi.stubGlobal('CSSStyleSheet', Sheet);
-    Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
+    Object.defineProperty(document, 'adoptedStyleSheets', {
+      configurable: true,
+      writable: true,
+      value: [],
+    });
     try {
       const fx = client();
       fx.read.mockResolvedValue(snapshot(1));
       const user = userEvent.setup();
-      const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
-      const writeCache = vi.fn<NonNullable<ThemeCatalogSource['writeCache']>>().mockResolvedValue(undefined);
-      const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
-      const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm, writeCache, dropCache };
+      const confirm = vi
+        .fn<NonNullable<ThemeCatalogSource['confirm']>>()
+        .mockResolvedValue(undefined);
+      const writeCache = vi
+        .fn<NonNullable<ThemeCatalogSource['writeCache']>>()
+        .mockResolvedValue(undefined);
+      const dropCache = vi
+        .fn<NonNullable<ThemeCatalogSource['dropCache']>>()
+        .mockResolvedValue(undefined);
+      const themeSource: ThemeCatalogSource = {
+        read: async () => ({ revision: 'themes', owners: [] }),
+        changed: () => () => undefined,
+        confirm,
+        writeCache,
+        dropCache,
+      };
       const family = {
-        schema: 'omniview.theme/v1', contract: 3, id: 'try-me', name: 'Not installed',
-        variants: [{ id: 'night', name: 'Try Night', scheme: 'dark', extends: 'builtin:void', colors: {
-          'graph-edge': '#F4CE70', 'fg-secondary': '#98A4B0', 'border-control': '#808A98',
-          link: '#98D8FF', 'status-info': '#B4DAFF',
-        } }],
+        schema: 'omniview.theme/v1',
+        contract: 3,
+        id: 'try-me',
+        name: 'Not installed',
+        variants: [
+          {
+            id: 'night',
+            name: 'Try Night',
+            scheme: 'dark',
+            extends: 'builtin:void',
+            colors: {
+              'graph-edge': '#F4CE70',
+              'fg-secondary': '#98A4B0',
+              'border-control': '#808A98',
+              link: '#98D8FF',
+              'status-info': '#B4DAFF',
+            },
+          },
+        ],
       } as const satisfies CompileThemeFamily;
       const download = Promise.withResolvers<readonly CompileThemeFamily[]>();
 
       function PreviewControls() {
         const session = useRegistryThemePreview()!;
-        const names = useCatalogThemes().map(theme => theme.name);
+        const names = useCatalogThemes().map((theme) => theme.name);
         const { activeTheme } = useTheme();
-        return <>
-          <output>{activeTheme.name}</output>
-          <output aria-label="Available themes">{names.join(', ')}</output>
-          <button onClick={async () => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => [family])}>Try now</button>
-          <button onClick={async () => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => download.promise)}>Try slowly</button>
-          <button onClick={session.close}>Close preview</button>
-        </>;
+        return (
+          <>
+            <output>{activeTheme.name}</output>
+            <output aria-label="Available themes">{names.join(', ')}</output>
+            <button
+              onClick={async () =>
+                session.tryTheme(
+                  'release',
+                  { scheme: 'dark', highContrast: false },
+                  new AbortController().signal,
+                  async () => [family],
+                )
+              }
+            >
+              Try now
+            </button>
+            <button
+              onClick={async () =>
+                session.tryTheme(
+                  'release',
+                  { scheme: 'dark', highContrast: false },
+                  new AbortController().signal,
+                  async () => download.promise,
+                )
+              }
+            >
+              Try slowly
+            </button>
+            <button onClick={session.close}>Close preview</button>
+          </>
+        );
       }
 
-      render(<WindowAppearance source={fx.source} themeSource={themeSource}><PreviewControls /></WindowAppearance>);
+      render(
+        <WindowAppearance source={fx.source} themeSource={themeSource}>
+          <PreviewControls />
+        </WindowAppearance>,
+      );
       await screen.findByText('Light', { exact: true });
       await waitFor(() => {
         expect(dropCache).toHaveBeenCalledTimes(1);
@@ -895,7 +1228,9 @@ describe('committed window appearance', () => {
       await user.click(tryNow);
       expect(screen.getByText('Try Night', { exact: true })).toBeInTheDocument();
       expect(screen.getByLabelText('Available themes')).not.toHaveTextContent('Try Night');
-      expect(document.adoptedStyleSheets[0]).toMatchObject({ css: expect.stringContaining('--ov-graph-edge: #F4CE70;') });
+      expect(document.adoptedStyleSheets[0]).toMatchObject({
+        css: expect.stringContaining('--ov-graph-edge: #F4CE70;'),
+      });
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(dropCache).toHaveBeenCalledTimes(1);
       expect(writeCache).not.toHaveBeenCalled();
@@ -931,11 +1266,17 @@ describe('committed window appearance', () => {
   it('draws solid surfaces while the person reduces transparency, keeps their material and opacities, and gives them back when it is turned off', async () => {
     const fx = client();
     fx.read.mockResolvedValueOnce(snapshot(1, {}, { effective: 'glass', glass: true }));
-    render(<WindowAppearance source={fx.source}><Consumer /></WindowAppearance>);
+    render(
+      <WindowAppearance source={fx.source}>
+        <Consumer />
+      </WindowAppearance>,
+    );
     await screen.findByText('light:glass:normal');
     expect(root).toHaveAttribute('data-ov-material', 'glass');
 
-    fx.read.mockResolvedValueOnce(snapshot(2, { reduceTransparency: true }, { effective: 'glass', glass: true }));
+    fx.read.mockResolvedValueOnce(
+      snapshot(2, { reduceTransparency: true }, { effective: 'glass', glass: true }),
+    );
     await act(async () => {
       fx.change(2);
     });
@@ -943,7 +1284,9 @@ describe('committed window appearance', () => {
     expect(root).toHaveAttribute('data-ov-material', 'opaque');
     expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
 
-    fx.read.mockResolvedValueOnce(snapshot(3, { reduceTransparency: false }, { effective: 'glass', glass: true }));
+    fx.read.mockResolvedValueOnce(
+      snapshot(3, { reduceTransparency: false }, { effective: 'glass', glass: true }),
+    );
     await act(async () => {
       fx.change(3);
     });
@@ -957,10 +1300,17 @@ describe('committed window appearance', () => {
     let solid = false;
     const media = window.matchMedia('test');
     Object.defineProperty(media, 'matches', { get: () => solid });
-    Object.assign(media, { addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events) });
+    Object.assign(media, {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    });
     vi.spyOn(window, 'matchMedia').mockReturnValue(media);
     fx.read.mockResolvedValueOnce(snapshot(1));
-    render(<WindowAppearance source={fx.source}><Consumer /></WindowAppearance>);
+    render(
+      <WindowAppearance source={fx.source}>
+        <Consumer />
+      </WindowAppearance>,
+    );
     await screen.findByText('light:no-glass:normal');
     solid = true;
     act(() => {
@@ -998,11 +1348,19 @@ describe('the first paint of a window the host keeps hidden', () => {
         committed.push(document.querySelector('output') !== null);
       },
     };
-    const view = render(<WindowAppearance source={fx.source} boot={boot}><Consumer /></WindowAppearance>);
+    const view = render(
+      <WindowAppearance source={fx.source} boot={boot}>
+        <Consumer />
+      </WindowAppearance>,
+    );
 
     expect(committed).toEqual([true]);
     expect(frames).not.toHaveBeenCalled();
-    view.rerender(<WindowAppearance source={fx.source} boot={boot}><Consumer /></WindowAppearance>);
+    view.rerender(
+      <WindowAppearance source={fx.source} boot={boot}>
+        <Consumer />
+      </WindowAppearance>,
+    );
     expect(committed).toEqual([true]);
   });
 });
@@ -1026,12 +1384,22 @@ describe('the zoom items of the native menu', () => {
     });
     // The menu bar holds the keyboard while an item is chosen in it, so the page says it has no focus.
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    render(<WindowAppearance source={{ ...fx.source, commit: save, commands: (next) => {
-      listener = next;
-      return () => {
-        listener = undefined;
-      };
-    } }}><TextSizeProbe /></WindowAppearance>);
+    render(
+      <WindowAppearance
+        source={{
+          ...fx.source,
+          commit: save,
+          commands: (next) => {
+            listener = next;
+            return () => {
+              listener = undefined;
+            };
+          },
+        }}
+      >
+        <TextSizeProbe />
+      </WindowAppearance>,
+    );
     await waitFor(() => {
       expect(screen.getByTestId('size')).toHaveTextContent(textSize);
       expect(listener).toBeDefined();
@@ -1062,7 +1430,10 @@ describe('the zoom items of the native menu', () => {
   it('steps once for each of two presses made before the first is saved', async () => {
     const window = await mountZoomed('100');
     await window.choose('host.view.zoomOut', 'host.view.zoomOut');
-    expect(window.save.mock.calls).toEqual([['90', 'textSize'], ['80', 'textSize']]);
+    expect(window.save.mock.calls).toEqual([
+      ['90', 'textSize'],
+      ['80', 'textSize'],
+    ]);
     expect(window.shown()).toBe('80');
   });
 
@@ -1073,7 +1444,7 @@ describe('the zoom items of the native menu', () => {
     expect(window.shown()).toBe('125');
   });
 
-  it('answers every save that waits for the host, a theme\'s and a zoom\'s together', async () => {
+  it("answers every save that waits for the host, a theme's and a zoom's together", async () => {
     const fx = client();
     let listener: ((command: unknown) => void) | undefined;
     const read = Promise.withResolvers<AppearanceSnapshot>();
@@ -1083,13 +1454,26 @@ describe('the zoom items of the native menu', () => {
     const save = vi.fn<NonNullable<AppearanceSource['commit']>>().mockResolvedValue(true);
     function Apply() {
       const theme = useThemePreview()!;
-      return <button onClick={async () => themes.push(await theme.commit('obsidian'))}>Apply</button>;
+      return (
+        <button onClick={async () => themes.push(await theme.commit('obsidian'))}>Apply</button>
+      );
     }
 
-    render(<WindowAppearance source={{ ...fx.source, commit: save, commands: (next) => {
-      listener = next;
-      return () => undefined;
-    } }}><Apply /><Consumer /></WindowAppearance>);
+    render(
+      <WindowAppearance
+        source={{
+          ...fx.source,
+          commit: save,
+          commands: (next) => {
+            listener = next;
+            return () => undefined;
+          },
+        }}
+      >
+        <Apply />
+        <Consumer />
+      </WindowAppearance>,
+    );
     await screen.findByText('light:no-glass:normal');
     await waitFor(() => {
       expect(listener).toBeDefined();
@@ -1107,6 +1491,10 @@ describe('the zoom items of the native menu', () => {
     await waitFor(() => {
       expect(themes).toEqual([true]);
     });
-    expect(save.mock.calls).toEqual([['obsidian', 'theme'], ['110', 'textSize'], ['125', 'textSize']]);
+    expect(save.mock.calls).toEqual([
+      ['obsidian', 'theme'],
+      ['110', 'textSize'],
+      ['125', 'textSize'],
+    ]);
   });
 });

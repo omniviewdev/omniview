@@ -26,7 +26,13 @@ type Point = { readonly x: number; readonly y: number };
  * it) and the top is `max`, or the highest sample; a sample above `max` is drawn at the top. With `fit` the bottom and the top are the lowest and highest samples, widened around their middle to at least a tenth of it, and samples
  * that are all equal draw a line across the middle.
  */
-export function geometry(values: readonly number[], width: number, scale: SparklineScale, max: number | undefined, capacity?: number): Geometry {
+export function geometry(
+  values: readonly number[],
+  width: number,
+  scale: SparklineScale,
+  max: number | undefined,
+  capacity?: number,
+): Geometry {
   let low = Number.POSITIVE_INFINITY;
   let high = Number.NEGATIVE_INFINITY;
   for (const value of values) {
@@ -53,7 +59,10 @@ export function geometry(values: readonly number[], width: number, scale: Sparkl
   const flat = scale === 'fit' && high === low;
   const span = high > low ? high - low : 1;
   const room = HEIGHT - 2 * INSET;
-  const slots = Math.max(capacity !== undefined && Number.isFinite(capacity) ? Math.floor(capacity) : 0, values.length);
+  const slots = Math.max(
+    capacity !== undefined && Number.isFinite(capacity) ? Math.floor(capacity) : 0,
+    values.length,
+  );
   const step = slots > 1 ? (width - 2 * INSET) / (slots - 1) : 0;
   const runs: Point[][] = [];
   let run: Point[] | undefined;
@@ -64,7 +73,9 @@ export function geometry(values: readonly number[], width: number, scale: Sparkl
     }
 
     const x = slots > 1 ? width - INSET - (values.length - 1 - index) * step : width - INSET;
-    const y = flat ? HEIGHT / 2 : INSET + (1 - (Math.min(Math.max(value, low), Math.max(high, low)) - low) / span) * room;
+    const y = flat
+      ? HEIGHT / 2
+      : INSET + (1 - (Math.min(Math.max(value, low), Math.max(high, low)) - low) / span) * room;
     if (run === undefined) {
       run = [];
       runs.push(run);
@@ -81,11 +92,19 @@ export function geometry(values: readonly number[], width: number, scale: Sparkl
     }
 
     const start = `M${fmt(first.x)} ${fmt(first.y)}`;
-    return rest.length === 0 ? `${start}h0` : start + rest.map((point) => `L${fmt(point.x)} ${fmt(point.y)}`).join('');
+    return rest.length === 0
+      ? `${start}h0`
+      : start + rest.map((point) => `L${fmt(point.x)} ${fmt(point.y)}`).join('');
   };
 
   const line = runs.map(draw).join('');
   const lastRun = runs[runs.length - 1];
   const last = lastRun?.[lastRun.length - 1];
-  return { line, last: last === undefined ? undefined : { x: Math.round(last.x * 100) / 100, y: Math.round(last.y * 100) / 100 } };
+  return {
+    line,
+    last:
+      last === undefined
+        ? undefined
+        : { x: Math.round(last.x * 100) / 100, y: Math.round(last.y * 100) / 100 },
+  };
 }

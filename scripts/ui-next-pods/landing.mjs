@@ -26,7 +26,11 @@ export function readLanding(dom) {
   }
 
   const column = (head) => dom.heads.indexOf(head);
-  return dom.rows.map((row) => ({ name: row.name, status: row.cells[column('Status')], version: row.cells[column('Kubernetes')] }));
+  return dom.rows.map((row) => ({
+    name: row.name,
+    status: row.cells[column('Status')],
+    version: row.cells[column('Kubernetes')],
+  }));
 }
 
 /**
@@ -36,15 +40,21 @@ export function readLanding(dom) {
 export function listedProblems(read, context) {
   const name = JSON.stringify(context);
   if (context === undefined || context === '') {
-    return ['listed: kubectl has no current context, so the check cannot name the connection to open'];
+    return [
+      'listed: kubectl has no current context, so the check cannot name the connection to open',
+    ];
   }
 
   if (read === null) {
-    return [`listed: the page draws no table of connections (a region named ${JSON.stringify(LANDING_TABLE)}), wanted one that lists ${name}, the context kubectl calls current`];
+    return [
+      `listed: the page draws no table of connections (a region named ${JSON.stringify(LANDING_TABLE)}), wanted one that lists ${name}, the context kubectl calls current`,
+    ];
   }
 
   if (!read.some((row) => row.name === context)) {
-    return [`listed: the table lists ${read.length === 0 ? 'no connection' : read.map((row) => JSON.stringify(row.name)).join(', ')}, wanted one named ${name}, the context kubectl calls current`];
+    return [
+      `listed: the table lists ${read.length === 0 ? 'no connection' : read.map((row) => JSON.stringify(row.name)).join(', ')}, wanted one named ${name}, the context kubectl calls current`,
+    ];
   }
 
   return [];
@@ -66,13 +76,19 @@ export function compareLanding(read, { context, version }) {
   const row = read.find((candidate) => candidate.name === context);
   const name = JSON.stringify(context);
   if (row.status !== CONNECTED) {
-    problems.push(`state: the landing says ${name} is ${JSON.stringify(row.status)}, wanted ${JSON.stringify(CONNECTED)}: the press on it started the connection`);
+    problems.push(
+      `state: the landing says ${name} is ${JSON.stringify(row.status)}, wanted ${JSON.stringify(CONNECTED)}: the press on it started the connection`,
+    );
   }
 
   if (version === undefined || version === '') {
-    problems.push('version: kubectl says nothing of the server\'s version, so the check cannot compare the landing\'s');
+    problems.push(
+      "version: kubectl says nothing of the server's version, so the check cannot compare the landing's",
+    );
   } else if (row.version !== version) {
-    problems.push(`version: the landing says the Kubernetes version of ${name} is ${JSON.stringify(row.version)}, kubectl says the server is ${version}`);
+    problems.push(
+      `version: the landing says the Kubernetes version of ${name} is ${JSON.stringify(row.version)}, kubectl says the server is ${version}`,
+    );
   }
 
   return problems;

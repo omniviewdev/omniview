@@ -2,7 +2,16 @@ import { Button, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/k
 import { useId, useSyncExternalStore, type ReactElement } from 'react';
 import type { LogSupportedOptions } from './feed';
 import type { LogFeedStatusStore, LogReadOutcome, LogReopened } from './LogStreams';
-import { readNote, readsReason, reopenFailure, SINCE_CHOICES, SINCE_DEFAULT, sinceFace, type LogReadChange, type LogSinceId } from './reads';
+import {
+  readNote,
+  readsReason,
+  reopenFailure,
+  SINCE_CHOICES,
+  SINCE_DEFAULT,
+  sinceFace,
+  type LogReadChange,
+  type LogSinceId,
+} from './reads';
 import { isOver } from './sources';
 import styles from './LogReads.module.css';
 
@@ -71,7 +80,10 @@ function LogReadControls({ options, since, previous, reason, onSince, onPrevious
         kind: 'radio',
         id: 'since',
         value: since ?? LATEST,
-        options: [{ id: LATEST, label: SINCE_DEFAULT.label }, ...SINCE_CHOICES.map(({ id, label }) => ({ id, label }))],
+        options: [
+          { id: LATEST, label: SINCE_DEFAULT.label },
+          ...SINCE_CHOICES.map(({ id, label }) => ({ id, label })),
+        ],
         onChange: (value) => {
           onSince(SINCE_CHOICES.find((choice) => choice.id === value)?.id ?? null);
         },
@@ -82,11 +94,26 @@ function LogReadControls({ options, since, previous, reason, onSince, onPrevious
   return (
     <>
       {options.since === undefined ? null : (
-        <Button size="compact" chevron disabledReason={reason} data-log-since="" data-ov-menu-label={options.since.label} {...tip(reason)} {...menuTrigger(menu)}>
+        <Button
+          size="compact"
+          chevron
+          disabledReason={reason}
+          data-log-since=""
+          data-ov-menu-label={options.since.label}
+          {...tip(reason)}
+          {...menuTrigger(menu)}
+        >
           {sinceFace(options.since.label, since)}
         </Button>
       )}
-      {options.previous === undefined ? null : <Toggle label={options.previous.label} pressed={previous} reason={reason} onPress={onPrevious} />}
+      {options.previous === undefined ? null : (
+        <Toggle
+          label={options.previous.label}
+          pressed={previous}
+          reason={reason}
+          onPress={onPrevious}
+        />
+      )}
     </>
   );
 }
@@ -115,10 +142,23 @@ export type LogReadsInput = {
  * failed to and they return to what they were), or a change of the sources is on its way. A range that is already in force is read again when it is pressed, counted back from the press; the feed's own tail, and the previous reading as it is, are no press.
  * What the new feed supports is the status's to say: a feed that was just opened has not heard from its plugin, and the status holds what the one before it said (`LogStreams.statusOf`), so the controls do not go.
  */
-export function useLogReads({ status, since, previous, reopen, changing, dismiss, onNote }: LogReadsInput): ReactElement | undefined {
+export function useLogReads({
+  status,
+  since,
+  previous,
+  reopen,
+  changing,
+  dismiss,
+  onNote,
+}: LogReadsInput): ReactElement | undefined {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const { options } = snapshot;
-  if (reopen === undefined || isOver(snapshot) || options === undefined || (options.since === undefined && options.previous === undefined)) {
+  if (
+    reopen === undefined ||
+    isOver(snapshot) ||
+    options === undefined ||
+    (options.since === undefined && options.previous === undefined)
+  ) {
     return undefined;
   }
 
@@ -126,7 +166,17 @@ export function useLogReads({ status, since, previous, reopen, changing, dismiss
     dismiss();
     const answer = reopen(change);
     const told = (outcome: LogReadOutcome): void => {
-      onNote(outcome.status === 'reopened' ? readNote({ since: change.since === undefined ? since : (change.since ?? undefined), previous: change.previous ?? previous }, options.previous?.label ?? '') : reopenFailure(outcome.message));
+      onNote(
+        outcome.status === 'reopened'
+          ? readNote(
+              {
+                since: change.since === undefined ? since : (change.since ?? undefined),
+                previous: change.previous ?? previous,
+              },
+              options.previous?.label ?? '',
+            )
+          : reopenFailure(outcome.message),
+      );
     };
 
     // A new feed that is still starting answers later: what the reader asked for is told when it has started, or why it could not be.
@@ -145,7 +195,10 @@ export function useLogReads({ status, since, previous, reopen, changing, dismiss
       options={options}
       since={shown.since}
       previous={shown.previous}
-      reason={readsReason({ connecting: snapshot.state === 'starting' || snapshot.reading !== undefined, changing })}
+      reason={readsReason({
+        connecting: snapshot.state === 'starting' || snapshot.reading !== undefined,
+        changing,
+      })}
       onSince={(choice) => {
         // A range that is pressed again reads again (the time is counted from now); the feed's own tail has no time to count, so pressing it when it is in force is no press.
         if (choice !== null || since !== undefined) {

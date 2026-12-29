@@ -42,13 +42,26 @@ describe('coverageAt', () => {
   const at = (n: number) => coverageAt(read, big(n), big(1000));
 
   it('names what is known at an instant, with the bounds of its band', () => {
-    expect(at(50)).toEqual({ state: 'before-start', span: span(0, 100), note: 'The record begins here.' });
+    expect(at(50)).toEqual({
+      state: 'before-start',
+      span: span(0, 100),
+      note: 'The record begins here.',
+    });
     expect(at(200)).toEqual({ state: 'observed' });
-    expect(at(650)).toEqual({ state: 'partial', span: span(600, 700), note: 'Some kinds were not watched.' });
+    expect(at(650)).toEqual({
+      state: 'partial',
+      span: span(600, 700),
+      note: 'Some kinds were not watched.',
+    });
   });
 
   it('reports a gap with its reason and the last instant before it that was watched', () => {
-    expect(at(350)).toEqual({ state: 'not-observed', span: span(300, 400), reason: 'The application was closed.', lastKnown: t(300) });
+    expect(at(350)).toEqual({
+      state: 'not-observed',
+      span: span(300, 400),
+      reason: 'The application was closed.',
+      lastKnown: t(300),
+    });
   });
 
   it('gives a band its start and the next band its end, and the end of the range to the band that ends there', () => {
@@ -85,7 +98,9 @@ describe('what the bands add up to', () => {
 
   it('finds where the record begins', () => {
     expect(recordStart(read)).toBe(big(100));
-    expect(recordStart(normalizeBands([{ kind: 'observed', span: span(0, 10) }], big(0), big(100)))).toBeUndefined();
+    expect(
+      recordStart(normalizeBands([{ kind: 'observed', span: span(0, 10) }], big(0), big(100))),
+    ).toBeUndefined();
     expect(recordStart(undefined)).toBeUndefined();
   });
 

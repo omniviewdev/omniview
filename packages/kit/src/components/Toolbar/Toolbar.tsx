@@ -41,15 +41,20 @@ function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     return;
   }
 
-  const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+  const forward =
+    getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const backward = forward === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
   const controls = event.currentTarget.querySelectorAll<HTMLButtonElement>(CONTROLS);
   const from = Array.from(controls).indexOf(event.target);
   const next =
-    key === forward ? from + 1
-      : key === backward ? from - 1
-        : key === 'Home' ? 0
-          : key === 'End' ? controls.length - 1
+    key === forward
+      ? from + 1
+      : key === backward
+        ? from - 1
+        : key === 'Home'
+          ? 0
+          : key === 'End'
+            ? controls.length - 1
             : undefined;
   if (next === undefined || from < 0) {
     return;
@@ -70,7 +75,15 @@ function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
 export function Toolbar({ label, start, end, size = 'standard', ...rest }: ToolbarProps) {
   return (
     <SizeContext value={size}>
-      <div {...dataAttributes(rest)} className={styles.root} role="toolbar" aria-label={label} aria-orientation="horizontal" data-ov-size={size} onKeyDown={onKeyDown}>
+      <div
+        {...dataAttributes(rest)}
+        className={styles.root}
+        role="toolbar"
+        aria-label={label}
+        aria-orientation="horizontal"
+        data-ov-size={size}
+        onKeyDown={onKeyDown}
+      >
         {start}
         {end === undefined || end === null ? null : (
           <div className={styles.end} data-ov-part="end">
@@ -93,11 +106,22 @@ export function ToolbarSeparator() {
  * @category Actions
  * @icon settings-2
  */
-export function ToolbarToggle({ label, icon, pressed, onPressedChange, badge, ...rest }: ToolbarToggleProps) {
+export function ToolbarToggle({
+  label,
+  icon,
+  pressed,
+  onPressedChange,
+  badge,
+  ...rest
+}: ToolbarToggleProps) {
   const size = useContext(SizeContext);
-  const command = useCommand({ busy: undefined, disabledReason: undefined, onClick: () => {
-    onPressedChange(!pressed);
-  } });
+  const command = useCommand({
+    busy: undefined,
+    disabledReason: undefined,
+    onClick: () => {
+      onPressedChange(!pressed);
+    },
+  });
   const noteId = useId();
   const figure = typeof badge === 'number' && badge > 0 ? badge : undefined;
   const dot = badge === 'dot';

@@ -11,7 +11,14 @@ const DAY = 24n * HOUR;
 const t = (n: number) => String(BigInt(n) * SECOND);
 const at = (n: number) => BigInt(n) * SECOND;
 
-const key = (name: string, modifiers: Partial<KeyInfo> = {}): KeyInfo => ({ key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...modifiers });
+const key = (name: string, modifiers: Partial<KeyInfo> = {}): KeyInfo => ({
+  key: name,
+  shiftKey: false,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  ...modifiers,
+});
 
 describe('moveOfKey', () => {
   it('maps each key of the keyboard model to one move', () => {
@@ -79,7 +86,8 @@ describe('targetOf', () => {
   });
 
   it('jumps to the change the caller names, and nowhere when there is none', () => {
-    const changeAt: MoveContext['changeAt'] = (instant, direction) => (direction === 'next' ? instant + 7n * HOUR : instant > 20n * HOUR ? 20n * HOUR : undefined);
+    const changeAt: MoveContext['changeAt'] = (instant, direction) =>
+      direction === 'next' ? instant + 7n * HOUR : instant > 20n * HOUR ? 20n * HOUR : undefined;
     const context = { ...baseContext, changeAt };
     expect(targetOf('change-forward', from, context)).toBe(from + 7n * HOUR);
     expect(targetOf('change-back', from, context)).toBe(20n * HOUR);
@@ -89,7 +97,13 @@ describe('targetOf', () => {
 
   it('computes with counts past 2^53 exactly', () => {
     const big = 2n ** 60n;
-    const context: MoveContext = { ...baseContext, lowest: big, highest: big + DAY * 10n, step: 1n, start: big };
+    const context: MoveContext = {
+      ...baseContext,
+      lowest: big,
+      highest: big + DAY * 10n,
+      step: 1n,
+      start: big,
+    };
     expect(targetOf('step-forward', big + 5n, context)).toBe(big + 6n);
     expect(targetOf('ten-back', big + 5n, context)).toBe(big);
     expect(targetOf('end', big, context)).toBe(big + DAY * 10n);
@@ -98,9 +112,17 @@ describe('targetOf', () => {
 
 describe('where a handle may rest', () => {
   const bands = (list: readonly TimeBand[]) => normalizeBands(list, 0n, 1000n * SECOND);
-  const gap = bands([{ kind: 'not-observed', span: { from: t(400), to: t(600) }, reason: 'closed' }]);
+  const gap = bands([
+    { kind: 'not-observed', span: { from: t(400), to: t(600) }, reason: 'closed' },
+  ]);
   const before = bands([{ kind: 'before-start', span: { from: t(0), to: t(100) } }]);
-  const context = (overrides: Partial<MoveContext>): MoveContext => ({ ...baseContext, highest: 1000n * SECOND, step: 50n * SECOND, bands: gap, ...overrides });
+  const context = (overrides: Partial<MoveContext>): MoveContext => ({
+    ...baseContext,
+    highest: 1000n * SECOND,
+    step: 50n * SECOND,
+    bands: gap,
+    ...overrides,
+  });
 
   it('lets a handle stand in a gap by default', () => {
     expect(targetOf('step-forward', at(380), context({ step: 50n * SECOND }))).toBe(at(430));
@@ -120,7 +142,9 @@ describe('where a handle may rest', () => {
   });
 
   it('stops at the near edge of a gap that runs to the end of the range, as there is no far edge', () => {
-    const edge = bands([{ kind: 'not-observed', span: { from: t(900), to: t(1000) }, reason: 'closed' }]);
+    const edge = bands([
+      { kind: 'not-observed', span: { from: t(900), to: t(1000) }, reason: 'closed' },
+    ]);
     const forbidden = context({ allowGaps: false, bands: edge });
     expect(settle(at(950), 1, forbidden)).toBe(at(900) - 1n);
     expect(targetOf('step-forward', at(880), forbidden)).toBe(at(900) - 1n);
@@ -143,16 +167,34 @@ describe('placeLabels', () => {
   });
 
   it('moves the later of two labels aside, or back inside the strip, so that none covers another', () => {
-    const [a = 0, b = 0] = placeLabels([{ center: 300, width: 100 }, { center: 310, width: 100 }], 600);
+    const [a = 0, b = 0] = placeLabels(
+      [
+        { center: 300, width: 100 },
+        { center: 310, width: 100 },
+      ],
+      600,
+    );
     expect(b - a).toBeGreaterThanOrEqual(104);
-    const [c = 0, d = 0] = placeLabels([{ center: 540, width: 100 }, { center: 590, width: 100 }], 600);
+    const [c = 0, d = 0] = placeLabels(
+      [
+        { center: 540, width: 100 },
+        { center: 590, width: 100 },
+      ],
+      600,
+    );
     expect(d).toBeLessThanOrEqual(550);
     expect(d - c).toBeGreaterThanOrEqual(104);
     expect(c).toBeGreaterThanOrEqual(50);
   });
 
   it('keeps the order of the labels it is given', () => {
-    const [a = 0, b = 0] = placeLabels([{ center: 400, width: 80 }, { center: 100, width: 80 }], 600);
+    const [a = 0, b = 0] = placeLabels(
+      [
+        { center: 400, width: 80 },
+        { center: 100, width: 80 },
+      ],
+      600,
+    );
     expect(a).toBeGreaterThan(b);
   });
 

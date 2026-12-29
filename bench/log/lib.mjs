@@ -32,16 +32,32 @@ export const series = (values, digits = 1) => summarizeSeries(values, digits);
 export function buildPage({ react = 'normal', dist, overscan, tap = false }) {
   const identity = kitIdentity();
   try {
-    execFileSync('pnpm', ['exec', 'vite', 'build', '--config', 'bench/log/vite.config.ts', '--logLevel', 'warn'], {
-      cwd: repo,
-      env: { ...process.env, OV_BENCH_REACT: react, OV_BENCH_DIST: dist, OV_BENCH_TAP: tap ? '1' : '', ...(overscan === undefined ? {} : { OV_BENCH_OVERSCAN: String(overscan) }) },
-      stdio: 'pipe',
-    });
+    execFileSync(
+      'pnpm',
+      ['exec', 'vite', 'build', '--config', 'bench/log/vite.config.ts', '--logLevel', 'warn'],
+      {
+        cwd: repo,
+        env: {
+          ...process.env,
+          OV_BENCH_REACT: react,
+          OV_BENCH_DIST: dist,
+          OV_BENCH_TAP: tap ? '1' : '',
+          ...(overscan === undefined ? {} : { OV_BENCH_OVERSCAN: String(overscan) }),
+        },
+        stdio: 'pipe',
+      },
+    );
   } catch (error) {
-    throw new Error(`the page did not build:\n${String(error.stderr ?? error.stdout ?? error.message)}`, { cause: error });
+    throw new Error(
+      `the page did not build:\n${String(error.stderr ?? error.stdout ?? error.message)}`,
+      { cause: error },
+    );
   }
 
-  writeFileSync(path.join(dist, 'identity.json'), `${JSON.stringify({ ...identity, react, overscan: overscan ?? null, tap, builtAt: new Date().toISOString() }, null, 2)}\n`);
+  writeFileSync(
+    path.join(dist, 'identity.json'),
+    `${JSON.stringify({ ...identity, react, overscan: overscan ?? null, tap, builtAt: new Date().toISOString() }, null, 2)}\n`,
+  );
 }
 
 /** What a built page was made of: `identity.json` of its directory. */
@@ -53,7 +69,9 @@ export function pageIdentity(dist) {
 export function kitIdentity() {
   const file = path.join(repo, 'packages/kit/dist/index.js');
   if (!existsSync(file)) {
-    throw new Error('packages/kit/dist is missing: run `pnpm --filter @omniviewdev/kit run build` first');
+    throw new Error(
+      'packages/kit/dist is missing: run `pnpm --filter @omniviewdev/kit run build` first',
+    );
   }
 
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -62,11 +80,20 @@ export function kitIdentity() {
     kitDistBytes: statSync(file).size,
     commit: git('rev-parse', 'HEAD'),
     tree: git('rev-parse', 'HEAD^{tree}'),
-    dirty: git('status', '--porcelain', '--', 'packages/kit/src', 'bench/log', ':!bench/log/results').length > 0,
+    dirty:
+      git('status', '--porcelain', '--', 'packages/kit/src', 'bench/log', ':!bench/log/results')
+        .length > 0,
   };
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
 
 /**
  * Serve `dist` at /. The headers make the page cross-origin isolated, which gives both engines timers finer than the 1 ms Safari otherwise rounds to
@@ -94,7 +121,10 @@ export function serve(dist) {
   });
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
-      resolve({ url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((done) => server.close(done)) });
+      resolve({
+        url: `http://127.0.0.1:${server.address().port}/`,
+        close: () => new Promise((done) => server.close(done)),
+      });
     });
   });
 }
@@ -138,9 +168,20 @@ function installCommitHook() {
 
 /** Counts `addEventListener` and `removeEventListener` calls (all, and those on a node inside the stage), and every custom property written to a style. */
 function installListenerCount() {
-  const counts = { adds: 0, removes: 0, inStageAdds: 0, inStageRemoves: 0, rootCustomWrites: 0, otherCustomWrites: 0 };
+  const counts = {
+    adds: 0,
+    removes: 0,
+    inStageAdds: 0,
+    inStageRemoves: 0,
+    rootCustomWrites: 0,
+    otherCustomWrites: 0,
+  };
   window.__benchCounts = counts;
-  const inStage = (target) => target instanceof Node && target.nodeType === 1 && target.closest?.('#stage') !== null && target.closest?.('#stage') !== undefined;
+  const inStage = (target) =>
+    target instanceof Node &&
+    target.nodeType === 1 &&
+    target.closest?.('#stage') !== null &&
+    target.closest?.('#stage') !== undefined;
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   EventTarget.prototype.addEventListener = function patched(...args) {
@@ -180,7 +221,9 @@ export async function openPage(browser, url, { cpu = 1, countListeners = false }
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
   const page = await context.newPage();
   const problems = [];
-  page.on('pageerror', (error) => problems.push(`pageerror: ${String(error.message).slice(0, 300)}`));
+  page.on('pageerror', (error) =>
+    problems.push(`pageerror: ${String(error.message).slice(0, 300)}`),
+  );
   page.on('console', (message) => {
     if (message.type() === 'error') {
       problems.push(`console: ${message.text().slice(0, 300)}`);
@@ -216,7 +259,18 @@ export async function cdpMetrics(cdp) {
   return Object.fromEntries(metrics.map((metric) => [metric.name, metric.value]));
 }
 
-const WANTED = ['LayoutCount', 'RecalcStyleCount', 'LayoutDuration', 'RecalcStyleDuration', 'ScriptDuration', 'TaskDuration', 'ThreadTime', 'Nodes', 'JSEventListeners', 'JSHeapUsedSize'];
+const WANTED = [
+  'LayoutCount',
+  'RecalcStyleCount',
+  'LayoutDuration',
+  'RecalcStyleDuration',
+  'ScriptDuration',
+  'TaskDuration',
+  'ThreadTime',
+  'Nodes',
+  'JSEventListeners',
+  'JSHeapUsedSize',
+];
 
 /** What the engine did between two readings: durations in ms, counts as they are. */
 export function metricsDelta(before, after) {
@@ -231,7 +285,10 @@ export function metricsDelta(before, after) {
     }
 
     const delta = after[name] - before[name];
-    out[name] = name.endsWith('Duration') || name === 'ThreadTime' ? Math.round(delta * 1000 * 10) / 10 : delta;
+    out[name] =
+      name.endsWith('Duration') || name === 'ThreadTime'
+        ? Math.round(delta * 1000 * 10) / 10
+        : delta;
   }
 
   return out;
@@ -253,14 +310,19 @@ export async function heapUsed(cdp) {
 /** Where a reader's pointer rests: the point of the default stage, (750, 214), which both variants' lists hold; kept inside the list when the list is smaller (`--height`). */
 export function pointerTarget(list) {
   const inside = (value, low, high) => Math.min(Math.max(value, low + 1), high - 1);
-  return { x: inside(50 + 700, list.left, list.right), y: inside(25 + 39 + 150, list.top, list.bottom) };
+  return {
+    x: inside(50 + 700, list.left, list.right),
+    y: inside(25 + 39 + 150, list.top, list.bottom),
+  };
 }
 
 /** Put the pointer over the list, where a reader's rests. */
 export async function pointerOverList(page) {
   const list = await page.evaluate(() => {
     const box = window.__bench.probe?.scroller()?.getBoundingClientRect();
-    return box === undefined ? null : { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    return box === undefined
+      ? null
+      : { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
   });
   if (list === null) {
     throw new Error('there is no list to put the pointer over');
@@ -279,11 +341,17 @@ export async function calibrate(page) {
   const delivered = await page.evaluate(() => window.__bench.scrollTop());
   await page.evaluate(() => window.__bench.scrollTo(0));
   if (!(delivered > 0)) {
-    throw new Error(`the calibration burst delivered no scroll pixels (${schedule.requestedPx} px requested): the pointer is not over the list, or the list does not scroll`);
+    throw new Error(
+      `the calibration burst delivered no scroll pixels (${schedule.requestedPx} px requested): the pointer is not over the list, or the list does not scroll`,
+    );
   }
 
   const scale = schedule.requestedPx / delivered;
-  return { requestedPx: schedule.requestedPx, deliveredPx: delivered, scale: Math.round(scale * 1000) / 1000 };
+  return {
+    requestedPx: schedule.requestedPx,
+    deliveredPx: delivered,
+    scale: Math.round(scale * 1000) / 1000,
+  };
 }
 
 /** Paced wheel input at `pxPerSec` for `durationMs`, 60 events a second, from this process. */
@@ -302,7 +370,11 @@ export function scrollWindow(record) {
   let first = -1;
   let last = -1;
   for (let index = 1; index < tops.length; index += 1) {
-    if (tops[index] !== tops[index - 1] && !Number.isNaN(tops[index]) && !Number.isNaN(tops[index - 1])) {
+    if (
+      tops[index] !== tops[index - 1] &&
+      !Number.isNaN(tops[index]) &&
+      !Number.isNaN(tops[index - 1])
+    ) {
       if (first < 0) {
         first = index;
       }
@@ -344,10 +416,14 @@ export async function quiet(maxLoad, limitMs = 120_000) {
  */
 export function requireWorkload(streamed, requested, seconds, dropped = 0) {
   if (streamed < requested) {
-    throw new Error(`the source streamed ${streamed.toLocaleString('en-US')} of the ${requested.toLocaleString('en-US')} lines in ${seconds} s: the workload is incomplete`);
+    throw new Error(
+      `the source streamed ${streamed.toLocaleString('en-US')} of the ${requested.toLocaleString('en-US')} lines in ${seconds} s: the workload is incomplete`,
+    );
   }
 
   if (dropped > 0) {
-    throw new Error(`the feed dropped ${dropped.toLocaleString('en-US')} of the lines counted as streamed: they never went through the view, so the workload is not the one requested`);
+    throw new Error(
+      `the feed dropped ${dropped.toLocaleString('en-US')} of the lines counted as streamed: they never went through the view, so the workload is not the one requested`,
+    );
   }
 }

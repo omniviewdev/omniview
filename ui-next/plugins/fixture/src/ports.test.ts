@@ -39,7 +39,8 @@ import {
 const fixtureDirectory = path.join(import.meta.dirname, '..');
 const goSource = async (file: string) => readFile(path.join(fixtureDirectory, file), 'utf8');
 /** The text a Go constant of this name is given in a source: `Name = "text"`, alone or in a block, and the text as it is written in the source (an escape stays an escape). */
-const goString = (source: string, name: string): string | undefined => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(source)?.[1];
+const goString = (source: string, name: string): string | undefined =>
+  new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(source)?.[1];
 
 describe('what the page and the Go side both say', () => {
   it('names the same plugin, connection, resource, key, port and greeting', async () => {
@@ -70,12 +71,21 @@ describe('what the page and the Go side both say', () => {
 
 describe('the request the buttons make', () => {
   it('names the fixture’s one resource, its key and its port, and no local port: the host takes a free one, and 0 is not a way to say so', () => {
-    expect(forwardRequest()).toEqual({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080 });
+    expect(forwardRequest()).toEqual({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+    });
     expect(Object.keys(forwardRequest())).not.toContain('localPort');
   });
 
   it('names the port of a forward that was answered when that port is asked for again, and nothing else is different', () => {
-    expect(forwardRequest(41_234)).toEqual({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080, localPort: 41_234 });
+    expect(forwardRequest(41_234)).toEqual({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+      localPort: 41_234,
+    });
   });
 
   it('is a new object each time, so a host that keeps one cannot change the next', () => {
@@ -93,7 +103,9 @@ describe('the names the page uses', () => {
 
   it('says in its own words why a page cannot forward: a host without the member, and a page open in no connection', () => {
     expect(NO_PORTS_WORDS).toBe('This version of the app cannot forward ports.');
-    expect(NO_CONNECTION_WORDS).toBe('This page is open in no connection, so it cannot forward ports.');
+    expect(NO_CONNECTION_WORDS).toBe(
+      'This page is open in no connection, so it cannot forward ports.',
+    );
   });
 
   it('says in its own words why there is nothing to stop and no port to ask for again', () => {
@@ -110,13 +122,23 @@ describe('what the page says', () => {
 
   it('says nothing before a press and while a call is under way, whichever button it is of', () => {
     expect(outcomeWords({ kind: 'idle' })).toBeUndefined();
-    for (const action of ['forward', 'stop', 'again', 'many', 'stop-all', 'long-id', 'lapsed'] as const) {
+    for (const action of [
+      'forward',
+      'stop',
+      'again',
+      'many',
+      'stop-all',
+      'long-id',
+      'lapsed',
+    ] as const) {
       expect(outcomeWords({ kind: 'pending', action })).toBeUndefined();
     }
   });
 
   it('says the forward the host started and where to connect to it, from the host’s answer', () => {
-    expect(outcomeWords({ kind: 'started', sessionId: id, localHost: '127.0.0.1', localPort: 41_234 })).toBe(`Forward session ${id} on 127.0.0.1:41234`);
+    expect(
+      outcomeWords({ kind: 'started', sessionId: id, localHost: '127.0.0.1', localPort: 41_234 }),
+    ).toBe(`Forward session ${id} on 127.0.0.1:41234`);
   });
 
   it('says the forward that was stopped', () => {
@@ -124,44 +146,92 @@ describe('what the page says', () => {
   });
 
   it('says a refusal of a forward by its code and in the host’s words', () => {
-    expect(outcomeWords({ kind: 'refused', code: 'PROVIDER_ERROR', message: 'The forwarder could not do it.' })).toBe('Refused PROVIDER_ERROR: The forwarder could not do it.');
+    expect(
+      outcomeWords({
+        kind: 'refused',
+        code: 'PROVIDER_ERROR',
+        message: 'The forwarder could not do it.',
+      }),
+    ).toBe('Refused PROVIDER_ERROR: The forwarder could not do it.');
   });
 
   it('says a refusal of a stop by its code and in the host’s words', () => {
-    expect(outcomeWords({ kind: 'stop-refused', code: 'NOT_FOUND', message: 'The plugin is not there.' })).toBe('Stop refused NOT_FOUND: The plugin is not there.');
+    expect(
+      outcomeWords({
+        kind: 'stop-refused',
+        code: 'NOT_FOUND',
+        message: 'The plugin is not there.',
+      }),
+    ).toBe('Stop refused NOT_FOUND: The plugin is not there.');
   });
 });
 
 describe('a refusal, as the page says it', () => {
   /** A refusal the way the host makes one: an Error named for it that carries the class of refusal in `code`. */
-  const hostRefusal = (code: string, message: string) => Object.assign(new Error(message), { name: 'PortForwardError', code });
+  const hostRefusal = (code: string, message: string) =>
+    Object.assign(new Error(message), { name: 'PortForwardError', code });
 
   it('is the code and the message of the host’s error and nothing else of it: never a stack, never what it was caused by', () => {
-    const error = Object.assign(hostRefusal('UNAVAILABLE', 'Port 8080 is not available on this computer.'), { stack: 'PortForwardError: x\n    at forward (host.js:1:1)', cause: { raw: '{"code":"UNAVAILABLE"}' } });
+    const error = Object.assign(
+      hostRefusal('UNAVAILABLE', 'Port 8080 is not available on this computer.'),
+      {
+        stack: 'PortForwardError: x\n    at forward (host.js:1:1)',
+        cause: { raw: '{"code":"UNAVAILABLE"}' },
+      },
+    );
 
     const refusal = refusalOf(error, 'The host could not do it.');
 
-    expect(refusal).toEqual({ code: 'UNAVAILABLE', message: 'Port 8080 is not available on this computer.' });
+    expect(refusal).toEqual({
+      code: 'UNAVAILABLE',
+      message: 'Port 8080 is not available on this computer.',
+    });
     expect(Object.keys(refusal).sort()).toEqual(['code', 'message']);
   });
 
   it('has the code UNKNOWN, the contract’s word for no class, when the rejection is not the host’s error: an error of another name, a text, an error with no code', () => {
     expect(refusalOf(new Error('Boom.'), 'x')).toEqual({ code: 'UNKNOWN', message: 'Boom.' });
-    expect(refusalOf('The host refused.', 'x')).toEqual({ code: 'UNKNOWN', message: 'The host refused.' });
-    expect(refusalOf(Object.assign(new Error('Named like it.'), { name: 'PortForwardError' }), 'x')).toEqual({ code: 'UNKNOWN', message: 'Named like it.' });
-    expect(refusalOf(Object.assign(new Error('Another one.'), { code: 'UNAVAILABLE' }), 'x')).toEqual({ code: 'UNKNOWN', message: 'Another one.' });
+    expect(refusalOf('The host refused.', 'x')).toEqual({
+      code: 'UNKNOWN',
+      message: 'The host refused.',
+    });
+    expect(
+      refusalOf(Object.assign(new Error('Named like it.'), { name: 'PortForwardError' }), 'x'),
+    ).toEqual({ code: 'UNKNOWN', message: 'Named like it.' });
+    expect(
+      refusalOf(Object.assign(new Error('Another one.'), { code: 'UNAVAILABLE' }), 'x'),
+    ).toEqual({ code: 'UNKNOWN', message: 'Another one.' });
   });
 
   it('does not take a code that is not text for one', () => {
-    expect(refusalOf(hostRefusal('', 'Empty code.'), 'x')).toEqual({ code: 'UNKNOWN', message: 'Empty code.' });
-    expect(refusalOf(Object.assign(new Error('Number code.'), { name: 'PortForwardError', code: 7 }), 'x')).toEqual({ code: 'UNKNOWN', message: 'Number code.' });
+    expect(refusalOf(hostRefusal('', 'Empty code.'), 'x')).toEqual({
+      code: 'UNKNOWN',
+      message: 'Empty code.',
+    });
+    expect(
+      refusalOf(
+        Object.assign(new Error('Number code.'), { name: 'PortForwardError', code: 7 }),
+        'x',
+      ),
+    ).toEqual({ code: 'UNKNOWN', message: 'Number code.' });
   });
 
   it('has words of the page’s own for a rejection that says none, and keeps the code it has', () => {
-    expect(refusalOf(new Error('  '), 'The host could not start the forward.')).toEqual({ code: 'UNKNOWN', message: 'The host could not start the forward.' });
-    expect(refusalOf(undefined, 'The host could not stop the forward.')).toEqual({ code: 'UNKNOWN', message: 'The host could not stop the forward.' });
-    expect(refusalOf({ code: 7 }, 'The host could not start the forward.')).toEqual({ code: 'UNKNOWN', message: 'The host could not start the forward.' });
-    expect(refusalOf(hostRefusal('CONFLICT', ' '), 'The host could not start the forward.')).toEqual({ code: 'CONFLICT', message: 'The host could not start the forward.' });
+    expect(refusalOf(new Error('  '), 'The host could not start the forward.')).toEqual({
+      code: 'UNKNOWN',
+      message: 'The host could not start the forward.',
+    });
+    expect(refusalOf(undefined, 'The host could not stop the forward.')).toEqual({
+      code: 'UNKNOWN',
+      message: 'The host could not stop the forward.',
+    });
+    expect(refusalOf({ code: 7 }, 'The host could not start the forward.')).toEqual({
+      code: 'UNKNOWN',
+      message: 'The host could not start the forward.',
+    });
+    expect(
+      refusalOf(hostRefusal('CONFLICT', ' '), 'The host could not start the forward.'),
+    ).toEqual({ code: 'CONFLICT', message: 'The host could not start the forward.' });
   });
 });
 
@@ -204,13 +274,18 @@ describe('what the page says of the stops of all of them', () => {
   });
 
   it('says how many of them were stopped and how many the host refused', () => {
-    expect(outcomeWords({ kind: 'stopped-all', stopped: 60, of: 64 })).toBe('Stopped 60 of 64 forwards; 4 were refused.');
-    expect(outcomeWords({ kind: 'stopped-all', stopped: 0, of: 2 })).toBe('Stopped 0 of 2 forwards; 2 were refused.');
+    expect(outcomeWords({ kind: 'stopped-all', stopped: 60, of: 64 })).toBe(
+      'Stopped 60 of 64 forwards; 4 were refused.',
+    );
+    expect(outcomeWords({ kind: 'stopped-all', stopped: 0, of: 2 })).toBe(
+      'Stopped 0 of 2 forwards; 2 were refused.',
+    );
   });
 });
 
 describe('the number a refusal is about', () => {
-  const hostRefusal = (limit: unknown) => Object.assign(new Error('Full.'), { name: 'PortForwardError', code: 'RESOURCE_LIMIT', limit });
+  const hostRefusal = (limit: unknown) =>
+    Object.assign(new Error('Full.'), { name: 'PortForwardError', code: 'RESOURCE_LIMIT', limit });
 
   it('is the limit the host’s error carries when it is a whole number', () => {
     expect(limitOf(hostRefusal(64))).toBe(64);
@@ -231,44 +306,104 @@ describe('the number a refusal is about', () => {
 
 describe('what the page says of a thousand asks', () => {
   const started = (): PromiseSettledResult<unknown> => ({ status: 'fulfilled', value: undefined });
-  const refused = (reason: unknown): PromiseSettledResult<unknown> => ({ status: 'rejected', reason });
-  const hostRefusal = (code: string, message: string, limit?: number) => Object.assign(new Error(message), { name: 'PortForwardError', code, ...(limit === undefined ? {} : { limit }) });
-  const wordsOfAsked = (results: ReadonlyArray<PromiseSettledResult<unknown>>) => outcomeWords(askedOf(results));
+  const refused = (reason: unknown): PromiseSettledResult<unknown> => ({
+    status: 'rejected',
+    reason,
+  });
+  const hostRefusal = (code: string, message: string, limit?: number) =>
+    Object.assign(new Error(message), {
+      name: 'PortForwardError',
+      code,
+      ...(limit === undefined ? {} : { limit }),
+    });
+  const wordsOfAsked = (results: ReadonlyArray<PromiseSettledResult<unknown>>) =>
+    outcomeWords(askedOf(results));
 
   it('says that all of them started when the host refused none', () => {
-    expect(wordsOfAsked(Array.from({ length: 1000 }, started))).toBe('Asked 1000 forwards: 1000 started, 0 refused.');
+    expect(wordsOfAsked(Array.from({ length: 1000 }, started))).toBe(
+      'Asked 1000 forwards: 1000 started, 0 refused.',
+    );
   });
 
   it('says how many started and how many were refused, by their code and with the limit, and the first words the host said', () => {
-    const full = hostRefusal('RESOURCE_LIMIT', 'This plugin already holds 64 forwards in this connection. Stop one first.', 64);
-    const results = [...Array.from({ length: 64 }, started), ...Array.from({ length: 936 }, () => refused(full))];
+    const full = hostRefusal(
+      'RESOURCE_LIMIT',
+      'This plugin already holds 64 forwards in this connection. Stop one first.',
+      64,
+    );
+    const results = [
+      ...Array.from({ length: 64 }, started),
+      ...Array.from({ length: 936 }, () => refused(full)),
+    ];
 
-    expect(wordsOfAsked(results)).toBe('Asked 1000 forwards: 64 started, 936 refused (RESOURCE_LIMIT 936, limit 64). The host said: This plugin already holds 64 forwards in this connection. Stop one first.');
+    expect(wordsOfAsked(results)).toBe(
+      'Asked 1000 forwards: 64 started, 936 refused (RESOURCE_LIMIT 936, limit 64). The host said: This plugin already holds 64 forwards in this connection. Stop one first.',
+    );
   });
 
   it('says the codes in the order they were first seen in the calls, each with how many there were', () => {
-    const results = [refused(hostRefusal('FORBIDDEN', 'A.')), started(), refused(hostRefusal('RESOURCE_LIMIT', 'B.')), refused(hostRefusal('FORBIDDEN', 'C.')), refused(new Error('D.')), refused(hostRefusal('RESOURCE_LIMIT', 'E.'))];
+    const results = [
+      refused(hostRefusal('FORBIDDEN', 'A.')),
+      started(),
+      refused(hostRefusal('RESOURCE_LIMIT', 'B.')),
+      refused(hostRefusal('FORBIDDEN', 'C.')),
+      refused(new Error('D.')),
+      refused(hostRefusal('RESOURCE_LIMIT', 'E.')),
+    ];
 
-    expect(wordsOfAsked(results)).toBe('Asked 6 forwards: 1 started, 5 refused (FORBIDDEN 2, RESOURCE_LIMIT 2, UNKNOWN 1). The host said: A.');
+    expect(wordsOfAsked(results)).toBe(
+      'Asked 6 forwards: 1 started, 5 refused (FORBIDDEN 2, RESOURCE_LIMIT 2, UNKNOWN 1). The host said: A.',
+    );
   });
 
   it('says no limit when no refusal carries one', () => {
-    expect(wordsOfAsked([refused(hostRefusal('FORBIDDEN', 'A.')), refused(hostRefusal('FORBIDDEN', 'A.'))])).toBe('Asked 2 forwards: 0 started, 2 refused (FORBIDDEN 2). The host said: A.');
+    expect(
+      wordsOfAsked([
+        refused(hostRefusal('FORBIDDEN', 'A.')),
+        refused(hostRefusal('FORBIDDEN', 'A.')),
+      ]),
+    ).toBe('Asked 2 forwards: 0 started, 2 refused (FORBIDDEN 2). The host said: A.');
   });
 
   it('says the limit of the first refusal that carries one, and the words of the first refusal, which may be another', () => {
-    const results = [refused(hostRefusal('FORBIDDEN', 'First words.')), refused(hostRefusal('RESOURCE_LIMIT', 'Second.', 64)), refused(hostRefusal('RESOURCE_LIMIT', 'Third.', 128))];
+    const results = [
+      refused(hostRefusal('FORBIDDEN', 'First words.')),
+      refused(hostRefusal('RESOURCE_LIMIT', 'Second.', 64)),
+      refused(hostRefusal('RESOURCE_LIMIT', 'Third.', 128)),
+    ];
 
-    expect(wordsOfAsked(results)).toBe('Asked 3 forwards: 0 started, 3 refused (FORBIDDEN 1, RESOURCE_LIMIT 2, limit 64). The host said: First words.');
+    expect(wordsOfAsked(results)).toBe(
+      'Asked 3 forwards: 0 started, 3 refused (FORBIDDEN 1, RESOURCE_LIMIT 2, limit 64). The host said: First words.',
+    );
   });
 
   it('takes a limit only from the host’s error, says UNKNOWN for what is not, and gives words of its own for a refusal that says none', () => {
-    expect(wordsOfAsked([refused(Object.assign(new Error('Plain.'), { limit: 64 }))])).toBe('Asked 1 forwards: 0 started, 1 refused (UNKNOWN 1). The host said: Plain.');
-    expect(wordsOfAsked([refused(undefined)])).toBe('Asked 1 forwards: 0 started, 1 refused (UNKNOWN 1). The host said: The host could not start the forward.');
+    expect(wordsOfAsked([refused(Object.assign(new Error('Plain.'), { limit: 64 }))])).toBe(
+      'Asked 1 forwards: 0 started, 1 refused (UNKNOWN 1). The host said: Plain.',
+    );
+    expect(wordsOfAsked([refused(undefined)])).toBe(
+      'Asked 1 forwards: 0 started, 1 refused (UNKNOWN 1). The host said: The host could not start the forward.',
+    );
   });
 
   it('counts what it was given and nothing it was not: the tally, as data', () => {
-    expect(askedOf([started(), refused(hostRefusal('FORBIDDEN', 'A.')), started()])).toEqual({ kind: 'asked', asked: 3, started: 2, refused: 1, codes: [['FORBIDDEN', 1]], limit: undefined, said: 'A.' });
-    expect(askedOf([started()])).toEqual({ kind: 'asked', asked: 1, started: 1, refused: 0, codes: [], limit: undefined, said: undefined });
+    expect(askedOf([started(), refused(hostRefusal('FORBIDDEN', 'A.')), started()])).toEqual({
+      kind: 'asked',
+      asked: 3,
+      started: 2,
+      refused: 1,
+      codes: [['FORBIDDEN', 1]],
+      limit: undefined,
+      said: 'A.',
+    });
+    expect(askedOf([started()])).toEqual({
+      kind: 'asked',
+      asked: 1,
+      started: 1,
+      refused: 0,
+      codes: [],
+      limit: undefined,
+      said: undefined,
+    });
   });
 });

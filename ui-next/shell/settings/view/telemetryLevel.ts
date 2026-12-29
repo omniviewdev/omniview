@@ -34,12 +34,20 @@ export function effectiveLevelOf(data: unknown): EffectiveLevel | undefined {
   }
 
   const { level, locked, source, policyWarning } = data as Record<string, unknown>;
-  if (typeof level !== 'string' || level === '' || typeof locked !== 'boolean' || typeof source !== 'string' || !SOURCES.includes(source)) {
+  if (
+    typeof level !== 'string' ||
+    level === '' ||
+    typeof locked !== 'boolean' ||
+    typeof source !== 'string' ||
+    !SOURCES.includes(source)
+  ) {
     return undefined;
   }
 
   const state: EffectiveLevel = { level, locked, source: source as LevelSource };
-  return typeof policyWarning === 'string' && policyWarning !== '' ? { ...state, policyWarning } : state;
+  return typeof policyWarning === 'string' && policyWarning !== ''
+    ? { ...state, policyWarning }
+    : state;
 }
 
 /** The host itself: its telemetry binding for the first read, and its `telemetry/level` event after that. */
@@ -51,12 +59,13 @@ export const hostLevelReader: LevelReader = {
       return undefined;
     }
   },
-  subscribe: (listener) => Events.On('telemetry/level', ({ data }) => {
-    const state = effectiveLevelOf(data);
-    if (state !== undefined) {
-      listener(state);
-    }
-  }),
+  subscribe: (listener) =>
+    Events.On('telemetry/level', ({ data }) => {
+      const state = effectiveLevelOf(data);
+      if (state !== undefined) {
+        listener(state);
+      }
+    }),
 };
 
 /** The reader the Privacy page uses: the host's, unless a test hands it another. */

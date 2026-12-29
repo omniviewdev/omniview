@@ -3,8 +3,13 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from '../src/workspace';
-import { omniviewExternals } from '../src/index';
+import {
+  configureWorkspaceOutput,
+  configureWorkspaceServer,
+  workspaceViteCacheDirectory,
+  workspaceVitePort,
+  workspaceViteRoots,
+} from '../src/workspace';
 import type { UserConfig } from 'vite';
 
 test('selected filesystem roots are explicit canonical directories', () => {
@@ -15,7 +20,9 @@ test('selected filesystem roots are explicit canonical directories', () => {
     for (const raw of ['[]', '{}', '["/"]', '["../sibling"]', '["/tmp/*"]']) {
       assert.throws(() => workspaceViteRoots(raw));
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('managed HMR ports are actual integer listener ports', () => {
@@ -32,19 +39,31 @@ test('managed plugin rejects a conflicting websocket listener before server star
   const previousPort = process.env.OMNIVIEW_VITE_PORT;
   process.env.OMNIVIEW_VITE_ALLOWED_ROOTS = JSON.stringify([root]);
   process.env.OMNIVIEW_VITE_PORT = '18080';
-  const configure = (config: UserConfig) => {
-    const hook = omniviewExternals().config;
-    if (typeof hook !== 'function') throw new Error('Expected callable plugin configuration hook');
-    return hook.call({} as never, config, { command: 'serve', mode: 'development' });
-  };
   try {
-    assert.throws(() => configure({
-      server: { port: 18080, hmr: { port: 18081, clientPort: 18080 } },
-    }), /HMR conflicts with its owned loopback endpoint/);
+    for (const hmr of [
+      false,
+      { port: 18081, clientPort: 18080 },
+      { clientPort: 18081 },
+      { host: '0.0.0.0' },
+      { protocol: 'wss' },
+    ]) {
+      assert.throws(
+        () => configureWorkspaceServer({ server: { port: 18080, hmr } }),
+        /HMR conflicts with its owned loopback endpoint/,
+      );
+    }
+    assert.throws(
+      () => configureWorkspaceServer({ server: { port: 18081 } }),
+      /port conflicts with its owned workspace lease/,
+    );
     const matching: UserConfig = {
       server: { port: 18080, hmr: { port: 18080, clientPort: 18080 } },
     };
-    await configure(matching);
+    configureWorkspaceServer(matching);
+    assert.equal(matching.server?.port, 18080);
+    assert.equal(matching.server?.strictPort, true);
+    assert.equal(matching.server?.fs?.strict, true);
+    assert.deepEqual(matching.server?.fs?.allow, [process.cwd(), root]);
     assert.equal(typeof matching.server?.hmr, 'object');
     if (typeof matching.server?.hmr === 'object') {
       assert.equal(matching.server.hmr.port, 18080);
@@ -67,30 +86,24 @@ test('managed cache is existing canonical storage, not a relative default', () =
     for (const raw of ['', '.', '../cache', path.parse(root).root, path.join(root, 'missing')]) {
       assert.throws(() => workspaceViteCacheDirectory(raw));
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
-test('plugin build uses controlled output and refuses conflicting caller destinations', async () => {
+test('plugin build uses controlled output and refuses conflicting caller destinations', () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'omniview controlled build ')));
-  const previousCache = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
   const previousOutput = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
-  process.env.OMNIVIEW_VITE_CACHE_DIRECTORY = root;
   process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = path.join(root, 'owned sibling output');
-  const configure = (config: UserConfig) => {
-    const hook = omniviewExternals().config;
-    if (typeof hook !== 'function') throw new Error('Expected callable plugin configuration hook');
-    return hook.call({} as never, config, { command: 'build', mode: 'production' });
-  };
   try {
-    const matching: UserConfig = { root, cacheDir: root, build: { outDir: 'dist' } };
-    await configure(matching);
-    assert.equal(matching.cacheDir, root);
+    const matching: UserConfig = { root, build: { outDir: 'dist' } };
+    configureWorkspaceOutput(matching);
     assert.equal(matching.build?.outDir, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY);
-    assert.throws(() => configure({ root, cacheDir: path.join(root, 'foreign cache') }), /cache conflicts/);
-    assert.throws(() => configure({ root, build: { outDir: 'foreign distribution' } }), /distribution path conflicts/);
+    assert.throws(
+      () => configureWorkspaceOutput({ root, build: { outDir: 'foreign distribution' } }),
+      /distribution path conflicts/,
+    );
   } finally {
-    if (previousCache === undefined) delete process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
-    else process.env.OMNIVIEW_VITE_CACHE_DIRECTORY = previousCache;
     if (previousOutput === undefined) delete process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
     else process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = previousOutput;
     rmSync(root, { recursive: true, force: true });

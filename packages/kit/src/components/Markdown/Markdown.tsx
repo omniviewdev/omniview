@@ -20,7 +20,12 @@ const Content = /* @__PURE__ */ lazy(async () => import('./MarkdownContent'));
  */
 export function Markdown({ source, label, onOpenLink, ...rest }: MarkdownProps) {
   return (
-    <section {...dataAttributes(rest)} aria-label={label} className={styles.root} data-ov-selectable="">
+    <section
+      {...dataAttributes(rest)}
+      aria-label={label}
+      className={styles.root}
+      data-ov-selectable=""
+    >
       <Suspense fallback={<p role="status">Loading document…</p>}>
         <Content source={source} onOpenLink={onOpenLink} />
       </Suspense>

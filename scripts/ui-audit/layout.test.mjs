@@ -5,10 +5,16 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const lint = (dir, config) => {
-  const result = spawnSync('node_modules/.bin/oxlint', ['--format=json', '-c', config, dir], { encoding: 'utf8' });
+  const result = spawnSync('node_modules/.bin/oxlint', ['--format=json', '-c', config, dir], {
+    encoding: 'utf8',
+  });
   return JSON.parse(result.stdout).diagnostics.filter((d) => d.code?.includes('layout'));
 };
-const lines = (hits, rule) => hits.filter((d) => d.code.includes(rule)).map((d) => d.labels[0].span.line).sort((a, b) => a - b);
+const lines = (hits, rule) =>
+  hits
+    .filter((d) => d.code.includes(rule))
+    .map((d) => d.labels[0].span.line)
+    .sort((a, b) => a - b);
 
 // Each line that must be reported is a control for its rule: removing the rule leaves it unreported. The others are what the rules must accept.
 const CASES = `
@@ -46,7 +52,10 @@ test('each case is caught by the rule named for it and by no other', (t) => {
   const dir = mkdtempSync('ui-next/layout-lint-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'View.tsx'), CASES);
-  for (const [off, kept, expected] of [['focusable-host', 'region-tab-stop', [4, 5, 6]], ['region-tab-stop', 'focusable-host', [2, 3, 17, 19]]]) {
+  for (const [off, kept, expected] of [
+    ['focusable-host', 'region-tab-stop', [4, 5, 6]],
+    ['region-tab-stop', 'focusable-host', [2, 3, 17, 19]],
+  ]) {
     const config = {
       plugins: [],
       categories: { correctness: 'off' },
@@ -60,4 +69,3 @@ test('each case is caught by the rule named for it and by no other', (t) => {
     assert.deepEqual(lines(hits, kept), expected);
   }
 });
-

@@ -110,7 +110,7 @@ func hostStoreFiles() []string {
 	return []string{owedFile, owedTemp, unbindFile, unbindTemp}
 }
 
-// reset has the store erase everything, with nothing of the records read or written meanwhile (the doc above), and, once the store has
+// resetReading has the store erase everything, with nothing of the records read or written meanwhile (the doc above), and, once the store has
 // begun, whatever it answered, calls forget with the gate and mu held, so that to a writer the erase of the records and the end of what
 // the manager holds of them are one step. The answer is the store's: begun says whether anything may have changed. A reset that
 // finished clears what the list of erasures owed knows of its file, which the store removed with the rest, and is counted
@@ -119,13 +119,10 @@ func hostStoreFiles() []string {
 // record left to remove) and makes the owners that hold a record of bindings none; one that began and did not finish makes them not
 // known. A reset that began and did not finish keeps its store (CredentialRecords.unfinished) for the repeat, which deletes through it the
 // keys that the files it erased named; a restart of the host in between loses that store, and the key stays in the custody (the doc above).
-func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentialstore.ResetResult, error) {
-	return c.resetReading(ctx, nil, forget)
-}
-
-// resetReading is reset for a caller that needs what the host's own records say before they are erased: once the reset has the gate and mu,
-// and before it erases the first record, read is called with the host's records as the store lists them, which are none for a store that
-// cannot be listed. Nothing else of the records is read or written between that and the erase.
+//
+// read is for a caller that needs what the host's own records say before they are erased: once the reset has the gate and mu,
+// and before it erases the first record, read, when it is not nil, is called with the host's records as the store lists them, which are none
+// for a store that cannot be listed. Nothing else of the records is read or written between that and the erase.
 func (c *CredentialRecords) resetReading(ctx context.Context, read func([]credentialstore.Summary), forget func()) (credentialstore.ResetResult, error) {
 	refused := credentialstore.ResetResult{Begun: false, Key: ""}
 	if err := c.enterWrites(ctx); err != nil {

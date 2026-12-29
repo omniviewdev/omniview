@@ -223,9 +223,8 @@ Diagnostics classify errors without exporting action inputs or provider error me
 Resource identifiers are included, so configure trace and log access accordingly.
 
 **Host log redaction.** The host redacts what it logs about itself, in two ways, before
-it reaches `omniview.log`, the development console, the log shipper (including its
-error `exception.message`) and `ui.log` (the message and the fields of each client log
-line):
+it reaches `omniview.log`, the development console and the log shipper (including its
+error `exception.message`):
 
 - *By shape.* Text that looks like a credential is replaced by `[REDACTED]` and the
   text around it is kept: bearer tokens; `token`, `password`, `secret`, `api_key`,
@@ -344,7 +343,7 @@ no other function of the value. The plugin scope leaves it empty. Unknown plugin
 fails closed. Replacement clients invalidate old schema before hydration;
 snapshot projection fences schema classification against concurrent reloads.
 
-The next shell reads `GetAppearance()` for its own window. This read-only
+The window reads `GetAppearance()` for its own window. This read-only
 projection separates the saved material, glass style, surface percentages and
 theme axes from the material that window can actually display. Only next builds
 register the six material settings. `appearance/changed` carries a revision,
@@ -373,8 +372,8 @@ refreshing the cache does not reset the baseline.
 Profiling is the first host restart-only consumer:
 `developer.pprof_enabled` defaults to false and `developer.pprof_port` defaults to
 6060, accepting whole-number ports from 0 through 65535. Both are visible in
-production. Actual listener facts remain in `HostProfiling.GetStatus()`, separate
-from saved settings. Saving never starts, stops, or rebinds the listener.
+production. The host's log says whether the listener runs and where ("host pprof
+listening"), apart from the saved settings. Saving never starts, stops, or rebinds the listener.
 Invalid recovered profiling preferences fail closed.
 `OMNIVIEW_PPROF_PORT` overrides startup behavior without replacing saved values
 or their comparison baseline.
@@ -383,8 +382,8 @@ or their comparison baseline.
 toggle, defaulting to false. The plugin manager captures its startup value once
 and explicitly supplies each child process's opt-in environment. Every enabled
 plugin chooses an ephemeral loopback port. Saving does not mutate a running
-process; restart Omniview to apply the preference. The footer reads actual PID,
-endpoint, support, and failure state through
+process; restart Omniview to apply the preference. The actual PID,
+endpoint, support, and failure state are in
 `PluginManager.GetPluginProfilingStatuses()`, backed by lifecycle RPCs. A missing
 profiling RPC means the plugin needs rebuilding with the updated SDK, not that a
 listener is running or that the saved toggle took effect.
@@ -393,10 +392,6 @@ listener is running or that the saved toggle took effect.
 defaulting to false. Its startup value controls public WKWebView inspectability
 on macOS 13.3 or later for main, restored, and later windows. Saving does not
 attach an inspector, start a capture, or change the current native property.
-`UiInspection.GetStatus(windowName)` reads that window's actual property and
-reports unsupported builds or missing native views rather than inferring state
-from the saved preference. Footer queries run only while the popover is mounted
-and the document is visible; inspection availability is not connection state.
 The native policy hook runs after initial navigation, before normal presentation.
 Pinned development Wails can enable inspection before that hook; production
 without the framework's devtools tag starts non-inspectable. See the

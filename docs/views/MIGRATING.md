@@ -373,7 +373,7 @@ Replacement: none. A plugin that imported any of these removes the import.
 
 Removed:
 
-- In `@omniviewdev/runtime/ui/v2`: the function `resolveResourceSchema` and the type `ResolveResourceSchemaOptions`. A plugin page's own copy of it (`ui-next/plugins/loader/importBundle.ts` made one for each page load, bound to the page's plugin) and the entry in the list of names that a contribution is given none of (`ui-next/plugins/host/extensionRuntime.ts`, the Vite plugin's `withheldNames`) go with it: `useBinding` is bound to the plugin of the page, and to the contributor's.
+- In `@omniviewdev/runtime/ui/v2`: the function `resolveResourceSchema` and the type `ResolveResourceSchemaOptions`. A plugin page's own copy of it (`ui-next/plugins/loader/importBundle.ts` made one for each page load, bound to the page's plugin) and the entry in the list of names that a contribution is given none of (`ui-next/plugins/host/extensions/extensionRuntime.ts`, the Vite plugin's `withheldNames`) go with it: `useBinding` is bound to the plugin of the page, and to the contributor's.
 - The runtime's own cache of schema reads (30 s, at most 8) and its lease of a resolved target: the host keeps one answer for every reader of a binding, and reads it again when the plugin's catalog changes revision.
 
 Added:
@@ -401,12 +401,12 @@ Why: one path for schemas. A plugin page asked for a resolved target, then for i
 Removed:
 
 - In `@omniviewdev/runtime/ui/v2`: the function `useResources` and the types `UseResourcesOptions` and `AcquiredResourcePage`.
-- In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
+- In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensions/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
 - The surface items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2`. The owner chose a straight removal, with no new major: the surface gate records it in `approvedRemovals` (`packages/omniviewdev-runtime/scripts/surface.ts`, V3 PR 14b, PR 1505), and the snapshot moves to revision 13.
 
 Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is given `undefined` for it by the loader and fails with "is not a function" when its page first renders: the host does not read a bundle's text for removed names. A contribution that names it does not build (the published types no longer have it).
 
-Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with its signature and its behaviour, for the old app (`ui/components/tables/Resources/EnumerableResourceTable.tsx` and `ui/features/builtinplugins/grafana/SampleResource.tsx`), and for plugins of the previous UI. It is existing code on the binding store, not a wrapper of `useBinding`.
+The main entry kept its own `useResources` for the old app until host v0.37.1, which removed it with that app (`docs/contract/MIGRATING.md`).
 
 | Removed | Replacement |
 | --- | --- |
@@ -651,6 +651,19 @@ Added, in `@omniviewdev/runtime/ui/v2`: `exactBody(record)`, the exact `Value` o
 What a plugin changes: every reader of `record.body`. TypeScript does not find them all: a tagged tree is JSON too, so a test that still builds one compiles, and its reader finds no `metadata`. A plugin that is built before this change finds none in the app either. The Kubernetes plugin takes its change with the host release that has this one.
 
 Why: 300 Pods were 3.6 MiB on their way to a page, and are 1.7 MiB.
+
+## A list names the fields it reads, inside the items of a list too
+
+Changed:
+
+- A `*` in a pointer of `BindingProjection.fields` stands for each element of a list: `/spec/containers/*/name` is the names of the containers and nothing else of them. In a map it is the name of a member, as before.
+- The maps and the lists on the way to a named field stay in the body when the field is missing. `/status/readyReplicas` of an object whose status has no such count is `{ "status": {} }`; it was `{}`. A list read with `*` keeps an element for each map or list that the object's has, so the containers of a Pod can be counted. A list read by an index ends with the last element that was named.
+
+Added: `coverage.fields` (`@omniviewdev/runtime/ui/v2`), on a record that the view cut: the fields that its reader named. One that the body lacks is one that the object lacks, unless the source did not read it, which `coverage.projectedFrom` and `coverage.paths` say as for a whole record. The conditions of an action are judged by it, so an action that needs `spec.paused` to be absent is offered on a row of a list that names `/spec/paused`.
+
+What a plugin changes: nothing, as long as it uses no `*`. A plugin that does sets `min_ide_version` to 0.37.1, the first release that knows it: Omniview 0.37.0 takes the `*` for the name of a member, finds none, and leaves the whole list out of the body without an error, so a Pod would look as if it had no containers. The contract check cannot see this, because the `*` is text inside a pointer. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
+
+Why: 300 Pods are 1.7 MiB whole, and 0.5 MiB as the fields that their list shows, filters and searches.
 
 ## A page can open an address outside the app, and hear that its port forward ended
 

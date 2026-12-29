@@ -61,7 +61,7 @@ func requireNoReason(t *testing.T, err error) {
 // launchError is the error of a launch on the fake provider that is expected to fail.
 func (s *shellTest) launchError() error {
 	s.t.Helper()
-	attachment, err := s.w.CreateResourceShell(s.ctx, endedFixturePlugin, s.encoded(map[string]string{"target": "a"}))
+	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 	require.Nil(s.t, attachment)
 	require.Error(s.t, err)
 	return err
@@ -72,7 +72,7 @@ func (s *shellTest) theProviderIs(provider Provider) {
 	s.t.Helper()
 	s.ctrl.mu.Lock()
 	defer s.ctrl.mu.Unlock()
-	s.ctrl.clients[endedFixturePlugin] = provider
+	s.ctrl.clients[fixturePlugin] = provider
 }
 
 // aProviderThatCannotMakeTheProcess fails the create call as it is told to.
@@ -167,11 +167,11 @@ func TestALaunchWaitsForTheFramesWhenTheProviderSaysAtTheAttachThatTheProcessIsG
 	}
 	answered := make(chan launched, 1)
 	go func() {
-		attachment, err := s.w.CreateResourceShell(s.ctx, endedFixturePlugin, request)
+		attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, request)
 		answered <- launched{attachment, err}
 	}()
 	require.Eventually(t, func() bool { return launchWaited(sink) }, 10*time.Second, time.Millisecond, "the launch waits for the provider's frames, and says that it does")
-	s.frame(endedFixturePlugin, aRefusalFrame(s.p.opts.ID))
+	s.frame(fixturePlugin, aRefusalFrame(s.p.opts.ID))
 	got := <-answered
 	require.Nil(t, got.attachment)
 	requireRefusedWith(t, got.err, refusedTitle, refusedSuggestion)
@@ -199,7 +199,7 @@ func TestAProvidersReasonReplacesTheLossOfTheShellAndNeverADecisionOfTheHost(t *
 			s := newShellTest(t)
 			s.theProviderIs(aProviderOfASilentShell{s.p}) // the shell wrote nothing, so the provider's frames can say why it ended
 			s.p.attachHook = func(*sdkexec.Session) {
-				s.frame(endedFixturePlugin, aRefusalFrame(s.p.session.ID)) // the provider's frames are in when the witness is asked again after the attach
+				s.frame(fixturePlugin, aRefusalFrame(s.p.session.ID)) // the provider's frames are in when the witness is asked again after the attach
 				s.r.rootError = tc.cause
 			}
 			err := s.launchError()
@@ -221,7 +221,7 @@ func TestALaunchDoesNotWaitForFramesOfAShellThatAlreadyWrote(t *testing.T) {
 	s.ctrl.shellEndWait = time.Millisecond // a launch that waits anyway says so in the log; what it answers does not depend on the time
 	// The process ends at once: the attach still gives its retained output, and GetSession no longer has it.
 	s.p.attachHook = func(*sdkexec.Session) { s.p.session = sdkexec.Session{} }
-	requireSessionNotFound(t, s.launchError(), "")
+	requireSessionNotFound(t, s.launchError())
 	require.False(t, launchWaited(sink), "the shell wrote: it did not fail to start, and nothing says why it ended")
 }
 
@@ -229,7 +229,7 @@ func TestALaunchDoesNotWaitForFramesOfAShellThatAlreadyWrote(t *testing.T) {
 func TestAShellThatWroteBeforeTheProviderEndedItIsNotSaidToHaveFailedToStart(t *testing.T) {
 	s := newShellTest(t) // the attach replays what the process wrote
 	s.p.attachHook = func(*sdkexec.Session) {
-		s.frame(endedFixturePlugin, aRefusalFrame(s.p.session.ID)) // the frames reach the host while the replay is on its way back to it
+		s.frame(fixturePlugin, aRefusalFrame(s.p.session.ID)) // the frames reach the host while the replay is on its way back to it
 	}
 	requireNoReason(t, s.launchError())
 }

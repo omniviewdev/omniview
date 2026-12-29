@@ -1,10 +1,14 @@
 import type { FieldPath } from '@omniviewdev/runtime/ui/v2';
 import { useEffect } from 'react';
-import { noteViewPaths } from '../viewPathNotes';
+import { noteViewPaths } from '../../../shell/plugins-page/viewPathNotes';
 import { lacksPath } from './typeSchema';
 import type { View } from './view/view';
 
-const keys = (pointer: string): FieldPath => pointer.split('/').slice(1).map((step) => step.replaceAll('~1', '/').replaceAll('~0', '~'));
+const keys = (pointer: string): FieldPath =>
+  pointer
+    .split('/')
+    .slice(1)
+    .map((step) => step.replaceAll('~1', '/').replaceAll('~0', '~'));
 
 /** The paths of a view that the type's schema does not have, as the file writes them: that of a table's column after that of its list. */
 export function missingPaths(view: View, document: unknown): readonly string[] {
@@ -42,7 +46,9 @@ export function missingPaths(view: View, document: unknown): readonly string[] {
       case 'tags':
         check(section.items);
         break;
-      case 'identity': case 'conditions': case 'fields':
+      case 'identity':
+      case 'conditions':
+      case 'fields':
         break;
     }
   }
@@ -51,7 +57,12 @@ export function missingPaths(view: View, document: unknown): readonly string[] {
 }
 
 /** Says which paths of a plugin's file its type does not have, once the schema is read. `view` is given only for a plugin that is being written. */
-export function useViewPathCheck(plugin: string, type: string, view: View | undefined, document: unknown): void {
+export function useViewPathCheck(
+  plugin: string,
+  type: string,
+  view: View | undefined,
+  document: unknown,
+): void {
   useEffect(() => {
     if (view !== undefined && document !== undefined) {
       noteViewPaths(plugin, type, missingPaths(view, document));

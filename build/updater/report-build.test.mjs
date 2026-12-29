@@ -11,26 +11,51 @@ const runToken = 'omni_ut_secretRunToken';
 const requestToken = 'secret-request-token';
 const commit = 'a'.repeat(40);
 const busy = { status: 503, headers: { 'Retry-After': '0' } };
-const refusal = (status, code) => ({ status, body: JSON.stringify({ code, error: `no: ${runToken}` }) });
+const refusal = (status, code) => ({
+  status,
+  body: JSON.stringify({ code, error: `no: ${runToken}` }),
+});
 
 /**
  * GitHub and the update service in one. Each route gives its answers in turn, the last one for good, and keeps its
  * requests. An answer of null leaves the request open until the client gives up.
  */
-async function serve(t, { report = [{ status: 200, body: '{"tracked":true,"id":"b"}' }], exchange = [{ status: 201, body: JSON.stringify({ token: runToken }) }], identity = [{}] } = {}) {
+async function serve(
+  t,
+  {
+    report = [{ status: 200, body: '{"tracked":true,"id":"b"}' }],
+    exchange = [{ status: 201, body: JSON.stringify({ token: runToken }) }],
+    identity = [{}],
+  } = {},
+) {
   const answers = { report, exchange, identity };
   const requests = { report: [], exchange: [], identity: [] };
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const route = req.url.startsWith('/github') ? 'identity' : req.url === '/v1/publish/token' ? 'exchange' : 'report';
+    const route = req.url.startsWith('/github')
+      ? 'identity'
+      : req.url === '/v1/publish/token'
+        ? 'exchange'
+        : 'report';
     const list = requests[route];
-    list.push({ method: req.method, url: req.url, headers: req.headers, body: chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined });
+    list.push({
+      method: req.method,
+      url: req.url,
+      headers: req.headers,
+      body: chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined,
+    });
     const answer = answers[route][Math.min(list.length, answers[route].length) - 1];
-    if (answer) res.writeHead(answer.status ?? 200, answer.headers).end(answer.body ?? JSON.stringify({ value: `identity-${list.length}` }));
+    if (answer)
+      res
+        .writeHead(answer.status ?? 200, answer.headers)
+        .end(answer.body ?? JSON.stringify({ value: `identity-${list.length}` }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const close = () => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); };
+  const close = () => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  };
   t.after(close);
   return { base: `http://127.0.0.1:${server.address().port}`, requests, close };
 }
@@ -39,9 +64,15 @@ async function serve(t, { report = [{ status: 200, body: '{"tracked":true,"id":"
 function report(args, base, env) {
   const run = {
     PATH: process.env.PATH,
-    UPDATE_SERVICE_URL: base, CHANNEL: 'nightly',
-    ACTIONS_ID_TOKEN_REQUEST_URL: `${base}/github?api-version=2.0`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken,
-    GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '2', GITHUB_RUN_NUMBER: '7', GITHUB_SHA: commit, GITHUB_REF: 'refs/heads/main',
+    UPDATE_SERVICE_URL: base,
+    CHANNEL: 'nightly',
+    ACTIONS_ID_TOKEN_REQUEST_URL: `${base}/github?api-version=2.0`,
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken,
+    GITHUB_RUN_ID: '4242',
+    GITHUB_RUN_ATTEMPT: '2',
+    GITHUB_RUN_NUMBER: '7',
+    GITHUB_SHA: commit,
+    GITHUB_REF: 'refs/heads/main',
     ...env,
   };
   return new Promise((resolve) => {
@@ -56,57 +87,124 @@ function report(args, base, env) {
 test('trades the identity of the run and sends the report with the run token', async (t) => {
   const { base, requests } = await serve(t);
   const version = '0.0.0-nightly.20261228.7.2';
-  assert.deepEqual(await report(['failed', 'check'], base, { UPDATE_SERVICE_URL: `${base}/`, VERSION: version, UPDATE_SERVICE_PUBLISH_TOKEN: staticToken }), { code: 0, output: '' });
+  assert.deepEqual(
+    await report(['failed', 'check'], base, {
+      UPDATE_SERVICE_URL: `${base}/`,
+      VERSION: version,
+      UPDATE_SERVICE_PUBLISH_TOKEN: staticToken,
+    }),
+    { code: 0, output: '' },
+  );
   const [identity] = requests.identity;
-  assert.deepEqual([identity.method, identity.url, identity.headers.authorization], ['GET', '/github?api-version=2.0&audience=https%3A%2F%2Fupdates.omniview.dev', `Bearer ${requestToken}`]);
+  assert.deepEqual(
+    [identity.method, identity.url, identity.headers.authorization],
+    [
+      'GET',
+      '/github?api-version=2.0&audience=https%3A%2F%2Fupdates.omniview.dev',
+      `Bearer ${requestToken}`,
+    ],
+  );
   const [exchange] = requests.exchange;
-  assert.deepEqual([exchange.method, exchange.headers.authorization, exchange.body], ['POST', undefined, { token: 'identity-1' }]);
+  assert.deepEqual(
+    [exchange.method, exchange.headers.authorization, exchange.body],
+    ['POST', undefined, { token: 'identity-1' }],
+  );
   assert.equal(requests.report.length, 1);
   const [request] = requests.report;
-  assert.deepEqual([request.method, request.url, request.headers.authorization], ['PUT', '/v1/publish/builds/4242/2', `Bearer ${runToken}`]);
+  assert.deepEqual(
+    [request.method, request.url, request.headers.authorization],
+    ['PUT', '/v1/publish/builds/4242/2', `Bearer ${runToken}`],
+  );
   assert.equal(request.headers['content-type'], 'application/json');
-  assert.deepEqual(request.body, { channel: 'nightly', version, commit, runNumber: 7, state: 'failed', failedJob: 'check' });
+  assert.deepEqual(request.body, {
+    channel: 'nightly',
+    version,
+    commit,
+    runNumber: 7,
+    state: 'failed',
+    failedJob: 'check',
+  });
 });
 
 test('each try of the exchange takes a new identity', async (t) => {
-  const { base, requests } = await serve(t, { identity: [busy, {}], exchange: [busy, { status: 201, body: JSON.stringify({ token: runToken }) }] });
+  const { base, requests } = await serve(t, {
+    identity: [busy, {}],
+    exchange: [busy, { status: 201, body: JSON.stringify({ token: runToken }) }],
+  });
   assert.deepEqual(await report(['building'], base), { code: 0, output: '' });
-  assert.deepEqual(requests.exchange.map(({ body }) => body.token), ['identity-2', 'identity-3']);
+  assert.deepEqual(
+    requests.exchange.map(({ body }) => body.token),
+    ['identity-2', 'identity-3'],
+  );
 });
 
 test('uses the static token only while the service refuses the run', async (t) => {
-  for (const [exchange, code] of [[refusal(403, 'trust_not_matched'), 'HTTP 403 trust_not_matched'], [refusal(403, 'trust_disabled'), 'HTTP 403 trust_disabled'], [{ status: 404, body: 'not found' }, 'HTTP 404']]) {
+  for (const [exchange, code] of [
+    [refusal(403, 'trust_not_matched'), 'HTTP 403 trust_not_matched'],
+    [refusal(403, 'trust_disabled'), 'HTTP 403 trust_disabled'],
+    [{ status: 404, body: 'not found' }, 'HTTP 404'],
+  ]) {
     const { base, requests } = await serve(t, { exchange: [exchange] });
     const sent = await report(['building'], base, { UPDATE_SERVICE_PUBLISH_TOKEN: staticToken });
-    assert.deepEqual(sent, { code: 0, output: `::notice::build report (building) goes out with the static publish token: the update service gave the run no token: ${code}\n` });
+    assert.deepEqual(sent, {
+      code: 0,
+      output: `::notice::build report (building) goes out with the static publish token: the update service gave the run no token: ${code}\n`,
+    });
     assert.equal(requests.exchange.length, 1);
     assert.equal(requests.report[0].headers.authorization, `Bearer ${staticToken}`);
 
     const without = await report(['building'], base, { UPDATE_SERVICE_PUBLISH_TOKEN: '' });
-    assert.deepEqual(without, { code: 0, output: `::warning::build report (building) not sent: the update service gave the run no token: ${code}\n` });
+    assert.deepEqual(without, {
+      code: 0,
+      output: `::warning::build report (building) not sent: the update service gave the run no token: ${code}\n`,
+    });
     assert.equal(requests.report.length, 1);
   }
   for (const [answers, message] of [
     [{ exchange: [busy] }, /^::warning::.*the update service gave the run no token: HTTP 503\n$/],
-    [{ exchange: [{ status: 201, body: '{}' }] }, /^::warning::.*the update service gave the run no token: HTTP 201\n$/],
-    [{ identity: [{ status: 403, body: requestToken }] }, /^::warning::.*GitHub gave the run no token: HTTP 403\n$/],
-    [{ report: [refusal(403, 'run_channel_not_allowed')] }, /^::warning::.*did not get through: HTTP 403 run_channel_not_allowed\n$/],
+    [
+      { exchange: [{ status: 201, body: '{}' }] },
+      /^::warning::.*the update service gave the run no token: HTTP 201\n$/,
+    ],
+    [
+      { identity: [{ status: 403, body: requestToken }] },
+      /^::warning::.*GitHub gave the run no token: HTTP 403\n$/,
+    ],
+    [
+      { report: [refusal(403, 'run_channel_not_allowed')] },
+      /^::warning::.*did not get through: HTTP 403 run_channel_not_allowed\n$/,
+    ],
   ]) {
     const { base, requests } = await serve(t, answers);
-    const { code, output } = await report(['building'], base, { UPDATE_SERVICE_PUBLISH_TOKEN: staticToken });
+    const { code, output } = await report(['building'], base, {
+      UPDATE_SERVICE_PUBLISH_TOKEN: staticToken,
+    });
     assert.equal(code, 0);
     assert.match(output, message);
-    assert.ok(requests.report.every(({ headers }) => headers.authorization === `Bearer ${runToken}`));
+    assert.ok(
+      requests.report.every(({ headers }) => headers.authorization === `Bearer ${runToken}`),
+    );
   }
 });
 
 test('names the channel from the feature branch when the workflow could not', async (t) => {
   const { base, requests } = await serve(t);
-  await report(['failed', 'resolve'], base, { CHANNEL: '', VERSION: '', GITHUB_REF: 'refs/heads/feature/ui-next' });
+  await report(['failed', 'resolve'], base, {
+    CHANNEL: '',
+    VERSION: '',
+    GITHUB_REF: 'refs/heads/feature/ui-next',
+  });
   assert.equal(requests.report[0].body.channel, 'feature-ui-next');
   assert.equal(requests.report[0].body.version, '');
-  for (const ref of ['refs/heads/main', 'refs/heads/feature/Not_A_Channel', 'refs/tags/feature/ui-next']) {
-    const { code, output } = await report(['failed', 'resolve'], base, { CHANNEL: '', GITHUB_REF: ref });
+  for (const ref of [
+    'refs/heads/main',
+    'refs/heads/feature/Not_A_Channel',
+    'refs/tags/feature/ui-next',
+  ]) {
+    const { code, output } = await report(['failed', 'resolve'], base, {
+      CHANNEL: '',
+      GITHUB_REF: ref,
+    });
     assert.equal(code, 0);
     assert.match(output, /^::notice::.*no release channel/);
   }
@@ -115,7 +213,8 @@ test('names the channel from the feature branch when the workflow could not', as
 
 test('no answer to a report fails the job or prints a token', async (t) => {
   // The body repeats the credential, as an error page of a proxy can.
-  const answer = (status, headers) => serve(t, { report: [{ status, headers, body: `Bearer ${runToken}` }] });
+  const answer = (status, headers) =>
+    serve(t, { report: [{ status, headers, body: `Bearer ${runToken}` }] });
   for (const [service, tries, message] of [
     [await answer(404), 1, /^::notice::.*HTTP 404/],
     [await answer(401), 1, /^::warning::.*HTTP 401/],
@@ -152,18 +251,43 @@ test('a wrong configuration does not fail the job or print a token', async (t) =
 });
 
 test('waits as the service asks, but never long', async (t) => {
-  const { base } = await serve(t, { report: [{ status: 429, headers: { 'Retry-After': '3600' } }, { status: 503 }, { status: 200 }] });
+  const { base } = await serve(t, {
+    report: [{ status: 429, headers: { 'Retry-After': '3600' } }, { status: 503 }, { status: 200 }],
+  });
   const pauses = [];
-  assert.equal((await send(base, runToken, {}, 10_000, async (ms) => { pauses.push(ms); })).result, 200);
+  assert.equal(
+    (
+      await send(base, runToken, {}, 10_000, async (ms) => {
+        pauses.push(ms);
+      })
+    ).result,
+    200,
+  );
   assert.deepEqual(pauses, [15_000, 1_000]);
 });
 
 test('waits up to a minute for the service to learn a new signing key', async (t) => {
   const later = (seconds) => ({ status: 503, headers: { 'Retry-After': seconds } });
-  const { base } = await serve(t, { exchange: [later('42'), later('3600'), { status: 201, body: JSON.stringify({ token: runToken }) }] });
+  const { base } = await serve(t, {
+    exchange: [
+      later('42'),
+      later('3600'),
+      { status: 201, body: JSON.stringify({ token: runToken }) },
+    ],
+  });
   const pauses = [];
-  const env = { ACTIONS_ID_TOKEN_REQUEST_URL: `${base}/github?api-version=2.0`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken };
-  assert.equal((await exchange(base, env, async (ms) => { pauses.push(ms); })).data.token, runToken);
+  const env = {
+    ACTIONS_ID_TOKEN_REQUEST_URL: `${base}/github?api-version=2.0`,
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken,
+  };
+  assert.equal(
+    (
+      await exchange(base, env, async (ms) => {
+        pauses.push(ms);
+      })
+    ).data.token,
+    runToken,
+  );
   assert.deepEqual(pauses, [42_000, 60_000]);
 });
 

@@ -37,7 +37,13 @@ export type GraphViewToggleProps = {
 } & DataAttributes;
 
 /** Keep the same keys and names when a narrow toolbar switches to glyphs. */
-export function graphChoices<Value extends string>(options: ReadonlyArray<{ readonly value: Value; readonly label: string; readonly icon: IconName }>) {
+export function graphChoices<Value extends string>(
+  options: ReadonlyArray<{
+    readonly value: Value;
+    readonly label: string;
+    readonly icon: IconName;
+  }>,
+) {
   return {
     full: options,
     compact: options.map(({ value, label, icon }) => ({ value, icon, tip: label })),
@@ -55,15 +61,28 @@ export const LAYOUTS = graphChoices([
   { value: 'flow', label: WORDS.layoutStructure, icon: 'workflow' },
 ]);
 
-function Choice({ label, choice }: { readonly label: string; readonly choice: GraphChoice | undefined }) {
+function Choice({
+  label,
+  choice,
+}: {
+  readonly label: string;
+  readonly choice: GraphChoice | undefined;
+}) {
   if (choice === undefined || choice.options.length === 0) {
     return null;
   }
 
   return (
     <label className={styles.choice}>
-      <Text variant="caption" tone="muted">{label}</Text>
-      <Select label={label} options={choice.options} value={choice.value} onValueChange={choice.onValueChange} />
+      <Text variant="caption" tone="muted">
+        {label}
+      </Text>
+      <Select
+        label={label}
+        options={choice.options}
+        value={choice.value}
+        onValueChange={choice.onValueChange}
+      />
     </label>
   );
 }
@@ -73,8 +92,23 @@ function Choice({ label, choice }: { readonly label: string; readonly choice: Gr
  * A surface that draws a structured graph passes `structure` to put the layout and its choices beside it, and then supplies the canvas the same `view` with `viewToggle="external"`.
  * Each radio group is one Tab stop and arrows choose within it. Props are closed: no `className`, no `style`; `data-*` passes through to the view group.
  */
-export function GraphViewToggle({ view, onViewChange, label, compact = false, structure, ...rest }: GraphViewToggleProps) {
-  const toggle = <SegmentedControl {...dataAttributes(rest)} label={label} value={view} onValueChange={onViewChange} options={compact ? VIEWS.compact : VIEWS.full} />;
+export function GraphViewToggle({
+  view,
+  onViewChange,
+  label,
+  compact = false,
+  structure,
+  ...rest
+}: GraphViewToggleProps) {
+  const toggle = (
+    <SegmentedControl
+      {...dataAttributes(rest)}
+      label={label}
+      value={view}
+      onValueChange={onViewChange}
+      options={compact ? VIEWS.compact : VIEWS.full}
+    />
+  );
   if (structure === undefined) {
     return toggle;
   }
@@ -82,7 +116,12 @@ export function GraphViewToggle({ view, onViewChange, label, compact = false, st
   return (
     <div className={styles.root}>
       {toggle}
-      <SegmentedControl label={WORDS.layout} value={structure.layout} onValueChange={structure.onLayoutChange} options={compact ? LAYOUTS.compact : LAYOUTS.full} />
+      <SegmentedControl
+        label={WORDS.layout}
+        value={structure.layout}
+        onValueChange={structure.onLayoutChange}
+        options={compact ? LAYOUTS.compact : LAYOUTS.full}
+      />
       {structure.layout === 'flow' ? (
         <>
           <Choice label={WORDS.lens} choice={structure.lens} />

@@ -8,4 +8,5 @@ const context = {
   getImageData: () => ({ data: [0, 0, 0, 0] }),
 };
 
-HTMLCanvasElement.prototype.getContext = (() => context) as unknown as HTMLCanvasElement['getContext'];
+HTMLCanvasElement.prototype.getContext = (() =>
+  context) as unknown as HTMLCanvasElement['getContext'];

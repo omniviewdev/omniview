@@ -5,10 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST, type PanelStore, type Session } from '../../core/panel';
 import { askBodyFocus } from '../bodyFocus';
 import { RenamingProvider, type Renaming } from '../renaming';
-import type { TerminalFeedHandle, TerminalFeedSnapshot, TerminalRestart, TerminalTarget } from './feed';
-import { createScreenReaderChoice, SCREEN_READER_COMMAND, type ScreenReaderChoice } from './screenReader';
+import type {
+  TerminalFeedHandle,
+  TerminalFeedSnapshot,
+  TerminalRestart,
+  TerminalTarget,
+} from './feed';
+import {
+  createScreenReaderChoice,
+  SCREEN_READER_COMMAND,
+  type ScreenReaderChoice,
+} from './screenReader';
 import { sessionStateOf } from './state';
-import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader, type FakeTerminalFeed } from './testing';
+import {
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeEngineLoader,
+  type FakeTerminalFeed,
+} from './testing';
 import { TerminalBody } from './TerminalBody';
 import { createTerminalSessions, type TerminalSessions } from './TerminalSessions';
 import { TERMINAL_GONE, TERMINAL_TOOL, TERMINAL_TOOL_ID } from './tool';
@@ -32,7 +46,19 @@ type Rig = {
 
 let counter = 0;
 
-function mount(options: { readonly focus?: boolean; readonly visible?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly screenReader?: boolean; readonly retitle?: boolean; readonly name?: string; readonly renaming?: Renaming; readonly held?: boolean; readonly moved?: string } = {}): Rig {
+function mount(
+  options: {
+    readonly focus?: boolean;
+    readonly visible?: boolean;
+    readonly state?: TerminalFeedSnapshot['state'];
+    readonly screenReader?: boolean;
+    readonly retitle?: boolean;
+    readonly name?: string;
+    readonly renaming?: Renaming;
+    readonly held?: boolean;
+    readonly moved?: string;
+  } = {},
+): Rig {
   counter = 0;
   const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
   store.registerTool(TERMINAL_TOOL);
@@ -53,17 +79,44 @@ function mount(options: { readonly focus?: boolean; readonly visible?: boolean; 
       };
     },
   };
-  const target: TerminalTarget = { plugin: HOST, id: 'local', title: 'Terminal', open: () => feed, ...(options.retitle === true ? { retitle: (status: TerminalFeedSnapshot) => status.program } : {}) };
+  const target: TerminalTarget = {
+    plugin: HOST,
+    id: 'local',
+    title: 'Terminal',
+    open: () => feed,
+    ...(options.retitle === true
+      ? { retitle: (status: TerminalFeedSnapshot) => status.program }
+      : {}),
+  };
   const opened = sessions.open(target, { focus: options.focus === true });
   const id = opened?.id ?? '';
   const session = () => {
     const found = store.getSnapshot().sessions[id];
-    const marked = options.moved === undefined || found === undefined ? found : { ...found, moved: options.moved };
-    return options.held === true && marked !== undefined ? { ...marked, held: true as const } : marked;
+    const marked =
+      options.moved === undefined || found === undefined
+        ? found
+        : { ...found, moved: options.moved };
+    return options.held === true && marked !== undefined
+      ? { ...marked, held: true as const }
+      : marked;
   };
 
-  const body = (visible: boolean) => <TerminalBody sessions={sessions} session={session()} visible={visible} load={loader.load} screenReader={counted} {...(options.name === undefined ? {} : { name: options.name })} />;
-  const ui = (visible: boolean) => (options.renaming === undefined ? body(visible) : <RenamingProvider renaming={options.renaming}>{body(visible)}</RenamingProvider>);
+  const body = (visible: boolean) => (
+    <TerminalBody
+      sessions={sessions}
+      session={session()}
+      visible={visible}
+      load={loader.load}
+      screenReader={counted}
+      {...(options.name === undefined ? {} : { name: options.name })}
+    />
+  );
+  const ui = (visible: boolean) =>
+    options.renaming === undefined ? (
+      body(visible)
+    ) : (
+      <RenamingProvider renaming={options.renaming}>{body(visible)}</RenamingProvider>
+    );
   const view = render(ui(options.visible ?? true));
   return {
     store,
@@ -85,7 +138,9 @@ function mount(options: { readonly focus?: boolean; readonly visible?: boolean; 
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+  });
   document.documentElement.removeAttribute('data-ov-theme');
 });
 
@@ -106,8 +161,24 @@ describe('a session with no feed', () => {
     const store = createPanelStore({ now: () => 1, newId: () => 's1' });
     store.registerTool(TERMINAL_TOOL);
     const sessions = createTerminalSessions(store);
-    const restored: Session = { id: 'old', tool: 'terminal', plugin: HOST, title: 'Terminal', scope: '', state: 'ended', since: 1, cause: 'The session ended when the app restarted.' };
-    render(<TerminalBody sessions={sessions} session={restored} visible screenReader={createScreenReaderChoice()} />);
+    const restored: Session = {
+      id: 'old',
+      tool: 'terminal',
+      plugin: HOST,
+      title: 'Terminal',
+      scope: '',
+      state: 'ended',
+      since: 1,
+      cause: 'The session ended when the app restarted.',
+    };
+    render(
+      <TerminalBody
+        sessions={sessions}
+        session={restored}
+        visible
+        screenReader={createScreenReaderChoice()}
+      />,
+    );
     const status = within(page.getByRole('status'));
     expect(status.getByText(TERMINAL_GONE.title)).toBeInTheDocument();
     expect(status.getByText(TERMINAL_GONE.hint)).toBeInTheDocument();
@@ -121,17 +192,23 @@ describe('a session with a feed', () => {
     const { loader } = mount({ visible: false });
     await flush();
     const toolbar = page.getByRole('toolbar', { name: 'Terminal tools' });
-    expect(within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Find', 'Clear', 'Copy selection', 'Rename session']);
+    expect(
+      within(toolbar)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Find', 'Clear', 'Copy selection', 'Rename session']);
     expect(document.querySelector('[data-shell-part="terminalScreen"]')).not.toBeNull();
     expect(loader.loads()).toBe(0);
   });
 
-  it('loads the emulator once it is shown, and opens it in the screen\'s own element', async () => {
+  it("loads the emulator once it is shown, and opens it in the screen's own element", async () => {
     const { loader, show } = mount({ visible: false });
     show(true);
     await flush();
     expect(loader.loads()).toBe(1);
-    expect(loader.engines[0]?.host()).toBe(document.querySelector('[data-shell-part="terminalScreen"]'));
+    expect(loader.engines[0]?.host()).toBe(
+      document.querySelector('[data-shell-part="terminalScreen"]'),
+    );
   });
 
   it('shows and hides the emulator with the panel: hidden, the lane lets go of the feed and the screen of the GPU context, and the screen keeps reading the feed (a hidden session goes on parsing and acknowledging)', async () => {
@@ -193,7 +270,7 @@ describe('a session with a feed', () => {
     expect(loader.engines[0]?.labels[0]?.[0]).toBe('Terminal input, zsh (2)');
   });
 
-  it('says in words, while screen reader mode is off, that the output is not read aloud until it is on and which command turns it on: the description the terminal\'s input points to', async () => {
+  it("says in words, while screen reader mode is off, that the output is not read aloud until it is on and which command turns it on: the description the terminal's input points to", async () => {
     const { loader } = mount();
     await flush();
     const [, hintId] = loader.engines[0]?.labels[0] ?? ['', ''];
@@ -228,7 +305,9 @@ describe('a session with a feed', () => {
     const { loader } = mount({ screenReader: true });
     await flush();
     expect(loader.engines[0]?.options.screenReaderMode).toBe(true);
-    expect(document.getElementById(loader.engines[0]?.labels[0]?.[1] ?? '')?.textContent).toContain('Screen reader mode is on');
+    expect(document.getElementById(loader.engines[0]?.labels[0]?.[1] ?? '')?.textContent).toContain(
+      'Screen reader mode is on',
+    );
   });
 
   it('hands a change of the choice to its emulator while it is on screen', async () => {
@@ -252,7 +331,9 @@ describe('a session with a feed', () => {
     show(true);
     await flush();
     expect(loader.engines[0]?.screenReaderModes).toEqual([true]);
-    expect(document.getElementById(loader.engines[0]?.labels[0]?.[1] ?? '')?.textContent).toContain('Screen reader mode is on');
+    expect(document.getElementById(loader.engines[0]?.labels[0]?.[1] ?? '')?.textContent).toContain(
+      'Screen reader mode is on',
+    );
   });
 });
 
@@ -288,21 +369,28 @@ describe('the lane', () => {
       feed.set({ state: 'ended' });
     });
     expect(page.getByRole('status')).toHaveTextContent('Ended');
-    expect(page.getByRole('status')).toHaveTextContent('Input is off. Its output stays readable here.');
+    expect(page.getByRole('status')).toHaveTextContent(
+      'Input is off. Its output stays readable here.',
+    );
     act(() => {
       feed.set({ state: 'ended', exit: { code: 2 } });
     });
     expect(page.getByRole('status')).toHaveTextContent('Exited with code 2');
   });
 
-  it('says what failed in the producer\'s words', async () => {
+  it("says what failed in the producer's words", async () => {
     const { feed } = mount();
     await flush();
     act(() => {
-      feed.set({ state: 'failed', cause: { stage: 'session', message: 'The connection was closed' } });
+      feed.set({
+        state: 'failed',
+        cause: { stage: 'session', message: 'The connection was closed' },
+      });
     });
     expect(page.getByRole('status')).toHaveTextContent('Failed');
-    expect(page.getByRole('status')).toHaveTextContent('The terminal stopped. The connection was closed.');
+    expect(page.getByRole('status')).toHaveTextContent(
+      'The terminal stopped. The connection was closed.',
+    );
   });
 
   it('says that the page is taking the terminal back while its feed knows the shell but has not answered: a first start has no shell yet, and says that it is connecting', async () => {
@@ -316,7 +404,7 @@ describe('the lane', () => {
     expect(page.getByRole('status')).not.toHaveTextContent('Connecting');
   });
 
-  it('says in words that the terminal was taken over by another tab and that input is off, keeps the emulator\'s input off, and writes the same words as the last line of the transcript', async () => {
+  it("says in words that the terminal was taken over by another tab and that input is off, keeps the emulator's input off, and writes the same words as the last line of the transcript", async () => {
     const words = 'Taken over by another tab';
     const { feed, loader, frame } = mount();
     await flush();
@@ -324,7 +412,9 @@ describe('the lane', () => {
       feed.set({ state: 'ended', detached: { by: 'taken-over' } });
     });
     expect(page.getByRole('status')).toHaveTextContent(words);
-    expect(page.getByRole('status')).toHaveTextContent('Input is off. The shell keeps running in the tab that took it.');
+    expect(page.getByRole('status')).toHaveTextContent(
+      'Input is off. The shell keeps running in the tab that took it.',
+    );
     expect(loader.engines[0]?.inputs.at(-1)).toBe(false);
     await frame();
     expect(loader.engines[0]?.text()).toContain(`[${words}]`);
@@ -341,7 +431,9 @@ describe('the lane', () => {
       feed.set({ exit: { closedBy: 'detach-timeout' } });
     });
     expect(page.getByRole('status')).toHaveTextContent('Closed: no tab took it back in time');
-    expect(page.getByRole('status')).toHaveTextContent('Input is off. Its output stays readable here.');
+    expect(page.getByRole('status')).toHaveTextContent(
+      'Input is off. Its output stays readable here.',
+    );
     await frame();
     const text = loader.engines[0]?.text() ?? '';
     expect(text).toContain('[Taken over by another tab]');
@@ -354,14 +446,32 @@ describe('the lane', () => {
     store.registerTool(TERMINAL_TOOL);
     const sessions = createTerminalSessions(store);
     const feed = fakeTerminalFeed();
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => feed,
+    });
     const loader = fakeEngineLoader({ deferred: true });
-    render(<TerminalBody sessions={sessions} session={store.getSnapshot().sessions[opened?.id ?? '']} visible load={loader.load} screenReader={createScreenReaderChoice()} />);
+    render(
+      <TerminalBody
+        sessions={sessions}
+        session={store.getSnapshot().sessions[opened?.id ?? '']}
+        visible
+        load={loader.load}
+        screenReader={createScreenReaderChoice()}
+      />,
+    );
     await flush();
     loader.fail(new Error('Failed to fetch'));
     await flush();
-    expect(page.getByRole('status')).toHaveTextContent('The terminal view could not be loaded. Failed to fetch.');
-    expect(report).toHaveBeenCalledExactlyOnceWith('[terminal] the terminal view could not be loaded', expect.any(Error));
+    expect(page.getByRole('status')).toHaveTextContent(
+      'The terminal view could not be loaded. Failed to fetch.',
+    );
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      '[terminal] the terminal view could not be loaded',
+      expect.any(Error),
+    );
     report.mockRestore();
   });
 });
@@ -376,9 +486,14 @@ describe('the toolbar', () => {
     expect(loader.engines[0]?.clears()).toBe(1);
   });
 
-  it('asks the panel to rename the tab of its session when Rename session is pressed (the mock\'s S117 table), and gives the keyboard to the field the tab draws', async () => {
+  it("asks the panel to rename the tab of its session when Rename session is pressed (the mock's S117 table), and gives the keyboard to the field the tab draws", async () => {
     const request = vi.fn();
-    const renaming: Renaming = { current: () => null, request, clear: vi.fn(), subscribe: () => () => undefined };
+    const renaming: Renaming = {
+      current: () => null,
+      request,
+      clear: vi.fn(),
+      subscribe: () => () => undefined,
+    };
     const { session } = mount({ renaming });
     await flush();
     const button = page.getByRole('button', { name: 'Rename session' });
@@ -390,14 +505,21 @@ describe('the toolbar', () => {
     expect(request).toHaveBeenCalledWith(session().id);
   });
 
-  it('cannot rename a session its plugin left behind, with the words of the tab\'s menu, and asks nobody', async () => {
+  it("cannot rename a session its plugin left behind, with the words of the tab's menu, and asks nobody", async () => {
     const request = vi.fn();
-    const renaming: Renaming = { current: () => null, request, clear: vi.fn(), subscribe: () => () => undefined };
+    const renaming: Renaming = {
+      current: () => null,
+      request,
+      clear: vi.fn(),
+      subscribe: () => () => undefined,
+    };
     mount({ renaming, held: true });
     await flush();
     const button = page.getByRole('button', { name: 'Rename session' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription('The plugin was unloaded: this session stays as it is until it is closed.');
+    expect(button).toHaveAccessibleDescription(
+      'The plugin was unloaded: this session stays as it is until it is closed.',
+    );
     act(() => {
       button.click();
     });
@@ -409,7 +531,7 @@ describe('the toolbar', () => {
     await flush();
     const button = page.getByRole('button', { name: 'Rename session' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription('The session\'s tab is not on screen');
+    expect(button).toHaveAccessibleDescription("The session's tab is not on screen");
   });
 
   it('cannot copy before something is selected, says why, and stays reachable', async () => {
@@ -421,12 +543,18 @@ describe('the toolbar', () => {
     act(() => {
       loader.engines[0]?.select('hello');
     });
-    expect(page.getByRole('button', { name: 'Copy selection' })).not.toHaveAttribute('aria-disabled');
+    expect(page.getByRole('button', { name: 'Copy selection' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 
   it('copies the selection, confirms itself with a check for two seconds, and says so to a person who cannot see it', async () => {
     const write = vi.fn(async () => Promise.resolve());
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: write }, platform: 'MacIntel' });
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: write },
+      platform: 'MacIntel',
+    });
     const { loader } = mount();
     await flush();
     act(() => {
@@ -437,7 +565,10 @@ describe('the toolbar', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(write).toHaveBeenCalledWith('hello');
-    expect(document.querySelector('[data-terminal-tool="copy"]')?.getAttribute('data-ov-icon') ?? document.querySelector('[data-terminal-tool="copy"] svg')).toBeTruthy();
+    expect(
+      document.querySelector('[data-terminal-tool="copy"]')?.getAttribute('data-ov-icon') ??
+        document.querySelector('[data-terminal-tool="copy"] svg'),
+    ).toBeTruthy();
     expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('Selection copied');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_100);
@@ -451,19 +582,22 @@ describe('the keyboard', () => {
     (document.activeElement as HTMLElement | null)?.blur();
   };
 
-  it.each(['ended', 'failed'] as const)('accepts explicit pane entry on a ready %s terminal', async (state) => {
-    const { loader, store, session, feed } = mount();
-    await flush();
-    act(() => {
-      feed.set({ state });
-    });
-    expect(loader.engines[0]?.focuses()).toBe(0);
-    act(() => {
-      askBodyFocus(store, session().id);
-    });
-    await flush();
-    expect(loader.engines[0]?.focuses()).toBe(1);
-  });
+  it.each(['ended', 'failed'] as const)(
+    'accepts explicit pane entry on a ready %s terminal',
+    async (state) => {
+      const { loader, store, session, feed } = mount();
+      await flush();
+      act(() => {
+        feed.set({ state });
+      });
+      expect(loader.engines[0]?.focuses()).toBe(0);
+      act(() => {
+        askBodyFocus(store, session().id);
+      });
+      await flush();
+      expect(loader.engines[0]?.focuses()).toBe(1);
+    },
+  );
 
   it('goes into the terminal of a session the user started, once, when it is running and the focus is nowhere in particular: the person pressed New terminal and types', async () => {
     free();
@@ -564,7 +698,14 @@ type Registry = {
  * Every change of the session's feed is said to the subscribers of `subscribeFeeds` and the status of a new feed is copied to the session, as the registry does; `silent` leaves the copy out, so that nothing but the registry's
  * word of the change tells the body. A press calls `takeBack`, which swaps in `next` when there is one and answers whether it did (`Promise<boolean>`); with `hold` it swaps and answers only when the test says (`answer`).
  */
-function mountRegistry(options: { readonly next?: FakeTerminalFeed; readonly silent?: boolean; readonly none?: boolean; readonly hold?: boolean } = {}): Registry {
+function mountRegistry(
+  options: {
+    readonly next?: FakeTerminalFeed;
+    readonly silent?: boolean;
+    readonly none?: boolean;
+    readonly hold?: boolean;
+  } = {},
+): Registry {
   counter = 0;
   const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
   store.registerTool(TERMINAL_TOOL);
@@ -575,7 +716,13 @@ function mountRegistry(options: { readonly next?: FakeTerminalFeed; readonly sil
   const reader = createScreenReaderChoice();
   let id = '';
   if (options.none === true) {
-    const saved = store.openSession({ tool: TERMINAL_TOOL_ID, plugin: HOST, title: 'Terminal', state: 'ended', cause: 'The session ended when the app restarted.' });
+    const saved = store.openSession({
+      tool: TERMINAL_TOOL_ID,
+      plugin: HOST,
+      title: 'Terminal',
+      state: 'ended',
+      cause: 'The session ended when the app restarted.',
+    });
     id = saved.status === 'refused' ? '' : saved.id;
   } else {
     id = base.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed })?.id ?? '';
@@ -635,7 +782,15 @@ function mountRegistry(options: { readonly next?: FakeTerminalFeed; readonly sil
   function Harness() {
     const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
     const session = state.sessions[id];
-    return session === undefined ? null : <TerminalBody sessions={sessions} session={session} visible load={loader.load} screenReader={reader} />;
+    return session === undefined ? null : (
+      <TerminalBody
+        sessions={sessions}
+        session={session}
+        visible
+        load={loader.load}
+        screenReader={reader}
+      />
+    );
   }
 
   render(<Harness />);
@@ -675,21 +830,43 @@ function mountRegistry(options: { readonly next?: FakeTerminalFeed; readonly sil
 }
 
 /** What the host says when the tab that took the terminal has closed: this page lost it to that tab, and nobody holds it now. */
-const FREE: Partial<TerminalFeedSnapshot> = { state: 'ended', detached: { by: 'taken-over', free: true } };
+const FREE: Partial<TerminalFeedSnapshot> = {
+  state: 'ended',
+  detached: { by: 'taken-over', free: true },
+};
 
-const NO_MODES = { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
+const NO_MODES = {
+  altScreen: false,
+  bracketedPaste: false,
+  applicationCursor: false,
+  focusEvents: false,
+  cursorHidden: false,
+  mouseTracking: 0,
+  mouseEncoding: 0,
+  kittyKeyboard: [],
+};
 
 /** The feed the registry swaps in after a press: a terminal the page is taking back, which knows its shell before the host has answered, and holds the replay it brings. */
 const attaching = (): FakeTerminalFeed => {
   const kept = new TextEncoder().encode('kept\r\n');
-  const next = fakeTerminalFeed({ state: 'starting', replay: { data: kept, startSize: { cols: 80, rows: 24 }, startModes: NO_MODES, size: { cols: 80, rows: 24 }, modes: NO_MODES, end: kept.length } });
+  const next = fakeTerminalFeed({
+    state: 'starting',
+    replay: {
+      data: kept,
+      startSize: { cols: 80, rows: 24 },
+      startModes: NO_MODES,
+      size: { cols: 80, rows: 24 },
+      modes: NO_MODES,
+      end: kept.length,
+    },
+  });
   next.set({ program: 'zsh' });
   return next;
 };
 
 const TAKE_BACK = { name: 'Take it back' } as const;
 
-describe('the lane\'s Take it back', () => {
+describe("the lane's Take it back", () => {
   it('is not drawn while the registry says the terminal cannot be taken back: not for a terminal that runs, nor for one another tab still holds', async () => {
     const { feed } = mountRegistry();
     await flush();
@@ -717,7 +894,9 @@ describe('the lane\'s Take it back', () => {
     act(() => {
       feed.set({ detached: { by: 'taken-over', free: true } });
     });
-    expect(page.getByRole('status')).toHaveTextContent('The tab that took this terminal has closed.');
+    expect(page.getByRole('status')).toHaveTextContent(
+      'The tab that took this terminal has closed.',
+    );
     expect(page.getByRole('button', TAKE_BACK)).toBeInTheDocument();
   });
 
@@ -729,7 +908,9 @@ describe('the lane\'s Take it back', () => {
       feed.set(FREE);
     });
     const lane = page.getByRole('status');
-    expect(lane).toHaveTextContent('The tab that took this terminal has closed. The shell keeps running until its lease ends.');
+    expect(lane).toHaveTextContent(
+      'The tab that took this terminal has closed. The shell keeps running until its lease ends.',
+    );
     expect(lane).toBe(document.querySelector('[data-shell-part="terminalLane"]'));
     const button = within(lane).getByRole('button', TAKE_BACK);
     expect(button.tagName).toBe('BUTTON');
@@ -739,7 +920,7 @@ describe('the lane\'s Take it back', () => {
     expect(lane.lastElementChild?.contains(button)).toBe(true);
   });
 
-  it('is drawn only while the registry says so, and follows it as the feed\'s status changes: it comes when the terminal can be taken back, and goes when the registry no longer says so', async () => {
+  it("is drawn only while the registry says so, and follows it as the feed's status changes: it comes when the terminal can be taken back, and goes when the registry no longer says so", async () => {
     const { feed, allow } = mountRegistry();
     await flush();
     act(() => {
@@ -812,9 +993,11 @@ describe('the lane\'s Take it back', () => {
     expect(pressed).toEqual([id, id]);
   });
 
-  describe('after the press, when the registry swaps the session\'s feed for a fresh attach feed', () => {
+  describe("after the press, when the registry swaps the session's feed for a fresh attach feed", () => {
     /** A registry that holds a terminal this page can take back, with the body drawn. */
-    async function freed(options: Parameters<typeof mountRegistry>[0] = { next: attaching() }): Promise<Registry & { readonly next: FakeTerminalFeed }> {
+    async function freed(
+      options: Parameters<typeof mountRegistry>[0] = { next: attaching() },
+    ): Promise<Registry & { readonly next: FakeTerminalFeed }> {
       const r = mountRegistry(options);
       await flush();
       r.allow(true);
@@ -831,7 +1014,7 @@ describe('the lane\'s Take it back', () => {
       await flush();
     };
 
-    it('follows the replaced feed with a NEW screen: the old one is disposed, its emulator is thrown away, and the new feed\'s replay is applied on a fresh emulator as at a reload', async () => {
+    it("follows the replaced feed with a NEW screen: the old one is disposed, its emulator is thrown away, and the new feed's replay is applied on a fresh emulator as at a reload", async () => {
       const { loader, next } = await freed();
       expect(loader.engines).toHaveLength(1);
       const old = loader.engines[0];
@@ -932,14 +1115,14 @@ describe('the lane\'s Take it back', () => {
       expect(loader.engines[1]?.focuses()).toBe(0);
     });
 
-    it('follows a swap that the registry announces to the subscribers of its feeds alone, with no change in the panel\'s store: the body does not wait for the panel to render it again', async () => {
+    it("follows a swap that the registry announces to the subscribers of its feeds alone, with no change in the panel's store: the body does not wait for the panel to render it again", async () => {
       const { loader } = await freed({ next: attaching(), silent: true });
       await press();
       expect(loader.engines).toHaveLength(2);
       expect(loader.engines[0]?.disposed()).toBe(1);
     });
 
-    describe('when the registry answers the press: whether it swapped the session\'s feed', () => {
+    describe("when the registry answers the press: whether it swapped the session's feed", () => {
       it('forgets the request for the keyboard when the registry answers that the press left the feed as it was: a feed the registry swaps in later, by itself, is not given the keyboard', async () => {
         (document.activeElement as HTMLElement | null)?.blur();
         const r = await freed({ hold: true });
@@ -1000,7 +1183,9 @@ describe('the feed of a session, as the registry holds it (the body follows the 
     expect(page.getByRole('toolbar', { name: 'Terminal tools' })).toBeInTheDocument();
     expect(loader.loads()).toBe(1);
     expect(loader.engines).toHaveLength(1);
-    expect(loader.engines[0]?.host()).toBe(document.querySelector('[data-shell-part="terminalScreen"]'));
+    expect(loader.engines[0]?.host()).toBe(
+      document.querySelector('[data-shell-part="terminalScreen"]'),
+    );
     // The screen is on the feed that was adopted: it listens to it, and what it holds is drawn.
     expect(feed.listeners()).toBeGreaterThanOrEqual(2);
     feed.push('prompt $ ');
@@ -1010,7 +1195,7 @@ describe('the feed of a session, as the registry holds it (the body follows the 
     expect(loader.engines[0]?.text()).toBe('prompt $ ');
   });
 
-  it('starts the screen when the registry adopts a feed with no change in the panel\'s store: the registry\'s word of the change is enough', async () => {
+  it("starts the screen when the registry adopts a feed with no change in the panel's store: the registry's word of the change is enough", async () => {
     const { loader, adopt } = mountRegistry({ none: true, silent: true });
     await flush();
     expect(page.getByText(TERMINAL_GONE.title)).toBeInTheDocument();
@@ -1078,7 +1263,7 @@ describe('the feed of a session, as the registry holds it (the body follows the 
     expect(page.queryByText(TERMINAL_GONE.title)).toBeNull();
   });
 
-  it('listens to the registry\'s feeds while it is mounted, once, and lets go of it when it goes: no listener is left on the registry', async () => {
+  it("listens to the registry's feeds while it is mounted, once, and lets go of it when it goes: no listener is left on the registry", async () => {
     const { feedListeners } = mountRegistry();
     await flush();
     expect(feedListeners()).toBe(1);
@@ -1115,7 +1300,13 @@ async function mountRestartable(): Promise<Restartable> {
     newId: () => `term-${String(++counter)}`,
     restart: (made, session) => {
       asked.push([made, session]);
-      return { plugin: HOST, id: 'local', title: 'Terminal', sessionId: session, open: () => fresh };
+      return {
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        sessionId: session,
+        open: () => fresh,
+      };
     },
   });
   sessions.attach();
@@ -1123,11 +1314,20 @@ async function mountRestartable(): Promise<Restartable> {
   const old = fakeTerminalFeed({ state: 'running', restart: () => (over ? spec : undefined) });
   const loader = fakeEngineLoader();
   const reader = createScreenReaderChoice();
-  const id = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => old })?.id ?? '';
+  const id =
+    sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => old })?.id ?? '';
   function Harness() {
     const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
     const session = state.sessions[id];
-    return session === undefined ? null : <TerminalBody sessions={sessions} session={session} visible load={loader.load} screenReader={reader} />;
+    return session === undefined ? null : (
+      <TerminalBody
+        sessions={sessions}
+        session={session}
+        visible
+        load={loader.load}
+        screenReader={reader}
+      />
+    );
   }
 
   render(<Harness />);
@@ -1149,7 +1349,7 @@ async function mountRestartable(): Promise<Restartable> {
   };
 }
 
-describe('the lane\'s Restart', () => {
+describe("the lane's Restart", () => {
   it('is not drawn while the terminal runs, and is drawn once the producer says its process is over for good: a button at the end of the lane, after the words of how it ended', async () => {
     const r = await mountRestartable();
     expect(page.queryByRole('button', RESTART)).toBeNull();
@@ -1168,14 +1368,21 @@ describe('the lane\'s Restart', () => {
     });
     expect(page.queryByRole('button', RESTART)).toBeNull();
     act(() => {
-      r.old.set({ state: 'failed', cause: { stage: 'session', message: 'The connection to the terminal was lost.' } });
+      r.old.set({
+        state: 'failed',
+        cause: { stage: 'session', message: 'The connection to the terminal was lost.' },
+      });
     });
     expect(page.queryByRole('button', RESTART)).toBeNull();
   });
 
   it('is drawn for a failed session whose process is over (a pty that failed) and the lane says why it stopped', async () => {
     const r = await mountRestartable();
-    r.end({ state: 'failed', exit: undefined, cause: { stage: 'session', message: 'input/output error' } });
+    r.end({
+      state: 'failed',
+      exit: undefined,
+      cause: { stage: 'session', message: 'input/output error' },
+    });
     expect(page.getByRole('status')).toHaveTextContent('input/output error');
     expect(page.queryByRole('button', RESTART)).toBeInTheDocument();
   });
@@ -1205,7 +1412,9 @@ describe('the lane\'s Restart', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
-    expect(r.loader.engines[0]?.text()).toBe('bye\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n$ ');
+    expect(r.loader.engines[0]?.text()).toBe(
+      'bye\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n$ ',
+    );
   });
 
   it('draws what the ended terminal still held before the new shell starts: the last lines of the transcript are not lost to the restart', async () => {
@@ -1216,7 +1425,9 @@ describe('the lane\'s Restart', () => {
       page.queryByRole('button', RESTART)?.click();
     });
     await flush();
-    expect(r.loader.engines[0]?.text()).toBe('last\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n');
+    expect(r.loader.engines[0]?.text()).toBe(
+      'last\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n',
+    );
   });
 
   it('is the lane of the new feed afterwards: no button while the new shell starts or runs, and Connected when it does', async () => {
@@ -1271,7 +1482,10 @@ describe('the lane\'s Restart', () => {
     });
     await flush();
     act(() => {
-      r.fresh.set({ state: 'failed', cause: { stage: 'start', message: 'No shell could be started.', code: 'SHELL_UNAVAILABLE' } });
+      r.fresh.set({
+        state: 'failed',
+        cause: { stage: 'start', message: 'No shell could be started.', code: 'SHELL_UNAVAILABLE' },
+      });
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
@@ -1314,7 +1528,7 @@ describe('Enter in the screen of an ended terminal', () => {
     expect(r.asked).toHaveLength(1);
   });
 
-  it('is the shell\'s while it runs: Enter reaches the terminal and nothing restarts', async () => {
+  it("is the shell's while it runs: Enter reaches the terminal and nothing restarts", async () => {
     const r = await mountRestartable();
     expect(r.loader.engines[0]?.key(ENTER)).toEqual({ handled: true, defaultPrevented: false });
     expect(r.asked).toEqual([]);
@@ -1335,7 +1549,9 @@ describe('Enter in the screen of an ended terminal', () => {
     r.end({ exit: { code: 3 } });
     r.loader.engines[0]?.key(ENTER);
     await flush();
-    expect(r.loader.engines[0]?.text()).toBe('last\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n');
+    expect(r.loader.engines[0]?.text()).toBe(
+      'last\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n',
+    );
   });
 
   it('restarts once for two presses in a row: the second finds a terminal that starts', async () => {

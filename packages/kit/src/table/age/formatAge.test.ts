@@ -85,7 +85,20 @@ describe('compactAge: changesAt', () => {
   });
 
   it('is always after now', () => {
-    for (const offset of [-3 * DAY, -DAY, -HOUR, -MINUTE, -1, 0, 1, SECOND, MINUTE, HOUR, DAY, 40 * DAY]) {
+    for (const offset of [
+      -3 * DAY,
+      -DAY,
+      -HOUR,
+      -MINUTE,
+      -1,
+      0,
+      1,
+      SECOND,
+      MINUTE,
+      HOUR,
+      DAY,
+      40 * DAY,
+    ]) {
       expect(compactAge(new Date(T), T + offset).changesAt).toBeGreaterThan(T + offset);
     }
   });
@@ -105,7 +118,9 @@ function walk(timestamp: number, from: number, seconds: number): number {
     const current = compactAge(date, now);
     // Check every second without constructing a matcher for each of the 1.6 million samples.
     if (typeof current.changesAt !== 'number' || !(current.changesAt > now)) {
-      throw new Error(`expected changesAt ${current.changesAt} to be after ${now} for timestamp ${timestamp}`);
+      throw new Error(
+        `expected changesAt ${current.changesAt} to be after ${now} for timestamp ${timestamp}`,
+      );
     }
 
     if (now < previous.changesAt) {
@@ -137,9 +152,12 @@ describe('compactAge: the label changes exactly when changesAt says', () => {
     expect(walk(T, T + offset, DAY / SECOND + 5)).toBe(142);
   });
 
-  it.each([0, 250, 999])('walks the last day before a future timestamp (grid offset %i ms)', (offset) => {
-    walk(T, T - DAY - 5 * SECOND + offset, DAY / SECOND + 10);
-  });
+  it.each([0, 250, 999])(
+    'walks the last day before a future timestamp (grid offset %i ms)',
+    (offset) => {
+      walk(T, T - DAY - 5 * SECOND + offset, DAY / SECOND + 10);
+    },
+  );
 });
 
 describe('compactAge: daylight-saving dates of America/New_York change nothing', () => {
@@ -175,11 +193,14 @@ describe('compactAge: daylight-saving dates of America/New_York change nothing',
     expect(compactAge(new Date(start), start + 2 * DAY).text).toBe('2d');
   });
 
-  it.each(transitions)('walks the two days around the transition at %i, past and future', (transition) => {
-    walk(transition - DAY, transition - DAY, (2 * DAY) / SECOND);
-    walk(transition, transition - 2 * DAY, (2 * DAY) / SECOND);
-    walk(transition - 1500, transition - 1500 - 30 * HOUR, (60 * HOUR) / SECOND);
-  });
+  it.each(transitions)(
+    'walks the two days around the transition at %i, past and future',
+    (transition) => {
+      walk(transition - DAY, transition - DAY, (2 * DAY) / SECOND);
+      walk(transition, transition - 2 * DAY, (2 * DAY) / SECOND);
+      walk(transition - 1500, transition - 1500 - 30 * HOUR, (60 * HOUR) / SECOND);
+    },
+  );
 });
 
 describe('ageTip: the long text, in UTC', () => {

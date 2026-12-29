@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { classify, incompatibleFailure, unloadedFailure, type PlainGoneCause } from '../../../plugins/loader/failure';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
+import {
+  classify,
+  incompatibleFailure,
+  unloadedFailure,
+  type PlainGoneCause,
+} from '../../../plugins/loader/failure';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
 import { acme } from '../../../plugins/testing';
 import { stateOf } from './state';
 import type { Installed } from './types';
@@ -36,51 +41,129 @@ const plugin = (patch: Partial<Installed> = {}): Installed => ({
   ...patch,
 });
 
-const ready: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'ready', contribution: acme() };
+const ready: PluginEntry = {
+  id: 'alpha',
+  name: 'Alpha Metrics',
+  phase: 'ready',
+  contribution: acme(),
+};
 const loading: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'loading' };
-const gone = (cause: PlainGoneCause): PluginEntry => ({ id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: unloadedFailure(cause) });
-const broken: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: classify(new Error('boom')) };
+const gone = (cause: PlainGoneCause): PluginEntry => ({
+  id: 'alpha',
+  name: 'Alpha Metrics',
+  phase: 'failed',
+  failure: unloadedFailure(cause),
+});
+const broken: PluginEntry = {
+  id: 'alpha',
+  name: 'Alpha Metrics',
+  phase: 'failed',
+  failure: classify(new Error('boom')),
+};
 
 describe('a plugin the host holds', () => {
   it('running has no word to say: a healthy plugin has no state', () => {
-    expect(stateOf({ installed: plugin(), entry: undefined, removing: false })).toMatchObject({ kind: 'running', word: '', tone: 'success', busy: false, faulted: false, title: 'Alpha Metrics is running' });
+    expect(stateOf({ installed: plugin(), entry: undefined, removing: false })).toMatchObject({
+      kind: 'running',
+      word: '',
+      tone: 'success',
+      busy: false,
+      faulted: false,
+      title: 'Alpha Metrics is running',
+    });
   });
 
   it.each([
     ['with its interface ready', ready],
-    ['with its interface still loading, which is the window\'s business and no state of the plugin', loading],
+    [
+      "with its interface still loading, which is the window's business and no state of the plugin",
+      loading,
+    ],
   ])('running is running %s', (_name, entry) => {
-    expect(stateOf({ installed: plugin(), entry, removing: false })).toMatchObject({ kind: 'running', word: '' });
+    expect(stateOf({ installed: plugin(), entry, removing: false })).toMatchObject({
+      kind: 'running',
+      word: '',
+    });
   });
 
-  it.each(['Starting', 'Validating', 'Installing', 'Building'])('in the phase %s is starting, which is work and no fault', (phase) => {
-    expect(stateOf({ installed: plugin({ phase }), entry: undefined, removing: false })).toMatchObject({ kind: 'starting', word: 'Starting', tone: 'neutral', busy: true, faulted: false });
-  });
+  it.each(['Starting', 'Validating', 'Installing', 'Building'])(
+    'in the phase %s is starting, which is work and no fault',
+    (phase) => {
+      expect(
+        stateOf({ installed: plugin({ phase }), entry: undefined, removing: false }),
+      ).toMatchObject({
+        kind: 'starting',
+        word: 'Starting',
+        tone: 'neutral',
+        busy: true,
+        faulted: false,
+      });
+    },
+  );
 
   it('recovering from a crash says so: the host is starting it again', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Recovering' }), entry: undefined, removing: false })).toMatchObject({ kind: 'starting', word: 'Recovering', busy: true, faulted: false });
+    expect(
+      stateOf({ installed: plugin({ phase: 'Recovering' }), entry: undefined, removing: false }),
+    ).toMatchObject({ kind: 'starting', word: 'Recovering', busy: true, faulted: false });
   });
 
   it('degraded says it is running with errors', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Degraded' }), entry: undefined, removing: false })).toMatchObject({ kind: 'degraded', word: 'Degraded', tone: 'warning', busy: false, title: 'Alpha Metrics is running with errors' });
+    expect(
+      stateOf({ installed: plugin({ phase: 'Degraded' }), entry: undefined, removing: false }),
+    ).toMatchObject({
+      kind: 'degraded',
+      word: 'Degraded',
+      tone: 'warning',
+      busy: false,
+      title: 'Alpha Metrics is running with errors',
+    });
   });
 
   it('stopping is work', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Stopping' }), entry: undefined, removing: false })).toMatchObject({ kind: 'stopping', word: 'Stopping', busy: true });
+    expect(
+      stateOf({ installed: plugin({ phase: 'Stopping' }), entry: undefined, removing: false }),
+    ).toMatchObject({ kind: 'stopping', word: 'Stopping', busy: true });
   });
 
-  it.each(['Stopped', 'Installed'])('stopped in the phase %s, enabled, is stopped: it is not running and it was not turned off', (phase) => {
-    expect(stateOf({ installed: plugin({ phase }), entry: undefined, removing: false })).toMatchObject({ kind: 'stopped', word: 'Stopped', tone: 'neutral', busy: false, faulted: false, title: 'Alpha Metrics is stopped' });
-  });
+  it.each(['Stopped', 'Installed'])(
+    'stopped in the phase %s, enabled, is stopped: it is not running and it was not turned off',
+    (phase) => {
+      expect(
+        stateOf({ installed: plugin({ phase }), entry: undefined, removing: false }),
+      ).toMatchObject({
+        kind: 'stopped',
+        word: 'Stopped',
+        tone: 'neutral',
+        busy: false,
+        faulted: false,
+        title: 'Alpha Metrics is stopped',
+      });
+    },
+  );
 
   it('turned off is disabled, whatever phase the host holds it in', () => {
     for (const phase of ['Installed', 'Stopped', 'Stopping', 'Running']) {
-      expect(stateOf({ installed: plugin({ enabled: false, phase }), entry: undefined, removing: false })).toMatchObject({ kind: 'disabled', word: 'Disabled', tone: 'neutral', busy: false, faulted: false, title: 'Alpha Metrics is disabled' });
+      expect(
+        stateOf({
+          installed: plugin({ enabled: false, phase }),
+          entry: undefined,
+          removing: false,
+        }),
+      ).toMatchObject({
+        kind: 'disabled',
+        word: 'Disabled',
+        tone: 'neutral',
+        busy: false,
+        faulted: false,
+        title: 'Alpha Metrics is disabled',
+      });
     }
   });
 
-  it('whose start failed says it did not start, in the host\'s sentence', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Failed' }), entry: undefined, removing: false })).toMatchObject({
+  it("whose start failed says it did not start, in the host's sentence", () => {
+    expect(
+      stateOf({ installed: plugin({ phase: 'Failed' }), entry: undefined, removing: false }),
+    ).toMatchObject({
       kind: 'failed',
       word: 'Did not start',
       tone: 'error',
@@ -91,62 +174,108 @@ describe('a plugin the host holds', () => {
   });
 
   it('whose development build failed says the build failed', () => {
-    expect(stateOf({ installed: plugin({ phase: 'BuildFailed', devMode: true }), entry: undefined, removing: false })).toMatchObject({
+    expect(
+      stateOf({
+        installed: plugin({ phase: 'BuildFailed', devMode: true }),
+        entry: undefined,
+        removing: false,
+      }),
+    ).toMatchObject({
       kind: 'failed',
       word: 'Build failed',
       cause: 'build',
       faulted: true,
-      sentence: 'The development build failed, so the plugin can\'t start.',
+      sentence: "The development build failed, so the plugin can't start.",
     });
   });
 
   it('being uninstalled is removing', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Uninstalling' }), entry: undefined, removing: false })).toMatchObject({ kind: 'removing', word: 'Removing', busy: true });
+    expect(
+      stateOf({ installed: plugin({ phase: 'Uninstalling' }), entry: undefined, removing: false }),
+    ).toMatchObject({ kind: 'removing', word: 'Removing', busy: true });
   });
 
   it('in a phase this version does not know says it does not know, and claims nothing', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Levitating' }), entry: undefined, removing: false })).toMatchObject({ kind: 'unknown', word: 'Unknown', tone: 'neutral', busy: false, faulted: false });
+    expect(
+      stateOf({ installed: plugin({ phase: 'Levitating' }), entry: undefined, removing: false }),
+    ).toMatchObject({
+      kind: 'unknown',
+      word: 'Unknown',
+      tone: 'neutral',
+      busy: false,
+      faulted: false,
+    });
   });
 });
 
-describe('what the window says of the plugin\'s interface is the rail\'s word', () => {
+describe("what the window says of the plugin's interface is the rail's word", () => {
   it.each<[PlainGoneCause, string, boolean, string]>([
     ['crashed', 'Stopped', true, 'failed'],
     ['reloaded', 'Starting again', false, 'starting'],
     ['failed', 'Did not start', true, 'failed'],
     ['timeout', 'Timed out', true, 'failed'],
   ])('a plugin that is gone because it %s says %s (a fault: %s)', (cause, word, faulted, kind) => {
-    expect(stateOf({ installed: plugin(), entry: gone(cause), removing: false })).toMatchObject({ kind, word, faulted, cause, sentence: unloadedFailure(cause).message, busy: cause === 'reloaded' });
+    expect(stateOf({ installed: plugin(), entry: gone(cause), removing: false })).toMatchObject({
+      kind,
+      word,
+      faulted,
+      cause,
+      sentence: unloadedFailure(cause).message,
+      busy: cause === 'reloaded',
+    });
   });
 
   it('a plugin that needs a newer Omniview says which in its title', () => {
-    const refused: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, minOmniview: { major: 0, minor: 37, patch: 0 } }) };
+    const refused: PluginEntry = {
+      id: 'alpha',
+      name: 'Alpha Metrics',
+      phase: 'failed',
+      failure: incompatibleFailure({
+        pluginProtocol: 1,
+        accepted: { oldest: 1, newest: 1 },
+        minOmniview: { major: 0, minor: 37, patch: 0 },
+      }),
+    };
 
-    expect(stateOf({ installed: plugin({ phase: 'Failed' }), entry: refused, removing: false })).toMatchObject({
+    expect(
+      stateOf({ installed: plugin({ phase: 'Failed' }), entry: refused, removing: false }),
+    ).toMatchObject({
       kind: 'incompatible',
       title: 'Alpha Metrics needs Omniview 0.37 or newer',
       needsOmniview: true,
     });
   });
 
-  it('a plugin the host refused for the protocol it speaks says update required in the rail\'s word and the host\'s sentence with both versions, and is of its own kind so that no Retry is drawn for it (S4)', () => {
-    const refused: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } }) };
+  it("a plugin the host refused for the protocol it speaks says update required in the rail's word and the host's sentence with both versions, and is of its own kind so that no Retry is drawn for it (S4)", () => {
+    const refused: PluginEntry = {
+      id: 'alpha',
+      name: 'Alpha Metrics',
+      phase: 'failed',
+      failure: incompatibleFailure({ pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } }),
+    };
 
-    expect(stateOf({ installed: plugin({ phase: 'Failed' }), entry: refused, removing: false })).toEqual({
+    expect(
+      stateOf({ installed: plugin({ phase: 'Failed' }), entry: refused, removing: false }),
+    ).toEqual({
       kind: 'incompatible',
       word: 'Update required',
       tone: 'error',
       busy: false,
       cause: 'incompatible',
       title: 'Alpha Metrics is not compatible with this version of Omniview',
-      sentence: 'This plugin was built for a different version of Omniview. It uses plugin protocol 2; this Omniview accepts protocol 1.',
+      sentence:
+        'This plugin was built for a different version of Omniview. It uses plugin protocol 2; this Omniview accepts protocol 1.',
       faulted: true,
     });
   });
 
-  it('a plugin the host refused for its id says why in the host\'s sentence and the rule, with the id quoted, and is of its own cause so that no Retry is drawn for it', () => {
+  it("a plugin the host refused for its id says why in the host's sentence and the rule, with the id quoted, and is of its own cause so that no Retry is drawn for it", () => {
     const rule = 'plugin id must not contain an underscore';
-    const state = stateOf({ installed: plugin({ id: 'acme_widgets', phase: 'Failed', idRefusal: rule }), entry: undefined, removing: false });
+    const state = stateOf({
+      installed: plugin({ id: 'acme_widgets', phase: 'Failed', idRefusal: rule }),
+      entry: undefined,
+      removing: false,
+    });
 
     expect(state).toEqual({
       kind: 'failed',
@@ -160,8 +289,13 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
     });
   });
 
-  it('a plugin held back on an installation that was cut off says so, whatever its phase and the person\'s choice', () => {
-    const held = (enabled: boolean) => stateOf({ installed: plugin({ phase: 'Failed', enabled, interrupted: 'restore' }), entry: undefined, removing: false });
+  it("a plugin held back on an installation that was cut off says so, whatever its phase and the person's choice", () => {
+    const held = (enabled: boolean) =>
+      stateOf({
+        installed: plugin({ phase: 'Failed', enabled, interrupted: 'restore' }),
+        entry: undefined,
+        removing: false,
+      });
 
     expect(held(true)).toEqual({
       kind: 'failed',
@@ -177,7 +311,15 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
   });
 
   it('quotes the id as inert text, whatever it holds, and cuts it', () => {
-    const sentence = stateOf({ installed: plugin({ id: `a"\n<b>${'x'.repeat(100)}`, phase: 'Failed', idRefusal: 'plugin id must be lower case letters' }), entry: undefined, removing: false }).sentence;
+    const sentence = stateOf({
+      installed: plugin({
+        id: `a"\n<b>${'x'.repeat(100)}`,
+        phase: 'Failed',
+        idRefusal: 'plugin id must be lower case letters',
+      }),
+      entry: undefined,
+      removing: false,
+    }).sentence;
 
     expect(sentence).not.toContain('\n');
     expect(sentence).toContain('\\n');
@@ -185,7 +327,16 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
   });
 
   it('cuts the id at 64 code points, never inside a character', () => {
-    const quoted = (id: string) => stateOf({ installed: plugin({ id, phase: 'Failed', idRefusal: 'plugin id must be lower case letters' }), entry: undefined, removing: false }).sentence;
+    const quoted = (id: string) =>
+      stateOf({
+        installed: plugin({
+          id,
+          phase: 'Failed',
+          idRefusal: 'plugin id must be lower case letters',
+        }),
+        entry: undefined,
+        removing: false,
+      }).sentence;
     const point = '\u{1F600}';
 
     expect(quoted(point.repeat(64))).toContain(`"${point.repeat(64)}"`);
@@ -195,24 +346,51 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
   });
 
   it('a refused plugin that the person turned off says it is disabled', () => {
-    expect(stateOf({ installed: plugin({ phase: 'Failed', enabled: false, idRefusal: 'plugin id must not contain an underscore' }), entry: undefined, removing: false })).toMatchObject({ kind: 'disabled' });
+    expect(
+      stateOf({
+        installed: plugin({
+          phase: 'Failed',
+          enabled: false,
+          idRefusal: 'plugin id must not contain an underscore',
+        }),
+        entry: undefined,
+        removing: false,
+      }),
+    ).toMatchObject({ kind: 'disabled' });
   });
 
   it('whose interface did not load says it did not load, with the sentence the window gave it', () => {
-    expect(stateOf({ installed: plugin(), entry: broken, removing: false })).toMatchObject({ kind: 'failed', word: 'Did not load', tone: 'error', cause: 'interface', faulted: true, sentence: classify(new Error('boom')).message });
+    expect(stateOf({ installed: plugin(), entry: broken, removing: false })).toMatchObject({
+      kind: 'failed',
+      word: 'Did not load',
+      tone: 'error',
+      cause: 'interface',
+      faulted: true,
+      sentence: classify(new Error('boom')).message,
+    });
   });
 
-  it('is never the text of an error: a plugin\'s own words are nowhere in a state', () => {
-    const text = JSON.stringify(stateOf({ installed: plugin({ phase: 'Failed' }), entry: broken, removing: false }));
+  it("is never the text of an error: a plugin's own words are nowhere in a state", () => {
+    const text = JSON.stringify(
+      stateOf({ installed: plugin({ phase: 'Failed' }), entry: broken, removing: false }),
+    );
     expect(text).not.toMatch(/boom/);
   });
 
-  it('is only what the plugin is when it is turned off: a stale failure of the interface does not outrank the person\'s choice', () => {
-    expect(stateOf({ installed: plugin({ enabled: false }), entry: gone('crashed'), removing: false })).toMatchObject({ kind: 'disabled', word: 'Disabled' });
+  it("is only what the plugin is when it is turned off: a stale failure of the interface does not outrank the person's choice", () => {
+    expect(
+      stateOf({ installed: plugin({ enabled: false }), entry: gone('crashed'), removing: false }),
+    ).toMatchObject({ kind: 'disabled', word: 'Disabled' });
   });
 
   it('is removing from the moment the host says it is being uninstalled, whatever else it says', () => {
-    expect(stateOf({ installed: plugin(), entry: ready, removing: true })).toMatchObject({ kind: 'removing', word: 'Removing', busy: true });
-    expect(stateOf({ installed: plugin({ enabled: false }), entry: undefined, removing: true })).toMatchObject({ kind: 'removing' });
+    expect(stateOf({ installed: plugin(), entry: ready, removing: true })).toMatchObject({
+      kind: 'removing',
+      word: 'Removing',
+      busy: true,
+    });
+    expect(
+      stateOf({ installed: plugin({ enabled: false }), entry: undefined, removing: true }),
+    ).toMatchObject({ kind: 'removing' });
   });
 });

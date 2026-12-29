@@ -110,11 +110,9 @@ func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, ge
 	if record != nil && record.DevPath != source {
 		return fmt.Errorf("installed plugin source changed")
 	}
-	waited := pm.endWaitingRecovery(id)
+	settle := pm.besideRecovery(id)
 	_, err := pm.reloadPluginLocked(id)
-	if err != nil && waited {
-		pm.recoveryAbandoned(id, "the reload that took the recovery's place failed")
-	}
+	settle(err)
 	return err
 }
 

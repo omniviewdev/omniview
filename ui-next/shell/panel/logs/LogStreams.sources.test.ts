@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../core/panel';
-import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
+import {
+  DEFAULT_SELECTION,
+  type LogSelectionResult,
+  type LogSourceCatalog,
+  type LogSourceSelection,
+} from './catalog';
 import type { LogOpenOptions, LogTarget } from './feed';
 import { createLogStreams, type LogStreams } from './LogStreams';
 import { fakeFeed, type FakeFeed } from './testing';
@@ -29,7 +34,14 @@ function harness(): Harness {
     store,
     streams,
     warn,
-    target: (feed, patch = {}) => ({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed, ...patch }),
+    target: (feed, patch = {}) => ({
+      plugin: 'acme',
+      id: 'item/orders-api/app',
+      title: 'orders-api/app',
+      scope: 'north',
+      open: () => feed,
+      ...patch,
+    }),
   };
 }
 
@@ -45,11 +57,20 @@ const settle = async (): Promise<void> => {
 };
 
 /** The calls of a catalog, each answered by the test when it chooses. */
-function catalogOf(): { readonly catalog: LogSourceCatalog; readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>> } {
-  const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 }));
+function catalogOf(): {
+  readonly catalog: LogSourceCatalog;
+  readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>>;
+} {
+  const select = vi.fn<LogSourceCatalog['select']>(async () =>
+    Promise.resolve({ revision: 2, limit: 20 }),
+  );
   const catalog: LogSourceCatalog = {
-    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined, revision: 1 })),
-    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    list: vi.fn<LogSourceCatalog['list']>(async () =>
+      Promise.resolve({ sources: [], next: undefined, revision: 1 }),
+    ),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+      Promise.resolve({ values: [], next: undefined }),
+    ),
     select,
   };
   return { catalog, select };
@@ -58,12 +79,17 @@ function catalogOf(): { readonly catalog: LogSourceCatalog; readonly select: Ret
 const ONLY_A: LogSourceSelection = { rules: [], include: ['orders-api/app'], exclude: [] };
 
 describe('opening a target with the options the host reopens it with', () => {
-  it('gives the target\'s `open` the options as they are: the selection and the limit the session had, the time to start from, and the previous instance', () => {
+  it("gives the target's `open` the options as they are: the selection and the limit the session had, the time to start from, and the previous instance", () => {
     const { streams, target } = harness();
     const feed = fakeFeed();
     const given = target(feed);
     const open = vi.spyOn(given, 'open');
-    const options: LogOpenOptions = { selection: ONLY_A, limit: 40, since: new Date(1_000), previous: true };
+    const options: LogOpenOptions = {
+      selection: ONLY_A,
+      limit: 40,
+      since: new Date(1_000),
+      previous: true,
+    };
     expect(streams.open(given, options)).toBeDefined();
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith(options);
@@ -81,7 +107,11 @@ describe('opening a target with the options the host reopens it with', () => {
     const { streams, target } = harness();
     const id = streams.open(target(fakeFeed()))?.id ?? '';
     expect(streams.recordOf(id)).toMatchObject({ selection: DEFAULT_SELECTION, limit: undefined });
-    expect(DEFAULT_SELECTION).toEqual({ rules: [{ defaultsOnly: true }], include: [], exclude: [] });
+    expect(DEFAULT_SELECTION).toEqual({
+      rules: [{ defaultsOnly: true }],
+      include: [],
+      exclude: [],
+    });
   });
 
   it('starts a session that is reopened on the selection and the limit it was reopened with: they are what its record holds', () => {
@@ -120,7 +150,11 @@ describe('changing the sources a session streams', () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
     select.mockResolvedValue({ revision: 2, limit: 30 });
-    const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: DEFAULT_SELECTION, limit: 30 })?.id ?? '';
+    const id =
+      streams.open(target(fakeFeed({ state: 'streaming', catalog })), {
+        selection: DEFAULT_SELECTION,
+        limit: 30,
+      })?.id ?? '';
     await streams.select(id, ONLY_A);
     expect(select).toHaveBeenLastCalledWith(ONLY_A, undefined);
     expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 30 });
@@ -131,7 +165,11 @@ describe('changing the sources a session streams', () => {
     const { catalog, select } = catalogOf();
     // The call the host makes when it opens the target with its options is answered first.
     select.mockResolvedValueOnce({ revision: 2, limit: 30 });
-    const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: DEFAULT_SELECTION, limit: 30 })?.id ?? '';
+    const id =
+      streams.open(target(fakeFeed({ state: 'streaming', catalog })), {
+        selection: DEFAULT_SELECTION,
+        limit: 30,
+      })?.id ?? '';
     await settle();
     select.mockRejectedValueOnce(new Error('The log session is closed.'));
     await expect(streams.select(id, ONLY_A, 40)).rejects.toThrow('The log session is closed.');
@@ -141,8 +179,13 @@ describe('changing the sources a session streams', () => {
   it('keeps what the latest call chose when the answers come in the other order', async () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
-    const answers = [Promise.withResolvers<LogSelectionResult>(), Promise.withResolvers<LogSelectionResult>()];
-    select.mockReturnValueOnce(answers[0]?.promise ?? Promise.reject(new Error('no answer'))).mockReturnValueOnce(answers[1]?.promise ?? Promise.reject(new Error('no answer')));
+    const answers = [
+      Promise.withResolvers<LogSelectionResult>(),
+      Promise.withResolvers<LogSelectionResult>(),
+    ];
+    select
+      .mockReturnValueOnce(answers[0]?.promise ?? Promise.reject(new Error('no answer')))
+      .mockReturnValueOnce(answers[1]?.promise ?? Promise.reject(new Error('no answer')));
     const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })))?.id ?? '';
     const first = streams.select(id, ONLY_A, 10);
     const second = streams.select(id, DEFAULT_SELECTION, 20);
@@ -158,7 +201,8 @@ describe('changing the sources a session streams', () => {
     const plain = streams.open(target(fakeFeed({ state: 'streaming' }), { id: 'plain' }))?.id ?? '';
     await expect(streams.select(plain, ONLY_A)).rejects.toThrow('cannot choose its sources');
     const { catalog, select } = catalogOf();
-    const ended = streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'ended' }))?.id ?? '';
+    const ended =
+      streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'ended' }))?.id ?? '';
     streams.stopOf(ended)?.();
     await expect(streams.select(ended, ONLY_A)).rejects.toThrow('has ended');
     expect(select).not.toHaveBeenCalled();
@@ -166,8 +210,8 @@ describe('changing the sources a session streams', () => {
   });
 });
 
-describe('the status of a session\'s stream', () => {
-  it('is the feed\'s own, the same object until it changes, and its listeners are told when it does', () => {
+describe("the status of a session's stream", () => {
+  it("is the feed's own, the same object until it changes, and its listeners are told when it does", () => {
     const { streams, target } = harness();
     const feed = fakeFeed({ state: 'streaming' });
     const id = streams.open(target(feed))?.id ?? '';
@@ -184,12 +228,15 @@ describe('the status of a session\'s stream', () => {
     expect(status?.getSnapshot()).not.toBe(first);
   });
 
-  it('adds no listener to the feed: the registry\'s one is the only one, however many bodies read the status', () => {
+  it("adds no listener to the feed: the registry's one is the only one, however many bodies read the status", () => {
     const { streams, target } = harness();
     const feed = fakeFeed({ state: 'streaming' });
     const id = streams.open(target(feed))?.id ?? '';
     expect(feed.listeners()).toBe(1);
-    const stops = [streams.statusOf(id)?.subscribe(() => undefined), streams.statusOf(id)?.subscribe(() => undefined)];
+    const stops = [
+      streams.statusOf(id)?.subscribe(() => undefined),
+      streams.statusOf(id)?.subscribe(() => undefined),
+    ];
     expect(feed.listeners()).toBe(1);
     for (const stop of stops) {
       stop?.();
@@ -221,7 +268,7 @@ describe('the status of a session\'s stream', () => {
     expect(stays).toHaveBeenCalledTimes(1);
   });
 
-  it('says how the stream ended when the registry closes it: the status it reads is the closed feed\'s, and its listeners are told once', () => {
+  it("says how the stream ended when the registry closes it: the status it reads is the closed feed's, and its listeners are told once", () => {
     const { streams, target } = harness();
     const feed = fakeFeed({
       state: 'streaming',
@@ -234,13 +281,16 @@ describe('the status of a session\'s stream', () => {
     const heard = vi.fn();
     status?.subscribe(heard);
     streams.stopOf(id)?.();
-    expect(status?.getSnapshot()).toMatchObject({ state: 'ended', endMessage: 'The read ended: 3 sources were not read.' });
+    expect(status?.getSnapshot()).toMatchObject({
+      state: 'ended',
+      endMessage: 'The read ended: 3 sources were not read.',
+    });
     expect(heard).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('a feed that has calls to choose sources with', () => {
-  it('is refused, and closed, when they are not a catalog: a plugin\'s mistake, which the host names', () => {
+  it("is refused, and closed, when they are not a catalog: a plugin's mistake, which the host names", () => {
     const { streams, target, warn, store } = harness();
     const feed = fakeFeed({ state: 'streaming' });
     const broken = { ...feed, sources: { select: () => undefined } } as unknown as FakeFeed;
@@ -293,7 +343,7 @@ describe('the status of a stream the registry closed', () => {
     expect(status?.getSnapshot()).toBe(second);
   });
 
-  it('says the same of a session that its plugin\'s unload ended and kept', () => {
+  it("says the same of a session that its plugin's unload ended and kept", () => {
     const { store, streams, target } = harness();
     const id = streams.open(target(fakeFeed({ state: 'streaming' })))?.id ?? '';
     store.syncPlugins([]);
@@ -301,12 +351,16 @@ describe('the status of a stream the registry closed', () => {
     expect(streams.statusOf(id)?.getSnapshot().state).toBe('ended');
   });
 
-  it('is the feed\'s own status when the feed ended or failed on its own, with its own words: nothing is made of it', () => {
+  it("is the feed's own status when the feed ended or failed on its own, with its own words: nothing is made of it", () => {
     const { streams, target } = harness();
     const feed = fakeFeed({
       state: 'streaming',
       close: () => {
-        feed.set({ state: 'failed', cause: { stage: 'session', message: 'the connection was reset' }, endMessage: 'The read failed.' });
+        feed.set({
+          state: 'failed',
+          cause: { stage: 'session', message: 'the connection was reset' },
+          endMessage: 'The read failed.',
+        });
       },
     });
     const id = streams.open(target(feed))?.id ?? '';
@@ -320,7 +374,10 @@ describe('opening a target a session of sources is reopened with', () => {
   it('asks a feed that has calls to choose with for the selection and the limit the target was opened with, once: a plugin whose `open` does not take them would run the default', async () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
-    streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: ONLY_A, limit: 40 });
+    streams.open(target(fakeFeed({ state: 'streaming', catalog })), {
+      selection: ONLY_A,
+      limit: 40,
+    });
     await settle();
     expect(select).toHaveBeenCalledTimes(1);
     expect(select).toHaveBeenCalledWith(ONLY_A, 40);
@@ -330,7 +387,9 @@ describe('opening a target a session of sources is reopened with', () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
     streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'limit' }), { limit: 30 });
-    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'selection' }), { selection: ONLY_A });
+    streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'selection' }), {
+      selection: ONLY_A,
+    });
     await settle();
     expect(select.mock.calls).toEqual([
       [DEFAULT_SELECTION, 30],
@@ -343,7 +402,9 @@ describe('opening a target a session of sources is reopened with', () => {
     const { catalog, select } = catalogOf();
     streams.open(target(fakeFeed({ state: 'streaming', catalog }), { id: 'first' }));
     const plain = fakeFeed({ state: 'streaming' });
-    expect(streams.open(target(plain, { id: 'plain' }), { selection: ONLY_A, limit: 40 })).toBeDefined();
+    expect(
+      streams.open(target(plain, { id: 'plain' }), { selection: ONLY_A, limit: 40 }),
+    ).toBeDefined();
     await settle();
     expect(select).not.toHaveBeenCalled();
   });
@@ -352,7 +413,11 @@ describe('opening a target a session of sources is reopened with', () => {
     const { streams, target } = harness();
     const { catalog, select } = catalogOf();
     select.mockResolvedValueOnce({ revision: 5, limit: 25 });
-    const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: ONLY_A, limit: 40 })?.id ?? '';
+    const id =
+      streams.open(target(fakeFeed({ state: 'streaming', catalog })), {
+        selection: ONLY_A,
+        limit: 40,
+      })?.id ?? '';
     await settle();
     expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 25 });
   });
@@ -362,7 +427,11 @@ describe('opening a target a session of sources is reopened with', () => {
     const { catalog, select } = catalogOf();
     const refusal = new Error('too many sources');
     select.mockRejectedValueOnce(refusal);
-    const id = streams.open(target(fakeFeed({ state: 'streaming', catalog })), { selection: ONLY_A, limit: 40 })?.id ?? '';
+    const id =
+      streams.open(target(fakeFeed({ state: 'streaming', catalog })), {
+        selection: ONLY_A,
+        limit: 40,
+      })?.id ?? '';
     await settle();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('reopened'), refusal);
     expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 40 });

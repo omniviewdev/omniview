@@ -20,7 +20,14 @@ describe('IconButton', () => {
     expect(button).toHaveProperty('dataset.ovVariant', 'secondary');
     expect(button).toHaveProperty('dataset.ovTone', 'neutral');
     expect(button).toHaveProperty('dataset.ovSize', 'standard');
-    for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled']) {
+    for (const attribute of [
+      'title',
+      'style',
+      'aria-disabled',
+      'aria-busy',
+      'aria-describedby',
+      'disabled',
+    ]) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
 
@@ -52,12 +59,28 @@ describe('IconButton', () => {
 
   it('is a toggle with `pressed`: aria-pressed is "true" or "false", the click still fires and the label stays its name', () => {
     const onClick = vi.fn();
-    const { rerender } = render(<IconButton icon="case-sensitive" label="Match case" variant="ghost" pressed onClick={onClick} />);
+    const { rerender } = render(
+      <IconButton
+        icon="case-sensitive"
+        label="Match case"
+        variant="ghost"
+        pressed
+        onClick={onClick}
+      />,
+    );
     const button = screen.getByRole('button', { name: 'Match case' });
     expect(button.getAttribute('aria-pressed')).toBe('true');
     click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
-    rerender(<IconButton icon="case-sensitive" label="Match case" variant="ghost" pressed={false} onClick={onClick} />);
+    rerender(
+      <IconButton
+        icon="case-sensitive"
+        label="Match case"
+        variant="ghost"
+        pressed={false}
+        onClick={onClick}
+      />,
+    );
     expect(screen.getByRole('button', { name: 'Match case' })).toBe(button);
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(button.getAttribute('aria-label')).toBe('Match case');
@@ -67,7 +90,14 @@ describe('IconButton', () => {
 
   it('stays focusable and does nothing for a reason, which is its description', () => {
     const onClick = vi.fn();
-    render(<IconButton icon="refresh" label="Refresh items" disabledReason="Refreshing" onClick={onClick} />);
+    render(
+      <IconButton
+        icon="refresh"
+        label="Refresh items"
+        disabledReason="Refreshing"
+        onClick={onClick}
+      />,
+    );
     const button = screen.getByRole('button', { name: 'Refresh items', description: 'Refreshing' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.hasAttribute('disabled')).toBe(false);
@@ -123,12 +153,24 @@ describe('IconButton', () => {
 
     expect(count(<IconButton icon="refresh" label="Refresh" />)).toBe(3);
     expect(count(<IconButton icon="status-success" label="Healthy" />)).toBe(4);
-    expect(count(<IconButton icon="refresh" label="Refresh" disabledReason="Refreshing" />)).toBe(4);
+    expect(count(<IconButton icon="refresh" label="Refresh" disabledReason="Refreshing" />)).toBe(
+      4,
+    );
   });
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = IconButton as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { icon: 'refresh', label: 'Go', 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', type: 'submit', tabIndex: 5 };
+    const loose: Record<string, unknown> = {
+      icon: 'refresh',
+      label: 'Go',
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      type: 'submit',
+      tabIndex: 5,
+    };
     render(<Loose {...loose} />);
     const button = screen.getByTestId('probe');
     expect(button.getAttribute('class')).not.toContain('restyled');
@@ -144,7 +186,17 @@ describe('IconButton', () => {
     // Types only: these are never rendered.
     const accepted: IconButtonProps[] = [
       { icon: 'refresh', label: 'Refresh' },
-      { icon: 'refresh', label: 'Refresh', variant: 'ghost', tone: 'danger', size: 'row', busy: true, pressed: false, disabledReason: 'Why', onClick: () => undefined },
+      {
+        icon: 'refresh',
+        label: 'Refresh',
+        variant: 'ghost',
+        tone: 'danger',
+        size: 'row',
+        busy: true,
+        pressed: false,
+        disabledReason: 'Why',
+        onClick: () => undefined,
+      },
     ];
     // @ts-expect-error an icon button needs its name: there is no default from the glyph or an action
     const nameless: IconButtonProps = { icon: 'refresh' };
@@ -160,7 +212,16 @@ describe('IconButton', () => {
     const compact: IconButtonProps = { icon: 'refresh', label: 'Go', size: 'compact' };
     // @ts-expect-error children are not a prop: the name is the label
     const withChildren: IconButtonProps = { icon: 'refresh', label: 'Go', children: 'Go' };
-    expect([accepted, nameless, glyphless, unknownIcon, withClass, withStyle, compact, withChildren]).toHaveLength(8);
+    expect([
+      accepted,
+      nameless,
+      glyphless,
+      unknownIcon,
+      withClass,
+      withStyle,
+      compact,
+      withChildren,
+    ]).toHaveLength(8);
   });
 
   it('writes nothing to the document root', () => {
@@ -178,16 +239,38 @@ describe('IconButton', () => {
   });
 });
 
-type Row = { readonly name: string; readonly description?: string; readonly disabled?: true; readonly busy?: true; readonly pressed?: boolean; readonly icon: string };
+type Row = {
+  readonly name: string;
+  readonly description?: string;
+  readonly disabled?: true;
+  readonly busy?: true;
+  readonly pressed?: boolean;
+  readonly icon: string;
+};
 const MATRIX: Readonly<Record<string, Row>> = {
   Secondary: { name: 'Refresh items', icon: 'refresh' },
   Ghost: { name: 'Refresh items', icon: 'refresh' },
   Primary: { name: 'Refresh items', icon: 'refresh' },
   Danger: { name: 'Clear selection', icon: 'close' },
   GhostDanger: { name: 'Clear selection', icon: 'close' },
-  SecondaryDisabled: { name: 'Refresh items', description: 'Refreshing', disabled: true, icon: 'refresh' },
-  GhostDisabled: { name: 'Refresh items', description: 'Refreshing', disabled: true, icon: 'refresh' },
-  DisabledWithVisibleReason: { name: 'Refresh items', description: 'Refreshing', disabled: true, icon: 'refresh' },
+  SecondaryDisabled: {
+    name: 'Refresh items',
+    description: 'Refreshing',
+    disabled: true,
+    icon: 'refresh',
+  },
+  GhostDisabled: {
+    name: 'Refresh items',
+    description: 'Refreshing',
+    disabled: true,
+    icon: 'refresh',
+  },
+  DisabledWithVisibleReason: {
+    name: 'Refresh items',
+    description: 'Refreshing',
+    disabled: true,
+    icon: 'refresh',
+  },
   Busy: { name: 'Refresh items', busy: true, icon: 'refresh' },
   Row: { name: 'Copy name', icon: 'copy' },
   RowGhost: { name: 'Copy name', icon: 'copy' },
@@ -210,12 +293,17 @@ describe('IconButton examples: the a11y matrix', () => {
 
       render(<Example />);
       expect(screen.getAllByRole('button')).toHaveLength(1);
-      const button = screen.getByRole('button', { name: row.name, ...(row.description === undefined ? {} : { description: row.description }) });
+      const button = screen.getByRole('button', {
+        name: row.name,
+        ...(row.description === undefined ? {} : { description: row.description }),
+      });
       expect(button.getAttribute('aria-label')).toBe(row.name);
       expect(button.textContent).toBe(row.description ?? '');
       expect(button.getAttribute('aria-disabled') === 'true').toBe(row.disabled === true);
       expect(button.getAttribute('aria-busy') === 'true').toBe(row.busy === true);
-      expect(button.getAttribute('aria-pressed')).toBe(row.pressed === undefined ? null : String(row.pressed));
+      expect(button.getAttribute('aria-pressed')).toBe(
+        row.pressed === undefined ? null : String(row.pressed),
+      );
       expect(button.hasAttribute('disabled')).toBe(false);
       expect(button.querySelectorAll('svg')).toHaveLength(1);
       expect(button.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe(row.icon);

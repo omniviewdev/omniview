@@ -78,7 +78,9 @@ function Group<T>({
         <Heading id={headingId} className={styles.title}>
           {group.title}
         </Heading>
-        {group.meta === undefined || group.meta === '' ? null : <span className={styles.meta}>{group.meta}</span>}
+        {group.meta === undefined || group.meta === '' ? null : (
+          <span className={styles.meta}>{group.meta}</span>
+        )}
       </div>
       <ul className={styles.list} role="list">
         {group.items.map((item) => (
@@ -100,10 +102,24 @@ function Group<T>({
  * instead. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Layout
  */
-export function CardGrid<T>({ label, getKey, renderCard, level = 2, items, groups, ...rest }: CardGridProps<T>) {
+export function CardGrid<T>({
+  label,
+  getKey,
+  renderCard,
+  level = 2,
+  items,
+  groups,
+  ...rest
+}: CardGridProps<T>) {
   if (groups === undefined) {
     return items.length === 0 ? null : (
-      <ul {...dataAttributes(rest)} className={styles.list} role="list" aria-label={label} data-ov-part="card-grid">
+      <ul
+        {...dataAttributes(rest)}
+        className={styles.list}
+        role="list"
+        aria-label={label}
+        data-ov-part="card-grid"
+      >
         {items.map((item) => (
           <Item key={getKey(item)} item={item} render={renderCard} />
         ))}
@@ -112,7 +128,13 @@ export function CardGrid<T>({ label, getKey, renderCard, level = 2, items, group
   }
 
   return (
-    <div {...dataAttributes(rest)} className={styles.groups} role="group" aria-label={label} data-ov-part="card-grid">
+    <div
+      {...dataAttributes(rest)}
+      className={styles.groups}
+      role="group"
+      aria-label={label}
+      data-ov-part="card-grid"
+    >
       {groups.map((group) => (
         <Group key={group.id} group={group} level={level} getKey={getKey} render={renderCard} />
       ))}

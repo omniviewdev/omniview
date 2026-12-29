@@ -7,4 +7,6 @@ import { createContext } from 'react';
 export const ColumnWidths = createContext<ReadonlyMap<string, number> | undefined>(undefined);
 
 /** The column a cell is of and the key of its row; given only to the cells of a column with a `head`. */
-export const CellColumn = createContext<readonly [column: string, row: string] | undefined>(undefined);
+export const CellColumn = createContext<readonly [column: string, row: string] | undefined>(
+  undefined,
+);

@@ -15,16 +15,27 @@ afterEach(cleanup);
 
 function Edit() {
   const editor = useObjectEditor();
-  const target = { name: 'pump', base: { record: { reference: { incarnation: '1' } } } } as unknown as EditTarget;
+  const target = {
+    name: 'pump',
+    base: { record: { reference: { incarnation: '1' } } },
+  } as unknown as EditTarget;
   const open = () => {
     editor.open(target);
   };
 
-  return <button type="button" tabIndex={0} onClick={open}>Edit</button>;
+  return (
+    <button type="button" tabIndex={0} onClick={open}>
+      Edit
+    </button>
+  );
 }
 
 it('says that the editor did not open when its part does not load, and can be closed', async () => {
-  render(<ObjectEditorHold><Edit /></ObjectEditorHold>);
+  render(
+    <ObjectEditorHold>
+      <Edit />
+    </ObjectEditorHold>,
+  );
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   });

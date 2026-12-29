@@ -78,12 +78,12 @@ import {
 } from '../../shell';
 import { navigationOrigin, sameRoute, sameView, type ExtensionViewRoute, type Face, type History, type Location, type NavigationOrigin, type TabRoute } from '../../shell/core/tabs';
 import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v2';
-import { askedViewParams } from './ownView';
+import { askedViewParams } from './extensions/ownView';
 import { TabAddressContext } from '../../shell/tabs/context';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import { draftLost, outlivesPlugin, tabsKeeping, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import { dropConnectionDrafts, forgetTabs, samePlace } from '../../shell/core/keptDrafts';
-import { draftPageOf } from './draftPageOf';
+import { draftPageOf } from './pages/draftPageOf';
 import { DraftPlace, type DraftPlaceValue } from '../draftPlace';
 import { DiscardTyped } from '../DraftOffer';
 import type { PaletteState } from '../../shell/core/palette';
@@ -120,8 +120,8 @@ import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, Cont
 import { canRetry, needsNewerOmniview } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
 import { providePageApplyGate, providePageFront, providePageRuns } from '../loader/pageApplyGate';
-import { forgetReadsOfPagesLeft } from './pageLeft';
-import { pageFrontOf, type PageFrontWindow } from './pageFront';
+import { forgetReadsOfPagesLeft } from './pages/pageLeft';
+import { pageFrontOf, type PageFrontWindow } from './pages/pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
 import { MAX_LENT_TARGETS, useLentSelectionActions } from './actions/lentSelection';
@@ -136,119 +136,119 @@ import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
-import { useOwnerOutlets } from './DetailOutlets';
-import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
+import { useOwnerOutlets } from './detail/DetailOutlets';
+import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from './connections';
-import { connectionSettingsOf } from './connectionSettings';
-import { connectionsHostsOf } from './connectionsHost';
-import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
-import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
-import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
+import { connectionSettingsOf } from './connections/connectionSettings';
+import { connectionsHostsOf } from './connections/connectionsHost';
+import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context/context';
+import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pages/pageApply';
+import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pages/pageSelection';
 import { choiceOfList } from './context/connection';
-import { askedPage, askedParams, connectionOf, iconOfOverview, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, identityOf, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
-import { pageTile } from './pageTile';
-import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
-import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { connectionComing, countLosses, isPluginTree, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type PluginTree, type SidebarGroup, type SidebarMount } from './sidebarMount';
-import { ExtensionView, Restarting } from './ExtensionView';
-import { ViewStays } from './ViewStays';
-import { Still } from './Still';
-import { readPanelStarts } from './panelStarts';
-import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
-import { pluginOf } from './extensionDeclarations';
-import { ViewTitles } from './ViewTitles';
-import { spaced, viewWords } from './viewTitle';
-import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation, type OwnViews } from './extensionMenuNavigation';
-import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
-import { homePage, type HomeProblems } from './homePage';
-import { sourceGapOf } from './sourceGap';
+import { askedPage, askedParams, connectionOf, iconOfOverview, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, identityOf, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './context/contributions';
+import { pageTile } from './pages/pageTile';
+import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
+import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
+import { ContributorLinksContext, ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { connectionComing, countLosses, isPluginTree, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type PluginTree, type SidebarGroup, type SidebarMount } from './pages/sidebarMount';
+import { ExtensionView, Restarting } from './extensions/ExtensionView';
+import { ViewStays } from './extensions/ViewStays';
+import { Still } from './extensions/Still';
+import { readPanelStarts } from './pages/panelStarts';
+import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensions/extensionWords';
+import { pluginOf } from './extensions/extensionDeclarations';
+import { ViewTitles } from './pages/ViewTitles';
+import { spaced, viewWords } from './pages/viewTitle';
+import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation, type OwnViews } from './extensions/extensionMenuNavigation';
+import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './window/useViewNavigation';
+import { homePage, type HomeProblems } from './home/homePage';
+import { sourceGapOf } from './pages/sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
-import { createLinkHandler } from './links';
-import { createResourceLinks, resourceRoute } from './resources';
-import { NoTabs } from './NoTabs';
-import { runOnScreen, type OnScreen } from './runOnScreen';
-import { contributorName, createHostNotices, type HostNotices } from './notices';
+import { createLinkHandler } from './pages/links';
+import { createResourceLinks, resourceRoute } from './pages/resources';
+import { NoTabs } from './pages/NoTabs';
+import { runOnScreen, type OnScreen } from './pages/runOnScreen';
+import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
-import { createHostPalette, type HostPalette, type ReportCategory, type HostPaletteDeps } from './palette';
-import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
-import { usePageLife, type PageLife } from './pageLife';
-import { panelHostsOf, type PanelHosts } from './panelHost';
-import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
+import { createHostPalette, type HostPalette, type ReportCategory, type HostPaletteDeps } from './palette/palette';
+import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel/panel';
+import { usePageLife, type PageLife } from './pages/pageLife';
+import { panelHostsOf, type PanelHosts } from './panel/panelHost';
+import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './relationships/graphHost';
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { FindingsSlot, type FindingsSlotProps } from './checks/FindingsSlot';
-import { pageFindingsOf } from './findingsHost';
-import { watchRecordingNotice } from './recordingNotice';
-import { watchAgentAccessNotice } from './agentAccessNotice';
-import type { UnreadSetups } from './unreadSetupNotice';
+import { pageFindingsOf } from './panel/findingsHost';
+import { watchRecordingNotice } from './notices/recordingNotice';
+import { watchAgentAccessNotice } from './notices/agentAccessNotice';
+import type { UnreadSetups } from './notices/unreadSetupNotice';
 import type { PageSharingClient } from './context/PageSharing';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
-import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
-import { watchSourceChanges, type SourceChanges } from './sourceChangedNotice';
-import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
-import { createResourceShells } from './resourceShells';
-import { resolveIdentifier } from './graphIdentifierSource';
-import { activeResourceTypeOf, createObservedKindHints, openObservedResource, openResolvedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
-import { detailAbout, listAbout } from './pageAbout';
-import { contextResolver, type PageAbout } from './tabContext';
-import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
-import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
-import { TerminalMenuContent } from './TerminalMenuContent';
-import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
-import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
-import { createPageStops, PageStopQuestion, PageStopsContext, type PageStops } from './pageStop';
-import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './folderPicker';
-import { openExternal } from './openExternal';
-import { connectedOf, portNamesOf } from './portNames';
-import { countPresses, lastPress } from './presses';
-import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
-import { useGuardedHeader } from './pageFailures';
-import { linkedPageOf, useDetailCommands, useReturnOnceDeleted, useHostDeleteEntry } from './detailResource';
-import { usePageMemory } from './pageMemory';
-import { ownData } from './detailScope';
-import { askedRecord } from './inspectRecord';
-import { Inspectors } from './inspectors';
-import { useLinkedColumns } from './linkedColumns';
-import { useContributedColumns } from './useContributedColumns';
-import { useRowMarks } from './useRowMarks';
+import { watchCrashNotices, type CrashNoticeHost } from './notices/crashNotice';
+import { watchSourceChanges, type SourceChanges } from './notices/sourceChangedNotice';
+import { watchWebviewNotices, type WebviewNoticeSource } from './notices/webviewNotice';
+import { createResourceShells } from './panel/resourceShells';
+import { resolveIdentifier } from './palette/graphIdentifierSource';
+import { activeResourceTypeOf, createObservedKindHints, openObservedResource, openResolvedResource, type ObservedRankingContext, type ObservedResourceTransport } from './palette/resourceSearch';
+import { detailAbout, listAbout } from './pages/pageAbout';
+import { contextResolver, type PageAbout } from './pages/tabContext';
+import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './detail/resourceDelete';
+import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './panel/terminalExtensionMenu';
+import { TerminalMenuContent } from './panel/TerminalMenuContent';
+import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panel/panelTools';
+import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './window/externalOpener';
+import { createPageStops, PageStopQuestion, PageStopsContext, type PageStops } from './detail/pageStop';
+import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './window/folderPicker';
+import { openExternal } from '../../shell/openExternal';
+import { connectedOf, portNamesOf } from './panel/portNames';
+import { countPresses, lastPress } from './pages/presses';
+import { windowActivation, type PortForwardNetwork, type PortForwarding } from './panel/portForward';
+import { useGuardedHeader } from './detail/pageFailures';
+import { linkedPageOf, useDetailCommands, useReturnOnceDeleted, useHostDeleteEntry } from './detail/detailResource';
+import { usePageMemory } from '../../shell/pageMemory';
+import { ownData } from './detail/detailScope';
+import { askedRecord } from './detail/inspectRecord';
+import { Inspectors } from './detail/inspectors';
+import { useLinkedColumns } from './detail/linkedColumns';
+import { useContributedColumns } from './detail/useContributedColumns';
+import { useRowMarks } from './detail/useRowMarks';
 import { createDrawnRows } from '../../page/drawnRows';
-import { ListWithMenus } from './ListWithMenus';
-import { useListSelectionCommands } from './listSelectionCommands';
-import { useCustomMenus } from './pageMenus';
-import { PlaceholderPage, type PlaceholderPageProps } from './PlaceholderPage';
-import { HeldPage } from './HeldPage';
-import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './prefetch';
-import { QuickView } from './QuickView';
-import { sameLoad, type PluginEntry } from './pluginStore';
-import { PageFrames } from './frameLifetime';
-import { Published } from './published';
-import { useRouteGeneration } from './useRouteGeneration';
+import { ListWithMenus } from './detail/ListWithMenus';
+import { useListSelectionCommands } from './detail/listSelectionCommands';
+import { useCustomMenus } from './detail/pageMenus';
+import { PlaceholderPage, type PlaceholderPageProps } from './pages/PlaceholderPage';
+import { HeldPage } from './pages/HeldPage';
+import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './pages/prefetch';
+import { QuickView } from './detail/QuickView';
+import { sameLoad, type PluginEntry } from '../loader/pluginStore';
+import { PageFrames } from './pages/frameLifetime';
+import { Published } from './context/published';
+import { useRouteGeneration } from './pages/useRouteGeneration';
 import { ObjectEditorHold } from './schemaPages/editor';
 import { SchemaObjectGate } from './schemaPages/detailGate';
 import { preloadSchemaList, SchemaListPart } from './schemaPages/listPart';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
-import type { RailControls } from './railLayout';
-import { addressOf, NO_PARAMS, type HostRoute } from './route';
-import { withWindows, type WindowService } from './windows';
-import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
+import { currentRail, failedOf, listedOf, railOf, type RailEntry } from '../../shell/pluginRail';
+import type { RailControls } from './window/railLayout';
+import { addressOf, NO_PARAMS, type HostRoute } from './pages/route';
+import { withWindows, type WindowService } from './window/windows';
+import { useScope, useScopeControls, useScopeFollow } from './scopes/scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
-import { tellAuthor, useSidebarContext, type SidebarHookProps } from './sidebarContext';
-import { createPaneStores, useSidebarPanes, type DrawnPane, type PaneStores } from './sidebarPanes';
-import { forgetDropped, type WindowScopes } from './windowScopes';
+import { tellAuthor, useSidebarContext, type SidebarHookProps } from './pages/sidebarContext';
+import { createPaneStores, useSidebarPanes, type DrawnPane, type PaneStores } from './pages/sidebarPanes';
+import { forgetDropped, type WindowScopes } from './window/windowScopes';
 import { extensionsPage } from './extensions-page';
 import { devPluginsPage } from '../../shell/dev-plugins-page';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { graphPage } from '../../graph';
-import { SlotOverlayGate } from './SlotOverlayGate';
-import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
-import { useSlotsChord } from './useSlotsChord';
+import { SlotOverlayGate } from './extensions/SlotOverlayGate';
+import { createSlotSwitch, type SlotSwitch } from './extensions/slotSwitch';
+import { useSlotsChord } from './extensions/useSlotsChord';
 
-const FirstStart = lazy(async () => import('./FirstStart').catch(() => ({ default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback })));
+const FirstStart = lazy(async () => import('./pages/FirstStart').catch(() => ({ default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback })));
 
 // The Plugins page is the host's own page (ch16 S9): one registration, and a test or a probe registers another in its place.
 registerHostPage(pluginsPage);
@@ -266,7 +266,7 @@ registerHostPage(operationsPage);
 // own tab's component and its own error boundary, so a plugin that throws loses its page or its sidebar entries and the frame, the other tabs and the other plugins stay
 // (docs/ui-next/slices/n19-plugin-seam.md, 2.4). The window does not wait for plugins: until one has loaded the frame is drawn with its regions reserved, and nothing moves when it registers.
 //
-// The window has one rail (`rail.ts`): an entry for each plugin that contributes, and the sidebar is the sidebar of the plugin the rail has current. That is not always the plugin of the tab on
+// The window has one rail (`shell/pluginRail.ts`): an entry for each plugin that contributes, and the sidebar is the sidebar of the plugin the rail has current. That is not always the plugin of the tab on
 // screen: choosing an entry shows another plugin's sidebar and closes no tab, and activating a tab (or moving the tab on screen to another plugin) makes its plugin current again. The island,
 // the scope lane and the landmarks that name them follow the tab on screen; the rail and the sidebar follow the rail.
 
@@ -2483,7 +2483,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
 function Coming({ label }: { readonly label: string }) {
   const signIn = useContext(SignInContext);
   return signIn?.title === undefined ? <LoadingRegion label={label} />
-    : <EmptyState icon="unplug" title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
+    : <EmptyState busy icon="unplug" title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
 }
 
 /** While this window has to tell that the page's connection points at another cluster, `moves.tsx` draws that in its place: the page would read, and act on, the objects of the same names there. */
@@ -2780,7 +2780,7 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
-const NothingChosen = lazy(async () => import('./NothingChosen'));
+const NothingChosen = lazy(async () => import('./pages/NothingChosen'));
 
 /** The sheet of one finding, as the Operations tool and its page open it. */
 const FindingSheet = lazy(async () => ({ default: (await import('./checks/FindingDetail')).FindingDetail }));
@@ -3261,7 +3261,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => {
     // Loaded apart from the entry chunk: nearly every window has nothing to tell.
     if (unreadSetups !== undefined) {
-      void import('./unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store, earlierTabs));
+      void import('./notices/unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store, earlierTabs));
     }
   }, [unreadSetups, earlierTabs, host]);
 

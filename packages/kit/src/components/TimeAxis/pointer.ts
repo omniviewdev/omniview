@@ -39,7 +39,10 @@ type Active = { readonly id: number; readonly element: HTMLElement; readonly dra
  * the pointer ends it. The element keeps the pointer (pointer capture) so a drag goes on outside it. Only the primary button starts a
  * drag, and a second pointer is ignored while one is down. `abort` ends the drag from outside (Escape) without a release.
  */
-export function usePointerDrag(plan: PointerPlan): { readonly handlers: PointerHandlers; readonly abort: () => void } {
+export function usePointerDrag(plan: PointerPlan): {
+  readonly handlers: PointerHandlers;
+  readonly abort: () => void;
+} {
   const active = useRef<Active | undefined>(undefined);
   const latest = useRef(plan);
   useEffect(() => {
@@ -52,7 +55,10 @@ export function usePointerDrag(plan: PointerPlan): { readonly handlers: PointerH
   };
 
   const letGo = (current: Active) => {
-    if (typeof current.element.hasPointerCapture === 'function' && current.element.hasPointerCapture(current.id)) {
+    if (
+      typeof current.element.hasPointerCapture === 'function' &&
+      current.element.hasPointerCapture(current.id)
+    ) {
       current.element.releasePointerCapture(current.id);
     }
   };
@@ -64,7 +70,11 @@ export function usePointerDrag(plan: PointerPlan): { readonly handlers: PointerH
     }
 
     const element = event.currentTarget;
-    const press: Press = { ...point(event, element), target: event.target instanceof Element ? event.target : null, element };
+    const press: Press = {
+      ...point(event, element),
+      target: event.target instanceof Element ? event.target : null,
+      element,
+    };
     const drag = begin(press);
     if (drag === undefined) {
       return;
@@ -114,5 +124,14 @@ export function usePointerDrag(plan: PointerPlan): { readonly handlers: PointerH
     }
   };
 
-  return { handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture: onPointerCancel }, abort };
+  return {
+    handlers: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel,
+      onLostPointerCapture: onPointerCancel,
+    },
+    abort,
+  };
 }

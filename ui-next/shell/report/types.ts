@@ -27,7 +27,13 @@ export type ItemView = {
 
 export type PluginChoice = { readonly id: string; readonly name: string; readonly version: string };
 
-export type CrashChoice = { readonly id: string; readonly service: string; readonly kind: string; readonly fingerprint: string; readonly when: string };
+export type CrashChoice = {
+  readonly id: string;
+  readonly service: string;
+  readonly kind: string;
+  readonly fingerprint: string;
+  readonly when: string;
+};
 
 export type Draft = {
   readonly reportId: string;
@@ -65,7 +71,12 @@ export type Support = {
   readonly images: readonly string[];
 };
 
-export type Prepared = { readonly revision: string; readonly bytes: number; readonly form: Form; readonly extra: Support };
+export type Prepared = {
+  readonly revision: string;
+  readonly bytes: number;
+  readonly form: Form;
+  readonly extra: Support;
+};
 
 export type Receipt = { readonly reportId: string; readonly deletionCode: string };
 
@@ -80,7 +91,12 @@ export type PreviewFile = {
   readonly text: string;
 };
 
-export type Preview = { readonly item: string; readonly note: string; readonly files: readonly PreviewFile[]; readonly namesMayBeLeft: boolean };
+export type Preview = {
+  readonly item: string;
+  readonly note: string;
+  readonly files: readonly PreviewFile[];
+  readonly namesMayBeLeft: boolean;
+};
 
 export type SaveResult = { readonly saved: boolean; readonly path: string; readonly bytes: number };
 
@@ -93,7 +109,11 @@ export type RebuildRequest = {
 
 /** The host's report service. */
 export type ReportClient = {
-  readonly begin: (launch: { readonly category: string; readonly plugin: string; readonly crashId: string }) => Promise<Draft>;
+  readonly begin: (launch: {
+    readonly category: string;
+    readonly plugin: string;
+    readonly crashId: string;
+  }) => Promise<Draft>;
   readonly rebuild: (request: RebuildRequest) => Promise<Draft>;
   readonly setItem: (id: string, on: boolean) => Promise<Draft>;
   readonly preview: (id: string) => Promise<Preview>;

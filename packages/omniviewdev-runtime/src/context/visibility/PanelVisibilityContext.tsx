@@ -6,7 +6,7 @@ import React from 'react';
  * its view held, and gives back its place in the window; a panel that is shown again is told the current data. A surface that unmounts what it hides, or that React's `Activity` hides (which releases the
  * effects of its children, so that the binding's reader leaves), needs no provider: a reader that has left counts as hidden already.
  *
- * `PanelVisibility` is exported through `@omniviewdev/runtime/api`, not through `ui/v2`. A plugin using the API shim can hide its own subtree, but cannot override a hidden outer panel.
+ * `PanelVisibility` is exported through `@omniviewdev/runtime/api`, not through `ui/v2`: only the host says what is hidden.
  */
 const PanelVisibilityContext = React.createContext(true);
 
@@ -18,7 +18,17 @@ export function usePanelVisible(): boolean {
 /**
  * Says whether the panels drawn inside are shown. A panel is shown only when every surface around it says so: a surface that says it is shown inside one that says it is hidden is hidden still.
  */
-export function PanelVisibility({ visible, children }: { readonly visible: boolean; readonly children?: React.ReactNode }): React.ReactElement {
+export function PanelVisibility({
+  visible,
+  children,
+}: {
+  readonly visible: boolean;
+  readonly children?: React.ReactNode;
+}): React.ReactElement {
   const outer = usePanelVisible();
-  return <PanelVisibilityContext.Provider value={outer && visible}>{children}</PanelVisibilityContext.Provider>;
+  return (
+    <PanelVisibilityContext.Provider value={outer && visible}>
+      {children}
+    </PanelVisibilityContext.Provider>
+  );
 }

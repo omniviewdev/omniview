@@ -46,7 +46,12 @@ const SEVERITY: Readonly<Record<PageOperationState, Severity>> = {
 };
 
 /** The word that leads the presenter's accessible name. */
-const WORD: Readonly<Record<Severity, string>> = { info: 'Info', success: 'Success', warning: 'Warning', error: 'Error' };
+const WORD: Readonly<Record<Severity, string>> = {
+  info: 'Info',
+  success: 'Success',
+  warning: 'Warning',
+  error: 'Error',
+};
 
 function Command({ action }: { readonly action: PageOperationAction }) {
   const kind = action.kind;

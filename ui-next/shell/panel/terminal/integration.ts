@@ -1,7 +1,7 @@
 import type { TerminalFeedSnapshot } from './feed';
 
 // The quality tier of a terminal's shell integration (issue #694 step 6), derived on the page from two facts the producer states and never guessed: the host's word on the integration (`integration`) and whether the shell has proved
-// itself with its nonce (`proven`: a command line or a directory came with it). Definitions are in docs/ui-next/status/T5-notice.md.
+// itself with its nonce (`proven`: a command line or a directory came with it).
 //
 //   none   the host did not integrate this shell (off, skipped, failed) or says nothing of it: no command marks.
 //   basic  the host started the shell with the integration (`on`, `unconfirmed`) and the shell has not yet proved itself: marks may come, none is vouched for.
@@ -10,7 +10,11 @@ import type { TerminalFeedSnapshot } from './feed';
 export type IntegrationTier = 'none' | 'basic' | 'rich';
 
 /** What the card and the screen reader say of the integration of a terminal. */
-export type IntegrationWords = { readonly tier: IntegrationTier; readonly label: string; readonly text: string };
+export type IntegrationWords = {
+  readonly tier: IntegrationTier;
+  readonly label: string;
+  readonly text: string;
+};
 
 type Facts = Pick<TerminalFeedSnapshot, 'integration' | 'proven'>;
 
@@ -50,9 +54,17 @@ export function integrationWords(status: Facts): IntegrationWords | undefined {
   const tier = tierOf(status);
   switch (tier) {
     case 'rich':
-      return { tier, label: 'Rich', text: 'Rich: the shell tells this terminal each command, its exit status, its directory and its time.' };
+      return {
+        tier,
+        label: 'Rich',
+        text: 'Rich: the shell tells this terminal each command, its exit status, its directory and its time.',
+      };
     case 'basic':
-      return { tier, label: 'Basic', text: `Basic: the shell was started with the integration and has not ${integration.state === 'unconfirmed' ? 'said it loaded' : 'yet proved a command or a directory'}.` };
+      return {
+        tier,
+        label: 'Basic',
+        text: `Basic: the shell was started with the integration and has not ${integration.state === 'unconfirmed' ? 'said it loaded' : 'yet proved a command or a directory'}.`,
+      };
     case 'none':
       return { tier, label: 'None', text: `None: ${noneWhy(integration)}` };
   }
@@ -63,10 +75,15 @@ function noneWhy(integration: NonNullable<Facts['integration']>): string {
     return 'shell integration is turned off in Settings.';
   }
 
-  const known = integration.reason !== undefined && Object.hasOwn(WHY, integration.reason) ? WHY[integration.reason] : undefined;
+  const known =
+    integration.reason !== undefined && Object.hasOwn(WHY, integration.reason)
+      ? WHY[integration.reason]
+      : undefined;
   if (known !== undefined) {
     return known;
   }
 
-  return integration.state === 'failed' ? 'the shell did not come up with the integration.' : 'the host did not start this shell with the integration.';
+  return integration.state === 'failed'
+    ? 'the shell did not come up with the integration.'
+    : 'the host did not start this shell with the integration.';
 }

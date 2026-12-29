@@ -8,9 +8,7 @@ import type {
 } from './types';
 import { ErrorTypes } from './types';
 import { classIn, classOf } from './failureClass';
-import { openExternalURLOrReport } from '../openExternal';
-import { navigateActivePage } from '../context/windows/activePageNavigator';
-import type { DiagnosticAction, NotificationOptions } from '../activity/types';
+import type { NotificationOptions } from '../activity/types';
 
 /** Canonical resource classifications mirror backend/pkg/apperror/resource.go. */
 const resourceCodes: Record<string, readonly [string, number, AppError['recovery']]> = {
@@ -77,12 +75,20 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
 /** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window, a window that could not be asked, and a run refused because what it runs on is ending. */
 const hostClassWords: Record<string, { readonly title: string; readonly detail: string }> = {
   DECLINED: { title: 'Declined', detail: 'The request was not approved.' },
-  CONFIRMATION_UNAVAILABLE: { title: 'Confirmation unavailable', detail: 'The question could not be shown.' },
+  CONFIRMATION_UNAVAILABLE: {
+    title: 'Confirmation unavailable',
+    detail: 'The question could not be shown.',
+  },
   ENDING: { title: 'Not started', detail: 'The action did not run: what it runs on is ending.' },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */
-const shellSources: readonly AppErrorShellSource[] = ['requested', 'environment', 'account', 'fallback'];
+const shellSources: readonly AppErrorShellSource[] = [
+  'requested',
+  'environment',
+  'account',
+  'fallback',
+];
 const shellReasons: readonly AppErrorShellReason[] = ['not-found', 'not-executable', 'not-a-shell'];
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -143,7 +149,8 @@ function decodeFields(value: unknown): Readonly<Record<string, string>> | undefi
   const fields: Record<string, string> = {};
   for (const key of keys) {
     const sentence: unknown = Object.getOwnPropertyDescriptor(map, key)?.value;
-    if (key[0] !== '/' || key.length > maxFieldKey || !text(sentence, maxFieldSentence)) return undefined;
+    if (key[0] !== '/' || key.length > maxFieldKey || !text(sentence, maxFieldSentence))
+      return undefined;
     fields[key] = sentence;
   }
   return Object.freeze(fields);
@@ -197,7 +204,12 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
     if (parsed.notDispatched === true) result.notDispatched = true;
     const { retryAfterSeconds } = parsed;
-    if (typeof retryAfterSeconds === 'number' && Number.isSafeInteger(retryAfterSeconds) && retryAfterSeconds > 0) result.retryAfterSeconds = retryAfterSeconds;
+    if (
+      typeof retryAfterSeconds === 'number' &&
+      Number.isSafeInteger(retryAfterSeconds) &&
+      retryAfterSeconds > 0
+    )
+      result.retryAfterSeconds = retryAfterSeconds;
     const providerAccess = decodeProviderAccess(parsed.providerAccess);
     if (providerAccess) result.providerAccess = providerAccess;
     const fields = decodeFields(Object.getOwnPropertyDescriptor(parsed, 'fields')?.value);
@@ -326,45 +338,6 @@ export function isCancelledError(error: unknown): boolean {
   return parseAppError(error).type === ErrorTypes.CANCELLED;
 }
 
-/** Convert supported diagnostic intents to trusted, same-session callbacks. */
-export function actionToNotification(action: AppErrorAction): DiagnosticAction | undefined {
-  switch (action.type) {
-    case 'navigate':
-      return {
-        label: action.label,
-        onClick: () => {
-          navigateActivePage((action.target ?? '/').replace(/^#/, ''));
-        },
-      };
-    case 'open-url': {
-      // Only browser-safe documentation URLs may become executable UI callbacks.
-      let target: URL;
-      try {
-        target = new URL(action.target ?? '');
-      } catch {
-        return undefined;
-      }
-      if (target.protocol !== 'https:' && target.protocol !== 'http:') return undefined;
-      return {
-        label: action.label,
-        onClick: () => {
-          void openExternalURLOrReport(target.href, (error) => {
-            console.warn('The host could not open the address of an error action', error);
-          });
-        },
-      };
-    }
-    case 'copy':
-      return {
-        label: action.label,
-        onClick: () => navigator.clipboard.writeText(action.target ?? ''),
-      };
-    case 'retry':
-      // A caller with a real retry operation can supply its callback to notify.
-      return undefined;
-  }
-}
-
 type NotifyFn = (options: NotificationOptions) => unknown;
 
 function notificationFields(appErr: AppError, contextMessage?: string): NotificationOptions {
@@ -375,14 +348,7 @@ function notificationFields(appErr: AppError, contextMessage?: string): Notifica
       appErr.detail,
       ...(appErr.suggestions?.map((suggestion) => `• ${suggestion}`) ?? []),
     ].join('\n'),
-    actions: appErr.actions?.flatMap((action) => actionToNotification(action) ?? []),
   };
-}
-
-/** Show a safe diagnostic notification, suppressing cancellation outcomes. */
-export function showAppError(notify: NotifyFn, error: unknown, contextMessage?: string): void {
-  if (isCancelledError(error)) return;
-  void notify(notificationFields(parseAppError(error), contextMessage));
 }
 
 /** Create an error callback using the object notification API. */

@@ -1,6 +1,16 @@
 // The arithmetic of the strip of sources: how wide a chip is, and whether the chips fit the box they are in. Pure functions: the strip's component measures text and reads the box, and these decide.
 import { describe, expect, it } from 'vitest';
-import { CHIP_CHROME, CHIP_GAP, CHIP_MAX, GLYPH_WIDTH, HYSTERESIS, MARK_WIDTH, chipWidth, nextMode, rowWidth } from './fit';
+import {
+  CHIP_CHROME,
+  CHIP_GAP,
+  CHIP_MAX,
+  GLYPH_WIDTH,
+  HYSTERESIS,
+  MARK_WIDTH,
+  chipWidth,
+  nextMode,
+  rowWidth,
+} from './fit';
 
 describe('chipWidth', () => {
   it('is the width of its text and what the chip draws round it: the swatch, the edge and the inset', () => {

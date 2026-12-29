@@ -1,5 +1,6 @@
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
-import { nameText } from '../connectionName';
+import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
+import { nameText } from './connectionName';
 import type { ConnectOutcome, ConnectionBusy, ConnectionState, HostConnection, StateFace } from './types';
 
 // The words of a connection (HM1): what each state is called, which of the host's answers is which state, and the one line a person may be shown about a failure. The host says what happened in its own
@@ -72,13 +73,19 @@ export function faceOf({ state, face }: Pick<HostConnection, 'state' | 'face'>):
  * The one line a person may be shown about a failure: `text` trimmed, when it is a single plain line of at most 200 characters; else `fallback`. A text with a line break, a stack frame, the word `goroutine`,
  * one that starts like a payload (`{` or `[`), a blank one and one that is longer is never shown.
  */
-export function safeReason(text: string | undefined, fallback: string): string {
+export function plainLine(text: string | undefined, fallback: string): string {
   const line = typeof text === 'string' ? text.trim() : '';
   if (line === '' || line.length > REASON_LIMIT || line.startsWith('{') || line.startsWith('[') || NOT_A_LINE.test(line)) {
     return fallback;
   }
 
   return line;
+}
+
+/** `plainLine` of a failure of a connection, in a connection's own words where the host's sentence is of any operation. Of nothing else: a port forward has words of its own. */
+export function safeReason(text: string | undefined, fallback: string): string {
+  // The host can send what is no text.
+  return plainLine(typeof text === 'string' ? connectionSentence(text) : undefined, fallback);
 }
 
 /**
@@ -232,7 +239,9 @@ export function unhealthyReason(status: { readonly status: string; readonly erro
 
 /** The one line a person may be shown about a verb that threw: the host's own line from its envelope when that is one to show, else `fallback` (the verb's own sentence: what did not happen). */
 export function verbFailure(error: unknown, fallback: string): string {
-  return safeReason(parseAppError(error).detail, fallback);
+  const { detail } = parseAppError(error);
+  // What the host says of any operation says less than what did not happen.
+  return connectionSentence(detail) === detail ? safeReason(detail, fallback) : fallback;
 }
 
 /**

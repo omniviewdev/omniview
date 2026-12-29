@@ -81,7 +81,13 @@ function unite(a: Outline, b: Outline): Outline {
 }
 
 /** Centre the parent on the outer child centres, not on the extents of their descendants. Stacked rows share that centre. */
-function stackRow(siblings: readonly Branch[], first: number, end: number, row: Outline, above: Outline | undefined): Outline {
+function stackRow(
+  siblings: readonly Branch[],
+  first: number,
+  end: number,
+  row: Outline,
+  above: Outline | undefined,
+): Outline {
   const middle = siblings[end - 1]!.cross / 2;
   for (let i = first; i < end; i += 1) {
     siblings[i]!.cross -= middle;
@@ -120,7 +126,11 @@ function siblingsOf(siblings: readonly Branch[], limit: number): Outline {
     // Descendants already wrapped within their own shares. Use their contours for separation,
     // but only this rank's width to break its row: a spare place below mustn't fold two parents
     // onto the same cross coordinate and interleave both families.
-    if (limit !== Infinity && next.rank === previous.rank && at + next.width / 2 + next.trailing - (row.levels.get(next.rank)!.low + row.shift) > limit) {
+    if (
+      limit !== Infinity &&
+      next.rank === previous.rank &&
+      at + next.width / 2 + next.trailing - (row.levels.get(next.rank)!.low + row.shift) > limit
+    ) {
       above = stackRow(siblings, start, i, row, above);
       start = i;
       at = 0;
@@ -139,7 +149,12 @@ function siblingsOf(siblings: readonly Branch[], limit: number): Outline {
 
 /** Input is a preorder of the local forest. The flat pass records each run's share of the
  * frame so a second, narrower pass can wrap children before packing their parents. */
-export function packForest(members: readonly Branch[], roots: readonly Branch[], flatWidth: number, scale: number): number {
+export function packForest(
+  members: readonly Branch[],
+  roots: readonly Branch[],
+  flatWidth: number,
+  scale: number,
+): number {
   if (members.length === 0) {
     return 0;
   }

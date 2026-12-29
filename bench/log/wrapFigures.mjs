@@ -17,7 +17,10 @@ export function sweepFigures(steps, anchorN) {
   const work = steps.flatMap((step) => step.work);
   return {
     rebuild: summarizeSeries(steps.map((step) => step.rebuildMs)),
-    rebuildBy: { back: summarizeSeries(back.map((step) => step.rebuildMs)), end: summarizeSeries(end.map((step) => step.rebuildMs)) },
+    rebuildBy: {
+      back: summarizeSeries(back.map((step) => step.rebuildMs)),
+      end: summarizeSeries(end.map((step) => step.rebuildMs)),
+    },
     frames: {
       count: intervals.length,
       over20: intervals.filter((value) => value > 20).length,
@@ -25,8 +28,14 @@ export function sweepFigures(steps, anchorN) {
       intervalMax: intervals.length === 0 ? null : round2(Math.max(...intervals)),
       workMax: work.length === 0 ? null : round2(Math.max(...work)),
     },
-    keptFirstLine: { kept: back.filter((step) => step.first?.n === anchorN).length, of: back.length },
-    pinnedEnd: { pinned: end.filter((step) => step.following && step.atEnd).length, of: end.length },
+    keptFirstLine: {
+      kept: back.filter((step) => step.first?.n === anchorN).length,
+      of: back.length,
+    },
+    pinnedEnd: {
+      pinned: end.filter((step) => step.following && step.atEnd).length,
+      of: end.length,
+    },
   };
 }
 
@@ -39,7 +48,12 @@ const ROW_SLACK = 256;
  */
 export function giantFigures({ rowTextLength, bodyTextLength, columns, cap }) {
   const limit = cap * columns;
-  return { limit, rowTextLength, bodyTextLength, bounded: bodyTextLength <= limit && rowTextLength <= limit + ROW_SLACK };
+  return {
+    limit,
+    rowTextLength,
+    bodyTextLength,
+    bounded: bodyTextLength <= limit && rowTextLength <= limit + ROW_SLACK,
+  };
 }
 
 /**
@@ -49,5 +63,10 @@ export function giantFigures({ rowTextLength, bodyTextLength, columns, cap }) {
 export function layoutBytesPerLine({ indexBytes, measureBytes }, lines, heapBytesPerLine) {
   const index = Math.round(indexBytes / lines);
   const measures = Math.round(measureBytes / lines);
-  return { index, measures, layout: Math.round((indexBytes + measureBytes) / lines), total: heapBytesPerLine + Math.round((indexBytes + measureBytes) / lines) };
+  return {
+    index,
+    measures,
+    layout: Math.round((indexBytes + measureBytes) / lines),
+    total: heapBytesPerLine + Math.round((indexBytes + measureBytes) / lines),
+  };
 }

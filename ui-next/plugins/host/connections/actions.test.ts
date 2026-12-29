@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { Route, TabsStore } from '../../../shell';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { createConnectionActions, type ConnectionActions } from './actions';
 import type { ConnectionsStore } from './store';
 import type { ConnectOutcome } from './types';
@@ -89,6 +89,13 @@ describe('a press on a connection on the plugin\'s own page or in its sidebar', 
 });
 
 describe('switching the tab on screen to another connection', () => {
+  it('says that a start a person cancelled was cancelled, which is no error to show', async () => {
+    const w = world(route('jobs', 'north'), async () => ({ status: 'failed', state: 'failed', reason: 'Connecting was cancelled.', cancelled: true }));
+
+    await expect(w.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: false, reason: 'Connecting was cancelled.', cancelled: true });
+    expect(w.navigate).not.toHaveBeenCalled();
+  });
+
   it('starts the connection first and then replaces the tab\'s history entry with the same list page in the new connection, unless another tab already shows it (reuse)', async () => {
     const w = world(route('jobs', 'north'));
 

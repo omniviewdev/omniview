@@ -181,6 +181,16 @@ describe('a face with a cue', () => {
     expect(screen.getByRole('button', { name: 'Connection: north' })).not.toHaveAttribute('aria-describedby');
   });
 
+  it('draws the cues after every face, each describing its own', () => {
+    const several = { ...picker, current: undefined };
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: several }, { ...dimension, label: 'Rooms', text: 'All rooms', cue: 'Does not filter Rooms', picker: several }]} />);
+    const parts = [...document.querySelectorAll('[data-shell-part="scopeFace"], [data-shell-part="scopeCue"]')].map((part) => part.getAttribute('data-shell-part'));
+
+    expect(parts).toEqual(['scopeFace', 'scopeFace', 'scopeCue', 'scopeCue']);
+    expect(screen.getByRole('button', { name: 'Zones: All zones' })).toHaveAccessibleDescription('Does not filter Items');
+    expect(screen.getByRole('button', { name: 'Rooms: All rooms' })).toHaveAccessibleDescription('Does not filter Rooms');
+  });
+
   it('draws no cue line for a face without one', () => {
     render(<ScopeLane label="Acme scope" faces={[plain]} />);
 

@@ -24,14 +24,22 @@ export type Published = {
 };
 
 /** What each answer of the host says of its whole list. */
-export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread' | 'lost' | 'lostConnections'>;
+export type Counted = Pick<
+  SearchAnswer,
+  'open' | 'worst' | 'resolved' | 'unread' | 'lost' | 'lostConnections'
+>;
 
 /** How long a connection is lost before the tab says so: a short restart does not flash. */
 const LOST_AFTER_MS = 5000;
 
 export type HostProblems = {
   /** What the tool's tab carries, whether something resolved and whether something was not read, and, exactly while the tab has its quiet dot, the connections that are lost, each as its plugin and its key with a line break between; the same object until it says another thing. */
-  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined; readonly unread?: boolean | undefined; readonly lost?: readonly string[] | undefined };
+  readonly getSnapshot: () => {
+    readonly badge: ToolBadge | undefined;
+    readonly resolved?: boolean | undefined;
+    readonly unread?: boolean | undefined;
+    readonly lost?: readonly string[] | undefined;
+  };
   /** Called after each change of what the tab carries. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Reads the badge and follows the host's changes until the function it answers is called. */
@@ -49,7 +57,10 @@ export type HostProblems = {
   /** What the window calls a connection, or nothing where it has no name for it. */
   readonly nameOfConnection: (plugin: string, connection: string) => string | undefined;
   /** The connections that are being made: what will be found of them is not known yet. */
-  readonly connecting: () => ReadonlyArray<{ readonly plugin: string; readonly connection: string }>;
+  readonly connecting: () => ReadonlyArray<{
+    readonly plugin: string;
+    readonly connection: string;
+  }>;
   readonly offered: () => ReadonlyMap<string, Fixes>;
   /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. While `counts` says yes, the follower's own answers count for the tab (`counted`), and nothing else is asked for it. */
   readonly follow: (changed: () => void, made: () => void, counts?: () => boolean) => () => void;
@@ -88,7 +99,12 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
         title: within(row.title, MAX.title),
         sourceName: within(row.source.name, MAX.name),
         targetName: within(row.target ?? '', MAX.name),
-        subject: subject === undefined || subject.kind === 'resource' ? {} : subject.kind === 'host' ? { kind: 'page', page: subject.page } : subject,
+        subject:
+          subject === undefined || subject.kind === 'resource'
+            ? {}
+            : subject.kind === 'host'
+              ? { kind: 'page', page: subject.page }
+              : subject,
       };
     }),
     gone: [],
@@ -96,9 +112,18 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 }
 
 /** With no `api` the window has no problems service: nothing is read or told, and the tool says nothing. */
-export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection'], connecting: HostProblems['connecting'] = () => []): HostProblems {
+export function createHostProblems(
+  api: ProblemsApi | undefined,
+  nameOfPlugin: (plugin: string) => string,
+  nameOfConnection: HostProblems['nameOfConnection'],
+  connecting: HostProblems['connecting'] = () => [],
+): HostProblems {
   const listeners = new Set<() => void>();
-  const followers = new Set<{ readonly changed: () => void; readonly made: () => void; readonly counts: (() => boolean) | undefined }>();
+  const followers = new Set<{
+    readonly changed: () => void;
+    readonly made: () => void;
+    readonly counts: (() => boolean) | undefined;
+  }>();
   let snapshot: ReturnType<HostProblems['getSnapshot']> = { badge: undefined };
   let attached = false;
   let offered: ReadonlyMap<string, Fixes> = new Map();
@@ -116,7 +141,10 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       lost = since;
       clearTimeout(lasting);
       // From the beginning that the host tells, so that a window that was loaded again does not begin anew. One that lies ahead, as after a clock was set back, is waited for once, from now.
-      const wait = since === undefined ? 0 : Math.min(Date.parse(since) + LOST_AFTER_MS - Date.now(), LOST_AFTER_MS);
+      const wait =
+        since === undefined
+          ? 0
+          : Math.min(Date.parse(since) + LOST_AFTER_MS - Date.now(), LOST_AFTER_MS);
       lasted = since !== undefined && wait <= 0;
       if (wait > 0) {
         lasting = setTimeout(() => {
@@ -135,7 +163,14 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       return;
     }
 
-    const after = { badge: badgeOf(found.open, found.worst, lasted), resolved: found.resolved, unread: found.unread, lost: lasted ? found.lostConnections?.map((one) => `${one.plugin}\n${one.connection}`) : undefined };
+    const after = {
+      badge: badgeOf(found.open, found.worst, lasted),
+      resolved: found.resolved,
+      unread: found.unread,
+      lost: lasted
+        ? found.lostConnections?.map((one) => `${one.plugin}\n${one.connection}`)
+        : undefined,
+    };
     if (JSON.stringify(after) === JSON.stringify(snapshot)) {
       return;
     }
@@ -160,7 +195,10 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
   });
 
   /** What each source of this window says, and what the host was last told of it. */
-  const said = new Map<WindowSource, { latest: string; told: string | undefined; telling: boolean }>();
+  const said = new Map<
+    WindowSource,
+    { latest: string; told: string | undefined; telling: boolean }
+  >();
   /** How often the window reached its host again: a publication answered across that was told to a host that is gone. */
   let reconnects = 0;
 

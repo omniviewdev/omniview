@@ -1,5 +1,10 @@
 import { GraphHistoryAdminClient } from '@omniviewdev/runtime/api';
-import type { GraphHistoryClearRequest, GraphHistoryConnectionClear, GraphHistoryRecordLoss, GraphTarget } from '@omniviewdev/runtime/models';
+import type {
+  GraphHistoryClearRequest,
+  GraphHistoryConnectionClear,
+  GraphHistoryRecordLoss,
+  GraphTarget,
+} from '@omniviewdev/runtime/models';
 
 /** What the rows that clear a history ask of the host: which histories can be cleared and what stands of each, a person's choice to clear one, and what a person may do about a clearing that cannot go on. */
 export type GraphHistoryClearClient = {

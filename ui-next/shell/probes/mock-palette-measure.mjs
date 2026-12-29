@@ -27,7 +27,10 @@ import { PARTS, SCENES, SEARCH, readParts, readStyles } from './palette-targets.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 const ALL = [...PARTS, ...SEARCH];
 const started = Date.now();
 const SHOTS = process.env.SHOTS;
@@ -44,14 +47,25 @@ const DRIVE = {
   commands: { open: '{ scope: null }', type: '>' },
 };
 
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 let url = process.env.MOCK_URL;
 if (url === undefined) {
   // No MOCK_URL: serve the mock here, from a CommonJS copy of its server.js with `root` set to the mock directory.
   const copy = path.join(mkdtempSync(path.join(tmpdir(), 'mock-palette-')), 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
-  server = spawn(process.execPath, [copy], { env: { ...process.env, PORT: '49475' }, stdio: 'ignore' });
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
+  server = spawn(process.execPath, [copy], {
+    env: { ...process.env, PORT: '49475' },
+    stdio: 'ignore',
+  });
   url = 'http://127.0.0.1:49475/';
   await sleep(1500);
 }
@@ -83,9 +97,14 @@ function check(scene, facts) {
   const chips = scene === 'scoped' || scene === 'noneScoped' ? 2 : 0;
   if (facts.chips !== chips) problems.push(`.pq-chip count ${facts.chips}, expected ${chips}`);
   const note = scene === 'none' || scene === 'noneScoped';
-  if (note !== (facts.note > 0)) problems.push(`.pq-note ${facts.note > 0 ? 'present' : 'missing'}, expected ${note ? 'present' : 'absent'}`);
-  if (scene === 'commands' && facts.selectedKind.join() !== 'Commands') problems.push(`selected kind is [${facts.selectedKind}], expected Commands`);
-  if (scene !== 'commands' && facts.selectedKind.join() !== 'All') problems.push(`selected kind is [${facts.selectedKind}], expected All`);
+  if (note !== facts.note > 0)
+    problems.push(
+      `.pq-note ${facts.note > 0 ? 'present' : 'missing'}, expected ${note ? 'present' : 'absent'}`,
+    );
+  if (scene === 'commands' && facts.selectedKind.join() !== 'Commands')
+    problems.push(`selected kind is [${facts.selectedKind}], expected Commands`);
+  if (scene !== 'commands' && facts.selectedKind.join() !== 'All')
+    problems.push(`selected kind is [${facts.selectedKind}], expected All`);
   if (facts.rows < 1) problems.push('no .it.dest row');
   if (facts.active !== 1) problems.push(`${facts.active} active rows (.it.dest.on), expected 1`);
   if (!facts.focusedInput) problems.push('#pq does not have the focus');
@@ -116,7 +135,9 @@ const data = {};
 let failed = false;
 try {
   for (const [engineName, engine] of Object.entries(ENGINES)) {
-    const browser = await engine.launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+    const browser = await engine.launch(
+      engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+    );
     try {
       data[engineName] = {};
       for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
@@ -127,15 +148,29 @@ try {
           const styles = await readStyles(page, ALL, 'mock');
           const facts = await page.evaluate(FACTS);
           const problems = check(scene, facts);
-          const needed = scene === 'closed' ? ['search', 'searchGlyph', 'searchHint'] : ['frame', 'foot', 'search'];
-          for (const part of needed) if (parts[part].length === 0) problems.push(`part ${part} not found`);
+          const needed =
+            scene === 'closed'
+              ? ['search', 'searchGlyph', 'searchHint']
+              : ['frame', 'foot', 'search'];
+          for (const part of needed)
+            if (parts[part].length === 0) problems.push(`part ${part} not found`);
           if (problems.length > 0) {
             console.log('MISSING', engineName, viewportName, scene, problems.join('; '));
             failed = true;
           }
           data[engineName][viewportName][scene] = { parts, styles };
-          console.log(engineName, viewportName, scene, `${facts.rows} rows`, `${facts.chips} chips`, problems.length === 0 ? 'ok' : 'FAILED');
-          if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${scene}-${engineName}-${viewportName}.png`) });
+          console.log(
+            engineName,
+            viewportName,
+            scene,
+            `${facts.rows} rows`,
+            `${facts.chips} chips`,
+            problems.length === 0 ? 'ok' : 'FAILED',
+          );
+          if (SHOTS)
+            await page.screenshot({
+              path: path.join(SHOTS, `mock-${scene}-${engineName}-${viewportName}.png`),
+            });
           await page.context().close();
         }
       }
@@ -148,11 +183,24 @@ try {
   server?.kill();
 }
 
-const note = 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. Mock default context, on the list page of a connection. Scenes: closed; empty (open with no scope); scoped (open from the tab); query (`ods`, no scope: it matches the tab on screen and a page of two connections); none and noneScoped (`zzzzqq`, no scope and scoped); commands (`>` typed first, no scope). Read 700 ms after the last key, the pointer at (1, 1). Styles are named `<part>` or `<part>#<index>`.';
+const note =
+  'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. Mock default context, on the list page of a connection. Scenes: closed; empty (open with no scope); scoped (open from the tab); query (`ods`, no scope: it matches the tab on screen and a page of two connections); none and noneScoped (`zzzzqq`, no scope and scoped); commands (`>` typed first, no scope). Read 700 ms after the last key, the pointer at (1, 1). Styles are named `<part>` or `<part>#<index>`.';
 const file = path.join(here, 'mock-palette.json');
 // A reference that failed its own checks is not written: the committed one stays what it was measured as.
-if (!SHOTS && !failed) writeFileSync(file, `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, note, data })}\n`);
-console.log(SHOTS || failed ? (SHOTS ? `wrote screenshots to ${SHOTS}` : 'wrote nothing') : `wrote ${file} ${statSync(file).size} bytes`, Math.round((Date.now() - started) / 1000), 's');
+if (!SHOTS && !failed)
+  writeFileSync(
+    file,
+    `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, note, data })}\n`,
+  );
+console.log(
+  SHOTS || failed
+    ? SHOTS
+      ? `wrote screenshots to ${SHOTS}`
+      : 'wrote nothing'
+    : `wrote ${file} ${statSync(file).size} bytes`,
+  Math.round((Date.now() - started) / 1000),
+  's',
+);
 if (failed) {
   console.log('FAILED: a scene did not draw what it says, or a part was not found');
   process.exit(1);

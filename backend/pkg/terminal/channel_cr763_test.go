@@ -67,7 +67,7 @@ func TestAStreamThatSendsMoreInputThanTheHostHoldsForABlockedTerminalIsClosedAnd
 	guarded(t, "input-overflow-closes", func() {
 		a.waitClosed()
 		waitHost(t, s, nil, "the terminal was never let go", func(cs channelStats) bool { return !cs.held })
-		detached, _, lease, _ := s.state()
+		detached, lease := s.state()
 		assert.True(t, detached)
 		assert.True(t, lease, "the lease runs")
 	})

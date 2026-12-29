@@ -49,14 +49,8 @@ func Mark(name string) { global.mark(name, time.Now()) }
 // MarkAt records the checkpoint name with the given time.
 func MarkAt(name string, at time.Time) { global.mark(name, at) }
 
-// Snapshot returns the marks recorded so far, in the order they were taken.
-func Snapshot() []Entry { return global.snapshot() }
-
 // First returns the earliest mark with the given name.
 func First(name string) (time.Time, bool) { return global.first(name) }
-
-// Dropped is how many marks did not fit in the table.
-func Dropped() int64 { return global.dropped.Load() }
 
 func (t *table) mark(name string, at time.Time) {
 	i := t.next.Add(1) - 1

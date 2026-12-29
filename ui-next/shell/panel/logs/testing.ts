@@ -1,4 +1,11 @@
-import type { LogFeedBatch, LogFeedCause, LogFeedLine, LogFeedSource, LogFeedState, LogFeedStats } from '@omniviewdev/kit';
+import type {
+  LogFeedBatch,
+  LogFeedCause,
+  LogFeedLine,
+  LogFeedSource,
+  LogFeedState,
+  LogFeedStats,
+} from '@omniviewdev/kit';
 import type { LogSourceCatalog } from './catalog';
 import type { LogFeedHandle, LogFeedStatus, LogSourceListing } from './feed';
 
@@ -6,7 +13,10 @@ import type { LogFeedHandle, LogFeedStatus, LogSourceListing } from './feed';
 // the reader's) and the counters a test asks for: how many listeners it has, how many times it was closed and read. Invented lines; nothing here is a plugin's.
 
 /** What a status holds besides the kit's state, pause and cause: the members of a feed of a set of sources. Each is told with `set` and left alone when it is not given. */
-export type FakeSourcesStatus = Pick<LogFeedStatus, 'dimensions' | 'summary' | 'options' | 'stalled' | 'retrying' | 'endMessage'>;
+export type FakeSourcesStatus = Pick<
+  LogFeedStatus,
+  'dimensions' | 'summary' | 'options' | 'stalled' | 'retrying' | 'endMessage'
+>;
 
 export type FakeFeed = LogFeedHandle & {
   /** Listeners now: every `subscribe` not yet answered by its unsubscribe. */
@@ -18,7 +28,14 @@ export type FakeFeed = LogFeedHandle & {
   /** How many times `pause` and `resume` were called. */
   readonly controls: () => number;
   /** A new status: only what is given changes, and every listener is told. */
-  readonly set: (change: { readonly state?: LogFeedState; readonly paused?: boolean; readonly cause?: LogFeedCause | undefined; readonly sources?: ReadonlyArray<LogFeedSource | LogSourceListing> } & Partial<FakeSourcesStatus>) => void;
+  readonly set: (
+    change: {
+      readonly state?: LogFeedState;
+      readonly paused?: boolean;
+      readonly cause?: LogFeedCause | undefined;
+      readonly sources?: ReadonlyArray<LogFeedSource | LogSourceListing>;
+    } & Partial<FakeSourcesStatus>,
+  ) => void;
   /** Holds `count` lines for the reader, written by `source` (default `source/main`) at `timestamp` (an RFC 3339 text; default: none), and wakes the listeners once, until the next read. */
   readonly push: (count: number, source?: string, timestamp?: string) => void;
   /** Holds the lines given, as they are written (the text, source, time, level and origin each says, the rest as `push` makes them), and wakes the listeners once, until the next read. */
@@ -100,15 +117,28 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
       held = held.slice(lines.length);
       return { lines, dropped: 0, held: held.length };
     },
-    stats: (): LogFeedStats => ({ received, dropped: 0, held: held.length, live: marked ? received : undefined }),
+    stats: (): LogFeedStats => ({
+      received,
+      dropped: 0,
+      held: held.length,
+      live: marked ? received : undefined,
+    }),
     pause: () => {
       controls += 1;
-      status = { ...status, paused: true, state: status.state === 'streaming' ? 'paused' : status.state };
+      status = {
+        ...status,
+        paused: true,
+        state: status.state === 'streaming' ? 'paused' : status.state,
+      };
       tell();
     },
     resume: () => {
       controls += 1;
-      status = { ...status, paused: false, state: status.state === 'paused' ? 'streaming' : status.state };
+      status = {
+        ...status,
+        paused: false,
+        state: status.state === 'paused' ? 'streaming' : status.state,
+      };
       tell();
     },
     close: (): Promise<void> | void => {
@@ -123,9 +153,13 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
     controls: () => controls,
     set: (change) => {
       // A member of a set of sources that is given as `undefined` is taken away; one that is not given stays. The listing keeps its older rule: `undefined` is no change.
-      const pick = <Key extends keyof FakeSourcesStatus>(key: Key): Partial<Record<Key, NonNullable<LogFeedStatus[Key]>>> => {
+      const pick = <Key extends keyof FakeSourcesStatus>(
+        key: Key,
+      ): Partial<Record<Key, NonNullable<LogFeedStatus[Key]>>> => {
         const value: unknown = key in change ? Reflect.get(change, key) : status[key];
-        return (value === undefined ? {} : { [key]: value }) as Partial<Record<Key, NonNullable<LogFeedStatus[Key]>>>;
+        return (value === undefined ? {} : { [key]: value }) as Partial<
+          Record<Key, NonNullable<LogFeedStatus[Key]>>
+        >;
       };
 
       const sources = change.sources ?? status.sources;
@@ -159,7 +193,14 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
       for (const line of given) {
         seq += 1;
         received += 1;
-        held.push({ seq, source: 'source/main', timestamp: '', text: `line ${String(seq)}`, level: undefined, ...line });
+        held.push({
+          seq,
+          source: 'source/main',
+          timestamp: '',
+          text: `line ${String(seq)}`,
+          level: undefined,
+          ...line,
+        });
       }
 
       if (!woken && held.length > 0) {

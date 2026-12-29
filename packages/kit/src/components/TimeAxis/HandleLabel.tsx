@@ -19,9 +19,20 @@ export type HandleLabelProps = {
  * placed over its handle by whoever draws the handle; this part is only the pill. Props are closed: no `className`, no `style`; `data-*`
  * passes through.
  */
-export function HandleLabel({ children, marker, tone = 'neutral', note, ...rest }: HandleLabelProps) {
+export function HandleLabel({
+  children,
+  marker,
+  tone = 'neutral',
+  note,
+  ...rest
+}: HandleLabelProps) {
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="handle-label" data-ov-tone={tone}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="handle-label"
+      data-ov-tone={tone}
+    >
       {marker === undefined ? null : (
         <span className={styles.marker} aria-hidden="true">
           {marker}

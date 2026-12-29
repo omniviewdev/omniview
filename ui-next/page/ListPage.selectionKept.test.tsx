@@ -5,10 +5,16 @@ import { ListPage } from './ListPage';
 import type { ListSelectionOptions } from './selection';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1117 });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: () => 1117,
+});
 
 /** `seen` stands for the reading a row came in: the host's row key holds it, so the same object has another key in each. */
 type Item = { readonly name: string; readonly uid: string; readonly seen?: string };
@@ -17,32 +23,81 @@ const BETA: Item = { name: 'beta', uid: '2' };
 const GAMMA: Item = { name: 'gamma', uid: '3' };
 const ITEMS = [ALPHA, BETA, GAMMA];
 const DEFINITION: ListFilterDefinition<Item> = {
-  title: 'Items', nouns: { one: 'Item', other: 'Items' }, lines: 1,
-  columns: [{ id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: row => row.name, sortKey: row => row.name }],
-  getRowKey: row => `${row.seen ?? ''}:${row.name}`, searchText: row => row.name,
-  filters: { fields: [{ id: 'name', label: 'Name', kind: 'string', suggest: 'observed', read: row => row.name }] },
+  title: 'Items',
+  nouns: { one: 'Item', other: 'Items' },
+  lines: 1,
+  columns: [
+    {
+      id: 'name',
+      header: 'Name',
+      fit: 'id',
+      text: (row) => row.name,
+      cell: (row) => row.name,
+      sortKey: (row) => row.name,
+    },
+  ],
+  getRowKey: (row) => `${row.seen ?? ''}:${row.name}`,
+  searchText: (row) => row.name,
+  filters: {
+    fields: [
+      { id: 'name', label: 'Name', kind: 'string', suggest: 'observed', read: (row) => row.name },
+    ],
+  },
 };
 
 const chosen = vi.fn();
 const selection = (owner = 'north'): ListSelectionOptions<Item> => ({
-  owner, scope: owner, getSelectionKey: row => row.name, getRowIdentity: row => row.uid, actions: [{ id: 'delete', label: 'Delete selected', onSelect: batch => {
-    chosen(batch.rows);
-  } }],
+  owner,
+  scope: owner,
+  getSelectionKey: (row) => row.name,
+  getRowIdentity: (row) => row.uid,
+  actions: [
+    {
+      id: 'delete',
+      label: 'Delete selected',
+      onSelect: (batch) => {
+        chosen(batch.rows);
+      },
+    },
+  ],
 });
 
-type Read = { readonly rows?: readonly Item[]; readonly contextKey?: string; readonly reading?: boolean; readonly owner?: string };
+type Read = {
+  readonly rows?: readonly Item[];
+  readonly contextKey?: string;
+  readonly reading?: boolean;
+  readonly owner?: string;
+};
 function page({ rows = ITEMS, contextKey = 'north', reading = false, owner }: Read = {}) {
   const source: ListFilterSource<Item> = {
-    rows: reading ? [] : rows, refresh: async () => undefined, state: { kind: reading ? 'loading' : 'ready' }, complete: !reading, refreshing: false,
-    filtering: { contextKey: reading ? 'pending' : contextKey, access: reading ? 'unavailable' : 'readable', received: reading ? 'none' : 'snapshot', enumeration: reading ? 'unknown' : 'exhausted' },
+    rows: reading ? [] : rows,
+    refresh: async () => undefined,
+    state: { kind: reading ? 'loading' : 'ready' },
+    complete: !reading,
+    refreshing: false,
+    filtering: {
+      contextKey: reading ? 'pending' : contextKey,
+      access: reading ? 'unavailable' : 'readable',
+      received: reading ? 'none' : 'snapshot',
+      enumeration: reading ? 'unknown' : 'exhausted',
+    },
   };
-  return <ListPage kind="filter-list" definition={DEFINITION} source={source} selection={selection(owner)} />;
+  return (
+    <ListPage
+      kind="filter-list"
+      definition={DEFINITION}
+      source={source}
+      selection={selection(owner)}
+    />
+  );
 }
 
 const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
 const action = () => screen.getByRole('button', { name: 'Delete selected' });
 const type = (text: string) => {
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search Items' }), { target: { value: text } });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search Items' }), {
+    target: { value: text },
+  });
   act(() => {
     vi.advanceTimersByTime(SEARCH_DELAY_MS);
   });
@@ -78,7 +133,9 @@ describe('a selection lasts as long as its rows', () => {
     // The source answers under another key, as one that opened again does.
     rerender(page({ contextKey: 'north:2' }));
     later();
-    expect([box('alpha'), box('beta'), box('gamma')].map(one => (one as HTMLInputElement).checked)).toEqual([true, true, false]);
+    expect(
+      [box('alpha'), box('beta'), box('gamma')].map((one) => (one as HTMLInputElement).checked),
+    ).toEqual([true, true, false]);
     fireEvent.click(action());
     expect(chosen).toHaveBeenCalledExactlyOnceWith([ALPHA, BETA]);
   });
@@ -113,11 +170,13 @@ describe('a selection lasts as long as its rows', () => {
     const { rerender } = render(page());
     fireEvent.click(box('alpha'));
     fireEvent.click(box('beta'));
-    const again = [ALPHA, BETA, GAMMA].map(item => ({ ...item, seen: 'blue' }));
+    const again = [ALPHA, BETA, GAMMA].map((item) => ({ ...item, seen: 'blue' }));
     rerender(page({ rows: again }));
     later();
     expect(screen.getByText('2 selected')).toBeVisible();
-    expect([box('alpha'), box('beta'), box('gamma')].map(one => (one as HTMLInputElement).checked)).toEqual([true, true, false]);
+    expect(
+      [box('alpha'), box('beta'), box('gamma')].map((one) => (one as HTMLInputElement).checked),
+    ).toEqual([true, true, false]);
     fireEvent.click(action());
     expect(chosen).toHaveBeenCalledExactlyOnceWith([again[0], again[1]]);
     rerender(page({ rows: [{ ...again[0], uid: '10' }, again[1], again[2]] }));
@@ -163,10 +222,35 @@ describe('a selection lasts as long as its rows', () => {
     const bounded = (): ListSelectionOptions<Item> => ({
       ...selection(),
       // A row with no record yet stands for itself.
-      getRowIdentity: known ? row => row.uid : row => row,
-      capture: { action: 'delete', max: 50, reason: 'Select again.', required: identity => typeof identity !== 'string', witness: row => (known ? row.uid : undefined) },
+      getRowIdentity: known ? (row) => row.uid : (row) => row,
+      capture: {
+        action: 'delete',
+        max: 50,
+        reason: 'Select again.',
+        required: (identity) => typeof identity !== 'string',
+        witness: (row) => (known ? row.uid : undefined),
+      },
     });
-    const listed = () => <ListPage kind="filter-list" definition={DEFINITION} source={{ rows: ITEMS, refresh: async () => undefined, state: { kind: 'ready' }, complete: true, refreshing: false, filtering: { contextKey: 'north', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } }} selection={bounded()} />;
+    const listed = () => (
+      <ListPage
+        kind="filter-list"
+        definition={DEFINITION}
+        source={{
+          rows: ITEMS,
+          refresh: async () => undefined,
+          state: { kind: 'ready' },
+          complete: true,
+          refreshing: false,
+          filtering: {
+            contextKey: 'north',
+            access: 'readable',
+            received: 'snapshot',
+            enumeration: 'exhausted',
+          },
+        }}
+        selection={bounded()}
+      />
+    );
     const { rerender } = render(listed());
     fireEvent.click(box('alpha'));
     expect(said()).toBe('Select again.');

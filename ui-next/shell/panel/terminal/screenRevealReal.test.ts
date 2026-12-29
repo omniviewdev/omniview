@@ -12,14 +12,28 @@ import './canvasStandIn';
 // would read a gutter with no command in it. This runs the real xterm.js (the marker writes are the emulator's own, in its own order), not a fake that parses at once: only here does the wait for the marker writes matter.
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
   cursorStyle: 'block',
 };
 
-const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({ kind, at: 0, end: 1, trust: 'unverified', ...extra });
+const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({
+  kind,
+  at: 0,
+  end: 1,
+  trust: 'unverified',
+  ...extra,
+});
 const placed = (at: number, one: TerminalMark): PlacedMark => ({ mark: one, at });
 const flush = async () => {
   for (let turn = 0; turn < 20; turn += 1) {
@@ -30,7 +44,13 @@ const flush = async () => {
 async function rig() {
   const feed = fakeTerminalFeed({ takeReplay: true });
   const queue: Array<() => void> = [];
-  const inner = createXtermEngine({ cols: 80, rows: 6, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+  const inner = createXtermEngine({
+    cols: 80,
+    rows: 6,
+    scrollback: 100,
+    appearance: APPEARANCE,
+    screenReaderMode: false,
+  });
   const scrolls: number[] = [];
   const real: Engine = {
     ...inner,
@@ -72,15 +92,19 @@ async function rig() {
     feed,
     events,
     scrolls,
-    said: () => events.filter((one) => one.kind === 'said').map((one) => (one.kind === 'said' ? one.words : '')),
+    said: () =>
+      events
+        .filter((one) => one.kind === 'said')
+        .map((one) => (one.kind === 'said' ? one.words : '')),
     frame: () => {
       for (const callback of queue.splice(0)) {
         callback();
       }
     },
-    parsed: async () => new Promise<void>((resolve) => {
-      real.write('', resolve);
-    }),
+    parsed: async () =>
+      new Promise<void>((resolve) => {
+        real.write('', resolve);
+      }),
     done: () => {
       screen.dispose();
       inner.dispose();
@@ -106,11 +130,13 @@ describe('Show on the real emulator', () => {
     expect(r.scrolls).toEqual([]);
     // The frame hands the bytes and the marker writes to the emulator, which has parsed none of it yet.
     r.frame();
-    expect(r.said(), 'the frame queued the marker writes; the emulator has not run them').toEqual([]);
+    expect(r.said(), 'the frame queued the marker writes; the emulator has not run them').toEqual(
+      [],
+    );
     expect(r.scrolls).toEqual([]);
     await r.parsed();
     await flush();
-    expect(r.scrolls, 'one scroll, to the command\'s line').toEqual([0]);
+    expect(r.scrolls, "one scroll, to the command's line").toEqual([0]);
     expect(r.said()).toEqual(['Command 1 of 1, Failed, exit 2, took 31 s: make']);
     r.done();
   });

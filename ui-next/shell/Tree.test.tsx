@@ -13,25 +13,61 @@ import { Tree } from './Tree';
 // The sidebar's tree on its own, over an invented sidebar: the count slot at the end of an entry's row (what each kind of count draws, what a row that has no number yet holds, how a row is named) and the
 // open groups the tree tells its host (the plugin's sidebar hook is told which groups are on screen, so it asks for the counts of the rows that are).
 
-const entry = (id: string, label: string, count?: ShellTreeNode['count']): ShellTreeNode => ({ id, label, icon: 'box', ...(count === undefined ? {} : { count }) });
-const group = (id: string, label: string, children: readonly ShellTreeNode[]): ShellTreeNode => ({ id, label, icon: 'layers', children });
-const kitCss = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../packages/kit/src/components/Tree/Tree.module.css'), 'utf8');
+const entry = (id: string, label: string, count?: ShellTreeNode['count']): ShellTreeNode => ({
+  id,
+  label,
+  icon: 'box',
+  ...(count === undefined ? {} : { count }),
+});
+const group = (id: string, label: string, children: readonly ShellTreeNode[]): ShellTreeNode => ({
+  id,
+  label,
+  icon: 'layers',
+  children,
+});
+const kitCss = readFileSync(
+  path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../../packages/kit/src/components/Tree/Tree.module.css',
+  ),
+  'utf8',
+);
 
 type Props = Partial<Parameters<typeof Tree>[0]>;
 
 function renderTree(nodes: readonly ShellTreeNode[], props: Props = {}) {
-  const tree = (over: Props = {}) => <Tree label="Acme items" nodes={nodes} open={['things']} current={undefined} accent={undefined} onChoose={undefined} {...props} {...over} />;
+  const tree = (over: Props = {}) => (
+    <Tree
+      label="Acme items"
+      nodes={nodes}
+      open={['things']}
+      current={undefined}
+      accent={undefined}
+      onChoose={undefined}
+      {...props}
+      {...over}
+    />
+  );
   const view = render(tree());
-  return { ...view, again: (over: Props = {}) => {
-    view.rerender(tree(over)); 
-  } };
+  return {
+    ...view,
+    again: (over: Props = {}) => {
+      view.rerender(tree(over));
+    },
+  };
 }
 
 afterEach(cleanup);
 
 describe('the count slot of an entry', () => {
   it('draws a number in grouped digits, and names the row by its label and the number', () => {
-    renderTree([group('things', 'Things', [entry('a', 'Alpha', 89), entry('b', 'Beta', 1234), entry('c', 'Gamma', 0)])]);
+    renderTree([
+      group('things', 'Things', [
+        entry('a', 'Alpha', 89),
+        entry('b', 'Beta', 1234),
+        entry('c', 'Gamma', 0),
+      ]),
+    ]);
 
     expect(screen.getByRole('treeitem', { name: 'Alpha, 89' })).toBeInTheDocument();
     expect(screen.getByRole('treeitem', { name: 'Beta, 1,234' })).toBeInTheDocument();
@@ -39,7 +75,9 @@ describe('the count slot of an entry', () => {
   });
 
   it('draws an approximate count with a tilde before its grouped digits, and names the row in words: "about", not "tilde"', () => {
-    renderTree([group('things', 'Things', [entry('a', 'Alpha', { value: 1234, approximate: true })])]);
+    renderTree([
+      group('things', 'Things', [entry('a', 'Alpha', { value: 1234, approximate: true })]),
+    ]);
 
     const row = screen.getByRole('treeitem', { name: 'Alpha, 1,234 approximately' });
     const slot = row.querySelector('[data-ov-part="count"]');
@@ -62,13 +100,17 @@ describe('the count slot of an entry', () => {
     const slot = row.querySelector('[data-ov-part="count"]');
     expect(slot).not.toBeNull();
     expect(slot).toBeEmptyDOMElement();
-    expect(screen.getByRole('treeitem', { name: 'Beta, 5' }).querySelector('[data-ov-part="count"]')).not.toBeNull();
+    expect(
+      screen.getByRole('treeitem', { name: 'Beta, 5' }).querySelector('[data-ov-part="count"]'),
+    ).not.toBeNull();
   });
 
   it('has no slot on a row that has no count: absent is not null', () => {
     renderTree([group('things', 'Things', [entry('a', 'Alpha')])]);
 
-    expect(screen.getByRole('treeitem', { name: 'Alpha' }).querySelector('[data-ov-part="count"]')).toBeNull();
+    expect(
+      screen.getByRole('treeitem', { name: 'Alpha' }).querySelector('[data-ov-part="count"]'),
+    ).toBeNull();
   });
 
   it('keeps the slot when a count arrives: the row it is in is the same element, and its label is not replaced', () => {
@@ -77,7 +119,9 @@ describe('the count slot of an entry', () => {
     const label = row.children[2];
     const slot = row.querySelector('[data-ov-part="count"]');
 
-    view.again({ nodes: [group('things', 'Things', [entry('a', 'Alpha', { value: 326, approximate: true })])] });
+    view.again({
+      nodes: [group('things', 'Things', [entry('a', 'Alpha', { value: 326, approximate: true })])],
+    });
 
     expect(screen.getByRole('treeitem', { name: 'Alpha, 326 approximately' })).toBe(row);
     expect(row.children[2]).toBe(label);
@@ -88,31 +132,54 @@ describe('the count slot of an entry', () => {
     ['a negative number', -1],
     ['a fraction', 2.5],
     ['not a number', Number.NaN],
-  ])('draws an empty slot, and does not throw, for %s: a count that is not a count is no count', (_name, value) => {
-    renderTree([group('things', 'Things', [entry('a', 'Alpha', value), entry('b', 'Beta', { value, approximate: true })])]);
+  ])(
+    'draws an empty slot, and does not throw, for %s: a count that is not a count is no count',
+    (_name, value) => {
+      renderTree([
+        group('things', 'Things', [
+          entry('a', 'Alpha', value),
+          entry('b', 'Beta', { value, approximate: true }),
+        ]),
+      ]);
 
-    for (const name of ['Alpha', 'Beta']) {
-      expect(screen.getByRole('treeitem', { name }).querySelector('[data-ov-part="count"]')).toBeEmptyDOMElement();
-    }
-  });
+      for (const name of ['Alpha', 'Beta']) {
+        expect(
+          screen.getByRole('treeitem', { name }).querySelector('[data-ov-part="count"]'),
+        ).toBeEmptyDOMElement();
+      }
+    },
+  );
 });
 
 describe('the badge and the colour of an entry (KL5)', () => {
-  it('draws the glyph of the kit\'s Status for the badge\'s role after the count, and says what it stands for as the row\'s text and as the glyph\'s tip: the row is named by its label, its count and the badge\'s words', () => {
-    renderTree([group('things', 'Things', [{ ...entry('a', 'Alpha', 5), status: { role: 'attention', label: 'Needs sign-in' } }, entry('b', 'Beta', 2)])]);
+  it("draws the glyph of the kit's Status for the badge's role after the count, and says what it stands for as the row's text and as the glyph's tip: the row is named by its label, its count and the badge's words", () => {
+    renderTree([
+      group('things', 'Things', [
+        { ...entry('a', 'Alpha', 5), status: { role: 'attention', label: 'Needs sign-in' } },
+        entry('b', 'Beta', 2),
+      ]),
+    ]);
 
     const row = screen.getByRole('treeitem', { name: 'Alpha, 5, Needs sign-in' });
     const badge = row.querySelector('[data-ov-part="status"]');
     expect(badge).toHaveAttribute('data-ov-tip', 'Needs sign-in');
     expect(badge?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'status-warning');
     expect(row.querySelector('[data-ov-part="count"]')?.nextElementSibling).toBe(badge);
-    expect(screen.getByRole('treeitem', { name: 'Beta, 2' }).querySelector('[data-ov-part="status"]')).toBeNull();
+    expect(
+      screen.getByRole('treeitem', { name: 'Beta, 2' }).querySelector('[data-ov-part="status"]'),
+    ).toBeNull();
   });
 
   it('says the colour a glyph is tinted with as a data attribute the stylesheet reads, on the entry that names one and on no other', () => {
-    renderTree([group('things', 'Things', [{ ...entry('a', 'Alpha'), tone: 'green' }, entry('b', 'Beta')])], { accent: 'blue' });
+    renderTree(
+      [group('things', 'Things', [{ ...entry('a', 'Alpha'), tone: 'green' }, entry('b', 'Beta')])],
+      { accent: 'blue' },
+    );
 
-    expect(screen.getByRole('treeitem', { name: 'Alpha' })).toHaveAttribute('data-ov-tone', 'green');
+    expect(screen.getByRole('treeitem', { name: 'Alpha' })).toHaveAttribute(
+      'data-ov-tone',
+      'green',
+    );
     expect(screen.getByRole('treeitem', { name: 'Beta' })).not.toHaveAttribute('data-ov-tone');
   });
 });
@@ -121,16 +188,29 @@ describe('the glyph of an entry that names a visual key', () => {
   const draw = (nodes: readonly ShellTreeNode[], visuals: FakeVisuals, props: Props = {}) =>
     render(
       <VisualSourceProvider source={visuals.source}>
-        <Tree label="Acme items" nodes={nodes} open={['things']} current={undefined} accent={undefined} onChoose={undefined} {...props} />
+        <Tree
+          label="Acme items"
+          nodes={nodes}
+          open={['things']}
+          current={undefined}
+          accent={undefined}
+          onChoose={undefined}
+          {...props}
+        />
       </VisualSourceProvider>,
     );
   const row = (name: string) => screen.getByRole('treeitem', { name });
-  const glyphOf = (name: string) => row(name).querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph');
+  const glyphOf = (name: string) =>
+    row(name).querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph');
   const pictureOf = (name: string) => row(name).querySelector('img')?.getAttribute('src');
-  const toneOf = (name: string) => row(name).querySelector('[data-ov-part="glyph"] [data-ov-tone]')?.getAttribute('data-ov-tone');
+  const toneOf = (name: string) =>
+    row(name).querySelector('[data-ov-part="glyph"] [data-ov-tone]')?.getAttribute('data-ov-tone');
 
-  it('is what the window\'s store has for the key (a glyph, or a picture) in place of the glyph the entry carries, and the entry\'s own where the store has nothing for the key or the entry names none', () => {
-    const visuals = fakeVisuals({ 'type:acme/things': { icon: 'database' }, 'type:acme/pictures': { src: '/_visuals/pictures.png' } });
+  it("is what the window's store has for the key (a glyph, or a picture) in place of the glyph the entry carries, and the entry's own where the store has nothing for the key or the entry names none", () => {
+    const visuals = fakeVisuals({
+      'type:acme/things': { icon: 'database' },
+      'type:acme/pictures': { src: '/_visuals/pictures.png' },
+    });
     draw(
       [
         group('things', 'Things', [
@@ -151,12 +231,24 @@ describe('the glyph of an entry that names a visual key', () => {
 
   it('listens to the keys of the entries that name one, once each, and to nothing for an entry that names none', () => {
     const visuals = fakeVisuals();
-    draw([group('things', 'Things', [{ ...entry('a', 'Alpha'), visual: 'type:acme/a' }, { ...entry('b', 'Beta'), visual: 'type:acme/b' }, entry('c', 'Gamma')])], visuals);
+    draw(
+      [
+        group('things', 'Things', [
+          { ...entry('a', 'Alpha'), visual: 'type:acme/a' },
+          { ...entry('b', 'Beta'), visual: 'type:acme/b' },
+          entry('c', 'Gamma'),
+        ]),
+      ],
+      visuals,
+    );
 
-    expect(visuals.subscribed.mock.calls.map(([key]) => key).sort()).toEqual(['type:acme/a', 'type:acme/b']);
+    expect(visuals.subscribed.mock.calls.map(([key]) => key).sort()).toEqual([
+      'type:acme/a',
+      'type:acme/b',
+    ]);
   });
 
-  it('leaves the colour of the glyph to the row: the tile names no tone of its own unless the store\'s visual does (a pack\'s), and the tree\'s stylesheet has a tile without one take the colour the row gives its glyph', () => {
+  it("leaves the colour of the glyph to the row: the tile names no tone of its own unless the store's visual does (a pack's), and the tree's stylesheet has a tile without one take the colour the row gives its glyph", () => {
     const visuals = fakeVisuals({ 'type:acme/purple': { icon: 'database', tone: 'purple' } });
     draw(
       [
@@ -177,7 +269,15 @@ describe('the glyph of an entry that names a visual key', () => {
 
   it('draws again only the entry whose key the store changed', () => {
     const visuals = fakeVisuals({ 'type:acme/a': { icon: 'database' } });
-    draw([group('things', 'Things', [{ ...entry('a', 'Alpha'), visual: 'type:acme/a' }, { ...entry('b', 'Beta'), visual: 'type:acme/b' }])], visuals);
+    draw(
+      [
+        group('things', 'Things', [
+          { ...entry('a', 'Alpha'), visual: 'type:acme/a' },
+          { ...entry('b', 'Beta'), visual: 'type:acme/b' },
+        ]),
+      ],
+      visuals,
+    );
     const beta = row('Beta').querySelector('[data-ov-glyph]');
 
     visuals.set('type:acme/a', { icon: 'layers' });
@@ -189,7 +289,12 @@ describe('the glyph of an entry that names a visual key', () => {
 
 describe('a label that is cut (ch12 SB1: a long name is clipped at its end, with the full name as a tooltip)', () => {
   it('is a clipping element for the one tooltip of the window, which names it in full while it is cut and says nothing while it is not: its text is its name, and no title or tip of its own repeats it', () => {
-    renderTree([group('things', 'Things', [entry('a', 'A name much too long for the room it is given', 12), entry('b', 'Beta')])]);
+    renderTree([
+      group('things', 'Things', [
+        entry('a', 'A name much too long for the room it is given', 12),
+        entry('b', 'Beta'),
+      ]),
+    ]);
 
     for (const name of [/^A name much too long/, 'Beta', 'Things']) {
       const row = screen.getByRole('treeitem', { name });
@@ -272,7 +377,17 @@ describe('the open groups the tree tells its host', () => {
     const view = renderTree(nodes, { open: ['things'], onOpenChange });
     expect(onOpenChange).toHaveBeenCalledTimes(1);
 
-    view.again({ nodes: [group('things', 'Things', [entry('a', 'Alpha', 3), group('inner', 'Inner', [entry('b', 'Beta')])]), nodes[1], nodes[2]], onOpenChange });
+    view.again({
+      nodes: [
+        group('things', 'Things', [
+          entry('a', 'Alpha', 3),
+          group('inner', 'Inner', [entry('b', 'Beta')]),
+        ]),
+        nodes[1],
+        nodes[2],
+      ],
+      onOpenChange,
+    });
     view.again({ onOpenChange });
 
     expect(onOpenChange).toHaveBeenCalledTimes(1);
@@ -321,7 +436,10 @@ describe('the open groups a tree keeps while it is not on screen (the plugin sto
 
     expect(screen.getByRole('treeitem', { name: 'Gamma' })).toBeInTheDocument();
     expect(screen.getByRole('treeitem', { name: 'Beta' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute('aria-expanded', 'true');
   });
 
@@ -337,7 +455,10 @@ describe('the open groups a tree keeps while it is not on screen (the plugin sto
     renderTree(nodes, { ...kept, open: [], current: 'a' });
 
     expect(screen.queryByRole('treeitem', { name: 'Alpha' })).toBeNull();
-    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
   it('brings another current entry into view when the tree comes back with one: what the user closed stays closed for the entry they were on, and opens for the one they are on now', async () => {
@@ -351,10 +472,13 @@ describe('the open groups a tree keeps while it is not on screen (the plugin sto
 
     expect(screen.getByRole('treeitem', { name: 'Gamma' })).toBeInTheDocument();
     expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
-  it('tells its host the groups it comes back with, once: the plugin\'s hook asks for the counts of the rows that are on screen again', async () => {
+  it("tells its host the groups it comes back with, once: the plugin's hook asks for the counts of the rows that are on screen again", async () => {
     const user = userEvent.setup();
     const kept = memoryOf();
     const first = renderTree(nodes, { ...kept, open: [], current: 'top', onOpenChange: vi.fn() });
@@ -368,7 +492,7 @@ describe('the open groups a tree keeps while it is not on screen (the plugin sto
     expect(onOpenChange).toHaveBeenCalledWith(['more']);
   });
 
-  it('keeps a group that is not in the nodes yet: the plugin\'s skeleton comes first and its data after, and what the user opened is not lost with the first', async () => {
+  it("keeps a group that is not in the nodes yet: the plugin's skeleton comes first and its data after, and what the user opened is not lost with the first", async () => {
     const user = userEvent.setup();
     const kept = memoryOf();
     const first = renderTree(nodes, { ...kept, open: [], current: 'top' });
@@ -416,8 +540,16 @@ describe('the open groups a tree keeps while it is not on screen (the plugin sto
 });
 
 describe('a group that says it starts open (`expanded`, KL7)', () => {
-  const starts = (id: string, label: string, children: readonly ShellTreeNode[]): ShellTreeNode => ({ ...group(id, label, children), expanded: true });
-  const nodes = [entry('top', 'Top'), starts('more', 'More', [entry('c', 'Gamma')]), group('things', 'Things', [entry('a', 'Alpha')])];
+  const starts = (
+    id: string,
+    label: string,
+    children: readonly ShellTreeNode[],
+  ): ShellTreeNode => ({ ...group(id, label, children), expanded: true });
+  const nodes = [
+    entry('top', 'Top'),
+    starts('more', 'More', [entry('c', 'Gamma')]),
+    group('things', 'Things', [entry('a', 'Alpha')]),
+  ];
 
   it('opens when the tree mounts, with no click of the user, and the host is told it is open; a group that does not say it stays closed', () => {
     const onOpenChange = vi.fn();
@@ -425,7 +557,10 @@ describe('a group that says it starts open (`expanded`, KL7)', () => {
 
     expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('treeitem', { name: 'Gamma' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('treeitem', { name: 'Things' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(['more']);
   });
@@ -440,13 +575,22 @@ describe('a group that says it starts open (`expanded`, KL7)', () => {
 
     await user.click(screen.getByRole('treeitem', { name: 'More' }));
     view.again({ nodes: [...nodes] });
-    view.again({ nodes: [nodes[0], starts('more', 'More', [entry('c', 'Gamma'), entry('d', 'Delta')]), nodes[2]] });
+    view.again({
+      nodes: [
+        nodes[0],
+        starts('more', 'More', [entry('c', 'Gamma'), entry('d', 'Delta')]),
+        nodes[2],
+      ],
+    });
 
-    expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(screen.queryByRole('treeitem', { name: 'Gamma' })).toBeNull();
   });
 
-  it('is not opened again when the tree comes back from the window\'s memory: a group the user closed stays closed', async () => {
+  it("is not opened again when the tree comes back from the window's memory: a group the user closed stays closed", async () => {
     const user = userEvent.setup();
     const kept = { memory: createTreeMemory(), memoryKey: 'acme\u0000Acme items' };
     const first = renderTree(nodes, { ...kept, open: [], current: 'top' });
@@ -455,20 +599,32 @@ describe('a group that says it starts open (`expanded`, KL7)', () => {
 
     renderTree(nodes, { ...kept, open: [], current: 'top' });
 
-    expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('treeitem', { name: 'More' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
-  it('settles a long chain of groups that all say it in one update: the deepest of 30 levels is on screen, where an update for each level would meet React\'s limit on the updates of one render at 26', () => {
-    const chain = (level: number): ShellTreeNode => (level === 0 ? entry('deepest', 'Deepest') : starts(`level-${String(level)}`, `Level ${String(level)}`, [chain(level - 1)]));
+  it("settles a long chain of groups that all say it in one update: the deepest of 30 levels is on screen, where an update for each level would meet React's limit on the updates of one render at 26", () => {
+    const chain = (level: number): ShellTreeNode =>
+      level === 0
+        ? entry('deepest', 'Deepest')
+        : starts(`level-${String(level)}`, `Level ${String(level)}`, [chain(level - 1)]);
     renderTree([chain(30)], { open: [], current: undefined });
 
     expect(screen.getByRole('treeitem', { name: 'Deepest' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'Level 1' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('treeitem', { name: 'Level 1' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 });
 
 describe('the intent of an entry (a pointer that rests, a focus): told to the host, never drawn', () => {
-  const nodes = [group('things', 'Things', [entry('a', 'Alpha', 1), entry('b', 'Beta', 2)]), group('more', 'More', [entry('c', 'Gamma', 3)])];
+  const nodes = [
+    group('things', 'Things', [entry('a', 'Alpha', 1), entry('b', 'Beta', 2)]),
+    group('more', 'More', [entry('c', 'Gamma', 3)]),
+  ];
 
   it('tells it when the pointer enters an entry and when it leaves, for a mouse and a pen, and never for a touch, and says it was the pointer', () => {
     const onIntent = vi.fn();
@@ -482,7 +638,12 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
     fireEvent.pointerOver(alpha, { pointerType: 'touch' });
     fireEvent.pointerOut(alpha, { pointerType: 'touch' });
 
-    expect(onIntent.mock.calls).toEqual([['a', 'on', 'pointer'], ['a', 'off', 'pointer'], ['a', 'on', 'pointer'], ['a', 'off', 'pointer']]);
+    expect(onIntent.mock.calls).toEqual([
+      ['a', 'on', 'pointer'],
+      ['a', 'off', 'pointer'],
+      ['a', 'on', 'pointer'],
+      ['a', 'off', 'pointer'],
+    ]);
   });
 
   it('tells it when an entry gets the focus and loses it, and says it was the focus: the host waits longer for a focus than for a pointer that rests', () => {
@@ -496,13 +657,19 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
       screen.getByRole('treeitem', { name: 'Alpha, 1' }).focus();
     });
 
-    expect(onIntent.mock.calls).toEqual([['b', 'on', 'focus'], ['b', 'off', 'focus'], ['a', 'on', 'focus']]);
+    expect(onIntent.mock.calls).toEqual([
+      ['b', 'on', 'focus'],
+      ['b', 'off', 'focus'],
+      ['a', 'on', 'focus'],
+    ]);
   });
 
   it('says off for what the pointer or the focus is on when the tree goes away: an entry that is gone sends no leave and no blur', () => {
     const onIntent = vi.fn();
     const { unmount } = renderTree(nodes, { onIntent });
-    fireEvent.pointerOver(screen.getByRole('treeitem', { name: 'Alpha, 1' }), { pointerType: 'mouse' });
+    fireEvent.pointerOver(screen.getByRole('treeitem', { name: 'Alpha, 1' }), {
+      pointerType: 'mouse',
+    });
     act(() => {
       screen.getByRole('treeitem', { name: 'Beta, 2' }).focus();
     });
@@ -511,7 +678,12 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
     unmount();
 
     expect(onIntent).toHaveBeenCalledTimes(2);
-    expect(onIntent.mock.calls).toEqual(expect.arrayContaining([['a', 'off', 'pointer'], ['b', 'off', 'focus']]));
+    expect(onIntent.mock.calls).toEqual(
+      expect.arrayContaining([
+        ['a', 'off', 'pointer'],
+        ['b', 'off', 'focus'],
+      ]),
+    );
   });
 
   it('says nothing more when the tree goes away after the pointer left and the focus moved on', () => {
@@ -534,14 +706,19 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
     const first = vi.fn();
     const second = vi.fn();
     const { again, unmount } = renderTree(nodes, { onIntent: first });
-    fireEvent.pointerOver(screen.getByRole('treeitem', { name: 'Alpha, 1' }), { pointerType: 'mouse' });
+    fireEvent.pointerOver(screen.getByRole('treeitem', { name: 'Alpha, 1' }), {
+      pointerType: 'mouse',
+    });
 
     again({ onIntent: second });
     expect(first.mock.calls).toEqual([['a', 'on', 'pointer']]);
     expect(second).not.toHaveBeenCalled();
 
     unmount();
-    expect(first.mock.calls).toEqual([['a', 'on', 'pointer'], ['a', 'off', 'pointer']]);
+    expect(first.mock.calls).toEqual([
+      ['a', 'on', 'pointer'],
+      ['a', 'off', 'pointer'],
+    ]);
     expect(second).not.toHaveBeenCalled();
   });
 
@@ -564,7 +741,12 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
     const before = container.innerHTML;
     const alpha = screen.getByRole('treeitem', { name: 'Alpha, 1' });
     const watch = new MutationObserver(() => undefined);
-    watch.observe(container, { attributes: true, childList: true, subtree: true, characterData: true });
+    watch.observe(container, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
 
     fireEvent.pointerOver(alpha, { pointerType: 'mouse' });
     fireEvent.pointerOut(alpha, { pointerType: 'mouse' });

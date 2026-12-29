@@ -5,7 +5,9 @@ import { useGraphPacks } from './useGraphPacks';
 
 const widgets = typeVisualKey('acme', 'widgets');
 const gadgets = typeVisualKey('acme', 'gadgets');
-const hints = (form: 'card' | 'dot') => ({ types: [{ target: { provider: 'acme', type: 'widgets' }, form }] });
+const hints = (form: 'card' | 'dot') => ({
+  types: [{ target: { provider: 'acme', type: 'widgets' }, form }],
+});
 
 /** The window's store as the runtime documents it: one object per style until the key's visual changes, and a listener told after it did. */
 function store() {
@@ -65,7 +67,10 @@ describe('the packs a drawing follows', () => {
 
   it('follows the keys it is given, and lets go of the store when the drawing does', () => {
     const held = store();
-    const { result, rerender, unmount } = renderHook(({ keys }) => useGraphPacks(keys, held.source), { initialProps: { keys: [widgets] } });
+    const { result, rerender, unmount } = renderHook(
+      ({ keys }) => useGraphPacks(keys, held.source),
+      { initialProps: { keys: [widgets] } },
+    );
     expect(held.listening(widgets)).toBe(1);
     expect(held.listening(gadgets)).toBe(0);
     rerender({ keys: [gadgets] });

@@ -71,17 +71,17 @@ Read returned `manifest.workspaceID`, `root`, `stateRoot`, `generation`, `launch
 
 ## Existing work and changes
 
-| Need | Source-defined command (add `--root "$COLLECTION" --json`) |
-| --- | --- |
-| List registered features | `workspace list` |
-| Inspect/select existing | `workspace inspect "$FEATURE"`, then `workspace paths "$FEATURE"` |
-| Recover interrupted lifecycle journal | `workspace resume "$FEATURE"` |
-| Reverse recoverable journal intent | `workspace rollback "$FEATURE"` (review retained-work conflict first) |
-| Start stopped/crashed workspace | `workspace up "$FEATURE"` with launch prerequisites above; recorded up options are reused unless explicitly changed |
-| Stop/restart owned session | `workspace down "$FEATURE"` / `workspace restart "$FEATURE"` |
-| Change stopped selection | `workspace edit "$FEATURE" --add-repo ID --add-plugin PLUGIN_ID` (repeat; `--remove-repo`, `--remove-plugin`, `--ref ID=REF`, `--name`, `--slug` supported) |
-| Apply/diagnose local links while stopped | `workspace link "$FEATURE" --link-evidence "$SUCCESSFUL_PINNED_LINK_PROBE_JSON"` |
-| Restore owned overlays while stopped | `workspace unlink "$FEATURE"` |
+| Need                                     | Source-defined command (add `--root "$COLLECTION" --json`)                                                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List registered features                 | `workspace list`                                                                                                                                            |
+| Inspect/select existing                  | `workspace inspect "$FEATURE"`, then `workspace paths "$FEATURE"`                                                                                           |
+| Recover interrupted lifecycle journal    | `workspace resume "$FEATURE"`                                                                                                                               |
+| Reverse recoverable journal intent       | `workspace rollback "$FEATURE"` (review retained-work conflict first)                                                                                       |
+| Start stopped/crashed workspace          | `workspace up "$FEATURE"` with launch prerequisites above; recorded up options are reused unless explicitly changed                                         |
+| Stop/restart owned session               | `workspace down "$FEATURE"` / `workspace restart "$FEATURE"`                                                                                                |
+| Change stopped selection                 | `workspace edit "$FEATURE" --add-repo ID --add-plugin PLUGIN_ID` (repeat; `--remove-repo`, `--remove-plugin`, `--ref ID=REF`, `--name`, `--slug` supported) |
+| Apply/diagnose local links while stopped | `workspace link "$FEATURE" --link-evidence "$SUCCESSFUL_PINNED_LINK_PROBE_JSON"`                                                                            |
+| Restore owned overlays while stopped     | `workspace unlink "$FEATURE"`                                                                                                                               |
 
 `resume` resumes lifecycle metadata, not a substitute for `up` or plugin rebuild. Do not run `up` against an already-owned live supervisor; inspect it, repair source, or restart as appropriate. Keep the same feature UUID and dirty source. Link reports retain expected/resolved paths and problems; missing dist exports require ordered bootstrap, not suppression. Link conflicts/user-edited overlay bytes require explicit reconciliation, not deleting journals. Build order: `task bindings` only; the kit (`packages/kit`) builds with `pnpm --filter @omniviewdev/kit run build`; providers/runtime **before** Vite plugin/shims; selected plugins and host. Do not run competing writers beside the supervisor graph.
 

@@ -1,17 +1,29 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { SIDEBAR_COLLAPSED, resolveWidth, sidebarCollapses, sidebarLimits, widthKey, type PanelStore, type SidebarLayout } from './core/panel';
+import {
+  SIDEBAR_COLLAPSED,
+  resolveWidth,
+  sidebarCollapses,
+  sidebarLimits,
+  widthKey,
+  type PanelStore,
+  type SidebarLayout,
+} from './core/panel';
 import { createSplitter, type Splitter, type SplitterModel } from '@omniviewdev/kit/splitter';
 
 /** The width the sidebar is drawn at in a window this wide: its column when collapsed, else what the user chose within the window's limits. */
-export const sidebarWidth = (sidebar: SidebarLayout, viewport: number): number => (sidebar.collapsed ? SIDEBAR_COLLAPSED : resolveWidth(sidebar.width, viewport));
+export const sidebarWidth = (sidebar: SidebarLayout, viewport: number): number =>
+  sidebar.collapsed ? SIDEBAR_COLLAPSED : resolveWidth(sidebar.width, viewport);
 
 /**
  * The sidebar's width as the shell's splitter sees it: its inline end, sized against the window's width (`viewport`, read once per gesture). A drag below the collapse line snaps to the column as it
  * goes, and its release collapses the sidebar; a drag out of the column snaps to the minimum once it is past the line (by the splitter's band), and its release expands it. A key on a collapsed separator expands it: the right
  * arrow at the width it had, End at the most, Enter at the default.
  */
-export function sidebarSplitterModel(store: PanelStore, viewport: () => number = () => window.innerWidth): SplitterModel {
+export function sidebarSplitterModel(
+  store: PanelStore,
+  viewport: () => number = () => window.innerWidth,
+): SplitterModel {
   return {
     measure: () => {
       const width = viewport();
@@ -70,7 +82,11 @@ const SCROLLER = '[role="tree"], [data-shell-part="sidebarColumn"]';
  * saved mid-drag). The inline width a drag wrote and the drag's form are handed back together, once React has drawn the committed layout (as `panel/useSplitter.ts`). Each form is mounted anew when the
  * drag brings it back, so the scroll of the one it leaves (the tree's or the column's) is kept until then, for the length of the drag. `previewing`: the form is a drag's.
  */
-export function useSidebarSplitter(element: RefObject<HTMLElement | null>, store: PanelStore, layout: SidebarLayout): { readonly splitter: Splitter; readonly collapsed: boolean; readonly previewing: boolean } {
+export function useSidebarSplitter(
+  element: RefObject<HTMLElement | null>,
+  store: PanelStore,
+  layout: SidebarLayout,
+): { readonly splitter: Splitter; readonly collapsed: boolean; readonly previewing: boolean } {
   const [preview, setPreview] = useState<boolean | null>(null);
   /** The scroll offsets of each form a drag has left (a sidebar with more trees has one for each), by whether it is the collapsed one. */
   const [scrolled] = useState(() => new Map<boolean, readonly number[]>());
@@ -86,7 +102,12 @@ export function useSidebarSplitter(element: RefObject<HTMLElement | null>, store
           return;
         }
 
-        scrolled.set(!next, [...element.current?.querySelectorAll<HTMLElement>(SCROLLER) ?? []].map((scroller) => scroller.scrollTop));
+        scrolled.set(
+          !next,
+          [...(element.current?.querySelectorAll<HTMLElement>(SCROLLER) ?? [])].map(
+            (scroller) => scroller.scrollTop,
+          ),
+        );
 
         // Told from an animation frame: drawn now, or that frame shows the old form at the new width.
         flushSync(() => {

@@ -209,19 +209,6 @@ func (s *Service) GetSettingsState() SettingsState {
 	return s.settingsState
 }
 
-// SetSettingsLocation records only navigation accepted for the current request.
-func (s *Service) SetSettingsLocation(target string, requestID uint64) error {
-	if !validSettingsTarget(target) {
-		return fmt.Errorf("invalid settings target")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if requestID == s.settingsState.RequestID && target != "" {
-		s.settingsState.Target = target
-	}
-	return nil
-}
-
 func validSettingsTarget(target string) bool {
 	if target == "" {
 		return true

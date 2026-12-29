@@ -205,7 +205,7 @@ func (m *DevServerManager) StartDevServer(pluginID string) (DevServerState, erro
 
 // StartDevServerForPath starts a managed dev server for a plugin using the
 // provided devPath directly, without requiring the plugin to be loaded first.
-// This is used during InstallInDevMode and Initialize where the plugin hasn't
+// This is used when a source is linked and in Initialize where the plugin hasn't
 // been loaded yet but we need the dev server (and its initial Go build) to run
 // before LoadPlugin.
 func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevServerState, error) {
@@ -490,16 +490,9 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 	return nil
 }
 
-// RestartDevServer stops and then starts the dev server for the given plugin.
-func (m *DevServerManager) RestartDevServer(pluginID string) (DevServerState, error) {
-	m.logger.Infow(context.Background(), "restarting dev server", "pluginID", pluginID)
-	_ = m.StopDevServer(pluginID)
-	return m.StartDevServer(pluginID)
-}
-
 // RebuildPlugin triggers a Go rebuild, transfers the binary, and reloads the plugin
 // without restarting the Vite dev server.
-func (m *DevServerManager) RebuildPlugin(pluginID string) error {
+func (m *DevServerManager) RebuildPlugin(ctx context.Context, pluginID string) error {
 	m.mu.RLock()
 	inst, exists := m.instances[pluginID]
 	m.mu.RUnlock()
@@ -510,7 +503,7 @@ func (m *DevServerManager) RebuildPlugin(pluginID string) error {
 			fmt.Sprintf("No dev server is running for plugin '%s'.", pluginID))
 	}
 
-	return inst.TriggerRebuild(nil)
+	return inst.TriggerRebuild(ReloadGate(ctx))
 }
 
 // GetDevServerState returns the current state of the dev server for a single plugin.
@@ -523,19 +516,6 @@ func (m *DevServerManager) GetDevServerState(pluginID string) DevServerState {
 		return idleState(pluginID)
 	}
 	return inst.State()
-}
-
-// ListDevServerStates returns the state of all running dev server instances,
-// including externally-managed plugins.
-func (m *DevServerManager) ListDevServerStates() []DevServerState {
-	m.mu.RLock()
-	states := make([]DevServerState, 0, len(m.instances))
-	for _, inst := range m.instances {
-		states = append(states, inst.State())
-	}
-	m.mu.RUnlock()
-
-	return states
 }
 
 // readable is the instance whose output and problems a reader sees: the live

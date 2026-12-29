@@ -23,7 +23,12 @@ const DAY_MS = 86_400_000;
 export type Level = 'within' | 'near' | 'at' | 'over';
 
 /** What the host says a connection's history holds, and the most it may hold: zero when it has no limit. `at` is the time the host said so, in milliseconds, which the days the history holds are counted to. */
-export type ConnectionSize = { readonly used: number; readonly cap: number; readonly over: boolean; readonly at: number };
+export type ConnectionSize = {
+  readonly used: number;
+  readonly cap: number;
+  readonly over: boolean;
+  readonly at: number;
+};
 
 export type HistoryFigures = {
   /** What the history uses and what it may use, in bytes. */
@@ -42,7 +47,10 @@ export function instantMs(instant: string): number | undefined {
 }
 
 /** The figures of a connection's history: what it holds of what it may hold, with `start` the instant its oldest history begins and `now` the time in milliseconds. Absent when the host sets no limit: a limit is never made up. */
-export function historyFigures({ used, cap, over, at }: ConnectionSize, start: string): HistoryFigures | undefined {
+export function historyFigures(
+  { used, cap, over, at }: ConnectionSize,
+  start: string,
+): HistoryFigures | undefined {
   if (cap <= 0) {
     return undefined;
   }
@@ -53,7 +61,13 @@ export function historyFigures({ used, cap, over, at }: ConnectionSize, start: s
   // The rate is the bytes the history holds over the days it holds them. It is the mean since the history began, and not the latest: nothing finer is reported.
   const keptDays = days >= RATE_AFTER_DAYS && used > 0 ? (cap * days) / used : undefined;
   const leftDays = keptDays === undefined ? undefined : keptDays - days;
-  const level: Level = over ? 'over' : fill >= 1 ? 'at' : fill >= NEAR_LIMIT || (leftDays !== undefined && leftDays <= FILLS_WITHIN_DAYS) ? 'near' : 'within';
+  const level: Level = over
+    ? 'over'
+    : fill >= 1
+      ? 'at'
+      : fill >= NEAR_LIMIT || (leftDays !== undefined && leftDays <= FILLS_WITHIN_DAYS)
+        ? 'near'
+        : 'within';
   return { used, limit: cap, fill, level, keptDays };
 }
 
@@ -73,13 +87,17 @@ export function sizeText(bytes: number): string {
 
 /** The days the limit keeps, as a number with its sign of estimate: `~4 d`, and `~1 y` for a year or more. */
 export function daysText(days: number): string {
-  return days >= 365 ? `~${String(Math.round(days / 365))} y` : `~${String(Math.max(1, Math.round(days)))} d`;
+  return days >= 365
+    ? `~${String(Math.round(days / 365))} y`
+    : `~${String(Math.max(1, Math.round(days)))} d`;
 }
 
 /** The day an instant falls on, as `Dec 4, 2026`; empty for an instant that is none. */
 export function dayText(instant: string): string {
   const ms = instantMs(instant);
-  return ms === undefined ? '' : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(ms));
+  return ms === undefined
+    ? ''
+    : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(ms));
 }
 
 /** What a connection holds, as far as the host says: the live resources it reaches now, how much its history holds and when it begins. Each is absent when the host does not say it, which is never zero. */
@@ -93,7 +111,12 @@ export type ConnectionFigures = {
   readonly size: ConnectionSize | undefined;
 };
 
-export const UNKNOWN: ConnectionFigures = { resources: undefined, atLeast: false, since: undefined, size: undefined };
+export const UNKNOWN: ConnectionFigures = {
+  resources: undefined,
+  atLeast: false,
+  since: undefined,
+  size: undefined,
+};
 
 /** The resources of every connection that has a count, in all: what a share is a share of. */
 export const totalResources = (figures: Iterable<ConnectionFigures>): number => {
@@ -106,5 +129,5 @@ export const totalResources = (figures: Iterable<ConnectionFigures>): number => 
 };
 
 /** A connection's share of the resources that are recorded, 0 to 1, or `undefined` when it has no count or nothing is counted. */
-export const shareOf = (resources: number | undefined, total: number): number | undefined => (resources === undefined || total <= 0 ? undefined : resources / total);
-
+export const shareOf = (resources: number | undefined, total: number): number | undefined =>
+  resources === undefined || total <= 0 ? undefined : resources / total;

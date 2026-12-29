@@ -65,7 +65,9 @@ export type StartupRecord = {
   readonly kind: 'startup';
   readonly name: 'app.startup';
   readonly timeOriginMs: number;
-  readonly marks: Readonly<Partial<Record<'js.main.start' | 'js.first.commit' | 'ui_interactive', number>>>;
+  readonly marks: Readonly<
+    Partial<Record<'js.main.start' | 'js.first.commit' | 'ui_interactive', number>>
+  >;
 };
 
 export type TelemetryRecord = SpanRecord | MetricPoint | EventRecord;
@@ -77,15 +79,23 @@ export type QueuedRecord = TelemetryRecord | StartupRecord;
 export type Recorder = {
   span(span: Omit<SpanRecord, 'kind'>): void;
   /** `exemplar` names the span of a trace the host keeps; the page keeps the slowest one per series per flush. */
-  histogram(name: string, value: number, attrs: Attrs, exemplar?: { traceId: string; spanId: string }): void;
+  histogram(
+    name: string,
+    value: number,
+    attrs: Attrs,
+    exemplar?: { traceId: string; spanId: string },
+  ): void;
   count(name: string, inc: number, attrs: Attrs): void;
-  event(name: string, attrs: Attrs, local?: LocalFields, ctx?: { traceId: string; spanId: string }): void;
+  event(
+    name: string,
+    attrs: Attrs,
+    local?: LocalFields,
+    ctx?: { traceId: string; spanId: string },
+  ): void;
 };
 
 /** Wall clock in epoch milliseconds with sub-millisecond precision (timeOrigin + performance.now in a page). */
-export type Clock = {
-  now(): number;
-};
+export type Clock = { now(): number };
 
 export type Timers = {
   setTimeout(fn: () => void, ms: number): unknown;

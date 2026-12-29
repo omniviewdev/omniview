@@ -5,38 +5,63 @@ import { createPanelStore, restorePanel, type PanelStore, type PortsDeps } from 
 import { fakePorts, session, settle, type FakePorts } from '../../shell/panel/ports/testing';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
-// The Ports tool through the real window (docs/ui-next/status/PF1.md): it is a tool of the host, in the strip whatever the plugins are; its body is drawn only while it is on screen with the panel open, and only then does the window ask
+// The Ports tool through the real window: it is a tool of the host, in the strip whatever the plugins are; its body is drawn only while it is on screen with the panel open, and only then does the window ask
 // the host for forwards or listen to it; the connection of a forward is named by what the window knows of its connections; Open in browser is the window's own way of opening an address. The host's calls and events are the fake of
 // `shell/panel/ports/testing.ts`, and the connections' are a table of promises; the shell, the panel and the tool are the real ones.
 
 const world = vi.hoisted(() => ({ open: vi.fn<(url: string) => Promise<void>>() }));
 
 // The window's way of opening an address is the runtime's `Browser`, which a test has no host for: the shared helper is a recorder.
-vi.mock('./openExternal', () => ({ openExternal: world.open }));
+vi.mock('../../shell/openExternal', () => ({ openExternal: world.open }));
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
 /** The connections the window lists for its plugins: Acme has one, named Staging. */
 const connections: ConnectionsApi = {
   ...unusedVerbs,
-  states: async () => Promise.resolve({ acme: [{ connection: { id: 'conn-1', name: 'Staging' }, readiness: 'CONNECTED' }] }),
+  states: async () =>
+    Promise.resolve({
+      acme: [{ connection: { id: 'conn-1', name: 'Staging' }, readiness: 'CONNECTED' }],
+    }),
   start: async () => Promise.resolve({ status: 'CONNECTED' }),
   onStatus: () => () => undefined,
   onSync: () => () => undefined,
 };
 
 /** What the window is given for the tool by a test: the host's calls and events, but not the way to open an address nor the names, which are the window's own and are what some of these tests are about. */
-const given = (fake: FakePorts): Partial<PortsDeps> => ({ client: fake.deps.client, events: fake.deps.events, copy: fake.deps.copy, explain: fake.deps.explain, schedule: fake.deps.schedule, reconnect: fake.deps.reconnect, wake: fake.deps.wake });
+const given = (fake: FakePorts): Partial<PortsDeps> => ({
+  client: fake.deps.client,
+  events: fake.deps.events,
+  copy: fake.deps.copy,
+  explain: fake.deps.explain,
+  schedule: fake.deps.schedule,
+  reconnect: fake.deps.reconnect,
+  wake: fake.deps.wake,
+});
 
-type Rig = { readonly fake: FakePorts; readonly panel: PanelStore; readonly user: UserEvent; readonly unmount: () => void };
+type Rig = {
+  readonly fake: FakePorts;
+  readonly panel: PanelStore;
+  readonly user: UserEvent;
+  readonly unmount: () => void;
+};
 
-function mount(options: { readonly panel?: PanelStore; readonly ports?: Partial<PortsDeps>; readonly fake?: FakePorts; readonly withConnections?: boolean } = {}): Rig {
+function mount(
+  options: {
+    readonly panel?: PanelStore;
+    readonly ports?: Partial<PortsDeps>;
+    readonly fake?: FakePorts;
+    readonly withConnections?: boolean;
+  } = {},
+): Rig {
   const fake = options.fake ?? fakePorts();
   const panel = options.panel ?? createPanelStore();
   const view = render(
@@ -55,7 +80,8 @@ function mount(options: { readonly panel?: PanelStore; readonly ports?: Partial<
 }
 
 const tab = (name: string): HTMLElement => screen.getByRole('tab', { name });
-const body = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-shell-part="portsBody"]');
+const body = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-shell-part="portsBody"]');
 
 /** Opens the panel with its toggle and puts the Ports tool on screen. */
 async function showPorts(user: UserEvent): Promise<void> {
@@ -76,13 +102,17 @@ afterEach(() => {
 });
 
 describe('the Ports tool in the window', () => {
-  it('is in the strip of the panel whatever the plugins are: after the host\'s Terminal and Logs and before its Problems and Operations, by the mock\'s orders', async () => {
+  it("is in the strip of the panel whatever the plugins are: after the host's Terminal and Logs and before its Problems and Operations, by the mock's orders", async () => {
     const { user } = mount();
     await user.click(screen.getByRole('button', { name: 'Panel' }));
-    expect(within(screen.getByRole('tablist', { name: 'Panel tools' })).getAllByRole('tab').map((entry) => entry.textContent)).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Activity']);
+    expect(
+      within(screen.getByRole('tablist', { name: 'Panel tools' }))
+        .getAllByRole('tab')
+        .map((entry) => entry.textContent),
+    ).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Activity']);
   });
 
-  it('asks the host for nothing and listens to nothing until it is on screen: the window\'s idle cost of the tool is none', async () => {
+  it("asks the host for nothing and listens to nothing until it is on screen: the window's idle cost of the tool is none", async () => {
     const { fake, user } = mount();
     expect(fake.listed()).toBe(0);
     await user.click(screen.getByRole('button', { name: 'Panel' }));
@@ -118,7 +148,7 @@ describe('the Ports tool in the window', () => {
     expect(document.querySelector('[data-shell-part="panelSessions"]')).toBeNull();
   });
 
-  it('names the connection of a forward by what the window knows of it: the name the host\'s records give, and never the plugin\'s id for it', async () => {
+  it("names the connection of a forward by what the window knows of it: the name the host's records give, and never the plugin's id for it", async () => {
     const { fake, user } = mount();
     await showPorts(user);
     await act(async () => {
@@ -128,7 +158,9 @@ describe('the Ports tool in the window', () => {
       await fake.answer([session('a')]);
     });
     await waitFor(() => {
-      expect(within(screen.getByRole('table', { name: 'Forwarded ports' })).getByText('Staging')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('table', { name: 'Forwarded ports' })).getByText('Staging'),
+      ).toBeInTheDocument();
     });
     expect(document.body.textContent).not.toContain('conn-1');
   });
@@ -147,7 +179,7 @@ describe('the Ports tool in the window', () => {
     expect(within(cell).getByRole('img', { name: /^Not reported/ })).toBeInTheDocument();
   });
 
-  it('opens an address with the window\'s own way, which a test or a probe may replace but a window does not have to give', async () => {
+  it("opens an address with the window's own way, which a test or a probe may replace but a window does not have to give", async () => {
     const { fake, user } = mount();
     await showPorts(user);
     await act(async () => {
@@ -165,7 +197,10 @@ describe('the Ports tool in the window', () => {
   });
 
   it('is what a window comes back to when it was left on the Ports tool: the panel opens on it, and asks the host for the list', () => {
-    const restored = restorePanel({ version: 1, open: true, height: null, tool: 'ports', active: {}, sessions: [] }, { now: 1 });
+    const restored = restorePanel(
+      { version: 1, open: true, height: null, tool: 'ports', active: {}, sessions: [] },
+      { now: 1 },
+    );
     expect(restored.ok).toBe(true);
     if (!restored.ok) {
       return;
@@ -177,7 +212,7 @@ describe('the Ports tool in the window', () => {
     expect(tab('Ports')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('loses the tool and nothing else when it cannot listen to the host: the body that throws is the tool\'s own boundary, which says so and offers to try again', async () => {
+  it("loses the tool and nothing else when it cannot listen to the host: the body that throws is the tool's own boundary, which says so and offers to try again", async () => {
     const fake = fakePorts();
     const broken: PortsDeps['events'] = {
       On: () => {
@@ -187,11 +222,11 @@ describe('the Ports tool in the window', () => {
     const { user } = mount({ ports: { ...given(fake), events: broken } });
     await user.click(screen.getByRole('button', { name: 'Panel' }));
     await user.click(tab('Ports'));
-    expect(screen.getByText('Couldn\'t show Ports')).toBeInTheDocument();
+    expect(screen.getByText("Couldn't show Ports")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     // The rest of the panel is as it was: the other tools still have their tabs.
     expect(tab('Terminal')).toBeInTheDocument();
     await user.click(tab('Logs'));
-    expect(screen.queryByText('Couldn\'t show Ports')).toBeNull();
+    expect(screen.queryByText("Couldn't show Ports")).toBeNull();
   });
 });

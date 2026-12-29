@@ -24,9 +24,12 @@ if (reactBuild !== 'normal' && reactBuild !== 'profiling') {
   throw new Error(`OV_BENCH_REACT must be normal or profiling, not ${reactBuild}`);
 }
 
-const overscan = process.env.OV_BENCH_OVERSCAN === undefined ? undefined : Number(process.env.OV_BENCH_OVERSCAN);
+const overscan =
+  process.env.OV_BENCH_OVERSCAN === undefined ? undefined : Number(process.env.OV_BENCH_OVERSCAN);
 if (overscan !== undefined && (!Number.isInteger(overscan) || overscan < 0 || overscan > 200)) {
-  throw new Error(`OV_BENCH_OVERSCAN must be a whole number of rows, not ${process.env.OV_BENCH_OVERSCAN}`);
+  throw new Error(
+    `OV_BENCH_OVERSCAN must be a whole number of rows, not ${process.env.OV_BENCH_OVERSCAN}`,
+  );
 }
 
 /** Where the built kit is, as Vite names a module (an id with `/` separators on every platform): the workspace file, or the package through node_modules. */
@@ -53,18 +56,25 @@ export default defineConfig({
   base: './',
   plugins: [
     react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } }),
-    ...(overscan === undefined ? [] : [kitPatch('bench-kit-overscan', (code) => patchOverscan(code, overscan))]),
+    ...(overscan === undefined
+      ? []
+      : [kitPatch('bench-kit-overscan', (code) => patchOverscan(code, overscan))]),
     ...(process.env.OV_BENCH_TAP === '1' ? [kitPatch('bench-kit-tap', patchTap)] : []),
   ],
   resolve: {
-    alias: reactBuild === 'profiling' ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] : [],
+    alias:
+      reactBuild === 'profiling'
+        ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }]
+        : [],
     dedupe: ['react', 'react-dom'],
     // The kit is read as the built file it is: no symlink resolution to the package's source tree.
     preserveSymlinks: false,
   },
   define: { 'import.meta.env.BENCH_REACT_BUILD': JSON.stringify(reactBuild) },
   build: {
-    outDir: process.env.OV_BENCH_DIST ? path.resolve(process.env.OV_BENCH_DIST) : path.join(here, '.dist'),
+    outDir: process.env.OV_BENCH_DIST
+      ? path.resolve(process.env.OV_BENCH_DIST)
+      : path.join(here, '.dist'),
     emptyOutDir: true,
     minify: 'esbuild',
     sourcemap: false,

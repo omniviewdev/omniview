@@ -19,7 +19,7 @@ name: UI next Pods cluster check
 
 on:
   schedule:
-    - cron: "7 4 * * *"
+    - cron: '7 4 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -30,10 +30,10 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "26.13.0"
-  GO_VERSION: "1.27.3"
-  GOWORK: "off"
-  GOFLAGS: ""
+  NODE_VERSION: '26.13.0'
+  GO_VERSION: '1.27.3'
+  GOWORK: 'off'
+  GOFLAGS: ''
   GOTOOLCHAIN: local
   # One-node cluster, pinned: kind v0.30.0 (its Linux amd64 binary is verified by sha256 below) and the node image by digest (tag v1.35.0).
   KIND_VERSION: v0.30.0
@@ -78,7 +78,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Setup Go
@@ -143,10 +143,7 @@ jobs:
           exit 1
 
       - name: Build the workspace packages
-        run: |
-          task packages
-          # `task packages` rewrites this tracked shim (docs/ui-next/AGENTS.md, Commands); it is not part of the change under test.
-          git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs
+        run: task packages
 
       # `task build:server` also regenerates the Wails bindings, which needs GTK 4 and WebKitGTK to compile on Linux; the bindings are tracked
       # and checked by "Bindings freshness", so this step runs its other two stages: the frontend build and the server binary. The server

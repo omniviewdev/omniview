@@ -23,7 +23,7 @@ export interface OpenRequest {
   /** What the reader takes of each record, as the text of a JSON value. Absent names nothing: the reader takes whole records. */
   projection?: string;
   /**
-   * The label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with its target's (`useResources` does). Absent lets the
+   * The label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with its target's. Absent lets the
    * host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
    */
   targetId?: string;
@@ -44,7 +44,13 @@ export interface OpenRequest {
  */
 export function Open(request: OpenRequest, signal?: AbortSignal): Promise<ViewDataOpened> {
   const call = invoke<ViewDataOpened>('Open', request);
-  signal?.addEventListener('abort', () => { void call.cancel(); }, { once: true });
+  signal?.addEventListener(
+    'abort',
+    () => {
+      void call.cancel();
+    },
+    { once: true },
+  );
   return call;
 }
 /** Asks the host to tell the window the snapshot of one of its views again. */
@@ -55,9 +61,11 @@ export const Refresh = (viewId: string) => invoke<number>('Refresh', viewId);
 /** Closes one of the window's views. */
 export const Close = (viewId: string) => invoke<void>('Close', viewId);
 /** Tells the host that the panel of one of the window's views is shown or hidden. */
-export const Visible = (viewId: string, visible: boolean) => invoke<void>('Visible', viewId, visible);
+export const Visible = (viewId: string, visible: boolean) =>
+  invoke<void>('Visible', viewId, visible);
 /**
  * What the host holds for this page of the events of the views it names, answered once. A page of a browser pulls because the host cannot address it, and a pull acknowledges what it reads: the host holds
  * a batch until the next pull presents the cursor that came with it, and answers a pull that repeats the earlier cursor with the same events again (at least once).
  */
-export const Pull = (viewIds: readonly string[], since: Readonly<Record<string, string>>) => invoke<ViewDataBatch>('Pull', viewIds, since);
+export const Pull = (viewIds: readonly string[], since: Readonly<Record<string, string>>) =>
+  invoke<ViewDataBatch>('Pull', viewIds, since);

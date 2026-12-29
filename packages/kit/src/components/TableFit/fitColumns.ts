@@ -54,12 +54,27 @@ export type FitColumnDeclaration = {
 };
 
 /** What a column's header needs: its word, the sort affordance and the two insets. A header clips for no column, so no width is under it. */
-function headerWidth(column: FitColumnDeclaration, measure: TextMeasurer, insetStart: number, insetEnd: number): number {
-  return Math.ceil(measure(column.header, 'text')) + (column.sortable ? SORT_AFFORDANCE : 0) + (column.mark === true ? MARK_ROOM : 0) + insetStart + insetEnd;
+function headerWidth(
+  column: FitColumnDeclaration,
+  measure: TextMeasurer,
+  insetStart: number,
+  insetEnd: number,
+): number {
+  return (
+    Math.ceil(measure(column.header, 'text')) +
+    (column.sortable ? SORT_AFFORDANCE : 0) +
+    (column.mark === true ? MARK_ROOM : 0) +
+    insetStart +
+    insetEnd
+  );
 }
 
 /** The planner's input for every column, in order. `samples` holds the measured text of the flexible columns, by column id. */
-export function fitInputs(declared: readonly FitColumnDeclaration[], samples: ReadonlyMap<string, ColumnSample>, measure: TextMeasurer): FitInput[] {
+export function fitInputs(
+  declared: readonly FitColumnDeclaration[],
+  samples: ReadonlyMap<string, ColumnSample>,
+  measure: TextMeasurer,
+): FitInput[] {
   const last = declared.length - 1;
   const ellipsis = measure('\u2026', 'text');
   return declared.map((column, index) => {
@@ -67,17 +82,43 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     const insetEnd = index === last ? EDGE_INSET : CELL_INSET;
     const header = headerWidth(column, measure, insetStart, insetEnd);
     // The narrowest a width of the person's goes, whatever the column has now. A fixed cell does not clip, so a fixed column only grows from the width it declares.
-    const floor = column.kind === 'fixed' ? Math.max(column.width ?? 0, header) : Math.max(USER_FLOOR[column.kind], header);
+    const floor =
+      column.kind === 'fixed'
+        ? Math.max(column.width ?? 0, header)
+        : Math.max(USER_FLOOR[column.kind], header);
     if (column.user !== undefined) {
       // The person's width, in whole pixels.
       const width = Math.max(floor, Math.round(column.user));
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, user: true };
+      return {
+        id: column.id,
+        kind: column.kind,
+        natural: width,
+        min: width,
+        read: width,
+        full: width,
+        floor,
+        utility: column.utility,
+        trailing: column.trailing,
+        user: true,
+      };
     }
 
     if (column.kind === 'fixed') {
       // Another's column is given a width before its header is known to fit it: the word can widen it, and nothing else does.
-      const width = column.mark === true ? Math.max(column.width ?? 0, header) : column.width ?? 0;
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, locked: column.locked };
+      const width =
+        column.mark === true ? Math.max(column.width ?? 0, header) : (column.width ?? 0);
+      return {
+        id: column.id,
+        kind: column.kind,
+        natural: width,
+        min: width,
+        read: width,
+        full: width,
+        floor,
+        utility: column.utility,
+        trailing: column.trailing,
+        locked: column.locked,
+      };
     }
 
     const lead = insetStart + (column.lead ?? 0);
@@ -86,10 +127,23 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);
-    const natural = column.draws && column.width ? Math.max(header, column.width) : Math.min(FIT_CAP, Math.max(header, lead + sample.textWidth + trail));
+    const natural =
+      column.draws && column.width
+        ? Math.max(header, column.width)
+        : Math.min(FIT_CAP, Math.max(header, lead + sample.textWidth + trail));
     const min = Math.min(natural, Math.max(text, header));
     const read = Math.max(min, Math.min(natural, Math.max(Math.ceil(lead + text + trail), header)));
     const full = Math.max(read, Math.ceil(lead + text + trail));
-    return { id: column.id, kind: column.kind, natural, min, read, full, floor, utility: column.utility, locked: column.locked };
+    return {
+      id: column.id,
+      kind: column.kind,
+      natural,
+      min,
+      read,
+      full,
+      floor,
+      utility: column.utility,
+      locked: column.locked,
+    };
   });
 }

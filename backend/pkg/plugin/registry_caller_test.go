@@ -41,15 +41,31 @@ func TestRemoteRegistryReceiptPrivacy(t *testing.T) {
 }
 
 func TestRemoteCannotInstallLocalArchives(t *testing.T) {
-	wrapper := ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return false }}
+	requireNoLocalInstall(t, &ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return false }})
+}
+
+// A host that never set AuthorizePrivateRegistry can tell no caller apart, so every caller is refused what only the person's own window may do.
+func TestAHostWithoutACallerCheckRefusesLocalAccess(t *testing.T) {
+	receipt := plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveRegistry, RegistryName: "Team", RegistryID: "private-source", RegistryURL: "https://registry.example.test"}
+	wrapper := &ServiceWrapper{Mgr: receiptInventory{receipt: receipt}}
+	requireNoLocalInstall(t, wrapper)
+	ctx := t.Context()
+	_, err := wrapper.ResolveInterruptedInstall(ctx, "windward", true)
+	require.ErrorIs(t, err, errPersonOnly)
+	_, err = wrapper.ListKeptPluginFiles(ctx)
+	require.ErrorIs(t, err, errPersonOnly)
+	require.ErrorIs(t, wrapper.DeleteKeptPluginFiles(ctx, "windward"), errPersonOnly)
+	require.Equal(t, plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveRegistry}, wrapper.ListPlugins(ctx)[0].ArchiveProvenance)
+}
+
+func requireNoLocalInstall(t *testing.T, wrapper *ServiceWrapper) {
+	t.Helper()
 	ctx := t.Context()
 	_, err := wrapper.InstallDevPluginFromPath(ctx, "path")
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	_, err = wrapper.InstallPluginFromPath(ctx, "path")
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	_, err = wrapper.InstallFromPathPrompt(ctx)
-	require.ErrorIs(t, err, errLocalInstallOnly)
-	_, err = wrapper.InstallInDevMode(ctx)
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	_, err = wrapper.PickNewLocalPlugin(ctx)
 	require.ErrorIs(t, err, errLocalInstallOnly)
@@ -60,26 +76,18 @@ func TestRemoteCannotInstallLocalArchives(t *testing.T) {
 	}
 }
 
-// The old UI's build tells no caller apart, and a window's page names no path there either: its page uses the host's dialog.
-func TestAWindowCannotNameAPathToInstallInTheOldBuild(t *testing.T) {
-	var wrapper ServiceWrapper
-	_, err := wrapper.InstallPluginFromPath(t.Context(), "path")
-	require.ErrorIs(t, err, errPathInstall)
-	_, err = wrapper.InstallDevPluginFromPath(t.Context(), "path")
-	require.ErrorIs(t, err, errPathInstall)
-}
-
-// A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give.
+// A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give. A host that never set AuthorizeLocalInstall has no such tool.
 func TestAWindowCannotNameAPathToInstall(t *testing.T) {
-	wrapper := ServiceWrapper{
-		AuthorizePrivateRegistry: func(context.Context) bool { return true },
-		AuthorizeLocalInstall:    func(context.Context) bool { return false },
+	for name, tool := range map[string]func(context.Context) bool{"not a tool": func(context.Context) bool { return false }, "no tool check": nil} {
+		t.Run(name, func(t *testing.T) {
+			wrapper := ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return true }, AuthorizeLocalInstall: tool}
+			ctx := t.Context()
+			_, err := wrapper.InstallPluginFromPath(ctx, "path")
+			require.ErrorIs(t, err, errPathInstall)
+			_, err = wrapper.InstallDevPluginFromPath(ctx, "path")
+			require.ErrorIs(t, err, errPathInstall)
+			_, err = wrapper.LoadPlugin(ctx, "windward", &LoadPluginOptions{DevModePath: "local-path"})
+			require.ErrorIs(t, err, errPathInstall)
+		})
 	}
-	ctx := t.Context()
-	_, err := wrapper.InstallPluginFromPath(ctx, "path")
-	require.ErrorIs(t, err, errPathInstall)
-	_, err = wrapper.InstallDevPluginFromPath(ctx, "path")
-	require.ErrorIs(t, err, errPathInstall)
-	_, err = wrapper.LoadPlugin(ctx, "windward", &LoadPluginOptions{DevModePath: "local-path"})
-	require.ErrorIs(t, err, errPathInstall)
 }

@@ -24,7 +24,12 @@ const SHARES = [Number.EPSILON, ...Array.from({ length: 100 }, (_, index) => (in
 
 // The card itself can own docked leaves. Neither those leaves nor the originals behind a fold own a visible card.
 function isCard(node: GraphSceneNode): node is Card {
-  return node.form === 'card' && node.state === 'present' && node.box !== undefined && node.members === undefined;
+  return (
+    node.form === 'card' &&
+    node.state === 'present' &&
+    node.box !== undefined &&
+    node.members === undefined
+  );
 }
 
 /** One watch for the canvas, not one per card. The camera can change without a React commit. */
@@ -48,7 +53,13 @@ function observe(element: HTMLElement, painted: RefObject<GraphViewport>, report
   };
 
   const sample = () => {
-    if (closed || !exposed || size === undefined || owner.hidden || owner.visibilityState === 'hidden') {
+    if (
+      closed ||
+      !exposed ||
+      size === undefined ||
+      owner.hidden ||
+      owner.visibilityState === 'hidden'
+    ) {
       release();
       return;
     }
@@ -63,7 +74,12 @@ function observe(element: HTMLElement, painted: RefObject<GraphViewport>, report
     let next: string[] | undefined;
     let count = 0;
     for (const { id, box } of cards) {
-      if (x + k * box.x1 <= left || x + k * box.x0 >= right || y + k * box.y1 <= top || y + k * box.y0 >= bottom) {
+      if (
+        x + k * box.x1 <= left ||
+        x + k * box.x0 >= right ||
+        y + k * box.y1 <= top ||
+        y + k * box.y0 >= bottom
+      ) {
         continue;
       }
 
@@ -88,17 +104,25 @@ function observe(element: HTMLElement, painted: RefObject<GraphViewport>, report
   };
 
   const intersection = supported
-    ? new IntersectionObserver((entries) => {
-      const entry = entries.at(-1)!;
-      exposed = entry.isIntersecting && entry.intersectionRatio > 0;
-      clip = undefined;
-      if (exposed && entry.intersectionRatio < 1) {
-        const { boundingClientRect: box, intersectionRect: visible } = entry;
-        clip = { x0: visible.left - box.left, y0: visible.top - box.top, x1: visible.right - box.left, y1: visible.bottom - box.top };
-      }
+    ? new IntersectionObserver(
+        (entries) => {
+          const entry = entries.at(-1)!;
+          exposed = entry.isIntersecting && entry.intersectionRatio > 0;
+          clip = undefined;
+          if (exposed && entry.intersectionRatio < 1) {
+            const { boundingClientRect: box, intersectionRect: visible } = entry;
+            clip = {
+              x0: visible.left - box.left,
+              y0: visible.top - box.top,
+              x1: visible.right - box.left,
+              y1: visible.bottom - box.top,
+            };
+          }
 
-      sample();
-    }, { threshold: SHARES })
+          sample();
+        },
+        { threshold: SHARES },
+      )
     : undefined;
   intersection?.observe(element);
   owner.addEventListener('visibilitychange', sample);

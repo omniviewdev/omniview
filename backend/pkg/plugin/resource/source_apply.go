@@ -614,7 +614,7 @@ func (m sourceMember) retainedHeaderBytes() int {
 }
 
 func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {
-	record, err := materializeSourceRecord(member)
+	record, err := materializeSourceRecord(member, nil)
 	if err != nil {
 		return resourcev2.SourceObservation{}, err
 	}
@@ -624,8 +624,8 @@ func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation,
 	}, nil
 }
 
-func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, error) {
-	body, err := decodeSourceBody(member)
+func materializeSourceRecord(member sourceMember, mask sourceFieldMask) (resourcev2.SourceRecord, error) {
+	body, err := decodeSourceBody(member, mask)
 	if err != nil {
 		return resourcev2.SourceRecord{}, err
 	}
@@ -637,12 +637,6 @@ func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, erro
 		Representation: h.representation,
 		Coverage:       coverage, SourceRevision: copySourceToken(h.sourceRevision),
 	}, nil
-}
-
-// sourceFramePreflight accounts for the whole frame before tracker admission.
-func sourceFramePreflight(frame resourcev2.SourceFrame) error {
-	_, err := sourceFrameTransientEstimate(frame, maxSourceSessionBytes)
-	return err
 }
 
 func sourceFrameTransientEstimate(frame resourcev2.SourceFrame, limit int) (int, error) {

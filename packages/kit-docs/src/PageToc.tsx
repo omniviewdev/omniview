@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-export type TocItem = { id: string; label: string; children?: readonly { id: string; label: string }[] };
+export type TocItem = {
+  id: string;
+  label: string;
+  children?: readonly { id: string; label: string }[];
+};
 
 /** How far below the top of the window a section starts to be the one that is being read: under the header, and a little more than where a link puts it (64 px), so that the last sections count when the page ends before they reach the top. */
 const READING_LINE = 120;
@@ -22,7 +26,8 @@ function useScrollSpy(ids: readonly string[]): string | undefined {
         if (element.getBoundingClientRect().top > READING_LINE) break;
         current = id;
       }
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) current = order.at(-1);
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2)
+        current = order.at(-1);
       setActive(current);
     }
     const schedule = () => {
@@ -48,7 +53,9 @@ function useScrollSpy(ids: readonly string[]): string | undefined {
 /** The sections of the page, and the examples under the one that holds them while it is the one being read. The one being read is marked and kept in view. */
 export function PageToc({ items }: { items: readonly TocItem[] }) {
   const list = useRef<HTMLElement>(null);
-  const active = useScrollSpy(items.flatMap(({ id, children }) => [id, ...(children ?? []).map((child) => child.id)]));
+  const active = useScrollSpy(
+    items.flatMap(({ id, children }) => [id, ...(children ?? []).map((child) => child.id)]),
+  );
 
   useEffect(() => {
     // Scroll the list, and only the list: the page is where the reader is.
@@ -71,11 +78,20 @@ export function PageToc({ items }: { items: readonly TocItem[] }) {
             const within = active === id || children?.some((child) => child.id === active);
             return (
               <li key={id}>
-                <a href={`#${id}`} aria-current={active === id ? 'location' : undefined}>{label}</a>
+                <a href={`#${id}`} aria-current={active === id ? 'location' : undefined}>
+                  {label}
+                </a>
                 {within && children && children.length > 0 && (
                   <ul role="list">
                     {children.map((child) => (
-                      <li key={child.id}><a href={`#${child.id}`} aria-current={active === child.id ? 'location' : undefined}>{child.label}</a></li>
+                      <li key={child.id}>
+                        <a
+                          href={`#${child.id}`}
+                          aria-current={active === child.id ? 'location' : undefined}
+                        >
+                          {child.label}
+                        </a>
+                      </li>
                     ))}
                   </ul>
                 )}

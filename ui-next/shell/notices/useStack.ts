@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type FocusEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import { focusPage } from '../panel/focus';
 import { createHolds, type HoldStore } from './holds';
 
@@ -9,13 +17,18 @@ import { createHolds, type HoldStore } from './holds';
 /** The toast a node is in. */
 const TOAST = '[data-notices-part="toast"]';
 
-const inToast = (node: EventTarget | null): boolean => node instanceof Element && node.closest(TOAST) !== null;
+const inToast = (node: EventTarget | null): boolean =>
+  node instanceof Element && node.closest(TOAST) !== null;
 
 /** Where the focus is in the stack: the control that has it, and the one it came from when it entered. Kept only while it is there. */
 type Trail = { readonly element: Element; readonly origin: HTMLElement | null };
 
 /** An element the focus can be given back to: still in the document, and not the body, which is where the focus is when nothing has it. */
-const usable = (node: EventTarget | null): node is HTMLElement => node instanceof HTMLElement && node.isConnected && node !== document.body && node !== document.documentElement;
+const usable = (node: EventTarget | null): node is HTMLElement =>
+  node instanceof HTMLElement &&
+  node.isConnected &&
+  node !== document.body &&
+  node !== document.documentElement;
 
 export type StackEvents = {
   readonly onPointerOver: (event: PointerEvent<HTMLElement>) => void;
@@ -27,7 +40,8 @@ export type StackEvents = {
 };
 
 /** What the mock's `rescueFocus` takes for a control to land on (shell-notify.js:961). */
-const FOCUSABLE = 'button:not([disabled]), a[href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
+const FOCUSABLE =
+  'button:not([disabled]), a[href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
 
 /**
  * The mock's fallback for a focus that has nowhere to go back to (`rescueFocus`, shell-notify.js:963, after "a dismissed toast that held focus: focus goes to the nearest toast, else back to where it was before it entered the
@@ -37,7 +51,11 @@ function nearestControl(from: Element): HTMLElement | null {
   let before: HTMLElement | null = null;
   let after: HTMLElement | null = null;
   for (const candidate of document.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    if (from.contains(candidate) || candidate.closest('[inert],[hidden]') !== null || candidate.getClientRects().length === 0) {
+    if (
+      from.contains(candidate) ||
+      candidate.closest('[inert],[hidden]') !== null ||
+      candidate.getClientRects().length === 0
+    ) {
       continue;
     }
 
@@ -73,14 +91,21 @@ function giveBackTo(origin: HTMLElement | null, from: Element): void {
 }
 
 /** The focus is on nothing: the body, where the browser leaves it when the element that had it is removed. */
-const adrift = (): boolean => document.activeElement === null || document.activeElement === document.body || document.activeElement === document.documentElement;
+const adrift = (): boolean =>
+  document.activeElement === null ||
+  document.activeElement === document.body ||
+  document.activeElement === document.documentElement;
 
 /**
  * The handlers of the layer (`layer` is its element), and what it does after every draw (`toasts` is how many it drew): the holds are asked whether their cause still stands, and a focus that was in a toast that is
  * gone goes back to where it was (`giveBackTo`: only a focus that is adrift, on the body, is given back; one that is somewhere, the user put there). `giveBack` does the same for a stack that is hidden with the focus in it.
  * Leaving the window lets go of every hold.
  */
-export function useStack(layer: RefObject<HTMLElement | null>, store: HoldStore, toasts: number): StackEvents {
+export function useStack(
+  layer: RefObject<HTMLElement | null>,
+  store: HoldStore,
+  toasts: number,
+): StackEvents {
   const holds = useMemo(() => createHolds(store), [store]);
   const trail = useRef<Trail | null>(null);
 
@@ -93,7 +118,10 @@ export function useStack(layer: RefObject<HTMLElement | null>, store: HoldStore,
 
   useLayoutEffect(() => {
     const element = layer.current;
-    holds.settle({ toasts, focus: element?.contains(document.activeElement) === true }, () => element?.matches(':hover') === true);
+    holds.settle(
+      { toasts, focus: element?.contains(document.activeElement) === true },
+      () => element?.matches(':hover') === true,
+    );
     const gone = trail.current;
     if (gone !== null && !gone.element.isConnected) {
       trail.current = null;
@@ -127,7 +155,10 @@ export function useStack(layer: RefObject<HTMLElement | null>, store: HoldStore,
       holds.focusIn();
       const from = event.relatedTarget;
       const entering = !(from instanceof Node && event.currentTarget.contains(from));
-      trail.current = { element: event.target, origin: entering ? (usable(from) ? from : null) : (trail.current?.origin ?? null) };
+      trail.current = {
+        element: event.target,
+        origin: entering ? (usable(from) ? from : null) : (trail.current?.origin ?? null),
+      };
     },
     onBlur: (event) => {
       const to = event.relatedTarget;

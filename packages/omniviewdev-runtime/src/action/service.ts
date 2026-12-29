@@ -8,7 +8,18 @@ import type { ActionAnswer, Approval, DeleteBatchResult } from './hostTypes';
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
 export function invokeAction<T>(
-  method: 'List' | 'ListPinned' | 'ListHost' | 'Get' | 'Run' | 'RunAsking' | 'RunApproved' | 'Preview' | 'Access' | 'Attach' | 'Cancel',
+  method:
+    | 'List'
+    | 'ListPinned'
+    | 'ListHost'
+    | 'Get'
+    | 'Run'
+    | 'RunAsking'
+    | 'RunApproved'
+    | 'Preview'
+    | 'Access'
+    | 'Attach'
+    | 'Cancel',
   ...args: unknown[]
 ): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
@@ -47,23 +58,37 @@ export function runAction<Lane extends keyof RunResults>(
   /** With `approval`: hears what ran in the raw Wails reaction, before the promise settles. */
   ran?: (answer: RunResults[Lane]) => void,
 ): CancellablePromise<RunResults[Lane]> {
-  return approval === undefined ? invokeAction('Run', pluginID, lane, encoded) : approvedRun(approval, ran, pluginID, lane, encoded);
+  return approval === undefined
+    ? invokeAction('Run', pluginID, lane, encoded)
+    : approvedRun(approval, ran, pluginID, lane, encoded);
 }
 
 /** Nothing ran: the person saw the question and did not say yes. */
-const declined = () => Object.assign(new Error('The request was not approved.'), {
-  type: ErrorTypes.ACTION_DECLINED, code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.', recovery: 'none', notDispatched: true,
-});
+const declined = () =>
+  Object.assign(new Error('The request was not approved.'), {
+    type: ErrorTypes.ACTION_DECLINED,
+    code: 'DECLINED',
+    title: 'Declined',
+    status: 499,
+    detail: 'The request was not approved.',
+    recovery: 'none',
+    notDispatched: true,
+  });
 
 function approvedRun<T>(
-  { ask, reviewed }: Approval, ran: ((answer: T) => void) | undefined, ...request: [pluginID: string, lane: string, encoded: string]
+  { ask, reviewed }: Approval,
+  ran: ((answer: T) => void) | undefined,
+  ...request: [pluginID: string, lane: string, encoded: string]
 ): CancellablePromise<T> {
   type Answer = T & { readonly question?: Parameters<Approval['ask']>[0] | null };
   let running: CancellablePromise<Answer>;
   let cancelled = false;
   const send = (question: string | undefined) => {
     // `RunAsking` says that this window draws a question; a caller of `Run` is never answered with one.
-    running = question === undefined ? invokeAction<Answer>('RunAsking', ...request) : invokeAction<Answer>('RunApproved', ...request, question);
+    running =
+      question === undefined
+        ? invokeAction<Answer>('RunAsking', ...request)
+        : invokeAction<Answer>('RunApproved', ...request, question);
     return running.then((answer) => {
       if (!answer.question) {
         ran?.(answer);
@@ -93,19 +118,26 @@ function approvedRun<T>(
     return answer;
   };
 
-  return new CancellablePromise<T>((resolve, reject) => {
-    void settle().then(resolve, reject);
-  }, async (cause) => {
-    cancelled = true;
-    await running.cancel(cause);
-  });
+  return new CancellablePromise<T>(
+    (resolve, reject) => {
+      void settle().then(resolve, reject);
+    },
+    async (cause) => {
+      cancelled = true;
+      await running.cancel(cause);
+    },
+  );
 }
 
 export type ActionReceiptObserver = (record: ActivityRecord) => void;
 
 /** Observe admission in the raw Wails reaction, before the projected promise settles. */
 export function runRecordedAction(
-  pluginID: string, lane: 'tracked' | 'bulk' | 'retry', encoded: string, observe?: ActionReceiptObserver, approval?: Approval,
+  pluginID: string,
+  lane: 'tracked' | 'bulk' | 'retry',
+  encoded: string,
+  observe?: ActionReceiptObserver,
+  approval?: Approval,
 ): CancellablePromise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
   const admitted = ({ record }: { readonly record: ActivityRecord }) => {

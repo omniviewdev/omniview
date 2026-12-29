@@ -6,5 +6,14 @@ import { useSettings } from './context';
  */
 export function Gear() {
   const control = useSettings();
-  return <TopRowButton part="settings" label="Settings" icon="settings" command="host.settings.open" opens={control.mode === 'sheet' ? 'dialog' : undefined} onPress={control.open} />;
+  return (
+    <TopRowButton
+      part="settings"
+      label="Settings"
+      icon="settings"
+      command="host.settings.open"
+      opens={control.mode === 'sheet' ? 'dialog' : undefined}
+      onPress={control.open}
+    />
+  );
 }

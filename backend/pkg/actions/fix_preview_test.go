@@ -27,6 +27,16 @@ type fixProvider struct {
 	run    func(context.Context, resourcev2.ActionRequest)
 	// fail is what a write answers.
 	fail error
+	// denies names the objects that the provider says may not be written.
+	denies map[string]bool
+}
+
+func (p *fixProvider) ActionAccess(_ context.Context, request resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
+	state, reason := resourcev2.AccessAllowed, ""
+	if p.denies[request.Reference.Address.ID] {
+		state, reason = resourcev2.AccessDenied, "Not for you."
+	}
+	return []resourcev2.ActionAccess{{Action: request.Actions[0], State: state, Reason: reason}}, nil
 }
 
 func (p *fixProvider) PreviewActionPrepared(ctx context.Context, input resourcev2.ActionRequest, _ resourcev2.ResourceType) (sdkaction.Preview, error) {

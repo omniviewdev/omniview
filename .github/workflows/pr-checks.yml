@@ -13,9 +13,9 @@ permissions:
   pull-requests: read
 
 env:
-  GO_VERSION: "1.27"
-  NODE_VERSION: "26.13.0"
-  GOWORK: "off"
+  GO_VERSION: '1.27'
+  NODE_VERSION: '26.13.0'
+  GOWORK: 'off'
 
 # Every job has a timeout of about twice its measured p90 (N24, docs/ui-next/status/N24-U1.md) and never under 5 minutes, except the aggregating `UI checks`:
 # a stalled download ends a job in minutes, not after GitHub's default of 6 hours.
@@ -110,7 +110,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.13.0"
+          node-version: '26.13.0'
 
       - name: Check the failed-test summary
         run: node --test scripts/go-test-failures.test.mjs
@@ -119,7 +119,7 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - uses: ./.github/actions/host-go
@@ -251,8 +251,8 @@ jobs:
             --new=false --new-from-rev= --new-from-merge-base=
             --path-prefix=
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
 
       # The telemetry registry is valid and telemetry/gen matches it; telemetrylint fails only on findings not in telemetry/telemetrylint.baseline. Reproduce: `task check:telemetry`.
       - name: Telemetry registry and lint
@@ -293,7 +293,7 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - uses: ./.github/actions/host-go
@@ -338,7 +338,7 @@ jobs:
         run: node scripts/vitest-failures.mjs "Runtime contract=$RUNNER_TEMP/vitest-runtime.json"
 
   # Produce one exact set of packages for the build and every test shard. The
-  # editor chunks and regenerated plugin shims are required even in jsdom.
+  # editor chunks are required even in jsdom.
   ui-packages:
     name: UI workspace packages
     needs: changes
@@ -357,7 +357,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install Task
@@ -383,7 +383,7 @@ jobs:
       - name: Build the workspace packages
         run: |
           task packages
-          tar -cf "$RUNNER_TEMP/workspace.tar" packages/*/dist packages/omniviewdev-vite-plugin/shims
+          tar -cf "$RUNNER_TEMP/workspace.tar" packages/*/dist
       - uses: actions/upload-artifact@v4
         with:
           name: ui-workspace
@@ -413,7 +413,7 @@ jobs:
         run: pnpm exec vitest list --staticParse=false ui-next/plugins/host/PluginHost.test.tsx ui-next/graph/view/GraphPage.test.tsx ui-next/shell/credentials-page/CredentialsPage.test.tsx > /dev/null
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
-          OMNIVIEW_ACTION_BASELINE: "0"
+          OMNIVIEW_ACTION_BASELINE: '0'
 
   ui-build:
     name: UI build, lint and contracts
@@ -423,13 +423,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The format check compares with the base of the pull request (scripts/ci/format-check.mjs).
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
       - name: Install Task
         uses: arduino/setup-task@v2
@@ -455,7 +458,7 @@ jobs:
 
       # The build, and the guards that read its output.
       - name: Test shared view lint rules
-        run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
+        run: node --test packages/omniviewdev-vite-plugin/oxlint/*.test.mjs scripts/ui-audit/*.test.mjs
 
       # Windows paths are written into the inputs, so this holds the Vite plugin to them on Linux.
       - name: Test the Vite plugin's path comparisons
@@ -489,15 +492,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: task check:ui-typecheck
 
-      # Only file-local checks can reuse results across commits. Typed Oxlint runs in full.
-      - name: Restore UI syntax lint cache
-        if: ${{ !cancelled() }}
-        uses: actions/cache@v4
-        with:
-          path: node_modules/.cache/ui-lint
-          key: ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-
       - name: Lint
         if: ${{ !cancelled() }}
         run: task check:ui-lint
@@ -538,7 +532,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
       - name: Get pnpm store directory
         id: pnpm-cache
@@ -575,7 +569,7 @@ jobs:
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
           # Run deterministic action counts without the nightly timing probes.
-          OMNIVIEW_ACTION_BASELINE: "0"
+          OMNIVIEW_ACTION_BASELINE: '0'
 
       - name: Name the failed vitest tests in the job summary
         if: always()

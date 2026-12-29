@@ -6,9 +6,13 @@ import { describe, expect, it } from 'vitest';
 // The model is pure TypeScript: no React, no DOM, no other tree. A model that imports a framework cannot be run in a worker, in a plain test, or by another UI.
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
+// The formatter wraps a long import: the tests read each on one line.
+const namedImportsOnOneLine = (text: string) =>
+  text.replace(/^import \{([^}]*)\}/gm, (_, names: string) => `import { ${names.split(',').map((name) => name.trim()).filter(Boolean).join(', ')} }`);
+
 const sources = readdirSync(directory)
   .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
-  .map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }));
+  .map((name) => ({ name, text: namedImportsOnOneLine(readFileSync(path.join(directory, name), 'utf8')) }));
 
 const imports = (text: string) => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
 

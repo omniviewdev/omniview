@@ -35,7 +35,12 @@ test('sends one app.startup record: the time origin as epoch ms and each mark af
   assert.equal(h.sent.length, 0, 'the first rAF runs before that frame paints');
   h.env.frame(16); // 1532
   assert.deepEqual(h.sent, [
-    { kind: 'startup', name: 'app.startup', timeOriginMs: 1_700_000_000_000, marks: { 'js.main.start': 40, 'js.first.commit': 1200, ui_interactive: 1532 } },
+    {
+      kind: 'startup',
+      name: 'app.startup',
+      timeOriginMs: 1_700_000_000_000,
+      marks: { 'js.main.start': 40, 'js.first.commit': 1200, ui_interactive: 1532 },
+    },
   ]);
   // The wall clock of a mark is the origin plus its offset.
   assert.equal(h.sent[0].timeOriginMs + h.sent[0].marks.ui_interactive, h.time.now());
@@ -147,9 +152,14 @@ test('a switch to off while waiting for the frame cancels it', () => {
 test('a record that is ready before the telemetry is connected goes once it is', () => {
   const time = new FakeTime();
   const env = new FakeEnv(time);
-  const startup = new PageStartup({ timeOrigin: time.origin, now: () => env.now(), raf: (cb) => env.raf(cb), cancelRaf: (id) => {
-    env.cancelRaf(id);
-  } });
+  const startup = new PageStartup({
+    timeOrigin: time.origin,
+    now: () => env.now(),
+    raf: (cb) => env.raf(cb),
+    cancelRaf: (id) => {
+      env.cancelRaf(id);
+    },
+  });
   startup.setLevel('local');
   startup.settled();
   env.frame(16);
@@ -173,17 +183,23 @@ test('through the page telemetry: the record follows the host level and goes in 
   const ingested: string[] = [];
   let answer!: (state: unknown) => void;
   const levels: string[] = [];
-  const startup = new PageStartup({ timeOrigin: time.origin, now: () => env.now(), raf: (cb) => env.raf(cb), cancelRaf: (id) => {
-    env.cancelRaf(id);
-  } });
+  const startup = new PageStartup({
+    timeOrigin: time.origin,
+    now: () => env.now(),
+    raf: (cb) => env.raf(cb),
+    cancelRaf: (id) => {
+      env.cancelRaf(id);
+    },
+  });
   booted = bootUiTelemetry({
     ingest: async (payload) => {
       ingested.push(payload);
     },
     levels: {
-      read: async () => new Promise((resolve) => {
-        answer = resolve;
-      }),
+      read: async () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
       subscribe: () => () => undefined,
     },
     onLevel: (level) => {
@@ -205,7 +221,11 @@ test('through the page telemetry: the record follows the host level and goes in 
   env.frame(16);
   env.frame(16);
   await tick();
-  const records = ingested.flatMap((payload) => (JSON.parse(payload) as { records: Array<{ kind: string; name: string; marks?: unknown }> }).records);
+  const records = ingested.flatMap(
+    (payload) =>
+      (JSON.parse(payload) as { records: Array<{ kind: string; name: string; marks?: unknown }> })
+        .records,
+  );
   const startups = records.filter((r) => r.kind === 'startup');
   assert.equal(startups.length, 1, 'flushed without waiting for the interval');
   assert.equal(startups[0].name, 'app.startup');
@@ -223,7 +243,12 @@ test('the page telemetry drops a startup record at off', async () => {
     install: { env, clock: time, timers: time, fetchHost: { fetch: () => undefined } },
   });
   await tick();
-  booted.telemetry.startup({ kind: 'startup', name: 'app.startup', timeOriginMs: time.origin, marks: { ui_interactive: 1 } });
+  booted.telemetry.startup({
+    kind: 'startup',
+    name: 'app.startup',
+    timeOriginMs: time.origin,
+    marks: { ui_interactive: 1 },
+  });
   await booted.telemetry.flush();
   assert.deepEqual(ingested, []);
   assert.equal(time.pendingTimers(), 0);

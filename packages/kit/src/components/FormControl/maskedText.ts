@@ -21,7 +21,12 @@ const isHigh = (code: number) => code >= 0xd800 && code < 0xdc00;
 const isLow = (code: number) => code >= 0xdc00 && code < 0xe000;
 
 /** `secret` with [from, to) replaced by `text`, where neither end splits a surrogate pair. Returns the new secret and where the caret goes. */
-export function replaceRange(secret: string, from: number, to: number, text: string): { readonly secret: string; readonly caret: number } {
+export function replaceRange(
+  secret: string,
+  from: number,
+  to: number,
+  text: string,
+): { readonly secret: string; readonly caret: number } {
   let start = Math.max(0, Math.min(from, secret.length));
   let end = Math.max(start, Math.min(to, secret.length));
   if (start > 0 && isLow(secret.charCodeAt(start)) && isHigh(secret.charCodeAt(start - 1))) {
@@ -41,7 +46,12 @@ const space = (text: string, index: number) => /\s/.test(text.charAt(index));
  * The range a deletion takes out of `secret` for the `inputType` of a `beforeinput` event, from the selection [start, end]: the selection when there is
  * one, else a unit, a word or a line on the side the type names. `undefined` for a type that deletes nothing here.
  */
-export function deletionRange(secret: string, start: number, end: number, inputType: string): readonly [number, number] | undefined {
+export function deletionRange(
+  secret: string,
+  start: number,
+  end: number,
+  inputType: string,
+): readonly [number, number] | undefined {
   if (start !== end) {
     return [start, end];
   }

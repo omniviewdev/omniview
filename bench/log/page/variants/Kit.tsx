@@ -9,10 +9,15 @@ import type { Probe } from '../harness';
 
 export const probe: Probe = {
   scroller: () => document.querySelector<HTMLElement>('#stage [role="grid"]'),
-  headerHeight: () => document.querySelector('#stage [role="row"][aria-rowindex="1"]')?.getBoundingClientRect().height ?? 0,
+  headerHeight: () =>
+    document.querySelector('#stage [role="row"][aria-rowindex="1"]')?.getBoundingClientRect()
+      .height ?? 0,
   input: () => document.querySelector<HTMLInputElement>('#stage input[type="search"]'),
   lane: () => document.querySelector<HTMLElement>('#stage [data-ov-lane]'),
-  following: () => (document.querySelector('#stage [aria-label="Session status"]')?.textContent ?? '').includes('Following'),
+  following: () =>
+    (document.querySelector('#stage [aria-label="Session status"]')?.textContent ?? '').includes(
+      'Following',
+    ),
 };
 
 /** No source is hidden: one set, so that the view is handed the same value on every render. */
@@ -38,7 +43,17 @@ function Hosted({ feed, wrap }: { readonly feed: LogFeed; readonly wrap: boolean
   );
 }
 
-export default function KitVariant({ feed, toolbar, host, wrap }: { readonly feed: LogFeed; readonly toolbar: boolean; readonly host: boolean; readonly wrap: boolean }) {
+export default function KitVariant({
+  feed,
+  toolbar,
+  host,
+  wrap,
+}: {
+  readonly feed: LogFeed;
+  readonly toolbar: boolean;
+  readonly host: boolean;
+  readonly wrap: boolean;
+}) {
   return (
     <ThemeProvider>
       {host ? (

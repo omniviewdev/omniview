@@ -29,7 +29,8 @@ type Command = {
  */
 export function useCommand({ busy, disabledReason, onClick }: CommandInput): Command {
   const reasonId = useId();
-  const reason = disabledReason !== undefined && disabledReason.trim() !== '' ? disabledReason : undefined;
+  const reason =
+    disabledReason !== undefined && disabledReason.trim() !== '' ? disabledReason : undefined;
   const loader = usePendingVisible(busy === true, { delayMs: LOADER_DELAY_MS, minVisibleMs: 0 });
 
   return {

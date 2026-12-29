@@ -3,7 +3,15 @@ export { createPaletteStore, seedChips } from './store';
 export type { PaletteOptions, PaletteStore, SeedInput } from './store';
 export { createPaletteSaver } from './saver';
 export type { PaletteSaverOptions, Saver } from './saver';
-export { MIGRATIONS, contextOf, recentOf, record, restoreRecents, routeKey, serialiseRecents } from './recents';
+export {
+  MIGRATIONS,
+  contextOf,
+  recentOf,
+  record,
+  restoreRecents,
+  routeKey,
+  serialiseRecents,
+} from './recents';
 export type { RestoreRecentsOptions, RestoreRecentsResult } from './recents';
 export { rank } from './rank';
 export type { Hit, RankSource, Ranked } from './rank';

@@ -22,7 +22,15 @@ export type ProblemPanelProps = {
 };
 
 /** A problem of a source in a box of its tone: a title, a sentence, what to do, and the facts held back. A failure with no facts inside another part is a `Notice`. */
-export function ProblemPanel({ tone = 'error', name, title, children, actions, facts, live }: ProblemPanelProps) {
+export function ProblemPanel({
+  tone = 'error',
+  name,
+  title,
+  children,
+  actions,
+  facts,
+  live,
+}: ProblemPanelProps) {
   return (
     <div className={styles.root} data-ov-tone={tone} role={live}>
       <StatusMark role={tone === 'error' ? 'error' : 'attention'} />
@@ -35,7 +43,9 @@ export function ProblemPanel({ tone = 'error', name, title, children, actions, f
           )}
           {title}
         </strong>
-        {children === undefined || children === '' ? null : <span className={styles.line}>{children}</span>}
+        {children === undefined || children === '' ? null : (
+          <span className={styles.line}>{children}</span>
+        )}
         {facts === undefined || facts.length === 0 ? null : (
           <Disclosure title="Details" level={4}>
             <KeyValue

@@ -60,11 +60,19 @@ export type ModuleGraph = {
 };
 
 const REQUIRE = /\brequire\(\s*(["'])([^"'\n]+)\1\s*\)/g;
-const isRelative = (specifier: string): boolean => specifier.startsWith('.') || specifier.startsWith('/');
+const isRelative = (specifier: string): boolean =>
+  specifier.startsWith('.') || specifier.startsWith('/');
 
-function importsOf(file: string, text: string): { readonly specifiers: string[]; readonly files: string[]; readonly types: string[] } {
+function importsOf(
+  file: string,
+  text: string,
+): { readonly specifiers: string[]; readonly files: string[]; readonly types: string[] } {
   if (file.endsWith('.cjs')) {
-    return { specifiers: [...text.matchAll(REQUIRE)].map((match) => match[2] ?? ''), files: [], types: [] };
+    return {
+      specifiers: [...text.matchAll(REQUIRE)].map((match) => match[2] ?? ''),
+      files: [],
+      types: [],
+    };
   }
 
   const info = ts.preProcessFile(text, true, true);
@@ -84,10 +92,13 @@ const EXECUTABLE = ['.js', '.mjs', '.cjs'];
 function resolveRelative(specifier: string, file: string): string | undefined {
   if (EXECUTABLE.includes(path.extname(file))) {
     const base = path.resolve(path.dirname(file), specifier);
-    return [base, ...EXECUTABLE.map((extension) => `${base}${extension}`)].find((candidate) => EXECUTABLE.includes(path.extname(candidate)) && existsSync(candidate));
+    return [base, ...EXECUTABLE.map((extension) => `${base}${extension}`)].find(
+      (candidate) => EXECUTABLE.includes(path.extname(candidate)) && existsSync(candidate),
+    );
   }
 
-  return ts.resolveModuleName(specifier, file, COMPILER_OPTIONS, ts.sys).resolvedModule?.resolvedFileName;
+  return ts.resolveModuleName(specifier, file, COMPILER_OPTIONS, ts.sys).resolvedModule
+    ?.resolvedFileName;
 }
 
 /** Follows every relative import from `entry` (a `.ts`, `.tsx`, `.d.ts`, `.js` or `.cjs` file) and collects the bare ones. */
@@ -127,7 +138,11 @@ export function crawl(entry: string): ModuleGraph {
   return {
     entry: root,
     files: [root, ...[...files].filter((file) => file !== root).sort()],
-    bare: new Map([...bare].sort(([a], [b]) => (a < b ? -1 : 1)).map(([specifier, from]) => [specifier, [...from].sort()])),
+    bare: new Map(
+      [...bare]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([specifier, from]) => [specifier, [...from].sort()]),
+    ),
     unresolved,
   };
 }
@@ -144,12 +159,19 @@ export function violations(graph: ModuleGraph, allowed: readonly string[], base:
     if (isOldUiSpecifier(specifier)) {
       found.push(`a previous UI library is reachable: "${specifier}" is imported by ${where}`);
     } else if (!allowed.includes(specifier)) {
-      found.push(`"${specifier}" is imported by ${where} and is not on the list the entry may import (${allowed.join(', ')})`);
+      found.push(
+        `"${specifier}" is imported by ${where} and is not on the list the entry may import (${allowed.join(', ')})`,
+      );
     }
   }
 
   for (const entry of graph.unresolved) {
-    found.push(`an import did not resolve: ${entry.split(' -> ').map((part, index) => (index === 0 ? rel(part) : part)).join(' -> ')}`);
+    found.push(
+      `an import did not resolve: ${entry
+        .split(' -> ')
+        .map((part, index) => (index === 0 ? rel(part) : part))
+        .join(' -> ')}`,
+    );
   }
 
   return found;

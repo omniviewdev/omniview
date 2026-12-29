@@ -6,14 +6,38 @@ import { realClock, realTimers } from './types';
 import { inEnum, UI_SURFACES, METRIC, ATTR, type MetricDef } from './registry';
 import { ContextManager, IdGenerator, ratioSampler, type RandomBytes } from './traceContext';
 import { MetricAggregator } from './metrics';
-import { wrapBindings, wrapCallByID, type BindingAllowList, type BindingTracerOptions, type Classified } from './bindingTracer';
-import { createRequestScopeTransport, type FetchHost, type TraceTransport, type RequestScopeTransport } from './traceTransport';
+import {
+  wrapBindings,
+  wrapCallByID,
+  type BindingAllowList,
+  type BindingTracerOptions,
+  type Classified,
+} from './bindingTracer';
+import {
+  createRequestScopeTransport,
+  type FetchHost,
+  type TraceTransport,
+  type RequestScopeTransport,
+} from './traceTransport';
 import { FrameSampler } from './frameSampler';
 import { InteractionLatency } from './interactionLatency';
-import { boundaryReporter, createErrorReporter, installGlobalErrorHandlers, type BoundaryScope, type ErrorReport } from './errorCapture';
+import {
+  boundaryReporter,
+  createErrorReporter,
+  installGlobalErrorHandlers,
+  type BoundaryScope,
+  type ErrorReport,
+} from './errorCapture';
 import { recordQueryFailure } from './queryFailure';
 import { Batcher, type IngestFn } from './batcher';
-import { adaptRuntimeSpans, createPluginTelemetryFactory, type PluginRate, type PluginTelemetry, type PluginTelemetryManifest, type RuntimeSpanRecorder } from './pluginAttribution';
+import {
+  adaptRuntimeSpans,
+  createPluginTelemetryFactory,
+  type PluginRate,
+  type PluginTelemetry,
+  type PluginTelemetryManifest,
+  type RuntimeSpanRecorder,
+} from './pluginAttribution';
 import { browserEnv, type PageEnv } from './env';
 
 export type InstallOptions<B extends Record<string, unknown>> = {
@@ -52,7 +76,12 @@ export type InstallOptions<B extends Record<string, unknown>> = {
   readonly onError?: (report: ErrorReport) => void;
   /** Services not wrapped. Default: the telemetry and diagnostics bindings themselves. */
   readonly exclude?: readonly string[];
-  readonly batcher?: { flushIntervalMs?: number; maxQueueCount?: number; maxQueueBytes?: number; maxBatchBytes?: number };
+  readonly batcher?: {
+    flushIntervalMs?: number;
+    maxQueueCount?: number;
+    maxQueueBytes?: number;
+    maxBatchBytes?: number;
+  };
 };
 
 export type UiTelemetry<B extends Record<string, unknown>> = {
@@ -64,19 +93,28 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
   /** Told by the runtime's seal each time something tries to clear or replace the sealed recorder; counted in `stats().recorderAttempts`. */
   recorderAttempt(attempt: 'replace' | 'clear'): void;
   /** React boundary hook: `onError={telemetry.boundary({ source: 'placement', pluginId })}`. */
-  boundary(scope?: BoundaryScope): (error: unknown, info?: { componentStack?: string | null }) => void;
+  boundary(
+    scope?: BoundaryScope,
+  ): (error: unknown, info?: { componentStack?: string | null }) => void;
   /** The QueryClient's `QueryCache({ onError })`: counts `omniview.ui.query.failure` by error class and key category; never the key or the message. */
   queryFailure(error: unknown, queryKey: readonly unknown[] | undefined): void;
   /**
    * Wraps Wails' `Call.ByID` (the one function every generated binding calls) with the same tracer options as `bindings`.
    * `names` is the generated methodID → "Service.Method" table (tools/genBindingNames.ts). INTEGRATION.md §1.
    */
-  traceCallByID(byID: (methodID: number, ...args: unknown[]) => unknown, names: Readonly<Record<number, string>>): (methodID: number, ...args: unknown[]) => unknown;
+  traceCallByID(
+    byID: (methodID: number, ...args: unknown[]) => unknown,
+    names: Readonly<Record<number, string>>,
+  ): (methodID: number, ...args: unknown[]) => unknown;
   /**
    * For the module loader only: the telemetry of one load of a plugin's page, from the `telemetry.ui` block of its manifest. A later call for the same plugin
    * (its page loaded again) supersedes the handle, which records nothing more.
    */
-  forPlugin(pluginId: string, manifest?: PluginTelemetryManifest | null, rate?: PluginRate): PluginTelemetry;
+  forPlugin(
+    pluginId: string,
+    manifest?: PluginTelemetryManifest | null,
+    rate?: PluginRate,
+  ): PluginTelemetry;
   /** The window's startup marks (startup.ts), once per document: queued and flushed at once, so the host's startup join has them, and sent once more if that send fails (`Batcher.pushRetained`). Nothing at `off`. */
   startup(record: StartupRecord): void;
   setLevel(level: ConsentLevel): void;
@@ -85,9 +123,11 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
   stats(): Record<string, unknown>;
 };
 
-export const DEFAULT_EXCLUDE = ['TelemetryClient', 'DiagnosticsClient'] as const;
+export const DEFAULT_EXCLUDE = ['TelemetryClient'] as const;
 
-export function installUiTelemetry<B extends Record<string, unknown>>(opts: InstallOptions<B>): UiTelemetry<B> {
+export function installUiTelemetry<B extends Record<string, unknown>>(
+  opts: InstallOptions<B>,
+): UiTelemetry<B> {
   const env = opts.env ?? browserEnv();
   const clock = opts.clock ?? realClock;
   const timers = opts.timers ?? realTimers;
@@ -140,7 +180,15 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     },
     event(name, attrs, local?: LocalFields, ctx?) {
       if (on()) {
-        batcher.push({ kind: 'event', name, atMs: clock.now(), attrs, local, traceId: ctx?.traceId, spanId: ctx?.spanId });
+        batcher.push({
+          kind: 'event',
+          name,
+          atMs: clock.now(),
+          attrs,
+          local,
+          traceId: ctx?.traceId,
+          spanId: ctx?.spanId,
+        });
       }
     },
   };
@@ -153,12 +201,29 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
   // The fetch interceptor is installed with the collectors, so that at `off` the page's `fetch` is its own.
   const installFetch = (): (() => void) | undefined =>
     transport.name === 'request-scope'
-      ? (transport as RequestScopeTransport).installFetchInterceptor(opts.fetchHost ?? (globalThis as unknown as FetchHost))
+      ? (transport as RequestScopeTransport).installFetchInterceptor(
+          opts.fetchHost ?? (globalThis as unknown as FetchHost),
+        )
       : undefined;
 
   const frames = new FrameSampler({ env, recorder, getSurface, resolvePlugin: opts.resolvePlugin });
-  const interactions = new InteractionLatency({ env, recorder, getSurface, clock, contexts, ids, sample });
-  const errors = createErrorReporter({ recorder, clock, getSurface, contexts, resolvePlugin: opts.resolvePlugin, onReport: opts.onError });
+  const interactions = new InteractionLatency({
+    env,
+    recorder,
+    getSurface,
+    clock,
+    contexts,
+    ids,
+    sample,
+  });
+  const errors = createErrorReporter({
+    recorder,
+    clock,
+    getSurface,
+    contexts,
+    resolvePlugin: opts.resolvePlugin,
+    onReport: opts.onError,
+  });
 
   let droppedSeen = 0;
   batcher = new Batcher({
@@ -171,7 +236,9 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
       frames.drainSelf();
       const dropped = batcher.stats().dropped;
       if (dropped > droppedSeen) {
-        agg.count(METRIC.TELEMETRY_DROPPED, dropped - droppedSeen, { [ATTR.TELEMETRY_REASON]: 'queue_full' });
+        agg.count(METRIC.TELEMETRY_DROPPED, dropped - droppedSeen, {
+          [ATTR.TELEMETRY_REASON]: 'queue_full',
+        });
         droppedSeen = dropped;
       }
 
@@ -194,7 +261,10 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
     exclude: opts.exclude ?? DEFAULT_EXCLUDE,
   };
   // With no bindings given (ui-next traces at `Call.ByID` instead), `bindings` is an empty object.
-  const bindings: B = opts.bindings === undefined ? (Object.freeze({}) as B) : wrapBindings(opts.bindings, recorder, tracerOptions);
+  const bindings: B =
+    opts.bindings === undefined
+      ? (Object.freeze({}) as B)
+      : wrapBindings(opts.bindings, recorder, tracerOptions);
 
   const plugins = createPluginTelemetryFactory({
     recorder,
@@ -209,7 +279,12 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
   });
 
   const runtimeRecorder = adaptRuntimeSpans({
-    recorder, contexts, ids, enabled: on, currentPlugin: opts.currentPlugin, tracer: tracerOptions,
+    recorder,
+    contexts,
+    ids,
+    enabled: on,
+    currentPlugin: opts.currentPlugin,
+    tracer: tracerOptions,
     sourceTelemetryKind: opts.sourceTelemetryKind,
     retainInteraction: (parent) => {
       interactions.retainOnError(parent);
@@ -226,11 +301,16 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
 
     frames.start();
     interactions.start();
-    detachers = [installGlobalErrorHandlers(env, errors), batcher.attach(env), () => {
-      frames.stop();
-    }, () => {
-      interactions.stop();
-    }];
+    detachers = [
+      installGlobalErrorHandlers(env, errors),
+      batcher.attach(env),
+      () => {
+        frames.stop();
+      },
+      () => {
+        interactions.stop();
+      },
+    ];
     const uninstallFetch = installFetch();
     if (uninstallFetch) {
       detachers.push(uninstallFetch);
@@ -315,7 +395,10 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
       interactions: interactions.stats(),
       errors: errors.stats(),
       recorderAttempts: { ...recorderAttempts },
-      transport: transport.name === 'request-scope' ? (transport as RequestScopeTransport).stats() : transport.name,
+      transport:
+        transport.name === 'request-scope'
+          ? (transport as RequestScopeTransport).stats()
+          : transport.name,
     }),
   };
 }
@@ -325,5 +408,9 @@ export * from './registry';
 export { ContextManager, IdGenerator, formatTraceparent, parseTraceparent } from './traceContext';
 export { wrapBindings, classifyBindingError } from './bindingTracer';
 export type { BoundaryScope, ErrorReport } from './errorCapture';
-export { createRequestScopeTransport, createSetNextTransport, createTrailingArgTransport } from './traceTransport';
+export {
+  createRequestScopeTransport,
+  createSetNextTransport,
+  createTrailingArgTransport,
+} from './traceTransport';
 export { scrubMessage } from './scrub';

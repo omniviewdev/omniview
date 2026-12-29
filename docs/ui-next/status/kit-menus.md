@@ -29,7 +29,7 @@ A menu offers commands, even when one command toggles a setting or changes a fil
 
 ## Verification and limits
 
-[Implementation PR #678](https://github.com/omniviewdev/omniview/pull/678) · [design plan](kit-menu-plan.md) · [seven WebKit screenshots and raw benchmark samples](kit-menu-evidence/).
+[Implementation PR #678](https://github.com/omniviewdev/omniview/pull/678) · [seven WebKit screenshots and raw benchmark samples](kit-menu-evidence/).
 
 Across 20,000 synthetic records, WebKit and Chromium each mounted 24–36 rows at 1440 × 900 and 1280 × 800. The page held 27 global listeners at rest. Each opening resolved one record, added 12 elements and four global listeners, and removed them on close. Triggers had no direct listeners.
 

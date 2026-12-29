@@ -51,7 +51,12 @@ export function IdentityCell({ name, to, lead, marks, detail, ...rest }: Identit
         <div className={styles.nameLine}>
           {to === undefined ? text : <Link to={to}>{text}</Link>}
           {marks?.map((mark) => (
-            <span key={mark.label} {...dataAttributes(tip(mark.label))} className={styles.mark} data-ov-part="mark">
+            <span
+              key={mark.label}
+              {...dataAttributes(tip(mark.label))}
+              className={styles.mark}
+              data-ov-part="mark"
+            >
               <Icon name={mark.icon} size={12} />
               <span className={styles.label}>{mark.label}</span>
             </span>

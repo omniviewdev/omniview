@@ -1,4 +1,11 @@
-import type { diffRecords, formatUnit, isSeverity, isStatusRole, justBefore, parseInstant } from '@omniviewdev/kit';
+import type {
+  diffRecords,
+  formatUnit,
+  isSeverity,
+  isStatusRole,
+  justBefore,
+  parseInstant,
+} from '@omniviewdev/kit';
 
 // The functions of the kit that the helpers of this folder call. The helpers do not import them: this package imports nothing of the kit at run time, because the kit carries a stylesheet, and `@omniviewdev/runtime/api` is what the stable build loads and a plugin's test
 // run imports (`scripts/ui-flavour.test.mjs`, `scripts/check-ui-v2.ts`). The caller hands them over, as it hands over its words: a window and a plugin both have the kit, so each passes the kit's own functions, including `isStatusRole` for live status and `formatUnit` for a scene that draws numeric chips.

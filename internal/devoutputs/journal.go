@@ -169,7 +169,7 @@ func applied(expected, before, after snapshot) snapshot {
 }
 
 func Prepare(ctx context.Context, w devcontract.ResolvedWorkspace, consumer string, kind Producer) (*Stage, error) {
-	if kind != Distribution && kind != Bindings && kind != Shims {
+	if kind != Distribution && kind != Bindings && kind != Shims && kind != YAMLWorker {
 		return nil, errors.New("producer is not a staged repository output")
 	}
 	s, scopeErr := newScope(w)
@@ -229,6 +229,9 @@ func Prepare(ctx context.Context, w devcontract.ResolvedWorkspace, consumer stri
 func stageSpec(entry *outputEntry) specification {
 	spec := entry.Spec
 	spec.Target = entry.Pending.Directory
+	if entry.Spec.Mode == fileKindName {
+		spec.Target = filepath.Join(spec.Target, filepath.Base(entry.Spec.Target))
+	}
 	return spec
 }
 func checkStage(entry *outputEntry) error {
@@ -312,6 +315,12 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 			if err = captureStage(ctx, entry, false); err != nil {
 				return err
 			}
+			if entry.Spec.Mode == fileKindName && len(entry.Pending.After) != 1 {
+				return errors.New("producer did not create its selected output file")
+			}
+			if entry.Spec.Mode == fileKindName && len(entry.Pending.Container) != 2 {
+				return errors.New("single-file producer wrote additional paths")
+			}
 		}
 		// Persist every exact after-image before the first rename.
 		for _, stage := range stages {
@@ -376,7 +385,11 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 			}
 			p.setState(operation.backedUp())
 		case publishCapturedStage:
-			if err = os.Rename(p.Directory, entry.Spec.Target); err != nil {
+			source := p.Directory
+			if entry.Spec.Mode == fileKindName {
+				source = filepath.Join(source, filepath.Base(entry.Spec.Target))
+			}
+			if err = os.Rename(source, entry.Spec.Target); err != nil {
 				return err
 			}
 			p.setState(operation.published())
@@ -392,7 +405,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 					return err
 				}
 			}
-			if operation == removeOutput {
+			if entry.Spec.Mode == fileKindName || operation == removeOutput {
 				if err = retireStage(ctx, entry); err != nil {
 					return err
 				}

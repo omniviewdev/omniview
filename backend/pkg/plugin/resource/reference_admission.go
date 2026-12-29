@@ -83,7 +83,11 @@ func (c *controller) renewed(
 	now := systemOf(admission.catalog, reference.Address.Type)
 	if was.System.ID != "" && now.ID != "" && was.System.Scheme == now.Scheme && was.System.ID != now.ID {
 		c.noteReplaced(pluginID, route.Connection, resourcev2.NewError(scopeCodeResetRequired, ""))
-		return reference, connectionMoved()
+		if c.targetMoved(pluginID, route.Connection) {
+			return reference, connectionMoved()
+		}
+		// One that is not started has no notice, so nobody could answer those words. Its next check finds the other system.
+		return reference, resourcev2.NewError(scopeCodeResetRequired, "The connection reaches another system.")
 	}
 	reference.Address.Authority = admission.authority
 	return reference, checkAncillaryReference(admission.catalog, admission.authority, reference.Address.Type, &reference)

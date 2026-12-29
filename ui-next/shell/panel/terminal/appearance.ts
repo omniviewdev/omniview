@@ -6,22 +6,53 @@ import { canonicalFontFamily, type TerminalPreferences } from './preferences';
 // the text size, is one read of about two dozen computed styles, applied to the emulator that is there.
 
 /** The colours of the 16 of the palette, in the order an emulator numbers them. */
-export const PALETTE_ROLES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const;
+export const PALETTE_ROLES = [
+  'black',
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'white',
+  'brightBlack',
+  'brightRed',
+  'brightGreen',
+  'brightYellow',
+  'brightBlue',
+  'brightMagenta',
+  'brightCyan',
+  'brightWhite',
+] as const;
 
 /** Every swatch the body renders: the screen's own colours, then the palette. */
-export const SWATCH_ROLES = ['background', 'foreground', 'cursor', 'cursorAccent', 'selection', 'selectionInactive', ...PALETTE_ROLES] as const;
+export const SWATCH_ROLES = [
+  'background',
+  'foreground',
+  'cursor',
+  'cursorAccent',
+  'selection',
+  'selectionInactive',
+  ...PALETTE_ROLES,
+] as const;
 
 /** What a font gets when the engine could not say: the mock's 12 px on an 18 px row. */
 const FALLBACK = Object.freeze({ fontSize: 12, lineHeight: 18 / 12 });
 
-const swatch = (root: ParentNode, role: string): Element | null => root.querySelector(`[data-swatch="${role}"]`);
+const swatch = (root: ParentNode, role: string): Element | null =>
+  root.querySelector(`[data-swatch="${role}"]`);
 
 /** What a canvas context offers of its pixel: all that `normaliseColour` needs, so a test can give its own. */
 export type PixelContext = {
   fillStyle: string | CanvasGradient | CanvasPattern;
   readonly clearRect: (x: number, y: number, width: number, height: number) => void;
   readonly fillRect: (x: number, y: number, width: number, height: number) => void;
-  readonly getImageData: (x: number, y: number, width: number, height: number) => { readonly data: ArrayLike<number> };
+  readonly getImageData: (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ) => { readonly data: ArrayLike<number> };
 };
 
 /** The one pixel the colours that are not `rgb()` are drawn on: made when the first of them is read. */
@@ -66,7 +97,9 @@ export function normaliseColour(value: string, given?: PixelContext | null): str
     return value;
   }
 
-  return alpha === 255 ? `rgb(${String(red)}, ${String(green)}, ${String(blue)})` : `rgba(${String(red)}, ${String(green)}, ${String(blue)}, ${String(Math.round((alpha / 255) * 1000) / 1000)})`;
+  return alpha === 255
+    ? `rgb(${String(red)}, ${String(green)}, ${String(blue)})`
+    : `rgba(${String(red)}, ${String(green)}, ${String(blue)}, ${String(Math.round((alpha / 255) * 1000) / 1000)})`;
 }
 
 /** The colour a swatch resolved to, as the emulator reads it (`rgb(…)`). */
@@ -88,14 +121,20 @@ const SCALE_BASE = 12;
  * Reads the look of the screen from the swatches under `root`, and from the person's settings when there are some (`preferences.ts`): the colours are always the theme's. A person's font names come before the theme's face (a name
  * that is not installed falls through to it), their size is scaled by the theme's text scale, their line height is a multiple of that size, and their cursor is the cursor.
  */
-export function readAppearance(root: ParentNode, preferences?: TerminalPreferences): EngineAppearance {
+export function readAppearance(
+  root: ParentNode,
+  preferences?: TerminalPreferences,
+): EngineAppearance {
   const face = swatch(root, 'font');
   const style = face === null ? undefined : getComputedStyle(face);
   const themeSize = pixelsOf(style?.fontSize ?? '') ?? FALLBACK.fontSize;
   const line = pixelsOf(style?.lineHeight ?? '');
   const themeFace = style?.fontFamily ?? 'monospace';
   const names = canonicalFontFamily(preferences?.fontFamily);
-  const fontSize = preferences === undefined ? themeSize : Math.round(((preferences.fontSize * themeSize) / SCALE_BASE) * 100) / 100;
+  const fontSize =
+    preferences === undefined
+      ? themeSize
+      : Math.round(((preferences.fontSize * themeSize) / SCALE_BASE) * 100) / 100;
   return {
     theme: {
       background: colourOf(root, 'background'),
@@ -108,7 +147,12 @@ export function readAppearance(root: ParentNode, preferences?: TerminalPreferenc
     },
     fontFamily: names === '' ? themeFace : `${names}, ${themeFace}`,
     fontSize,
-    lineHeight: preferences === undefined ? (line === undefined ? FALLBACK.lineHeight : line / themeSize) : preferences.lineHeight,
+    lineHeight:
+      preferences === undefined
+        ? line === undefined
+          ? FALLBACK.lineHeight
+          : line / themeSize
+        : preferences.lineHeight,
     cursorStyle: preferences?.cursorStyle ?? 'block',
   };
 }

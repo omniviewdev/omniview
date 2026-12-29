@@ -19,13 +19,17 @@ describe('KindLabel', () => {
         Dir
       </KindLabel>,
     );
-    expect(container.querySelector('[data-ov-part="kind-label"]')?.getAttribute('data-ov-tip')).toBe('Directory');
+    expect(
+      container.querySelector('[data-ov-part="kind-label"]')?.getAttribute('data-ov-tip'),
+    ).toBe('Directory');
     expect(container.querySelector('[data-ov-clip]')).toBeNull();
   });
 
   it('lets a word that a narrow cell cuts be shown whole while it is cut, when it has no name of its own', () => {
     const { container } = render(<KindLabel icon="layers">Shared memory segment</KindLabel>);
-    expect(container.querySelector('[data-ov-part="kind-label"]')?.hasAttribute('data-ov-tip')).toBe(false);
+    expect(
+      container.querySelector('[data-ov-part="kind-label"]')?.hasAttribute('data-ov-tip'),
+    ).toBe(false);
     expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('Shared memory segment');
   });
 

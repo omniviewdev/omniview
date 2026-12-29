@@ -18,7 +18,15 @@ export type Civil = {
   readonly weekday: number;
 };
 
-const WEEKDAY_INDEX: Readonly<Record<string, number>> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const WEEKDAY_INDEX: Readonly<Record<string, number>> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 const abbreviations = new Map<string, Intl.DateTimeFormat>();
@@ -70,7 +78,9 @@ export function resolveZone(mode: TimeZoneMode, timeZone: string | undefined): s
     return 'UTC';
   }
 
-  return timeZone !== undefined && timeZone !== '' && known(timeZone) ? timeZone : environmentZone();
+  return timeZone !== undefined && timeZone !== '' && known(timeZone)
+    ? timeZone
+    : environmentZone();
 }
 
 /** What the wall clock of `timeZone` said at `millis` since the epoch. */
@@ -105,7 +115,8 @@ export function civilOf(millis: number, timeZone: string): Civil {
 }
 
 /** The wall clock as a count of milliseconds, as if it were UTC: the one number a calendar step is done on. */
-export const civilMillis = (civil: Civil): number => Date.UTC(civil.year, civil.month - 1, civil.day, civil.hour, civil.minute, civil.second);
+export const civilMillis = (civil: Civil): number =>
+  Date.UTC(civil.year, civil.month - 1, civil.day, civil.hour, civil.minute, civil.second);
 
 /** How far east of UTC the zone's clock stood at `millis`, in milliseconds (a minus for the Americas). */
 export function offsetAt(millis: number, timeZone: string): number {
@@ -141,5 +152,7 @@ export function zoneAbbreviation(millis: number, timeZone: string): string {
     abbreviations.set(timeZone, found);
   }
 
-  return found.formatToParts(millis).find((part) => part.type === 'timeZoneName')?.value ?? timeZone;
+  return (
+    found.formatToParts(millis).find((part) => part.type === 'timeZoneName')?.value ?? timeZone
+  );
 }

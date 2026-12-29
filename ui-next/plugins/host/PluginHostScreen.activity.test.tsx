@@ -2,7 +2,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../shell/panel/activity';
-import { activityConditions } from './conditions';
+import { activityConditions } from './panel/conditions';
 import { PluginHostScreen } from './PluginHostScreen';
 
 // What the screen's tap hands the feed of the Problems and Operations tools (`ActivityTap`): the records the runtime's activity provider holds AND its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -11,11 +11,19 @@ import { PluginHostScreen } from './PluginHostScreen';
 // not be opened, which say nothing of whether the service can be observed. The provider is the test's here (it holds what the test says and tells every reader when that changes, as the provider's context does), and the host is the
 // component that records the props it was given.
 
-type Held = { readonly records: readonly ActivityRecordLike[]; readonly error: string | undefined; readonly unavailable: string | undefined };
+type Held = {
+  readonly records: readonly ActivityRecordLike[];
+  readonly error: string | undefined;
+  readonly unavailable: string | undefined;
+};
 
 const world = vi.hoisted(() => {
   const listeners = new Set<() => void>();
-  let held: { readonly records: readonly unknown[]; readonly error: string | undefined; readonly unavailable: string | undefined } = { records: [], error: undefined, unavailable: undefined };
+  let held: {
+    readonly records: readonly unknown[];
+    readonly error: string | undefined;
+    readonly unavailable: string | undefined;
+  } = { records: [], error: undefined, unavailable: undefined };
   return {
     /** What the provider holds now. */
     get: () => held,
@@ -25,7 +33,11 @@ const world = vi.hoisted(() => {
         listeners.delete(listener);
       };
     },
-    set: (next: { readonly records: readonly unknown[]; readonly error: string | undefined; readonly unavailable: string | undefined }) => {
+    set: (next: {
+      readonly records: readonly unknown[];
+      readonly error: string | undefined;
+      readonly unavailable: string | undefined;
+    }) => {
       held = next;
       for (const listener of [...listeners]) {
         listener();
@@ -34,7 +46,12 @@ const world = vi.hoisted(() => {
     /** The props the host was given, in order. */
     given: [] as Array<{ readonly activity?: ActivityFeed | undefined }>,
     /** What the inventory says: nothing is installed. */
-    inventory: { plugins: [] as readonly unknown[], roleOwners: [], state: 'ready' as const, retry: () => undefined },
+    inventory: {
+      plugins: [] as readonly unknown[],
+      roleOwners: [],
+      state: 'ready' as const,
+      retry: () => undefined,
+    },
   };
 });
 
@@ -60,15 +77,21 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
   Events: { On: () => () => undefined },
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
+  // oxlint-disable-next-line conventions/naming-convention -- the runtime names its browser call `OpenURL`
   Browser: { OpenURL: vi.fn() },
 }));
 
-const stopRun = vi.hoisted(() => vi.fn(async (_id: string, _question?: string): Promise<unknown> => undefined));
+const stopRun = vi.hoisted(() =>
+  vi.fn(async (_id: string, _question?: string): Promise<unknown> => undefined),
+);
 const askStop = vi.hoisted(() => vi.fn(async (_id: string) => ({ id: 'q-1' })));
-vi.mock('../../../packages/omniviewdev-runtime/src/activity/client', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), askStop, stopRun }));
+vi.mock('../../../packages/omniviewdev-runtime/src/activity/client', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  askStop,
+  stopRun,
+}));
 
-vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
+vi.mock('./window/useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: { readonly activity?: ActivityFeed | undefined }) => {
@@ -117,14 +140,14 @@ async function drawn(held: Held): Promise<ActivityFeed> {
   return feed;
 }
 
-it('stops a run in the way of the host\'s own interface, which reaches the runs of every window', async () => {
+it("stops a run in the way of the host's own interface, which reaches the runs of every window", async () => {
   const feed = await drawn({ records: [], error: undefined, unavailable: undefined });
   expect(await feed.askStop('r-1')).toEqual({ id: 'q-1' });
   await feed.cancel('r-1', 'q-1');
   expect(stopRun).toHaveBeenCalledExactlyOnceWith('r-1', 'q-1');
 });
 
-describe('what the screen\'s tap hands the feed of the tools', () => {
+describe("what the screen's tap hands the feed of the tools", () => {
   it('is the records the provider holds, and no sentence while it can observe the service', async () => {
     const records = [record];
     const feed = await drawn({ records, error: undefined, unavailable: undefined });
@@ -132,7 +155,7 @@ describe('what the screen\'s tap hands the feed of the tools', () => {
     expect(feed.getError()).toBeUndefined();
   });
 
-  it('is the provider\'s `unavailable` when the observation failed, beside the records it holds, which are none: the tools can tell a failed read from an empty one', async () => {
+  it("is the provider's `unavailable` when the observation failed, beside the records it holds, which are none: the tools can tell a failed read from an empty one", async () => {
     const feed = await drawn({ records: [], error: SENTENCE, unavailable: SENTENCE });
     expect(feed.getSnapshot()).toEqual([]);
     expect(feed.getError()).toBe(SENTENCE);
@@ -174,7 +197,7 @@ describe('what the screen\'s tap hands the feed of the tools', () => {
     stop();
   });
 
-  it('goes when the observation recovers, though another failure of the provider is still held: the row of Problems is the observation\'s and nothing else\'s', async () => {
+  it("goes when the observation recovers, though another failure of the provider is still held: the row of Problems is the observation's and nothing else's", async () => {
     const records = [record];
     const feed = await drawn({ records, error: SENTENCE, unavailable: SENTENCE });
     expect(activityConditions(feed.getError(), resolver)).toHaveLength(1);

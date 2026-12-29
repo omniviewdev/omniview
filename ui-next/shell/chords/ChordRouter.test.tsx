@@ -31,18 +31,40 @@ afterEach(() => {
 describe('window chord routing', () => {
   it('adds one keydown listener per phase for all ten routes together, four at most', () => {
     const added: string[] = [];
-    for (const [name, target] of [['window', window], ['document', document]] as const) {
+    for (const [name, target] of [
+      ['window', window],
+      ['document', document],
+    ] as const) {
       const real = target.addEventListener.bind(target);
-      vi.spyOn(target, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
-        if (type === 'keydown') {
-          added.push(`${name}:${options === true || (typeof options === 'object' && options.capture === true) ? 'capture' : 'bubble'}`);
-        }
+      vi.spyOn(target, 'addEventListener').mockImplementation(
+        (
+          type: string,
+          listener: EventListenerOrEventListenerObject,
+          options?: boolean | AddEventListenerOptions,
+        ) => {
+          if (type === 'keydown') {
+            added.push(
+              `${name}:${options === true || (typeof options === 'object' && options.capture === true) ? 'capture' : 'bubble'}`,
+            );
+          }
 
-        real(type, listener, options);
-      });
+          real(type, listener, options);
+        },
+      );
     }
 
-    const routes = ['terminal-clear', 'settings', 'palette', 'slots', 'panel', 'regions', 'tabs', 'settings-window', 'slots-escape', 'actions'] as const;
+    const routes = [
+      'terminal-clear',
+      'settings',
+      'palette',
+      'slots',
+      'panel',
+      'regions',
+      'tabs',
+      'settings-window',
+      'slots-escape',
+      'actions',
+    ] as const;
     const stops = routes.map((route) => registerChordRoute(window, route, () => undefined));
     expect(added.length).toBeLessThanOrEqual(4);
     expect(new Set(added).size).toBe(added.length);
@@ -67,9 +89,13 @@ describe('window chord routing', () => {
     expect(fixture.ids()).toHaveLength(2);
 
     const outside = focusButton();
-    outside.addEventListener('keydown', event => {
-      event.preventDefault(); 
-    }, { once: true });
+    outside.addEventListener(
+      'keydown',
+      (event) => {
+        event.preventDefault();
+      },
+      { once: true },
+    );
     fireEvent.keyDown(outside, close);
     expect(fixture.ids()).toHaveLength(2);
     fireEvent.keyDown(outside, close);
@@ -105,7 +131,7 @@ describe('window chord routing', () => {
     vi.stubGlobal('chrome', { webview: { postMessage: vi.fn() } });
     fixture.store.close();
     renderHook(() => {
-      useTabChords(fixture.store, undefined); 
+      useTabChords(fixture.store, undefined);
     });
     const target = focusButton();
     const reopen = { code: 'KeyT', key: 'T', ctrlKey: true, shiftKey: true };
@@ -118,7 +144,7 @@ describe('window chord routing', () => {
   it('gives Settings shortcut capture and nested dialogs the keyboard before window close', () => {
     const close = vi.fn();
     renderHook(() => {
-      useSettingsWindowChord(close, true); 
+      useSettingsWindowChord(close, true);
     });
     const field = focusButton();
     field.setAttribute('data-shell-chord-capture', '');

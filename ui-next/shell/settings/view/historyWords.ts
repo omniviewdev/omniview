@@ -19,57 +19,79 @@ export const GUIDE = {
     what: 'The host records how the resources of a connection and their relationships change while it is connected, so that you can look back at them.',
     all: 'All: every connection is recorded while it is connected, except the ones you turn off.',
     chosen: 'Chosen: only the connections you turn on are recorded.',
-    access: 'A connection is recorded, and read, only as far as its own access reaches: a kind of resource it cannot read is left out.',
-    notListed: 'Not listed: no plugin lists the connection now. It stays here until you turn it off.',
-    removed: 'Removed connection: the connection was removed, and what it recorded is still in the history. Clear history is in its menu, and the row goes when that history is cleared. Its switch, when it has one, is still on: recording goes on if the connection comes back, until you turn it off.',
-    noAccess: 'No access: recording is on, but the connection can’t read any kind of its resources, so the host records nothing with it.',
-    cannotRecord: 'Can’t record: recording is on, but the host can’t record any kind of the connection, so history can’t start.',
+    access:
+      'A connection is recorded, and read, only as far as its own access reaches: a kind of resource it cannot read is left out.',
+    notListed:
+      'Not listed: no plugin lists the connection now. It stays here until you turn it off.',
+    removed:
+      'Removed connection: the connection was removed, and what it recorded is still in the history. Clear history is in its menu, and the row goes when that history is cleared. Its switch, when it has one, is still on: recording goes on if the connection comes back, until you turn it off.',
+    noAccess:
+      'No access: recording is on, but the connection can’t read any kind of its resources, so the host records nothing with it.',
+    cannotRecord:
+      'Can’t record: recording is on, but the host can’t record any kind of the connection, so history can’t start.',
   },
   recordingNotes: {
     off: 'In Chosen, nothing is recorded until you turn a connection on.',
-    shown: 'Of the kinds it can read it shows everything recorded of them, including what other connections to the same system recorded and what was recorded before its own access began.',
+    shown:
+      'Of the kinds it can read it shows everything recorded of them, including what other connections to the same system recorded and what was recorded before its own access began.',
   },
   older: 'Older details',
   olderRows: {
-    sensitive: 'Sensitive: a plugin can mark a type of resource sensitive. Omniview then records only its identity and relationships, and what it recorded before is listed here.',
-    awaiting: 'Awaiting choice: the older details are still in the history and can be read there. Nothing is removed until you choose.',
-    removing: 'Removing: a little at a time while Omniview runs, and after a restart. Stopping keeps what is not removed yet.',
-    waiting: 'Waiting: the removal begins as soon as no connection to the history records details of the type.',
+    sensitive:
+      'Sensitive: a plugin can mark a type of resource sensitive. Omniview then records only its identity and relationships, and what it recorded before is listed here.',
+    awaiting:
+      'Awaiting choice: the older details are still in the history and can be read there. Nothing is removed until you choose.',
+    removing:
+      'Removing: a little at a time while Omniview runs, and after a restart. Stopping keeps what is not removed yet.',
+    waiting:
+      'Waiting: the removal begins as soon as no connection to the history records details of the type.',
     paused: 'Paused: the removal could not go on. It tries again, and Retry asks at once.',
-    removed: 'Removed: labels and recorded details are gone. Identity, times and relationships stay.',
+    removed:
+      'Removed: labels and recorded details are gone. Identity, times and relationships stay.',
     onDisk: 'Removed, not compacted: the history’s files may still hold them until you compact.',
     kept: 'Kept: the older details stay readable in the history. You can still remove them.',
-    unknown: 'Not known: Omniview cannot tell whether older details exist, because the history was written before it kept a record of how it recorded each type.',
+    unknown:
+      'Not known: Omniview cannot tell whether older details exist, because the history was written before it kept a record of how it recorded each type.',
     shared: 'Same history: a choice here is a choice for the connections shown beside it.',
   },
   clear: 'Clear history',
   clearRows: {
-    clearing: 'Clearing: everything recorded of the history is being deleted, a little at a time. Nothing is read from it, and nothing is recorded into it, until it is done.',
-    paused: 'Clearing paused: the clearing could not go on. It tries again, and Retry asks at once. Once it has failed several times, Stop leaves the history partly deleted.',
-    stopped: 'Partly cleared: the clearing was stopped. What it had deleted stays deleted, and what was left stays in the history.',
-    cleared: 'Cleared: the history holds only what was recorded since. Recording goes on if it is on.',
-    onDisk: 'Cleared, not compacted: the history’s files may still hold what was deleted until you compact.',
-    shared: 'Also clears for: a choice to clear is a choice for the connections the question names, because they have the same history.',
+    clearing:
+      'Clearing: everything recorded of the history is being deleted, a little at a time. Nothing is read from it, and nothing is recorded into it, until it is done.',
+    paused:
+      'Clearing paused: the clearing could not go on. It tries again, and Retry asks at once. Once it has failed several times, Stop leaves the history partly deleted.',
+    stopped:
+      'Partly cleared: the clearing was stopped. What it had deleted stays deleted, and what was left stays in the history.',
+    cleared:
+      'Cleared: the history holds only what was recorded since. Recording goes on if it is on.',
+    onDisk:
+      'Cleared, not compacted: the history’s files may still hold what was deleted until you compact.',
+    shared:
+      'Also clears for: a choice to clear is a choice for the connections the question names, because they have the same history.',
     more: 'More: the small button of a row opens what can be done to its history. Clear history is there.',
     lost: 'Record lost: the host could not read what it had recorded of your choices and moved it aside. Choices about older details and clearings that were under way may have been lost.',
   },
   usage: 'Size limit',
   usageRows: {
-    gauge: 'Size: what a connection’s history uses of its size limit, which is the limit of each connection. Past it, the oldest history of that connection is deleted first.',
+    gauge:
+      'Size: what a connection’s history uses of its size limit, which is the limit of each connection. Past it, the oldest history of that connection is deleted first.',
     kept: 'The days the limit keeps, estimated from how much the history holds over the days it holds. Shown after two days.',
     near: 'Near limit: the connection’s history is over 80% of its limit, or would reach it within 14 days at that rate.',
     at: 'At limit: the oldest history of the connection is being deleted to stay under the limit.',
     over: 'Over limit: what the connection has now is more than its limit, and nothing older is left to delete. Raise the limit.',
-    resources: 'Resources: how many a connection has now, and its share of all that are counted. Read while it is connected.',
+    resources:
+      'Resources: how many a connection has now, and its share of all that are counted. Read while it is connected.',
     since: 'Since: the day the connection’s own history begins.',
     size: 'Connections that read the same cluster or account share one history, and show the same size. Turn a connection off, or clear its history, to free room.',
   },
   disk: 'Free disk space',
   diskRows: {
-    deletes: 'The host deletes history past the days it is kept, a little at a time, and the history deletes the oldest of a connection past its size limit. The room that leaves is reused by what is recorded next.',
+    deletes:
+      'The host deletes history past the days it is kept, a little at a time, and the history deletes the oldest of a connection past its size limit. The room that leaves is reused by what is recorded next.',
   },
   diskNotes: {
-    compact: 'Compacting gives it back to the disk. It needs free disk space of up to twice the size of the history’s file, can take minutes, and pauses recording while it runs.',
+    compact:
+      'Compacting gives it back to the disk. It needs free disk space of up to twice the size of the history’s file, can take minutes, and pauses recording while it runs.',
   },
 } as const;
 
@@ -81,11 +103,13 @@ export const OLDER = {
   sensitive: 'Only identity and relationships are recorded.',
   sensitiveLabel: 'Sensitive',
   unknownLabel: 'Not known',
-  unknown: 'The history may hold older details. Omniview cannot tell: it was written before Omniview kept a record of how it recorded each type.',
+  unknown:
+    'The history may hold older details. Omniview cannot tell: it was written before Omniview kept a record of how it recorded each type.',
   sameHistory: 'Same history',
   sameHistoryDetail: 'A choice here is a choice for these connections too.',
   earlier: 'Earlier history',
-  earlierDetail: 'The older details are in the history this connection used before: it records into another one now.',
+  earlierDetail:
+    'The older details are in the history this connection used before: it records into another one now.',
   removed: 'removed',
   state: {
     awaiting: 'Awaiting choice',
@@ -113,17 +137,21 @@ export const OLDER = {
   /** The detail of a state's mark: what it means, as a tip and as a description. A line is a sentence. */
   awaiting: (before: string): string =>
     `${before === '' ? 'Details recorded earlier' : `Details recorded before ${before}`} are still in the history and can be read there.\nNothing is removed until you choose.`,
-  removing: 'Labels and details of older versions are being removed, a little at a time while Omniview runs and after a restart.\nStopping keeps what is not removed yet readable.',
+  removing:
+    'Labels and details of older versions are being removed, a little at a time while Omniview runs and after a restart.\nStopping keeps what is not removed yet readable.',
   waiting:
     'Nothing has been removed yet. The removal begins as soon as no connection to this history records details of these types, then goes on a little at a time.\nStopping keeps the older details readable.',
-  paused: (failure: GraphHistoryRemovalFailure): string => `${FAILURES[failure]}\nStopping keeps what is not removed yet readable.`,
+  paused: (failure: GraphHistoryRemovalFailure): string =>
+    `${FAILURES[failure]}\nStopping keeps what is not removed yet readable.`,
   done: (on: string, versions: string, compacted: boolean): string =>
     `${on === '' ? '' : `On ${on}, `}${versions} lost their labels and details.\n${compacted ? 'The removed details are gone from the history’s files too.' : 'They may stay in the history’s files until it is compacted.'}`,
   kept: (on: string, partial: string | undefined): string =>
     `You chose${on === '' ? '' : ` on ${on}`} to keep the ${partial === undefined ? '' : 'rest of the '}older labels and details. ${partial === undefined ? 'They stay' : `${partial} The rest stay`} readable in the history.\nYou can still remove them.`,
   /** `5,000 versions already lost their labels and details and stay removed.` */
-  keptPartial: (versions: string, n: number): string => `${versions} already ${n === 1 ? 'lost its' : 'lost their'} labels and details and ${n === 1 ? 'stays' : 'stay'} removed.`,
-  versions: (n: number): string => `${n.toLocaleString('en-US')} ${n === 1 ? 'version' : 'versions'}`,
+  keptPartial: (versions: string, n: number): string =>
+    `${versions} already ${n === 1 ? 'lost its' : 'lost their'} labels and details and ${n === 1 ? 'stays' : 'stay'} removed.`,
+  versions: (n: number): string =>
+    `${n.toLocaleString('en-US')} ${n === 1 ? 'version' : 'versions'}`,
   /** The names of the buttons of a row. */
   remove: 'Remove',
   keep: 'Keep',
@@ -135,7 +163,8 @@ export const OLDER = {
   /** The name of the bar of a removal under way. */
   progress: 'Removing older details',
   /** What a button of a row does and to what, for assistive technology: the same word on every row is told apart by it. */
-  describe: (verb: string, names: string, connection: string): string => `${verb} older details of ${names} of ${connection}`,
+  describe: (verb: string, names: string, connection: string): string =>
+    `${verb} older details of ${names} of ${connection}`,
 } as const;
 
 const FAILURES: Readonly<Record<GraphHistoryRemovalFailure, string>> = {
@@ -151,7 +180,8 @@ export const OLDER_PROBLEM = {
   retry: { title: 'Not retried' },
   dismiss: 'Dismiss',
   listFailed: 'Can’t list older details',
-  listFailedDetail: 'Whether the history holds details of a type now marked sensitive is not known.',
+  listFailedDetail:
+    'Whether the history holds details of a type now marked sensitive is not known.',
   retryList: 'Retry',
   stale: 'Out of date',
   staleDetail: 'The list could not be refreshed. What is shown may be out of date.',
@@ -218,12 +248,17 @@ export const CLEAR = {
   time: 'When the clearing ended.',
   timeStopped: 'When the clearing was stopped.',
   /** What a button does and to what, for assistive technology: the same word on every row is told apart by it. */
-  describe: (verb: string, connection: string): string => `${verb} the recorded history of ${connection}`,
-  describeStop: (connection: string): string => `Stop clearing the recorded history of ${connection}`,
+  describe: (verb: string, connection: string): string =>
+    `${verb} the recorded history of ${connection}`,
+  describeStop: (connection: string): string =>
+    `Stop clearing the recorded history of ${connection}`,
   /** The detail of a state's mark: what it means, as a tip and as a description. A line is a sentence. */
-  clearing: 'Everything recorded of this history is being deleted, a little at a time while Omniview runs and after a restart.\nNothing is read from it, and nothing is recorded into it, until that is done. Then recording goes on if it is on.',
-  paused: (failure: GraphHistoryRemovalFailure): string => `${CLEAR_FAILURES[failure]}\nNothing is read from the history, or recorded into it, until it is cleared.`,
-  stopping: 'The clearing is being stopped, and the history stays closed until it has been told.\nThen it is read as far as it was cleared, and recording goes on if it is on.',
+  clearing:
+    'Everything recorded of this history is being deleted, a little at a time while Omniview runs and after a restart.\nNothing is read from it, and nothing is recorded into it, until that is done. Then recording goes on if it is on.',
+  paused: (failure: GraphHistoryRemovalFailure): string =>
+    `${CLEAR_FAILURES[failure]}\nNothing is read from the history, or recorded into it, until it is cleared.`,
+  stopping:
+    'The clearing is being stopped, and the history stays closed until it has been told.\nThen it is read as far as it was cleared, and recording goes on if it is on.',
   stopped: (on: string, records: string, compacted: boolean): string =>
     `${on === '' ? '' : `On ${on}, `}the clearing was stopped with ${records} deleted from the history. What was left stays in the history.\n${compacted ? 'What was deleted is gone from the history’s files too.' : 'What was deleted may stay in the history’s files until it is compacted.'}`,
   done: (on: string, records: string, compacted: boolean): string =>
@@ -234,7 +269,8 @@ export const CLEAR = {
     confirm: 'Clear',
     message: 'Deletes everything recorded in this history: resources, relationships and coverage.',
     /** The connection has more than one history: the dialog says how many. */
-    many: (histories: number): string => `Deletes everything recorded in these ${String(histories)} histories: resources, relationships and coverage.`,
+    many: (histories: number): string =>
+      `Deletes everything recorded in these ${String(histories)} histories: resources, relationships and coverage.`,
     cannotUndo: 'This cannot be undone.',
   },
   stopDialog: {
@@ -247,7 +283,8 @@ export const CLEAR = {
   /** The mark of the Recorded connections section when the host could not read its record: the tip says when, and what may be gone. */
   lost: {
     label: 'Record lost',
-    detail: (on: string): string => `${on === '' ? 'The' : `On ${on}, the`} host could not read what it had recorded of your choices, and moved it aside.\nChoices about older details and clearings that were under way may have been lost.`,
+    detail: (on: string): string =>
+      `${on === '' ? 'The' : `On ${on}, the`} host could not read what it had recorded of your choices, and moved it aside.\nChoices about older details and clearings that were under way may have been lost.`,
   },
 } as const;
 
@@ -271,15 +308,18 @@ export const CONNECTIONS = {
   notListed: 'Not listed',
   notListedDetail: 'No plugin lists this connection now. It can be turned off here.',
   removed: 'Removed',
-  removedDetail: 'The connection was removed. What it recorded is still in the history, and Clear history is in its menu. When its switch is on, it records again if the connection comes back.',
+  removedDetail:
+    'The connection was removed. What it recorded is still in the history, and Clear history is in its menu. When its switch is on, it records again if the connection comes back.',
   /** A recorded connection that records nothing, worded as the Graph page words its state: its own access reads no kind of it, or the host cannot record the kinds it reads. The word is drawn; the sentence is a tip and a description. */
   noAccess: {
     word: 'No access',
-    detail: 'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it.',
+    detail:
+      'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it.',
   },
   cannotRecord: {
     word: 'Can’t record',
-    detail: 'Recording is on, but the host can’t record any kind of this connection, so history can’t start.',
+    detail:
+      'Recording is on, but the host can’t record any kind of this connection, so history can’t start.',
   },
   saveFailed: 'Not saved',
   saveFailedFallback: 'The recorded connections could not be saved.',
@@ -288,7 +328,8 @@ export const CONNECTIONS = {
   historyOff: 'History is off. Turn on Enabled, above, to choose what is recorded.',
   groupOf: (plugin: string): string => `Connections of ${plugin}`,
   toggle: (name: string): string => `Record history of ${name}`,
-  toggleUnlisted: (connection: string, plugin: string): string => `Record history of ${connection} of ${plugin}`,
+  toggleUnlisted: (connection: string, plugin: string): string =>
+    `Record history of ${connection} of ${plugin}`,
   unlistedGroup: 'Recorded connections no plugin lists',
   removedGroup: 'Removed connections',
 } as const;
@@ -329,10 +370,13 @@ export const COMPACTION = {
   noFileDetail: 'The history has no file yet, so there is nothing to compact.',
   nothing: 'Nothing to compact',
   /** What the two numbers are. */
-  numbers: (file: string, needed: string): string => `The history’s file is ${file}.\nCompacting needs free disk space of up to twice that, ${needed}, and can take minutes: recording pauses while it runs.`,
-  unreadFile: 'The size of the history’s file could not be read.\nCompacting needs free disk space of up to twice that, and can take minutes: recording pauses while it runs.',
+  numbers: (file: string, needed: string): string =>
+    `The history’s file is ${file}.\nCompacting needs free disk space of up to twice that, ${needed}, and can take minutes: recording pauses while it runs.`,
+  unreadFile:
+    'The size of the history’s file could not be read.\nCompacting needs free disk space of up to twice that, and can take minutes: recording pauses while it runs.',
   unknownFree: 'How much is free on the disk that holds the history is not known.',
-  short: (free: string, needed: string): string => `Only ${free} is free on the disk that holds the history, and compacting may need up to ${needed}.`,
+  short: (free: string, needed: string): string =>
+    `Only ${free} is free on the disk that holds the history, and compacting may need up to ${needed}.`,
   notEnough: 'Not enough room',
   running: 'Compacting',
   runningDetail: 'The history is being compacted.',

@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { restoreFocus } from '../../shared/restoreFocus';
@@ -11,7 +19,12 @@ import styles from './Popover.module.css';
 /** The widths of the panel: compact (146 px, a 120 px picture), narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
 export type PopoverWidth = 'compact' | 'narrow' | 'standard' | 'wide';
 
-const WIDTHS: Readonly<Record<PopoverWidth, number>> = { compact: 146, narrow: 280, standard: 360, wide: 480 };
+const WIDTHS: Readonly<Record<PopoverWidth, number>> = {
+  compact: 146,
+  narrow: 280,
+  standard: 360,
+  wide: 480,
+};
 
 export type PopoverProps = {
   /** Names the trigger and the panel: a name, not a sentence ("Profiling"). It is what a screen reader says of the trigger, whose face is for the eye. */
@@ -41,7 +54,20 @@ export type PopoverProps = {
  * @category Overlays
  * @icon message-square
  */
-export function Popover({ label, description, face, width = 'standard', align = 'start', busy, iconOnly, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
+export function Popover({
+  label,
+  description,
+  face,
+  width = 'standard',
+  align = 'start',
+  busy,
+  iconOnly,
+  children,
+  open: controlled,
+  defaultOpen,
+  onOpenChange,
+  ...rest
+}: PopoverProps) {
   const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const trigger = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
@@ -68,7 +94,9 @@ export function Popover({ label, description, face, width = 'standard', align = 
   return (
     <>
       <button
-        {...dataAttributes(description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) })}
+        {...dataAttributes(
+          description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) },
+        )}
         ref={trigger}
         type="button"
         tabIndex={0}
@@ -103,7 +131,14 @@ export function Popover({ label, description, face, width = 'standard', align = 
         </span>
       )}
       {open ? (
-        <PopoverPanel id={bodyId} label={label} anchor={trigger} width={WIDTHS[width]} align={align} onClose={close}>
+        <PopoverPanel
+          id={bodyId}
+          label={label}
+          anchor={trigger}
+          width={WIDTHS[width]}
+          align={align}
+          onClose={close}
+        >
           {children}
         </PopoverPanel>
       ) : null}
@@ -146,7 +181,18 @@ export type PopoverPanelProps = {
  * @category Overlays
  * @icon message-square
  */
-export function PopoverPanel({ id, label, anchor, width, align, onClose, focus = true, onPointerEnter, onPointerLeave, children }: PopoverPanelProps) {
+export function PopoverPanel({
+  id,
+  label,
+  anchor,
+  width,
+  align,
+  onClose,
+  focus = true,
+  onPointerEnter,
+  onPointerLeave,
+  children,
+}: PopoverPanelProps) {
   // The place is made again when what the panel holds changes its height: one that opens above its trigger keeps its lower edge on it.
   const [height, setHeight] = useState(0);
   const { popup, placement } = usePopup({
@@ -184,7 +230,12 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
       tabIndex={-1}
       className={styles.panel}
       // The popover API puts the panel in the top layer, above the page that holds its trigger. An engine without it draws a fixed box.
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       data-ov-part="popover"
       data-ov-side={placement?.side}
       data-ov-previewable={onPointerEnter === undefined ? undefined : ''}
@@ -194,7 +245,8 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
         '--_x': placement === undefined ? undefined : `${String(placement.left)}px`,
         '--_y': placement === undefined ? undefined : `${String(placement.top)}px`,
         '--_width': placement === undefined ? undefined : `${String(placement.width)}px`,
-        '--_max': placement?.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`,
+        '--_max':
+          placement?.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`,
       }}
       onKeyDown={(event) => {
         escape(event, true, onClose);

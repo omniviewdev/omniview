@@ -1,6 +1,24 @@
-import { IconButton, RovingGroup, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
+import {
+  IconButton,
+  RovingGroup,
+  menuTrigger,
+  tip,
+  useMenu,
+  type MenuItem,
+} from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
-import { EXPORT_MENU_LABEL, fitTools, LOG_TOOLS_LABEL, menuLabelOf, MORE_LABEL, MORE_MENU_LABEL, tipOf, type LogTool, type LogToolChoice, type LogToolId } from './toolbar';
+import {
+  EXPORT_MENU_LABEL,
+  fitTools,
+  LOG_TOOLS_LABEL,
+  menuLabelOf,
+  MORE_LABEL,
+  MORE_MENU_LABEL,
+  tipOf,
+  type LogTool,
+  type LogToolChoice,
+  type LogToolId,
+} from './toolbar';
 
 type LogToolbarProps = {
   /** The buttons, in the order they stand (`logToolsOf`). */
@@ -37,27 +55,46 @@ export function LogToolbar({ tools, slots = Number.POSITIVE_INFINITY, onPress }:
       },
     }));
 
-  const revision = rest.length === 0 ? undefined : JSON.stringify(rest.map(({ id, label, pressed, disabledReason }) => [id, label, pressed, disabledReason]));
+  const revision =
+    rest.length === 0
+      ? undefined
+      : JSON.stringify(
+          rest.map(({ id, label, pressed, disabledReason }) => [
+            id,
+            label,
+            pressed,
+            disabledReason,
+          ]),
+        );
   const menu = useMenu(
     () =>
       rest.map((tool): MenuItem =>
         tool.choices === undefined
           ? {
-            kind: 'action',
-            id: tool.id,
-            label: menuLabelOf(tool),
-            disabled: tool.disabledReason !== undefined,
-            onSelect: () => {
-              latest.current(tool.id);
+              kind: 'action',
+              id: tool.id,
+              label: menuLabelOf(tool),
+              disabled: tool.disabledReason !== undefined,
+              onSelect: () => {
+                latest.current(tool.id);
+              },
+            }
+          : {
+              kind: 'submenu',
+              id: tool.id,
+              label: menuLabelOf(tool),
+              disabled: tool.disabledReason !== undefined,
+              items: choose(tool),
             },
-          }
-          : { kind: 'submenu', id: tool.id, label: menuLabelOf(tool), disabled: tool.disabledReason !== undefined, items: choose(tool) },
       ),
     revision,
   );
   // The menu of the button that opens one in the column: its choices at the time it opens.
   const chooser = shown.find((tool) => tool.choices !== undefined);
-  const choices = useMenu(() => (chooser === undefined ? [] : choose(chooser)), chooser?.disabledReason);
+  const choices = useMenu(
+    () => (chooser === undefined ? [] : choose(chooser)),
+    chooser?.disabledReason,
+  );
 
   return (
     <RovingGroup label={LOG_TOOLS_LABEL} kind="column" role="toolbar" gap={4} align="center">
@@ -92,7 +129,15 @@ export function LogToolbar({ tools, slots = Number.POSITIVE_INFINITY, onPress }:
         ),
       )}
       {rest.length === 0 ? null : (
-        <IconButton icon="ellipsis" label={MORE_LABEL} variant="ghost" data-log-tool="more" data-ov-menu-label={MORE_MENU_LABEL} {...tip(MORE_LABEL)} {...menuTrigger(menu)} />
+        <IconButton
+          icon="ellipsis"
+          label={MORE_LABEL}
+          variant="ghost"
+          data-log-tool="more"
+          data-ov-menu-label={MORE_MENU_LABEL}
+          {...tip(MORE_LABEL)}
+          {...menuTrigger(menu)}
+        />
       )}
     </RovingGroup>
   );

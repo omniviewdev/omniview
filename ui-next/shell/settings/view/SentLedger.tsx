@@ -7,7 +7,13 @@ import styles from './SentLedger.module.css';
 type SentPayload = { readonly signal: string; readonly time: string; readonly body: unknown };
 
 /** The payloads of one day, by signal. */
-type SentDay = { readonly day: string; readonly signals: ReadonlyArray<{ readonly signal: string; readonly payloads: readonly SentPayload[] }> };
+type SentDay = {
+  readonly day: string;
+  readonly signals: ReadonlyArray<{
+    readonly signal: string;
+    readonly payloads: readonly SentPayload[];
+  }>;
+};
 
 /** Reads the ledger's JSON lines. A line that is not a payload is skipped: the ledger is a file on disk. */
 export function parseSent(text: string): SentPayload[] {
@@ -19,7 +25,15 @@ export function parseSent(text: string): SentPayload[] {
 
     try {
       const value: unknown = JSON.parse(line);
-      if (typeof value === 'object' && value !== null && 'signal' in value && 'time' in value && 'body' in value && typeof value.signal === 'string' && typeof value.time === 'string') {
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'signal' in value &&
+        'time' in value &&
+        'body' in value &&
+        typeof value.signal === 'string' &&
+        typeof value.time === 'string'
+      ) {
         payloads.push({ signal: value.signal, time: value.time, body: value.body });
       }
     } catch {
@@ -42,14 +56,19 @@ export function groupSent(payloads: readonly SentPayload[]): SentDay[] {
 
   return [...days.entries()]
     .toSorted(([a], [b]) => b.localeCompare(a))
-    .map(([day, signals]) => ({ day, signals: [...signals.entries()].map(([signal, items]) => ({ signal, payloads: items })) }));
+    .map(([day, signals]) => ({
+      day,
+      signals: [...signals.entries()].map(([signal, items]) => ({ signal, payloads: items })),
+    }));
 }
 
 function PayloadRow({ payload }: { readonly payload: SentPayload }) {
   const [open, setOpen] = useState(false);
   return (
     <Disclosure title={payload.time.slice(11, 19)} level={4} open={open} onOpenChange={setOpen}>
-      <pre className={styles.json} aria-label="Payload as sent" data-ov-selectable="">{JSON.stringify(payload.body, null, 2)}</pre>
+      <pre className={styles.json} aria-label="Payload as sent" data-ov-selectable="">
+        {JSON.stringify(payload.body, null, 2)}
+      </pre>
     </Disclosure>
   );
 }
@@ -59,18 +78,24 @@ export function SentSheet({ onClose }: { readonly onClose: () => void }) {
   const actions = useContext(PrivacyActionsContext);
   // Each read is an attempt; an answer that belongs to an earlier attempt, or comes after the sheet closed, is dropped.
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState<{ readonly attempt: number; readonly text: string | undefined }>();
+  const [answer, setAnswer] = useState<{
+    readonly attempt: number;
+    readonly text: string | undefined;
+  }>();
   useEffect(() => {
     let live = true;
-    actions.sent().then((text) => {
-      if (live) {
-        setAnswer({ attempt, text });
-      }
-    }, () => {
-      if (live) {
-        setAnswer({ attempt, text: undefined });
-      }
-    });
+    actions.sent().then(
+      (text) => {
+        if (live) {
+          setAnswer({ attempt, text });
+        }
+      },
+      () => {
+        if (live) {
+          setAnswer({ attempt, text: undefined });
+        }
+      },
+    );
     return () => {
       live = false;
     };
@@ -79,20 +104,46 @@ export function SentSheet({ onClose }: { readonly onClose: () => void }) {
   const current = answer?.attempt === attempt ? answer : undefined;
   const days = current?.text === undefined ? [] : groupSent(parseSent(current.text));
   return (
-    <Sheet title="What’s been sent" meta="Everything the last week’s uploads carried, as the server accepted it." size="wide" icon="file-text" onClose={onClose} data-settings-part="sent">
-      {current === undefined ? <LoadingBody label="what has been sent" columns={1} /> : current.text === undefined ? (
-        <ErrorBody title="Couldn’t load what has been sent" onRetry={() => {
-          setAttempt((count) => count + 1);
-        }} />
-      ) : days.length === 0 ? <EmptyState icon="file-text" title="Nothing has been sent" hint="Omniview shares nothing until you choose a level that uploads." compact /> : (
+    <Sheet
+      title="What’s been sent"
+      meta="Everything the last week’s uploads carried, as the server accepted it."
+      size="wide"
+      icon="file-text"
+      onClose={onClose}
+      data-settings-part="sent"
+    >
+      {current === undefined ? (
+        <LoadingBody label="what has been sent" columns={1} />
+      ) : current.text === undefined ? (
+        <ErrorBody
+          title="Couldn’t load what has been sent"
+          onRetry={() => {
+            setAttempt((count) => count + 1);
+          }}
+        />
+      ) : days.length === 0 ? (
+        <EmptyState
+          icon="file-text"
+          title="No diagnostics have been sent"
+          hint="Omniview shares no diagnostics until you choose a level that uploads."
+          compact
+        />
+      ) : (
         <Stack gap={8}>
           {days.map(({ day, signals }) => (
-            <Disclosure key={day} title={day} count={signals.reduce((n, s) => n + s.payloads.length, 0)} defaultOpen={day === days[0]?.day}>
+            <Disclosure
+              key={day}
+              title={day}
+              count={signals.reduce((n, s) => n + s.payloads.length, 0)}
+              defaultOpen={day === days[0]?.day}
+            >
               <Stack gap={4}>
                 {signals.map(({ signal, payloads }) => (
                   <Disclosure key={signal} title={signal} count={payloads.length} level={4}>
                     <Stack gap={4}>
-                      {payloads.map((payload, index) => <PayloadRow key={`${payload.time}-${index}`} payload={payload} />)}
+                      {payloads.map((payload, index) => (
+                        <PayloadRow key={`${payload.time}-${index}`} payload={payload} />
+                      ))}
                     </Stack>
                   </Disclosure>
                 ))}

@@ -2,8 +2,8 @@ import { silentSentence } from '../../../../packages/omniviewdev-runtime/src/con
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StartStatus, StateRecord } from './api';
-import { NAME_MAX } from '../connectionName';
-import { unusedVerbs } from '../homeTesting';
+import { NAME_MAX } from './connectionName';
+import { unusedVerbs } from '../home/homeTesting';
 import { createConnectionsStore, type ConnectionsStore, type ConnectionsStoreOptions, type Hold } from './store';
 import type { ConnectOutcome, ConnectionState } from './types';
 import { DETAIL_MAX } from './words';
@@ -155,6 +155,102 @@ const keys = (world: World): string[] => world.store.getSnapshot().connections.m
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('a list the host refuses while a connection is changing', () => {
+  const CHANGING = envelope({ type: 'omniview:resource/unavailable', title: 'Unavailable', status: 503, code: 'UNAVAILABLE', detail: 'Connection configuration is changing.' });
+
+  it('is asked again by the window itself, and is not said to have failed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    expect(world.store.getSnapshot().failed).toBe(false);
+
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    expect(world.store.getSnapshot().failed).toBe(false);
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('is the only refusal that waits: a plugin that is unavailable for another reason is said to have failed at once', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(NOT_RESPONDING));
+    await flush();
+
+    expect(world.store.getSnapshot().failed).toBe(true);
+    expect(world.timers).toHaveLength(0);
+  });
+
+  it('waits no longer once the list of a later read has landed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const first = watch(world.store.refresh());
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    const later = world.store.changed();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await later;
+    await flush();
+
+    expect(first.isDone()).toBe(true);
+    expect(world.timers.at(-1)?.isCancelled).toBe(true);
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('takes the list of its second ask over that of a read begun before that ask and answered after it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    void world.store.changed();
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[3].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('asks no more once the window has left', async () => {
+    const world = build();
+    const detach = world.store.attach();
+    world.reads[0].reject(wails(CHANGING));
+    await flush();
+    detach();
+    await flush();
+
+    expect(world.timers.at(-1)?.isCancelled).toBe(true);
+    expect(world.reads).toHaveLength(1);
+  });
+
+  it('is said to have failed where the host goes on refusing it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    for (const read of [1, 2, 3, 4]) {
+      world.reads[read].reject(wails(CHANGING));
+      await flush();
+      world.timers.at(-1)?.run();
+      await flush();
+    }
+
+    expect(world.reads).toHaveLength(5);
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, connections: [{ key: 'main' }] });
+  });
 });
 
 describe('a hold the host says ahead of its list', () => {
@@ -501,6 +597,73 @@ describe('connect', () => {
     await flush();
     expect(outcome.value()).toEqual({ status: 'connected' });
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it.each([
+    ['the answer was lost', () => new TypeError('Failed to fetch')],
+    ['the host said that it failed, and another start got through', () => wails(TIMED_OUT)],
+  ])('is connected where the list read after it says so, though %s', async (_name, refusal) => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(refusal());
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('stays cancelled for the person who took it back, though the connection is connected by another start', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(envelope({ code: 'CANCELLED' })));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+  });
+
+  it('keeps the answer of the start while a login is open, though the list says connected', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[1].resolve({ acme: [{ ...record('main', 'Main', 'CONNECTED'), pending: 'login' }] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed' });
+  });
+
+  it('is connected for all that wait, where a login is started over during a start and that answer was lost', async () => {
+    const overs: Array<(error: Error) => void> = [];
+    const world = build({}, {
+      startOver: async () => new Promise((_resolve, reject) => {
+        overs.push(reject);
+      }),
+    });
+    const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
+    await loadedWith(world, { acme: [open] });
+    const first = watch(world.store.connect('acme', 'main'));
+    const second = watch(world.store.startOver('acme', 'main'));
+    expect(overs).toHaveLength(1);
+
+    world.starts[0].reject(new Error('ended for the other'));
+    overs[0](new TypeError('Failed to fetch'));
+    for (let read = 1; read < 6; read += 1) {
+      await flush();
+      world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    }
+
+    await flush();
+
+    expect([first.value(), second.value()]).toEqual([{ status: 'connected' }, { status: 'connected' }]);
   });
 
   it('says that a start connected where the read after it fails, whatever the row said before', async () => {
@@ -1209,7 +1372,7 @@ describe('a loss of health the host found', () => {
     const failing = envelope({ type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' });
     await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' }] });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The provider could not complete the operation.' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'No reason was given.' });
   });
 
   it('answers a start that met a connection the host had lost with what the list says of it', async () => {
@@ -1280,6 +1443,36 @@ describe('a start that no person pressed for', () => {
     await flush();
     expect(world.starts).toHaveLength(1);
     expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+  });
+
+  it('is not started again by a press that waited behind it, where a person cancelled it', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    const pressed = watch(world.store.connect('acme', 'main'));
+    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(0);
+    expect(pressed.value()).toMatchObject({ status: 'failed', cancelled: true });
+    expect(stateOf(world, 'acme', 'main')).toBe('disconnected');
+  });
+
+  it('is gone on after by the press behind it, where it ended because another window started over', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    void world.store.connect('acme', 'main');
+    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'PENDING')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(1);
   });
 
   it('starts nothing on a host that has no plain start', async () => {
@@ -1353,6 +1546,33 @@ describe('a start that needs a sign-in', () => {
 
     expect(world.starts).toHaveLength(1);
     expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason });
+  });
+
+  it('stays cancelled where the list still holds the failure of the attempt before', async () => {
+    const world = build();
+    const before = record('main', 'Main', 'FAILED', NOT_RESPONDING);
+    await loadedWith(world, { acme: [before] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [before] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+  });
+
+  it('says the failure where a cancelled start left the row a new one: the plugin\'s own cancel, or another window that started over and failed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', BROKEN)] });
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'failed', state: expect.any(String), reason: 'The plugin could not open it.' });
   });
 
   it('is not asked of a host that offers no sign-in', async () => {

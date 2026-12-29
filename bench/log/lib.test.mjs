@@ -21,8 +21,14 @@ test('calibrate: a delivered burst gives the scale that makes the requested pixe
 
 test('pointerTarget: the default stage keeps the pointer where the committed runs put it', () => {
   // kit: the list is 1390 x 529 at (50, 64); control: the same list at (50, 25)
-  assert.deepEqual(pointerTarget({ left: 50, top: 64, right: 1440, bottom: 593 }), { x: 750, y: 214 });
-  assert.deepEqual(pointerTarget({ left: 50, top: 25, right: 1440, bottom: 554 }), { x: 750, y: 214 });
+  assert.deepEqual(pointerTarget({ left: 50, top: 64, right: 1440, bottom: 593 }), {
+    x: 750,
+    y: 214,
+  });
+  assert.deepEqual(pointerTarget({ left: 50, top: 25, right: 1440, bottom: 554 }), {
+    x: 750,
+    y: 214,
+  });
 });
 
 test('pointerTarget: a short list gets the pointer inside it', () => {
@@ -33,7 +39,10 @@ test('pointerTarget: a short list gets the pointer inside it', () => {
 });
 
 test('requireWorkload: a stream that stopped short of the requested lines is an error', () => {
-  assert.throws(() => requireWorkload(400_000, 1_000_000, 120), /400,000 of the 1,000,000 lines.*120 s/);
+  assert.throws(
+    () => requireWorkload(400_000, 1_000_000, 120),
+    /400,000 of the 1,000,000 lines.*120 s/,
+  );
   assert.doesNotThrow(() => requireWorkload(1_000_000, 1_000_000, 20));
   assert.doesNotThrow(() => requireWorkload(1_050_000, 1_000_000, 21));
 });

@@ -97,6 +97,30 @@ func TestAScanReadsTheNamesOfAListThatTheHostHolds(t *testing.T) {
 	})
 }
 
+// A held list is read page by page in the order of its keys, which is not the order the host holds its rows in: each
+// name is in one of the pages.
+func TestAScanOfAHeldListOfManyPagesMissesNoName(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, asked := heldScan(t)
+		_, reader := rig.window(t)
+		_, open := rig.scanList(reader, t)
+		more := []string{"m", "e", "k", "d", "h", "f", "l", "g", "j", "i"}
+		for _, name := range more {
+			upserted(open, ofTeam(open.request.Target, "blue", name))
+		}
+		synctest.Wait()
+		inv := rig.ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PageSize: 3})
+		defer inv.Close()
+		window, _ := estateSharedWindow(t, inv)
+		estateTestReport(t, inv, scanned)
+
+		for _, name := range append(more, "a", "b", "c") {
+			require.True(t, estateSharedFinds(t, rig.ctrl, window, name), name)
+		}
+		require.Zero(t, asked.Load())
+	})
+}
+
 func TestAScanThatLosesItsListStartsAgainAtThePlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig, asked := heldScan(t)

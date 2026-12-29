@@ -47,7 +47,15 @@ export type GraphPageView = 'explore' | 'history' | 'query';
 /** The parameters that were present and could not be read. */
 export type IgnoredParam = 'resource' | 'at' | 'depth' | 'view' | 'compare';
 
-export const NO_REQUEST: GraphRequest = Object.freeze({ plugin: '', connection: '', resource: undefined, at: undefined, depth: undefined, compare: undefined, view: 'explore' });
+export const NO_REQUEST: GraphRequest = Object.freeze({
+  plugin: '',
+  connection: '',
+  resource: undefined,
+  at: undefined,
+  depth: undefined,
+  compare: undefined,
+  view: 'explore',
+});
 
 /**
  * The authority a route names a resource by when the resource comes from the history, which records none (a row of a statement's answer). The host issues a connection's authority each time it starts, so a link or a saved tab carries one that is no longer
@@ -57,18 +65,29 @@ export const NO_REQUEST: GraphRequest = Object.freeze({ plugin: '', connection: 
 export const RECORDED_AUTHORITY = 'recorded';
 
 /** The key a request's resource has, `''` for none: what a request is told apart by, and what the resources the finder found are compared with. The host writes the same bytes for the same address (`HostRecord.addressKey`). */
-export const subjectKey = ({ resource }: GraphRequest): string => (resource === undefined ? '' : (addressKey(resource) ?? ''));
+export const subjectKey = ({ resource }: GraphRequest): string =>
+  resource === undefined ? '' : (addressKey(resource) ?? '');
 
 /** The depth a parameter names: a whole number from 1 to 5, as text or as a number. */
 function depthOf(value: Json | undefined): number | undefined {
-  const number = typeof value === 'number' ? value : typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : Number.NaN;
-  return Number.isInteger(number) && number >= MIN_DEPTH && number <= MAX_DEPTH ? number : undefined;
+  const number =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^[0-9]+$/.test(value)
+        ? Number(value)
+        : Number.NaN;
+  return Number.isInteger(number) && number >= MIN_DEPTH && number <= MAX_DEPTH
+    ? number
+    : undefined;
 }
 
 const textOf = (value: Json | undefined): string => (typeof value === 'string' ? value : '');
 
 /** What a route's parameters ask for, and which of them could not be read. */
-export function requestOf(params: Params): { readonly request: GraphRequest; readonly ignored: readonly IgnoredParam[] } {
+export function requestOf(params: Params): {
+  readonly request: GraphRequest;
+  readonly ignored: readonly IgnoredParam[];
+} {
   const ignored: IgnoredParam[] = [];
   const resourceText = textOf(params.resource);
   const resource = resourceText === '' ? undefined : addressOfKey(resourceText);
@@ -88,13 +107,21 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
   }
 
   const viewText = textOf(params.view);
-  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' || viewText === 'query' ? viewText : undefined;
+  const view =
+    viewText === '' || viewText === 'explore'
+      ? 'explore'
+      : viewText === 'history' || viewText === 'query'
+        ? viewText
+        : undefined;
   if (viewText !== '' && view === undefined) {
     ignored.push('view');
   }
 
   const compareText = textOf(params.compare);
-  const compareAt = compareText === 'live' || (compareText !== '' && parseInstant(compareText) !== undefined) ? compareText : undefined;
+  const compareAt =
+    compareText === 'live' || (compareText !== '' && parseInstant(compareText) !== undefined)
+      ? compareText
+      : undefined;
   if (compareText !== '' && compareAt === undefined) {
     ignored.push('compare');
   }
@@ -110,11 +137,27 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
   if (to !== undefined && from === undefined) {
     ignored.push('compare');
     to = undefined;
-  } else if (from !== undefined && to !== undefined && to !== 'live' && (parseInstant(from) ?? 0n) > (parseInstant(to) ?? 0n)) {
+  } else if (
+    from !== undefined &&
+    to !== undefined &&
+    to !== 'live' &&
+    (parseInstant(from) ?? 0n) > (parseInstant(to) ?? 0n)
+  ) {
     [from, to] = [to, from];
   }
 
-  return { request: { plugin: textOf(params.plugin), connection: textOf(params.connection), resource, at: from, depth, compare: to, view: view ?? 'explore' }, ignored };
+  return {
+    request: {
+      plugin: textOf(params.plugin),
+      connection: textOf(params.connection),
+      resource,
+      at: from,
+      depth,
+      compare: to,
+      view: view ?? 'explore',
+    },
+    ignored,
+  };
 }
 
 /** The parameters that say a request: only what is set, so the same request is one route. Every one is text. */
@@ -132,7 +175,13 @@ export function paramsOf(request: GraphRequest): Record<string, string> {
 }
 
 export const sameRequest = (a: GraphRequest, b: GraphRequest): boolean =>
-  a.plugin === b.plugin && a.connection === b.connection && subjectKey(a) === subjectKey(b) && a.at === b.at && a.depth === b.depth && a.compare === b.compare && a.view === b.view;
+  a.plugin === b.plugin &&
+  a.connection === b.connection &&
+  subjectKey(a) === subjectKey(b) &&
+  a.at === b.at &&
+  a.depth === b.depth &&
+  a.compare === b.compare &&
+  a.view === b.view;
 
 /** What the tab says: the page's name, and the resource's when the route names one that the page can read. */
 export function titleOf(route: { readonly params: Params }): string {

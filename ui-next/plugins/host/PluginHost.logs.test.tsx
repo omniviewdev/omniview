@@ -4,11 +4,16 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
 import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
-import type { ContextV1, LogSessionV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  LogSessionV1,
+  LogTargetV1,
+  PanelHostV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // The Logs tool through the host, against an invented plugin (Acme): the host registers the tool, hands a plugin's page `ctx.panel`, and a session a plugin opens from there is drawn by the host (the
 // kit's log view over the feed), carries the card the host describes, and ends with its tab or its plugin. The registry, the body and the card are tested in ui-next/shell/panel/logs, and the plugin's
@@ -16,14 +21,26 @@ import { NO_ROUTE } from './route';
 
 type Seen = { context: ContextV1 | undefined };
 
-function mount(options: { readonly strict?: boolean; readonly plugins?: (seen: Seen) => readonly PluginEntry[] } = {}) {
+function mount(
+  options: {
+    readonly strict?: boolean;
+    readonly plugins?: (seen: Seen) => readonly PluginEntry[];
+  } = {},
+) {
   const seen: Seen = { context: undefined };
   const panel: PanelStore = createPanelStore();
   const watching = widgetPage('Widgets', (context) => {
     seen.context = context;
     return answering(WIDGETS)(context);
   });
-  const first: readonly PluginEntry[] = options.plugins?.(seen) ?? [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: watching }, home: 'widgets' }) }];
+  const first: readonly PluginEntry[] = options.plugins?.(seen) ?? [
+    {
+      id: 'acme',
+      name: 'Acme plugin',
+      phase: 'ready',
+      contribution: acme({ pages: { widgets: watching }, home: 'widgets' }),
+    },
+  ];
   let entries = first;
   const listeners = new Set<() => void>();
   const plugins = {
@@ -35,7 +52,17 @@ function mount(options: { readonly strict?: boolean; readonly plugins?: (seen: S
       };
     },
   };
-  const host = <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} session={startedOn(entries)} />;
+  const host = (
+    <PluginHost
+      plugins={plugins}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      panel={panel}
+      session={startedOn(entries)}
+    />
+  );
   const view = render(options.strict === true ? <StrictMode>{host}</StrictMode> : host);
   return {
     ...view,
@@ -108,7 +135,11 @@ function closingFeed(): FakeFeed {
 }
 
 /** Opens a session on `feed` through the plugin's handle, and waits until the host's view has drawn `lines` lines of it. */
-async function follow(logs: PanelHostV1['logs'], feed: FakeFeed, lines: number): Promise<{ readonly session: LogSessionV1 | undefined; readonly log: HTMLElement }> {
+async function follow(
+  logs: PanelHostV1['logs'],
+  feed: FakeFeed,
+  lines: number,
+): Promise<{ readonly session: LogSessionV1 | undefined; readonly log: HTMLElement }> {
   let session: LogSessionV1 | undefined;
   act(() => {
     session = logs.open(target(feed));
@@ -127,20 +158,24 @@ async function follow(logs: PanelHostV1['logs'], feed: FakeFeed, lines: number):
 }
 
 describe('the Logs tool of the host', () => {
-  it('is in the panel\'s strip without any plugin bringing it, and says how a session arrives: no button, no `+`', async () => {
-    const { user } = mount({ plugins: () => [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }] });
+  it("is in the panel's strip without any plugin bringing it, and says how a session arrives: no button, no `+`", async () => {
+    const { user } = mount({
+      plugins: () => [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }],
+    });
     await user.click(toggle());
     // The Terminal tool is first (the mock's order, 10) and is the one on screen until the person chooses another.
     await user.click(tab('Logs'));
     expect(tab('Logs')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('No log sessions')).toBeInTheDocument();
-    expect(screen.getByText('Open the logs of a resource to follow them here.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Open the logs of a resource to follow them here.'),
+    ).toBeInTheDocument();
     const deck = document.querySelector<HTMLElement>('[data-shell-part="panelDeck"]');
     expect(within(deck ?? document.body).queryAllByRole('button')).toEqual([]);
     expect(document.querySelector('[data-shell-part="sessionAdd"]')).toBeNull();
   });
 
-  it('is in the strip while no plugin is ready: it is the host\'s', async () => {
+  it("is in the strip while no plugin is ready: it is the host's", async () => {
     const { user } = mount({ plugins: () => [] });
     await user.click(toggle());
     expect(tab('Logs')).toBeInTheDocument();
@@ -162,7 +197,7 @@ describe('a plugin that opens a Logs session', () => {
     expect(tab('Logs')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('draws the lines of the feed in the host\'s log view: its find bar, its level filter and its strip, in the panel\'s body', async () => {
+  it("draws the lines of the feed in the host's log view: its find bar, its level filter and its strip, in the panel's body", async () => {
     const { seen } = mount();
     const feed = fakeFeed({ state: 'streaming' });
     const logs = (await handle(seen)).logs;
@@ -184,7 +219,9 @@ describe('a plugin that opens a Logs session', () => {
     await waitFor(() => {
       expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('41');
     });
-    expect(await within(log).findByText(/40 lines/, undefined, { timeout: STRIP_WAIT_MS })).toBeInTheDocument();
+    expect(
+      await within(log).findByText(/40 lines/, undefined, { timeout: STRIP_WAIT_MS }),
+    ).toBeInTheDocument();
   });
 
   it('draws the lines a stream already held when the view first appeared, and its strip counts them with the first frame', async () => {
@@ -199,10 +236,12 @@ describe('a plugin that opens a Logs session', () => {
     await waitFor(() => {
       expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('26');
     });
-    expect(await within(log).findByText(/25 lines/, undefined, { timeout: STRIP_WAIT_MS })).toBeInTheDocument();
+    expect(
+      await within(log).findByText(/25 lines/, undefined, { timeout: STRIP_WAIT_MS }),
+    ).toBeInTheDocument();
   });
 
-  it('puts the session in its own tool\'s strip, named for its title and nothing else (its scope is for twins), with its state in its name when it is not running', async () => {
+  it("puts the session in its own tool's strip, named for its title and nothing else (its scope is for twins), with its state in its name when it is not running", async () => {
     const { seen } = mount();
     const logs = (await handle(seen)).logs;
     const ended = fakeFeed({ state: 'streaming' });
@@ -226,14 +265,20 @@ describe('a plugin that opens a Logs session', () => {
       session = logs.open(target(feed));
     });
     act(() => {
-      feed.set({ state: 'failed', cause: { stage: 'source', message: 'Failed to reconnect after 5 attempts' } });
+      feed.set({
+        state: 'failed',
+        cause: { stage: 'source', message: 'Failed to reconnect after 5 attempts' },
+      });
     });
-    expect(panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'failed', cause: 'The log stream stopped. Failed to reconnect after 5 attempts.' });
+    expect(panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'failed',
+      cause: 'The log stream stopped. Failed to reconnect after 5 attempts.',
+    });
     expect(tab('alpha/app, failed')).toBeInTheDocument();
     expect(await screen.findByText(/The log stream stopped\./)).toBeInTheDocument();
   });
 
-  it('closes the stream, and every listener it held, when the session\'s tab closes', async () => {
+  it("closes the stream, and every listener it held, when the session's tab closes", async () => {
     const { seen, user, panel } = mount();
     const logs = (await handle(seen)).logs;
     const feed = fakeFeed({ state: 'streaming' });
@@ -260,7 +305,11 @@ describe('a plugin that opens a Logs session', () => {
     const feed = closingFeed();
     const { session, log } = await follow(logs, feed, 40);
     set([]);
-    expect(panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', cause: 'The plugin was unloaded.', held: true });
+    expect(panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: 'The plugin was unloaded.',
+      held: true,
+    });
     expect(feed.closed()).toBe(1);
     expect(screen.getByRole('tab', { name: 'alpha/app, ended' })).toBeInTheDocument();
     // Not a view made again over nothing: the same element, with its lines.
@@ -296,7 +345,11 @@ describe('a plugin that opens a Logs session', () => {
     const { session: heldSession } = await follow(logs, old, 40);
     set([]);
     set(first);
-    expect(panel.getSnapshot().sessions[heldSession?.id ?? '']).toMatchObject({ state: 'ended', held: true, cause: 'The plugin was unloaded.' });
+    expect(panel.getSnapshot().sessions[heldSession?.id ?? '']).toMatchObject({
+      state: 'ended',
+      held: true,
+      cause: 'The plugin was unloaded.',
+    });
     expect(old.closed()).toBe(1);
     // The press of Logs again: the plugin's page asks for the stream anew, through the handle it had.
     const fresh = closingFeed();
@@ -329,7 +382,12 @@ describe('a plugin that opens a Logs session', () => {
     });
     const before = panel.getSnapshot().sessions[session?.id ?? ''];
     set([]);
-    expect(panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', cause: '', since: before?.since, held: true });
+    expect(panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: '',
+      since: before?.since,
+      held: true,
+    });
     expect(screen.getByRole('tab', { name: 'alpha/app, ended' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Log, alpha/app · north' })).toBe(log);
     expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('41');
@@ -341,7 +399,7 @@ describe('a plugin that opens a Logs session', () => {
     expect(feed.closed()).toBe(1);
   });
 
-  it('works in a development build, which runs the host\'s effects twice: a session opens and closes as in a production one', async () => {
+  it("works in a development build, which runs the host's effects twice: a session opens and closes as in a production one", async () => {
     const { seen, panel } = mount({ strict: true });
     const logs = (await handle(seen)).logs;
     const feed = fakeFeed({ state: 'streaming' });
@@ -361,9 +419,11 @@ describe('a plugin that opens a Logs session', () => {
 // A session is its plugin's and its target's id (P1b3b-01, P1b-3d): a command that opens the same target again is a press for the session that is open, which the panel shows, and the plugin's `open` is not
 // called again, so no second stream starts. Two targets of one title and two scopes are twins, and their tabs say which is which.
 describe('a plugin that opens the same target again (P1b-3d)', () => {
-  const sessionTabs = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"] [role="tab"]')];
+  const sessionTabs = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"] [role="tab"]'),
+  ];
 
-  it('shows the session it has and starts no second stream: one tab, one call to the plugin\'s `open`, and the panel opens on it again when it was hidden', async () => {
+  it("shows the session it has and starts no second stream: one tab, one call to the plugin's `open`, and the panel opens on it again when it was hidden", async () => {
     const { seen, panel, user } = mount();
     const logs = (await handle(seen)).logs;
     const feed = fakeFeed({ state: 'streaming' });
@@ -412,7 +472,9 @@ describe('a plugin that opens the same target again (P1b-3d)', () => {
     const logs = (await handle(seen)).logs;
     act(() => {
       logs.open(target(fakeFeed({ state: 'streaming' })));
-      logs.open(target(fakeFeed({ state: 'streaming' }), { id: 'widget/beta/app', title: 'beta/app' }));
+      logs.open(
+        target(fakeFeed({ state: 'streaming' }), { id: 'widget/beta/app', title: 'beta/app' }),
+      );
     });
     expect(tab('beta/app')).toHaveAttribute('aria-selected', 'true');
     act(() => {
@@ -447,10 +509,19 @@ describe('a plugin that opens the same target again (P1b-3d)', () => {
     });
     expect(second?.id).not.toBe(first?.id);
     expect(open).toHaveBeenCalledTimes(1);
-    expect(sessionTabs().map((one) => one.getAttribute('aria-label'))).toEqual(['alpha/app, ended', 'alpha/app (2)']);
+    expect(sessionTabs().map((one) => one.getAttribute('aria-label'))).toEqual([
+      'alpha/app, ended',
+      'alpha/app (2)',
+    ]);
     expect(tab('alpha/app (2)')).toHaveAttribute('aria-selected', 'true');
     expect(sessionTabs().map((one) => one.textContent)).toEqual(['alpha/app', 'alpha/app (2)']);
-    expect(document.querySelector(`[data-shell-part="sessionTab"][data-tab-id="${first?.id ?? ''}"] [data-shell-part="sessionLead"]`)?.getAttribute('data-state')).toBe('ended');
+    expect(
+      document
+        .querySelector(
+          `[data-shell-part="sessionTab"][data-tab-id="${first?.id ?? ''}"] [data-shell-part="sessionLead"]`,
+        )
+        ?.getAttribute('data-state'),
+    ).toBe('ended');
     expect(old.closed()).toBe(0);
     expect(panel.getSnapshot().sessions[first?.id ?? '']).toMatchObject({ state: 'ended' });
   });
@@ -460,10 +531,19 @@ describe('a plugin that opens the same target again (P1b-3d)', () => {
     const logs = (await handle(seen)).logs;
     act(() => {
       logs.open(target(fakeFeed({ state: 'streaming' })));
-      logs.open(target(fakeFeed({ state: 'streaming' }), { id: 'widget/alpha/app@south', scope: 'south' }));
+      logs.open(
+        target(fakeFeed({ state: 'streaming' }), { id: 'widget/alpha/app@south', scope: 'south' }),
+      );
     });
-    expect(sessionTabs().map((one) => one.getAttribute('aria-label'))).toEqual(['alpha/app · north', 'alpha/app · south']);
-    expect([...document.querySelectorAll('[data-shell-part="sessionScope"]')].map((one) => one.textContent)).toEqual(['north', 'south']);
+    expect(sessionTabs().map((one) => one.getAttribute('aria-label'))).toEqual([
+      'alpha/app · north',
+      'alpha/app · south',
+    ]);
+    expect(
+      [...document.querySelectorAll('[data-shell-part="sessionScope"]')].map(
+        (one) => one.textContent,
+      ),
+    ).toEqual(['north', 'south']);
     tab('alpha/app · south').focus();
     await user.keyboard('{Delete}');
     expect(sessionTabs().map((one) => one.getAttribute('aria-label'))).toEqual(['alpha/app']);

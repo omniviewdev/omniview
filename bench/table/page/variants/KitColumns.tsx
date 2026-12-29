@@ -5,10 +5,16 @@
 // layout the table was given. With `?via=layout` (config `sl`) the owner keeps visibility and order in that layout too, as the Columns chooser writes them, and
 // hands the table every column: the path a person's choice takes in the product; without it (`s`) they are the caller's memoised `columns` array, the only way
 // the table took them before the column work. With `?via=none` (config `sn`) the table is given no layout and no `onLayoutChange` at all, as a caller that uses none
-// of the column features gives it: no handle in the header and no draggable header, the columns the caller's array. The old table (`ReferenceColumns`, `?variant=rc`)
-// is the resize workloads' reference. The same table is measured on the narrow set (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
+// of the column features gives it: no handle in the header and no draggable header, the columns the caller's array. The same table is measured on the narrow set (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
 import '@omniviewdev/kit/styles.css';
-import { DataTable, resolveColumns, ThemeProvider, type DataTableLayout, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
+import {
+  DataTable,
+  resolveColumns,
+  ThemeProvider,
+  type DataTableLayout,
+  type DataTableSelection,
+  type DataTableSort,
+} from '@omniviewdev/kit';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { BenchControls } from '../BenchControls';
 import { columnTargets, createColumnSet, useColumnLayout } from '../columnsWide';
@@ -31,16 +37,27 @@ export const probe: Probe = {
   scroller: () => document.querySelector<HTMLElement>('[data-bench-scroller]'),
   body: () => document.querySelector<HTMLElement>('[data-bench-scroller] tbody'),
   indexAttribute: 'data-ov-index',
-  headerHeight: () => document.querySelector('[data-bench-scroller] thead')?.getBoundingClientRect().height ?? 0,
-  sortControl: () => [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] thead th button')].find((button) => button.textContent?.startsWith('Name')) ?? null,
+  headerHeight: () =>
+    document.querySelector('[data-bench-scroller] thead')?.getBoundingClientRect().height ?? 0,
+  sortControl: () =>
+    [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] thead th button')].find(
+      (button) => button.textContent?.startsWith('Name'),
+    ) ?? null,
 };
 
 export default function KitColumnsVariant({ rows, cells, count, tick }: VariantProps) {
   const all = useMemo(() => createColumnSet(targets.set, cells, count), [cells, count]);
   const layout = useColumnLayout(all, targets);
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   // `sl`: every column is in the layout's `order`, none hidden, which is what the chooser's first change would write.
-  const everything = useMemo<DataTableLayout>(() => (byLayout ? { order: all.map((column) => column.id), hidden: [], widths: {} } : NO_WIDTHS), [all]);
+  const everything = useMemo<DataTableLayout>(
+    () =>
+      byLayout ? { order: all.map((column) => column.id), hidden: [], widths: {} } : NO_WIDTHS,
+    [all],
+  );
   const [owned, setOwned] = useState<DataTableLayout>(everything);
   const [selected, setSelected] = useState<ReadonlySet<string>>(NO_SELECTION);
   // What the table tells its owner at the release of a drag is the whole next layout; the owner keeps it, in the same event.
@@ -94,27 +111,42 @@ export default function KitColumnsVariant({ rows, cells, count, tick }: VariantP
     [selected],
   );
   // What the table draws: the caller's columns as the layout it was given chooses them (a drop of a header writes an `order`).
-  const drawn = useMemo(() => resolveColumns(layout.columns, bare ? undefined : owned).map((column) => column.id), [layout.columns, owned]);
+  const drawn = useMemo(
+    () => resolveColumns(layout.columns, bare ? undefined : owned).map((column) => column.id),
+    [layout.columns, owned],
+  );
   const api = useMemo<ColumnsApi>(
     () => ({
       ids: () => drawn,
       // The selection column leads: its header is the first cell.
       header: (id) => headerAt(drawn.indexOf(id) + 1),
-      handle: (id) => document.querySelector<HTMLElement>(`[data-bench-scroller] thead [data-ov-resize="${id}"]`),
+      handle: (id) =>
+        document.querySelector<HTMLElement>(`[data-bench-scroller] thead [data-ov-resize="${id}"]`),
       reset: () => {
         layout.reset();
         forward.current = true;
         setOwned(everything);
       },
       // CO-DRAG drags the header of `move` across `distance` places: the runner reads which, here, from the same query string the page was given.
-      facts: () => ({ variant: 'kit', strategy: byLayout ? 'dom+layout' : bare ? 'none' : 'dom', set: targets.set, columns: drawn.length, headerDrag: !bare, move: targets.move, distance: targets.distance }),
+      facts: () => ({
+        variant: 'kit',
+        strategy: byLayout ? 'dom+layout' : bare ? 'none' : 'dom',
+        set: targets.set,
+        columns: drawn.length,
+        headerDrag: !bare,
+        move: targets.move,
+        distance: targets.distance,
+      }),
     }),
     [layout, drawn, everything],
   );
   useColumnsApi(api);
   return (
     <ThemeProvider>
-      <BenchControls onToggle={byLayout ? toggleInLayout : layout.toggle} onMove={byLayout ? moveInLayout : layout.move} />
+      <BenchControls
+        onToggle={byLayout ? toggleInLayout : layout.toggle}
+        onMove={byLayout ? moveInLayout : layout.move}
+      />
       <div className="stage">
         <DataTable
           data-bench-scroller=""

@@ -53,7 +53,10 @@ export function createPasteGuard(): PasteGuard {
   /** The next question that waits is on screen. */
   const next = (): void => {
     const request = waiting.shift();
-    current = request === undefined ? undefined : { request, prompt: { name: request.name, preview: previewOf(request.text) } };
+    current =
+      request === undefined
+        ? undefined
+        : { request, prompt: { name: request.name, preview: previewOf(request.text) } };
   };
 
   /** Answers the question on screen: it is gone before the text is sent, so that what the send does cannot find it still asked. */

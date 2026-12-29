@@ -36,7 +36,15 @@ async function mount(): Promise<Rig> {
     throw new Error('the session was not opened');
   }
 
-  render(<TerminalBody sessions={sessions} session={session} visible load={loader.load} screenReader={createScreenReaderChoice()} />);
+  render(
+    <TerminalBody
+      sessions={sessions}
+      session={session}
+      visible
+      load={loader.load}
+      screenReader={createScreenReaderChoice()}
+    />,
+  );
   await flush();
   const engine = loader.engines[0];
   if (engine === undefined) {
@@ -47,7 +55,9 @@ async function mount(): Promise<Rig> {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+  });
   document.documentElement.removeAttribute('data-ov-theme');
 });
 
@@ -63,7 +73,8 @@ const flush = async () => {
   });
 };
 
-const view = (): HTMLTextAreaElement | null => page.queryByRole<HTMLTextAreaElement>('textbox', { name: ACCESSIBLE_VIEW_LABEL });
+const view = (): HTMLTextAreaElement | null =>
+  page.queryByRole<HTMLTextAreaElement>('textbox', { name: ACCESSIBLE_VIEW_LABEL });
 
 const ALT_F2 = { key: 'F2', code: 'F2', altKey: true } as const;
 
@@ -130,7 +141,7 @@ describe('the accessible scrollback view', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
-  it('opens by the chord, and the chord is the emulator\'s own key: stopped, never sent to the shell, and F2 without Alt is the shell\'s', async () => {
+  it("opens by the chord, and the chord is the emulator's own key: stopped, never sent to the shell, and F2 without Alt is the shell's", async () => {
     const { engine } = await mount();
     const plain = press(engine, { key: 'F2', code: 'F2' });
     expect(plain).toEqual({ handled: true, defaultPrevented: false });
@@ -141,7 +152,7 @@ describe('the accessible scrollback view', () => {
     expect(view()).toBeInTheDocument();
   });
 
-  it('opens by the command: the registry\'s request is taken once, by the body that shows the session', async () => {
+  it("opens by the command: the registry's request is taken once, by the body that shows the session", async () => {
     const { engine, sessions, id } = await mount();
     print(engine, 'from the palette\r\n');
     expect(sessions.requestReading(id)).toBe(true);

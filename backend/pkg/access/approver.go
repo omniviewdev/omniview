@@ -388,6 +388,9 @@ type Planned struct {
 	OwnAccess bool `json:"ownAccess,omitempty"`
 	// Again says that the question takes the place of one whose yes came after the plan had changed.
 	Again bool `json:"again,omitempty"`
+	// OfHost says that the host made the plan, from the dry runs of a fix of several findings: the reasons of what is
+	// left are its own words.
+	OfHost bool `json:"ofHost,omitempty"`
 }
 
 // PlannedTarget is one object of a plan.
@@ -399,6 +402,10 @@ type PlannedTarget struct {
 	Chosen bool `json:"chosen"`
 	// Changes are empty where the object already holds what the plan would write.
 	Changes []Change `json:"changes,omitempty"`
+	// Parameters are what the object's own action is run with, and Notes what the host and the check say of it: of a
+	// fix of several findings only.
+	Parameters []Given  `json:"parameters,omitempty"`
+	Notes      []string `json:"notes,omitempty"`
 }
 
 // PlannedLeft is a chosen object that a plan leaves as it is. Reason is the plugin's, empty where it said nothing of it.

@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { perfMark, perfSpan, ProfiledWindow } from './perfMark';
 
-type ProbedWindow = Window & { __omniviewWKPerf?: { mark: (stage: string, detail?: Record<string, number>) => void } };
+type ProbedWindow = Window & {
+  __omniviewWKPerf?: { mark: (stage: string, detail?: Record<string, number>) => void };
+};
 
 const probe = () => {
   const mark = vi.fn<(stage: string, detail?: Record<string, number>) => void>();
@@ -74,7 +76,12 @@ describe('ProfiledWindow', () => {
   it('draws its children and nothing else, in the profiling build and out of it', () => {
     for (const profiling of [true, false]) {
       vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', profiling);
-      expect(renderToStaticMarkup(createElement(ProfiledWindow, null, createElement('main', null, 'window'))), String(profiling)).toBe('<main>window</main>');
+      expect(
+        renderToStaticMarkup(
+          createElement(ProfiledWindow, null, createElement('main', null, 'window')),
+        ),
+        String(profiling),
+      ).toBe('<main>window</main>');
     }
   });
 
@@ -88,7 +95,9 @@ describe('ProfiledWindow', () => {
   it('is a Profiler named for the window in the profiling build', () => {
     vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
     const child = createElement('main');
-    const profiled = ProfiledWindow({ children: child }) as { props: { id: string; children: unknown } };
+    const profiled = ProfiledWindow({ children: child }) as {
+      props: { id: string; children: unknown };
+    };
 
     expect(profiled.props.id).toBe('window');
     expect(profiled.props.children).toBe(child);

@@ -5,32 +5,39 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, PANEL_HOST, type TerminalsOptions } from '../../shell';
 import { manualClock } from '../../shell/core/fields/testing';
-import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader } from '../../shell/panel/terminal/testing';
+import {
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeEngineLoader,
+} from '../../shell/panel/terminal/testing';
 import { createSettingsSession } from '../../shell/settings/model/session';
 import { fakeHost } from '../../shell/settings/model/testing';
 import type * as settingsRuntime from '../../shell/settings/runtime';
 import { TextSizeFailures } from '../../textSizeFailures';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
-import type { WindowService } from './windows';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
+import type { WindowService } from './window/windows';
 
 // The native menu (`backend/menus`) reaches the window it was chosen in, and no other, as the event `menu/command` with the id of a host command: the page runs it as the palette runs a chosen row, with the palette
 // closed, and says why when it cannot. A browser tab has no window service, so it listens to nothing.
 
 const EVENT = 'menu/command';
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
 const nativeList = vi.hoisted(() => vi.fn());
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
-  ...await original<Record<string, unknown>>(),
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
   GetActions: nativeList,
 }));
-vi.mock('../../shell/settings/runtime', async original => ({
-  ...await original<typeof settingsRuntime>(),
-  createSession: () => createSettingsSession({ client: fakeHost().client, scheduler: manualClock().scheduler }),
+vi.mock('../../shell/settings/runtime', async (original) => ({
+  ...(await original<typeof settingsRuntime>()),
+  createSession: () =>
+    createSettingsSession({ client: fakeHost().client, scheduler: manualClock().scheduler }),
 }));
 
 // Warm the lazy Settings module so opening the real sheet does not race its first transform.
@@ -67,7 +74,14 @@ function service() {
       set.delete(listener);
     };
   });
-  const windows = { name: async () => 'main', viewport: async () => undefined, unsaved: async () => undefined, confirmDiscard: async () => false, list: async () => [], on } as unknown as WindowService;
+  const windows = {
+    name: async () => 'main',
+    viewport: async () => undefined,
+    unsaved: async () => undefined,
+    confirmDiscard: async () => false,
+    list: async () => [],
+    on,
+  } as unknown as WindowService;
   return {
     windows,
     on,
@@ -82,11 +96,36 @@ function service() {
   };
 }
 
-function mount(windows?: WindowService, options: Pick<PluginHostProps, 'openSettingsWindow' | 'session'> = {}) {
+function mount(
+  windows?: WindowService,
+  options: Pick<PluginHostProps, 'openSettingsWindow' | 'session'> = {},
+) {
   const loader: FakeEngineLoader = fakeEngineLoader();
-  const terminals: TerminalsOptions = { load: loader.load, target: () => ({ plugin: PANEL_HOST, id: 'fake', title: 'Terminal', open: () => fakeTerminalFeed() }) };
+  const terminals: TerminalsOptions = {
+    load: loader.load,
+    target: () => ({
+      plugin: PANEL_HOST,
+      id: 'fake',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed(),
+    }),
+  };
   const panel = createPanelStore();
-  const view = render(<QueryClientProvider client={new QueryClient()}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} /></QueryClientProvider>);
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginHost
+        plugins={plugins}
+        inventory="ready"
+        link={NO_ROUTE}
+        onRetry={() => undefined}
+        onRetryInventory={() => undefined}
+        panel={panel}
+        terminals={terminals}
+        windows={windows}
+        {...options}
+      />
+    </QueryClientProvider>,
+  );
   return { ...view, loader, panel };
 }
 
@@ -105,12 +144,15 @@ function told(): { readonly said: string[]; readonly stop: () => void } {
     }
   });
   observer.observe(region, { subtree: true, childList: true, characterData: true });
-  return { said, stop: () => {
-    observer.disconnect();
-  } };
+  return {
+    said,
+    stop: () => {
+      observer.disconnect();
+    },
+  };
 }
 
-describe('the menu\'s commands in a native window', () => {
+describe("the menu's commands in a native window", () => {
   it('runs the host command the id names while the menu bar holds the focus: host.terminal.new opens the panel on the Terminal with a session, and each one adds another', async () => {
     const world = service();
     const { loader } = mount(world.windows);
@@ -143,7 +185,14 @@ describe('the menu\'s commands in a native window', () => {
     const world = service();
     const host = (failures: number) => (
       <TextSizeFailures value={failures}>
-        <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} windows={world.windows} />
+        <PluginHost
+          plugins={plugins}
+          inventory="ready"
+          link={NO_ROUTE}
+          onRetry={() => undefined}
+          onRetryInventory={() => undefined}
+          windows={world.windows}
+        />
       </TextSizeFailures>
     );
     const view = render(host(0));
@@ -152,7 +201,7 @@ describe('the menu\'s commands in a native window', () => {
     expect(await screen.findByText('Couldn’t save the text size')).toBeInTheDocument();
   });
 
-  it('leaves the zoom items to the window\'s appearance reader, and says nothing of its own about them', async () => {
+  it("leaves the zoom items to the window's appearance reader, and says nothing of its own about them", async () => {
     const world = service();
     mount(world.windows);
     const region = told();
@@ -185,8 +234,19 @@ describe('the menu\'s commands in a native window', () => {
   it('keeps the action draft and ignores other native commands until the form closes', async () => {
     const user = userEvent.setup();
     const rename: ActionDescriptor = {
-      id: 'rename', label: 'Rename widget', description: '', icon: 'box', scope: 'plugin', effect: 'write', streaming: false,
-      presentation: { palette: true }, paramsSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+      id: 'rename',
+      label: 'Rename widget',
+      description: '',
+      icon: 'box',
+      scope: 'plugin',
+      effect: 'write',
+      streaming: false,
+      presentation: { palette: true },
+      paramsSchema: {
+        type: 'object',
+        properties: { name: { type: 'string' } },
+        required: ['name'],
+      },
     };
     nativeList.mockResolvedValue([rename]);
     const world = service();
@@ -239,7 +299,10 @@ describe('the menu\'s commands in a native window', () => {
     await waitFor(() => {
       expect(loader.engines).toHaveLength(1);
     });
-    fireEvent.keyDown(document.querySelector('[data-shell-part="sessionTab"] [role="tab"]') ?? document.body, { key: 'Delete' });
+    fireEvent.keyDown(
+      document.querySelector('[data-shell-part="sessionTab"] [role="tab"]') ?? document.body,
+      { key: 'Delete' },
+    );
     expect(await screen.findByRole('alertdialog')).toBeTruthy();
 
     world.emit('host.panel.toggle');
@@ -259,7 +322,10 @@ describe('the menu\'s commands in a native window', () => {
 
     world.emit('host.nope');
     await waitFor(() => {
-      expect(heard.said).toEqual(['There are no recently closed tabs', 'This command is not available.']);
+      expect(heard.said).toEqual([
+        'There are no recently closed tabs',
+        'This command is not available.',
+      ]);
     });
 
     world.emit(undefined);

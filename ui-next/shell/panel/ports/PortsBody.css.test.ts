@@ -18,13 +18,16 @@ type Rule = { readonly selector: string; readonly declarations: Declarations };
 function rulesOf(text: string): Rule[] {
   const bare = text.replaceAll(/\/\*[\s\S]*?\*\//g, '');
   return [...bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
-    selector: selector.trim().replaceAll(/\s+/g, ' ').replaceAll('"', '\''),
+    selector: selector.trim().replaceAll(/\s+/g, ' ').replaceAll('"', "'"),
     declarations: Object.fromEntries(
       body
         .split(';')
         .map((declaration) => declaration.trim())
         .filter((declaration) => declaration !== '')
-        .map((declaration) => [declaration.slice(0, declaration.indexOf(':')).trim(), declaration.slice(declaration.indexOf(':') + 1).trim()]),
+        .map((declaration) => [
+          declaration.slice(0, declaration.indexOf(':')).trim(),
+          declaration.slice(declaration.indexOf(':') + 1).trim(),
+        ]),
     ),
   }));
 }
@@ -39,7 +42,8 @@ const alignmentOf = (text: string, selector: string): string | undefined =>
 
 describe('how the check reads a stylesheet', () => {
   it('finds the alignment a rule gives, and tells a rule that is not there, and a rule that says nothing of it, from one that says something else', () => {
-    const sheet = '/* a comment { with: braces } */ @layer x { .a > * { vertical-align: top } .b { color: red; vertical-align: middle; } .c { color: red } }';
+    const sheet =
+      '/* a comment { with: braces } */ @layer x { .a > * { vertical-align: top } .b { color: red; vertical-align: middle; } .c { color: red } }';
     expect(alignmentOf(sheet, '.a > *')).toBe('top');
     expect(alignmentOf(sheet, '.b')).toBe('middle');
     expect(alignmentOf(sheet, '.c')).toBeUndefined();
@@ -47,17 +51,22 @@ describe('how the check reads a stylesheet', () => {
   });
 
   it('reads a selector with double quotes as the same selector with single quotes, over lines', () => {
-    expect(alignmentOf('@layer x {\n  .cell[data-column="status"]\n    > * { vertical-align: top; }\n}', '.cell[data-column=\'status\'] > *')).toBe('top');
+    expect(
+      alignmentOf(
+        '@layer x {\n  .cell[data-column="status"]\n    > * { vertical-align: top; }\n}',
+        ".cell[data-column='status'] > *",
+      ),
+    ).toBe('top');
   });
 });
 
 describe('the Ports stylesheet', () => {
   it('puts the box of the state cell on the top of its line: the line stays 16 px and the row 24', () => {
-    expect(alignmentOf(css, '.cell[data-column=\'status\'] > *')).toBe('top');
+    expect(alignmentOf(css, ".cell[data-column='status'] > *")).toBe('top');
   });
 
   it('puts the code-face span of the mapping cell on the top of its line, for the same reason', () => {
-    expect(alignmentOf(css, '.cell[data-column=\'mapping\'] > span')).toBe('top');
+    expect(alignmentOf(css, ".cell[data-column='mapping'] > span")).toBe('top');
   });
 
   // The cell itself stays in the middle of the row: it is the cell's own box, and the row's height is its block size, which the two rules above leave as it is.
@@ -67,7 +76,8 @@ describe('the Ports stylesheet', () => {
 });
 
 /** The selectors of a rule's list, each one whole: a comma inside the parentheses of a function does not split one. */
-const listOf = (rule: Rule): string[] => rule.selector.split(/,\s*(?![^(]*\))/).map((part) => part.trim());
+const listOf = (rule: Rule): string[] =>
+  rule.selector.split(/,\s*(?![^(]*\))/).map((part) => part.trim());
 
 /** The declarations of the rules that have this selector in their list, as the cascade reads them: a property is what the last rule that says it says, and nothing when no rule has the selector. */
 const declaredFor = (text: string, selector: string): Declarations =>
@@ -79,12 +89,22 @@ const declaredFor = (text: string, selector: string): Declarations =>
 
 describe('how the check reads two rules for one selector', () => {
   it('reads the last of them, which the cascade uses: a later rule that says middle undoes the top that an earlier one says', () => {
-    expect(alignmentOf('@layer x { .a > * { vertical-align: top } .a > * { vertical-align: middle } }', '.a > *')).toBe('middle');
-    expect(alignmentOf('@layer x { .a > * { vertical-align: top } .a > * { color: red } }', '.a > *')).toBe('top');
+    expect(
+      alignmentOf(
+        '@layer x { .a > * { vertical-align: top } .a > * { vertical-align: middle } }',
+        '.a > *',
+      ),
+    ).toBe('middle');
+    expect(
+      alignmentOf('@layer x { .a > * { vertical-align: top } .a > * { color: red } }', '.a > *'),
+    ).toBe('top');
   });
 
   it('reads a property as the last rule that says it says it, and keeps what an earlier rule says of the others', () => {
-    expect(declaredFor('.a { color: red; position: sticky } .a { color: blue }', '.a')).toEqual({ color: 'blue', position: 'sticky' });
+    expect(declaredFor('.a { color: red; position: sticky } .a { color: blue }', '.a')).toEqual({
+      color: 'blue',
+      position: 'sticky',
+    });
   });
 });
 
@@ -101,19 +121,22 @@ const sharesOf = (text: string): string[] =>
 // that the column asks for the room its names need and gives it back when the table is narrower, down to the floor of its head (a measure of text, with the insets of its cell: 160 px for Resource, 72 + 2 x 10 for Connection). None is a share of
 // the table (a Connection column of 40% put Mapping at 620 px where the mock's stands at 888).
 describe('the Ports stylesheet: how the columns are sized', () => {
-  const FIXED = '[data-column=\'mapping\'], [data-column=\'status\'], [data-column=\'actions\']';
-  const DASHES = '.table:not([data-ports-names]) :is(.head, .cell)[data-column=\'connection\']';
-  const NAMED = '.table[data-ports-names] .head[data-column=\'connection\']';
+  const FIXED = "[data-column='mapping'], [data-column='status'], [data-column='actions']";
+  const DASHES = ".table:not([data-ports-names]) :is(.head, .cell)[data-column='connection']";
+  const NAMED = ".table[data-ports-names] .head[data-column='connection']";
 
   it('lets the Resource column take its share of what the others leave: it asks for no width, and keeps a floor of 160 px', () => {
-    const head = declaredFor(css, '.head[data-column=\'resource\']');
+    const head = declaredFor(css, ".head[data-column='resource']");
     expect(head['inline-size']).toBeUndefined();
     expect(head['min-inline-size']).toBe('160px');
   });
 
-  it.each(['.head', '.cell'])('fits Mapping, Status and the commands to their content: the %s of each asks for one percent', (cell) => {
-    expect(declaredFor(css, `${cell}:is(${FIXED})`)['inline-size']).toBe('1%');
-  });
+  it.each(['.head', '.cell'])(
+    'fits Mapping, Status and the commands to their content: the %s of each asks for one percent',
+    (cell) => {
+      expect(declaredFor(css, `${cell}:is(${FIXED})`)['inline-size']).toBe('1%');
+    },
+  );
 
   it('fits the Connection column to its content while no forward names a connection: a column of dashes is a fixed column', () => {
     expect(declaredFor(css, DASHES)['inline-size']).toBe('1%');
@@ -123,7 +146,13 @@ describe('the Ports stylesheet: how the columns are sized', () => {
     const head = declaredFor(css, NAMED);
     expect(head['inline-size']).toBeUndefined();
     expect(head['min-inline-size']).toBe('92px');
-    const always = rulesOf(css).filter((rule) => listOf(rule).some((selector) => selector.includes('[data-column=\'connection\']') && !selector.includes('[data-ports-names]')));
+    const always = rulesOf(css).filter((rule) =>
+      listOf(rule).some(
+        (selector) =>
+          selector.includes("[data-column='connection']") &&
+          !selector.includes('[data-ports-names]'),
+      ),
+    );
     expect(always.length).toBeGreaterThan(0);
     expect(always.every((rule) => rule.declarations['inline-size'] === undefined)).toBe(true);
   });
@@ -133,7 +162,11 @@ describe('the Ports stylesheet: how the columns are sized', () => {
   });
 
   it('finds a share that is not 1%: the check trips on the sizes the Connection column had', () => {
-    expect(sharesOf('.head[data-column=\'resource\'] { inline-size: 60%; } .head[data-column=\'connection\'] { inline-size: 40%; }')).toEqual(['60%', '40%']);
+    expect(
+      sharesOf(
+        ".head[data-column='resource'] { inline-size: 60%; } .head[data-column='connection'] { inline-size: 40%; }",
+      ),
+    ).toEqual(['60%', '40%']);
   });
 
   it('holds what a flexible cell shows in a box whose least is zero and whose most is its content: the column asks for what its names need, and gives it back', () => {
@@ -142,25 +175,29 @@ describe('the Ports stylesheet: how the columns are sized', () => {
     expect(fit['grid-template-columns']).toBe('minmax(0, max-content)');
   });
 
-  it('caps the weight of the Resource column at the mock\'s 240 px text cap and the insets of its cell, on the cell and not on its content: a name that is wider asks for no more room than that, and still shows as much as the column has', () => {
-    const cell = declaredFor(css, '.cell[data-column=\'resource\']');
+  it("caps the weight of the Resource column at the mock's 240 px text cap and the insets of its cell, on the cell and not on its content: a name that is wider asks for no more room than that, and still shows as much as the column has", () => {
+    const cell = declaredFor(css, ".cell[data-column='resource']");
     expect(cell['max-inline-size']).toBe('calc(240px + var(--ov-spacing-12) + 10px)');
     // What the cell shows is not held to the cap: the box of the content is as wide as the column, so a name is cut where the column ends and not at 240 px.
     expect(declaredFor(css, '.fit')['max-inline-size']).toBeUndefined();
-    expect(declaredFor(css, '.cell[data-column=\'resource\'] .fit')['max-inline-size']).toBeUndefined();
+    expect(
+      declaredFor(css, ".cell[data-column='resource'] .fit")['max-inline-size'],
+    ).toBeUndefined();
   });
 
-  it('cuts a name of a connection at the mock\'s 240 px, in the box that holds it, and does not hold the cell to a width of zero', () => {
-    expect(declaredFor(css, '.cell[data-column=\'connection\']')['max-inline-size']).toBeUndefined();
-    expect(declaredFor(css, '.cell[data-column=\'connection\'] .clipped')['max-inline-size']).toBe('240px');
+  it("cuts a name of a connection at the mock's 240 px, in the box that holds it, and does not hold the cell to a width of zero", () => {
+    expect(declaredFor(css, ".cell[data-column='connection']")['max-inline-size']).toBeUndefined();
+    expect(declaredFor(css, ".cell[data-column='connection'] .clipped")['max-inline-size']).toBe(
+      '240px',
+    );
   });
 
-  it('pins the Resource column to the start of the scroller, on the panel surface\'s cover, and its head above the other heads', () => {
-    const cell = declaredFor(css, '.cell[data-column=\'resource\']');
+  it("pins the Resource column to the start of the scroller, on the panel surface's cover, and its head above the other heads", () => {
+    const cell = declaredFor(css, ".cell[data-column='resource']");
     expect(cell.position).toBe('sticky');
     expect(cell['inset-inline-start']).toBe('0');
     expect(cell['background-color']).toBe('var(--ov-surface-content-cover)');
-    const head = declaredFor(css, '.head[data-column=\'resource\']');
+    const head = declaredFor(css, ".head[data-column='resource']");
     expect(head['inset-inline-start']).toBe('0');
     const sticky = rulesOf(css)
       .filter((rule) => listOf(rule).includes('.head'))
@@ -171,8 +208,8 @@ describe('the Ports stylesheet: how the columns are sized', () => {
 });
 
 describe('the Ports stylesheet: what it says of the empty state and of the focus', () => {
-  it('sets the hint of the empty state in the secondary text of the design, 12 and 16, where the kit\'s compact state gives its hint the body size', () => {
-    const hint = declaredFor(css, '.ports [data-ov-part=\'hint\']');
+  it("sets the hint of the empty state in the secondary text of the design, 12 and 16, where the kit's compact state gives its hint the body size", () => {
+    const hint = declaredFor(css, ".ports [data-ov-part='hint']");
     expect(hint['font-size']).toBe('var(--ov-fs-12)');
     expect(hint['line-height']).toBe('var(--ov-lh-16)');
   });

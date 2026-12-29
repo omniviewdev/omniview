@@ -1,15 +1,12 @@
 // Package pluginlog manages per-plugin log capture with file persistence,
-// in-memory ring buffering, and callback-based real-time streaming.
+// in-memory ring buffering, and an optional shipping sink.
 //
 // Each plugin process's stderr is captured by hashicorp/go-plugin and
 // forwarded via hclog. This package provides an [io.Writer] per plugin
 // that redacts credential-shaped text from every line and then simultaneously:
 //   - Persists log lines to a rotated file (e.g., plugin.kubernetes.log)
-//   - Buffers recent entries in a ring buffer for fast historical access
-//   - Invokes an optional callback for real-time UI streaming
-//
-// The Manager exposes Wails-bindable methods ([GetLogs], [ListStreams])
-// so the Omniview UI can display plugin logs in a log viewer panel.
+//   - Buffers recent entries in a ring buffer, for the context of a crash
+//   - Gives each entry to the shipping sink, if there is one
 //
 // Example:
 //
@@ -17,9 +14,7 @@
 //	defer mgr.Close()
 //
 //	w := mgr.Stream("kubernetes")   // io.Writer for hclog
-//	mgr.OnEmit(func(e LogEntry) { ... })  // real-time callback
 //
-//	// Later, from Wails binding:
 //	entries := mgr.GetLogs("kubernetes", 100)
 package pluginlog
 
@@ -85,8 +80,7 @@ type LogEntry struct {
 	Message   string `json:"message"`
 
 	// TraceID and SpanID are the hex ids a plugin on a JSON-logging SDK wrote
-	// for the span its log context held. They are for the shipping sink only and
-	// are not part of the UI event.
+	// for the span its log context held. They are for the shipping sink only.
 	TraceID string `json:"-"`
 	SpanID  string `json:"-"`
 }
@@ -95,15 +89,8 @@ type LogEntry struct {
 // concurrent calls from multiple plugin streams.
 type EmitFunc func(entry LogEntry)
 
-// Manager manages per-plugin log streams with persistence, buffering,
-// and optional real-time emission. It is safe for concurrent use.
-//
-// Emission is subscription-gated: the emit callback only fires for plugins
-// that have been explicitly subscribed via [Subscribe]. This prevents
-// unnecessary serialization and transport overhead on the Wails event bus
-// when no UI consumer is listening.
-//
-// Wails-bindable methods: GetLogs, ListStreams, SearchLogs, Subscribe, Unsubscribe.
+// Manager manages per-plugin log streams with persistence, buffering
+// and an optional shipping sink. It is safe for concurrent use.
 type Manager struct {
 	dir        string
 	opts       RotationOptions
@@ -112,12 +99,8 @@ type Manager struct {
 	mu      sync.Mutex
 	streams map[string]*Stream
 
-	emitMu sync.RWMutex
-	emit   EmitFunc
-	remote EmitFunc
-
-	subMu         sync.RWMutex
-	subscriptions map[string]int // pluginID → subscriber ref count
+	remoteMu sync.RWMutex
+	remote   EmitFunc
 }
 
 // NewManager creates a Manager that stores plugin log files in dir.
@@ -127,38 +110,21 @@ func NewManager(dir string, opts RotationOptions) (*Manager, error) {
 		return nil, fmt.Errorf("pluginlog: create log directory: %w", err)
 	}
 	return &Manager{
-		dir:           dir,
-		opts:          opts,
-		bufferSize:    DefaultBufferSize,
-		mu:            sync.Mutex{},
-		streams:       make(map[string]*Stream),
-		emitMu:        sync.RWMutex{},
-		emit:          nil,
-		remote:        nil,
-		subMu:         sync.RWMutex{},
-		subscriptions: make(map[string]int),
+		dir:        dir,
+		opts:       opts,
+		bufferSize: DefaultBufferSize,
+		mu:         sync.Mutex{},
+		streams:    make(map[string]*Stream),
+		remoteMu:   sync.RWMutex{},
+		remote:     nil,
 	}, nil
 }
 
-// OnEmit registers a callback invoked for every log entry across all
-// plugin streams. Only one callback is active at a time; subsequent calls
-// replace the previous one. Pass nil to disable emission.
-//
-// This is the integration point for Wails event emission — the caller
-// wraps runtime.EventsEmit in the callback to keep this package free
-// of Wails dependencies.
-func (m *Manager) OnEmit(fn EmitFunc) {
-	m.emitMu.Lock()
-	m.emit = fn
-	m.emitMu.Unlock()
-}
-
-// OnRemote registers an independent sink for every parsed plugin log entry.
-// Unlike OnEmit, this callback does not depend on UI subscriptions.
+// OnRemote registers the sink that is given every parsed plugin log entry.
 func (m *Manager) OnRemote(fn EmitFunc) {
-	m.emitMu.Lock()
+	m.remoteMu.Lock()
 	m.remote = fn
-	m.emitMu.Unlock()
+	m.remoteMu.Unlock()
 }
 
 // RemoteSink sends plugin records directly to the host's bounded OTel log
@@ -231,46 +197,6 @@ func logSeverity(level string) otellog.Severity {
 	}
 }
 
-// Subscribe registers interest in real-time log emission for a plugin.
-// The emit callback will only fire for plugins with at least one subscriber.
-// Multiple calls increment a reference count — each must be paired with
-// [Unsubscribe]. Returns the current subscriber count for the plugin.
-//
-// This method is designed to be Wails-bound so the frontend can opt in
-// to real-time log streaming when the user opens a log viewer.
-func (m *Manager) Subscribe(pluginID string) int {
-	m.subMu.Lock()
-	defer m.subMu.Unlock()
-	m.subscriptions[pluginID]++
-	return m.subscriptions[pluginID]
-}
-
-// Unsubscribe decrements the subscriber count for a plugin. When the count
-// reaches zero, real-time emission stops for that plugin. Returns the
-// remaining subscriber count (0 means no more emission).
-//
-// This method is designed to be Wails-bound so the frontend can opt out
-// when the user closes the log viewer.
-func (m *Manager) Unsubscribe(pluginID string) int {
-	m.subMu.Lock()
-	defer m.subMu.Unlock()
-	if m.subscriptions[pluginID] > 0 {
-		m.subscriptions[pluginID]--
-	}
-	count := m.subscriptions[pluginID]
-	if count == 0 {
-		delete(m.subscriptions, pluginID)
-	}
-	return count
-}
-
-// isSubscribed reports whether the given plugin has any active subscribers.
-func (m *Manager) isSubscribed(pluginID string) bool {
-	m.subMu.RLock()
-	defer m.subMu.RUnlock()
-	return m.subscriptions[pluginID] > 0
-}
-
 // Stream returns the Stream for the named plugin, creating it
 // on first call. The returned stream implements io.Writer for use as an
 // hclog Output target.
@@ -305,8 +231,6 @@ func (m *Manager) Stream(pluginID string) *Stream {
 // GetLogs returns recent log entries for a plugin. If count <= 0, all
 // buffered entries are returned. Entries are in chronological order
 // (oldest first).
-//
-// This method is designed to be Wails-bound for UI hydration.
 func (m *Manager) GetLogs(pluginID string, count int) []LogEntry {
 	m.mu.Lock()
 	s, ok := m.streams[pluginID]
@@ -321,57 +245,6 @@ func (m *Manager) GetLogs(pluginID string, count int) []LogEntry {
 		return s.buffer.Entries()
 	}
 	return s.buffer.Last(count)
-}
-
-// ListStreams returns the plugin IDs of all active log streams, sorted
-// alphabetically.
-//
-// This method is designed to be Wails-bound for UI discovery.
-func (m *Manager) ListStreams() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	ids := make([]string, 0, len(m.streams))
-	for id := range m.streams {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
-}
-
-// SearchLogs returns buffered log entries for a plugin whose message
-// matches the given regex pattern. Returns an error if the pattern is
-// invalid.
-//
-// This method is designed to be Wails-bound for UI search.
-func (m *Manager) SearchLogs(pluginID, pattern string) ([]LogEntry, error) {
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return nil, fmt.Errorf("pluginlog: invalid pattern: %w", err)
-	}
-
-	m.mu.Lock()
-	s, ok := m.streams[pluginID]
-	m.mu.Unlock()
-	if !ok {
-		return nil, nil
-	}
-
-	s.mu.Lock()
-	all := s.buffer.Entries()
-	s.mu.Unlock()
-
-	var matches []LogEntry
-	for _, e := range all {
-		if re.MatchString(e.Message) {
-			matches = append(matches, e)
-		}
-	}
-	return matches, nil
-}
-
-// LogDir returns the directory where plugin log files are stored.
-func (m *Manager) LogDir() string {
-	return m.dir
 }
 
 // Close closes all managed log streams, flushing any buffered data.
@@ -394,8 +267,8 @@ func (m *Manager) Close() error {
 // It implements [io.Writer] so it can be used as the hclog Output target.
 //
 // Each write is simultaneously persisted to a rotated log file, parsed
-// into a [LogEntry], buffered in a ring buffer, and optionally emitted
-// via the Manager's callback.
+// into a [LogEntry], buffered in a ring buffer, and given to the Manager's
+// shipping sink.
 type Stream struct {
 	pluginID string
 	file     *lumberjack.Logger
@@ -410,11 +283,9 @@ type Stream struct {
 //
 // What a plugin writes to its stderr is text the host did not author: an upstream
 // error that echoes a request header, a debug line that prints a configuration.
-// Every line goes through devdiag.Redact before any of the four places it ends up in
-// sees it: the file, the ring buffer (which the UI reads with GetLogs and SearchLogs),
-// the live event and the shipping sink. A credential that is redacted here is not
-// shown in the log viewer, not found by a search, and not sent to a collector. The
-// redaction is by pattern; text with no recognisable shape is not found.
+// Every line goes through devdiag.Redact before any of the three places it ends up in
+// sees it: the file, the ring buffer (which the record of a crash quotes) and the
+// shipping sink. The redaction is by pattern; text with no recognisable shape is not found.
 //
 // hclog output may contain multiple lines per Write call, so we split
 // on newlines and process each independently.
@@ -440,21 +311,11 @@ func (s *Stream) Write(p []byte) (int, error) {
 		s.buffer.Push(entry)
 		s.mu.Unlock()
 
-		s.mgr.emitMu.RLock()
+		s.mgr.remoteMu.RLock()
 		remote := s.mgr.remote
-		s.mgr.emitMu.RUnlock()
+		s.mgr.remoteMu.RUnlock()
 		if remote != nil {
 			remote(entry)
-		}
-
-		// Only emit to the frontend if this plugin has active subscribers.
-		if s.mgr.isSubscribed(s.pluginID) {
-			s.mgr.emitMu.RLock()
-			fn := s.mgr.emit
-			s.mgr.emitMu.RUnlock()
-			if fn != nil {
-				fn(entry)
-			}
 		}
 	}
 

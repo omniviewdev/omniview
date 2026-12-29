@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { FindState } from '../engine';
 import { INITIAL_FIND, isValid } from './findModel';
 import { createFindSession, type FindSession } from './findSession';
-import { fakeFinder, fakeFindScreen, settled, type FakeFinder, type FakeFindScreen, type FakeFindScreenOptions } from './testing';
+import {
+  fakeFinder,
+  fakeFindScreen,
+  settled,
+  type FakeFinder,
+  type FakeFindScreen,
+  type FakeFindScreenOptions,
+} from './testing';
 
 // The behaviour behind the find bar, with no DOM: when the screen is asked for its finder (the first time the bar opens, and not before: the emulator's search is a lazy chunk), what is searched for as the person types and
 // flips a switch, what the bar says of the engine's answer, what closing gives back, and what a bar that is opened again keeps. A fake screen and a fake finder (`testing.ts`); a screen that HOLDS its answers puts the finder's
@@ -34,16 +41,27 @@ function rig(config: FakeFindScreenOptions = {}): Rig {
   return { session, screen, finder, warnings, told };
 }
 
-const state = (index: number, count: number, capped = false): FindState => ({ index, count, capped });
+const state = (index: number, count: number, capped = false): FindState => ({
+  index,
+  count,
+  capped,
+});
 const OFF = { caseSensitive: false, regex: false, wholeWord: false };
 
 describe('a session that was never opened', () => {
   it('is closed, holds no query, has every switch off and has heard nothing', () => {
     const { session } = rig();
-    expect(session.getSnapshot()).toEqual({ isOpen: false, input: INITIAL_FIND, valid: true, result: undefined, focusRequests: 0, unavailable: false });
+    expect(session.getSnapshot()).toEqual({
+      isOpen: false,
+      input: INITIAL_FIND,
+      valid: true,
+      result: undefined,
+      focusRequests: 0,
+      unavailable: false,
+    });
   });
 
-  it('asks the screen for nothing until the bar is opened: binding, typing, flipping a switch and stepping a closed bar load none of the emulator\'s search', () => {
+  it("asks the screen for nothing until the bar is opened: binding, typing, flipping a switch and stepping a closed bar load none of the emulator's search", () => {
     const { session, screen, finder } = rig();
     session.setQuery('a');
     session.toggle('regex');
@@ -59,7 +77,12 @@ describe('a session that was never opened', () => {
     const { session } = rig();
     session.setQuery('a(');
     session.toggle('regex');
-    expect(session.getSnapshot().input).toEqual({ query: 'a(', caseSensitive: false, regex: true, wholeWord: false });
+    expect(session.getSnapshot().input).toEqual({
+      query: 'a(',
+      caseSensitive: false,
+      regex: true,
+      wholeWord: false,
+    });
     expect(session.getSnapshot().valid).toBe(false);
   });
 
@@ -90,7 +113,11 @@ describe('opening the bar', () => {
     const { session, screen, told } = rig();
     session.open();
     await settled();
-    expect(session.getSnapshot()).toMatchObject({ isOpen: true, focusRequests: 1, result: undefined });
+    expect(session.getSnapshot()).toMatchObject({
+      isOpen: true,
+      focusRequests: 1,
+      result: undefined,
+    });
     expect(screen.asks()).toBe(1);
     expect(told.length).toBeGreaterThan(0);
   });
@@ -189,7 +216,11 @@ describe('typing and flipping a switch', () => {
       ['ab', { caseSensitive: true, regex: true, wholeWord: true }],
     ]);
     session.toggle('caseSensitive');
-    expect(finder.calls.at(-1)?.options).toEqual({ caseSensitive: false, regex: true, wholeWord: true });
+    expect(finder.calls.at(-1)?.options).toEqual({
+      caseSensitive: false,
+      regex: true,
+      wholeWord: true,
+    });
   });
 
   it('clears the highlights when the text is emptied, and does not look for nothing', async () => {
@@ -246,7 +277,11 @@ describe('typing and flipping a switch', () => {
     expect(finder.clears()).toBe(1);
     session.setQuery('a(b)');
     expect(session.getSnapshot().valid).toBe(true);
-    expect(finder.calls.at(-1)).toEqual({ direction: 'next', query: 'a(b)', options: { caseSensitive: false, regex: true, wholeWord: false } });
+    expect(finder.calls.at(-1)).toEqual({
+      direction: 'next',
+      query: 'a(b)',
+      options: { caseSensitive: false, regex: true, wholeWord: false },
+    });
     for (const call of finder.calls) {
       expect(isValid({ ...call.options, query: call.query })).toBe(true);
     }
@@ -311,7 +346,7 @@ describe('stepping', () => {
     return made;
   }
 
-  it('is the bar\'s while it is open and says so, and is not the bar\'s while it is closed: the key then goes to the terminal', async () => {
+  it("is the bar's while it is open and says so, and is not the bar's while it is closed: the key then goes to the terminal", async () => {
     const { session } = await open();
     expect(session.step('next')).toBe(true);
     expect(session.step('previous')).toBe(true);
@@ -328,9 +363,21 @@ describe('stepping', () => {
     session.step('previous');
     session.step('next');
     expect(finder.calls.slice(2)).toEqual([
-      { direction: 'next', query: 'foo', options: { caseSensitive: true, regex: false, wholeWord: false } },
-      { direction: 'previous', query: 'foo', options: { caseSensitive: true, regex: false, wholeWord: false } },
-      { direction: 'next', query: 'foo', options: { caseSensitive: true, regex: false, wholeWord: false } },
+      {
+        direction: 'next',
+        query: 'foo',
+        options: { caseSensitive: true, regex: false, wholeWord: false },
+      },
+      {
+        direction: 'previous',
+        query: 'foo',
+        options: { caseSensitive: true, regex: false, wholeWord: false },
+      },
+      {
+        direction: 'next',
+        query: 'foo',
+        options: { caseSensitive: true, regex: false, wholeWord: false },
+      },
     ]);
   });
 
@@ -375,7 +422,11 @@ describe('closing the bar', () => {
     expect(finder.clears()).toBe(1);
     expect(finder.listeners()).toBe(0);
     expect(screen.focuses()).toBe(1);
-    expect(session.getSnapshot()).toMatchObject({ isOpen: false, result: undefined, input: { query: 'foo', wholeWord: true } });
+    expect(session.getSnapshot()).toMatchObject({
+      isOpen: false,
+      result: undefined,
+      input: { query: 'foo', wholeWord: true },
+    });
   });
 
   it('gives the keyboard back before it tells its subscribers, while the field is still in the document', async () => {
@@ -440,9 +491,17 @@ describe('opening the bar again', () => {
     session.close();
     const calls = finder.calls.length;
     session.open();
-    expect(session.getSnapshot()).toMatchObject({ isOpen: true, result: undefined, input: { query: 'foo', caseSensitive: true } });
+    expect(session.getSnapshot()).toMatchObject({
+      isOpen: true,
+      result: undefined,
+      input: { query: 'foo', caseSensitive: true },
+    });
     expect(finder.calls).toHaveLength(calls + 1);
-    expect(finder.calls.at(-1)).toEqual({ direction: 'next', query: 'foo', options: { caseSensitive: true, regex: false, wholeWord: false } });
+    expect(finder.calls.at(-1)).toEqual({
+      direction: 'next',
+      query: 'foo',
+      options: { caseSensitive: true, regex: false, wholeWord: false },
+    });
     expect(finder.listeners()).toBe(1);
     finder.tell(state(0, 2));
     expect(session.getSnapshot().result).toEqual(state(0, 2));
@@ -494,7 +553,11 @@ describe('a finder that cannot be had', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.[0]).toMatch(/find/i);
     expect((warnings[0]?.[1] as Error).message).toBe('the chunk did not load');
-    expect(session.getSnapshot()).toMatchObject({ isOpen: true, unavailable: true, result: undefined });
+    expect(session.getSnapshot()).toMatchObject({
+      isOpen: true,
+      unavailable: true,
+      result: undefined,
+    });
     expect(finder.calls).toEqual([]);
   });
 
@@ -512,25 +575,43 @@ describe('a finder that cannot be had', () => {
 
   // Every request is a reason to ask again: a failure is not for ever (the chunk may load the next time), and the words are there until a request gets the finder.
   it.each<[string, (session: FindSession) => void]>([
-    ['typing', (session) => {
-      session.setQuery('a');
-    }],
-    ['a switch', (session) => {
-      session.toggle('regex');
-    }],
-    ['Enter or F3', (session) => {
-      session.step('next');
-    }],
-    ['the bar closed and opened again', (session) => {
-      session.close();
-      session.open();
-    }],
-    ['the chord pressed with the bar open', (session) => {
-      session.open();
-    }],
-    ['the screen saying that its emulator is there', (session) => {
-      session.screenReady();
-    }],
+    [
+      'typing',
+      (session) => {
+        session.setQuery('a');
+      },
+    ],
+    [
+      'a switch',
+      (session) => {
+        session.toggle('regex');
+      },
+    ],
+    [
+      'Enter or F3',
+      (session) => {
+        session.step('next');
+      },
+    ],
+    [
+      'the bar closed and opened again',
+      (session) => {
+        session.close();
+        session.open();
+      },
+    ],
+    [
+      'the chord pressed with the bar open',
+      (session) => {
+        session.open();
+      },
+    ],
+    [
+      'the screen saying that its emulator is there',
+      (session) => {
+        session.screenReady();
+      },
+    ],
   ])('asks the screen again at the next request, which is %s', async (_what, request) => {
     const { session, screen } = await failed();
     expect(screen.asks()).toBe(1);
@@ -613,7 +694,7 @@ describe('a finder that cannot be had', () => {
     expect(other.asks()).toBe(1);
   });
 
-  it('does not take a late answer from a screen it is no longer bound to: its failure is not the new screen\'s', async () => {
+  it("does not take a late answer from a screen it is no longer bound to: its failure is not the new screen's", async () => {
     const first = rig({ held: true });
     first.session.open();
     const other = fakeFindScreen({ held: true });
@@ -647,7 +728,7 @@ describe('the screen saying that its emulator is there', () => {
     expect(session.getSnapshot().result).toEqual(state(1, 5));
   });
 
-  it('asks nothing while the bar is closed: the emulator\'s search is not loaded for a bar nobody opened', () => {
+  it("asks nothing while the bar is closed: the emulator's search is not loaded for a bar nobody opened", () => {
     const { session, screen } = rig();
     session.screenReady();
     session.screenReady();
@@ -713,7 +794,7 @@ describe('the screen it is bound to', () => {
     expect(finder.clears()).toBe(clears);
   });
 
-  it('asks a new screen for its finder, listens to it and searches it for what is in the field, and drops the old one\'s late answer', async () => {
+  it("asks a new screen for its finder, listens to it and searches it for what is in the field, and drops the old one's late answer", async () => {
     const first = rig({ held: true });
     const secondFinder = fakeFinder();
     const second = fakeFindScreen({ finder: secondFinder });
@@ -766,7 +847,7 @@ describe('subscribers', () => {
 });
 
 describe('closing the bar from the terminal (Escape pressed while the terminal has the keyboard)', () => {
-  it('says that nothing was closed while the bar is closed, and does nothing: it neither clears nor takes the keyboard nor tells anyone, for the Escape is the shell\'s then', async () => {
+  it("says that nothing was closed while the bar is closed, and does nothing: it neither clears nor takes the keyboard nor tells anyone, for the Escape is the shell's then", async () => {
     const { session, screen, finder, told } = rig();
     expect(session.closeIfOpen()).toBe(false);
     session.open();
@@ -791,10 +872,14 @@ describe('closing the bar from the terminal (Escape pressed while the terminal h
     expect(finder.clears()).toBe(1);
     expect(finder.listeners()).toBe(0);
     expect(screen.focuses()).toBe(1);
-    expect(session.getSnapshot()).toMatchObject({ isOpen: false, result: undefined, input: { query: 'foo' } });
+    expect(session.getSnapshot()).toMatchObject({
+      isOpen: false,
+      result: undefined,
+      input: { query: 'foo' },
+    });
   });
 
-  it('says so once: the Escape that closed the bar was the bar\'s, and the next one is the shell\'s', async () => {
+  it("says so once: the Escape that closed the bar was the bar's, and the next one is the shell's", async () => {
     const { session } = rig();
     session.open();
     await settled();

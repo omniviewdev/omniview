@@ -45,33 +45,23 @@ func linkedShell(t *testing.T) string {
 	return link
 }
 
-// createOnBothLanes starts a terminal with command on the events lane and on the channel lane: the answers of both.
-func createOnBothLanes(t *testing.T, fx *terminalFixture, command []string) map[string]*terminal.Session {
-	t.Helper()
-	events, err := fx.wrapper.CreateTerminal(fx.ctx(fx.page(1)), execsdk.SessionOptions{Command: command}, terminal.Launch{})
-	require.NoError(t, err)
-	channel, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: command}, terminal.Launch{Channel: true})
-	require.NoError(t, err)
-	return map[string]*terminal.Session{"events": events, "channel": channel}
-}
-
-func TestTheDefaultShellSettingIsTheShellOfAnEmptyCommandOnBothLanes(t *testing.T) {
+func TestTheDefaultShellSettingIsTheShellOfAnEmptyCommand(t *testing.T) {
 	fx := newTerminalFixture(t)
 	chosen := linkedShell(t)
 	fx.ctrl.settingsProvider = &defaultShellSetting{value: chosen}
-	for lane, session := range createOnBothLanes(t, fx, nil) {
-		assert.Equal(t, chosen, session.Shell.Path, "the %s lane did not start the default shell", lane)
-		assert.Empty(t, session.Shell.Requested, "the %s lane says another shell than the one asked for started", lane)
-	}
+	session, err := fx.create(execsdk.SessionOptions{Command: nil}, terminal.Launch{})
+	require.NoError(t, err)
+	assert.Equal(t, chosen, session.Shell.Path)
+	assert.Empty(t, session.Shell.Requested, "no other shell than the one asked for started")
 }
 
 func TestAShellTheCallerNamesBeatsTheDefaultShellSetting(t *testing.T) {
 	fx := newTerminalFixture(t)
 	fx.ctrl.settingsProvider = &defaultShellSetting{value: linkedShell(t)}
 	asked := shell(t)
-	for lane, session := range createOnBothLanes(t, fx, asked) {
-		assert.Equal(t, asked[0], session.Shell.Path, "the %s lane started the default shell over the one asked for", lane)
-	}
+	session, err := fx.create(execsdk.SessionOptions{Command: asked}, terminal.Launch{})
+	require.NoError(t, err)
+	assert.Equal(t, asked[0], session.Shell.Path)
 }
 
 func TestADefaultShellThatCannotStartLeavesTheTerminalToTheStatedOrder(t *testing.T) {
@@ -87,10 +77,10 @@ func TestADefaultShellThatCannotStartLeavesTheTerminalToTheStatedOrder(t *testin
 		t.Run(name, func(t *testing.T) {
 			fx := newTerminalFixture(t)
 			fx.ctrl.settingsProvider = setting
-			for lane, session := range createOnBothLanes(t, fx, nil) {
-				assert.NotEqual(t, setting.value, session.Shell.Path, "the %s lane started the setting", lane)
-				assert.NotEmpty(t, session.Shell.Path, "the %s lane started no shell", lane)
-			}
+			session, err := fx.create(execsdk.SessionOptions{Command: nil}, terminal.Launch{})
+			require.NoError(t, err)
+			assert.NotEqual(t, setting.value, session.Shell.Path)
+			assert.NotEmpty(t, session.Shell.Path)
 		})
 	}
 }
@@ -101,7 +91,7 @@ func TestAnExplicitProgramThatIsNotAShellIsStillRefusedWithADefaultShell(t *test
 	fx.ctrl.settingsProvider = &defaultShellSetting{value: linkedShell(t)}
 	notAShell := filepath.Join(t.TempDir(), "editor")
 	require.NoError(t, os.WriteFile(notAShell, []byte("#!/bin/sh\n"), 0o755))
-	_, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: []string{notAShell}}, terminal.Launch{Channel: true})
+	_, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: []string{notAShell}}, terminal.Launch{})
 	require.ErrorIs(t, err, shellenv.ErrUnsupported)
 }
 
@@ -129,7 +119,7 @@ func TestTheListOfShellsMarksTheDefaultShellOfTheSetting(t *testing.T) {
 func TestTheListOfShellsMarksTheShellThatStartsWhenTheSettingCannotStart(t *testing.T) {
 	fx := newTerminalFixture(t)
 	fx.ctrl.settingsProvider = &defaultShellSetting{value: "/nowhere/zsh"}
-	session, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{}, terminal.Launch{Channel: true})
+	session, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{}, terminal.Launch{})
 	require.NoError(t, err)
 	listed := fx.wrapper.ListTerminalShells()
 	var marked []string
@@ -157,7 +147,7 @@ func TestTheListMarksTheShellThatStartsWhenTheEnvironmentShellIsNotAShell(t *tes
 	require.NoError(t, os.WriteFile(notAShell, []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("SHELL", notAShell)
 	fx.ctrl.settingsProvider = &defaultShellSetting{value: ""}
-	session, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{}, terminal.Launch{Channel: true})
+	session, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{}, terminal.Launch{})
 	require.NoError(t, err)
 	var marked []string
 	for _, entry := range fx.wrapper.ListTerminalShells() {

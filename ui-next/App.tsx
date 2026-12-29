@@ -59,11 +59,17 @@ function Frame({ onNextTheme, onNextDensity, onNextTextSize }: FrameProps) {
       <div className={styles.island}>
         <Stack gap={16}>
           <Stack gap={4}>
-            <Text as="h1" variant="heading">Omniview ui-next</Text>
-            <Text tone="muted">The new UI&apos;s frame: kit tokens, themes, and the parts built so far.</Text>
+            <Text as="h1" variant="heading">
+              Omniview ui-next
+            </Text>
+            <Text tone="muted">
+              The new UI&apos;s frame: kit tokens, themes, and the parts built so far.
+            </Text>
           </Stack>
           <Stack gap={8}>
-            <Text as="h2" variant="title">Appearance</Text>
+            <Text as="h2" variant="title">
+              Appearance
+            </Text>
             <ul className={styles.rows}>
               <AppearanceRow label="Theme" value={activeTheme.name} />
               <AppearanceRow label="Density" value={density} />
@@ -76,12 +82,16 @@ function Frame({ onNextTheme, onNextDensity, onNextTextSize }: FrameProps) {
             <Button onClick={onNextTextSize}>Next text size</Button>
           </Stack>
           <Stack gap={8}>
-            <Text as="h2" variant="title">Colour roles</Text>
+            <Text as="h2" variant="title">
+              Colour roles
+            </Text>
             <ul className={styles.swatches}>
               {SWATCHES.map((swatch) => (
                 <li key={swatch.label} className={styles.swatch}>
                   <span className={styles.chip} style={{ '--_swatch': swatch.value }} />
-                  <Text variant="caption" tone="muted">{swatch.label}</Text>
+                  <Text variant="caption" tone="muted">
+                    {swatch.label}
+                  </Text>
                 </li>
               ))}
             </ul>
@@ -102,7 +112,12 @@ export function App({ catalog }: { readonly catalog?: ThemeCatalog }) {
     <ThemeProvider themeId={themeId} catalog={catalog} density={density} textSize={textSize}>
       <Frame
         onNextTheme={() => {
-          setThemeId((current) => next((catalog?.getSnapshot() ?? THEMES).map((theme) => theme.id), current));
+          setThemeId((current) =>
+            next(
+              (catalog?.getSnapshot() ?? THEMES).map((theme) => theme.id),
+              current,
+            ),
+          );
         }}
         onNextDensity={() => {
           setDensity((current) => next(DENSITIES, current));

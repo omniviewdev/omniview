@@ -16,25 +16,18 @@ export type Value =
   | { kind: 'list'; value: readonly Value[] }
   | { kind: 'map'; value: { readonly [key: string]: Value } };
 
-export interface SchemaBinding {
-  state: string;
-  /** Only for unavailable state: known SDK error code, at most 64 ASCII uppercase/underscore bytes. Never a backend message. */
-  unavailableReason?: string;
-  revision?: string;
-  dialect?: string;
-  root?: string;
-  documentRef?: SchemaDocumentReference;
-  document?: unknown;
+export interface Representation {
+  id: string;
+  revision: string;
 }
-export interface SchemaDocumentReference { id: string; revision: string }
-export interface SchemaDocument { reference: SchemaDocumentReference; dialect: string; document: unknown }
-export interface Representation { id: string; revision: string }
-export interface AuxiliarySchemaTarget { key: string; reference: ResourceReference; sourceRevision?: string }
+export interface AuxiliarySchemaTarget {
+  key: string;
+  reference: ResourceReference;
+  sourceRevision?: string;
+}
 export type SchemaTarget =
   | { representation: Representation; auxiliary?: never }
   | { representation?: never; auxiliary: AuxiliarySchemaTarget };
-export interface SchemaRequest { route: AccessRoute; type: string; target: SchemaTarget }
-export interface SchemaDocumentRequest { request: SchemaRequest; reference: SchemaDocumentReference }
 export interface Dimension {
   name: string;
   allowEmpty: boolean;
@@ -42,7 +35,15 @@ export interface Dimension {
   selectsId?: boolean;
 }
 // "sourceUpdates" describes source sessions; "mutationUpdate" is a native write.
-export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
+export type Operation =
+  | 'enumerate'
+  | 'get'
+  | 'nativeQuery'
+  | 'sourceUpdates'
+  | 'create'
+  | 'mutationUpdate'
+  | 'delete'
+  | 'action';
 export interface ResourceCapability {
   operation: Operation;
   scope: QueryScope;
@@ -67,7 +68,11 @@ export interface WriteOnlyValues {
   paths?: readonly (readonly WriteOnlyStep[])[];
 }
 /** Native query schema metadata for display. The host validates queries against exact bounds. */
-export interface NativeQueryDescriptor { language: string; description?: string; inputSchema: Schema<number> }
+export interface NativeQueryDescriptor {
+  language: string;
+  description?: string;
+  inputSchema: Schema<number>;
+}
 export interface ResourceType {
   type: string;
   displayName: string;
@@ -134,7 +139,16 @@ export interface TypePresentation {
   /** Where the time is at which the object was asked to go. While a record has an RFC 3339 time there, the host says Deleting for its status. */
   leavingField?: FieldPath;
   /** A status word's role. A word that is not named has none. */
-  statusRoles?: { readonly [word: string]: 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info' };
+  statusRoles?: {
+    readonly [word: string]:
+      | 'healthy'
+      | 'running'
+      | 'progress'
+      | 'attention'
+      | 'error'
+      | 'stopped'
+      | 'info';
+  };
   conditionsField?: ConditionsHint;
   /**
    * The words read from a record's conditions, in order: the first listed type that the record has decides, by the word
@@ -148,9 +162,16 @@ export interface TypePresentation {
   /** `'none'`: the type is listed only where its plugin lists it. */
   list?: 'none';
 }
-export interface CatalogRequest { route: AccessRoute; refresh?: boolean }
+export interface CatalogRequest {
+  route: AccessRoute;
+  refresh?: boolean;
+}
 /** Provider metadata never grants authority or permission to share identity. */
-export interface NativeAuthorityHint { scheme: string; id: string; continuity: 'connectionLocal' | 'stableNative' }
+export interface NativeAuthorityHint {
+  scheme: string;
+  id: string;
+  continuity: 'connectionLocal' | 'stableNative';
+}
 export interface Catalog {
   provider: string;
   types: readonly ResourceType[];
@@ -167,12 +188,8 @@ export interface ReadTarget {
   scope: QueryScope;
   representation: string;
 }
-export interface GetRequest { route: AccessRoute; reference: ResourceReference; representation: string }
-export interface EnumerateRequest { target: ReadTarget; pageSize: number; cursor?: string }
-export interface NativeQueryRequest {
+export interface EnumerateRequest {
   target: ReadTarget;
-  language: string;
-  query: Value;
   pageSize: number;
   cursor?: string;
 }
@@ -182,8 +199,13 @@ export interface Coverage {
   reason?: string;
   /** Acquisition coverage kind before the view cut the body. Paths and reason always describe acquisition. */
   projectedFrom?: string;
+  /** The fields that the reader named of a body that the view cut, as JSON pointers. One that the body does not have is one that the object does not have, as far as the paths let the acquisition say. */
+  fields?: readonly string[];
 }
-export interface Count { kind: string; value?: string }
+export interface Count {
+  kind: string;
+  value?: string;
+}
 export interface Record {
   reference: ResourceReference;
   body: Value;
@@ -199,13 +221,6 @@ export interface SourcePage {
   coverage: Coverage;
   consistency: string;
   sourceRevision?: string;
-}
-export interface MutationRequest {
-  route: AccessRoute;
-  reference: ResourceReference;
-  operation: string;
-  input: Value;
-  expectedRevision?: string;
 }
 /** A type target selects query scope without inventing an instance address. */
 export interface TypeActionTarget {

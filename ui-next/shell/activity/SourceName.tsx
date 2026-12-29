@@ -8,5 +8,9 @@ export const markOf = ({ isHost }: Source): IconName => (isHost ? 'badge-check' 
 
 /** Whose something is: a plugin by the mark of plugins, and Omniview by its own. */
 export function SourceName({ source }: { readonly source: Source }) {
-  return <Chip size="small" tone={source.isHost ? 'neutral' : 'muted'} icon={markOf(source)}>{source.isHost ? 'Omniview' : source.name}</Chip>;
+  return (
+    <Chip size="small" tone={source.isHost ? 'neutral' : 'muted'} icon={markOf(source)}>
+      {source.isHost ? 'Omniview' : source.name}
+    </Chip>
+  );
 }

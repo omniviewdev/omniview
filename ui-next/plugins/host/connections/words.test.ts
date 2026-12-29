@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import { NAME_MAX } from '../connectionName';
+import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
+import { NAME_MAX } from './connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
 import { DETAIL_MAX, detailOf, faceOf, failureOf, isCredentialRefusal, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
 
@@ -365,7 +366,7 @@ describe('failureOf', () => {
 
     const failure = failureOf(raw);
 
-    expect(failure).toEqual({ state: 'failed', reason: parseAppError(raw).detail });
+    expect(failure).toEqual({ state: 'failed', reason: connectionSentence(parseAppError(raw).detail) });
     expect(failure.reason).not.toMatch(/boom|token|abc123|Users/);
   });
 
@@ -377,7 +378,7 @@ describe('failureOf', () => {
   ])('is failed, with the runtime\'s own sentence, for %s', (_name, error) => {
     const failure = failureOf(error);
 
-    expect(failure).toEqual({ state: 'failed', reason: parseAppError(error).detail });
+    expect(failure).toEqual({ state: 'failed', reason: connectionSentence(parseAppError(error).detail) });
     expect(failure.reason).not.toBe('');
     expect(failure.reason).not.toMatch(/plugin said no|refused/);
   });
@@ -385,7 +386,7 @@ describe('failureOf', () => {
   it('counts a cancellation as a failure: whether it is shown is for the caller to decide', () => {
     const failure = failureOf('cancelled');
 
-    expect(failure).toEqual({ state: 'failed', reason: parseAppError('cancelled').detail });
+    expect(failure).toEqual({ state: 'failed', reason: connectionSentence(parseAppError('cancelled').detail) });
     expect(failure.reason).not.toBe('');
   });
 });
@@ -478,4 +479,38 @@ describe('refusalOf', () => {
       expect(refusalOf(north({ state })), state).toBeUndefined();
     }
   });
+});
+
+it('says nothing of the host\u2019s own classes, which are of any operation: a connection has words of its own for each', () => {
+  for (const [detail, said] of [
+    ['The operation conflicts with current state.', 'The login has not finished.'],
+    ['The operation exceeded its deadline.', 'The server took too long to answer.'],
+    ['The source is unavailable.', 'The server did not answer.'],
+    ['The provider could not complete the operation.', 'No reason was given.'],
+  ]) {
+    expect(failureOf({ type: 'omniview:resource/conflict', title: 'Conflict', status: 409, code: 'CONFLICT', detail })).toMatchObject({ reason: said });
+    expect(outcomeOfStatus({ status: 'ERROR', error: detail })).toMatchObject({ reason: said });
+  }
+});
+
+it('has words of its own for every sentence that the host has for any operation', () => {
+  const host = readFileSync(path.join(repo, 'backend/pkg/apperror/resource.go'), 'utf8');
+  const classes = [...host.matchAll(/case ("[A-Z_", ]+"):\n\t\tc = resourceClass\{.*, "([^"]+)"\}/g)];
+  expect(classes.length).toBeGreaterThan(12);
+  for (const [, codes, detail] of classes) {
+    // These two are of a connection already.
+    expect([codes, connectionSentence(detail) === detail]).toEqual([codes, codes === '"UNAUTHORIZED"' || codes === '"CERTIFICATE_ERROR"']);
+  }
+
+  expect(connectionSentence(/"INTERNAL"\n\t\tc = resourceClass\{.*, "([^"]+)"\}/.exec(host)?.[1])).toBe('No reason was given.');
+  expect(verbFailure({ code: 'CONFLICT', detail: 'The operation conflicts with current state.', status: 409, title: 'Conflict', type: 'omniview:resource/conflict' }, 'The connection did not stop.')).toBe('The connection did not stop.');
+});
+
+it('holds the words of the host\u2019s list of Problems to the same', () => {
+  const runtime = readFileSync(path.join(repo, 'packages/omniviewdev-runtime/src/connection/connectionSentence.ts'), 'utf8');
+  const problems = readFileSync(path.join(repo, 'backend/pkg/problems/sources/connections.go'), 'utf8');
+  const details = [...new Set([...runtime.matchAll(/'((?:The|This|Restart) [^']+\.)'/g)].map(([, text]) => text ?? ''))].filter((text) => connectionSentence(text) !== text);
+  expect(details.length).toBeGreaterThan(12);
+  const listed = Object.fromEntries([...problems.matchAll(/^\t\t"([^"]+\.)": +(?:"([^"]+)"|noReason),$/gm)].map(([, detail, said]) => [detail, said ?? /noReason += "([^"]+)"/.exec(problems)?.[1]]));
+  expect(listed).toEqual(Object.fromEntries(details.map((detail) => [detail, connectionSentence(detail)])));
 });

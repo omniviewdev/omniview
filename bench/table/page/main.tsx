@@ -1,7 +1,6 @@
-// The bench page. One variant per page load (`?variant=s|r|c|kc|rc|pf`), chosen by the runner:
-//   variant   s  the kit's DataTable        r  the old table (@omniviewdev/base-ui)        c  the control: a windowed scroller of plain divs
-//             the column workloads (columns.mjs): kc the built kit with its column state in the caller, rc the old table with TanStack's column
-//             state and resizing, pf the resize prototypes (`?resize=none|state|dom|tanstack|end|columns`); `cols=wide|narrow` picks the column set
+// The bench page. One variant per page load (`?variant=s|c|kc|pf`), chosen by the runner:
+//   variant   s  the kit's DataTable        c  the control: a windowed scroller of plain divs
+//             the column workloads (columns.mjs): kc the built kit with its column state in the caller, pf the resize prototypes (`?resize=none|state|dom|tanstack|end|columns`); `cols=wide|narrow` picks the column set
 //   rows      the row file: 25, 1025, 5025 (the kind corpus) or tail-5025 (the long-tailed synthetic set)
 //   cells     plain (default) or real: the narrow Pods row's cells
 //   overscan, step   the control's window constants (default 8 and 4, the table's)
@@ -32,20 +31,12 @@ if (params.has('height')) {
 }
 
 async function load(): Promise<VariantModule> {
-  if (variant === 'r') {
-    return import('./variants/Reference');
-  }
-
   if (variant === 'c') {
     return import('./variants/Control');
   }
 
   if (variant === 'kc') {
     return import('./variants/KitColumns');
-  }
-
-  if (variant === 'rc') {
-    return import('./variants/ReferenceColumns');
   }
 
   if (variant === 'pf') {
@@ -58,13 +49,32 @@ async function load(): Promise<VariantModule> {
 // A page built with OV_BENCH_TRACE=1 also records who asked for each commit (`trace.ts`); the module is loaded before React renders anything.
 let trace: typeof Trace | undefined;
 
-const onRender: ProfilerOnRenderCallback = (_id, phase, actualDuration, baseDuration, startTime, commitTime) => {
+const onRender: ProfilerOnRenderCallback = (
+  _id,
+  phase,
+  actualDuration,
+  baseDuration,
+  startTime,
+  commitTime,
+) => {
   harness.profile.commits += 1;
   harness.profile[phase] += 1;
   harness.profile.actualMs += actualDuration;
   harness.profile.baseMs += baseDuration;
-  harness.profile.log.push([phase, Math.round(actualDuration * 100) / 100, Math.round(baseDuration * 100) / 100, Math.round(startTime * 100) / 100, Math.round(commitTime * 100) / 100]);
-  trace?.note({ k: 'commit', phase, actual: Math.round(actualDuration * 100) / 100, start: Math.round(startTime * 100) / 100, commit: Math.round(commitTime * 100) / 100 });
+  harness.profile.log.push([
+    phase,
+    Math.round(actualDuration * 100) / 100,
+    Math.round(baseDuration * 100) / 100,
+    Math.round(startTime * 100) / 100,
+    Math.round(commitTime * 100) / 100,
+  ]);
+  trace?.note({
+    k: 'commit',
+    phase,
+    actual: Math.round(actualDuration * 100) / 100,
+    start: Math.round(startTime * 100) / 100,
+    commit: Math.round(commitTime * 100) / 100,
+  });
 };
 
 async function start() {
@@ -98,18 +108,18 @@ async function start() {
   }
 
   createRoot(root).render(
-    import.meta.env.BENCH_REACT_BUILD === 'profiling'
-      ? (
-        <Profiler id="bench" onRender={onRender}>
-          <App />
-        </Profiler>
-      )
-      : <App />,
+    import.meta.env.BENCH_REACT_BUILD === 'profiling' ? (
+      <Profiler id="bench" onRender={onRender}>
+        <App />
+      </Profiler>
+    ) : (
+      <App />
+    ),
   );
   await harness.settleFirstRow(started);
 }
 
 start().catch((error: unknown) => {
   document.title = 'bench failed';
-  harness.fail(String(error instanceof Error ? error.stack ?? error.message : error));
+  harness.fail(String(error instanceof Error ? (error.stack ?? error.message) : error));
 });

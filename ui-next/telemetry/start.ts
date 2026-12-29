@@ -2,7 +2,11 @@
 // binding (boot.ts says what starts and what the level is until the host answers). The page answers the host's heartbeat
 // pings with `TelemetryClient.Pong` at every level but `off` (heartbeat.ts).
 
-import { sealFrontendSpanRecorder, setFrontendSpanRecorder, TelemetryClient } from '@omniviewdev/runtime/api';
+import {
+  sealFrontendSpanRecorder,
+  setFrontendSpanRecorder,
+  TelemetryClient,
+} from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { pluginOfScript, sourceTelemetryKind } from '../plugins/loader/attribution';
 import { bootUiTelemetry, type BootedTelemetry } from './boot';
@@ -18,20 +22,22 @@ export const windowTelemetry: BootedTelemetry = bootUiTelemetry({
   },
   levels: {
     read: async () => TelemetryClient.Level(),
-    subscribe: (listener) => Events.On('telemetry/level', ({ data }) => {
-      listener(data);
-    }),
+    subscribe: (listener) =>
+      Events.On('telemetry/level', ({ data }) => {
+        listener(data);
+      }),
   },
   heartbeat: {
-    pings: (handler) => Events.On('telemetry/ping', ({ data }) => {
-      handler(data);
-    }),
+    pings: (handler) =>
+      Events.On('telemetry/ping', ({ data }) => {
+        handler(data);
+      }),
     pong: async (seq, pageVisible) => TelemetryClient.Pong(seq, pageVisible),
   },
 });
 
-// The runtime's own spans go through the host adapter, and the recorder is sealed before any plugin loads: a plugin that clears or replaces it changes
-// nothing and is counted (the plugin-facing shim's setter only reports the attempt).
+// The runtime's own spans go through the host adapter, and the recorder is sealed before any plugin loads: a later call that clears or replaces it
+// changes nothing and is counted.
 setFrontendSpanRecorder(windowTelemetry.telemetry.runtimeRecorder);
 sealFrontendSpanRecorder((attempt) => {
   windowTelemetry.telemetry.recorderAttempt(attempt);

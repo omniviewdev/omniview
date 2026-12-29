@@ -16,7 +16,6 @@ const HOST_PREFIXES: Readonly<Record<string, QueryCategory>> = {
   metrics: 'metric',
   logs: 'logs',
   exec: 'exec',
-  executions: 'exec', // useNativeExec: ['executions', pluginID, resourceKey, 'actions']
   networker: 'networker',
   resource: 'resource',
   'resource-v2': 'resource',
@@ -25,7 +24,7 @@ const HOST_PREFIXES: Readonly<Record<string, QueryCategory>> = {
 
 /**
  * Plugin-scoped keys lead with the plugin id, then the prefix: `[pluginID, 'connection', …]`, `[pluginID, 'resource-v2', …]`
- * (packages/omniviewdev-runtime: useConnectionProfiles, resourceQueryKeys). `plugin` and `settings` are not among them: they
+ * (packages/omniviewdev-runtime: useConnections, useResourceCatalog). `plugin` and `settings` are not among them: they
  * follow a host prefix (`['settings', 'plugin', id]`), never a plugin id.
  */
 const PLUGIN_SCOPED_PREFIXES: Readonly<Record<string, QueryCategory>> = {
@@ -60,9 +59,17 @@ export function queryCategory(key: readonly unknown[] | undefined): QueryCategor
   return 'other';
 }
 
-export function recordQueryFailure(recorder: Recorder, error: unknown, key: readonly unknown[] | undefined, classify: (error: unknown) => Classified = classifyBindingError): void {
+export function recordQueryFailure(
+  recorder: Recorder,
+  error: unknown,
+  key: readonly unknown[] | undefined,
+  classify: (error: unknown) => Classified = classifyBindingError,
+): void {
   try {
-    recorder.count(METRIC.QUERY_FAILURE, 1, { [ATTR.ERROR_TYPE]: classify(error).errorType, [ATTR.QUERY_CATEGORY]: queryCategory(key) });
+    recorder.count(METRIC.QUERY_FAILURE, 1, {
+      [ATTR.ERROR_TYPE]: classify(error).errorType,
+      [ATTR.QUERY_CATEGORY]: queryCategory(key),
+    });
   } catch {
     /* telemetry must not turn one failure into two */
   }

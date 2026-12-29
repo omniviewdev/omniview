@@ -13,16 +13,16 @@ import { createDrawnRows } from '../../page/drawnRows';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
-import type { ContributedColumns } from './contributedColumns';
-import type { GraphSource } from './graphHost';
-import type { ContributedList } from './useContributedColumns';
-import { unusedVerbs } from './homeTesting';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import type { ContributedColumns } from './detail/contributedColumns';
+import type { GraphSource } from './relationships/graphHost';
+import type { ContributedList } from './detail/useContributedColumns';
+import { unusedVerbs } from './home/homeTesting';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { servedNeeds, setServed } from './servedNeeds';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { servedNeeds, setServed } from './extensions/servedNeeds';
+import { NO_ROUTE } from './pages/route';
 
 // The columns other plugins add to a plugin's list, through the host: off until ticked; the host reads the labels of every row and asks again only for a row that changed; a value that may not be told is a lock, never an empty cell; and a column
 // does not come or go under the person's eyes.
@@ -46,15 +46,17 @@ const wire = vi.hoisted(() => ({
   again: (): void => undefined,
 }));
 
-vi.mock('./contributedColumns', async (original) => {
+vi.mock('./detail/contributedColumns', async (original) => {
   wire.loaded = true;
   return original();
 });
 
 vi.mock('@omniviewdev/runtime/api', async (original) => ({
-  ...await original<Record<string, unknown>>(),
+  ...(await original<Record<string, unknown>>()),
   GraphQueryClient: { Catalog: vi.fn(async () => ({})) },
-  useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined) => {
+  useGraphBinding: (
+    binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined,
+  ) => {
     const [, again] = useState(0);
     if (binding?.read === 'linked') {
       wire.again = () => {
@@ -64,7 +66,14 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
 
     if (binding?.read === 'linked' && wire.overtaken) {
       return {
-        data: undefined, state: { phase: 'unavailable', error: { reason: 'population_changed', message: 'Resources changed while the graph was being read.' } },
+        data: undefined,
+        state: {
+          phase: 'unavailable',
+          error: {
+            reason: 'population_changed',
+            message: 'Resources changed while the graph was being read.',
+          },
+        },
         refresh: async () => {
           wire.overtaken = false;
           again((n) => n + 1);
@@ -75,20 +84,55 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
     return binding?.read !== 'linked'
       ? { data: undefined, state: { phase: 'loading' }, refresh: async () => undefined }
       : {
-        state: { phase: 'ready' }, refresh: async () => undefined,
-        data: {
-        // alpha is linked to three gadgets, and every other row to none.
-          roots: (binding.request.roots ?? []).map(({ address }) => (address.id === 'alpha'
-            ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [wire.withheld ? { resource: { pluginID: 'acme' }, stub: { plugin: 'acme', type: 'res:/gadgets' } } : { resource: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { provider: 'acme', type: 'res:/gadgets', scope: [], id: wire.linked } } } }] }
-            : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] })),
-          coverage: { partial: false, unobserved: [] }, truncation: {},
-        },
-      };
+          state: { phase: 'ready' },
+          refresh: async () => undefined,
+          data: {
+            // alpha is linked to three gadgets, and every other row to none.
+            roots: (binding.request.roots ?? []).map(({ address }) =>
+              address.id === 'alpha'
+                ? {
+                    found: true,
+                    edges: [],
+                    count: { n: 3, atLeast: false },
+                    nodes: [
+                      wire.withheld
+                        ? {
+                            resource: { pluginID: 'acme' },
+                            stub: { plugin: 'acme', type: 'res:/gadgets' },
+                          }
+                        : {
+                            resource: {
+                              pluginID: 'acme',
+                              route: { connection: 'north' },
+                              reference: {
+                                address: {
+                                  provider: 'acme',
+                                  type: 'res:/gadgets',
+                                  scope: [],
+                                  id: wire.linked,
+                                },
+                              },
+                            },
+                          },
+                    ],
+                  }
+                : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] },
+            ),
+            coverage: { partial: false, unobserved: [] },
+            truncation: {},
+          },
+        };
   },
 }));
 
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/column-labels', () => ({
-  columnLabels: async (_plugin: string, _connection: string, _type: string, labels: readonly string[], keys: readonly string[]) => {
+  columnLabels: async (
+    _plugin: string,
+    _connection: string,
+    _type: string,
+    labels: readonly string[],
+    keys: readonly string[],
+  ) => {
     wire.calls.push({ labels: [...labels], keys: [...keys] });
     if (wire.calls.length > 40) {
       // A list that asks for ever: the test sees the calls, and the window is left to run.
@@ -101,32 +145,40 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/column-labels', (
 
     return keys.map((key) => {
       const held = wire.held.get(key);
-      return held === undefined ? null : {
-        incarnation: `uid-${key}`,
-        labels: labels.map((label) => {
-          const value = held[label];
-          if (value === '?') {
-            return { state: 'unknown' };
-          }
+      return held === undefined
+        ? null
+        : {
+            incarnation: `uid-${key}`,
+            labels: labels.map((label) => {
+              const value = held[label];
+              if (value === '?') {
+                return { state: 'unknown' };
+              }
 
-          if (value === undefined) {
-            return { state: 'none' };
-          }
+              if (value === undefined) {
+                return { state: 'none' };
+              }
 
-          return typeof value === 'string' ? { state: 'value', value } : { state: 'refused' };
-        }),
-      };
+              return typeof value === 'string' ? { state: 'value', value } : { state: 'refused' };
+            }),
+          };
     });
   },
 }));
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // jsdom hides a `[popover]` that no rule shows, and a hidden element is inaccessible to the queries: this is the rule that shows the Columns panel.
 const shown = document.createElement('style');
@@ -153,63 +205,173 @@ function show(next: readonly Row[]) {
   });
 }
 
-const rowsOf = (...names: readonly string[]): Row[] => names.map((name) => ({ name, revision: '1' }));
+const rowsOf = (...names: readonly string[]): Row[] =>
+  names.map((name) => ({ name, revision: '1' }));
 
 const page: ListPageV1<Row> = {
   kind: 'list',
   resourceType: 'type:acme/res:/widgets',
   definition: {
-    title: 'Widgets', nouns: { one: 'Widget', other: 'Widgets' }, lines: 1, getRowKey: (row) => row.name, searchText: (row) => row.name,
-    columns: [{ id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => row.name }],
+    title: 'Widgets',
+    nouns: { one: 'Widget', other: 'Widgets' },
+    lines: 1,
+    getRowKey: (row) => row.name,
+    searchText: (row) => row.name,
+    columns: [
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'flex',
+        width: 160,
+        text: (row) => row.name,
+        cell: (row) => row.name,
+      },
+    ],
   },
   usePage: (): ListPageViewV1<Row> => {
     const listed = useSyncExternalStore(subscribe, () => rows);
-    const source = useMemo(() => ({ state: { kind: 'ready' as const }, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [listed]);
-    return { frame: { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [] }, source, record: recordOf };
+    const source = useMemo(
+      () => ({
+        state: { kind: 'ready' as const },
+        rows: listed,
+        complete: true,
+        refreshing: false,
+        refresh: async () => undefined,
+      }),
+      [listed],
+    );
+    return {
+      frame: { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [] },
+      source,
+      record: recordOf,
+    };
   },
 };
 
 function recordOf(row: Row): HostRecord {
   const vouched = {
-    addressKey: row.name, route: { connection: 'north' },
-    record: { reference: { address: { provider: 'acme', authority: 'a1', type: 'res:/widgets', scope: [], id: row.name }, incarnation: `uid-${row.name}` }, sourceRevision: row.revision },
+    addressKey: row.name,
+    route: { connection: 'north' },
+    record: {
+      reference: {
+        address: {
+          provider: 'acme',
+          authority: 'a1',
+          type: 'res:/widgets',
+          scope: [],
+          id: row.name,
+        },
+        incarnation: `uid-${row.name}`,
+      },
+      sourceRevision: row.revision,
+    },
   };
   // The parts of a record that nothing here reads are left out.
   const binding: unknown = vouched;
   return binding as HostRecord;
 }
 
-const ready: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page } }) };
+const ready: PluginEntry = {
+  id: 'acme',
+  name: 'Acme plugin',
+  phase: 'ready',
+  contribution: acme({ pages: { widgets: page } }),
+};
 const loading: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'loading' };
 
 const WIDGETS = [{ type: [{ provider: 'acme', type: 'res:/widgets' }] }] as const;
-const column = (id: string, label: string, value: Readonly<Record<string, unknown>>): ExtensionOffer => {
-  const offer: unknown = { id, label, kind: 'cell', protocol: 'host/column@1', requests: [], value };
+const column = (
+  id: string,
+  label: string,
+  value: Readonly<Record<string, unknown>>,
+): ExtensionOffer => {
+  const offer: unknown = {
+    id,
+    label,
+    kind: 'cell',
+    protocol: 'host/column@1',
+    requests: [],
+    value,
+  };
   return offer as ExtensionOffer;
 };
 
-function gears(offers: readonly ExtensionOffer[] = [column('pool', 'Pool', { label: 'pool' })], generation = 'gears-1', when: ReadonlyArray<Readonly<Record<string, unknown>>> = WIDGETS): ExtensionSource {
-  const bindings: unknown = offers.map(({ id }) => ({ offer: id, target: 'host/list-column', when }));
-  return { id: 'gears', name: 'Gears', generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'gears', points: [], offers, bindings: bindings as readonly ExtensionEdge[] }) };
+function gears(
+  offers: readonly ExtensionOffer[] = [column('pool', 'Pool', { label: 'pool' })],
+  generation = 'gears-1',
+  when: ReadonlyArray<Readonly<Record<string, unknown>>> = WIDGETS,
+): ExtensionSource {
+  const bindings: unknown = offers.map(({ id }) => ({
+    offer: id,
+    target: 'host/list-column',
+    when,
+  }));
+  return {
+    id: 'gears',
+    name: 'Gears',
+    generation,
+    ordinaryReady: false,
+    manifest: JSON.stringify({
+      schemaVersion: 2,
+      id: 'gears',
+      points: [],
+      offers,
+      bindings: bindings as readonly ExtensionEdge[],
+    }),
+  };
 }
 
-const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
-const answered = <T,>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
+const never = (): Cancellable<never> =>
+  Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+const answered = <T,>(value: T): Cancellable<T> =>
+  Object.assign(Promise.resolve(value), { cancel: () => undefined });
 const RECORDED = recordedState([]);
 const graph = {
   reads: {
-    info: never, neighbourhood: never, linked: never, history: never, changes: never, find: never, path: never, diff: never, explain: never, dependents: never, coverage: never, catalog: never, actionRuns: never, open: never,
+    info: never,
+    neighbourhood: never,
+    linked: never,
+    history: never,
+    changes: never,
+    find: never,
+    path: never,
+    diff: never,
+    explain: never,
+    dependents: never,
+    coverage: never,
+    catalog: never,
+    actionRuns: never,
+    open: never,
   },
-  authority: { resolve: (): Cancellable<unknown> => answered({ target: { authority: 'a1', provider: 'acme' } }) },
+  authority: {
+    resolve: (): Cancellable<unknown> =>
+      answered({ target: { authority: 'a1', provider: 'acme' } }),
+  },
   catalog: (): Cancellable<unknown> => answered({ provider: 'acme', types: [] }),
   refreshLinks: never,
-  recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined },
+  recorded: {
+    getSnapshot: () => RECORDED,
+    subscribe: () => () => undefined,
+    markNoticed: async () => undefined,
+  },
   offered: () => true,
 } as unknown as GraphSource;
 
-type Mounted = { readonly ticked?: readonly string[]; readonly source?: ExtensionSource; readonly others?: readonly ExtensionSource[]; readonly list?: ListPageV1<Row>; readonly serves?: readonly string[] };
+type Mounted = {
+  readonly ticked?: readonly string[];
+  readonly source?: ExtensionSource;
+  readonly others?: readonly ExtensionSource[];
+  readonly list?: ListPageV1<Row>;
+  readonly serves?: readonly string[];
+};
 
-async function mount({ ticked = [], source = gears(), others = [], list = page, serves }: Mounted = {}) {
+async function mount({
+  ticked = [],
+  source = gears(),
+  others = [],
+  list = page,
+  serves,
+}: Mounted = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([source, ...others]);
   if (serves) {
@@ -223,14 +385,45 @@ async function mount({ ticked = [], source = gears(), others = [], list = page, 
     });
   }
 
-  const backend = fakeBackend({ version: 1, lists: ticked.length === 0 ? {} : { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, ...ticked.map((id) => ({ id }))] } } });
-  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  const backend = fakeBackend({
+    version: 1,
+    lists:
+      ticked.length === 0
+        ? {}
+        : {
+            'acme/type:acme/res:/widgets': {
+              columns: [{ id: 'name' }, ...ticked.map((id) => ({ id }))],
+            },
+          },
+  });
+  const layouts = createColumnLayouts({
+    backend,
+    lifecycle: { onHide: () => () => undefined },
+    report: vi.fn(),
+  });
   layouts.activate();
   backend.answer();
   const here = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
-  const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
-  const listing: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: list } }) };
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: {
+      version: 2,
+      active: 't1',
+      tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }],
+    },
+    rail: null,
+    panel: { version: 1 },
+  });
+  const session = openSession(
+    { read: async () => text, write: async () => undefined, keep: async () => undefined },
+    text,
+  );
+  const listing: PluginEntry = {
+    id: 'acme',
+    name: 'Acme plugin',
+    phase: 'ready',
+    contribution: acme({ pages: { widgets: list } }),
+  };
   let entries: readonly PluginEntry[] = [listing];
   const entryListeners = new Set<() => void>();
   const plugins = {
@@ -243,8 +436,22 @@ async function mount({ ticked = [], source = gears(), others = [], list = page, 
     },
   };
   const props: PluginHostProps = {
-    plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), session, graph,
-    connections: { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'north' }, readiness: 'CONNECTED' }] }), start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: () => () => undefined },
+    plugins,
+    inventory: 'ready',
+    link: NO_ROUTE,
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
+    session,
+    graph,
+    connections: {
+      ...unusedVerbs,
+      states: async () => ({
+        acme: [{ connection: { id: 'north', name: 'north' }, readiness: 'CONNECTED' }],
+      }),
+      start: async () => ({ status: 'CONNECTED' }),
+      onSync: () => () => undefined,
+      onStatus: () => () => undefined,
+    },
   };
   render(
     <ColumnLayoutsContext.Provider value={layouts}>
@@ -274,15 +481,22 @@ async function mount({ ticked = [], source = gears(), others = [], list = page, 
 
 const POOL = 'offer:gears/pool@label';
 const header = () => screen.queryByRole('columnheader', { name: 'Pool, from Gears' });
-const found = async () => screen.findByRole('columnheader', { name: 'Pool, from Gears' }, { timeout: 8000 });
-const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent);
-const cellsOf = (name: string) => within(screen.getByRole('cell', { name }).closest('tr')!).getAllByRole('cell');
+const found = async () =>
+  screen.findByRole('columnheader', { name: 'Pool, from Gears' }, { timeout: 8000 });
+const names = () =>
+  within(screen.getByRole('table'))
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[0].textContent);
+const cellsOf = (name: string) =>
+  within(screen.getByRole('cell', { name }).closest('tr')!).getAllByRole('cell');
 const cellOf = (name: string) => cellsOf(name)[1];
-const settle = async () => act(async () => {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 20);
+const settle = async () =>
+  act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
   });
-});
 
 beforeEach(() => {
   wire.calls.length = 0;
@@ -318,7 +532,7 @@ it('costs a list where nobody ticked a column no call, no module and no column',
 describe('with the module of the columns', () => {
   // Not a static import: the test above is about a window in which nothing has imported it.
   beforeAll(async () => {
-    await import('./contributedColumns');
+    await import('./detail/contributedColumns');
   });
 
   it('offers the column under its plugin when the Columns command opens, off, and draws and reads it once ticked', async () => {
@@ -338,7 +552,13 @@ describe('with the module of the columns', () => {
   });
 
   it('keeps offering every column after a person unticked the last one, and draws it again when ticked', async () => {
-    const { user } = await mount({ ticked: [POOL], source: gears([column('pool', 'Pool', { label: 'pool' }), column('zone', 'Zone', { label: 'zone' })]) });
+    const { user } = await mount({
+      ticked: [POOL],
+      source: gears([
+        column('pool', 'Pool', { label: 'pool' }),
+        column('zone', 'Zone', { label: 'zone' }),
+      ]),
+    });
     await found();
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     const box = () => screen.getByRole('checkbox', { name: 'Pool' });
@@ -371,7 +591,9 @@ describe('with the module of the columns', () => {
     });
     expect(within(cellOf('beta')).getByRole('img')).toHaveAccessibleName('No Pool');
     expect(within(cellOf('gamma')).getByRole('img')).toHaveAccessibleName('Pool: Not shared.');
-    expect(within(cellOf('delta')).getByRole('img')).toHaveAccessibleName('Pool: The host does not hold this row.');
+    expect(within(cellOf('delta')).getByRole('img')).toHaveAccessibleName(
+      'Pool: The host does not hold this row.',
+    );
   });
 
   it('asks for 5,000 rows in 5 calls and for nothing while the person scrolls', async () => {
@@ -430,10 +652,14 @@ describe('with the module of the columns', () => {
     show([{ name: 'alpha', revision: '2' }, ...rows.slice(1), { name: 'epsilon', revision: '1' }]);
 
     await waitFor(() => {
-      expect(within(cellOf('epsilon')).getByRole('img')).toHaveAccessibleName('Pool: Could not be read.');
+      expect(within(cellOf('epsilon')).getByRole('img')).toHaveAccessibleName(
+        'Pool: Could not be read.',
+      );
     });
     expect(cellOf('alpha')).toHaveTextContent('general');
-    expect(within(cellOf('alpha')).getByText('general').getAttribute('data-ov-tip')).toMatch(/^\S+ · Read \d/);
+    expect(within(cellOf('alpha')).getByText('general').getAttribute('data-ov-tip')).toMatch(
+      /^\S+ · Read \d/,
+    );
   });
 
   it('sorts by the column, none and not known last, and draws the rows once in that order at the next visit', async () => {
@@ -449,7 +675,9 @@ describe('with the module of the columns', () => {
     // Every order the rows are drawn in, from the next visit on.
     const drawn = new Set<string>();
     const observer = new MutationObserver(() => {
-      const order = [...document.querySelectorAll('tbody tr[data-ov-index] td:first-child')].map((cell) => cell.textContent).join();
+      const order = [...document.querySelectorAll('tbody tr[data-ov-index] td:first-child')]
+        .map((cell) => cell.textContent)
+        .join();
       if (order !== '') {
         drawn.add(order);
       }
@@ -472,7 +700,9 @@ describe('with the module of the columns', () => {
     });
     wire.calls.length = 0;
 
-    await act(async () => authority.replaceSources([gears([column('pool', 'Pool', { label: 'other' })], 'gears-2')]));
+    await act(async () =>
+      authority.replaceSources([gears([column('pool', 'Pool', { label: 'other' })], 'gears-2')]),
+    );
     await settle();
 
     expect(header()).toBeInTheDocument();
@@ -506,7 +736,10 @@ describe('with the module of the columns', () => {
 
   it('says that what a row is linked to is not shared, where the person may not read it', async () => {
     wire.withheld = true;
-    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await mount({
+      ticked: ['offer:gears/claim@linked'],
+      source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]),
+    });
 
     await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
     await waitFor(() => {
@@ -516,7 +749,10 @@ describe('with the module of the columns', () => {
   });
 
   it('draws the names of what a row is linked to, the first and how many more, and asks the host for no label', async () => {
-    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await mount({
+      ticked: ['offer:gears/claim@linked'],
+      source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]),
+    });
 
     await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
     await waitFor(() => {
@@ -529,13 +765,23 @@ describe('with the module of the columns', () => {
   });
 
   it('makes a column another one only when a value of it changed, so that nothing else puts the rows in order again', async () => {
-    const { followContributed } = await import('./contributedColumns');
+    const { followContributed } = await import('./detail/contributedColumns');
     const authority = new ExtensionAuthority();
     await authority.replaceSources([gears()]);
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
       current: {
-        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, linked: undefined, drawn: createDrawnRows((row: Row) => row.name),
+        window: undefined,
+        entries: [],
+        pluginID: 'acme',
+        readIn: 'north',
+        resourceType: 'type:acme/res:/widgets',
+        recordOf,
+        rows,
+        columnLayout: undefined,
+        memory: undefined,
+        linked: undefined,
+        drawn: createDrawnRows((row: Row) => row.name),
       },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
@@ -565,7 +811,10 @@ describe('with the module of the columns', () => {
   it('counts a label of the condition for each row, and reads the value of the column only where it holds', async () => {
     wire.held.set('alpha', { pool: 'general', managed: 'yes' });
     wire.held.set('beta', { pool: 'general' });
-    await mount({ ticked: [POOL], source: gears(undefined, 'gears-1', [...WIDGETS, { label: 'managed' }]) });
+    await mount({
+      ticked: [POOL],
+      source: gears(undefined, 'gears-1', [...WIDGETS, { label: 'managed' }]),
+    });
     await waitFor(() => {
       expect(cellOf('alpha')).toHaveTextContent('general');
     });
@@ -576,8 +825,14 @@ describe('with the module of the columns', () => {
 
   it('asks a record that two rows share once, and not for ever', async () => {
     const shared = (row: Row) => recordOf({ ...row, name: 'alpha' });
-    const twice: ListPageV1<Row> = { ...page, usePage: (context) => ({ ...page.usePage(context), record: shared }) };
-    rows = [{ name: 'alpha', revision: '1' }, { name: 'beta', revision: '2' }];
+    const twice: ListPageV1<Row> = {
+      ...page,
+      usePage: (context) => ({ ...page.usePage(context), record: shared }),
+    };
+    rows = [
+      { name: 'alpha', revision: '1' },
+      { name: 'beta', revision: '2' },
+    ];
     await mount({ ticked: [POOL], list: twice });
     await found();
     await settle();
@@ -600,7 +855,9 @@ describe('with the module of the columns', () => {
     wire.failing = true;
     await mount({ ticked: [POOL] });
     await waitFor(() => {
-      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName('Pool: Could not be read.');
+      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName(
+        'Pool: Could not be read.',
+      );
     });
     wire.failing = false;
 
@@ -617,7 +874,10 @@ describe('with the module of the columns', () => {
 
   it('draws the name of what a row is linked to without its control characters', async () => {
     wire.linked = 'gad\u202eget\u0007';
-    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await mount({
+      ticked: ['offer:gears/claim@linked'],
+      source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]),
+    });
     await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
 
     await waitFor(() => {
@@ -629,9 +889,21 @@ describe('with the module of the columns', () => {
   it('keeps each label with its own age: a read that failed for one greys no other', async () => {
     const labels = Array.from({ length: 9 }, (_, i) => `l${String(i + 1)}`);
     wire.held.set('alpha', Object.fromEntries(labels.map((label) => [label, `v-${label}`])));
-    const many = (id: string, of: readonly string[]): ExtensionSource => ({ ...gears(of.map((label) => column(label, label, { label }))), id, name: id, manifest: gears(of.map((label) => column(label, label, { label }))).manifest.replace('"id":"gears"', `"id":"${id}"`) });
+    const many = (id: string, of: readonly string[]): ExtensionSource => ({
+      ...gears(of.map((label) => column(label, label, { label }))),
+      id,
+      name: id,
+      manifest: gears(of.map((label) => column(label, label, { label }))).manifest.replace(
+        '"id":"gears"',
+        `"id":"${id}"`,
+      ),
+    });
     const ids = labels.map((label, i) => `offer:${i < 5 ? 'gears' : 'cogs'}/${label}@label`);
-    await mount({ ticked: ids, source: many('gears', labels.slice(0, 5)), others: [many('cogs', labels.slice(5))] });
+    await mount({
+      ticked: ids,
+      source: many('gears', labels.slice(0, 5)),
+      others: [many('cogs', labels.slice(5))],
+    });
     await waitFor(() => {
       expect(cellsOf('alpha')[9]).toHaveTextContent('v-l9');
     });
@@ -639,7 +911,9 @@ describe('with the module of the columns', () => {
 
     show([{ name: 'alpha', revision: '2' }, ...rows.slice(1)]);
     await waitFor(() => {
-      expect(within(cellsOf('alpha')[9]).getByText('v-l9').getAttribute('data-ov-tip')).toMatch(/^\S+ · Read \d/);
+      expect(within(cellsOf('alpha')[9]).getByText('v-l9').getAttribute('data-ov-tip')).toMatch(
+        /^\S+ · Read \d/,
+      );
     });
     expect(within(cellsOf('alpha')[1]).getByText('v-l1')).not.toHaveAttribute('data-ov-tip');
   });
@@ -647,9 +921,14 @@ describe('with the module of the columns', () => {
   it('gives a ticked column its place before the offers that nobody ticked, past the limit of one plugin', async () => {
     const labels = Array.from({ length: 9 }, (_, i) => `l${String(i + 1)}`);
     wire.held.set('alpha', { l9: 'ninth' });
-    await mount({ ticked: ['offer:gears/l9@label'], source: gears(labels.map((label) => column(label, label, { label }))) });
+    await mount({
+      ticked: ['offer:gears/l9@label'],
+      source: gears(labels.map((label) => column(label, label, { label }))),
+    });
 
-    expect(await screen.findByRole('columnheader', { name: 'l9, from Gears' }, { timeout: 8000 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('columnheader', { name: 'l9, from Gears' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
   });
 
   it('draws a column only where the connection serves what its condition names', async () => {
@@ -674,7 +953,7 @@ describe('with the module of the columns', () => {
   });
 
   it('keeps the values of 20,000 rows at most, reads a row past them while it is on screen, and gives no order then', async () => {
-    const { followContributed } = await import('./contributedColumns');
+    const { followContributed } = await import('./detail/contributedColumns');
     const authority = new ExtensionAuthority();
     await authority.replaceSources([gears()]);
     const many = rowsOf(...Array.from({ length: 25_000 }, (_, i) => `n${String(i)}`));
@@ -683,7 +962,19 @@ describe('with the module of the columns', () => {
     drawn.list(many, recordOf);
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
-      current: { window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows: many, columnLayout: undefined, memory: undefined, linked: undefined, drawn },
+      current: {
+        window: undefined,
+        entries: [],
+        pluginID: 'acme',
+        readIn: 'north',
+        resourceType: 'type:acme/res:/widgets',
+        recordOf,
+        rows: many,
+        columnLayout: undefined,
+        memory: undefined,
+        linked: undefined,
+        drawn,
+      },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
       made = next;
@@ -710,11 +1001,14 @@ describe('with the module of the columns', () => {
     wire.held.set('beta', { pool: 'general' });
     wire.held.set('delta', {});
     // As a page whose `record` is made anew with each set of rows.
-    const fresh: ListPageV1<Row> = { ...page, usePage: (context) => {
-      const view = page.usePage(context);
-      const known = new Set(view.source.rows);
-      return { ...view, record: (row: Row) => (known.has(row) ? recordOf(row) : undefined) };
-    } };
+    const fresh: ListPageV1<Row> = {
+      ...page,
+      usePage: (context) => {
+        const view = page.usePage(context);
+        const known = new Set(view.source.rows);
+        return { ...view, record: (row: Row) => (known.has(row) ? recordOf(row) : undefined) };
+      },
+    };
     const { user } = await mount({ ticked: [POOL], list: fresh });
     await waitFor(() => {
       expect(cellOf('alpha')).toHaveTextContent('spot');
@@ -731,15 +1025,23 @@ describe('with the module of the columns', () => {
 
   it('reads links again, unasked, after changes overtook the read', async () => {
     wire.overtaken = true;
-    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await mount({
+      ticked: ['offer:gears/claim@linked'],
+      source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]),
+    });
     await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
     await waitFor(() => {
-      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName('Claim: Resources changed while the graph was being read.');
+      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName(
+        'Claim: Resources changed while the graph was being read.',
+      );
     });
 
-    await waitFor(() => {
-      expect(cellOf('alpha')).toHaveTextContent('gadget-1 +2');
-    }, { timeout: 4000 });
+    await waitFor(
+      () => {
+        expect(cellOf('alpha')).toHaveTextContent('gadget-1 +2');
+      },
+      { timeout: 4000 },
+    );
   }, 15_000);
 
   it('still calls a column by its name once its plugin is gone, and one with no name kept by its own word and plugin', async () => {
@@ -759,7 +1061,10 @@ describe('with the module of the columns', () => {
   }, 15_000);
 
   it('says an old "none" of links as old, not as none', async () => {
-    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await mount({
+      ticked: ['offer:gears/claim@linked'],
+      source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]),
+    });
     await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
     await waitFor(() => {
       expect(within(cellOf('beta')).getByRole('img')).toHaveAccessibleName('No Claim');
@@ -771,6 +1076,8 @@ describe('with the module of the columns', () => {
     });
 
     expect(within(cellOf('beta')).queryByRole('img')).toBeNull();
-    expect(within(cellOf('beta')).getByText('—').getAttribute('data-ov-tip')).toMatch(/^No Claim · Read \d/);
+    expect(within(cellOf('beta')).getByText('—').getAttribute('data-ov-tip')).toMatch(
+      /^No Claim · Read \d/,
+    );
   });
 });

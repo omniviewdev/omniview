@@ -1,6 +1,13 @@
 import type { DataAttributes } from '../../shared/dataAttributes';
 import { TimelineList } from '../TimelineList/TimelineList';
-import type { ChangeListRow, HistoryListEmpty, HistoryListFailed, HistoryListFrame, HistoryListLoading, HistoryListReady } from '../TimelineList/types';
+import type {
+  ChangeListRow,
+  HistoryListEmpty,
+  HistoryListFailed,
+  HistoryListFrame,
+  HistoryListLoading,
+  HistoryListReady,
+} from '../TimelineList/types';
 
 /** The rows of a `ChangeList`, and what a person can do with them. A change is a change row with a subject; a gap and the start of the history are rows in their own right. */
 export type ChangeListReadyProps = HistoryListReady<ChangeListRow>;
@@ -9,7 +16,9 @@ export type ChangeListReadyProps = HistoryListReady<ChangeListRow>;
  * The props of a `ChangeList`: what every state takes, and one of four states. Each state has its own words, and none stands in for another: a list
  * that failed, that was partly observed or that saw nothing is never an empty list.
  */
-export type ChangeListProps = HistoryListFrame & DataAttributes & (ChangeListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
+export type ChangeListProps = HistoryListFrame &
+  DataAttributes &
+  (ChangeListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
 
 /**
  * The changes of many things in a window of time, newest first, grouped by calendar day under a header that sticks to the top while its day scrolls and

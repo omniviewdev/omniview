@@ -1,7 +1,12 @@
 import type { PageApplyHooks } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
 import type { Approval } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ActionOutcome } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
-import type { ActionRequest, PluginActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type {
+  ActionRequest,
+  PluginActionRequest,
+  ResourceReference,
+  Value,
+} from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 
 /** The host's apply (`actions.ApplyActionID` in Go): the one action of the host a page may run, and only on the record the window shows it with. */
 export const APPLY_ACTION = 'omniview/resource.apply.v1';
@@ -13,9 +18,21 @@ const MAX_VALUE_DEPTH = 64;
 const MAX_VALUE_UNITS = (32 << 20) / 3;
 
 /** The members a page's apply may carry: the record, its route, the action and the document. Anything else refuses the call. */
-const APPLY_MEMBERS: Readonly<Record<string, true>> = { route: true, action: true, reference: true, input: true };
+const APPLY_MEMBERS: Readonly<Record<string, true>> = {
+  route: true,
+  action: true,
+  reference: true,
+  input: true,
+};
 /** The members of a run's request that the host reads: none of them may be inherited. */
-const RUN_MEMBERS = ['route', 'action', 'input', 'reference', 'typeTarget', 'expectedDescriptor'] as const;
+const RUN_MEMBERS = [
+  'route',
+  'action',
+  'input',
+  'reference',
+  'typeTarget',
+  'expectedDescriptor',
+] as const;
 
 /**
  * What a page asked to apply, as the loader read it once: the connection, the document (a deep, frozen copy made from own data, which the page holds no reference to), and `names`, which says whether the
@@ -40,7 +57,7 @@ export type PageApplyAdmission = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-/** The window's gate for its pages' applies (`host/pageApply.ts`): an admission, or `undefined` for a request it refuses. */
+/** The window's gate for its pages' applies (`host/pages/pageApply.ts`): an admission, or `undefined` for a request it refuses. */
 export type PageApplyGate = (pluginID: string, ask: PageApplyAsk) => PageApplyAdmission | undefined;
 
 /**
@@ -48,16 +65,27 @@ export type PageApplyGate = (pluginID: string, ask: PageApplyAsk) => PageApplyAd
  * yet approved (`withdraw`, which answers whether the host withdrew it).
  */
 export type PageRunTransport = {
-  readonly run: (request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Promise<ActionOutcome>;
-  readonly apply: (request: ActionRequest, signal: AbortSignal, hooks: PageApplyHooks) => Promise<ActionOutcome>;
+  readonly run: (
+    request: ActionRequest | PluginActionRequest,
+    signal: AbortSignal,
+  ) => Promise<ActionOutcome>;
+  readonly apply: (
+    request: ActionRequest,
+    signal: AbortSignal,
+    hooks: PageApplyHooks,
+  ) => Promise<ActionOutcome>;
   readonly withdraw: (request: ActionRequest) => Promise<boolean>;
 };
 
 /**
- * The window's side of a run of its page in front (`host/pageFront.ts`): how a question the host answers is put to the person in the window, or `undefined` where the page is not in front, and the host then asks
+ * The window's side of a run of its page in front (`host/pages/pageFront.ts`): how a question the host answers is put to the person in the window, or `undefined` where the page is not in front, and the host then asks
  * in its own window.
  */
-export type PageFront = (pluginID: string, request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Approval['ask'] | undefined;
+export type PageFront = (
+  pluginID: string,
+  request: ActionRequest | PluginActionRequest,
+  signal: AbortSignal,
+) => Approval['ask'] | undefined;
 
 let front: PageFront | undefined;
 
@@ -70,9 +98,10 @@ export function providePageFront(next: PageFront): () => void {
   };
 }
 
-export const pageFront: PageFront = (pluginID, request, signal) => front?.(pluginID, request, signal);
+export const pageFront: PageFront = (pluginID, request, signal) =>
+  front?.(pluginID, request, signal);
 
-/** The window's watch of its pages' runs (`host/useViewNavigation.tsx`): told that one is out, it answers what to call once the host has answered it. A run that is out may still write, whatever the person leaves. */
+/** The window's watch of its pages' runs (`host/window/useViewNavigation.tsx`): told that one is out, it answers what to call once the host has answered it. A run that is out may still write, whatever the person leaves. */
 export type PageRuns = (pluginID: string, connection: string) => (() => void) | undefined;
 
 let runs: PageRuns | undefined;
@@ -87,7 +116,11 @@ export function providePageRuns(next: PageRuns): () => void {
 }
 
 /** `call`, the run of a page as it goes to the host, watched until it is answered. */
-export async function watchedRun<T>(pluginID: string, connection: string, call: () => Promise<T>): Promise<T> {
+export async function watchedRun<T>(
+  pluginID: string,
+  connection: string,
+  call: () => Promise<T>,
+): Promise<T> {
   const done = runs?.(pluginID, connection);
   try {
     return await call();
@@ -122,7 +155,9 @@ function plain(value: unknown, array: boolean): value is Record<string, unknown>
   }
 
   const prototype: unknown = Object.getPrototypeOf(value);
-  return array ? prototype === Array.prototype : prototype === Object.prototype || prototype === null;
+  return array
+    ? prototype === Array.prototype
+    : prototype === Object.prototype || prototype === null;
 }
 
 /** The own data member `key` of a plain object, or `undefined` when it has none; an accessor or an inherited member is not data, and no getter runs. */
@@ -139,7 +174,11 @@ function member(holder: Record<string, unknown>, key: string): unknown {
  * The own enumerable data members of a plain object, each read once, as a frozen null-prototype snapshot, holding no more than `limit` members (counted before any is read); an object that inherits one of
  * `inheritable`'s members instead of holding it is not data.
  */
-function snapshotOf(holder: unknown, limit: number, inheritable: readonly string[] = []): Readonly<Record<string, unknown>> {
+function snapshotOf(
+  holder: unknown,
+  limit: number,
+  inheritable: readonly string[] = [],
+): Readonly<Record<string, unknown>> {
   if (!plain(holder, false)) {
     return notData();
   }
@@ -151,7 +190,8 @@ function snapshotOf(holder: unknown, limit: number, inheritable: readonly string
 
   const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const key of keys) {
-    const descriptor = typeof key === 'string' ? Object.getOwnPropertyDescriptor(holder, key) : undefined;
+    const descriptor =
+      typeof key === 'string' ? Object.getOwnPropertyDescriptor(holder, key) : undefined;
     if (typeof key !== 'string' || descriptor === undefined || !('value' in descriptor)) {
       return notData();
     }
@@ -210,7 +250,12 @@ function copyValue(value: unknown): Value {
         }
 
         const length = member(inner, 'length');
-        if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0 || nodes + length > MAX_VALUE_NODES) {
+        if (
+          typeof length !== 'number' ||
+          !Number.isSafeInteger(length) ||
+          length < 0 ||
+          nodes + length > MAX_VALUE_NODES
+        ) {
           return notData();
         }
 
@@ -226,7 +271,10 @@ function copyValue(value: unknown): Value {
         const members = snapshotOf(inner, MAX_VALUE_NODES - nodes);
         const entries: Record<string, Value> = {};
         for (const key of Object.keys(members)) {
-          Object.defineProperty(entries, text(key), { value: copy(members[key], depth + 1), enumerable: true });
+          Object.defineProperty(entries, text(key), {
+            value: copy(members[key], depth + 1),
+            enumerable: true,
+          });
         }
 
         return Object.freeze({ kind, value: Object.freeze(entries) });
@@ -244,8 +292,13 @@ function copyValue(value: unknown): Value {
 function namesRecord(asked: Readonly<Record<string, unknown>>, shown: ResourceReference): boolean {
   try {
     const address = snapshotOf(asked.address, 6);
-    if (asked.incarnation !== shown.incarnation || shown.incarnation === undefined
-      || (['provider', 'authority', 'type', 'id'] as const).some(key => address[key] !== shown.address[key])) {
+    if (
+      asked.incarnation !== shown.incarnation ||
+      shown.incarnation === undefined ||
+      (['provider', 'authority', 'type', 'id'] as const).some(
+        (key) => address[key] !== shown.address[key],
+      )
+    ) {
       return false;
     }
 
@@ -268,28 +321,48 @@ function applyAsk(request: Readonly<Record<string, unknown>>): PageApplyAsk {
   const route = snapshotOf(request.route, 1);
   const reference = snapshotOf(request.reference, 2, ['address', 'incarnation']);
   const { connection } = route;
-  if (Object.keys(request).some(key => !Object.hasOwn(APPLY_MEMBERS, key)) || typeof connection !== 'string' || connection === '') {
+  if (
+    Object.keys(request).some((key) => !Object.hasOwn(APPLY_MEMBERS, key)) ||
+    typeof connection !== 'string' ||
+    connection === ''
+  ) {
     return notData();
   }
 
   const input = copyValue(request.input);
-  return Object.freeze({ connection, input, names: (shown: ResourceReference) => namesRecord(reference, shown) });
+  return Object.freeze({
+    connection,
+    input,
+    names: (shown: ResourceReference) => namesRecord(reference, shown),
+  });
 }
 
 const denied: ActionOutcome = Object.freeze({ status: 'denied' });
 /** What the window itself took back is told apart from a decline: nobody answered it. */
 const withdrawnByWindow: ActionOutcome = Object.freeze({ status: 'denied', withdrawn: true });
 /** Another object of the same name stands where the question was asked from: said as the host says an object that no longer holds what was shown. */
-const objectChanged: ActionOutcome = Object.freeze({ status: 'error', code: 'CONFLICT', message: 'The object changed. Review again.' });
+const objectChanged: ActionOutcome = Object.freeze({
+  status: 'error',
+  code: 'CONFLICT',
+  message: 'The object changed. Review again.',
+});
 
 /** The request read once: a frozen snapshot of the run, or the admitted apply. `undefined` for anything that is not plain data or past a bound: the call is denied, and nothing of the page's is said. */
-function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest | PluginActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
+function admitRequest(
+  pluginID: string,
+  request: unknown,
+):
+  | { readonly run: ActionRequest | PluginActionRequest }
+  | { readonly apply: PageApplyAdmission }
+  | undefined {
   try {
     const snapshot = snapshotOf(request, 16, RUN_MEMBERS);
     if (snapshot.action !== APPLY_ACTION) {
       // A run of the page's own plugin: what is sent is a copy of what was classified, with its route's connection read once.
       const { connection } = snapshotOf(snapshot.route, 1);
-      return { run: Object.freeze({ ...snapshot, route: Object.freeze({ connection }) }) as ActionRequest };
+      return {
+        run: Object.freeze({ ...snapshot, route: Object.freeze({ connection }) }) as ActionRequest,
+      };
     }
 
     const admission = gate?.(pluginID, applyAsk(snapshot));
@@ -308,7 +381,12 @@ function admitRequest(pluginID: string, request: unknown): { readonly run: Actio
  * the person's answer. A move before the send means nothing is sent. After it, the window asks the host to withdraw the question; where the host did, before the person's yes, nothing was written, and after the
  * yes the page reads the apply's real outcome. Of what was not sent, or was taken back, the window tells the person. What was taken back reads `denied` with `withdrawn`, and for another object of the same name, a `CONFLICT` that says so.
  */
-export async function runPageRequest(pluginID: string, request: unknown, signal: AbortSignal, transport: PageRunTransport): Promise<ActionOutcome> {
+export async function runPageRequest(
+  pluginID: string,
+  request: unknown,
+  signal: AbortSignal,
+  transport: PageRunTransport,
+): Promise<ActionOutcome> {
   const admitted = admitRequest(pluginID, request);
   if (admitted === undefined) {
     return denied;
@@ -331,7 +409,10 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
 
   // A fresh nonce names this apply: sent with it, and repeated on its withdrawal, so that a withdrawal meant for an earlier apply of the same record matches nothing.
   const operationId = crypto.randomUUID();
-  const named: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, operationId });
+  const named: ActionRequest & { readonly operationId: string } = Object.freeze({
+    ...admission.request,
+    operationId,
+  });
   const beforeSend = new AbortController();
   let sent = false;
   let moved = false;
@@ -351,7 +432,11 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
     }
 
     // Sent: only the host can say whether it was written. It is asked to withdraw what the person has not approved, and the apply answers what came of it.
-    const taken: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, input: Object.freeze({ kind: 'null' }), operationId });
+    const taken: ActionRequest & { readonly operationId: string } = Object.freeze({
+      ...admission.request,
+      input: Object.freeze({ kind: 'null' }),
+      operationId,
+    });
     withdrawal = transport.withdraw(taken).catch(() => false);
   };
 
@@ -385,7 +470,7 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
     }
 
     // Only the host knows whether its denial is the person's answer or the withdrawal.
-    if (outcome.status === 'denied' && await withdrawal === true) {
+    if (outcome.status === 'denied' && (await withdrawal) === true) {
       return takenBack(replaced);
     }
 

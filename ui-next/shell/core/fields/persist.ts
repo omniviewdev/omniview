@@ -12,16 +12,32 @@ export type DraftMigration = (raw: Readonly<Record<string, unknown>>) => unknown
 /** The steps from every older draft version, keyed by the version they start from. Empty at version 1: the first release has nothing to migrate from. */
 export const DRAFT_MIGRATIONS: Readonly<Record<number, DraftMigration>> = Object.freeze({});
 
-export type RestoreOptions = { readonly migrations?: Readonly<Record<number, DraftMigration>> | undefined };
+export type RestoreOptions = {
+  readonly migrations?: Readonly<Record<number, DraftMigration>> | undefined;
+};
 
 export type RestoreResult =
-  | { readonly ok: true; readonly values: Readonly<Record<string, Json>>; /** Something was dropped. */ readonly repaired: boolean; readonly problems: readonly string[] }
-  | { readonly ok: false; readonly reason: 'missing' | 'unreadable' | 'foreign-version' | 'other-form'; readonly detail: string };
+  | {
+      readonly ok: true;
+      readonly values: Readonly<Record<string, Json>>;
+      /** Something was dropped. */ readonly repaired: boolean;
+      readonly problems: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'missing' | 'unreadable' | 'foreign-version' | 'other-form';
+      readonly detail: string;
+    };
 
-const plainObject = (value: unknown): Readonly<Record<string, unknown>> | undefined => (isObject(value) && !Array.isArray(value) ? (value) : undefined);
+const plainObject = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
+  isObject(value) && !Array.isArray(value) ? value : undefined;
 
 /** Reads a saved draft for a form. `values` are what to start the form with (`FormOptions.draft`); `null` is a number or a choice the user cleared. Never throws. */
-export function restoreDraft(raw: unknown, schema: CompiledSchema, options: RestoreOptions = {}): RestoreResult {
+export function restoreDraft(
+  raw: unknown,
+  schema: CompiledSchema,
+  options: RestoreOptions = {},
+): RestoreResult {
   try {
     if (raw === undefined || raw === null) {
       return { ok: false, reason: 'missing', detail: 'There is no saved draft.' };
@@ -29,32 +45,57 @@ export function restoreDraft(raw: unknown, schema: CompiledSchema, options: Rest
 
     let working = plainObject(raw);
     const wrote = working?.version;
-    if (working === undefined || typeof wrote !== 'number' || !Number.isInteger(wrote) || wrote < 0) {
-      return { ok: false, reason: 'unreadable', detail: 'A saved draft is an object with a version.' };
+    if (
+      working === undefined ||
+      typeof wrote !== 'number' ||
+      !Number.isInteger(wrote) ||
+      wrote < 0
+    ) {
+      return {
+        ok: false,
+        reason: 'unreadable',
+        detail: 'A saved draft is an object with a version.',
+      };
     }
 
     let version = wrote;
     if (version > FORM_VERSION) {
-      return { ok: false, reason: 'foreign-version', detail: `This build reads draft version ${String(FORM_VERSION)}; this one is version ${String(version)}.` };
+      return {
+        ok: false,
+        reason: 'foreign-version',
+        detail: `This build reads draft version ${String(FORM_VERSION)}; this one is version ${String(version)}.`,
+      };
     }
 
     const steps = options.migrations ?? DRAFT_MIGRATIONS;
     while (version < FORM_VERSION) {
       const step = Object.hasOwn(steps, version) ? steps[version] : undefined;
       if (step === undefined) {
-        return { ok: false, reason: 'foreign-version', detail: `This build cannot bring draft version ${String(version)} up to ${String(FORM_VERSION)}.` };
+        return {
+          ok: false,
+          reason: 'foreign-version',
+          detail: `This build cannot bring draft version ${String(version)} up to ${String(FORM_VERSION)}.`,
+        };
       }
 
       let next: unknown;
       try {
         next = step(working);
       } catch {
-        return { ok: false, reason: 'unreadable', detail: `The step from draft version ${String(version)} failed.` };
+        return {
+          ok: false,
+          reason: 'unreadable',
+          detail: `The step from draft version ${String(version)} failed.`,
+        };
       }
 
       const found = plainObject(next);
       if (found === undefined) {
-        return { ok: false, reason: 'unreadable', detail: `The step from draft version ${String(version)} did not answer a draft.` };
+        return {
+          ok: false,
+          reason: 'unreadable',
+          detail: `The step from draft version ${String(version)} did not answer a draft.`,
+        };
       }
 
       working = found;
@@ -63,7 +104,11 @@ export function restoreDraft(raw: unknown, schema: CompiledSchema, options: Rest
 
     const values = plainObject(working.values);
     if (typeof working.schema !== 'string' || values === undefined) {
-      return { ok: false, reason: 'unreadable', detail: 'A saved draft says which form it is for and holds its values.' };
+      return {
+        ok: false,
+        reason: 'unreadable',
+        detail: 'A saved draft says which form it is for and holds its values.',
+      };
     }
 
     if (working.schema !== schema.id) {
@@ -94,7 +139,12 @@ export function restoreDraft(raw: unknown, schema: CompiledSchema, options: Rest
       }
     }
 
-    return { ok: true, values: Object.freeze(Object.fromEntries(kept)), repaired: problems.length > 0, problems };
+    return {
+      ok: true,
+      values: Object.freeze(Object.fromEntries(kept)),
+      repaired: problems.length > 0,
+      problems,
+    };
   } catch {
     return { ok: false, reason: 'unreadable', detail: 'The saved draft could not be read.' };
   }

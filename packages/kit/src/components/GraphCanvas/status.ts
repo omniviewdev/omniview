@@ -3,7 +3,13 @@ import type { GraphModel } from './model';
 import type { ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole } from './types';
 
-type Rollup = { readonly role?: StatusRole; readonly affected: number; readonly moving?: number; readonly observed: number; readonly total: number };
+type Rollup = {
+  readonly role?: StatusRole;
+  readonly affected: number;
+  readonly moving?: number;
+  readonly observed: number;
+  readonly total: number;
+};
 type Failures = { readonly role: StatusRole; readonly count: number };
 type EdgeStatus = NonNullable<CanvasEdge['status']>;
 
@@ -22,8 +28,16 @@ export function nodeStatus(node: Pick<CanvasNode, 'state' | 'status'>): CanvasNo
   return node.state === 'present' ? node.status : undefined;
 }
 
-export function edgeStatus(edge: CanvasEdge, byId: ReadonlyMap<string, CanvasNode>): CanvasEdge['status'] {
-  return edge.status !== undefined && edge.state === 'present' && byId.get(edge.from)?.state === 'present' && byId.get(edge.to)?.state === 'present' ? edge.status : undefined;
+export function edgeStatus(
+  edge: CanvasEdge,
+  byId: ReadonlyMap<string, CanvasNode>,
+): CanvasEdge['status'] {
+  return edge.status !== undefined &&
+    edge.state === 'present' &&
+    byId.get(edge.from)?.state === 'present' &&
+    byId.get(edge.to)?.state === 'present'
+    ? edge.status
+    : undefined;
 }
 
 /** Stacks count siblings, not their leaves. Summaries include both. The ownership index is already in id order. */
@@ -46,7 +60,11 @@ function worse(previous: StatusRole | undefined, role: StatusRole): StatusRole {
   return previous === undefined || previous === role ? role : worstStatusRole([previous, role])!;
 }
 
-function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<string> | undefined): ReadonlyMap<string, Rollup> {
+function rollupsOf(
+  model: GraphModel,
+  shaped: ShapedGraph,
+  leaves: ReadonlySet<string> | undefined,
+): ReadonlyMap<string, Rollup> {
   const rollups = new Map<string, Rollup>();
   for (const [id, members] of shaped.members) {
     // A real card with docked leaves is not a summary.
@@ -90,17 +108,35 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
     }
 
     // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
-    const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
+    const said =
+      role === 'progress' || role === 'attention' || role === 'error' || judged === total
+        ? role
+        : undefined;
     // With no status at all, as with live status off, the fold has nothing to say of its members. Nor has it where some have no verdict and the others no problem: "0 of 5" would vouch for them all.
     if (worded && (said !== undefined || observed < total)) {
-      rollups.set(id, said === undefined ? { affected, observed, total } : { role: said, affected, ...(said === 'progress' ? { moving } : undefined), observed, total });
+      rollups.set(
+        id,
+        said === undefined
+          ? { affected, observed, total }
+          : {
+              role: said,
+              affected,
+              ...(said === 'progress' ? { moving } : undefined),
+              observed,
+              total,
+            },
+      );
     }
   }
 
   return rollups;
 }
 
-function bundleStatuses(model: GraphModel, shaped: ShapedGraph | undefined, originals: ReadonlyMap<string, EdgeStatus>): ReadonlyMap<string, EdgeStatus> {
+function bundleStatuses(
+  model: GraphModel,
+  shaped: ShapedGraph | undefined,
+  originals: ReadonlyMap<string, EdgeStatus>,
+): ReadonlyMap<string, EdgeStatus> {
   if (originals.size === 0 || shaped === undefined || shaped.bundles.size === model.edges.length) {
     return originals;
   }
@@ -227,9 +263,16 @@ function countBelow(counter: Counter, bits: number, errors: number): void {
   counter.count += Math.imul((nibbles + (nibbles >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
 }
 
-function countFailures(order: readonly Vertex[], sources: readonly Vertex[], holders: ReadonlyMap<string, Counter>): void {
+function countFailures(
+  order: readonly Vertex[],
+  sources: readonly Vertex[],
+  holders: ReadonlyMap<string, Counter>,
+): void {
   // A tree has no shared descendants. Carry counts directly, even on a long chain of failures.
-  if (holders.size === 0 && order.every((node) => node.parents.length <= 1 && node.component === node)) {
+  if (
+    holders.size === 0 &&
+    order.every((node) => node.parents.length <= 1 && node.component === node)
+  ) {
     for (const node of order) {
       const parent = node.parents[0];
       if (parent !== undefined) {
@@ -288,10 +331,17 @@ function countFailures(order: readonly Vertex[], sources: readonly Vertex[], hol
   }
 }
 
-function failuresOf(model: GraphModel, shaped: ShapedGraph | undefined, spine: readonly GraphEdgeRole[], ink: boolean, edges: Map<string, EdgeStatus>): ReadonlyMap<string, Failures> {
+function failuresOf(
+  model: GraphModel,
+  shaped: ShapedGraph | undefined,
+  spine: readonly GraphEdgeRole[],
+  ink: boolean,
+  edges: Map<string, EdgeStatus>,
+): ReadonlyMap<string, Failures> {
   const vertices = new Map<string, Vertex>();
   const holders = new Map<string, Counter>();
-  const outside = shaped !== undefined && shaped.overflow.length > 0 ? new Set(shaped.overflow) : undefined;
+  const outside =
+    shaped !== undefined && shaped.overflow.length > 0 ? new Set(shaped.overflow) : undefined;
   for (const node of model.nodes) {
     if (node.state !== 'present' || outside?.has(node.id)) {
       continue;
@@ -309,13 +359,25 @@ function failuresOf(model: GraphModel, shaped: ShapedGraph | undefined, spine: r
 
     const role = node.status?.role;
     vertices.set(node.id, {
-      parents: [], outgoing: [], holder, failure: role === 'attention' || role === 'error' ? role : undefined,
-      root: true, cursor: -1, bits: 0, own: 0, count: 0, error: false,
+      parents: [],
+      outgoing: [],
+      holder,
+      failure: role === 'attention' || role === 'error' ? role : undefined,
+      root: true,
+      cursor: -1,
+      bits: 0,
+      own: 0,
+      count: 0,
+      error: false,
     });
   }
 
   for (const edge of model.edges) {
-    if (edge.from === edge.to || edge.directed === false || !spine.includes(edge.role ?? 'reference')) {
+    if (
+      edge.from === edge.to ||
+      edge.directed === false ||
+      !spine.includes(edge.role ?? 'reference')
+    ) {
       continue;
     }
 
@@ -358,7 +420,12 @@ function failuresOf(model: GraphModel, shaped: ShapedGraph | undefined, spine: r
 }
 
 /** Project current originals through an unchanged fold. Neither a status word nor a failure chooses graph structure. */
-export function graphStatus(originals: GraphModel, shaped?: ShapedGraph, spine: readonly GraphEdgeRole[] = DEFAULT_SPINE, ink = false): GraphStatus | undefined {
+export function graphStatus(
+  originals: GraphModel,
+  shaped?: ShapedGraph,
+  spine: readonly GraphEdgeRole[] = DEFAULT_SPINE,
+  ink = false,
+): GraphStatus | undefined {
   let hasNode = false;
   let hasFailure = false;
   for (const node of originals.nodes) {
@@ -386,8 +453,20 @@ export function graphStatus(originals: GraphModel, shaped?: ShapedGraph, spine: 
 
   const originalEdges = facts ?? new Map<string, EdgeStatus>();
   const leaves = stackLeaves(shaped);
-  const rollups = hasNode && shaped !== undefined && shaped.members.size > 0 ? rollupsOf(originals, shaped, leaves) : new Map<string, Rollup>();
+  const rollups =
+    hasNode && shaped !== undefined && shaped.members.size > 0
+      ? rollupsOf(originals, shaped, leaves)
+      : new Map<string, Rollup>();
 
-  const failures = hasFailure && originals.edges.length > 0 && spine.length > 0 ? failuresOf(originals, shaped, spine, ink, originalEdges) : new Map<string, Failures>();
-  return { rollups, failures, originalEdges, edges: bundleStatuses(originals, shaped, originalEdges), stackLeaves: leaves };
+  const failures =
+    hasFailure && originals.edges.length > 0 && spine.length > 0
+      ? failuresOf(originals, shaped, spine, ink, originalEdges)
+      : new Map<string, Failures>();
+  return {
+    rollups,
+    failures,
+    originalEdges,
+    edges: bundleStatuses(originals, shaped, originalEdges),
+    stackLeaves: leaves,
+  };
 }

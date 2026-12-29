@@ -1,12 +1,21 @@
 import type { Cancellable, GraphBinding } from '@omniviewdev/runtime/api';
-import type { GraphEdge, GraphHistoryInfo, GraphHistoryInfoRequest, GraphNeighbourhood, GraphNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type {
+  GraphEdge,
+  GraphHistoryInfo,
+  GraphHistoryInfoRequest,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+} from '@omniviewdev/runtime/models';
 import type { BindingResult, DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { freshAnswers, type FreshAnswers } from '../../../../packages/omniviewdev-runtime/src/viewdata/freshness';
+import {
+  freshAnswers,
+  type FreshAnswers,
+} from '../../../../packages/omniviewdev-runtime/src/viewdata/freshness';
 import { withdraws } from '../../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { createGraphDouble } from '../../../testing/graphDouble';
-import type { RefreshLinksResult } from '../graphLinksClient';
+import type { RefreshLinksResult } from './graphLinksClient';
 import type { KindNames } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { RelationshipsRequest } from './read';
@@ -20,31 +29,74 @@ export const NAMES: KindNames = new Map([
 ]);
 
 /** An edge as the hub answers it: it reads from `source` to `target`, in the sense its relationship has. */
-export const link = (source: number, target: number, type: string, over: Partial<GraphEdge> = {}): GraphEdge => ({ source, target, type, label: '', from: '1700000000000000', to: '', sense: 'forward', origin: 'stored', ...over });
+export const link = (
+  source: number,
+  target: number,
+  type: string,
+  over: Partial<GraphEdge> = {},
+): GraphEdge => ({
+  source,
+  target,
+  type,
+  label: '',
+  from: '1700000000000000',
+  to: '',
+  sense: 'forward',
+  origin: 'stored',
+  ...over,
+});
 
-export const REFERENCE: ResourceReference = { address: { provider: 'acme', authority: 'saved', type: 'widgets', scope: [], id: 'alpha' } };
+export const REFERENCE: ResourceReference = {
+  address: { provider: 'acme', authority: 'saved', type: 'widgets', scope: [], id: 'alpha' },
+};
 
-export const REQUEST: RelationshipsRequest = { plugin: 'acme', connection: 'north', reference: REFERENCE };
+export const REQUEST: RelationshipsRequest = {
+  plugin: 'acme',
+  connection: 'north',
+  reference: REFERENCE,
+};
 
 /** The state of a binding that the host answered and keeps current, with what the test changes of it. */
-export const stateOf = (over: Partial<DataState> = {}): DataState => ({ phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'test' }, ...over });
+export const stateOf = (over: Partial<DataState> = {}): DataState => ({
+  phase: 'ready',
+  freshness: 'live',
+  coverage: 'complete',
+  source: { owner: 'graph', key: 'test' },
+  ...over,
+});
 
 const IDLE = stateOf({ phase: 'idle', freshness: 'stale', coverage: 'unknown' });
 
-const answered = <T>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
+const answered = <T>(value: T): Cancellable<T> =>
+  Object.assign(Promise.resolve(value), { cancel: () => undefined });
 
-type Said<Data> = { readonly data: Data | undefined; readonly state: DataState; readonly generation: number; readonly refresh: () => Promise<void> };
+type Said<Data> = {
+  readonly data: Data | undefined;
+  readonly state: DataState;
+  readonly generation: number;
+  readonly refresh: () => Promise<void>;
+};
 
 /**
  * What a binding says after the host's word, as the runtime's views make it: an answer that equals the data held is that object, a state that equals the one held is that object, a denial or a subject that is gone clears the data
  * for good, the generation moves by the runtime's own rule, and a word that changes nothing a page reads is the very object that was said before (so that nothing is told).
  */
-function after<Data>(prior: Said<Data>, count: FreshAnswers, word: { readonly data: Data | undefined; readonly state: DataState; readonly answer: boolean }): Said<Data> {
+function after<Data>(
+  prior: Said<Data>,
+  count: FreshAnswers,
+  word: { readonly data: Data | undefined; readonly state: DataState; readonly answer: boolean },
+): Said<Data> {
   const cleared = word.state.phase === 'denied' || word.state.phase === 'not-found';
   const data = cleared ? undefined : replaceEqualDeep(prior.data, word.data);
-  const generation = count.applied({ accepted: word.answer && !withdraws(word.state), changed: data !== prior.data, phase: word.state.phase });
+  const generation = count.applied({
+    accepted: word.answer && !withdraws(word.state),
+    changed: data !== prior.data,
+    phase: word.state.phase,
+  });
   const state = replaceEqualDeep(prior.state, word.state);
-  return data === prior.data && state === prior.state && generation === prior.generation ? prior : { data, state, generation, refresh: prior.refresh };
+  return data === prior.data && state === prior.state && generation === prior.generation
+    ? prior
+    : { data, state, generation, refresh: prior.refresh };
 }
 
 export type BindingDouble = {
@@ -67,7 +119,10 @@ export type BindingDouble = {
 };
 
 /** A binding that says `around` of the neighbourhood, in `state`, and nothing of what the hub says of the connection until `sayInfo`. What it says is the same object until the test says another. */
-export function createBindingDouble(around: GraphNeighbourhood | undefined, state: DataState = stateOf()): BindingDouble {
+export function createBindingDouble(
+  around: GraphNeighbourhood | undefined,
+  state: DataState = stateOf(),
+): BindingDouble {
   const asked: GraphNeighbourhoodRequest[] = [];
   const infos: GraphHistoryInfoRequest[] = [];
   const seen = new Set<string>();
@@ -84,7 +139,13 @@ export function createBindingDouble(around: GraphNeighbourhood | undefined, stat
   const neighbours = freshAnswers();
   const infoCount = freshAnswers();
   let neighbourhood: Said<GraphNeighbourhood> = {
-    data: around, state, generation: around === undefined ? 0 : neighbours.applied({ accepted: !withdraws(state), changed: true, phase: state.phase }), refresh,
+    data: around,
+    state,
+    generation:
+      around === undefined
+        ? 0
+        : neighbours.applied({ accepted: !withdraws(state), changed: true, phase: state.phase }),
+    refresh,
   };
   let info: Said<GraphHistoryInfo> = { data: undefined, state: stateOf(), generation: 0, refresh };
   const subscribe = (listener: () => void) => {
@@ -118,7 +179,11 @@ export function createBindingDouble(around: GraphNeighbourhood | undefined, stat
       }
     },
     sayState: (now) => {
-      const next = after(neighbourhood, neighbours, { data: neighbourhood.data, state: now, answer: false });
+      const next = after(neighbourhood, neighbours, {
+        data: neighbourhood.data,
+        state: now,
+        answer: false,
+      });
       if (next !== neighbourhood) {
         neighbourhood = next;
         tell();
@@ -156,7 +221,9 @@ export function createBindingDouble(around: GraphNeighbourhood | undefined, stat
         return info;
       }
 
-      throw new Error(`The section binds a neighbourhood and what the hub says of the connection, not ${binding.read}.`);
+      throw new Error(
+        `The section binds a neighbourhood and what the hub says of the connection, not ${binding.read}.`,
+      );
     },
   };
 }
@@ -183,7 +250,10 @@ export type PortDouble = {
 export type RelistAnswer = Partial<RefreshLinksResult>;
 
 /** What a test says of the ask to list a connection again: what the host answered, an answer that comes when the test says, or an error that the call failed with. */
-export type Relist = (plugin: string, connection: string) => RelistAnswer | PromiseLike<RelistAnswer> | Error;
+export type Relist = (
+  plugin: string,
+  connection: string,
+) => RelistAnswer | PromiseLike<RelistAnswer> | Error;
 
 /** What a test says of the port: the page's plugin's names, the catalogs of other connections, whether a catalog can be read, and what the host answers an ask to list again. */
 export type PortOptions = {
@@ -229,7 +299,11 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
     },
     port: {
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
-      kindOf: () => Object.assign(Promise.resolve({ authority: 'current', pointRead: true, sensitive: false }), { cancel: () => undefined }),
+      kindOf: () =>
+        Object.assign(
+          Promise.resolve({ authority: 'current', pointRead: true, sensitive: false }),
+          { cancel: () => undefined },
+        ),
       weakLinks: {
         subscribe: (listener) => {
           listeners.add(listener);
@@ -243,7 +317,14 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
       refreshLinks: (plugin, connection) => {
         relisted.push({ plugin, connection });
         const said = options.relist?.(plugin, connection) ?? {};
-        const settled = said instanceof Error ? Promise.reject(said) : Promise.resolve(said).then((answer): RefreshLinksResult => ({ outcome: 'started', retryAt: '', ...answer }));
+        const settled =
+          said instanceof Error
+            ? Promise.reject(said)
+            : Promise.resolve(said).then((answer): RefreshLinksResult => ({
+                outcome: 'started',
+                retryAt: '',
+                ...answer,
+              }));
         return Object.assign(settled, { cancel: () => undefined });
       },
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
@@ -251,8 +332,24 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
         bound.push(request);
         const links = mode ? 'all' : 'strong';
         linksBound.push(links);
-        const made: NeighbourhoodBinding = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: request.reference }, up: 1, down: 1, links } };
-        return Object.assign((held ?? Promise.resolve()).then(() => made), { cancel: () => undefined });
+        const made: NeighbourhoodBinding = {
+          source: 'graph',
+          read: 'neighbourhood',
+          request: {
+            target: {
+              pluginID: request.plugin,
+              route: { connection: request.connection },
+              reference: request.reference,
+            },
+            up: 1,
+            down: 1,
+            links,
+          },
+        };
+        return Object.assign(
+          (held ?? Promise.resolve()).then(() => made),
+          { cancel: () => undefined },
+        );
       },
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
       kinds: (plugin, connection) => {
@@ -261,7 +358,12 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
         // A catalog is said for a connection (`plugin/connection`) or for every connection of a plugin; it may come when the test says, or be refused.
         const said = options.kinds?.[`${plugin}/${connection}`] ?? options.kinds?.[plugin] ?? names;
         if (options.catalog === 'fails' || said instanceof Error) {
-          return Object.assign(Promise.reject<KindNames>(said instanceof Error ? said : new Error('The catalog cannot be read.')), { cancel: () => undefined });
+          return Object.assign(
+            Promise.reject<KindNames>(
+              said instanceof Error ? said : new Error('The catalog cannot be read.'),
+            ),
+            { cancel: () => undefined },
+          );
         }
 
         return Object.assign(Promise.resolve(said), { cancel: () => undefined });
@@ -277,7 +379,8 @@ export function createSourceDouble(around: GraphNeighbourhood | undefined) {
   const source = {
     reads: graph.reads,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
-    catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
+    catalog: () =>
+      answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
     weakLinks: { subscribe: () => () => undefined, getSnapshot: () => false },
     refreshLinks: () => answered<RefreshLinksResult>({ outcome: 'none', retryAt: '' }),
   };

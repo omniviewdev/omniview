@@ -1,7 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { TINT_PERCENTAGES } from '../src/theme/deriveColors.ts';
-import { COLOR_DERIVATIONS, COLOR_ROLE_DEFAULTS, COLOR_ROLE_GROUPS, COLOR_ROLES, CONTRACT_VERSION, type ColorRole } from '../tokens/manifest.ts';
+import {
+  COLOR_DERIVATIONS,
+  COLOR_ROLE_DEFAULTS,
+  COLOR_ROLE_GROUPS,
+  COLOR_ROLES,
+  CONTRACT_VERSION,
+  type ColorRole,
+} from '../tokens/manifest.ts';
 import { ROLE_REFERENCE } from '../tokens/roleReference.ts';
 import { writeIfChanged } from './writeIfChanged.ts';
 
@@ -11,25 +18,36 @@ if (!sdk || sdk.startsWith('-') || (flag !== undefined && flag !== '--check') ||
   throw new Error(`Usage: ${command} [--check]`);
 }
 
-const derivations = new Map(COLOR_DERIVATIONS.map(([role, source, operation]) => [
-  role,
-  operation === 'tint' ? `Mix \`${source}\` over \`bg-island\`.` : `Copy \`${source}\`.`,
-]));
+const derivations = new Map(
+  COLOR_DERIVATIONS.map(([role, source, operation]) => [
+    role,
+    operation === 'tint' ? `Mix \`${source}\` over \`bg-island\`.` : `Copy \`${source}\`.`,
+  ]),
+);
 const defaults: Partial<Record<ColorRole, string>> = COLOR_ROLE_DEFAULTS;
-const groups = Object.entries(COLOR_ROLE_GROUPS).map(([group, roles]) => [
-  `## ${group.charAt(0).toUpperCase()}${group.slice(1)}`,
-  '',
-  '| Role | Description | Derivation | Example consumers |',
-  '| --- | --- | --- | --- |',
-  ...roles.map(role => {
-    const [description, consumers] = ROLE_REFERENCE[role];
-    const fallback = defaults[role];
-    const derivation = fallback === undefined ? derivations.get(role) ?? 'None; inherit or set explicitly.' : `Defaults to \`${fallback}\` when no base or override sets it.`;
-    return `| \`${role}\` | ${description.replaceAll('|', '\\|')} | ${derivation} | ${consumers.replaceAll('|', '\\|')} |`;
-  }),
-].join('\n')).join('\n\n');
+const groups = Object.entries(COLOR_ROLE_GROUPS)
+  .map(([group, roles]) =>
+    [
+      `## ${group.charAt(0).toUpperCase()}${group.slice(1)}`,
+      '',
+      '| Role | Description | Derivation | Example consumers |',
+      '| --- | --- | --- | --- |',
+      ...roles.map((role) => {
+        const [description, consumers] = ROLE_REFERENCE[role];
+        const fallback = defaults[role];
+        const derivation =
+          fallback === undefined
+            ? (derivations.get(role) ?? 'None; inherit or set explicitly.')
+            : `Defaults to \`${fallback}\` when no base or override sets it.`;
+        return `| \`${role}\` | ${description.replaceAll('|', '\\|')} | ${derivation} | ${consumers.replaceAll('|', '\\|')} |`;
+      }),
+    ].join('\n'),
+  )
+  .join('\n\n');
 const { default: defaultTint, ...builtinTints } = TINT_PERCENTAGES;
-const tintExceptions = Object.entries(builtinTints).map(([id, percent]) => `${percent}% for \`builtin:${id}\``).join(', ');
+const tintExceptions = Object.entries(builtinTints)
+  .map(([id, percent]) => `${percent}% for \`builtin:${id}\``)
+  .join(', ');
 const expected = `<!-- Generated from the kit role manifest. See the theme authoring guide to regenerate. -->
 # Theme color roles
 

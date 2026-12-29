@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { LinkProvider, type LinkHandler, type LinkTarget } from '../Link';
 import { IdentityCell, type IdentityCellProps } from './IdentityCell';
 
-const HANDLER: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`, onOpen: () => undefined };
+const HANDLER: LinkHandler = {
+  hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`,
+  onOpen: () => undefined,
+};
 const TARGET: LinkTarget = { page: 'connections', params: { name: 'connection-a' } };
 
 describe('IdentityCell', () => {
@@ -14,7 +17,12 @@ describe('IdentityCell', () => {
 
     rerender(
       <LinkProvider handler={HANDLER}>
-        <IdentityCell name="Connection A" to={TARGET} detail="Platform · production" marks={[{ icon: 'pin', label: 'Pinned' }]} />
+        <IdentityCell
+          name="Connection A"
+          to={TARGET}
+          detail="Platform · production"
+          marks={[{ icon: 'pin', label: 'Pinned' }]}
+        />
       </LinkProvider>,
     );
     const link = screen.getByRole('link', { name: 'Connection A' });
@@ -25,7 +33,14 @@ describe('IdentityCell', () => {
   it('draws a mark as a glyph with its word, which is read and kept out of the name', () => {
     const { container } = render(
       <LinkProvider handler={HANDLER}>
-        <IdentityCell name="Connection A" to={TARGET} marks={[{ icon: 'pin', label: 'Pinned' }, { icon: 'eye', label: 'Read-only' }]} />
+        <IdentityCell
+          name="Connection A"
+          to={TARGET}
+          marks={[
+            { icon: 'pin', label: 'Pinned' },
+            { icon: 'eye', label: 'Read-only' },
+          ]}
+        />
       </LinkProvider>,
     );
     const marks = [...container.querySelectorAll('[data-ov-part="mark"]')];
@@ -43,9 +58,19 @@ describe('IdentityCell', () => {
     expect(container.querySelector('[data-ov-part="lead"]')).toBeNull();
     expect(container.querySelector('[data-ov-part="detail"]')).toBeNull();
 
-    rerender(<IdentityCell name="Connection A" lead={<span data-testid="lead" />} detail="Platform · production" />);
-    expect(container.querySelector('[data-ov-part="lead"]')?.querySelector('[data-testid="lead"]')).not.toBeNull();
-    expect(container.querySelector('[data-ov-part="detail"]')?.textContent).toBe('Platform · production');
+    rerender(
+      <IdentityCell
+        name="Connection A"
+        lead={<span data-testid="lead" />}
+        detail="Platform · production"
+      />,
+    );
+    expect(
+      container.querySelector('[data-ov-part="lead"]')?.querySelector('[data-testid="lead"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-ov-part="detail"]')?.textContent).toBe(
+      'Platform · production',
+    );
   });
 
   it('has closed props: no className, no style, a name that is text', () => {
@@ -54,8 +79,11 @@ describe('IdentityCell', () => {
     const withClass: IdentityCellProps = { name: 'Connection A', className: 'x' };
     // @ts-expect-error a name is text
     const elementName: IdentityCellProps = { name: <b>Connection A</b> };
-    // @ts-expect-error a mark names its glyph from the registry
-    const unknownGlyph: IdentityCellProps = { name: 'Connection A', marks: [{ icon: 'not-a-glyph', label: 'Pinned' }] };
+    const unknownGlyph: IdentityCellProps = {
+      name: 'Connection A',
+      // @ts-expect-error a mark names its glyph from the registry
+      marks: [{ icon: 'not-a-glyph', label: 'Pinned' }],
+    };
     expect([withClass, elementName, unknownGlyph]).toHaveLength(3);
   });
 });

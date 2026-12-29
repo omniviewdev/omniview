@@ -19,15 +19,22 @@ export const PROBLEMS_EMPTY_ICON: IconName = 'circle-check';
 export const OPEN_ICON: IconName = 'external-link';
 
 /** What the panel registers for it: the mock's words, glyph and place (Terminal 10, Logs 20, Problems 30, Operations 40). */
-export const PROBLEMS_TOOL: ToolInput = { id: PROBLEMS_TOOL_ID, label: 'Problems', icon: PROBLEMS_ICON, order: 30 };
+export const PROBLEMS_TOOL: ToolInput = {
+  id: PROBLEMS_TOOL_ID,
+  label: 'Problems',
+  icon: PROBLEMS_ICON,
+  order: 30,
+};
 
 /** What the tool says when the list holds nothing. It claims no health: what no check reports, or not yet, is not known. */
 export const PROBLEMS_EMPTY = 'No problems found';
 /** Said instead where nothing is looked at: not known is never none. */
 export const NOTHING_READ = 'Nothing is read';
-export const connectionsRead = (read: number, total: number): string => `${String(read)} of ${String(total)} connections read`;
+export const connectionsRead = (read: number, total: number): string =>
+  `${String(read)} of ${String(total)} connections read`;
 /** What stands under the rows: the connections that are lost. */
-export const connectionsLost = (lost: number): string => `${String(lost)} ${lost === 1 ? 'connection' : 'connections'} not read`;
+export const connectionsLost = (lost: number): string =>
+  `${String(lost)} ${lost === 1 ? 'connection' : 'connections'} not read`;
 
 /** What it says in its place while it is not known of a connection: not known is not none. One connection is named; `waited` holds the names of those waited for, an unnamed one as `undefined`. */
 export const checkingLabel = (waited: ReadonlyArray<string | undefined>): string => {

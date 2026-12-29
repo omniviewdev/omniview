@@ -55,7 +55,10 @@ describe('the pointer', () => {
     vi.advanceTimersByTime(LEAVE_MS - 1);
     expect(calls).toEqual([['pointer', true]]);
     vi.advanceTimersByTime(1);
-    expect(calls).toEqual([['pointer', true], ['pointer', false]]);
+    expect(calls).toEqual([
+      ['pointer', true],
+      ['pointer', false],
+    ]);
   });
 
   it('keeps holding when a toast is under it again when the moment is over: it crossed the gap to another toast', () => {
@@ -78,7 +81,10 @@ describe('the pointer', () => {
     under.over = false;
     out();
     vi.advanceTimersByTime(LEAVE_MS);
-    expect(calls).toEqual([['pointer', true], ['pointer', false]]);
+    expect(calls).toEqual([
+      ['pointer', true],
+      ['pointer', false],
+    ]);
   });
 
   it('says nothing for a pointer that was never over a toast', () => {
@@ -97,7 +103,10 @@ describe('the focus', () => {
     holds.focusIn();
     holds.focusOut();
     holds.focusOut();
-    expect(calls).toEqual([['focus', true], ['focus', false]]);
+    expect(calls).toEqual([
+      ['focus', true],
+      ['focus', false],
+    ]);
   });
 });
 
@@ -108,7 +117,10 @@ describe('settling after a draw: a hold whose cause is gone is let go', () => {
     settle(2);
     expect(calls).toEqual([['pointer', true]]);
     vi.advanceTimersByTime(LEAVE_MS);
-    expect(calls).toEqual([['pointer', true], ['pointer', false]]);
+    expect(calls).toEqual([
+      ['pointer', true],
+      ['pointer', false],
+    ]);
   });
 
   it('keeps the pointer when a toast is still under it after the draw', () => {
@@ -124,7 +136,10 @@ describe('settling after a draw: a hold whose cause is gone is let go', () => {
     const { calls, holds, settle } = make();
     holds.focusIn();
     settle(2, false);
-    expect(calls).toEqual([['focus', true], ['focus', false]]);
+    expect(calls).toEqual([
+      ['focus', true],
+      ['focus', false],
+    ]);
   });
 
   it('keeps the focus while a toast has it, and starts no timer when the pointer was never held', () => {
@@ -142,7 +157,12 @@ describe('settling after a draw: a hold whose cause is gone is let go', () => {
     holds.focusIn();
     expect(vi.getTimerCount()).toBe(1);
     settle(0, true);
-    expect(calls).toEqual([['pointer', true], ['focus', true], ['pointer', false], ['focus', false]]);
+    expect(calls).toEqual([
+      ['pointer', true],
+      ['focus', true],
+      ['pointer', false],
+      ['focus', false],
+    ]);
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(LEAVE_MS * 3);
     expect(calls).toHaveLength(4);
@@ -156,7 +176,12 @@ describe('disposing', () => {
     out();
     holds.focusIn();
     holds.dispose();
-    expect(calls).toEqual([['pointer', true], ['focus', true], ['pointer', false], ['focus', false]]);
+    expect(calls).toEqual([
+      ['pointer', true],
+      ['focus', true],
+      ['pointer', false],
+      ['focus', false],
+    ]);
     expect(vi.getTimerCount()).toBe(0);
   });
 

@@ -4,7 +4,12 @@ import type { SessionState } from './types';
 // state, so a title that reads like another session's name and state (an ended `task` and a running `task, ended`) has to be told apart before the strip draws (CodeRabbit, selectors.ts, #609).
 
 /** What a state is called in a tab's accessible name; a session that runs says nothing (a steady state has no word). */
-const STATE_WORDS: Readonly<Record<SessionState, string>> = { starting: 'starting', running: '', ended: 'ended', failed: 'failed' };
+const STATE_WORDS: Readonly<Record<SessionState, string>> = {
+  starting: 'starting',
+  running: '',
+  ended: 'ended',
+  failed: 'failed',
+};
 
 export const stateWord = (state: SessionState): string => STATE_WORDS[state];
 

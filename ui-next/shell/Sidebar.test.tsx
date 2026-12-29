@@ -18,23 +18,48 @@ const registration: ShellRegistration = {
     title: 'Items',
     nodes: [
       { id: 'home', label: 'Home', icon: 'house' },
-      { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box', count: 89 }, { id: 'gadgets', label: 'Gadgets', icon: 'box' }] },
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'layers',
+        children: [
+          { id: 'widgets', label: 'Widgets', icon: 'box', count: 89 },
+          { id: 'gadgets', label: 'Gadgets', icon: 'box' },
+        ],
+      },
     ],
     open: ['group'],
     current: 'widgets',
   },
 };
 
-function renderSidebar(store: PanelStore = createPanelStore(), extra: Partial<Parameters<typeof Shell>[0]> = {}) {
+function renderSidebar(
+  store: PanelStore = createPanelStore(),
+  extra: Partial<Parameters<typeof Shell>[0]> = {},
+) {
   const onChoose = vi.fn();
   const tabs = staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]);
   const view = render(
     <MenuHost>
-      <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} onChoose={onChoose} panel={staticPanel({ store })} {...extra} />
+      <Shell
+        registration={registration}
+        tabs={tabs}
+        renderPage={() => null}
+        empty={null}
+        onChoose={onChoose}
+        panel={staticPanel({ store })}
+        {...extra}
+      />
     </MenuHost>,
   );
   const nav = () => screen.getByRole('navigation', { name: 'Acme items' });
-  return { ...view, store, onChoose, nav, separator: () => screen.getByRole('separator', { name: 'Resize sidebar' }) };
+  return {
+    ...view,
+    store,
+    onChoose,
+    nav,
+    separator: () => screen.getByRole('separator', { name: 'Resize sidebar' }),
+  };
 }
 
 // jsdom has no Popover API: the flyout is a popover, and `installPopover` is the rule that shows it.
@@ -45,8 +70,8 @@ afterEach(() => {
   cleanup();
 });
 
-describe('the sidebar\'s separator', () => {
-  it('is a vertical separator in the tab order that names what it sizes and says its width within the window\'s limits', () => {
+describe("the sidebar's separator", () => {
+  it("is a vertical separator in the tab order that names what it sizes and says its width within the window's limits", () => {
     const { separator, nav } = renderSidebar();
     const handle = separator();
     expect(handle).toHaveAttribute('aria-orientation', 'vertical');
@@ -54,7 +79,10 @@ describe('the sidebar\'s separator', () => {
     expect(handle).toHaveAttribute('aria-controls', nav().id);
     expect(handle).toHaveAttribute('aria-valuenow', '244');
     expect(handle).toHaveAttribute('aria-valuemin', '180');
-    expect(handle).toHaveAttribute('aria-valuemax', String(Math.max(180, Math.min(480, Math.floor(window.innerWidth * 0.4)))));
+    expect(handle).toHaveAttribute(
+      'aria-valuemax',
+      String(Math.max(180, Math.min(480, Math.floor(window.innerWidth * 0.4)))),
+    );
   });
 
   it('sizes the sidebar with the arrows, and a double click puts it back at 244', () => {
@@ -70,7 +98,7 @@ describe('the sidebar\'s separator', () => {
 });
 
 describe('collapsing the sidebar', () => {
-  it('the header\'s toggle collapses it to a column of its top-level nodes, the one holding the page marked, and the column\'s toggle expands it with the focus kept', async () => {
+  it("the header's toggle collapses it to a column of its top-level nodes, the one holding the page marked, and the column's toggle expands it with the focus kept", async () => {
     const user = userEvent.setup();
     const { nav, store } = renderSidebar();
     await user.click(within(nav()).getByRole('button', { name: 'Collapse sidebar' }));
@@ -87,7 +115,9 @@ describe('collapsing the sidebar', () => {
     await user.click(expand);
     expect(store.getSnapshot().sidebar.collapsed).toBe(false);
     expect(within(nav()).getByRole('tree')).toBeTruthy();
-    expect(document.activeElement).toBe(within(nav()).getByRole('button', { name: 'Collapse sidebar' }));
+    expect(document.activeElement).toBe(
+      within(nav()).getByRole('button', { name: 'Collapse sidebar' }),
+    );
   });
 
   it('a leaf of the column navigates as the tree does', async () => {
@@ -112,7 +142,10 @@ describe('collapsing the sidebar', () => {
     const widgets = within(menu).getByRole('menuitemradio', { name: /Widgets/ });
     expect(widgets).toHaveAttribute('aria-checked', 'true');
     expect(widgets.textContent).toContain('89');
-    expect(within(menu).getByRole('menuitemradio', { name: /Gadgets/ })).toHaveAttribute('aria-checked', 'false');
+    expect(within(menu).getByRole('menuitemradio', { name: /Gadgets/ })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(group);
@@ -129,7 +162,18 @@ describe('collapsing the sidebar', () => {
     const intent = vi.fn();
     const bare: ShellRegistration = {
       ...registration,
-      sidebar: { ...registration.sidebar!, nodes: [{ id: 'home', label: 'Home', icon: 'house' }, { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }] }] },
+      sidebar: {
+        ...registration.sidebar!,
+        nodes: [
+          { id: 'home', label: 'Home', icon: 'house' },
+          {
+            id: 'group',
+            label: 'Group',
+            icon: 'layers',
+            children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }],
+          },
+        ],
+      },
     };
     const props = { onSidebarOpen: opened, onSidebarIntent: intent, registration: bare };
     const { nav, rerender, onChoose } = renderSidebar(store, props);
@@ -145,7 +189,16 @@ describe('collapsing the sidebar', () => {
 
     rerender(
       <MenuHost>
-        <Shell registration={registration} tabs={staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }])} renderPage={() => null} empty={null} onChoose={onChoose} panel={staticPanel({ store })} onSidebarOpen={opened} onSidebarIntent={intent} />
+        <Shell
+          registration={registration}
+          tabs={staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }])}
+          renderPage={() => null}
+          empty={null}
+          onChoose={onChoose}
+          panel={staticPanel({ store })}
+          onSidebarOpen={opened}
+          onSidebarIntent={intent}
+        />
       </MenuHost>,
     );
     expect(screen.getByRole('menuitemradio', { name: /Widgets/ }).textContent).toContain('89');
@@ -159,7 +212,9 @@ describe('collapsing the sidebar', () => {
     const before = createPanelStore();
     before.resizeSidebar({ size: 300 });
     before.toggleSidebar();
-    const restored = restorePanel(JSON.parse(JSON.stringify(serialise(before.getSnapshot()))), { now: 0 });
+    const restored = restorePanel(JSON.parse(JSON.stringify(serialise(before.getSnapshot()))), {
+      now: 0,
+    });
     if (!restored.ok) {
       throw new Error(restored.detail);
     }
@@ -172,7 +227,11 @@ describe('collapsing the sidebar', () => {
 });
 
 /** A pointer event on the separator. jsdom has no PointerEvent, so a mouse event carries what the splitter reads. */
-function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', clientX: number) {
+function pointer(
+  target: Element,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  clientX: number,
+) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX });
   Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
   fireEvent(target, event);

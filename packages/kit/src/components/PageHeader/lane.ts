@@ -34,6 +34,10 @@ export function laneMode({ labels, chevrons, icons, titleLength, hasTile }: Lane
     return 'short';
   }
 
-  const lane = labels.reduce((sum, label) => sum + 43 + 7.5 * label.length, 0) + CHEVRON_WIDTH * chevrons + 28 * icons + 8 * Math.max(0, controls - 1);
+  const lane =
+    labels.reduce((sum, label) => sum + 43 + 7.5 * label.length, 0) +
+    CHEVRON_WIDTH * chevrons +
+    28 * icons +
+    8 * Math.max(0, controls - 1);
   return lane + 10 * titleLength + (hasTile ? 32 : 0) + 12 <= BESIDE_LIMIT ? 'beside' : 'default';
 }

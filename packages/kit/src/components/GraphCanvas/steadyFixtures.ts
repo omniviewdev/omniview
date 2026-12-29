@@ -2,18 +2,32 @@ import { withoutNodes, type FlowGraph } from './exampleGraphs';
 import type { CanvasEdge, CanvasNode, GraphGroup } from './types';
 
 export const card = (id: string, fields: Partial<CanvasNode> = {}): CanvasNode => ({
-  id, kind: 'item', label: id, step: 1, state: 'present', ...fields,
+  id,
+  kind: 'item',
+  label: id,
+  step: 1,
+  state: 'present',
+  ...fields,
 });
 
 export const line = (from: string, to: string, fields: Partial<CanvasEdge> = {}): CanvasEdge => ({
-  id: `${from}>${to}`, from, to, role: 'hierarchy', state: 'present', ...fields,
+  id: `${from}>${to}`,
+  from,
+  to,
+  role: 'hierarchy',
+  state: 'present',
+  ...fields,
 });
 
 export function removeNodes(graph: FlowGraph, ...ids: string[]): FlowGraph {
   return { ...graph, ...withoutNodes(graph, ids) };
 }
 
-export function withChildren(graph: FlowGraph, parent: string, ...children: CanvasNode[]): FlowGraph {
+export function withChildren(
+  graph: FlowGraph,
+  parent: string,
+  ...children: CanvasNode[]
+): FlowGraph {
   return {
     ...graph,
     nodes: [...graph.nodes, ...children],
@@ -53,7 +67,8 @@ export function* clusterBatches(initial: FlowGraph): Iterable<FlowGraph> {
     const nodes = [...survivors.nodes];
     const edges = [...survivors.edges];
     for (const [index, old] of removed.entries()) {
-      const source = index < batchSize / 2 ? old : leaves.at((offset + index + 37) % leaves.length)!;
+      const source =
+        index < batchSize / 2 ? old : leaves.at((offset + index + 37) % leaves.length)!;
       const id = `watch-${step}-${index}`;
       nodes.push({ ...source, id, label: `${source.label} ${step}-${index}` });
       for (const edge of incident.get(source.id)!) {

@@ -2,9 +2,10 @@ package devserver
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // ServiceWrapper exposes only frontend-safe methods of devserver.DevServerManager.
@@ -13,6 +14,9 @@ import (
 // the service identity from the model type.
 type ServiceWrapper struct {
 	Mgr *DevServerManager
+	// PrepareEnd asks the person about what the reload after a rebuild would end. An error means that the plugin is not reloaded; the returned
+	// function follows the reload. Nil asks nothing.
+	PrepareEnd func(ctx context.Context, pluginID, verb, do string) (func(), error)
 }
 
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
@@ -21,51 +25,17 @@ func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application
 func (s *ServiceWrapper) ServiceShutdown() error {
 	return s.Mgr.ServiceShutdown()
 }
-func (s *ServiceWrapper) StartDevServer(pluginID string) (DevServerState, error) {
-	state, err := s.Mgr.StartDevServer(pluginID)
-	if err != nil {
-		return state, err
+func (s *ServiceWrapper) RebuildPlugin(ctx context.Context, pluginID string) error {
+	if s.PrepareEnd != nil {
+		asking := invocation.ByPerson(ctx)
+		// Asked between the build and the reload: a build that fails ends nothing.
+		ctx = WithReloadGate(ctx, func() (func(), error) { return s.PrepareEnd(asking, pluginID, "Rebuild plugin", "rebuild") })
 	}
-	if state.RPCStatus == StageNotApplicable {
-		reloader, ok := s.Mgr.pluginReloader.(interface {
-			ReloadManagedPlugin(context.Context, string, string, string) error
-		})
-		if !ok {
-			return state, fmt.Errorf("canonical plugin lifecycle start unavailable")
-		}
-		if err = reloader.ReloadManagedPlugin(s.Mgr.ctx, pluginID, state.DevPath, state.Generation); err != nil {
-			return s.Mgr.GetDevServerState(pluginID), err
-		}
-	}
-	return s.Mgr.GetDevServerState(pluginID), nil
-}
-func (s *ServiceWrapper) StartDevServerForPath(pluginID, devPath string) (DevServerState, error) {
-	return s.Mgr.StartDevServerForPath(pluginID, devPath)
-}
-func (s *ServiceWrapper) StopDevServer(pluginID string) error {
-	if stopper, ok := s.Mgr.pluginReloader.(interface{ StopDevPlugin(string) error }); ok {
-		return stopper.StopDevPlugin(pluginID)
-	}
-	return fmt.Errorf("canonical plugin lifecycle stop unavailable")
-}
-func (s *ServiceWrapper) RestartDevServer(pluginID string) (DevServerState, error) {
-	if err := s.StopDevServer(pluginID); err != nil {
-		return DevServerState{}, err
-	}
-	return s.StartDevServer(pluginID)
-}
-func (s *ServiceWrapper) RebuildPlugin(pluginID string) error {
-	return s.Mgr.RebuildPlugin(pluginID)
+	return s.Mgr.RebuildPlugin(ctx, pluginID)
 }
 func (s *ServiceWrapper) GetDevServerState(pluginID string) DevServerState {
 	return s.Mgr.GetDevServerState(pluginID)
 }
-func (s *ServiceWrapper) ListDevServerStates() []DevServerState {
-	return s.Mgr.ListDevServerStates()
-}
 func (s *ServiceWrapper) GetDevServerLogs(pluginID string, count int) []LogEntry {
 	return s.Mgr.GetDevServerLogs(pluginID, count)
-}
-func (s *ServiceWrapper) IsManaged(pluginID string) bool {
-	return s.Mgr.IsManaged(pluginID)
 }

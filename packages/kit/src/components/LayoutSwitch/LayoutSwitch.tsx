@@ -30,7 +30,13 @@ export type LayoutSwitchProps<Value extends string = string> = {
  * @category Inputs
  * @icon layout-grid
  */
-export function LayoutSwitch<Value extends string>({ page, layouts, value, onValueChange, ...rest }: LayoutSwitchProps<Value>) {
+export function LayoutSwitch<Value extends string>({
+  page,
+  layouts,
+  value,
+  onValueChange,
+  ...rest
+}: LayoutSwitchProps<Value>) {
   // Every start of the window pays for the kit's bytes, and the compiler's cache here is larger than the part: it has nothing costly to keep.
   'use no memo';
   return (
@@ -38,7 +44,12 @@ export function LayoutSwitch<Value extends string>({ page, layouts, value, onVal
       {...dataAttributes(rest)}
       data-ov-layout-switch=""
       label={`Layout of ${page}`}
-      options={layouts.map(({ value: option, label, icon, hint }) => ({ value: option, label, icon, tip: hint === undefined ? label : `${label}. ${hint}` }))}
+      options={layouts.map(({ value: option, label, icon, hint }) => ({
+        value: option,
+        label,
+        icon,
+        tip: hint === undefined ? label : `${label}. ${hint}`,
+      }))}
       value={value}
       onValueChange={onValueChange}
     />

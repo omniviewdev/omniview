@@ -45,8 +45,24 @@ export type ObjectCopy = {
  * past the text budget: shown and copied as `[not shown: N characters]`, never cut).
  */
 export type ObjectKind =
-  | 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array'
-  | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted' | 'concealed';
+  | 'null'
+  | 'boolean'
+  | 'number'
+  | 'string'
+  | 'bigint'
+  | 'undefined'
+  | 'symbol'
+  | 'function'
+  | 'date'
+  | 'typed-array'
+  | 'object'
+  | 'array'
+  | 'circular'
+  | 'accessor'
+  | 'unreadable'
+  | 'more'
+  | 'omitted'
+  | 'concealed';
 
 /** A value that the tree does not hold until a person asks for it: what `SensitiveValue` takes to read it, and to cover it again when `resetKey` changes. */
 export type ConcealedValue = Pick<SensitiveValueProps, 'reveal' | 'resetKey'>;
@@ -80,7 +96,11 @@ export type ObjectTreeBudgets = {
 };
 
 /** The budgets of `ObjectTree`: 50,000 entries, 64 levels and 2,097,152 characters (4 MiB) of text. */
-export const OBJECT_TREE_BUDGETS: ObjectTreeBudgets = Object.freeze({ nodes: 50_000, depth: 64, text: 2_097_152 });
+export const OBJECT_TREE_BUDGETS: ObjectTreeBudgets = Object.freeze({
+  nodes: 50_000,
+  depth: 64,
+  text: 2_097_152,
+});
 
 /** The most characters of a value a row draws. The rest is `…`: the whole value is what copy gives. */
 export const CLIP_AT = 160;
@@ -130,10 +150,7 @@ export type ObjectEntry = {
 };
 
 /** A value as the tree holds it: the entry at the top, and every entry in the order it was read (an entry's `id` is its place here). */
-export type Snapshot = {
-  readonly top: ObjectEntry;
-  readonly entries: readonly ObjectEntry[];
-};
+export type Snapshot = { readonly top: ObjectEntry; readonly entries: readonly ObjectEntry[] };
 
 export type ObjectRow = TreeRow<ObjectEntry>;
 
@@ -150,23 +167,41 @@ type Draft = {
 };
 
 /** The members of a group of the caller's, listed once for each object however many places hold it: names, or an array's present indices and its length. */
-type Listing = { readonly keys: ReadonlyArray<string | number>; readonly length: number | undefined };
+type Listing = {
+  readonly keys: ReadonlyArray<string | number>;
+  readonly length: number | undefined;
+};
 
 /** An object of the caller's: read only through `Reflect` and the built-ins below. */
 type Source = Readonly<Record<PropertyKey, unknown>>;
 
-type Read = { readonly kind: ObjectKind; readonly text: string; readonly source?: Source; readonly secret?: ConcealedValue };
+type Read = {
+  readonly kind: ObjectKind;
+  readonly text: string;
+  readonly source?: Source;
+  readonly secret?: ConcealedValue;
+};
 
 const CIRCULAR: Read = { kind: 'circular', text: '[circular]' };
 const ACCESSOR: Read = { kind: 'accessor', text: '[accessor]' };
 const UNREADABLE: Read = { kind: 'unreadable', text: '[unreadable]' };
 // A concealed value is a mark too: a spent text budget does not turn its mask into another kind.
-const MARKS: Partial<Record<ObjectKind, true>> = { circular: true, accessor: true, unreadable: true, more: true, concealed: true };
+const MARKS: Partial<Record<ObjectKind, true>> = {
+  circular: true,
+  accessor: true,
+  unreadable: true,
+  more: true,
+  concealed: true,
+};
 
 // The built-ins admission calls, taken when the module loads: a value cannot replace them for itself.
 const TYPED_PROTOTYPE = Reflect.getPrototypeOf(Uint8Array.prototype) ?? Uint8Array.prototype;
-const typedLength = Reflect.getOwnPropertyDescriptor(TYPED_PROTOTYPE, 'length')?.get as ((this: unknown) => number) | undefined;
-const typedName = Reflect.getOwnPropertyDescriptor(TYPED_PROTOTYPE, Symbol.toStringTag)?.get as ((this: unknown) => string) | undefined;
+const typedLength = Reflect.getOwnPropertyDescriptor(TYPED_PROTOTYPE, 'length')?.get as
+  | ((this: unknown) => number)
+  | undefined;
+const typedName = Reflect.getOwnPropertyDescriptor(TYPED_PROTOTYPE, Symbol.toStringTag)?.get as
+  | ((this: unknown) => string)
+  | undefined;
 const dateTime = Date.prototype.getTime;
 const dateIso = Date.prototype.toISOString;
 /** One past the largest array index. */
@@ -326,12 +361,15 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
   const entries: Draft[] = [];
   const sources = new Map<Draft, Source>();
   const listings = new Map<Source, Listing>();
-  const queue: Array<{ readonly entry: Draft; readonly source: Source; readonly depth: number }> = [];
+  const queue: Array<{ readonly entry: Draft; readonly source: Source; readonly depth: number }> =
+    [];
   let reads = 0;
   let text = 0;
 
   /** A leaf's text within the text budget: a string keeps its start, any other leaf is whole or an `omitted` mark. */
-  const leaf = (read: Read): { readonly kind: ObjectKind; readonly text: string; readonly omitted: number } => {
+  const leaf = (
+    read: Read,
+  ): { readonly kind: ObjectKind; readonly text: string; readonly omitted: number } => {
     const room = Math.max(0, budgets.text - text);
     if (read.text.length <= room) {
       text += read.text.length;
@@ -339,7 +377,11 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
     }
 
     if (read.kind !== 'string') {
-      return { kind: 'omitted', text: `[not shown: ${String(read.text.length)} characters]`, omitted: read.text.length };
+      return {
+        kind: 'omitted',
+        text: `[not shown: ${String(read.text.length)} characters]`,
+        omitted: read.text.length,
+      };
     }
 
     const end = room === 0 ? 0 : cutAt(read.text, room);
@@ -347,15 +389,37 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
     return { kind: 'string', text: read.text.slice(0, end), omitted: read.text.length - end };
   };
 
-  const make = (parent: Draft | undefined, segment: string | number | undefined, read: Read): Draft => {
-    const kept = read.source === undefined && MARKS[read.kind] !== true ? leaf(read) : { kind: read.kind, text: read.text, omitted: 0 };
-    const entry: Draft = { id: String(entries.length), parent, segment, kind: kept.kind, text: kept.text, kids: read.source === undefined ? undefined : [], size: 0, omitted: kept.omitted, secret: read.secret };
+  const make = (
+    parent: Draft | undefined,
+    segment: string | number | undefined,
+    read: Read,
+  ): Draft => {
+    const kept =
+      read.source === undefined && MARKS[read.kind] !== true
+        ? leaf(read)
+        : { kind: read.kind, text: read.text, omitted: 0 };
+    const entry: Draft = {
+      id: String(entries.length),
+      parent,
+      segment,
+      kind: kept.kind,
+      text: kept.text,
+      kids: read.source === undefined ? undefined : [],
+      size: 0,
+      omitted: kept.omitted,
+      secret: read.secret,
+    };
     entries.push(entry);
     parent?.kids?.push(entry);
     return entry;
   };
 
-  const add = (parent: Draft | undefined, segment: string | number | undefined, raw: unknown, depth: number): Draft => {
+  const add = (
+    parent: Draft | undefined,
+    segment: string | number | undefined,
+    raw: unknown,
+    depth: number,
+  ): Draft => {
     let read: Read;
     try {
       read = readOf(raw);
@@ -404,13 +468,17 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
   };
 
   const more = (group: Draft, rest: number): void => {
-    const mark = make(group, undefined, { kind: 'more', text: rest === 0 ? '[not shown]' : `[not shown: ${String(rest)} more]` });
+    const mark = make(group, undefined, {
+      kind: 'more',
+      text: rest === 0 ? '[not shown]' : `[not shown: ${String(rest)} more]`,
+    });
     mark.omitted = rest;
   };
 
   /** A group read as a leaf: a date, or unreadable. */
   const turn = (group: Draft, read: Read): void => {
-    const kept = MARKS[read.kind] === true ? { kind: read.kind, text: read.text, omitted: 0 } : leaf(read);
+    const kept =
+      MARKS[read.kind] === true ? { kind: read.kind, text: read.text, omitted: 0 } : leaf(read);
     group.kind = kept.kind;
     group.text = kept.text;
     group.omitted = kept.omitted;
@@ -500,8 +568,10 @@ export function clipText(text: string, at: number = CLIP_AT): string {
   return text.length <= at ? text : `${text.slice(0, cutAt(text, at))}${CLIP_MARK}`;
 }
 
-const isBreak = (code: number): boolean => code === 0x0a || code === 0x0d || code === 0x20_28 || code === 0x20_29;
-const isSpace = (code: number): boolean => code === 0x20 || (code >= 0x09 && code <= 0x0d) || code === 0x20_28 || code === 0x20_29;
+const isBreak = (code: number): boolean =>
+  code === 0x0a || code === 0x0d || code === 0x20_28 || code === 0x20_29;
+const isSpace = (code: number): boolean =>
+  code === 0x20 || (code >= 0x09 && code <= 0x0d) || code === 0x20_28 || code === 0x20_29;
 
 /** How a character that would not be seen, or that would reorder the text around it, is drawn: a tab as `\t`, the rest as `\uXXXX`. */
 function escapeOf(code: number): string | undefined {
@@ -509,7 +579,14 @@ function escapeOf(code: number): string | undefined {
     return String.raw`\t`;
   }
 
-  const hidden = code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x06_1c || code === 0x20_0e || code === 0x20_0f || (code >= 0x20_2a && code <= 0x20_2e) || (code >= 0x20_66 && code <= 0x20_69);
+  const hidden =
+    code < 0x20 ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x06_1c ||
+    code === 0x20_0e ||
+    code === 0x20_0f ||
+    (code >= 0x20_2a && code <= 0x20_2e) ||
+    (code >= 0x20_66 && code <= 0x20_69);
   return hidden ? `\\u${code.toString(16).toUpperCase().padStart(4, '0')}` : undefined;
 }
 
@@ -548,7 +625,10 @@ function lineOf(text: string, at: number): { readonly line: string; readonly cut
   }
 
   const cut = index < text.length || line.length > at;
-  return { line: cut ? `${line.slice(0, cutAt(line, Math.min(at, line.length)))}${CLIP_MARK}` : line, cut };
+  return {
+    line: cut ? `${line.slice(0, cutAt(line, Math.min(at, line.length)))}${CLIP_MARK}` : line,
+    cut,
+  };
 }
 
 /** A text as one line of at most `at` characters (see `lineOf`). */
@@ -566,7 +646,9 @@ export function leafLine(entry: ObjectEntry): { readonly line: string; readonly 
   }
 
   const { line, cut } = lineOf(entry.text, CLIP_AT);
-  return entry.kind === 'string' && entry.omitted > 0 && !cut ? { line: `${line}${CLIP_MARK}`, cut: true } : { line, cut };
+  return entry.kind === 'string' && entry.omitted > 0 && !cut
+    ? { line: `${line}${CLIP_MARK}`, cut: true }
+    : { line, cut };
 }
 
 /** What a group says on its row, in place of a value: how many it holds. */
@@ -576,10 +658,20 @@ export function summaryText(entry: ObjectEntry): string {
     return 'not read';
   }
 
-  return entry.kind === 'array' ? `${String(size)} ${size === 1 ? 'item' : 'items'}` : `${String(size)} ${size === 1 ? 'field' : 'fields'}`;
+  return entry.kind === 'array'
+    ? `${String(size)} ${size === 1 ? 'item' : 'items'}`
+    : `${String(size)} ${size === 1 ? 'field' : 'fields'}`;
 }
 
-const SHORT_ESCAPES: Readonly<Record<number, string>> = { 0x08: String.raw`\b`, 0x09: String.raw`\t`, 0x0a: String.raw`\n`, 0x0c: String.raw`\f`, 0x0d: String.raw`\r`, 0x22: String.raw`\"`, 0x5c: '\\\\' };
+const SHORT_ESCAPES: Readonly<Record<number, string>> = {
+  0x08: String.raw`\b`,
+  0x09: String.raw`\t`,
+  0x0a: String.raw`\n`,
+  0x0c: String.raw`\f`,
+  0x0d: String.raw`\r`,
+  0x22: String.raw`\"`,
+  0x5c: '\\\\',
+};
 
 /** A text as a JSON string, written by the tree (no `JSON.stringify` of anything the caller made). A lone half of a character is escaped. */
 export function jsonString(text: string): string {
@@ -611,11 +703,17 @@ export function jsonString(text: string): string {
 
 /** The whole text of a leaf, as copy gives it: a string past the text budget says how much it lost. */
 function wholeText(entry: ObjectEntry): string {
-  return entry.kind === 'string' && entry.omitted > 0 ? `${entry.text}${CLIP_MARK}[not shown: ${String(entry.omitted)} more characters]` : entry.text;
+  return entry.kind === 'string' && entry.omitted > 0
+    ? `${entry.text}${CLIP_MARK}[not shown: ${String(entry.omitted)} more characters]`
+    : entry.text;
 }
 
 function jsonLeaf(entry: ObjectEntry): string {
-  if (entry.kind === 'null' || entry.kind === 'boolean' || (entry.kind === 'number' && Number.isFinite(Number(entry.text)))) {
+  if (
+    entry.kind === 'null' ||
+    entry.kind === 'boolean' ||
+    (entry.kind === 'number' && Number.isFinite(Number(entry.text)))
+  ) {
     return entry.text;
   }
 
@@ -628,7 +726,7 @@ export function hiddenIn(entry: ObjectEntry): 'all' | 'some' | undefined {
     return 'all';
   }
 
-  const stack = [...entry.kids ?? []];
+  const stack = [...(entry.kids ?? [])];
   for (let kid = stack.pop(); kid !== undefined; kid = stack.pop()) {
     if (kid.kind === 'concealed') {
       return 'some';
@@ -694,7 +792,7 @@ export function valueText(entry: ObjectEntry): string {
 /** The type words a row shows: the model's, else none. */
 export function typeText(field: ObjectField | undefined): string | undefined {
   const type = field?.type;
-  const words = type === undefined ? '' : (typeof type === 'string' ? type : type.join(' | '));
+  const words = type === undefined ? '' : typeof type === 'string' ? type : type.join(' | ');
   const parts = [words, field?.enum === undefined ? '' : 'enum'].filter((part) => part !== '');
   return parts.length === 0 ? undefined : parts.join(' ');
 }
@@ -705,8 +803,14 @@ export function tipText(field: ObjectField | undefined): string | undefined {
     return undefined;
   }
 
-  const choices = field.enum === undefined ? undefined : `One of: ${field.enum.slice(0, 12).map(String).join(', ')}${field.enum.length > 12 ? `, ${CLIP_MARK}` : ''}`;
-  const lines = [field.description === undefined ? undefined : clipText(field.description, 600), choices].filter((line) => line !== undefined);
+  const choices =
+    field.enum === undefined
+      ? undefined
+      : `One of: ${field.enum.slice(0, 12).map(String).join(', ')}${field.enum.length > 12 ? `, ${CLIP_MARK}` : ''}`;
+  const lines = [
+    field.description === undefined ? undefined : clipText(field.description, 600),
+    choices,
+  ].filter((line) => line !== undefined);
   return lines.length === 0 ? undefined : lines.join('\n');
 }
 
@@ -729,7 +833,16 @@ export type View = {
 };
 
 export function viewOf(describe: Describe, label: string, words?: View['words']): View {
-  return { describe, label, words, fields: new WeakMap(), columns: new WeakMap(), cells: new WeakMap(), rest: new WeakMap(), labels: new WeakMap() };
+  return {
+    describe,
+    label,
+    words,
+    fields: new WeakMap(),
+    columns: new WeakMap(),
+    cells: new WeakMap(),
+    rest: new WeakMap(),
+    labels: new WeakMap(),
+  };
 }
 
 /** What the field model says of an entry's path, asked once. A `more` mark has no field. */
@@ -771,19 +884,30 @@ export function columnsOf(view: View, entry: ObjectEntry): readonly string[] | u
 
   let columns: readonly string[] | undefined;
   const listKeys = fieldOf(view, entry)?.listKeys ?? [];
-  const elements = (entry.kids ?? NO_ENTRIES).filter((kid) => kid.kind !== 'more').slice(0, TABLE_SCAN);
-  if (listKeys.length > 0 && elements.length > 0 && elements.every((element) => element.kind === 'object')) {
+  const elements = (entry.kids ?? NO_ENTRIES)
+    .filter((kid) => kid.kind !== 'more')
+    .slice(0, TABLE_SCAN);
+  if (
+    listKeys.length > 0 &&
+    elements.length > 0 &&
+    elements.every((element) => element.kind === 'object')
+  ) {
     const seen = new Map<string, boolean>();
     for (const element of elements) {
       for (const kid of element.kids ?? NO_ENTRIES) {
-        if (typeof kid.segment === 'string' && (seen.has(kid.segment) || seen.size < MAX_COLUMNS * 8)) {
+        if (
+          typeof kid.segment === 'string' &&
+          (seen.has(kid.segment) || seen.size < MAX_COLUMNS * 8)
+        ) {
           seen.set(kid.segment, (seen.get(kid.segment) ?? true) && !isGroup(kid));
         }
       }
     }
 
     const first = listKeys.filter((name) => seen.get(name) === true);
-    const rest = [...seen].filter(([name, scalar]) => scalar && !first.includes(name)).map(([name]) => name);
+    const rest = [...seen]
+      .filter(([name, scalar]) => scalar && !first.includes(name))
+      .map(([name]) => name);
     const all = [...first, ...rest].slice(0, MAX_COLUMNS);
     columns = all.length === 0 ? undefined : all;
   }
@@ -794,11 +918,16 @@ export function columnsOf(view: View, entry: ObjectEntry): readonly string[] | u
 
 /** The table an element is a row of: its array's columns. */
 function tableOf(view: View, entry: ObjectEntry): readonly string[] | undefined {
-  return typeof entry.segment === 'number' && entry.kind === 'object' && entry.parent !== undefined ? columnsOf(view, entry.parent) : undefined;
+  return typeof entry.segment === 'number' && entry.kind === 'object' && entry.parent !== undefined
+    ? columnsOf(view, entry.parent)
+    : undefined;
 }
 
 /** A table row's cells: its own member for each column, `undefined` where it has none (an absent cell, apart from a member whose value is `undefined`). */
-export function cellsOf(view: View, entry: ObjectEntry): ReadonlyArray<ObjectEntry | undefined> | undefined {
+export function cellsOf(
+  view: View,
+  entry: ObjectEntry,
+): ReadonlyArray<ObjectEntry | undefined> | undefined {
   const columns = tableOf(view, entry);
   if (columns === undefined) {
     return undefined;
@@ -826,7 +955,9 @@ export function kidsOf(view: View, entry: ObjectEntry): readonly ObjectEntry[] {
 
   let rest = view.rest.get(entry);
   if (rest === undefined) {
-    rest = kids.filter((kid) => typeof kid.segment !== 'string' || !columns.includes(kid.segment) || isGroup(kid));
+    rest = kids.filter(
+      (kid) => typeof kid.segment !== 'string' || !columns.includes(kid.segment) || isGroup(kid),
+    );
     view.rest.set(entry, rest);
   }
 
@@ -850,10 +981,16 @@ export function labelOf(view: View, entry: ObjectEntry): string {
   } else if (typeof entry.segment === 'string') {
     label = lineText(view.words?.(pathOf(entry)) ?? entry.segment, KEY_AT);
   } else if (typeof entry.segment === 'number') {
-    const listed = tableOf(view, entry) === undefined
-      ? []
-      : (fieldOf(view, entry.parent)?.listKeys ?? []).map((name) => memberOf(entry, name)).filter((kid): kid is ObjectEntry => kid !== undefined && !isGroup(kid));
-    label = listed.length === 0 ? `[${String(entry.segment)}]` : lineText(listed.map((kid) => lineText(kid.text, KEY_AT)).join(', '), KEY_AT);
+    const listed =
+      tableOf(view, entry) === undefined
+        ? []
+        : (fieldOf(view, entry.parent)?.listKeys ?? [])
+            .map((name) => memberOf(entry, name))
+            .filter((kid): kid is ObjectEntry => kid !== undefined && !isGroup(kid));
+    label =
+      listed.length === 0
+        ? `[${String(entry.segment)}]`
+        : lineText(listed.map((kid) => lineText(kid.text, KEY_AT)).join(', '), KEY_AT);
   } else {
     label = '';
   }
@@ -896,7 +1033,12 @@ export function searchOf(snapshot: Snapshot, matcher: Matcher, view?: View): Fou
   let hits = 0;
   for (const entry of snapshot.entries) {
     const group = isGroup(entry);
-    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (view?.words !== undefined && entry.parent !== undefined && matcher.test(labelOf(view, entry))) || (!group && matcher.test(entry.text));
+    const self =
+      (typeof entry.segment === 'string' && matcher.test(entry.segment)) ||
+      (view?.words !== undefined &&
+        entry.parent !== undefined &&
+        matcher.test(labelOf(view, entry))) ||
+      (!group && matcher.test(entry.text));
     if (!self) {
       continue;
     }
@@ -924,10 +1066,23 @@ export function searchOf(snapshot: Snapshot, matcher: Matcher, view?: View): Fou
  * The rows on screen: every entry at the top, and the entries of each open group. With a search, only the entries it found and the groups above them, and all
  * of a group whose own name hit once it is open. One pass over what is visible.
  */
-export function flattenRows(roots: readonly ObjectEntry[], open: ReadonlySet<string>, view: View, found?: Found): ObjectRow[] {
+export function flattenRows(
+  roots: readonly ObjectEntry[],
+  open: ReadonlySet<string>,
+  view: View,
+  found?: Found,
+): ObjectRow[] {
   const out: ObjectRow[] = [];
-  const walk = (siblings: readonly ObjectEntry[], level: number, parent: string | undefined, entire: boolean): void => {
-    const drawn = found === undefined || entire ? siblings : siblings.filter((sibling) => found.shown.has(sibling.id));
+  const walk = (
+    siblings: readonly ObjectEntry[],
+    level: number,
+    parent: string | undefined,
+    entire: boolean,
+  ): void => {
+    const drawn =
+      found === undefined || entire
+        ? siblings
+        : siblings.filter((sibling) => found.shown.has(sibling.id));
     for (let index = 0; index < drawn.length; index += 1) {
       const entry = drawn[index];
       if (entry === undefined) {
@@ -935,9 +1090,22 @@ export function flattenRows(roots: readonly ObjectEntry[], open: ReadonlySet<str
       }
 
       const whole = entire || found?.whole.has(entry.id) === true;
-      const expandable = hasKids(view, entry) && (found === undefined || whole || kidsOf(view, entry).some((kid) => found.shown.has(kid.id)));
+      const expandable =
+        hasKids(view, entry) &&
+        (found === undefined ||
+          whole ||
+          kidsOf(view, entry).some((kid) => found.shown.has(kid.id)));
       const expanded = expandable && open.has(entry.id);
-      out.push({ node: entry, id: entry.id, level, parent, expandable, expanded, setSize: drawn.length, position: index + 1 });
+      out.push({
+        node: entry,
+        id: entry.id,
+        level,
+        parent,
+        expandable,
+        expanded,
+        setSize: drawn.length,
+        position: index + 1,
+      });
       if (expanded) {
         walk(kidsOf(view, entry), level + 1, entry.id, whole);
       }
@@ -949,7 +1117,11 @@ export function flattenRows(roots: readonly ObjectEntry[], open: ReadonlySet<str
 }
 
 /** The groups that start open: every group down to `depth` levels from the top. */
-export function openToDepth(roots: readonly ObjectEntry[], view: View, depth: number): ReadonlySet<string> {
+export function openToDepth(
+  roots: readonly ObjectEntry[],
+  view: View,
+  depth: number,
+): ReadonlySet<string> {
   const open = new Set<string>();
   const walk = (siblings: readonly ObjectEntry[], level: number): void => {
     if (level > depth) {
@@ -969,7 +1141,12 @@ export function openToDepth(roots: readonly ObjectEntry[], view: View, depth: nu
 }
 
 /** The entry of a new snapshot at the path an entry of the old one had, or `undefined`. `index` keeps the members of each group looked through, by segment. */
-function locate(id: string, from: Snapshot, to: Snapshot, index: Map<ObjectEntry, Map<string | number, ObjectEntry>>): ObjectEntry | undefined {
+function locate(
+  id: string,
+  from: Snapshot,
+  to: Snapshot,
+  index: Map<ObjectEntry, Map<string | number, ObjectEntry>>,
+): ObjectEntry | undefined {
   const old = from.entries[Number(id)];
   if (old === undefined) {
     return undefined;

@@ -13,7 +13,7 @@ name: UI next seam check
 # touch locally before a push (`task local:seam`, docs/ui-next/AGENTS.md rule 39).
 on:
   schedule:
-    - cron: "47 3 * * *"
+    - cron: '47 3 * * *'
   workflow_dispatch:
 
 # A run is never cancelled by a newer one (a group keeps one running and one pending run).
@@ -99,10 +99,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build the workspace packages (the kit among them)
-        run: |
-          task packages
-          # `task packages` rewrites this tracked shim (docs/ui-next/AGENTS.md, Commands); it is not part of the change under test.
-          git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs
+        run: task packages
 
       # Before the host is built: the table against the check, and the tests of the plan, the report and the verdict (one of them holds the text the plan reads from the check to the check's own `SEAM_LIST=1`,
       # which loads the fixture build and so the built Vite plugin: the packages come first).
@@ -114,8 +111,8 @@ jobs:
       # The host as agents build it for the seam: the frontend (`vite build` into dist/, embedded), the Wails bindings, then bin/Omniview-server.
       - name: Build the host (task build:server)
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
           GOTOOLCHAIN: local
         run: task build:server
 

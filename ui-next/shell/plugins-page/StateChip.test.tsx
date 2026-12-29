@@ -5,7 +5,17 @@ import { roleOf, StateChip } from './StateChip';
 
 // The chip of a plugin's state: the kit's glyph for its role, and the host's word. A plugin that runs has none.
 
-const state = (kind: StateKind, word: string, patch: Partial<State> = {}): State => ({ kind, word, tone: 'neutral', busy: false, cause: undefined, title: '', sentence: '', faulted: false, ...patch });
+const state = (kind: StateKind, word: string, patch: Partial<State> = {}): State => ({
+  kind,
+  word,
+  tone: 'neutral',
+  busy: false,
+  cause: undefined,
+  title: '',
+  sentence: '',
+  faulted: false,
+  ...patch,
+});
 
 describe('roleOf', () => {
   it.each<[StateKind, string]>([
@@ -25,7 +35,7 @@ describe('roleOf', () => {
 });
 
 describe('StateChip', () => {
-  it('says the host\'s word with the glyph of its role', () => {
+  it("says the host's word with the glyph of its role", () => {
     render(<StateChip state={state('failed', 'Did not start')} />);
 
     const chip = screen.getByText('Did not start');

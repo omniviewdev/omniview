@@ -25,9 +25,12 @@ describe('hueOfColor', () => {
     expect(runsOf(`\x1b[${code}mtext\x1b[0m`)).toEqual([{ text: 'text', hue }]);
   });
 
-  it.each(['30', '37', '97'])('SGR %s (black or white) has no hue: the default colour stays', (code) => {
-    expect(runsOf(`\x1b[${code}mtext\x1b[0m`)).toBeUndefined();
-  });
+  it.each(['30', '37', '97'])(
+    'SGR %s (black or white) has no hue: the default colour stays',
+    (code) => {
+      expect(runsOf(`\x1b[${code}mtext\x1b[0m`)).toBeUndefined();
+    },
+  );
 
   it('knows no hue for a colour the 16 do not name (256 and 24-bit colours, as the mock)', () => {
     expect(hueOfColor('#ff0000')).toBeUndefined();
@@ -56,8 +59,14 @@ describe('the foreground encoding', () => {
   );
 
   it('keeps a standard and an extended foreground of the same hex apart: they are two runs, one painted', () => {
-    expect(runsOf('\x1b[31mred \x1b[38;5;1mdefault\x1b[0m')).toEqual([{ text: 'red ', hue: 'red' }, { text: 'default' }]);
-    expect(runsOf('\x1b[38;2;204;0;0mdefault \x1b[31mred\x1b[0m')).toEqual([{ text: 'default ' }, { text: 'red', hue: 'red' }]);
+    expect(runsOf('\x1b[31mred \x1b[38;5;1mdefault\x1b[0m')).toEqual([
+      { text: 'red ', hue: 'red' },
+      { text: 'default' },
+    ]);
+    expect(runsOf('\x1b[38;2;204;0;0mdefault \x1b[31mred\x1b[0m')).toEqual([
+      { text: 'default ' },
+      { text: 'red', hue: 'red' },
+    ]);
   });
 
   it('goes by the last foreground written: a standard one after an extended one is painted, and the reverse is not', () => {
@@ -74,12 +83,21 @@ describe('the foreground encoding', () => {
 describe('paintedRuns', () => {
   it('keeps the unpainted text between painted runs, so the runs add up to the line', () => {
     const runs = runsOf('request \x1b[33m1233ms\x1b[0m (budget 1000ms)');
-    expect(runs).toEqual([{ text: 'request ' }, { text: '1233ms', hue: 'amber' }, { text: ' (budget 1000ms)' }]);
-    expect(runs?.map((run) => run.text).join('')).toBe(parseAnsi('request \x1b[33m1233ms\x1b[0m (budget 1000ms)').plain);
+    expect(runs).toEqual([
+      { text: 'request ' },
+      { text: '1233ms', hue: 'amber' },
+      { text: ' (budget 1000ms)' },
+    ]);
+    expect(runs?.map((run) => run.text).join('')).toBe(
+      parseAnsi('request \x1b[33m1233ms\x1b[0m (budget 1000ms)').plain,
+    );
   });
 
   it('keeps bold, with or without a hue', () => {
-    expect(runsOf('\x1b[1mbold\x1b[0m plain')).toEqual([{ text: 'bold', bold: true }, { text: ' plain' }]);
+    expect(runsOf('\x1b[1mbold\x1b[0m plain')).toEqual([
+      { text: 'bold', bold: true },
+      { text: ' plain' },
+    ]);
     expect(runsOf('\x1b[1;31mboth\x1b[0m')).toEqual([{ text: 'both', hue: 'red', bold: true }]);
   });
 

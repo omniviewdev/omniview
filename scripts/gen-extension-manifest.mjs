@@ -8,7 +8,7 @@
 //   node scripts/gen-extension-manifest.mjs            writes the files
 //   node scripts/gen-extension-manifest.mjs --check    writes nothing; exits 1 when a file is not what the schema says
 //
-// The files are checked in, and `ui-next/plugins/host/extensionManifestShape.test.ts` fails when one is stale. The output is already in the style of its language's formatter.
+// The files are checked in, and `ui-next/plugins/host/extensions/extensionManifestShape.test.ts` fails when one is stale. The output is already in the style of its language's formatter.
 //
 // The schema is read as the subset of JSON Schema that the two tables can hold. A keyword it does not know stops the script: nothing the schema says is left out of a decoder without anyone knowing.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -17,14 +17,27 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export const SOURCE = path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json');
+export const SOURCE = path.join(
+  root,
+  'packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json',
+);
 export const OUTPUTS = Object.freeze({
   typescript: path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/manifest.gen.ts'),
   shape: path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/shape.gen.ts'),
   go: path.join(root, 'backend/pkg/plugin/extmanifest/manifest_gen.go'),
 });
 
-const ROOT_KEYWORDS = ['$schema', 'title', 'description', 'x-grammar', 'type', 'additionalProperties', 'required', 'properties', '$defs'];
+const ROOT_KEYWORDS = [
+  '$schema',
+  'title',
+  'description',
+  'x-grammar',
+  'type',
+  'additionalProperties',
+  'required',
+  'properties',
+  '$defs',
+];
 const GRAMMAR = ['maxBytes', 'maxDepth', 'maxItems', 'maxMembers'];
 const OBJECT_KEYWORDS = ['type', 'additionalProperties', 'required', 'properties'];
 /** A member of each kind, and the keywords it has: all of them, but `const` and the bound of an unbounded string. */
@@ -97,14 +110,26 @@ function member(value, at, names) {
   switch (kind) {
     case 'string':
     case 'scalar':
-      return { kind, max: value.maxLength === undefined ? 0 : bound(value.maxLength, `${at}.maxLength`) };
+      return {
+        kind,
+        max: value.maxLength === undefined ? 0 : bound(value.maxLength, `${at}.maxLength`),
+      };
     case 'number':
       return { kind, equals: value.const };
     case 'list':
-      return { kind, max: bound(value.maxItems, `${at}.maxItems`), of: member(value.items, `${at}.items`, names) };
+      return {
+        kind,
+        max: bound(value.maxItems, `${at}.maxItems`),
+        of: member(value.items, `${at}.items`, names),
+      };
     case 'map':
       only(value.propertyNames, `${at}.propertyNames`, ['maxLength']);
-      return { kind, max: bound(value.maxProperties, `${at}.maxProperties`), nameMax: bound(value.propertyNames.maxLength, `${at}.propertyNames.maxLength`), of: member(value.additionalProperties, `${at}.additionalProperties`, names) };
+      return {
+        kind,
+        max: bound(value.maxProperties, `${at}.maxProperties`),
+        nameMax: bound(value.propertyNames.maxLength, `${at}.propertyNames.maxLength`),
+        of: member(value.additionalProperties, `${at}.additionalProperties`, names),
+      };
     default:
       return { kind };
   }
@@ -115,7 +140,11 @@ function object(value, at, name, names) {
     fail(at, 'a closed object');
   }
 
-  const members = Object.entries(value.properties).map(([key, held]) => ({ member: key, required: value.required.includes(key), ...member(held, `${at}.${key}`, names) }));
+  const members = Object.entries(value.properties).map(([key, held]) => ({
+    member: key,
+    required: value.required.includes(key),
+    ...member(held, `${at}.${key}`, names),
+  }));
   if (!value.required.every((key) => Object.hasOwn(value.properties, key))) {
     fail(`${at}.required`, 'members of the object');
   }
@@ -127,7 +156,9 @@ function object(value, at, name, names) {
 export function readSchema(document) {
   only(document, 'root', ROOT_KEYWORDS);
   only(document['x-grammar'], 'x-grammar', GRAMMAR);
-  const grammar = Object.fromEntries(GRAMMAR.map((name) => [name, bound(document['x-grammar'][name], `x-grammar.${name}`)]));
+  const grammar = Object.fromEntries(
+    GRAMMAR.map((name) => [name, bound(document['x-grammar'][name], `x-grammar.${name}`)]),
+  );
   const names = Object.keys(document.$defs);
   const objects = names.map((name) => {
     only(document.$defs[name], `$defs.${name}`, OBJECT_KEYWORDS);
@@ -150,26 +181,42 @@ function boundsOf({ members }) {
 
 function typescriptType(held) {
   switch (held.kind) {
-    case 'object': return `Raw${held.ref}`;
-    case 'string': return 'string';
-    case 'number': return held.equals === undefined ? 'number' : String(held.equals);
-    case 'boolean': return 'boolean';
-    case 'scalar': return 'string | number';
-    case 'list': return `ReadonlyArray<${typescriptType(held.of)}>`;
-    case 'map': return `Readonly<Record<string, ${typescriptType(held.of)}>>`;
-    default: return 'unknown';
+    case 'object':
+      return `Raw${held.ref}`;
+    case 'string':
+      return 'string';
+    case 'number':
+      return held.equals === undefined ? 'number' : String(held.equals);
+    case 'boolean':
+      return 'boolean';
+    case 'scalar':
+      return 'string | number';
+    case 'list':
+      return `ReadonlyArray<${typescriptType(held.of)}>`;
+    case 'map':
+      return `Readonly<Record<string, ${typescriptType(held.of)}>>`;
+    default:
+      return 'unknown';
   }
 }
 
 function typescriptShape(held) {
   switch (held.kind) {
-    case 'object': return `${lower(held.ref)}Shape`;
+    case 'object':
+      return `${lower(held.ref)}Shape`;
     case 'string':
-    case 'scalar': return `{ kind: '${held.kind}', max: ${held.max || 'Number.POSITIVE_INFINITY'} }`;
-    case 'number': return held.equals === undefined ? '{ kind: \'number\' }' : `{ kind: 'number', equals: ${held.equals} }`;
-    case 'list': return `{ kind: 'list', max: ${held.max}, of: ${typescriptShape(held.of)} }`;
-    case 'map': return `{ kind: 'map', max: ${held.max}, key: ${held.nameMax}, of: ${typescriptShape(held.of)} }`;
-    default: return `{ kind: '${held.kind}' }`;
+    case 'scalar':
+      return `{ kind: '${held.kind}', max: ${held.max || 'Number.POSITIVE_INFINITY'} }`;
+    case 'number':
+      return held.equals === undefined
+        ? "{ kind: 'number' }"
+        : `{ kind: 'number', equals: ${held.equals} }`;
+    case 'list':
+      return `{ kind: 'list', max: ${held.max}, of: ${typescriptShape(held.of)} }`;
+    case 'map':
+      return `{ kind: 'map', max: ${held.max}, key: ${held.nameMax}, of: ${typescriptShape(held.of)} }`;
+    default:
+      return `{ kind: '${held.kind}' }`;
   }
 }
 
@@ -205,18 +252,34 @@ function typescript({ grammar, objects }) {
     '',
     '/** The members of each object, in the order a sentence lists them. */',
     'export const MEMBERS = {',
-    ...objects.map(({ name, members }) => `  ${lower(name)}: [${members.map((held) => `'${held.member}'`).join(', ')}],`),
+    ...objects.map(
+      ({ name, members }) =>
+        `  ${lower(name)}: [${members.map((held) => `'${held.member}'`).join(', ')}],`,
+    ),
     '} as const;',
     '',
     '/** The longest each string may be, in UTF-16 units, and the most each list and map may hold. */',
     'export const BOUNDS = {',
-    ...objects.map((entry) => `  ${lower(entry.name)}: { ${boundsOf(entry).map(([name, max]) => `${name}: ${max}`).join(', ')} },`),
+    ...objects.map(
+      (entry) =>
+        `  ${lower(entry.name)}: { ${boundsOf(entry)
+          .map(([name, max]) => `${name}: ${max}`)
+          .join(', ')} },`,
+    ),
     '} as const;',
     '',
   ];
-  out.push('// What a manifest that has the shape holds. No member is required: the shape does not look for one, and `wire.ts` does.', '');
+  out.push(
+    '// What a manifest that has the shape holds. No member is required: the shape does not look for one, and `wire.ts` does.',
+    '',
+  );
   for (const { name, members } of objects) {
-    out.push(`export type Raw${name} = {`, ...members.map((held) => `  readonly ${held.member}?: ${typescriptType(held)};`), '};', '');
+    out.push(
+      `export type Raw${name} = {`,
+      ...members.map((held) => `  readonly ${held.member}?: ${typescriptType(held)};`),
+      '};',
+      '',
+    );
   }
 
   return out.join('\n');
@@ -231,17 +294,26 @@ function shapes({ objects }) {
   ];
   out.push(
     'export type Shape =',
-    '  | { readonly kind: \'object\'; readonly members: Readonly<Record<string, Shape>> }',
-    '  | { readonly kind: \'map\'; readonly max: number; readonly key: number; readonly of: Shape }',
-    '  | { readonly kind: \'list\'; readonly max: number; readonly of: Shape }',
-    '  | { readonly kind: \'string\' | \'scalar\'; readonly max: number }',
-    '  | { readonly kind: \'number\'; readonly equals?: number }',
-    '  | { readonly kind: \'boolean\' | \'any\' };',
+    "  | { readonly kind: 'object'; readonly members: Readonly<Record<string, Shape>> }",
+    "  | { readonly kind: 'map'; readonly max: number; readonly key: number; readonly of: Shape }",
+    "  | { readonly kind: 'list'; readonly max: number; readonly of: Shape }",
+    "  | { readonly kind: 'string' | 'scalar'; readonly max: number }",
+    "  | { readonly kind: 'number'; readonly equals?: number }",
+    "  | { readonly kind: 'boolean' | 'any' };",
     '',
   );
   for (const { name, members } of referredFirst(objects)) {
-    const declared = name === manifest.name ? `export const MANIFEST_SHAPE` : `const ${lower(name)}Shape`;
-    out.push(`${declared}: Shape = {`, '  kind: \'object\',', '  members: {', ...members.map((held) => `    ${held.member}: ${typescriptShape(held)},`), '  },', '};', '');
+    const declared =
+      name === manifest.name ? `export const MANIFEST_SHAPE` : `const ${lower(name)}Shape`;
+    out.push(
+      `${declared}: Shape = {`,
+      "  kind: 'object',",
+      '  members: {',
+      ...members.map((held) => `    ${held.member}: ${typescriptShape(held)},`),
+      '  },',
+      '};',
+      '',
+    );
   }
 
   return out.join('\n');
@@ -253,26 +325,40 @@ const goName = (name) => INITIALISMS[name] ?? name[0].toUpperCase() + name.slice
 /** A member that may be absent is a pointer, or a list or map that is then nil: the host's rules ask whether it is there. */
 function goType(held, required) {
   switch (held.kind) {
-    case 'object': return `*${held.ref}`;
-    case 'string': return required ? 'string' : '*string';
-    case 'number': return required ? 'float64' : '*float64';
-    case 'boolean': return required ? 'bool' : '*bool';
-    case 'list': return `[]${goType(held.of, true).replace(/^\*/, '')}`;
-    case 'map': return `map[string]${goType(held.of, true)}`;
-    default: return 'jsontext.Value';
+    case 'object':
+      return `*${held.ref}`;
+    case 'string':
+      return required ? 'string' : '*string';
+    case 'number':
+      return required ? 'float64' : '*float64';
+    case 'boolean':
+      return required ? 'bool' : '*bool';
+    case 'list':
+      return `[]${goType(held.of, true).replace(/^\*/, '')}`;
+    case 'map':
+      return `map[string]${goType(held.of, true)}`;
+    default:
+      return 'jsontext.Value';
   }
 }
 
 function goShape(held) {
   switch (held.kind) {
-    case 'object': return `${lower(held.ref)}Shape`;
+    case 'object':
+      return `${lower(held.ref)}Shape`;
     case 'string':
-    case 'scalar': return `stringShape(${held.kind === 'string' ? 'kindString' : 'kindScalar'}, ${held.max})`;
-    case 'number': return held.equals === undefined ? 'plainShape(kindNumber)' : `constantShape(${held.equals})`;
-    case 'boolean': return 'plainShape(kindBoolean)';
-    case 'list': return `listShape(${held.max}, ${goShape(held.of)})`;
-    case 'map': return `mapShape(${held.max}, ${held.nameMax}, ${goShape(held.of)})`;
-    default: return 'plainShape(kindAny)';
+    case 'scalar':
+      return `stringShape(${held.kind === 'string' ? 'kindString' : 'kindScalar'}, ${held.max})`;
+    case 'number':
+      return held.equals === undefined ? 'plainShape(kindNumber)' : `constantShape(${held.equals})`;
+    case 'boolean':
+      return 'plainShape(kindBoolean)';
+    case 'list':
+      return `listShape(${held.max}, ${goShape(held.of)})`;
+    case 'map':
+      return `mapShape(${held.max}, ${held.nameMax}, ${goShape(held.of)})`;
+    default:
+      return 'plainShape(kindAny)';
   }
 }
 
@@ -285,7 +371,10 @@ function columns(rows) {
     });
   }
 
-  return rows.map((row) => `\t${row.map((cell, index) => (index === row.length - 1 ? cell : cell.padEnd(widths[index]))).join(' ')}`);
+  return rows.map(
+    (row) =>
+      `\t${row.map((cell, index) => (index === row.length - 1 ? cell : cell.padEnd(widths[index]))).join(' ')}`,
+  );
 }
 
 function go({ grammar, objects }) {
@@ -299,7 +388,9 @@ function go({ grammar, objects }) {
     '',
     '// What Decode holds any manifest to, before it knows what a member is.',
     'const (',
-    ...columns(GRAMMAR.map((name) => [name[0].toUpperCase() + name.slice(1), `= ${grammar[name]}`])),
+    ...columns(
+      GRAMMAR.map((name) => [name[0].toUpperCase() + name.slice(1), `= ${grammar[name]}`]),
+    ),
     ')',
     '',
   ];
@@ -307,7 +398,13 @@ function go({ grammar, objects }) {
     out.push(
       `// ${name} is ${name === manifest.name ? 'extensions.v2.json as it is written' : `a ${lower(name)} of a manifest`}.`,
       `type ${name} struct {`,
-      ...columns(members.map((held) => [goName(held.member), goType(held, held.required), `\`json:"${held.member}"\``])),
+      ...columns(
+        members.map((held) => [
+          goName(held.member),
+          goType(held, held.required),
+          `\`json:"${held.member}"\``,
+        ]),
+      ),
       '}',
       '',
     );
@@ -327,7 +424,11 @@ function go({ grammar, objects }) {
 
 export function render(document = JSON.parse(readFileSync(SOURCE, 'utf8'))) {
   const schema = readSchema(document);
-  return { [OUTPUTS.typescript]: typescript(schema), [OUTPUTS.shape]: shapes(schema), [OUTPUTS.go]: go(schema) };
+  return {
+    [OUTPUTS.typescript]: typescript(schema),
+    [OUTPUTS.shape]: shapes(schema),
+    [OUTPUTS.go]: go(schema),
+  };
 }
 
 function main(argv) {
@@ -352,7 +453,9 @@ function main(argv) {
   }
 
   if (check && stale.length > 0) {
-    process.stderr.write(`Stale: ${stale.join(', ')}. Run node scripts/gen-extension-manifest.mjs\n`);
+    process.stderr.write(
+      `Stale: ${stale.join(', ')}. Run node scripts/gen-extension-manifest.mjs\n`,
+    );
     process.exitCode = 1;
   }
 }

@@ -15,10 +15,16 @@ export type SuppressDraft = {
 export const NO_SUPPRESSION: SuppressDraft = { scope: 'finding', reason: '', note: '', ends: '' };
 
 /** The time that is `ends` milliseconds from now, or nothing for no end. */
-const endOf = (ends: string): string | undefined => (ends === '' ? undefined : new Date(Date.now() + Number(ends)).toISOString());
+const endOf = (ends: string): string | undefined =>
+  ends === '' ? undefined : new Date(Date.now() + Number(ends)).toISOString();
 
 /** The input of the suppression a draft says, of one finding: each scope names what it takes and nothing else. */
-export function suppressInput(plugin: string, connection: string, finding: string, draft: SuppressDraft): Record<string, unknown> {
+export function suppressInput(
+  plugin: string,
+  connection: string,
+  finding: string,
+  draft: SuppressDraft,
+): Record<string, unknown> {
   const [scope, ...dimension] = draft.scope.split('/');
   const expires = endOf(draft.ends);
   return {
@@ -38,7 +44,11 @@ export function snoozeInput(row: string, ends: string): Record<string, unknown> 
   return until === undefined ? { id: row } : { id: row, until };
 }
 
-export function SuppressForm({ draft, scope, onChange }: {
+export function SuppressForm({
+  draft,
+  scope,
+  onChange,
+}: {
   readonly draft: SuppressDraft;
   /** The parts of the connection the object is in. */
   readonly scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>;
@@ -48,36 +58,61 @@ export function SuppressForm({ draft, scope, onChange }: {
     { value: 'finding', label: 'This finding' },
     { value: 'subject', label: 'Every finding on this object' },
     { value: 'check', label: 'This check on this connection' },
-    ...scope.map((one) => ({ value: `check-in/${one.dimension}`, label: `This check where ${one.dimension} is ${one.value}` })),
+    ...scope.map((one) => ({
+      value: `check-in/${one.dimension}`,
+      label: `This check where ${one.dimension} is ${one.value}`,
+    })),
     { value: 'connection', label: 'Every finding on this connection' },
   ];
   return (
     <>
       <Field label="What to hide">
-        <Select value={draft.scope} options={scopes} onValueChange={(next) => {
-          onChange({ ...draft, scope: next });
-        }} />
+        <Select
+          value={draft.scope}
+          options={scopes}
+          onValueChange={(next) => {
+            onChange({ ...draft, scope: next });
+          }}
+        />
       </Field>
       <Field label="Reason">
-        <Select value={draft.reason} options={REASONS} onValueChange={(reason) => {
-          onChange({ ...draft, reason });
-        }} />
+        <Select
+          value={draft.reason}
+          options={REASONS}
+          onValueChange={(reason) => {
+            onChange({ ...draft, reason });
+          }}
+        />
       </Field>
       <Field label="Note">
-        <TextInput value={draft.note} maxLength={512} onValueChange={(note) => {
-          onChange({ ...draft, note });
-        }} />
+        <TextInput
+          value={draft.note}
+          maxLength={512}
+          onValueChange={(note) => {
+            onChange({ ...draft, note });
+          }}
+        />
       </Field>
       <Field label="Ends">
-        <Select value={draft.ends} options={SUPPRESS_ENDS} onValueChange={(ends) => {
-          onChange({ ...draft, ends });
-        }} />
+        <Select
+          value={draft.ends}
+          options={SUPPRESS_ENDS}
+          onValueChange={(ends) => {
+            onChange({ ...draft, ends });
+          }}
+        />
       </Field>
     </>
   );
 }
 
-export function SnoozeForm({ ends, onChange }: { readonly ends: string; readonly onChange: (next: string) => void }) {
+export function SnoozeForm({
+  ends,
+  onChange,
+}: {
+  readonly ends: string;
+  readonly onChange: (next: string) => void;
+}) {
   return (
     <Field label="Ends">
       <Select value={ends} options={SNOOZE_ENDS} onValueChange={onChange} />

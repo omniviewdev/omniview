@@ -2,12 +2,11 @@
 //
 // A plugin built for the new shell imports its data hooks from here and from nowhere else in this package. The host serves this module to the
 // plugin at run time as one shared instance (`ui-next/plugins/loader`), so a hook here reads the host's QueryClient, its connection readiness
-// store and its Wails runtime. It is its own entry, not a subset served under the main entry's name, so TypeScript rejects any other name at
-// compile time.
+// store and its Wails runtime. It is its own entry, so TypeScript rejects any other name at compile time.
 //
 // Rules (docs/ui-next/slices/n19-plugin-seam.md, section 2.3):
 //   1. A name is added only by a reviewed change to this file AND to the API report (`api/ui-v2.api.md`, `pnpm run api:update`; CI fails on drift).
-//   2. Nothing reachable from here may import the previous UI libraries (`@omniviewdev/base-ui`, `ai-ui`, `editors`), the router or Monaco, in
+//   2. Nothing reachable from here may import a UI library beside the kit (`@omniviewdev/base-ui`, `ai-ui`, `editors`), a router or Monaco, in
 //      source or in declarations: `scripts/check-ui-v2.ts` proves it on the module graph and on `dist/`, and the host's `next` build is checked
 //      the same way (`scripts/ui-flavour.test.mjs`).
 //   3. A breaking change uses a new subpath. Cut over the host and plugin builds together without keeping the old subpath as an alias.
@@ -19,7 +18,11 @@
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
-import type { OpenPageOptionsV1, OpenPageTargetV1, SetParamsOptionsV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  OpenPageOptionsV1,
+  OpenPageTargetV1,
+  SetParamsOptionsV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
@@ -87,13 +90,20 @@ const nothing = (): void => undefined;
  * return <Map chosen={item} onChoose={(next) => setParams({ item: next })} />;
  * ```
  */
-export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void] {
+export function useViewParams<T>(
+  parse: (kept: unknown) => T | undefined,
+): readonly [
+  params: T | undefined,
+  setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void,
+] {
   // Only a host that draws the view keeps anything of it, and in a test its double (`createViewDouble`). A double is there for a whole test tree or not at all, so the hooks of one draw keep their order.
   const useKept = useContext(OwnViewDoubleContext)?.useViewParams ?? useNoParams;
   return useKept(parse);
 }
 
-function useNoParams<T>(_parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>) => void] {
+function useNoParams<T>(
+  _parse: (kept: unknown) => T | undefined,
+): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>) => void] {
   return [undefined, nothing];
 }
 
@@ -109,7 +119,11 @@ export function useOpenPage(): (target: OpenPageTargetV1, options?: OpenPageOpti
 export type { OpenPageOptionsV1, OpenPageTargetV1, SetParamsOptionsV1 };
 
 /** What `useDraft` answers: the value, what changes it (as the setter of `useState` does), and what goes back to the opening value and lets go of what was kept: call it when the form is sent or cancelled. */
-export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+export type Draft<T> = readonly [
+  value: T,
+  set: (next: T | ((previous: T) => T)) => void,
+  clear: () => void,
+];
 
 /** What `useDraft` is told beside the title and the opening value. */
 export type DraftOptions<T> = {
@@ -152,7 +166,11 @@ export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>
 
 // The connection a page reads through: its readiness, and the list of the plugin's connections. `listConnections` is the list asked once, for code that is not a component (an extension command; the host links a contribution to a copy that lists its own plugin's).
 export { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
-export type { ConnectionReadiness, ConnectionReadinessPhase, UseConnectionReadinessOptions } from '../hooks/connection/useConnectionReadiness';
+export type {
+  ConnectionReadiness,
+  ConnectionReadinessPhase,
+  UseConnectionReadinessOptions,
+} from '../hooks/connection/useConnectionReadiness';
 export { useConnections } from '../hooks/connection/useConnections';
 export type { UseConnectionsOptions } from '../hooks/connection/useConnections';
 export { listConnections } from './listConnections';
@@ -167,14 +185,18 @@ export type {
 
 // What the plugin's backend publishes about a connection (the server's version and address, the API groups that did not answer; HM3): a read that subscribes and fetches, and never connects.
 // A fact is current, stale (its last value and why it is not fresh) or unavailable (and why): a page says which, never a value it does not have.
-// The call is an options object, like its neighbours' (`useConnectionReadiness`, `useResolvedResourceTarget`). The main entry's `useConnectionMetadata(pluginID, connectionID)` is a shipped API that
-// plugins of the previous UI call positionally, so it is not changed: this entry's function is a thin wrapper over it (`./useConnectionMetadata`), one cache and one subscription for both.
+// The call is an options object, like its neighbours' (`useConnectionReadiness`, `useResolvedResourceTarget`). It is one cache and one subscription for every caller.
 export { useConnectionMetadata } from './useConnectionMetadata';
 export type { UseConnectionMetadataOptions } from './useConnectionMetadata';
 export type { ConnectionMetadataState } from '../hooks/connection/useConnectionMetadata';
-export type { ConnectionMetadataEntry, ConnectionMetadataError, ConnectionMetadataSnapshot, ConnectionMetadataValue } from '../connection/metadata';
+export type {
+  ConnectionMetadataEntry,
+  ConnectionMetadataError,
+  ConnectionMetadataSnapshot,
+  ConnectionMetadataValue,
+} from '../connection/metadata';
 
-// The catalog and the resolved target. The records of a collection are read through `useBinding`, below; `useResources` is the main entry's, for the old app.
+// The catalog and the resolved target. The records of a collection are read through `useBinding`, below.
 export { useResourceTypes } from '../hooks/resource/useResourceTypes';
 export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 
@@ -188,15 +210,50 @@ export type { BindingData, BindingResult } from '../viewdata/useBinding';
 export { useObject, useObjects, usePageObject } from '../viewdata/lentHooks';
 export type { ObjectRow, ObjectsOptions, Requires, TypeValue } from '../viewdata/lentHooks';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type {
+  Binding,
+  BindingProjection,
+  CountsAnswer,
+  CountsBinding,
+  HandleBinding,
+  ObjectBinding,
+  PluginGraphBinding,
+  PluginGraphRead,
+  ProblemRow,
+  ProblemsAnswer,
+  ProblemsBinding,
+  ProblemSubject,
+  ReadActionTarget,
+  ReadBinding,
+  ResourcesBinding,
+  SchemaBinding,
+  TypeCount,
+} from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export { linkedRead, readField } from '../viewdata/panelReads';
 export type { LinkedRowV2, LinkedV2 } from './extensions/v2';
-export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
+export type {
+  BindingDetailState,
+  BindingListState,
+  DataCoverage,
+  DataFreshness,
+  DataPhase,
+  DataState,
+  DataTruncation,
+} from '../viewdata/state';
 // What the plugin's own checks found on one of its own resources (`ContextV1.findings`): what the Findings section of its page shows, narrowed to the plugin's checks, without evidence, and with the states that keep "not checked" and "could not judge"
 // apart from "nothing found". It reads and never writes. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name and a context without the member.
 export { useConnectionFindings, useFindings } from './findings';
-export type { ConnectionFindingsOfV1, ConnectionFindingsV1, ConnectionFindingV1, FindingsHostV1, FindingsV1, FindingV1, MutedTargetV1, NotCheckedV1 } from './findings';
+export type {
+  ConnectionFindingsOfV1,
+  ConnectionFindingsV1,
+  ConnectionFindingV1,
+  FindingsHostV1,
+  FindingsV1,
+  FindingV1,
+  MutedTargetV1,
+  NotCheckedV1,
+} from './findings';
 
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
 export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined {
@@ -215,7 +272,12 @@ export type {
   ResolveTargetRequest,
   ResourceView,
 } from '../resource/v2/host';
-export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../types/source';
+export type {
+  SourceContinuity,
+  SourceCoverage,
+  SourceMode,
+  SourceSessionState,
+} from '../types/source';
 export type {
   AccessRoute,
   ActionRequest,
@@ -269,10 +331,21 @@ export type {
 // The schema of a type, or of one field of it, is read through `useBinding` with a `schema` binding (above): there is no other path to a schema in this entry. `SchemaAnswer` is what such a binding answers.
 export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
 export type {
-  BranchCondition, EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus, FieldInfo, HostEvaluation, PathSegment, PathSegmentKind, SchemaAnswer, SchemaConstraint, SchemaFieldType, TypeOverlay,
+  BranchCondition,
+  EditorSchemaDocument,
+  EditorSchemaResult,
+  EditorSchemaStatus,
+  FieldInfo,
+  HostEvaluation,
+  PathSegment,
+  PathSegmentKind,
+  SchemaAnswer,
+  SchemaConstraint,
+  SchemaFieldType,
+  TypeOverlay,
 } from '../resource/v2/schema';
 
-// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host to run a unary action and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
+// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host to run a unary action and answers the value to its caller. Nothing is kept in the query client, nothing is
 // invalidated and no notification is raised. The host obtains any required confirmation and leaves quiet reads out of activity. A rejection holds the host's public problem and nothing else.
 // A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
 export { callAction } from './callAction';
@@ -373,12 +446,26 @@ export type {
 // Signals: what a subject has (`useSignalCatalog`), and its values once or watched (`useSignalQuery`). A page or a view reads its own plugin's subjects, whatever a subject names.
 // A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useSignalCatalog } from '../signals/useSignalCatalog';
-export type { SignalCatalog, SignalClaim, SignalFailure, SignalSourceClaim } from '../signals/useSignalCatalog';
+export type {
+  SignalCatalog,
+  SignalClaim,
+  SignalFailure,
+  SignalSourceClaim,
+} from '../signals/useSignalCatalog';
 export { useSignalQuery } from '../signals/useSignalQuery';
-export type { SignalQuery, SignalQueryOptions, SignalRange, SignalResult, SignalSeries } from '../signals/useSignalQuery';
+export type {
+  SignalQuery,
+  SignalQueryOptions,
+  SignalRange,
+  SignalResult,
+  SignalSeries,
+} from '../signals/useSignalQuery';
 // The signals of the rows of a table that are in view, watched as one request. As above.
 export { useTableSignalDemand } from '../signals/useTableSignalDemand';
-export type { TableSignalDemand, UseTableSignalDemandOptions } from '../signals/useTableSignalDemand';
+export type {
+  TableSignalDemand,
+  UseTableSignalDemandOptions,
+} from '../signals/useTableSignalDemand';
 // The events of a subject as rows that the kit's `EventList` draws. As above.
 export { useSignalEvents } from '../signals/useSignalEvents';
 export type { SignalEventRow, SignalEvents, SignalEventsOptions } from '../signals/useSignalEvents';
@@ -389,7 +476,13 @@ export type { SignalLabel } from '../signals/frame';
 // parts, something that is no resource yet, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
 // the kit's `ResourceGlyph` draws one through the `VisualSourceProvider` the host mounts with `visualSource`. A key that no open view covers
 // (a tab's resource) is kept current by `useWatchedVisual`.
-export { connectionVisualKey, describedVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
+export {
+  connectionVisualKey,
+  describedVisualKey,
+  folderVisualKey,
+  resourceVisualKey,
+  typeVisualKey,
+} from '../visuals/keys';
 export type { DescribedFacts, VisualKey } from '../visuals/keys';
 export { useVisual, useWatchedVisual } from '../visuals/useVisual';
 export { visualSource } from '../visuals/host';
@@ -426,7 +519,22 @@ export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
 // The types of the graph handle that a plugin's pages are given (`ContextV1.graph`: the typed reads of the graph of the plugin's own connections) and what its reads answer. The handle is the host's and every page has it; a plugin's tests of a view
 // make a stand-in with `createGraphDouble` (`@omniviewdev/runtime/ui/testing`).
-export type { GraphAnchorV1, GraphByHandleV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphPageActionRun, GraphPageActionRunsRequest, GraphPageActionRunsResult, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+export type {
+  GraphAnchorV1,
+  GraphByHandleV1,
+  GraphHandleTargetV1,
+  GraphHostV1,
+  GraphLinkedByHandleV1,
+  GraphPageActionRun,
+  GraphPageActionRunsRequest,
+  GraphPageActionRunsResult,
+  GraphPageChangesRequest,
+  GraphPageInfo,
+  GraphReadOptionsV1,
+  GraphResourceTarget,
+  GraphShowRequestV1,
+  GraphShowResultV1,
+} from './graphHost';
 export type {
   GraphActionRun,
   GraphActionRunsRequest,
@@ -496,13 +604,25 @@ export { addressKey } from '../resource/v2/addressKey';
 
 // The names a resource has in the history, written as the host writes them (a scope key, a population), and what tells which resources a read could not observe (`coverage.unobserved`) and which populations a coverage read
 // is asked about: the same text on both sides, so a view and the host agree on the population a resource is in. Pure. A MINOR addition, on the terms of rule 4.
-export { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from '../graph/scope';
+export {
+  coverageUnitsOf,
+  populationOf,
+  scopeKeyOf,
+  sortedScope,
+  unobservedSet,
+} from '../graph/scope';
 export type { UnobservedPopulations } from '../graph/scope';
 
 // A plugin's own saved data (LH2): a JSON value under a key of the plugin's store in the host, read on the first subscriber, swapped on the revision that was read, and followed across windows (`./pluginData` says how it works). A MINOR addition, on the terms of rule 4: a host
 // that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry never has it (`ui-next/plugins/host/extensionRuntime.ts`).
 export { pluginData } from './pluginData';
-export type { PluginData, PluginDataOptions, PluginDataPhase, PluginDataSnapshot, PluginDataSwap } from './pluginData';
+export type {
+  PluginData,
+  PluginDataOptions,
+  PluginDataPhase,
+  PluginDataSnapshot,
+  PluginDataSwap,
+} from './pluginData';
 
 // The telemetry of the plugin's own page (plans/03 section 2.13): `telemetry()` answers the handle the host issued for the page, which records only what the `telemetry.ui` block of the plugin's manifest declares. The host's loader
 // replaces the function in the entry it serves a page, so the handle is the page's own and no plugin names another; anywhere else (this entry used outside a plugin's page, or by the host) it answers a frozen handle that records nothing.
@@ -510,7 +630,12 @@ export type { PluginData, PluginDataOptions, PluginDataPhase, PluginDataSnapshot
 export function telemetry(): PluginTelemetry {
   return noTelemetry;
 }
-export type { PluginTelemetry, PluginTelemetryAttrs, PluginTelemetrySpan, PluginTelemetryValue } from './pluginTelemetry';
+export type {
+  PluginTelemetry,
+  PluginTelemetryAttrs,
+  PluginTelemetrySpan,
+  PluginTelemetryValue,
+} from './pluginTelemetry';
 
 // The log viewer's data contract for a SET of sources (LOGS-MS S2b, log contract v2): opens a session on a resource and returns a framework-free store of the lines of the sources that stream and the status of each source, with the bounds, the pause and the
 // drop counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/logSession.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`. A MINOR addition, on the terms of rule 4:

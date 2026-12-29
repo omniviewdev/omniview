@@ -3,7 +3,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { countValue } from './core/count';
 import { platformOf } from './core/chords';
 import { dispositionOf, type ModifierEvent } from './core/tabs';
-import { expandedIds, hasNode, revealed, startingOpen, visibleRows, type TreeMemory } from '@omniviewdev/kit/tree';
+import {
+  expandedIds,
+  hasNode,
+  revealed,
+  startingOpen,
+  visibleRows,
+  type TreeMemory,
+} from '@omniviewdev/kit/tree';
 import type { ShellAccent, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellSidebar } from './registration';
 import styles from './Tree.module.css';
@@ -90,7 +97,10 @@ const NO_GROUPS: ReadonlySet<string> = new Set();
  * What a tree has told its host the pointer or the focus is on and has not told it left, for each entry and way, with the function it was told to: the host makes its function again with every render of the window, and what ends an intent
  * is said to the one that began it.
  */
-type Told = Map<string, { readonly id: string; readonly how: IntentHow; readonly told: TreeIntent }>;
+type Told = Map<
+  string,
+  { readonly id: string; readonly how: IntentHow; readonly told: TreeIntent }
+>;
 
 /**
  * `onIntent` as entries tell it, remembered until it ends, or undefined when nobody listens. What goes away with the pointer or the focus on an entry (a sidebar built again, its plugin stopped, the other form of the sidebar) gets no leave and no blur: what it has not ended ends then.
@@ -106,20 +116,26 @@ export function useToldIntent(onIntent: TreeIntent | undefined): TreeIntent | un
       kept.clear();
     };
   }, [kept]);
-  return useMemo(() => onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
-    const key = `${how}\u0000${id}`;
-    if (phase === 'on') {
-      kept.set(key, { id, how, told: onIntent });
-      onIntent(id, 'on', how);
-      return;
-    }
+  return useMemo(
+    () =>
+      onIntent === undefined
+        ? undefined
+        : (id: string, phase: 'on' | 'off', how: IntentHow) => {
+            const key = `${how}\u0000${id}`;
+            if (phase === 'on') {
+              kept.set(key, { id, how, told: onIntent });
+              onIntent(id, 'on', how);
+              return;
+            }
 
-    const held = kept.get(key);
-    if (held !== undefined) {
-      kept.delete(key);
-      held.told(id, 'off', how);
-    }
-  }, [onIntent, kept]);
+            const held = kept.get(key);
+            if (held !== undefined) {
+              kept.delete(key);
+              held.told(id, 'off', how);
+            }
+          },
+    [onIntent, kept],
+  );
 }
 
 /**
@@ -129,23 +145,49 @@ export function useToldIntent(onIntent: TreeIntent | undefined): TreeIntent | un
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
  * it opened, and that entry becomes current. It is the kit's Tree over the sidebar's nodes, so its indentation is every tree's.
  */
-export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent, handle: given, follow = false, place, inset }: TreeProps) {
+export function Tree({
+  label,
+  nodes,
+  auxiliary,
+  open,
+  current,
+  accent,
+  memory,
+  memoryKey = label,
+  onChoose,
+  onOpenChange,
+  onIntent,
+  handle: given,
+  follow = false,
+  place,
+  inset,
+}: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
     const recalled = memory?.recall(memoryKey);
-    return { open: recalled?.open ?? revealed(nodes, open ?? [], current), seeded: recalled?.seeded ?? NO_GROUPS };
+    return {
+      open: recalled?.open ?? revealed(nodes, open ?? [], current),
+      seeded: recalled?.seeded ?? NO_GROUPS,
+    };
   });
   // The current entry is never hidden: when it is, or becomes, an entry inside a group that is closed (another tab was activated, the plugin's frame registered after the tree did, or the entry only
   // comes with the nodes the plugin's data hook answers after the page did), its ancestors open, once. What the user opened or closed stays when the same entry registers again, and when the tree
   // comes back after it went away: `shown` is what it last made sure of, so a tree that returns on the same entry opens nothing the user closed.
   const [shown, setShown] = useState(() => {
     const recalled = memory?.recall(memoryKey);
-    return recalled === undefined ? (current !== undefined && hasNode(nodes, current) ? current : undefined) : recalled.shown;
+    return recalled === undefined
+      ? current !== undefined && hasNode(nodes, current)
+        ? current
+        : undefined
+      : recalled.shown;
   });
   if (current === undefined ? shown !== undefined : shown !== current && hasNode(nodes, current)) {
     setShown(current);
     if (current !== undefined) {
       // What the user opened stays, a group the nodes do not hold yet included: the skeleton of a plugin's sidebar comes before its data.
-      setState((before) => ({ ...before, open: new Set([...before.open, ...revealed(nodes, [], current)]) }));
+      setState((before) => ({
+        ...before,
+        open: new Set([...before.open, ...revealed(nodes, [], current)]),
+      }));
     }
   }
 
@@ -165,7 +207,9 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
 
   // What is on screen is told to the host: the key stands for the list, so the host hears of a change of the groups and not of a render. The tree that goes away tells it that nothing is open.
   const expanded = expandedIds(rows);
-  const expandedKey = JSON.stringify(auxiliary === undefined ? expanded : expanded.filter(id => id !== auxiliary.group));
+  const expandedKey = JSON.stringify(
+    auxiliary === undefined ? expanded : expanded.filter((id) => id !== auxiliary.group),
+  );
   useLayoutEffect(() => {
     onOpenChange?.(JSON.parse(expandedKey) as string[]);
   }, [expandedKey, onOpenChange]);
@@ -224,19 +268,26 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
             onChoose?.(id, click);
           }
         }}
-        holdFocus={(node, event) => leaves?.includes(node.id) === true && dispositionOf(event, { platform: platformOf(navigator) }) === 'background'}
+        holdFocus={(node, event) =>
+          leaves?.includes(node.id) === true &&
+          dispositionOf(event, { platform: platformOf(navigator) }) === 'background'
+        }
         onAuxSelect={(id, _node, event) => {
           if (leaves?.includes(id) === true) {
             event.preventDefault();
             onChoose?.(id, event);
           }
         }}
-        onIntent={report === undefined ? undefined : (id, node, phase, how) => {
-          // Intent is told for an entry, never for a group (a group opens no page).
-          if (node.children === undefined) {
-            report(id, phase, how);
-          }
-        }}
+        onIntent={
+          report === undefined
+            ? undefined
+            : (id, node, phase, how) => {
+                // Intent is told for an entry, never for a group (a group opens no page).
+                if (node.children === undefined) {
+                  report(id, phase, how);
+                }
+              }
+        }
       />
     </div>
   );

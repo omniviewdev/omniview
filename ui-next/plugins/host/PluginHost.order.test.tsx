@@ -7,8 +7,8 @@ import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { widgetPage, WIDGETS, type Widget } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import { PluginStore, type PluginDescriptor } from './pluginStore';
-import { NO_ROUTE } from './route';
+import { PluginStore, type PluginDescriptor } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // R2: what two plugins contribute is ordered by the plugin's place in the rail, whichever of them finishes loading first. Two plugins that finish loading at nearly the same time gave a bottom panel whose tools changed
 // places from one run to the next (the seam's `checkPanel` failed in CI on it and passed on the rerun), and, before that, a command palette whose Enter opened another plugin's row about one run in three (C1c). This is the

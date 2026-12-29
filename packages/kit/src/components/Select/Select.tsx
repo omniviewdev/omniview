@@ -69,11 +69,29 @@ export type SelectProps = {
  * @category Pickers
  * @icon chevron-down
  */
-export function Select({ value, onValueChange, options, placeholder, label, width = 'fill', mono, invalid, readOnly, disabledReason, ...rest }: SelectProps) {
+export function Select({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  label,
+  width = 'fill',
+  mono,
+  invalid,
+  readOnly,
+  disabledReason,
+  ...rest
+}: SelectProps) {
   // The mock paints and exposes a read-only select as an unavailable one (`lockControls`, core.js:188: any control but a text field is `aria-disabled`).
-  const control = useFieldControl({ label, invalid, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });
+  const control = useFieldControl({
+    label,
+    invalid,
+    readOnly,
+    disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined),
+  });
   // A value that matches no option shows the placeholder, whatever the caller holds: the select must not say that another option is chosen.
-  const shown = placeholder !== undefined && !options.some((option) => option.value === value) ? '' : value;
+  const shown =
+    placeholder !== undefined && !options.some((option) => option.value === value) ? '' : value;
 
   return (
     <span className={styles.root} data-ov-part="select" data-ov-width={width}>

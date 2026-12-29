@@ -32,12 +32,26 @@ function state(value) {
   return {
     ...(isObject(running) ? { running } : {}),
     ...(isObject(waiting) ? { waiting: { reason: text(waiting.reason) } } : {}),
-    ...(isObject(terminated) ? { terminated: { exitCode: count(terminated.exitCode), signal: count(terminated.signal), reason: text(terminated.reason) } } : {}),
+    ...(isObject(terminated)
+      ? {
+          terminated: {
+            exitCode: count(terminated.exitCode),
+            signal: count(terminated.signal),
+            reason: text(terminated.reason),
+          },
+        }
+      : {}),
   };
 }
 
 function containerStatus(source) {
-  return { name: text(source.name), ready: flag(source.ready), started: flag(source.started), restartCount: count(source.restartCount), state: state(source.state) };
+  return {
+    name: text(source.name),
+    ready: flag(source.ready),
+    started: flag(source.started),
+    restartCount: count(source.restartCount),
+    state: state(source.state),
+  };
 }
 
 /** @param {unknown} value A Pod object as the API serves it. */
@@ -49,25 +63,36 @@ export function toPod(value) {
   const { metadata, spec, status } = value;
   return {
     metadata: isObject(metadata)
-      ? { name: text(metadata.name), namespace: text(metadata.namespace), uid: text(metadata.uid), creationTimestamp: text(metadata.creationTimestamp), deletionTimestamp: text(metadata.deletionTimestamp) }
+      ? {
+          name: text(metadata.name),
+          namespace: text(metadata.namespace),
+          uid: text(metadata.uid),
+          creationTimestamp: text(metadata.creationTimestamp),
+          deletionTimestamp: text(metadata.deletionTimestamp),
+        }
       : undefined,
     spec: isObject(spec)
       ? {
-        nodeName: text(spec.nodeName),
-        containers: objects(spec.containers)?.map((container) => ({ name: text(container.name) })),
-        initContainers: objects(spec.initContainers)?.map((container) => ({ name: text(container.name), restartPolicy: text(container.restartPolicy) })),
-      }
+          nodeName: text(spec.nodeName),
+          containers: objects(spec.containers)?.map((container) => ({
+            name: text(container.name),
+          })),
+          initContainers: objects(spec.initContainers)?.map((container) => ({
+            name: text(container.name),
+            restartPolicy: text(container.restartPolicy),
+          })),
+        }
       : undefined,
     status: isObject(status)
       ? {
-        phase: text(status.phase),
-        reason: text(status.reason),
-        podIP: text(status.podIP),
-        podIPs: objects(status.podIPs)?.map((address) => ({ ip: text(address.ip) })),
-        conditions: objects(status.conditions)?.map(condition),
-        containerStatuses: objects(status.containerStatuses)?.map(containerStatus),
-        initContainerStatuses: objects(status.initContainerStatuses)?.map(containerStatus),
-      }
+          phase: text(status.phase),
+          reason: text(status.reason),
+          podIP: text(status.podIP),
+          podIPs: objects(status.podIPs)?.map((address) => ({ ip: text(address.ip) })),
+          conditions: objects(status.conditions)?.map(condition),
+          containerStatuses: objects(status.containerStatuses)?.map(containerStatus),
+          initContainerStatuses: objects(status.initContainerStatuses)?.map(containerStatus),
+        }
       : undefined,
   };
 }
@@ -81,7 +106,10 @@ export function podReady(pod) {
     return undefined;
   }
 
-  return { ready: (pod.status?.containerStatuses ?? []).filter((status) => status.ready === true).length, total: containers.length };
+  return {
+    ready: (pod.status?.containerStatuses ?? []).filter((status) => status.ready === true).length,
+    total: containers.length,
+  };
 }
 
 /** The sum of the restarts of the regular containers. Undefined when no status was reported, or any count is missing. */
@@ -126,14 +154,29 @@ const WORDS = {
   progress: ['Pending', 'ContainerCreating', 'PodInitializing', 'Terminating'],
   attention: ['Unknown'],
   error: [
-    'CrashLoopBackOff', 'Error', 'Failed', 'ImagePullBackOff', 'ErrImagePull', 'ErrImageNeverPull', 'OOMKilled', 'Evicted', 'NotReady',
-    'CreateContainerConfigError', 'CreateContainerError', 'RunContainerError', 'InvalidImageName', 'ContainerCannotRun', 'DeadlineExceeded',
+    'CrashLoopBackOff',
+    'Error',
+    'Failed',
+    'ImagePullBackOff',
+    'ErrImagePull',
+    'ErrImageNeverPull',
+    'OOMKilled',
+    'Evicted',
+    'NotReady',
+    'CreateContainerConfigError',
+    'CreateContainerError',
+    'RunContainerError',
+    'InvalidImageName',
+    'ContainerCannotRun',
+    'DeadlineExceeded',
   ],
   stopped: ['Terminated'],
   info: [],
 };
 
-const ROLE_OF = new Map(Object.entries(WORDS).flatMap(([role, words]) => words.map((word) => [word, role])));
+const ROLE_OF = new Map(
+  Object.entries(WORDS).flatMap(([role, words]) => words.map((word) => [word, role])),
+);
 
 /** The role of a status word, or undefined when the table has none. `Init:` words take the role of what follows, and an unknown init failure is an error. */
 export function stateRole(word) {
@@ -168,12 +211,18 @@ export function podStatusWord(pod) {
     reason = status.reason;
   }
 
-  if (status?.conditions?.some((c) => c.type === 'PodScheduled' && c.reason === 'SchedulingGated')) {
+  if (
+    status?.conditions?.some((c) => c.type === 'PodScheduled' && c.reason === 'SchedulingGated')
+  ) {
     reason = 'SchedulingGated';
   }
 
   const initContainers = pod.spec?.initContainers ?? [];
-  const restartable = new Set(initContainers.filter((container) => container.restartPolicy === 'Always').map((container) => container.name));
+  const restartable = new Set(
+    initContainers
+      .filter((container) => container.restartPolicy === 'Always')
+      .map((container) => container.name),
+  );
   const initStatuses = status?.initContainerStatuses ?? [];
   let initializing = false;
   for (const [index, container] of initStatuses.entries()) {
@@ -182,7 +231,11 @@ export function podStatusWord(pod) {
       continue;
     }
 
-    if (container.name !== undefined && restartable.has(container.name) && container.started === true) {
+    if (
+      container.name !== undefined &&
+      restartable.has(container.name) &&
+      container.started === true
+    ) {
       continue;
     }
 
@@ -195,7 +248,11 @@ export function podStatusWord(pod) {
       } else {
         reason = `Init:ExitCode:${terminated.exitCode ?? 0}`;
       }
-    } else if (waiting?.reason !== undefined && waiting.reason !== '' && waiting.reason !== 'PodInitializing') {
+    } else if (
+      waiting?.reason !== undefined &&
+      waiting.reason !== '' &&
+      waiting.reason !== 'PodInitializing'
+    ) {
       reason = `Init:${waiting.reason}`;
     } else {
       reason = `Init:${index}/${initContainers.length}`;
@@ -232,7 +289,8 @@ export function podStatusWord(pod) {
 
     // A finished container hides the Pod's state while another still runs, or while another one failed.
     if (reason === 'Completed') {
-      const podReady = status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True') === true;
+      const podReady =
+        status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True') === true;
       if (hasRunning && podReady) {
         reason = 'Running';
       } else if (errorReason !== '') {

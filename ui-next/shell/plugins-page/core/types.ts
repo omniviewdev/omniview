@@ -1,9 +1,9 @@
 import type { Fit, Incompatibility } from '../../../plugins/loader/failure';
 // What the Plugins page knows of an installed plugin, and where each fact comes from. The page draws state the host says and nothing it guesses (decision: a fact the host or the page would have to guess is a gap in
-// what the producer says, and is catalogued in docs/ui-next/status/PL1.md, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
+// what the producer says, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
 // window's plugin store (the same entries the rail reads), the moves between phases from the host's events, and the work in flight from this page's own calls.
 
-import type { RequiredConnection } from '../../../plugins/host/requirement';
+import type { RequiredConnection } from '../../../plugins/loader/requirement';
 
 /** The members of a person or a group a manifest names. */
 export type InventoryAuthor = { readonly name: string };
@@ -38,22 +38,52 @@ export type InventoryEntry = {
   /** Set when an installation of the plugin was cut off and the start could not end it (`PluginInfo.interrupted`): a person does. `restore` says that the version before is there to put back, `remove` that the plugin can only be removed. */
   readonly interrupted?: string | undefined;
   /** A process of the held plugin may still run, so nothing of it was moved (`PluginInfo.interruptedProcess`): which, where the host could read it. */
-  readonly interruptedProcess?: { readonly pid?: number | undefined; readonly path?: string | undefined } | null | undefined;
+  readonly interruptedProcess?:
+    | { readonly pid?: number | undefined; readonly path?: string | undefined }
+    | null
+    | undefined;
   /** Where the host serves the plugin's own icon: an address on the window's origin that the host made from the image the manifest names. Absent: the plugin declares none, or its file cannot serve as one. The member that holds the manifest's own text of it (`metadata.icon_url`) is not read. */
   readonly iconUrl?: string | undefined;
   readonly capabilities?: readonly string[] | null | undefined;
   /** The capabilities the running process reports and its manifest does not declare (`PluginInfo.undeclaredCapabilities`): names from the host's own list, which the host does not activate. Absent when there are none. */
   readonly undeclaredCapabilities?: readonly string[] | null | undefined;
   /** What each connection requirement gives (`PluginInfo.connectionAccess`), made by the host's grant. */
-  readonly connectionAccess?: ReadonlyArray<{ readonly plugin: string; readonly pairs: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null }> | null | undefined;
+  readonly connectionAccess?:
+    | ReadonlyArray<{
+        readonly plugin: string;
+        readonly pairs: ReadonlyArray<{
+          readonly operation: string;
+          readonly type: string;
+          readonly partly?: boolean | undefined;
+        }> | null;
+      }>
+    | null
+    | undefined;
   /** The connection requirements that give less than they ask (`PluginInfo.refusedRequirements`): the owner's id, the host's own code, and the asked pairs that the owner does not offer. */
-  readonly refusedRequirements?: ReadonlyArray<{ readonly plugin: string; readonly code: string; readonly missing?: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null | undefined }> | null | undefined;
+  readonly refusedRequirements?:
+    | ReadonlyArray<{
+        readonly plugin: string;
+        readonly code: string;
+        readonly missing?:
+          | ReadonlyArray<{
+              readonly operation: string;
+              readonly type: string;
+              readonly partly?: boolean | undefined;
+            }>
+          | null
+          | undefined;
+      }>
+    | null
+    | undefined;
   /** Why the host refused the plugin, which way its `contract.json` does not fit, and that it was judged and fits (`PluginInfo`). */
   readonly incompatible?: unknown;
   readonly unfit?: unknown;
   readonly fits?: boolean | undefined;
   /** The types of its connections that it lends, as the host reads its exports (`PluginInfo.lends`). */
-  readonly lends?: ReadonlyArray<{ readonly type: string; readonly changes?: boolean | undefined }> | null | undefined;
+  readonly lends?:
+    | ReadonlyArray<{ readonly type: string; readonly changes?: boolean | undefined }>
+    | null
+    | undefined;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -67,7 +97,10 @@ export type InventoryEntry = {
     readonly website: string;
     readonly tags: readonly string[];
     /** The connections of other plugins the manifest requires (`requires.connections`): each names its owner plugin. Go sends a missing list as null. */
-    readonly requires?: { readonly connections?: readonly RequiredConnection[] | null } | null | undefined;
+    readonly requires?:
+      | { readonly connections?: readonly RequiredConnection[] | null }
+      | null
+      | undefined;
     /** The capability kinds the plugin DECLARES (`resource`, `exec`, `log`...): what surfaces it offers, not what it may access. The top-level `capabilities` of the entry is what a live process detected, and is empty for a plugin that is not running. */
     readonly capabilities: readonly string[] | null;
   };
@@ -145,20 +178,54 @@ export type KeptFiles = {
   readonly stays?: readonly string[] | undefined;
 };
 
-export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall' | 'restore' | 'remove';
+export type Operation =
+  | 'reload'
+  | 'retry'
+  | 'enable'
+  | 'disable'
+  | 'uninstall'
+  | 'restore'
+  | 'remove';
 
-export const OPERATIONS: readonly Operation[] = ['reload', 'retry', 'enable', 'disable', 'uninstall', 'restore', 'remove'];
+export const OPERATIONS: readonly Operation[] = [
+  'reload',
+  'retry',
+  'enable',
+  'disable',
+  'uninstall',
+  'restore',
+  'remove',
+];
 
 /** What a person is told of a plugin's state: one word, its tone, and the sentences of the status lane. `incompatible` is a plugin the host refused for the protocol it speaks (S4): it is a fault like `failed`, and asking again cannot help, so no Retry is drawn for it. */
-export type StateKind = 'running' | 'starting' | 'stopping' | 'degraded' | 'disabled' | 'stopped' | 'failed' | 'incompatible' | 'removing' | 'unknown';
+export type StateKind =
+  | 'running'
+  | 'starting'
+  | 'stopping'
+  | 'degraded'
+  | 'disabled'
+  | 'stopped'
+  | 'failed'
+  | 'incompatible'
+  | 'removing'
+  | 'unknown';
 
 export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'error';
 
 /**
- * Why a plugin is not serving: the host's causes (`UnloadCause`, `incompatible` included: a plugin the host refused for its protocol, S4, which docs/ui-next/status/PL1.md anticipated as one more member of this union and one more kind of
- * `StateKind`), the interface that did not load, and a development build that failed.
+ * Why a plugin is not serving: the host's causes (`UnloadCause`, `incompatible` included: a plugin the host refused for its protocol, S4),
+ * the interface that did not load, and a development build that failed.
  */
-export type Cause = 'crashed' | 'reloaded' | 'failed' | 'timeout' | 'incompatible' | 'interface' | 'build' | 'id-refused' | 'interrupted';
+export type Cause =
+  | 'crashed'
+  | 'reloaded'
+  | 'failed'
+  | 'timeout'
+  | 'incompatible'
+  | 'interface'
+  | 'build'
+  | 'id-refused'
+  | 'interrupted';
 
 export type State = {
   readonly kind: StateKind;
