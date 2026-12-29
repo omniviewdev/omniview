@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, onTestFinished, vi, type Mock } from '
 import { draftHold, holdDraft, lastingTabDraft, takeAgreed } from '../../../shell/core/drafts';
 import { createPanelStore } from '../../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../../shell/core/tabs/testing';
-import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../../shell/core/tabs';
+import {
+  checkInvariants,
+  STATE_VERSION as TABS_VERSION,
+  type TabReceiver,
+  type TabsStore,
+} from '../../../shell/core/tabs';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { createConnectionActions } from '../connections/actions';
 import type { ConnectionsStore } from '../connections/store';
@@ -40,7 +45,8 @@ function coordinator(events: ReturnType<typeof bus>) {
   const answers = new Map<string, PromiseWithResolvers<boolean>>();
   const pointer: { over: string | undefined } = { over: undefined };
   const log: string[] = [];
-  const say = async (event: string, data: Record<string, unknown>) => events.emit(`windows/drag/${event}`, data);
+  const say = async (event: string, data: Record<string, unknown>) =>
+    events.emit(`windows/drag/${event}`, data);
   const point = async (sessionId: string, event: 'hover' | 'drop', x: number, y: number) => {
     const session = sessions.get(sessionId);
     if (session?.over !== undefined && session.over !== pointer.over) {
@@ -52,18 +58,26 @@ function coordinator(events: ReturnType<typeof bus>) {
     }
 
     if (pointer.over !== undefined) {
-      await say(event, { sessionId, targetWindow: pointer.over, payload: session?.payload, clientX: x, clientY: y });
+      await say(event, {
+        sessionId,
+        targetWindow: pointer.over,
+        payload: session?.payload,
+        clientX: x,
+        clientY: y,
+      });
     }
   };
 
   return {
     pointer,
     log,
-    beginDrag: vi.fn<WindowService['beginDrag']>(async ({ sessionId, sourceWindow, dragType, payload }) => {
-      log.push('begin');
-      sessions.set(sessionId, { payload, over: undefined });
-      await say('begin', { sessionId, sourceWindow, dragType });
-    }),
+    beginDrag: vi.fn<WindowService['beginDrag']>(
+      async ({ sessionId, sourceWindow, dragType, payload }) => {
+        log.push('begin');
+        sessions.set(sessionId, { payload, over: undefined });
+        await say('begin', { sessionId, sourceWindow, dragType });
+      },
+    ),
     moveDrag: vi.fn<WindowService['moveDrag']>(async (sessionId, x, y) => {
       log.push('move');
       await point(sessionId, 'hover', x, y);
@@ -97,7 +111,14 @@ function coordinator(events: ReturnType<typeof bus>) {
 
 type Listed = ReadonlyArray<{ readonly name: string; readonly kind: string }>;
 
-function world(name = 'main', panel = createPanelStore(), events = bus(), listed: Listed = [{ name, kind: 'workspace' }], drag = coordinator(events), naming: WindowService['name'] = async () => name) {
+function world(
+  name = 'main',
+  panel = createPanelStore(),
+  events = bus(),
+  listed: Listed = [{ name, kind: 'workspace' }],
+  drag = coordinator(events),
+  naming: WindowService['name'] = async () => name,
+) {
   const h = boot();
   const service = {
     name: vi.fn(naming),
@@ -121,8 +142,18 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
   return { h, panel, service, tabs, events, drag };
 }
 
-const sessionOf = (text: string | undefined) => JSON.parse(text ?? 'null') as { version: number; tabs: { version: number; active: string; tabs: Array<{ id: string; route: unknown }> } };
-const sidebarView = { kind: 'extension-view', plugin: 'cloud', point: 'tools', offer: 'peer/manager', connection: 'west' } as const;
+const sessionOf = (text: string | undefined) =>
+  JSON.parse(text ?? 'null') as {
+    version: number;
+    tabs: { version: number; active: string; tabs: Array<{ id: string; route: unknown }> };
+  };
+const sidebarView = {
+  kind: 'extension-view',
+  plugin: 'cloud',
+  point: 'tools',
+  offer: 'peer/manager',
+  connection: 'west',
+} as const;
 
 // The stand-in service answers at once, so what the host does after an answer has happened within a few microtask turns (a drag that ends in a window of its own takes some tens).
 const settled = async () => {
@@ -138,11 +169,16 @@ describe('how: window in a native window', () => {
 
     const result = tabs.open(cloudPage('buckets'), { how: 'window' });
 
-    expect(result).toMatchObject({ status: 'window', route: { plugin: 'cloud', contribution: 'buckets' } });
+    expect(result).toMatchObject({
+      status: 'window',
+      route: { plugin: 'cloud', contribution: 'buckets' },
+    });
     expect(service.open).toHaveBeenCalledTimes(1);
     const session = sessionOf(service.open.mock.calls[0]?.[0]);
     expect(session.tabs.tabs).toHaveLength(1);
-    expect(session.tabs.tabs[0]).toMatchObject({ route: { plugin: 'cloud', contribution: 'buckets' } });
+    expect(session.tabs.tabs[0]).toMatchObject({
+      route: { plugin: 'cloud', contribution: 'buckets' },
+    });
     expect(session.tabs.active).toBe(session.tabs.tabs[0]?.id);
     expect(h.state()).toBe(before);
   });
@@ -150,9 +186,17 @@ describe('how: window in a native window', () => {
   it('starts a fresh window with only the mounted locator, not a copy of the source history or authority', () => {
     const { h, service, tabs } = world();
     const source = h.state();
-    expect(tabs.open({ route: sidebarView }, { how: 'window' })).toMatchObject({ status: 'window', route: sidebarView });
+    expect(tabs.open({ route: sidebarView }, { how: 'window' })).toMatchObject({
+      status: 'window',
+      route: sidebarView,
+    });
     const session = sessionOf(service.open.mock.calls[0]?.[0]);
-    expect(session.tabs).toEqual({ version: TABS_VERSION, active: session.tabs.active, tabs: [{ id: session.tabs.active, route: sidebarView }] });
+    expect(session.tabs).toEqual({
+      version: TABS_VERSION,
+      active: session.tabs.active,
+      recent: [session.tabs.active],
+      tabs: [{ id: session.tabs.active, route: sidebarView }],
+    });
     expect(h.state()).toBe(source);
   });
 
@@ -168,25 +212,40 @@ describe('how: window in a native window', () => {
   });
 
   it.each([
-    ['opens over a singleton', hostPage('settings'), (tabs: TabsStore) => tabs.open(hostPage('settings'), { how: 'window' })],
-    ['is moved to a new window', cloudPage('buckets'), (tabs: TabsStore, id: string) => tabs.windows?.moveToNew(id)],
-    ['is released outside the strip', cloudPage('buckets'), (tabs: TabsStore, id: string) => {
-      const way = tabs.windows?.dragOut(id);
-      way?.move(640, 320);
-      way?.drop(640, 320);
-    }],
-  ])('keeps the tab where it is, and warns, when the window cannot be opened for a tab that %s', async (_how, page, go) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { h, service, tabs } = world();
-    const id = h.open(page, { how: 'new' });
-    service.open.mockRejectedValue(new Error('no window'));
+    [
+      'opens over a singleton',
+      hostPage('settings'),
+      (tabs: TabsStore) => tabs.open(hostPage('settings'), { how: 'window' }),
+    ],
+    [
+      'is moved to a new window',
+      cloudPage('buckets'),
+      (tabs: TabsStore, id: string) => tabs.windows?.moveToNew(id),
+    ],
+    [
+      'is released outside the strip',
+      cloudPage('buckets'),
+      (tabs: TabsStore, id: string) => {
+        const way = tabs.windows?.dragOut(id);
+        way?.move(640, 320);
+        way?.drop(640, 320);
+      },
+    ],
+  ])(
+    'keeps the tab where it is, and warns, when the window cannot be opened for a tab that %s',
+    async (_how, page, go) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { h, service, tabs } = world();
+      const id = h.open(page, { how: 'new' });
+      service.open.mockRejectedValue(new Error('no window'));
 
-    go(tabs, id);
-    await settled();
+      go(tabs, id);
+      await settled();
 
-    expect(h.ids()).toContain(id);
-    expect(warn).toHaveBeenCalled();
-  });
+      expect(h.ids()).toContain(id);
+      expect(warn).toHaveBeenCalled();
+    },
+  );
 
   it('tells the host which tabs hold unsaved changes, by their titles, and when none does', async () => {
     const { h, service } = world('window-2');
@@ -197,11 +256,21 @@ describe('how: window in a native window', () => {
 
     h.store.setUnsaved(settings, true);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      {
+        id: settings,
+        title: h.store.getSnapshot().tabs[settings].face.title,
+        plugin: h.store.getSnapshot().tabs[settings].location.route.plugin,
+      },
+    ]);
     expect(service.unsaved).toHaveBeenCalledTimes(2);
 
     // Where the tab is goes into the window's state too, for a question of another window about a connection.
-    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]));
+    expect(service.save).toHaveBeenLastCalledWith(
+      'window-2',
+      'unsaved',
+      JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]),
+    );
 
     h.store.setUnsaved(settings, false);
     await settled();
@@ -217,9 +286,16 @@ describe('how: window in a native window', () => {
     const dialog = draftHold();
     dialog('Scale web');
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings }), { id: expect.stringMatching(/^held:/), title: 'Scale web', plugin: '' }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      expect.objectContaining({ id: settings }),
+      { id: expect.stringMatching(/^held:/), title: 'Scale web', plugin: '' },
+    ]);
     // A question of another window about a connection reads the routes of tabs, and a dialog has none.
-    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]));
+    expect(service.save).toHaveBeenLastCalledWith(
+      'window-2',
+      'unsaved',
+      JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]),
+    );
 
     dialog(undefined);
     h.store.setUnsaved(settings, false);
@@ -227,7 +303,7 @@ describe('how: window in a native window', () => {
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
   });
 
-  it('tells once of a page that says it is unsaved and holds a form of its own plugin, and of another plugin\'s form in it beside that', async () => {
+  it("tells once of a page that says it is unsaved and holds a form of its own plugin, and of another plugin's form in it beside that", async () => {
     const { h, service } = world('window-2');
     const tab = h.open(cloudPage('buckets'), { how: 'new' });
     h.store.setUnsaved(tab, true);
@@ -238,11 +314,17 @@ describe('how: window in a native window', () => {
       peer();
     });
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: tab }), { id: 'held:peer', title: 'New label', plugin: 'peer', owner: 'cloud' }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      expect.objectContaining({ id: tab }),
+      { id: 'held:peer', title: 'New label', plugin: 'peer', owner: 'cloud' },
+    ]);
 
     h.store.setUnsaved(tab, false);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: 'held:own', title: 'New bucket', plugin: 'cloud' }, { id: 'held:peer', title: 'New label', plugin: 'peer', owner: 'cloud' }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      { id: 'held:own', title: 'New bucket', plugin: 'cloud' },
+      { id: 'held:peer', title: 'New label', plugin: 'peer', owner: 'cloud' },
+    ]);
   });
 
   it('lists a tab for what its page says, a form in it by its own title and the plugin of its page beside, and moves no tab that holds one', async () => {
@@ -252,13 +334,19 @@ describe('how: window in a native window', () => {
     onTestFinished(form);
     h.store.setHolding(tab, true);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: 'held:form', title: 'New label', plugin: 'peer', owner: 'cloud' }]);
-    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[tab].location.route]));
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      { id: 'held:form', title: 'New label', plugin: 'peer', owner: 'cloud' },
+    ]);
+    expect(service.save).toHaveBeenLastCalledWith(
+      'window-2',
+      'unsaved',
+      JSON.stringify([h.store.getSnapshot().tabs[tab].location.route]),
+    );
     expect(tabs.windows?.moveToNew(tab)).toMatchObject({ status: 'refused' });
     expect(h.ids()).toContain(tab);
   });
 
-  it('takes the host\'s word of what a person agreed to lose, for this window alone', async () => {
+  it("takes the host's word of what a person agreed to lose, for this window alone", async () => {
     const { events } = world('window-2');
     await events.emit('windows/drafts/agreed', { ids: ['window-2/own-41', 'window-3/own-42'] });
     await settled();
@@ -272,10 +360,17 @@ describe('how: window in a native window', () => {
     await settled();
     const outlives = lastingTabDraft(settings);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings, plugin: '' })]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      expect.objectContaining({ id: settings, plugin: '' }),
+    ]);
     outlives();
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin })]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      expect.objectContaining({
+        id: settings,
+        plugin: h.store.getSnapshot().tabs[settings].location.route.plugin,
+      }),
+    ]);
   });
 
   it('tells the host again what it did not take, one word at a time and in order', async () => {
@@ -283,9 +378,12 @@ describe('how: window in a native window', () => {
     const settings = h.open(hostPage('settings'), { how: 'new' });
     await settled();
     let fail: (error: unknown) => void = () => undefined;
-    service.unsaved.mockImplementationOnce(async () => new Promise((_, reject) => {
-      fail = reject;
-    }));
+    service.unsaved.mockImplementationOnce(
+      async () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     h.store.setUnsaved(settings, true);
@@ -298,7 +396,9 @@ describe('how: window in a native window', () => {
     h.store.setUnsaved(settings, true);
     fail(new Error('no answer'));
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings })]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [
+      expect.objectContaining({ id: settings }),
+    ]);
   });
 
   it('closes a window whose last tab was discarded only once the host has heard that nothing is unsaved', async () => {
@@ -307,9 +407,12 @@ describe('how: window in a native window', () => {
     h.store.setUnsaved(only, true);
     await settled();
     let heard: () => void = () => undefined;
-    service.unsaved.mockImplementationOnce(async () => new Promise<void>((resolve) => {
-      heard = resolve;
-    }));
+    service.unsaved.mockImplementationOnce(
+      async () =>
+        new Promise<void>((resolve) => {
+          heard = resolve;
+        }),
+    );
 
     tabs.close(only, { confirmed: true });
     await settled();
@@ -340,28 +443,49 @@ describe('how: window where the app has no windows (a browser tab)', () => {
   it('is refused with a reason and changes nothing', () => {
     const { h, tabs } = browser();
     const before = h.state();
-    expect(tabs.open(cloudPage('buckets'), { how: 'window' })).toMatchObject({ status: 'refused', message: expect.stringContaining('desktop app') });
+    expect(tabs.open(cloudPage('buckets'), { how: 'window' })).toMatchObject({
+      status: 'refused',
+      message: expect.stringContaining('desktop app'),
+    });
     expect(h.state()).toBe(before);
   });
 
   it('refuses a mounted view in a new window without changing the source history or selection', () => {
     const { h, tabs } = browser();
     const source = h.state();
-    expect(tabs.open({ route: sidebarView }, { how: 'window' })).toMatchObject({ status: 'refused', reason: 'unavailable' });
+    expect(tabs.open({ route: sidebarView }, { how: 'window' })).toMatchObject({
+      status: 'refused',
+      reason: 'unavailable',
+    });
     expect(h.state()).toBe(source);
   });
 
   it('is not a success for the connection action that asked for it, and is one in a native window', async () => {
-    const entry = { id: 'cloud', phase: 'ready', contribution: { home: 'instances', pages: {} } } as unknown as PluginEntry;
-    const connections = { connect: async () => ({ status: 'connected' }) } as unknown as ConnectionsStore;
+    const entry = {
+      id: 'cloud',
+      phase: 'ready',
+      contribution: { home: 'instances', pages: {} },
+    } as unknown as PluginEntry;
+    const connections = {
+      connect: async () => ({ status: 'connected' }),
+    } as unknown as ConnectionsStore;
     const plugins = { getSnapshot: () => [entry], subscribe: () => () => undefined };
 
     const { tabs } = browser();
-    const refused = await createConnectionActions({ tabs, plugins, connections }).go('cloud', 'east', { how: 'window', source: 'sidebar' });
+    const refused = await createConnectionActions({ tabs, plugins, connections }).go(
+      'cloud',
+      'east',
+      { how: 'window', source: 'sidebar' },
+    );
     expect(refused.ok).toBe(false);
 
     const native = world();
-    await expect(createConnectionActions({ tabs: native.tabs, plugins, connections }).go('cloud', 'east', { how: 'window', source: 'sidebar' })).resolves.toEqual({ ok: true });
+    await expect(
+      createConnectionActions({ tabs: native.tabs, plugins, connections }).go('cloud', 'east', {
+        how: 'window',
+        source: 'sidebar',
+      }),
+    ).resolves.toEqual({ ok: true });
     expect(native.service.open).toHaveBeenCalledTimes(1);
   });
 });
@@ -370,12 +494,15 @@ describe('a window whose last tab leaves (S30)', () => {
   it.each([
     ['closed', (h: Harness) => h.store.close(h.current())],
     ['moved out', (h: Harness, tabs: TabsStore) => tabs.detach(h.current())],
-  ])('closes itself when it is not the main window, once its last tab is %s', async (_how, leave) => {
-    const { h, service, tabs } = world('window-2');
-    leave(h, tabs);
-    await settled();
-    expect(service.close).toHaveBeenCalledExactlyOnceWith('window-2');
-  });
+  ])(
+    'closes itself when it is not the main window, once its last tab is %s',
+    async (_how, leave) => {
+      const { h, service, tabs } = world('window-2');
+      leave(h, tabs);
+      await settled();
+      expect(service.close).toHaveBeenCalledExactlyOnceWith('window-2');
+    },
+  );
 
   it('stays open while another tab is left, and in the main window, which has an empty state of its own (A17)', async () => {
     const second = world('window-2');
@@ -418,7 +545,14 @@ describe('a window whose last tab leaves (S30)', () => {
   it('stays open when a session starts before the window knows its name: the sessions are read again just before the window closes', async () => {
     const name = Promise.withResolvers<string>();
     const panel = createPanelStore();
-    const { h, service } = world('window-2', panel, undefined, undefined, undefined, async () => name.promise);
+    const { h, service } = world(
+      'window-2',
+      panel,
+      undefined,
+      undefined,
+      undefined,
+      async () => name.promise,
+    );
     h.store.close(h.current());
     panel.openSession({ tool: 'terminal', plugin: 'host', title: 'zsh', state: 'running' });
     name.resolve('window-2');
@@ -428,7 +562,10 @@ describe('a window whose last tab leaves (S30)', () => {
 
   it('asks the service for its name again after it failed once: a rejection is not kept', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const name = vi.fn<WindowService['name']>().mockRejectedValueOnce(new Error('not yet')).mockResolvedValue('window-2');
+    const name = vi
+      .fn<WindowService['name']>()
+      .mockRejectedValueOnce(new Error('not yet'))
+      .mockResolvedValue('window-2');
     const { h, service } = world('window-2', undefined, undefined, undefined, undefined, name);
     await settled();
     h.store.close(h.current());
@@ -437,17 +574,31 @@ describe('a window whose last tab leaves (S30)', () => {
   });
 });
 
-const windowNames = (tabs: TabsStore) => tabs.windows?.others().map((other) => [other.name, other.label]);
+const windowNames = (tabs: TabsStore) =>
+  tabs.windows?.others().map((other) => [other.name, other.label]);
 
 describe('the other windows', () => {
-  const three: Listed = [{ name: 'main', kind: 'workspace' }, { name: 'settings', kind: 'settings' }, { name: 'window-2', kind: 'workspace' }, { name: 'window-3', kind: 'workspace' }];
+  const three: Listed = [
+    { name: 'main', kind: 'workspace' },
+    { name: 'settings', kind: 'settings' },
+    { name: 'window-2', kind: 'workspace' },
+    { name: 'window-3', kind: 'workspace' },
+  ];
 
   it('are the other workspace windows, named by their order of creation, and follow the service as windows come and go', async () => {
     const { events, tabs } = world('window-2', createPanelStore(), bus(), three);
     await settled();
-    expect(windowNames(tabs)).toEqual([['main', 'Window 1'], ['window-3', 'Window 3']]);
+    expect(windowNames(tabs)).toEqual([
+      ['main', 'Window 1'],
+      ['window-3', 'Window 3'],
+    ]);
 
-    void events.emit('windows/changed', { windows: [{ name: 'main', kind: 'workspace' }, { name: 'window-2', kind: 'workspace' }] });
+    void events.emit('windows/changed', {
+      windows: [
+        { name: 'main', kind: 'workspace' },
+        { name: 'window-2', kind: 'workspace' },
+      ],
+    });
     await settled();
     expect(windowNames(tabs)).toEqual([['main', 'Window 1']]);
 
@@ -470,17 +621,26 @@ describe('moving a tab to a new window', () => {
     const { h, id, service, tabs } = moving();
     const closed = h.state().closed;
     let exists: () => void = () => undefined;
-    service.open.mockReturnValue(new Promise((resolve) => {
-      exists = () => {
-        resolve('window-2');
-      };
-    }));
+    service.open.mockReturnValue(
+      new Promise((resolve) => {
+        exists = () => {
+          resolve('window-2');
+        };
+      }),
+    );
 
     expect(tabs.windows?.moveToNew(id)).toEqual({ status: 'done' });
     await settled();
 
     const started = sessionOf(service.open.mock.calls[0]?.[0]).tabs.tabs[0];
-    expect(started).toMatchObject({ id, pinned: true, route: { contribution: 'volumes' }, history: { entries: expect.arrayContaining([expect.anything(), expect.anything()]) as unknown[] } });
+    expect(started).toMatchObject({
+      id,
+      pinned: true,
+      route: { contribution: 'volumes' },
+      history: {
+        entries: expect.arrayContaining([expect.anything(), expect.anything()]) as unknown[],
+      },
+    });
     expect(h.ids()).toContain(id);
 
     exists();
@@ -493,21 +653,24 @@ describe('moving a tab to a new window', () => {
   it.each([
     ['navigated', (h: Harness, id: string) => h.store.navigate(id, cloudPage('snapshots'))],
     ['became unsaved', (h: Harness, id: string) => h.store.setUnsaved(id, true)],
-  ])('keeps the tab, and warns, when it %s while the window was opening: what is there is not what was sent', async (_how, change) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { h, id, service, tabs } = moving();
-    const exists = Promise.withResolvers<string>();
-    service.open.mockReturnValue(exists.promise);
+  ])(
+    'keeps the tab, and warns, when it %s while the window was opening: what is there is not what was sent',
+    async (_how, change) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { h, id, service, tabs } = moving();
+      const exists = Promise.withResolvers<string>();
+      service.open.mockReturnValue(exists.promise);
 
-    tabs.windows?.moveToNew(id);
-    await settled();
-    change(h, id);
-    exists.resolve('window-2');
-    await settled();
+      tabs.windows?.moveToNew(id);
+      await settled();
+      change(h, id);
+      exists.resolve('window-2');
+      await settled();
 
-    expect(h.ids()).toContain(id);
-    expect(warn).toHaveBeenCalled();
-  });
+      expect(h.ids()).toContain(id);
+      expect(warn).toHaveBeenCalled();
+    },
+  );
 
   it('does not transfer a tab with a local draft, even when a caller passes a confirmation', () => {
     const { h, id, service, tabs } = moving();
@@ -523,7 +686,10 @@ describe('moving a tab to a new window', () => {
 describe('moving a tab to another window', () => {
   const two = () => {
     const events = bus();
-    const listed: Listed = [{ name: 'main', kind: 'workspace' }, { name: 'window-2', kind: 'workspace' }];
+    const listed: Listed = [
+      { name: 'main', kind: 'workspace' },
+      { name: 'window-2', kind: 'workspace' },
+    ];
     const here = world('main', createPanelStore(), events, listed);
     const there = world('window-2', createPanelStore(), events, listed);
     const id = here.h.open(cloudPage('buckets'), { how: 'new' });
@@ -559,7 +725,12 @@ describe('moving a tab to another window', () => {
     here.tabs.windows?.moveTo('window-2', id);
     await settled();
     expect(here.h.ids()).not.toContain(id);
-    expect(there.h.state().tabs[id]).toMatchObject({ location: { route: sidebarView }, face: { title: 'View unavailable' }, pageState: null, history: saved?.history });
+    expect(there.h.state().tabs[id]).toMatchObject({
+      location: { route: sidebarView },
+      face: { title: 'View unavailable' },
+      pageState: null,
+      history: saved?.history,
+    });
     expect(there.tabs.back(id)).toMatchObject({ status: 'done' });
     expect(there.h.state().tabs[id]?.location.route).toMatchObject({ contribution: 'volumes' });
     there.tabs.forward(id);
@@ -590,7 +761,9 @@ describe('moving a tab to another window', () => {
 
     expect(there.h.ids()).toContain(id);
     expect(bystander.h.state()).toBe(before);
-    expect(events.emit.mock.calls.filter(([event]) => event === 'windows/tab/delivered')).toHaveLength(1);
+    expect(
+      events.emit.mock.calls.filter(([event]) => event === 'windows/tab/delivered'),
+    ).toHaveLength(1);
     vi.useRealTimers();
   });
 
@@ -611,8 +784,18 @@ describe('moving a tab to another window', () => {
   });
 
   it.each([
-    ['the window refuses it', (there: TabsStore) => vi.spyOn(there, 'adopt').mockReturnValue({ status: 'refused', reason: 'invalid', message: 'no' })],
-    ['the event cannot be sent', (_there: TabsStore, emit: Mock<WindowService['emit']>) => emit.mockRejectedValue(new Error('no bus'))],
+    [
+      'the window refuses it',
+      (there: TabsStore) =>
+        vi
+          .spyOn(there, 'adopt')
+          .mockReturnValue({ status: 'refused', reason: 'invalid', message: 'no' }),
+    ],
+    [
+      'the event cannot be sent',
+      (_there: TabsStore, emit: Mock<WindowService['emit']>) =>
+        emit.mockRejectedValue(new Error('no bus')),
+    ],
   ])('keeps the tab when %s', async (_why, fail) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { here, there, id } = two();
@@ -650,7 +833,10 @@ describe('a tab released outside the strip, over no window (S58)', () => {
     await settled();
 
     expect(service.open).toHaveBeenCalledTimes(1);
-    expect(sessionOf(service.open.mock.calls[0]?.[0]).tabs.tabs[0]).toMatchObject({ id, route: { contribution: 'buckets' } });
+    expect(sessionOf(service.open.mock.calls[0]?.[0]).tabs.tabs[0]).toMatchObject({
+      id,
+      route: { contribution: 'buckets' },
+    });
     expect(service.open.mock.calls[0]?.[1]).toEqual({ window: 'window-2', ...at });
     expect(h.ids()).toContain(id);
 
@@ -686,12 +872,16 @@ describe('a tab released outside the strip, over no window (S58)', () => {
   });
 });
 
-describe('a tab dragged out of the strip over another window (the service\'s drag session)', () => {
+describe("a tab dragged out of the strip over another window (the service's drag session)", () => {
   /** Three windows that share the service: the tab is in `here`, the pointer is over `there`, whose strip is the receiver, which says the tab goes first; `start` is the pointer taking the tab out of its strip, and `dragAndDrop` takes it out and releases it over `there`. */
   const crossing = () => {
     const events = bus();
     const drag = coordinator(events);
-    const listed: Listed = [{ name: 'main', kind: 'workspace' }, { name: 'window-2', kind: 'workspace' }, { name: 'window-3', kind: 'workspace' }];
+    const listed: Listed = [
+      { name: 'main', kind: 'workspace' },
+      { name: 'window-2', kind: 'workspace' },
+      { name: 'window-3', kind: 'workspace' },
+    ];
     const here = world('main', createPanelStore(), events, listed, drag);
     const there = world('window-2', createPanelStore(), events, listed, drag);
     const strip = vi.fn<TabReceiver>(() => ({ to: 0, pinned: undefined }));
@@ -749,8 +939,17 @@ describe('a tab dragged out of the strip over another window (the service\'s dra
   });
 
   it.each([
-    ['the strip says the point is not over it', (strip: Mock<TabReceiver>) => strip.mockReturnValue(undefined)],
-    ['the window cannot take the tab', (_strip: Mock<TabReceiver>, store: TabsStore) => vi.spyOn(store, 'adopt').mockReturnValue({ status: 'refused', reason: 'invalid', message: 'no' })],
+    [
+      'the strip says the point is not over it',
+      (strip: Mock<TabReceiver>) => strip.mockReturnValue(undefined),
+    ],
+    [
+      'the window cannot take the tab',
+      (_strip: Mock<TabReceiver>, store: TabsStore) =>
+        vi
+          .spyOn(store, 'adopt')
+          .mockReturnValue({ status: 'refused', reason: 'invalid', message: 'no' }),
+    ],
   ])('keeps the tab and opens no window when %s, and the marker is gone', async (_why, refuse) => {
     const { here, there, drag, strip, id, dragAndDrop } = crossing();
     refuse(strip, there.h.store);
@@ -765,23 +964,36 @@ describe('a tab dragged out of the strip over another window (the service\'s dra
   });
 
   it.each([
-    ['opens a window of its own when no window was under the pointer at the drop, though one was a moment before', true, '', 1],
-    ['keeps the tab when a window declined it, though no hover of that window reached this one', false, 'window-2', 0],
-  ] as const)('takes the answer to the drop and not the events before it: it %s', async (_what, moved, targetWindow, opened) => {
-    const { here, drag, id, start } = crossing();
-    drag.endDrag.mockResolvedValue({ accepted: false, targetWindow });
-    const way = start();
-    if (moved) {
-      way?.move(500, 20);
+    [
+      'opens a window of its own when no window was under the pointer at the drop, though one was a moment before',
+      true,
+      '',
+      1,
+    ],
+    [
+      'keeps the tab when a window declined it, though no hover of that window reached this one',
+      false,
+      'window-2',
+      0,
+    ],
+  ] as const)(
+    'takes the answer to the drop and not the events before it: it %s',
+    async (_what, moved, targetWindow, opened) => {
+      const { here, drag, id, start } = crossing();
+      drag.endDrag.mockResolvedValue({ accepted: false, targetWindow });
+      const way = start();
+      if (moved) {
+        way?.move(500, 20);
+        await settled();
+      }
+
+      way?.drop(500, 20);
       await settled();
-    }
 
-    way?.drop(500, 20);
-    await settled();
-
-    expect(here.service.open).toHaveBeenCalledTimes(opened);
-    expect(here.h.ids().includes(id)).toBe(opened === 0);
-  });
+      expect(here.service.open).toHaveBeenCalledTimes(opened);
+      expect(here.h.ids().includes(id)).toBe(opened === 0);
+    },
+  );
 
   it('keeps the tab when the service cannot end the drag', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -863,11 +1075,13 @@ describe('a tab dragged out of the strip over another window (the service\'s dra
   });
 });
 
-describe('the window\'s viewport, by which the service places a window and finds the one under a drag', () => {
+describe("the window's viewport, by which the service places a window and finds the one under a drag", () => {
   it('is told when the window starts, and again only when its size changes', async () => {
     const { service } = world('window-2');
     await settled();
-    expect(service.viewport.mock.calls).toEqual([['window-2', window.innerWidth, window.innerHeight]]);
+    expect(service.viewport.mock.calls).toEqual([
+      ['window-2', window.innerWidth, window.innerHeight],
+    ]);
 
     window.dispatchEvent(new Event('resize'));
     await settled();
@@ -876,7 +1090,10 @@ describe('the window\'s viewport, by which the service places a window and finds
     vi.stubGlobal('innerWidth', 800);
     window.dispatchEvent(new Event('resize'));
     await settled();
-    expect(service.viewport.mock.calls).toEqual([['window-2', 1024, 768], ['window-2', 800, 768]]);
+    expect(service.viewport.mock.calls).toEqual([
+      ['window-2', 1024, 768],
+      ['window-2', 800, 768],
+    ]);
   });
 
   it('is told again when a drag begins, whatever the size: every window reports then, so the service can find the window under the pointer', async () => {

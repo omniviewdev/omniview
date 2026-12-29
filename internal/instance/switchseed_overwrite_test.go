@@ -49,7 +49,7 @@ func TestAnUnfinishedStagingLosesItsPlainDatabaseCopy(t *testing.T) {
 	if err := os.Link(filepath.Join(staging, "settings.db"), alias); err != nil {
 		t.Skipf("no hard links here: %v", err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(alias)
@@ -75,7 +75,7 @@ func TestAResumedStagingInstallsOnlyWhatIsAllowed(t *testing.T) {
 	writeFile(t, filepath.Join(staging, "logs", "ui.log"), sentinel)
 	writeFile(t, filepath.Join(staging, "settings.gob.bak"), sentinel)
 	writeFile(t, filepath.Join(staging, ".entries.json"), `["plugin_state.json","logs","settings.gob.bak"]`)
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := files(t, target); strings.Join(got, "\n") != "plugin_state.json" {

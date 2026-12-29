@@ -42,6 +42,10 @@ type ConnectionState struct {
 	// Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
 	Held bool `json:"held,omitempty"`
 
+	// ListUnread: the host could not read the list of the plugin's connections. This one is known from before or was started since, and
+	// there may be others: one that is not said is not known to be gone. The same for every connection of the plugin.
+	ListUnread bool `json:"listUnread,omitempty"`
+
 	// Why the connection is not ready. For a connection whose last start failed it is the error of
 	// that start, in the public form every provider error is given to a user (the class's own words,
 	// and the provider's sentence only after it was cleaned); for a start that ended without an error

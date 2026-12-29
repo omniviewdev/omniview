@@ -31,6 +31,8 @@ Code path before: `ApplySwitchSeed` (`switchseed.go`, called from `main.go:280` 
 | `plugin_state.json` | copied | **carried** | `backend/pkg/plugin/state.go:15`: which plugins are installed, their versions, enabled or not |
 | `plugin_state.json.tmp`, `*.invalid.<unix>` (a state file the host set aside; `appstate/quarantine.go` says it "can hold sensitive text") | copied | **never** | residue |
 | `activities.json` | copied | **carried** | `main.go:540`: the activity history. Flag: SEC2 lists it as a place a secret may be; it is copied as before |
+| `organization.json` | not there yet | **carried, rewritten**: the newest sound document, without `undo`, which holds notes that were deleted. One that cannot be read is not carried: an empty one that says so is | `backend/pkg/organization`: names, colours, words and folders of connections, and the evidence of the systems behind them |
+| `organization.previous.json`, `organization.copy-*.json`, `organization.json.new`, `organization.json.invalid.<unix>`, `organization-cache.json` | not there yet | **never** | the document before the last one and the daily copies hold deleted notes; the cache is rebuilt |
 | `metrics/configuration.json` | copied | **carried** | `backend/pkg/plugin/metric/configuration.go:85`: the user's metric definitions, bindings and defaults (a provider keeps its own connection secrets) |
 | `builtin/grafana/datasources.json` | copied | **carried** | `internal/builtinplugins/grafana/datasources.go`: the built-in Grafana provider's datasources, which hold no secret |
 | `builtin/grafana/connections.json`, temporary files, any other `builtin/**` | copied | **never** | the earlier provider's file, **with a plaintext `secret` per connection**, which nothing reads; unfinished writes |

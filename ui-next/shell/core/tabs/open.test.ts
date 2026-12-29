@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, dispositionOf, restoreTabs, type Json } from './index';
-import { boot, cloudPage, dest, doneId, hostPage, makeWorld, pageTabOf as tab, stackPage, type Harness } from './testing';
+import { checkInvariants, dispositionOf, restoreTabs, type Json, pressedAt } from './index';
+import {
+  boot,
+  cloudPage,
+  dest,
+  doneId,
+  hostPage,
+  makeWorld,
+  pageTabOf as tab,
+  stackPage,
+  type Harness,
+} from './testing';
 
 // A function is not JSON and the types forbid one in a route: the cast stands in for a plugin that ignores the types.
 const notJson = (() => 1) as unknown as Json;
@@ -9,7 +19,7 @@ const notJson = (() => 1) as unknown as Json;
 // (tests/shell-model-harness/R2Store/unit.cjs).
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
 describe('the strip at the start', () => {
@@ -41,16 +51,29 @@ describe('smart open (ch16 S64: Enter)', () => {
     expect(a).not.toBe(home);
     expect(h.active()).toBe(a);
     expect(tab(h, a).location.key).toBe('cloud:instances|');
-    expect(tab(h, a).location.route).toEqual({ plugin: 'cloud', contribution: 'instances', params: {} });
+    expect(tab(h, a).location.route).toEqual({
+      plugin: 'cloud',
+      contribution: 'instances',
+      params: {},
+    });
 
     // The same key again: the tab that shows it is activated (step 1), nothing new opens.
     h.store.activate(home);
-    expect(h.store.open(cloudPage('instances'))).toMatchObject({ status: 'done', id: a, change: 'activated', focused: true });
+    expect(h.store.open(cloudPage('instances'))).toMatchObject({
+      status: 'done',
+      id: a,
+      change: 'activated',
+      focused: true,
+    });
     expect(h.active()).toBe(a);
     expect(h.ids()).toHaveLength(2);
 
     // The same plugin and scope as the tab on screen, another key: that tab navigates (step 2) and pushes history.
-    expect(h.store.open(cloudPage('instances', { item: 'i-0abc' }))).toMatchObject({ status: 'done', id: a, change: 'navigated' });
+    expect(h.store.open(cloudPage('instances', { item: 'i-0abc' }))).toMatchObject({
+      status: 'done',
+      id: a,
+      change: 'navigated',
+    });
     expect(h.ids()).toHaveLength(2);
     expect(tab(h, a).face.title).toBe('i-0abc');
     expect([tab(h, a).history.index, tab(h, a).history.entries.length]).toEqual([1, 2]);
@@ -74,7 +97,11 @@ describe('smart open (ch16 S64: Enter)', () => {
     expect(h.ids()).toHaveLength(2);
 
     // A destination that names no scope takes the one the plugin completes it with (the scope of the tab on screen), so it navigates that tab.
-    expect(h.store.open(cloudPage('buckets'))).toMatchObject({ status: 'done', id: b, change: 'navigated' });
+    expect(h.store.open(cloudPage('buckets'))).toMatchObject({
+      status: 'done',
+      id: b,
+      change: 'navigated',
+    });
     expect(tab(h, b).face.scope?.id).toBe('acme/eu-west-1');
     sound(h);
   });
@@ -84,9 +111,11 @@ describe('smart open (ch16 S64: Enter)', () => {
     // A list of regions is read in none of them.
     const list = h.open(cloudPage('buckets'));
     expect(tab(h, list).face.scope).toBeUndefined();
-    const on = () => ({ tab: h.active()!, key: tab(h, h.active()!).location.key });
+    const on = () => pressedAt(h.state());
 
-    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() })).toMatchObject({ status: 'done', id: list, change: 'navigated' });
+    expect(
+      h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() }),
+    ).toMatchObject({ status: 'done', id: list, change: 'navigated' });
     expect(h.ids()).toEqual([list]);
 
     // A page that IS read in a scope keeps its tab, as before.
@@ -95,7 +124,9 @@ describe('smart open (ch16 S64: Enter)', () => {
     expect(h.ids()).toHaveLength(2);
 
     // The tab that shows the place is shown.
-    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() })).toMatchObject({ status: 'done', id: list, change: 'activated', focused: true });
+    expect(
+      h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() }),
+    ).toMatchObject({ status: 'done', id: list, change: 'activated', focused: true });
     expect(h.ids()).toHaveLength(2);
     sound(h);
   });
@@ -103,22 +134,85 @@ describe('smart open (ch16 S64: Enter)', () => {
   it('brings nothing to the front for a link whose page the person has left, closed or taken elsewhere by the time it opens, and opens no place twice', () => {
     const h = boot({ home: false });
     const list = h.open(cloudPage('buckets'));
-    const pressed = { tab: list, key: tab(h, list).location.key };
+    const pressed = pressedAt(h.state());
     const elsewhere = h.open(stackPage('services'));
 
-    const behind = h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: pressed });
+    const behind = h.store.open(cloudPage('instances', { region: 'us-east-1' }), {
+      follow: pressed,
+    });
     expect(behind).toMatchObject({ status: 'done', change: 'created', focused: false });
     expect(h.active()).toBe(elsewhere);
-    expect(tab(h, list).location.key).toBe(pressed.key);
+    expect(tab(h, list).moves).toBe(pressed.moves);
 
     // The same place again, as a second press of a slow one: nothing moves and nothing is added.
-    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: pressed })).toMatchObject({ status: 'done', id: doneId(behind), focused: false });
+    expect(
+      h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: pressed }),
+    ).toMatchObject({ status: 'done', id: doneId(behind), focused: false });
     expect(h.ids()).toHaveLength(3);
     expect(h.active()).toBe(elsewhere);
 
     h.store.close(list);
-    expect(h.store.open(cloudPage('instances', { region: 'eu-west-1' }), { follow: pressed })).toMatchObject({ status: 'done', change: 'created', focused: false });
+    expect(
+      h.store.open(cloudPage('instances', { region: 'eu-west-1' }), { follow: pressed }),
+    ).toMatchObject({ status: 'done', change: 'created', focused: false });
     expect(h.active()).toBe(elsewhere);
+    sound(h);
+  });
+
+  it('brings neither the page there is one of nor a tab that was asked for to the front once the person has left', () => {
+    const h = boot({ home: false });
+    const list = h.open(cloudPage('buckets'));
+    const pressed = pressedAt(h.state());
+    const settings = h.open(hostPage('settings'));
+    const elsewhere = h.open(stackPage('services'), { how: 'new' });
+
+    expect(h.store.open(hostPage('settings'), { follow: pressed })).toMatchObject({
+      status: 'done',
+      id: settings,
+      focused: false,
+    });
+    expect(h.active()).toBe(elsewhere);
+    expect(h.store.open(cloudPage('instances'), { how: 'new', follow: pressed })).toMatchObject({
+      status: 'done',
+      change: 'created',
+      focused: false,
+    });
+    expect(h.active()).toBe(elsewhere);
+    // Still there, it is shown.
+    const here = pressedAt(h.state());
+    expect(h.store.open(cloudPage('instances'), { how: 'new', follow: here })).toMatchObject({
+      status: 'done',
+      change: 'created',
+      focused: true,
+    });
+    sound(h);
+  });
+
+  it('counts a person who went away and came back as gone: what ends late takes the screen from no page that was chosen since', () => {
+    const h = boot({ home: false });
+    const list = h.open(cloudPage('buckets'));
+    const pressed = pressedAt(h.state());
+    h.open(stackPage('services'));
+    h.store.activate(list);
+    expect(h.store.open(cloudPage('volumes'), { how: 'new', follow: pressed })).toMatchObject({
+      status: 'done',
+      change: 'created',
+      focused: false,
+    });
+    expect(h.active()).toBe(list);
+    sound(h);
+  });
+
+  it('shows what was asked for in an empty window that is still empty, and not over a tab that came meanwhile', () => {
+    const h = boot({ home: false });
+    const nowhere = pressedAt(h.state());
+    const first = h.store.open(cloudPage('instances'), { follow: nowhere });
+    expect(first).toMatchObject({ status: 'done', focused: true });
+    expect(h.store.open(cloudPage('volumes'), { follow: nowhere })).toMatchObject({
+      status: 'done',
+      focused: false,
+    });
+    expect(h.active()).toBe(doneId(first));
     sound(h);
   });
 
@@ -129,7 +223,11 @@ describe('smart open (ch16 S64: Enter)', () => {
     const c = h.open(cloudPage('blank'));
     expect(new Set([a, b, c]).size).toBe(3);
     expect(h.ids()).toHaveLength(3);
-    expect(h.store.open(cloudPage('instances'), { how: 'here' })).toMatchObject({ status: 'done', id: c, change: 'navigated' });
+    expect(h.store.open(cloudPage('instances'), { how: 'here' })).toMatchObject({
+      status: 'done',
+      id: c,
+      change: 'navigated',
+    });
     sound(h);
   });
 
@@ -177,7 +275,11 @@ describe('the other dispositions (ch16 S64)', () => {
     expect(doneId(again)).not.toBe(g);
 
     // Here: replaces the page of the tab on screen and pushes history, even to a key another tab shows.
-    expect(h.store.open(cloudPage('buckets'), { how: 'here' })).toMatchObject({ status: 'done', id: a, change: 'navigated' });
+    expect(h.store.open(cloudPage('buckets'), { how: 'here' })).toMatchObject({
+      status: 'done',
+      id: a,
+      change: 'navigated',
+    });
     expect([tab(h, a).face.title, tab(h, a).history.index]).toEqual(['Buckets', 1]);
     sound(h);
   });
@@ -185,13 +287,19 @@ describe('the other dispositions (ch16 S64)', () => {
   it('asks the caller for a window, and changes nothing, because the model has none', () => {
     const h = boot();
     const before = h.state();
-    expect(h.store.open(stackPage('services'), { how: 'window' })).toEqual({ status: 'window', route: { plugin: 'stack', contribution: 'services', params: {} } });
+    expect(h.store.open(stackPage('services'), { how: 'window' })).toEqual({
+      status: 'window',
+      route: { plugin: 'stack', contribution: 'services', params: {} },
+    });
     expect(h.state()).toBe(before);
   });
 
   it('opens a tab at the end of the strip when none is on screen, and a Here with no tab on screen opens one', () => {
     const h = boot({ home: false });
-    expect(h.store.open(cloudPage('instances'), { how: 'here' })).toMatchObject({ status: 'done', change: 'created' });
+    expect(h.store.open(cloudPage('instances'), { how: 'here' })).toMatchObject({
+      status: 'done',
+      change: 'created',
+    });
     expect(h.ids()).toHaveLength(1);
     sound(h);
   });
@@ -205,21 +313,38 @@ describe('singleton pages (ch16 S9, S26): one tab in the whole app, whatever the
     expect(tab(h, s).location.key).toBe('host:settings');
 
     h.store.activate(home);
-    expect(h.store.open(hostPage('settings'), { how: 'new' })).toMatchObject({ status: 'done', id: s, change: 'activated', focused: true });
+    expect(h.store.open(hostPage('settings'), { how: 'new' })).toMatchObject({
+      status: 'done',
+      id: s,
+      change: 'activated',
+      focused: true,
+    });
     expect(h.active()).toBe(s);
 
     h.store.activate(home);
-    expect(h.store.open(hostPage('settings'), { how: 'background' })).toMatchObject({ status: 'done', id: s, change: 'activated', focused: false });
+    expect(h.store.open(hostPage('settings'), { how: 'background' })).toMatchObject({
+      status: 'done',
+      id: s,
+      change: 'activated',
+      focused: false,
+    });
     expect(h.active()).toBe(home);
 
-    expect(h.store.open(hostPage('settings'), { how: 'here' })).toMatchObject({ status: 'done', id: s, change: 'activated' });
+    expect(h.store.open(hostPage('settings'), { how: 'here' })).toMatchObject({
+      status: 'done',
+      id: s,
+      change: 'activated',
+    });
     expect(h.ids().filter((id) => tab(h, id).location.key === 'host:settings')).toHaveLength(1);
     expect(tab(h, home).history.entries).toHaveLength(1);
 
     // Window: the existing tab is what would move; the model has no window to move it to.
     h.store.activate(home);
     const before = h.state();
-    expect(h.store.open(hostPage('settings'), { how: 'window' })).toMatchObject({ status: 'window', existing: s });
+    expect(h.store.open(hostPage('settings'), { how: 'window' })).toMatchObject({
+      status: 'window',
+      existing: s,
+    });
     expect(h.state()).toBe(before);
 
     expect(h.store.duplicate(s)).toMatchObject({ status: 'refused', reason: 'singleton' });
@@ -237,14 +362,19 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
     h.store.activate(north);
     const before = tab(h, north);
 
-    const result = h.store.navigate(north, stackPage('services', { connection: 'south' }), { history: 'replace', reuse: true });
+    const result = h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+      history: 'replace',
+      reuse: true,
+    });
 
     expect(result).toEqual({ status: 'done', id: south });
     expect(h.active()).toBe(south);
     expect(h.ids()).toEqual([north, south]);
     expect(tab(h, north).location.route.params).toEqual({ connection: 'north' });
     expect(tab(h, north).history).toBe(before.history);
-    expect(h.ids().filter((id) => tab(h, id).location.key === tab(h, south).location.key)).toEqual([south]);
+    expect(h.ids().filter((id) => tab(h, id).location.key === tab(h, south).location.key)).toEqual([
+      south,
+    ]);
     sound(h);
   });
 
@@ -255,7 +385,12 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
     h.store.activate(north);
     h.store.setUnsaved(north, true);
 
-    expect(h.store.navigate(north, stackPage('services', { connection: 'south' }), { history: 'replace', reuse: true })).toEqual({ status: 'done', id: south });
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+        history: 'replace',
+        reuse: true,
+      }),
+    ).toEqual({ status: 'done', id: south });
     expect(tab(h, north).flags.unsaved).toBe(true);
     expect(h.active()).toBe(south);
   });
@@ -264,11 +399,20 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
     const h = boot({ home: false });
     const north = h.open(stackPage('services', { connection: 'north' }));
 
-    expect(h.store.navigate(north, stackPage('services', { connection: 'south' }), { history: 'replace', reuse: true })).toMatchObject({ status: 'done', id: north });
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+        history: 'replace',
+        reuse: true,
+      }),
+    ).toMatchObject({ status: 'done', id: north });
     expect(tab(h, north).location.route.params).toEqual({ connection: 'south' });
     expect(h.ids()).toEqual([north]);
 
-    expect(h.store.navigate(north, stackPage('services', { connection: 'east' }), { history: 'replace' })).toMatchObject({ status: 'done', id: north });
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'east' }), {
+        history: 'replace',
+      }),
+    ).toMatchObject({ status: 'done', id: north });
     expect(tab(h, north).location.route.params).toEqual({ connection: 'east' });
     sound(h);
   });
@@ -279,10 +423,47 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
     const south = h.open(stackPage('services', { connection: 'south' }));
     h.store.activate(north);
 
-    expect(h.store.navigate(north, stackPage('services', { connection: 'south' }), { history: 'replace' })).toMatchObject({ status: 'done', id: north });
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+        history: 'replace',
+      }),
+    ).toMatchObject({ status: 'done', id: north });
 
     expect(tab(h, north).location.key).toBe(tab(h, south).location.key);
     expect(h.active()).toBe(north);
+    sound(h);
+  });
+
+  it('shows no other tab for a tab that is not on screen: the person is elsewhere, so both tabs and the screen stay, and the answer says why', () => {
+    const h = boot({ home: false });
+    const north = h.open(stackPage('services', { connection: 'north' }));
+    h.open(stackPage('services', { connection: 'south' }));
+    const elsewhere = h.open(cloudPage('buckets'));
+    const before = h.state();
+
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+        history: 'replace',
+        reuse: true,
+      }),
+    ).toEqual({ status: 'refused', reason: 'stale', message: 'Another tab shows this page.' });
+    expect(h.state()).toBe(before);
+    expect(h.active()).toBe(elsewhere);
+  });
+
+  it('moves a tab that is not on screen where nothing else shows the place, and leaves the screen as it is', () => {
+    const h = boot({ home: false });
+    const north = h.open(stackPage('services', { connection: 'north' }));
+    const elsewhere = h.open(cloudPage('buckets'));
+
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'south' }), {
+        history: 'replace',
+        reuse: true,
+      }),
+    ).toEqual({ status: 'done', id: north });
+    expect(tab(h, north).location.route.params).toEqual({ connection: 'south' });
+    expect(h.active()).toBe(elsewhere);
     sound(h);
   });
 
@@ -291,7 +472,12 @@ describe('navigating a tab to a place another tab shows (S26)', () => {
     const north = h.open(stackPage('services', { connection: 'north' }));
     const before = h.state();
 
-    expect(h.store.navigate(north, stackPage('services', { connection: 'north' }), { history: 'replace', reuse: true })).toEqual({ status: 'noop' });
+    expect(
+      h.store.navigate(north, stackPage('services', { connection: 'north' }), {
+        history: 'replace',
+        reuse: true,
+      }),
+    ).toEqual({ status: 'noop' });
     expect(h.state()).toBe(before);
   });
 });
@@ -349,7 +535,14 @@ describe('preview tabs (ch16 S24)', () => {
 });
 
 describe('the disposition of a click or key (ch16 S64)', () => {
-  const key = (modifiers: Parameters<typeof dispositionOf>[0], plain?: Parameters<typeof dispositionOf>[1]) => dispositionOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers }, plain);
+  const key = (
+    modifiers: Parameters<typeof dispositionOf>[0],
+    plain?: Parameters<typeof dispositionOf>[1],
+  ) =>
+    dispositionOf(
+      { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers },
+      plain,
+    );
 
   it('maps the modifiers on macOS: Command, Shift, Option and the middle button', () => {
     const mac = { platform: 'mac' } as const;
@@ -376,30 +569,57 @@ describe('the disposition of a click or key (ch16 S64)', () => {
 describe('availability (ch16 S65)', () => {
   it('refuses an unavailable destination with its reason, and opens a degraded one', () => {
     const h = boot();
-    h.world.report('stack', { state: 'unavailable', reason: 'Stack needs an update: it was built for an older version of Omniview' });
+    h.world.report('stack', {
+      state: 'unavailable',
+      reason: 'Stack needs an update: it was built for an older version of Omniview',
+    });
     const before = h.state();
-    expect(h.store.open(stackPage('services'))).toEqual({ status: 'refused', reason: 'unavailable', message: 'Stack needs an update: it was built for an older version of Omniview' });
+    expect(h.store.open(stackPage('services'))).toEqual({
+      status: 'refused',
+      reason: 'unavailable',
+      message: 'Stack needs an update: it was built for an older version of Omniview',
+    });
     expect(h.state()).toBe(before);
 
     h.world.report('stack', { state: 'degraded', reason: 'exit 1' });
-    expect(h.store.open(stackPage('services'))).toMatchObject({ status: 'done', change: 'created' });
+    expect(h.store.open(stackPage('services'))).toMatchObject({
+      status: 'done',
+      change: 'created',
+    });
     sound(h);
   });
 
   it('refuses a plugin nobody has installed, by name', () => {
     const h = boot();
-    expect(h.store.open(dest('ghost', 'page'))).toMatchObject({ status: 'refused', reason: 'unavailable', message: 'ghost is not installed' });
+    expect(h.store.open(dest('ghost', 'page'))).toMatchObject({
+      status: 'refused',
+      reason: 'unavailable',
+      message: 'ghost is not installed',
+    });
   });
 
   it('refuses a route that is not valid data, and a destination the plugin will not complete', () => {
     const h = boot();
-    expect(h.store.open({ route: { plugin: '', contribution: 'x' } })).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.open({ route: { plugin: 'cloud', contribution: 'x', params: { f: notJson } } })).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.open({ route: { plugin: '', contribution: 'x' } })).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(
+      h.store.open({ route: { plugin: 'cloud', contribution: 'x', params: { f: notJson } } }),
+    ).toMatchObject({ status: 'refused', reason: 'invalid' });
     h.world.report('cloud', undefined);
     const strict = makeWorld();
     const s = boot({ world: strict });
-    strict.install({ id: 'strict', name: 'Strict', describe: () => ({ title: 'Strict' }), complete: () => undefined });
-    expect(s.store.open(dest('strict', 'x'))).toMatchObject({ status: 'refused', reason: 'unavailable' });
+    strict.install({
+      id: 'strict',
+      name: 'Strict',
+      describe: () => ({ title: 'Strict' }),
+      complete: () => undefined,
+    });
+    expect(s.store.open(dest('strict', 'x'))).toMatchObject({
+      status: 'refused',
+      reason: 'unavailable',
+    });
   });
 });
 
@@ -417,9 +637,14 @@ describe('a plugin that throws never breaks the model (ch16 S89)', () => {
 
   it('leaves the strip empty, not broken, when the window home throws', () => {
     const world = makeWorld();
-    world.install({ id: 'host', name: 'Omniview', describe: () => ({ title: 'Home' }), home: () => {
-      throw new Error('home'); 
-    } });
+    world.install({
+      id: 'host',
+      name: 'Omniview',
+      describe: () => ({ title: 'Home' }),
+      home: () => {
+        throw new Error('home');
+      },
+    });
     const h = boot({ world });
     expect(h.ids()).toEqual([]);
     expect(h.errors.length).toBeGreaterThan(0);
@@ -442,14 +667,23 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
     const { h, s } = settingsFirst();
     const notified: number[] = [];
     h.store.subscribe(() => notified.push(1));
-    const result = h.store.open(hostPage('settings', { section: 'developer', row: 'enabled' }, { flash: true }));
+    const result = h.store.open(
+      hostPage('settings', { section: 'developer', row: 'enabled' }, { flash: true }),
+    );
     expect(result).toMatchObject({ status: 'done', id: s, change: 'navigated', focused: true });
     expect(notified).toHaveLength(1);
     expect(h.active()).toBe(s);
     expect(tab(h, s).location.route.params).toEqual({ section: 'developer', row: 'enabled' });
     expect(tab(h, s).history.index).toBe(1);
     expect(tab(h, s).pageState).toBeNull();
-    expect(revealOf(h, s)).toMatchObject({ route: { params: { section: 'developer', row: 'enabled' } }, payload: { flash: true }, fresh: false, navigated: true, how: 'smart', source: 'api' });
+    expect(revealOf(h, s)).toMatchObject({
+      route: { params: { section: 'developer', row: 'enabled' } },
+      payload: { flash: true },
+      fresh: false,
+      navigated: true,
+      how: 'smart',
+      source: 'api',
+    });
     sound(h);
 
     // Another row: navigated again.
@@ -482,7 +716,11 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
     h.open(cloudPage('instances'));
     const id = h.open(hostPage('plugins', { section: 'updates' }, { filter: 'updates' }));
     expect(tab(h, id).location.key).toBe('host:plugins');
-    expect(revealOf(h, id)).toMatchObject({ payload: { filter: 'updates' }, fresh: true, navigated: false });
+    expect(revealOf(h, id)).toMatchObject({
+      payload: { filter: 'updates' },
+      fresh: true,
+      navigated: false,
+    });
 
     const bare = h.open(cloudPage('buckets'), { how: 'new' });
     expect(revealOf(h, bare)).toBeUndefined();
@@ -498,7 +736,9 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
 
   it('applies the route to a clean singleton from Background without taking the focus, and keeps the request until the tab is shown', () => {
     const { h, s, a } = settingsFirst();
-    expect(h.store.open(hostPage('settings', { section: 'telemetry' }), { how: 'background' })).toMatchObject({ status: 'done', id: s, change: 'navigated', focused: false });
+    expect(
+      h.store.open(hostPage('settings', { section: 'telemetry' }), { how: 'background' }),
+    ).toMatchObject({ status: 'done', id: s, change: 'navigated', focused: false });
     expect(h.active()).toBe(a);
     expect(tab(h, s).location.route.params).toEqual({ section: 'telemetry' });
     expect(revealOf(h, s)).toMatchObject({ how: 'background', navigated: true });
@@ -520,18 +760,26 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
     const { h, s, a } = settingsFirst();
     h.store.setUnsaved(s, true);
     const before = tab(h, s).location.route;
-    expect(h.store.open(hostPage('settings', { section: 'telemetry' }), { how: 'background' })).toMatchObject({ status: 'done', id: s, focused: false });
+    expect(
+      h.store.open(hostPage('settings', { section: 'telemetry' }), { how: 'background' }),
+    ).toMatchObject({ status: 'done', id: s, focused: false });
     expect(tab(h, s).location.route).toBe(before);
     expect(h.active()).toBe(a);
 
-    const asked = h.store.open(hostPage('settings', { section: 'telemetry', row: 'endpoint' }, { x: 1 }));
+    const asked = h.store.open(
+      hostPage('settings', { section: 'telemetry', row: 'endpoint' }, { x: 1 }),
+    );
     expect(asked).toEqual({ status: 'confirm', action: 'navigate', tabs: [s] });
     expect(h.active()).toBe(s);
     expect(tab(h, s).location.route).toBe(before);
     expect(revealOf(h, s)).toBeUndefined();
 
     // The user chose to discard: the same open, confirmed.
-    expect(h.store.open(hostPage('settings', { section: 'telemetry', row: 'endpoint' }, { x: 1 }), { confirmed: true })).toMatchObject({ status: 'done', id: s, change: 'navigated' });
+    expect(
+      h.store.open(hostPage('settings', { section: 'telemetry', row: 'endpoint' }, { x: 1 }), {
+        confirmed: true,
+      }),
+    ).toMatchObject({ status: 'done', id: s, change: 'navigated' });
     expect(tab(h, s).location.route.params).toEqual({ section: 'telemetry', row: 'endpoint' });
     expect(tab(h, s).flags.unsaved).toBe(false);
     expect(revealOf(h, s)?.payload).toEqual({ x: 1 });
@@ -546,7 +794,10 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
     const result = h.store.open(cloudPage('instances', { item: 'i-1', tab: 'Storage' }));
     expect(result).toMatchObject({ status: 'done', id: a, change: 'activated' });
     expect(tab(h, a).history.index).toBe(before);
-    expect(revealOf(h, a)).toMatchObject({ route: { params: { item: 'i-1', tab: 'Storage' } }, navigated: false });
+    expect(revealOf(h, a)).toMatchObject({
+      route: { params: { item: 'i-1', tab: 'Storage' } },
+      navigated: false,
+    });
     sound(h);
   });
 
@@ -554,7 +805,9 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
     const first = boot({ home: false });
     first.open(hostPage('settings'));
     first.open(cloudPage('instances'));
-    const restored = restoreTabs(first.store.serialise(), { contributions: first.world.contributions });
+    const restored = restoreTabs(first.store.serialise(), {
+      contributions: first.world.contributions,
+    });
     if (!restored.ok) {
       throw new Error(`the session was not restored: ${restored.reason}`);
     }
@@ -569,7 +822,9 @@ describe('reveal requests (ch16 K1): what an open asks the page to show', () => 
     expect(selectors.reveal(second.state(), s)).toBeUndefined();
 
     // A link at start-up names a row of the page that is already open: that tab is adopted and its page asked, once.
-    expect(second.store.open(hostPage('settings', { section: 'terminal' }), { source: 'link' })).toMatchObject({ status: 'done', id: s, change: 'navigated' });
+    expect(
+      second.store.open(hostPage('settings', { section: 'terminal' }), { source: 'link' }),
+    ).toMatchObject({ status: 'done', id: s, change: 'navigated' });
     expect(selectors.reveal(second.state(), s)).toMatchObject({ navigated: true, source: 'link' });
     second.store.consumeReveal(s, selectors.reveal(second.state(), s)?.seq ?? -1);
     expect(selectors.reveal(second.state(), s)).toBeUndefined();

@@ -46,6 +46,8 @@ export type StateRecord = {
   readonly moveID?: string | undefined;
   /** What the host knows of a move that waits (`ConnectionState.moveCause`): `replaced` or `unchecked`; none where only what the connection reaches differs. */
   readonly moveCause?: string | undefined;
+  /** The host could not read the plugin's list (`ConnectionState.listUnread`): the plugin's records are only those the host knows, and there may be more. */
+  readonly listUnread?: boolean | undefined;
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */

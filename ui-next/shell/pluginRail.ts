@@ -1,5 +1,6 @@
 import { isIconName, type IconName, type StatusRole } from '@omniviewdev/kit';
 import type { RailV1, ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
+import type { TabRoute } from './core/tabs';
 import { failureWords } from '../plugins/loader/failure';
 import type { PluginEntry } from '../plugins/loader/pluginStore';
 
@@ -38,12 +39,17 @@ export function categoryGlyphOf(category: unknown): IconName | undefined {
     return undefined;
   }
 
-  const key = category.trim().toLowerCase().replaceAll(/[\s_]+/g, '-');
+  const key = category
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[\s_]+/g, '-');
   return Object.hasOwn(CATEGORY_GLYPHS, key) ? CATEGORY_GLYPHS[key] : undefined;
 }
 
 /** The glyph that draws a plugin when it names none of its own: its category's, else the host's generic one. */
-export const fallbackGlyphOf = (entry: { readonly categoryGlyph?: IconName | undefined }): IconName => entry.categoryGlyph ?? DEFAULT_RAIL_ICON;
+export const fallbackGlyphOf = (entry: {
+  readonly categoryGlyph?: IconName | undefined;
+}): IconName => entry.categoryGlyph ?? DEFAULT_RAIL_ICON;
 
 export type RailEntry = {
   /** The plugin's id: what is chosen, and what the shell is told. */
@@ -73,7 +79,8 @@ const entryOf = (entry: PluginEntry & { readonly phase: 'ready' }): RailEntry =>
   return {
     id: entry.id,
     label: declared?.label ?? plugin.name,
-    icon: declared !== undefined && isIconName(declared.icon) ? declared.icon : fallbackGlyphOf(entry),
+    icon:
+      declared !== undefined && isIconName(declared.icon) ? declared.icon : fallbackGlyphOf(entry),
     ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
     ...(entry.brand === undefined ? {} : { brand: entry.brand }),
     order: declared?.order,
@@ -105,7 +112,9 @@ export function compareRail(a: RailEntry, b: RailEntry): number {
     return a.order === undefined ? 1 : -1;
   }
 
-  return text(a.label.toLowerCase(), b.label.toLowerCase()) || text(a.label, b.label) || text(a.id, b.id);
+  return (
+    text(a.label.toLowerCase(), b.label.toLowerCase()) || text(a.label, b.label) || text(a.id, b.id)
+  );
 }
 
 /**
@@ -132,20 +141,24 @@ export function railOf(entries: readonly PluginEntry[]): readonly RailEntry[] {
  */
 export function inRailOrder(entries: readonly PluginEntry[]): readonly PluginEntry[] {
   const places = new Map(railOf(entries).map((entry, index) => [entry.id, index]));
-  const placed = entries.filter((entry) => places.has(entry.id)).sort((a, b) => (places.get(a.id) ?? 0) - (places.get(b.id) ?? 0));
+  const placed = entries
+    .filter((entry) => places.has(entry.id))
+    .sort((a, b) => (places.get(a.id) ?? 0) - (places.get(b.id) ?? 0));
   return [...placed, ...entries.filter((entry) => !places.has(entry.id))];
 }
 
 /**
  * The plugins that did not load, and the ones that stopped (a crash, a reload: `PluginStore.unload`), one entry each, in the order of the rail (`listedOf` puts them among the ones that contribute): a plugin the window cannot show must
  * still be there to find (a window with nothing saved opens empty, and a failure that only a page names would never be seen). The entry says what happened in its name and carries the cause in its
- * tip; it has no sidebar, so it is never the rail's current entry, and choosing it opens the plugin's page, which names the failure and offers the Retry where asking again can help. It is drawn as the
+ * tip; it has no sidebar, and choosing it opens the plugin's page, which names the failure and offers the Retry where asking again can help. It is drawn as the
  * plugin's own icon with a badge on it for what happened, never as another glyph in its place: the error badge is for a fault, and a plugin that is starting again after a reload has the loader's (the
  * mock's starting plugin, ch16 S89: nothing failed). The glyph is the one of the plugin's category, else the host's own (`DEFAULT_RAIL_ICON`), for the plugin that declares no image: its contribution, which names the glyph, is what did not load.
  */
 export function failedOf(entries: readonly PluginEntry[]): readonly RailEntry[] {
   return entries
-    .filter((entry): entry is PluginEntry & { readonly phase: 'failed' } => entry.phase === 'failed')
+    .filter(
+      (entry): entry is PluginEntry & { readonly phase: 'failed' } => entry.phase === 'failed',
+    )
     .map((entry): RailEntry => {
       const words = failureWords(entry.failure);
       return {
@@ -169,7 +182,10 @@ export function failedOf(entries: readonly PluginEntry[]): readonly RailEntry[] 
  * failed, is where the person put it and not at the end). The entries the host has not placed follow those it has, the plugins that contribute first and then the ones that did not load, as `railOf` and `failedOf`
  * list them.
  */
-export function listedOf(rail: readonly RailEntry[], failed: readonly RailEntry[]): readonly RailEntry[] {
+export function listedOf(
+  rail: readonly RailEntry[],
+  failed: readonly RailEntry[],
+): readonly RailEntry[] {
   const all = [...rail, ...failed];
   if (all.every((entry) => entry.place === undefined)) {
     return all;
@@ -186,14 +202,12 @@ export function listedOf(rail: readonly RailEntry[], failed: readonly RailEntry[
 }
 
 /**
- * The entry whose sidebar shows: the one the user chose, while it still has an entry; else the plugin of the tab on screen; else the first entry of the rail that the person has not taken off it, or the first of all
- * when every one is off. So a window that opens on a plugin's tab shows that plugin's sidebar, and one with no tab shows the first plugin's.
+ * The current entry: the plugin of the page on screen, whether or not it is drawn on the rail or its interface loaded, and none with no tab, on a page of the host and for a plugin the rail does not list. Nothing else is
+ * asked: the rail remembers no choice, so it never names a place the page is not at.
  */
-export function currentRail(rail: readonly RailEntry[], chosen: string | undefined, active: string | undefined, hidden?: ReadonlySet<string>): string | undefined {
-  const has = (id: string | undefined): id is string => id !== undefined && rail.some((entry) => entry.id === id);
-  if (has(chosen)) {
-    return chosen;
-  }
-
-  return has(active) ? active : (rail.find((entry) => hidden?.has(entry.id) !== true) ?? rail[0])?.id;
+export function currentRail(
+  listed: readonly RailEntry[],
+  route: TabRoute | undefined,
+): string | undefined {
+  return listed.find((entry) => entry.id === route?.plugin)?.id;
 }

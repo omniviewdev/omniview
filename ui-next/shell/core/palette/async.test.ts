@@ -756,6 +756,12 @@ describe('what is in memory first, what is searched below', () => {
       },
     ],
     [
+      'Tab takes the keyboard out of the field',
+      (f: Fixture) => {
+        f.palette.key({ key: 'Tab' });
+      },
+    ],
+    [
       'an arrow is pressed',
       (f: Fixture) => {
         f.palette.key({ key: 'ArrowDown' });

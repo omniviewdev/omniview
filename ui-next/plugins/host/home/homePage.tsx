@@ -19,7 +19,7 @@ import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from '../ho
 // API (`connections` absent) lists none and says nothing of them.
 
 /** What a window with no connection API reads: nothing, ever. */
-const NONE: ConnectionsState = { loaded: true, failed: false, connections: [] };
+const NONE: ConnectionsState = { loaded: true, read: new Set(), failed: false, connections: [] };
 const NO_CONNECTIONS = {
   subscribe: (): (() => void) => () => undefined,
   getSnapshot: (): ConnectionsState => NONE,
@@ -189,8 +189,8 @@ export function HomeContent({
         id: 'copy-name',
         label: 'Copy name',
         onSelect: () => {
-          void copyToClipboard(row.name).then((copied) => {
-            tell(copied ? `Copied ${row.name}` : COPY_FAILED);
+          void copyToClipboard(row.given ?? row.name).then((copied) => {
+            tell(copied ? `Copied ${row.given ?? row.name}` : COPY_FAILED);
           });
         },
       },

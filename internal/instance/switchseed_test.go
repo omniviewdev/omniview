@@ -29,7 +29,7 @@ func TestApplySwitchSeedRejectsLiveSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err == nil {
+	if err = ApplySwitchSeed(target, nil); err == nil {
 		t.Fatal("accepted source with startup guard held")
 	}
 	if err := releaseSource(); err != nil {
@@ -40,7 +40,7 @@ func TestApplySwitchSeedRejectsLiveSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err == nil {
+	if err = ApplySwitchSeed(target, nil); err == nil {
 		t.Fatal("accepted live source with root lock held")
 	}
 	if _, err := os.Stat(filepath.Join(target, SwitchSeedFile)); err != nil {
@@ -52,7 +52,7 @@ func TestApplySwitchSeedRejectsLiveSource(t *testing.T) {
 	if err := live.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err = ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(target, "plugin_state.json"))
@@ -97,7 +97,7 @@ func TestApplySwitchSeed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(staging, "stale"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(target, prefs, "prefs"))
@@ -119,7 +119,7 @@ func TestApplySwitchSeed(t *testing.T) {
 			t.Errorf("%s should be absent: %v", name, err)
 		}
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err = ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -130,7 +130,7 @@ func TestApplySwitchSeedOverlapAndRetry(t *testing.T) {
 	if err := WriteSwitchSeed(target, source); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err == nil {
+	if err := ApplySwitchSeed(target, nil); err == nil {
 		t.Fatal("accepted overlapping roots")
 	}
 	if _, err := os.Stat(filepath.Join(target, SwitchSeedFile)); err != nil {
@@ -143,7 +143,7 @@ func TestApplySwitchSeedOverlapAndRetry(t *testing.T) {
 	if err := WriteSwitchSeed(target, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -155,7 +155,7 @@ func TestApplySwitchSeedRetriesMissingSource(t *testing.T) {
 	if err := WriteSwitchSeed(target, source); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err == nil {
+	if err := ApplySwitchSeed(target, nil); err == nil {
 		t.Fatal("accepted missing source")
 	}
 	if _, err := os.Stat(filepath.Join(target, SwitchSeedFile)); err != nil {
@@ -167,7 +167,7 @@ func TestApplySwitchSeedRetriesMissingSource(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "plugin_state.json"), []byte("ok"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(filepath.Join(target, "plugin_state.json")); err != nil || string(data) != "ok" {
@@ -206,13 +206,13 @@ func TestSwitchSeedPartialInstallRetry(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "plugins"), []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err == nil {
+	if err := ApplySwitchSeed(target, nil); err == nil {
 		t.Fatal("overwrote existing entry")
 	}
 	if err := os.Remove(filepath.Join(target, "plugins")); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"builtin", "plugins"} {
@@ -254,7 +254,7 @@ func TestSwitchSeedRejectsInitializedTarget(t *testing.T) {
 	if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err == nil {
+	if err := ApplySwitchSeed(target, nil); err == nil {
 		t.Fatal("accepted initialized target")
 	}
 	data, err := os.ReadFile(path)
