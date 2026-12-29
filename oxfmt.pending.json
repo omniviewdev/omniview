@@ -125,7 +125,6 @@
     "ui-next/plugins/host/connections/seenMoves.ts",
     "ui-next/plugins/host/connections/signIn.test.ts",
     "ui-next/plugins/host/connections/signIn.ts",
-    "ui-next/plugins/host/connections/types.ts",
     "ui-next/plugins/host/connections/verbs.test.ts",
     "ui-next/plugins/host/connections/verbs.ts",
     "ui-next/plugins/host/connections/words.test.ts",
