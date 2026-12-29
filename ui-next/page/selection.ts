@@ -1,6 +1,7 @@
 import type { OfferedRowButton } from './rowButtons';
 import type { ButtonProps, MenuItem } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { addListener } from '../listen';
 
 /** A whole, identity-checked batch. Row keys and rows line up in the source's order at activation. */
 export type ListSelectionBatch<TRow> = {
@@ -702,10 +703,7 @@ export function useListSelection<TRow>(
       current,
       watch(notify) {
         const listeners = (watchers.current ??= new Set());
-        listeners.add(notify);
-        return () => {
-          listeners.delete(notify);
-        };
+        return addListener(listeners, notify);
       },
       witnessFor: (rowKey) => pinned(rowKey)?.identity,
       capturedFor: (rowKey) => pinned(rowKey)?.captured,

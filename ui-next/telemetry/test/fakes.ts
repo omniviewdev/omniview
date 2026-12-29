@@ -2,6 +2,7 @@
 
 import type { Attrs, Clock, LocalFields, Recorder, SpanRecord, Timers } from '../types';
 import type { Listener, PageEnv, PerfEntryLike, PerfObserverCtor } from '../env';
+import { addListener } from '../../listen';
 
 /** One manual time source shared by the clock (epoch), the page (performance.now) and the timers. */
 export class FakeTime implements Clock, Timers {
@@ -141,13 +142,11 @@ export class FakeEnv implements PageEnv {
       this.#listeners.set(key, (set = new Set()));
     }
 
-    set.add(fn);
-    return () => set.delete(fn);
+    return addListener(set, fn);
   }
 
   observeMutations(cb: () => void): () => void {
-    this.#mutation.add(cb);
-    return () => this.#mutation.delete(cb);
+    return addListener(this.#mutation, cb);
   }
 
   setTimeout(fn: () => void, ms: number): unknown {

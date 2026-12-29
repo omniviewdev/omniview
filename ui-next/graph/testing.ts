@@ -39,6 +39,7 @@ import {
 } from '../testing/graphDouble';
 import { paramsOf, type GraphRequest } from './route';
 import { createWindowMemory, type WindowMemory } from './core/windowMemory';
+import { addListener } from '../listen';
 
 // Test support for the Graph page: invented resources, the reads of the history as the host answers them, and a fake host whose every call waits for the test to answer it. Nothing here is a plugin's: the types are widgets and sprockets.
 
@@ -596,12 +597,7 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
   return {
     source: {
       getSnapshot: () => state,
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener: () => void) => addListener(listeners, listener),
       connect: async (plugin: string, key: string) =>
         new Promise<ConnectOutcome>((resolve) => {
           starts.push({ plugin, key, end: resolve });
@@ -646,12 +642,7 @@ export function fakeRecorded(
   return {
     source: {
       getSnapshot: () => state,
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener: () => void) => addListener(listeners, listener),
       record: async (
         entry: { readonly plugin: string; readonly connection: string },
         on: boolean,

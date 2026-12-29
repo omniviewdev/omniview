@@ -190,6 +190,7 @@ import type {
   VersionsMore,
   VersionsView,
 } from './types';
+import { addListener } from '../../listen';
 
 // The model of one Graph tab: framework-free, one per page instance, and everything the page decides. React reads it with `useSyncExternalStore` (`getSnapshot`, `subscribe`) and draws the answers.
 //
@@ -5135,12 +5136,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       sync();
       emit();
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => {
       attached += 1;
       followedFrom = instantFromMillis(clock.now());

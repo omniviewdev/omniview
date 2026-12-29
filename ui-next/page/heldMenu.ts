@@ -1,4 +1,5 @@
 import { withheldMenuItems, type MenuItem, type MenuSource } from '@omniviewdev/kit';
+import { addListener } from '../listen';
 
 // A row's menu while the rows of its list may be out of date: every item stays where it was, and what acts is unavailable for the list's mark. What only shows or copies stays usable.
 
@@ -40,10 +41,7 @@ export function createHeld(): Held {
       }
     },
     subscribe(changed) {
-      listeners.add(changed);
-      return () => {
-        listeners.delete(changed);
-      };
+      return addListener(listeners, changed);
     },
   };
 }
