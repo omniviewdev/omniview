@@ -71,6 +71,7 @@ type Props<TRow> = {
       | 'extendRowMenu'
       | 'offeredRowButtons'
       | 'onCopyValue'
+      | 'opensRowsIn'
       | 'onRowMenuNotice'
       | 'rowIncarnation'
       | 'rowMenusWait'
@@ -812,6 +813,7 @@ export function ListWithMenus<TRow>({
         extendMenu,
         tableData,
         onCopyValue: copyValue,
+        opensRowsIn: host.tabs.windows === undefined ? 'tab' : 'window',
         onRowMenuNotice: rowMenuNotice,
         rowIncarnation,
         rowMenusWait: outOfDate,

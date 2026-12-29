@@ -6,6 +6,7 @@
   "bindings": [
     { "command": "host.search", "context": "global", "chord": "Mod+Shift+P", "match": "character", "menu": { "windows": "text" } },
     { "command": "host.search", "context": "palette", "chord": "Mod+Shift+P", "match": "character" },
+    { "command": "host.terminal.new", "context": "panel", "chord": "Mod+T", "platform": "mac", "window": "app" },
     { "command": "host.terminal.new", "context": "global", "chord": "Control+Shift+`", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } }
   ],
   "unbound": ["host.terminal.clear"]

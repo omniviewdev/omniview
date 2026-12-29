@@ -67,12 +67,17 @@ function closeTabs(
     return unchanged(state);
   }
 
+  const closed: TabId[] = [];
   const records: ClosedTab[] = [];
   const survivors: TabId[] = [];
   state.order.forEach((id, original) => {
     const tab = state.tabs[id];
     if (tab && closing.has(id)) {
-      records.push(closedEntry(tab, original - records.length));
+      closed.push(id);
+      // An empty tab leaves nothing to bring back.
+      if (!tab.face.empty) {
+        records.push(closedEntry(tab, original - closed.length + 1));
+      }
     } else {
       survivors.push(id);
     }
@@ -91,10 +96,7 @@ function closeTabs(
     active: goes ? null : was,
   });
   const shown = goes ? next(state, rest, was) : rest;
-  return {
-    state: shown,
-    result: { status: 'done', closed: records.map((entry) => entry.id), active: shown.active },
-  };
+  return { state: shown, result: { status: 'done', closed, active: shown.active } };
 }
 
 /** The state with what is on screen after the tab `was` closed: `before` has it, `rest` has not. */

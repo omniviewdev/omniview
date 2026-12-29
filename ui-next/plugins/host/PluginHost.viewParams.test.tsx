@@ -160,7 +160,6 @@ const saved = (id: string, entries: TabRoute[]): PersistedTab => ({
   id,
   route: entries.at(-1)!,
   pinned: false,
-  preview: false,
   history: { entries, index: entries.length - 1 },
 });
 const navigation = (name: 'Back' | 'Forward') =>
@@ -331,7 +330,7 @@ describe('the parameters of a contributed view of the sidebar', () => {
     expect(of().history.entries).toHaveLength(1);
   });
 
-  it('keeps what is typed, and asks nothing, over its own changes of parameters; a link asks as any move does', async () => {
+  it('keeps what is typed, and asks nothing, over its own changes of parameters; a link opens beside it', async () => {
     const { of } = await workspace();
     await screen.findByText('Manager at nothing');
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'draft' } });
@@ -346,7 +345,7 @@ describe('the parameters of a contributed view of the sidebar', () => {
     expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('draft');
     expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('unsent');
     fireEvent.click(screen.getByRole('link', { name: 'Show in audit' }));
-    expect(await screen.findByText('Discard unsaved changes?')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(of().location.route).toEqual(view());
   });
 

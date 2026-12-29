@@ -1013,9 +1013,6 @@ describe('observed resources through the host palette', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'valve-42' })).toBeVisible();
     expect(screen.getByText('Specifications from north')).toBeVisible();
-    act(() => {
-      tabs.keep();
-    });
     expect(tabs.serialise().tabs.map(({ route }) => route)).toEqual([
       {
         plugin: 'acme',
@@ -1061,9 +1058,6 @@ describe('observed resources through the host palette', () => {
     await advance(0);
 
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    act(() => {
-      tabs.keep();
-    });
     expect(tabs.serialise().tabs.map(({ route }) => route)).toEqual([
       {
         plugin: 'acme',
@@ -1103,9 +1097,6 @@ describe('observed resources through the host palette', () => {
     await advance(0);
 
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    act(() => {
-      tabs.keep();
-    });
     expect(tabs.serialise().tabs.map(({ route }) => route)).toEqual([
       {
         plugin: 'acme',
@@ -1337,139 +1328,74 @@ describe('observed resources through the host palette', () => {
     expect(tabs.getSnapshot()).toBe(before);
   });
 
-  it.each([
-    ['open', 'icon update'],
-    ['discard', 'icon update'],
-    ['discard', 'replacement'],
-    ['discard', 'unload'],
-  ] as const)('fences resource %s across a plugin %s', async (stage, change) => {
-    const item = hit('opaque-pick', 'valve');
-    const late = deferred<unknown>();
-    const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
-    const confirm = stage === 'discard';
-    const draft: Route = {
-      plugin: 'acme',
-      contribution: 'widgets',
-      params: { connection: item.connectionID },
-    };
-    if (confirm) {
-      resolve.mockResolvedValueOnce(resolution(item));
-    }
-
-    const descriptor = { id: 'acme', name: 'Acme', generation: 'first' };
-    const contribution = acme({
-      pages: nativeEntry.contribution.pages,
-      palette: {
-        ...nativeEntry.contribution.palette,
-        resourcePriorities: { [typeVisualKey('catalog', item.resourceKey)]: 'high' },
-      },
-    });
-    const plugins = new PluginStore({
-      importBundle: async () => ({ [CONTRIBUTION_EXPORT_V1]: contribution }),
-      clearBundle: () => undefined,
-      log: () => undefined,
-    });
-    await plugins.load(descriptor);
-    const { tabs, store } = mount(
-      { search: async () => searchAnswer([item]), resolve },
-      false,
-      plugins,
-    );
-    act(() => {
-      if (confirm) {
+  it.each(['icon update', 'replacement', 'unload'] as const)(
+    'fences the open of a resource across a plugin %s, and keeps a draft',
+    async (change) => {
+      const item = hit('opaque-pick', 'valve');
+      const late = deferred<unknown>();
+      const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
+      const draft: Route = {
+        plugin: 'acme',
+        contribution: 'widgets',
+        params: { connection: item.connectionID },
+      };
+      const descriptor = { id: 'acme', name: 'Acme', generation: 'first' };
+      const contribution = acme({
+        pages: nativeEntry.contribution.pages,
+        palette: {
+          ...nativeEntry.contribution.palette,
+          resourcePriorities: { [typeVisualKey('catalog', item.resourceKey)]: 'high' },
+        },
+      });
+      const plugins = new PluginStore({
+        importBundle: async () => ({ [CONTRIBUTION_EXPORT_V1]: contribution }),
+        clearBundle: () => undefined,
+        log: () => undefined,
+      });
+      await plugins.load(descriptor);
+      const { tabs, store } = mount(
+        { search: async () => searchAnswer([item]), resolve },
+        false,
+        plugins,
+      );
+      act(() => {
         const opened = tabs.open({ route: draft }, { how: 'new' });
         if (opened.status === 'done') {
           tabs.setUnsaved(opened.id, true);
         }
-      }
 
-      store.open({
-        scope: [
-          { plugin: 'acme', kind: 'plugin', id: 'acme', label: 'Acme', noun: 'plugin', icon: '' },
-        ],
+        store.open({
+          scope: [
+            { plugin: 'acme', kind: 'plugin', id: 'acme', label: 'Acme', noun: 'plugin', icon: '' },
+          ],
+        });
       });
-    });
-    query('valve');
-    await advance(40);
-    fireEvent.keyDown(input(), { key: 'Enter', altKey: confirm });
-    if (confirm) {
-      await advance(0);
-      fireEvent.click(
-        within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole(
-          'button',
-          { name: 'Discard' },
-        ),
-      );
-    }
-
-    expect(resolve).toHaveBeenCalledTimes(confirm ? 2 : 1);
-    await act(async () => {
-      if (change === 'icon update') {
-        await plugins.load({ ...descriptor, iconUrl: '/acme.svg' });
-      } else if (change === 'replacement') {
-        await plugins.load({ ...descriptor, generation: 'second' });
-      } else {
-        plugins.unload(descriptor.id, 'uninstalled');
-      }
-
-      late.resolve(resolution(item));
-    });
-
-    if (change === 'icon update') {
-      expect(screen.getByRole('heading', { name: item.id })).toBeVisible();
-    } else {
-      const after = tabs.getSnapshot();
-      expect(after.tabs[after.active ?? '']?.location.route).toEqual(draft);
-      expect(screen.queryByRole('heading', { name: item.id })).not.toBeInTheDocument();
-    }
-  });
-
-  it.each(['unavailable', 'replaced', 'found with an incarnation it did not state'] as const)(
-    'keeps the draft when the resource is %s before confirmation',
-    async (change) => {
-      const item = hit('opaque-pick', 'valve');
-      const stated = resolution(item);
-      let answer: unknown =
-        change === 'found with an incarnation it did not state'
-          ? { ...stated, reference: { address: stated.reference.address } }
-          : stated;
-      const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => answer);
-      const { tabs } = mount({ search: async () => searchAnswer([item]), resolve }, false, [
-        nativeEntry,
-      ]);
-      const list = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };
-      act(() => {
-        const opened = tabs.open({ route: list }, { how: 'new' });
-        if (opened.status === 'done') {
-          tabs.setUnsaved(opened.id, true);
-        }
-      });
-      show();
       query('valve');
       await advance(40);
       enter();
-      await advance(0);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        if (change === 'icon update') {
+          await plugins.load({ ...descriptor, iconUrl: '/acme.svg' });
+        } else if (change === 'replacement') {
+          await plugins.load({ ...descriptor, generation: 'second' });
+        } else {
+          plugins.unload(descriptor.id, 'uninstalled');
+        }
 
-      answer =
-        change === 'unavailable'
-          ? undefined
-          : {
-              ...resolution(item),
-              reference: { ...resolution(item).reference, incarnation: 'incarnation-2' },
-            };
-      fireEvent.click(
-        within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole(
-          'button',
-          { name: 'Discard' },
-        ),
-      );
-      await advance(0);
-      expect(resolve).toHaveBeenCalledTimes(2);
-      const after = tabs.getSnapshot();
-      expect(after.tabs[after.active ?? '']).toMatchObject({
-        location: { route: list },
-        flags: { unsaved: true },
+        late.resolve(resolution(item));
       });
+
+      if (change === 'icon update') {
+        expect(screen.getByRole('heading', { name: item.id })).toBeVisible();
+        expect(
+          tabs.getSnapshot().order.map((id) => tabs.getSnapshot().tabs[id]?.flags.unsaved),
+        ).toContain(true);
+      } else {
+        const after = tabs.getSnapshot();
+        expect(after.tabs[after.active ?? '']?.location.route).toEqual(draft);
+        expect(screen.queryByRole('heading', { name: item.id })).not.toBeInTheDocument();
+      }
     },
   );
 });

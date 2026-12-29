@@ -69,7 +69,6 @@ export const flagsOf = (flags: Partial<Flags> = {}): Flags => {
   const keeping = flags.keeping === true;
   return Object.freeze({
     pinned: flags.pinned === true,
-    preview: flags.preview === true && flags.pinned !== true,
     unsaved: reported || holding || keeping,
     reported,
     holding,
@@ -120,6 +119,7 @@ export type TabInput = {
   readonly history?: History;
   readonly flags?: Partial<Flags>;
   readonly pageState?: Json;
+  readonly beside?: Tab['beside'];
   readonly reveal?: Reveal | undefined;
 };
 
@@ -138,6 +138,7 @@ export function makeTab(input: TabInput): Tab {
     flags: flagsOf(input.flags),
     pageState: input.pageState ?? null,
     moves: 0,
+    ...(input.beside === undefined ? {} : { beside: input.beside }),
     ...(input.reveal ? { reveal: input.reveal } : {}),
   });
 }
@@ -381,7 +382,7 @@ export function checkInvariants(state: TabsState): string[] {
 
 function checkTabs(state: TabsState, bad: string[]): void {
   let loose = false;
-  let previews = 0;
+  const besides: Tab[] = [];
   const singletons = new Set<string>();
   for (const id of state.order) {
     const tab = state.tabs[id];
@@ -398,10 +399,10 @@ function checkTabs(state: TabsState, bad: string[]): void {
     }
 
     loose ||= !tab.flags.pinned;
-    if (tab.flags.preview) {
-      previews += 1;
-      if (tab.flags.pinned) {
-        bad.push(`tab ${id} is pinned and a preview`);
+    if (tab.beside !== undefined) {
+      besides.push(tab);
+      if (tab.flags.pinned || tab.beside === id) {
+        bad.push(`tab ${id} is beside itself`);
       }
     }
 
@@ -442,7 +443,8 @@ function checkTabs(state: TabsState, bad: string[]): void {
     }
   }
 
-  if (previews > 1) {
-    bad.push(`${previews} preview tabs`);
+  const keys = besides.flatMap(({ beside }) => (beside === 'pins' ? [] : [beside]));
+  if (new Set(keys).size !== keys.length) {
+    bad.push('two tabs are beside the same one');
   }
 }

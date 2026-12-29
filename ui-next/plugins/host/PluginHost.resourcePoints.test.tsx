@@ -670,15 +670,7 @@ async function mount(
     tabs: {
       version: STATE_VERSION,
       active: 'T',
-      tabs: [
-        {
-          id: 'T',
-          pinned: false,
-          preview: false,
-          route: here,
-          history: { entries: [here], index: 0 },
-        },
-      ],
+      tabs: [{ id: 'T', pinned: false, route: here, history: { entries: [here], index: 0 } }],
     },
   });
   const session = openSession(memoryStorage(text).storage, text);

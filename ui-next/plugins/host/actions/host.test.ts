@@ -1307,6 +1307,9 @@ function applyWindow() {
           closed: (replaced) => {
             closed.push(replaced);
           },
+          kept: (active, plugin, connection) =>
+            tabs.getSnapshot().tabs[active.tabId]?.location === active.location &&
+            actions.connectionReady(plugin, connection),
           subscribe: (listener) => {
             const unsubscribe = [
               tabs.subscribe(listener),
@@ -1483,17 +1486,62 @@ it('refuses a page that is not on screen', async () => {
   expect(send.apply).not.toHaveBeenCalled();
 });
 
-it('denies an apply whose page moved before it was sent, and sends nothing', async () => {
-  for (const navigate of ['another tab', 'another record'] as const) {
-    const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
+it('finishes a save that was pressed when another tab comes on screen, before it is sent and after', async () => {
+  const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
+  const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
+  host.ready = ready;
+  host.answer = answered;
+  const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+  open('south');
+  readied();
+  await vi.waitFor(() => {
+    expect(sent).toHaveLength(1);
+  });
+  open('north');
+  answer({ status: 'ok', value: { kind: 'null' } });
+  await expect(outcome).resolves.toMatchObject({ status: 'ok' });
+  expect([closed, withdrawals]).toEqual([[], []]);
+});
+
+it.each([
+  ['another object', 'b', 'first', false],
+  ['another of its name', 'a', 'second', true],
+])(
+  'takes a save back when its page comes on screen again with %s',
+  async (_what, id, incarnation, replaced) => {
+    const { actions, open, record, apply, send, sent, host, closed, tabs } = applyWindow();
     const place = open('north');
     const slot = {};
     actions.publish(slot, place, { instance: record('a'), current: () => true });
     const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
     host.ready = ready;
     const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
-    if (navigate === 'another tab') {
-      open('south');
+    open('south');
+    tabs.activate(place.tabId);
+    actions.publish(slot, place, { instance: record(id, incarnation), current: () => true });
+    readied();
+    await expect(outcome).resolves.toMatchObject(
+      replaced ? { status: 'error', code: 'CONFLICT' } : { status: 'denied', withdrawn: true },
+    );
+    expect([sent, closed]).toEqual([[], [replaced]]);
+  },
+);
+
+it('denies an apply whose page moved before it was sent, and sends nothing', async () => {
+  for (const navigate of ['a closed tab', 'another record'] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals, closed, tabs } =
+      applyWindow();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { instance: record('a'), current: () => true });
+    const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
+    host.ready = ready;
+    const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+    if (navigate === 'a closed tab') {
+      tabs.close(place.tabId, { confirmed: true });
     } else {
       actions.publish(slot, place, { instance: record('b'), current: () => true });
     }
@@ -1524,7 +1572,8 @@ it("withdraws a sent apply when the page moves while the person is asked, and an
     [ok, false, ok],
     [failed, false, failed],
   ] as const) {
-    const { actions, open, record, apply, send, sent, host, withdrawals, closed } = applyWindow();
+    const { actions, open, record, apply, send, sent, host, withdrawals, closed, tabs } =
+      applyWindow();
     const place = open('north');
     actions.publish({}, place, { instance: record('a'), current: () => true });
     const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
@@ -1540,7 +1589,7 @@ it("withdraws a sent apply when the page moves while the person is asked, and an
     });
     const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
     await asked;
-    open('south');
+    tabs.close(place.tabId, { confirmed: true });
     // The window asks the host to withdraw what it has not been told yes to, naming the record, no document, and the nonce of this apply.
     expect(withdrawals).toEqual([
       {

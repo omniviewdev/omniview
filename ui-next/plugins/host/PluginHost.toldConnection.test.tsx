@@ -117,7 +117,7 @@ async function openAt(page: string, keys: readonly string[]) {
   };
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 2, active: 't', tabs: [{ id: 't', route, pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't', tabs: [{ id: 't', route, pinned: false }] },
     panel: { version: 1 },
   });
   const session = openSession(

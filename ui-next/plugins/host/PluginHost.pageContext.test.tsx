@@ -154,7 +154,6 @@ function restored(): LoadedSession | undefined {
           route: { plugin: 'acme', contribution: 'eager', params: { connection: 'north' } },
           key: 'acme:north:eager',
           pinned: false,
-          preview: false,
         },
       ],
     },

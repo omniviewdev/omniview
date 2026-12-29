@@ -293,6 +293,7 @@ import {
   type PageContextSource,
   type PageFacts,
 } from './context/context';
+import { pageAnswered, useDrawnAfterAnswer } from './pages/pageAnswers';
 import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pages/pageApply';
 import {
   createRowRecords,
@@ -377,16 +378,16 @@ import {
 import {
   createTabNavigation,
   useViewNavigation,
-  type AskDiscard,
   type OpenView,
   type TabNavigation,
 } from './window/useViewNavigation';
+import { sayNewTabs } from './window/tabsSaid';
 import { homePage } from './home/homePage';
 import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
 import { sourceGapOf } from './pages/sourceGap';
 import {
   HOME_PAGE_ID,
-  HOME_ROUTE,
+  allHostPages,
   hostPageOf,
   openHostPage,
   railBadgesOf,
@@ -400,6 +401,10 @@ import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';
 import { lazyPart, readAhead } from './pages/lazyPart';
 import { NoPages } from './pages/NoPages';
+import { newTabPage, StartContext } from './pages/NewTab';
+import { newTabPlace, newTabRoute } from './pages/newTabRoute';
+import { openNewTab } from './pages/openNewTab';
+import { pagesIn, seenIn, type StartPlace } from './pages/startPlace';
 import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
@@ -577,6 +582,7 @@ registerHostPage(pluginsPage);
 registerHostPage(homePage);
 registerHostPage(extensionsPage);
 registerHostPage(graphPage);
+registerHostPage(newTabPage);
 registerHostPage(credentialsPage);
 registerHostPage(dataSourcesPage);
 registerHostPage(resourceVisualsPage);
@@ -825,7 +831,6 @@ function makeConnections(
   tabs: TabsStore,
   plugins: PluginSource,
   viewBinding: (route: ExtensionViewRoute) => ExtensionBinding | undefined,
-  askDiscard: AskDiscard,
   notify: NoticesStore['notify'],
   say: (words: string) => void,
   panel: PanelStore,
@@ -869,7 +874,6 @@ function makeConnections(
       plugins,
       connections: store,
       viewBinding,
-      askDiscard,
       notify,
       say,
     }),
@@ -1397,6 +1401,9 @@ function createHost(
     lastPress,
     focused: () => document.hasFocus(),
   });
+  sayNewTabs(tabs, (words) => {
+    notices.announcer.polite.announce(words);
+  });
   const connections = makeConnections(
     connectionsApi,
     tabs,
@@ -1411,7 +1418,6 @@ function createHost(
         ? viewLeaf(authority, owner, route, mountNodes(route))?.binding
         : undefined;
     },
-    navigation.ask,
     (notice) => notices.store.notify(notice),
     (words) => {
       notices.announcer.polite.announce(words);
@@ -1522,15 +1528,6 @@ function createHost(
             void openReportWindow('bug');
           },
   });
-  const resourceRefused = (message: string): void => {
-    notices.store.notify({
-      severity: 'warning',
-      title: 'Could not open resource',
-      detail: message,
-      initiator: 'user',
-    });
-  };
-
   const ranking = observedRankingContext(pageContext);
   const resources =
     resourceSearch === undefined
@@ -1554,13 +1551,7 @@ function createHost(
               };
             },
           },
-          open: openObservedResource(
-            resourceSearch,
-            plugins,
-            tabs,
-            navigation.ask,
-            resourceRefused,
-          ),
+          open: openObservedResource(resourceSearch, plugins, tabs),
         };
   // A pasted identifier is read by the hub through the window's own reads of the history, and its rows open as a link to the resource does.
   const identifiers =
@@ -1571,13 +1562,7 @@ function createHost(
           offered: graph.offered,
           recorded: graph.recorded,
           active: ranking,
-          open: openResolvedResource(
-            resolveIdentifier,
-            plugins,
-            tabs,
-            navigation.ask,
-            resourceRefused,
-          ),
+          open: openResolvedResource(resolveIdentifier, plugins, tabs),
         };
   // The Terminal's screen reader choice is the window's: it comes back from the session as the person left it (off when the session says nothing), and the session saves it again. A command that ran long in a terminal that is not in front is
   // told to the window's notices (the tool's own rule); what a test gives as the options wins.
@@ -1875,6 +1860,7 @@ function createHost(
       },
       terminalAccessibleView: terminals.openAccessibleView,
       terminalPanes: true,
+      newTab: (after) => openNewTab(tabs, plugins, after),
       newTerminal: terminals.newSession.start,
       slots:
         authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce },
@@ -2335,19 +2321,24 @@ function useSomethingKept(
   return installed || (said?.phase === 'asked' ? undefined : (said?.home?.apps.length ?? 0) > 0);
 }
 
-/** Where a window is whose last page of a connection was closed at `left`: the plugin's first page there. `undefined` once the connection is not in the list any more, or its plugin does not run. */
+/** Where a window is that shows no page of a plugin: an empty tab, or a connection whose last page was closed (`left`). It is the plugin's first page there. `undefined` once the connection is not in the list any more, or its plugin does not run. */
 function emptiedIn(
   entries: readonly PluginEntry[],
   left: TabRoute | undefined,
   known: ConnectionsState | undefined,
 ): Route | undefined {
   const at = left && areaConnectionOf(entries, left);
-  const entry = entries.find((candidate) => candidate.id === at?.plugin);
-  if (at === undefined || entry?.phase !== 'ready') {
+  const plugin = at?.plugin ?? newTabPlace(left)?.plugin;
+  const entry = entries.find((candidate) => candidate.id === plugin);
+  if (plugin === undefined || entry?.phase !== 'ready') {
     return undefined;
   }
 
-  const { home, pages } = entry.contribution;
+  const { home, landing, pages } = entry.contribution;
+  if (at === undefined) {
+    return { plugin, contribution: landing ?? home, params: {} };
+  }
+
   const route = { plugin: at.plugin, contribution: home, params: { connection: at.key } };
   return resolveConnection(route, pages[home], known).kind === 'gone' ? undefined : route;
 }
@@ -3260,6 +3251,23 @@ function useDraftFlag(
       tabs.setUnsaved(tabId, unsaved);
     }
     // No cleanup: Activity hides effects but keeps the draft. Departure, owner retirement and error fallbacks clear lost drafts.
+  }, [tabs, tabId, location, unsaved]);
+  // A save that ends behind another tab takes the mark off there: only an insertion effect runs then, and it may write no store.
+  useDrawnAfterAnswer(tabId);
+  useInsertionEffect(() => {
+    if (unsaved !== false) {
+      return undefined;
+    }
+
+    let live = true;
+    queueMicrotask(() => {
+      if (live && tabs.getSnapshot().tabs[tabId]?.location === location) {
+        tabs.setUnsaved(tabId, false);
+      }
+    });
+    return () => {
+      live = false;
+    };
   }, [tabs, tabId, location, unsaved]);
 }
 
@@ -5381,7 +5389,7 @@ function useSidebarMenuNavigation(
 
         openView(
           found.target,
-          'here',
+          'smart',
           'sidebar',
           () => current() && destination(menu, connection)?.binding === found.binding,
           origin,
@@ -5473,13 +5481,13 @@ function useSidebarMenuNavigation(
         const asKeys =
           how.newTab === true
             ? 'new'
-            : dispositionOf(how.event, { platform: platformOf(navigator), plain: 'here' });
+            : dispositionOf(how.event, { platform: platformOf(navigator) });
         // A window that the app cannot open would be a press that does nothing: a new tab then.
         const disposition = asKeys === 'window' && tabs.windows === undefined ? 'new' : asKeys;
         const from = navigationOrigin(tabs.getSnapshot());
         // A link to the place the tab is at changes nothing, as a link of a page does: `openView` would take it for a person asking for the view anew.
         if (
-          disposition === 'here' &&
+          disposition === 'smart' &&
           from.location &&
           sameRoute(from.location.route, asked.route)
         ) {
@@ -5497,7 +5505,7 @@ function useSidebarMenuNavigation(
 
         openView(
           found.target,
-          'here',
+          'smart',
           'sidebar',
           () => current() && ownView(offer, connection)?.binding === found.binding,
           origin,
@@ -5742,6 +5750,9 @@ export function PluginHost({
           detail: takenBackSentence(replaced),
         });
       },
+      kept: (page, pluginID, connection) =>
+        tabs.getSnapshot().tabs[page.tabId]?.location === page.location &&
+        host.actions.connectionReady(pluginID, connection),
       subscribe: (listener) => {
         const stops = [
           tabs.subscribe(listener),
@@ -5763,6 +5774,7 @@ export function PluginHost({
     const shown: PageFrontWindow = {
       facts: () => host.pageContext.facts(),
       focused: () => document.visibilityState === 'visible' && document.hasFocus(),
+      kept: (page) => tabs.getSnapshot().tabs[page.tabId]?.location === page.location,
       subscribe: (listener) => {
         const stops = [tabs.subscribe(listener), plugins.subscribe(listener)];
         return () => {
@@ -5782,9 +5794,16 @@ export function PluginHost({
     () =>
       providePageRuns((pluginID, connection) => {
         const made = host.pageContext.facts();
-        return made?.route.plugin === pluginID && (made.connection.verified ?? '') === connection
-          ? host.navigation.writing(made.active.tabId)
-          : undefined;
+        if (made?.route.plugin !== pluginID || (made.connection.verified ?? '') !== connection) {
+          return undefined;
+        }
+
+        const { tabId } = made.active;
+        const landed = host.navigation.writing(tabId);
+        return () => {
+          landed();
+          pageAnswered(tabId);
+        };
       }),
     [host],
   );
@@ -5883,7 +5902,7 @@ export function PluginHost({
       // Takes the place of a link that waits: that one's origin is of no later wait.
       linkFrom.current = undefined;
       opened.publish('link', linkKey);
-      openView(link, 'here', 'link');
+      openView(link, 'smart', 'link');
       return;
     }
 
@@ -6097,11 +6116,12 @@ export function PluginHost({
   const { location, tabId: activeId, visit: activeVisit } = place;
   // With the last page of a connection closed the window is still there: its sidebar is that of the plugin's first page in it, with nothing marked, until a tab is shown.
   const left = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().left);
+  const vacant = left ?? (newTabPlace(location?.route) && location?.route);
   const emptied = useMemo(
-    () => emptiedIn(entries, left, knownConnections),
-    [entries, left, knownConnections],
+    () => emptiedIn(entries, vacant, knownConnections),
+    [entries, vacant, knownConnections],
   );
-  const route = location?.route ?? emptied;
+  const route = emptied ?? location?.route;
   const rail = railOf(entries);
   const failed = failedOf(entries);
 
@@ -6472,7 +6492,7 @@ export function PluginHost({
       const target = leafRoute(shown, extension, scope);
       openView(
         target,
-        dispositionOf(event, { platform, plain: 'here' }),
+        dispositionOf(event, { platform }),
         'sidebar',
         () => {
           if (
@@ -6588,19 +6608,8 @@ export function PluginHost({
     }
   };
 
-  // The page the app of the page on screen opens with, and Home where that is no app's, or one that failed.
   const newTab = (after?: TabId): void => {
-    const failed = entries.find((candidate) => candidate.id === route?.plugin)?.phase === 'failed';
-    const home =
-      route === undefined || failed ? undefined : host.contributions.home?.(route.plugin);
-    if (route === undefined || home === undefined) {
-      tabs.open({ route: HOME_ROUTE }, { how: 'new', after, source: 'new-tab' });
-      return;
-    }
-
-    whenListed(route.plugin, (follow) => {
-      tabs.open({ route: home }, { how: 'new', after, source: 'new-tab', follow });
-    });
+    openNewTab(tabs, plugins, after);
   };
 
   const open = (plugin: string): void => {
@@ -7006,19 +7015,49 @@ export function PluginHost({
     otherPanes,
   );
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
-  const emptiedArea = emptied && host.contributions.area?.(emptied);
-  const emptiedConnection = emptied && host.contributions.describeArea?.(emptied)?.connection;
+  const startsAt = vacant && (emptied ?? newTabRoute({}));
+  const startPlace = (at: Route): StartPlace => {
+    const face = host.contributions.describeArea?.(at);
+    const open = (to: TabRoute, event: ModifierEvent | undefined, source: string) => {
+      userTabs.open({ route: to }, { how: dispositionOf(event, { platform }), source });
+    };
+
+    return {
+      name: face?.name ?? 'Home',
+      connection: face?.connection,
+      pages:
+        emptied === undefined
+          ? allHostPages()
+              .filter((page) => page.empty !== true && page.unavailable?.() === undefined)
+              .map(({ id, title, icon }) => ({ id, label: title, icon }))
+          : [
+              ...pagesIn(mainNodes),
+              ...pagesIn((mount.listed?.leaves ?? []).map(({ node }) => node)),
+              ...panes.flatMap((pane) => pagesIn(pane.nodes, pane.id)),
+            ],
+      seen: seenIn(tabs.getSnapshot(), host.contributions, at),
+      onPage: ({ id, pane }, event) => {
+        if (emptied === undefined) {
+          open({ plugin: HOST_PLUGIN, contribution: id, params: {} }, event, 'home');
+        } else {
+          choose(id, event, pane);
+        }
+      },
+      onSeen: (to, event) => {
+        open(to, event, 'link');
+      },
+      onSearch: (query) => {
+        host.palette.store.open({ ...host.palette.opening(), query });
+      },
+    };
+  };
+
+  const start = startsAt && startPlace(startsAt);
+  const emptiedArea = left && emptied && host.contributions.area?.(emptied);
   const noPages =
-    emptied === undefined || emptiedArea === undefined || emptiedConnection === undefined
+    left === undefined || start === undefined || emptiedArea === undefined
       ? undefined
-      : {
-          tabs: userTabs,
-          area: emptiedArea,
-          connection: emptiedConnection,
-          onOpen: () => {
-            userTabs.open({ route: emptied }, { source: 'home' });
-          },
-        };
+      : { tabs: userTabs, start, area: emptiedArea };
   const registration = registrationOf({
     entries,
     emptied: emptied !== undefined,
@@ -7157,81 +7196,85 @@ export function PluginHost({
             around={around}
             pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
             renderPage={(tab: PageTab) => (
-              <DraftPlace value={draftPlaceOf(tab)}>
-                <RouteTile
-                  store={host.connections?.store}
-                  frames={frames}
-                  route={tab.location.route}
-                  entries={entries}
-                  plugin={tab.location.route.plugin}
-                  face={
-                    tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location
-                      ? tabs.selectors.face(tabs.getSnapshot(), tab.id)
-                      : undefined
-                  }
-                >
-                  {tab.location.route.kind === 'extension-view' ? (
-                    // A view behind another tab stays, with no lease and no demand: what it drew comes back with its tab (`ExtensionView`).
-                    <MountedLocation
-                      key={selection}
-                      route={tab.location.route}
-                      entry={entries.find((entry) => entry.id === tab.location.route.plugin)}
-                      tabId={tab.id}
-                      host={host}
-                      inventory={inventory}
-                      pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-                      onRetry={onRetry}
-                      onRetryInventory={onRetryInventory}
-                    />
-                  ) : (
-                    // An edit of the page's object is held above every state of the page.
-                    <ExternalOpenContext.Provider value={host.external}>
-                      <FolderPickerContext.Provider value={host.folders}>
-                        <PageStopsContext.Provider value={host.pageStops}>
-                          <ObjectEditorHold
-                            tab={{ store: userTabs, id: tab.id, location: tab.location }}
-                          >
-                            <HostPage
-                              entries={entries}
-                              route={tab.location.route}
-                              tabId={tab.id}
-                              location={tab.location}
-                              pluginName={
-                                tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''
-                              }
-                              frames={frames}
-                              names={names}
-                              tabs={userTabs}
-                              platform={platform}
-                              inventory={inventory}
-                              onRetry={onRetry}
-                              onRetryInventory={onRetryInventory}
-                              panelHosts={panelHosts}
-                              graphs={host.graphs}
-                              connectionsHosts={host.connectionsHosts}
-                              connections={hostConnections}
-                              openPlugin={openPlugin}
-                              addPlugin={noPlugin ? browsePlugins : undefined}
-                              canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                              source={plugins}
-                              slots={host.slots}
-                              settings={host.settings}
-                              inspectors={host.inspectors}
-                              selection={host.scopes?.selection}
-                              deletes={host.deletes}
-                              actions={host.actions}
-                              activity={host.feed}
-                              operations={host.operationsPage}
-                              intent={host.warmup.intent}
-                              findings={host.findings}
-                            />
-                          </ObjectEditorHold>
-                        </PageStopsContext.Provider>
-                      </FolderPickerContext.Provider>
-                    </ExternalOpenContext.Provider>
-                  )}
-                </RouteTile>
-              </DraftPlace>
+              <StartContext value={start}>
+                <DraftPlace value={draftPlaceOf(tab)}>
+                  <RouteTile
+                    store={host.connections?.store}
+                    frames={frames}
+                    route={tab.location.route}
+                    entries={entries}
+                    plugin={tab.location.route.plugin}
+                    face={
+                      tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location
+                        ? tabs.selectors.face(tabs.getSnapshot(), tab.id)
+                        : undefined
+                    }
+                  >
+                    {tab.location.route.kind === 'extension-view' ? (
+                      // A view behind another tab stays, with no lease and no demand: what it drew comes back with its tab (`ExtensionView`).
+                      <MountedLocation
+                        key={selection}
+                        route={tab.location.route}
+                        entry={entries.find((entry) => entry.id === tab.location.route.plugin)}
+                        tabId={tab.id}
+                        host={host}
+                        inventory={inventory}
+                        pluginName={
+                          tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''
+                        }
+                        onRetry={onRetry}
+                        onRetryInventory={onRetryInventory}
+                      />
+                    ) : (
+                      // An edit of the page's object is held above every state of the page.
+                      <ExternalOpenContext.Provider value={host.external}>
+                        <FolderPickerContext.Provider value={host.folders}>
+                          <PageStopsContext.Provider value={host.pageStops}>
+                            <ObjectEditorHold
+                              tab={{ store: userTabs, id: tab.id, location: tab.location }}
+                            >
+                              <HostPage
+                                entries={entries}
+                                route={tab.location.route}
+                                tabId={tab.id}
+                                location={tab.location}
+                                pluginName={
+                                  tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''
+                                }
+                                frames={frames}
+                                names={names}
+                                tabs={userTabs}
+                                platform={platform}
+                                inventory={inventory}
+                                onRetry={onRetry}
+                                onRetryInventory={onRetryInventory}
+                                panelHosts={panelHosts}
+                                graphs={host.graphs}
+                                connectionsHosts={host.connectionsHosts}
+                                connections={hostConnections}
+                                openPlugin={openPlugin}
+                                addPlugin={noPlugin ? browsePlugins : undefined}
+                                canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                                source={plugins}
+                                slots={host.slots}
+                                settings={host.settings}
+                                inspectors={host.inspectors}
+                                selection={host.scopes?.selection}
+                                deletes={host.deletes}
+                                actions={host.actions}
+                                activity={host.feed}
+                                operations={host.operationsPage}
+                                intent={host.warmup.intent}
+                                findings={host.findings}
+                              />
+                            </ObjectEditorHold>
+                          </PageStopsContext.Provider>
+                        </FolderPickerContext.Provider>
+                      </ExternalOpenContext.Provider>
+                    )}
+                  </RouteTile>
+                </DraftPlace>
+              </StartContext>
             )}
             empty={
               <PageTileProvider tile={emptyTileOf(entries, coming)}>

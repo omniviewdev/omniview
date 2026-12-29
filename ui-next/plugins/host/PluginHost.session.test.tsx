@@ -59,7 +59,6 @@ const savedTab = (
   key: `${plugin}:${page}`,
   face: face(title, pluginName),
   pinned: false,
-  preview: false,
   history: { entries: [{ plugin, contribution: page, params: {} }], index: 0 },
 });
 const savedWindow = (
@@ -494,11 +493,16 @@ describe('saving the window', () => {
 
     const saved = lastWrite(memory);
     expect(
-      saved.tabs.tabs.map((tab) => [tab.route.plugin, tab.route.contribution, tab.face.title]),
+      saved.tabs.tabs.map((tab) => [
+        tab.route.plugin,
+        tab.route.contribution,
+        (tab.face as { readonly title: string } | undefined)?.title,
+      ]),
     ).toEqual([
       ['gone', 'items', 'Items'],
       ['acme', 'widgets', 'Widgets'],
-      ['acme', 'widgets', 'Widgets'],
+      // The empty tab, as an older build is to draw it.
+      ['host', 'home', undefined],
     ]);
   });
 });

@@ -200,7 +200,7 @@ describe('a ready plugin', () => {
     expect(screen.getByRole('treeitem', { name: 'Widgets', selected: true })).toBeInTheDocument();
   });
 
-  it("opens the plugin's home for a link that names only the plugin, and opens the next distinct link through smart open: in the tab on screen, the same plugin and scope", () => {
+  it("opens the plugin's home for a link that names only the plugin, and opens the next distinct links in that tab, which waits for a connection until one names it", () => {
     const { again } = mount([ready()], { link: link('acme') });
     expect(faces()).toEqual(['Widgets']);
 
@@ -209,7 +209,7 @@ describe('a ready plugin', () => {
     expect(screen.getByRole('treeitem', { name: 'Gadgets', selected: true })).toBeInTheDocument();
 
     again({ link: link('acme', 'gadgets', 'north') });
-    expect(faces()).toHaveLength(2);
+    expect(faces()).toHaveLength(1);
     expect(selectedTab()).toHaveAccessibleName(/Gadgets.*north/);
   });
 
@@ -409,7 +409,7 @@ describe('the sidebar opens pages through the tab model', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the tab that already holds the page of the entry, and makes no new one', async () => {
+  it('opens the page of the entry in the tab on screen, whatever other tab holds it', async () => {
     const { user } = mount();
     fireEvent.click(entry('Gadgets'), { ctrlKey: true });
     expect(faces()).toEqual(['Widgets', 'Gadgets']);
@@ -417,8 +417,8 @@ describe('the sidebar opens pages through the tab model', () => {
 
     await user.click(entry('Gadgets'));
 
-    expect(faces()).toEqual(['Widgets', 'Gadgets']);
-    expect(selectedTab()).toHaveTextContent('Gadgets');
+    expect(faces()).toEqual(['Gadgets', 'Gadgets']);
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('treeitem', { name: 'Gadgets', selected: true })).toBeInTheDocument();
   });
 
@@ -442,14 +442,19 @@ describe('the sidebar opens pages through the tab model', () => {
     expect(selectedTab()).toHaveTextContent('Widgets');
   });
 
-  it("opens a second tab at the plugin's home from the new-tab control, and shows it", async () => {
+  it('opens an empty tab from the new-tab control, once, and the next page in it', async () => {
     const { user } = mount();
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
 
-    expect(tabs()).toHaveLength(2);
-    expect(faces().every((face) => face?.startsWith('Widgets'))).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'New tab' }));
+    expect(faces()).toEqual(['Widgets', 'New tab']);
     expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('treeitem', { selected: true })).toBeNull();
+
+    await user.click(entry('Gadgets'));
+    expect(faces()).toEqual(['Widgets', 'Gadgets']);
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it("follows the tab on screen in the status bar's path, and in the sidebar's current entry", async () => {
@@ -465,11 +470,11 @@ describe('the sidebar opens pages through the tab model', () => {
     expect(crumbs().at(-1)).toBe('Gadgets');
   });
 
-  it('opens Home from the new-tab control while the plugins load: there is no page to take an app from', async () => {
+  it('opens an empty tab of the window from the new-tab control while the plugins load', async () => {
     const { user } = mount([loading()], { session: undefined });
     await user.click(screen.getByRole('button', { name: 'New tab' }));
 
-    expect(faces()).toEqual(['Home']);
+    expect(faces()).toEqual(['New tab']);
   });
 });
 
@@ -556,7 +561,7 @@ describe('pages stay alive behind the strip', () => {
     expect(screen.getByText('instance 1 count 1')).toBeInTheDocument();
 
     for (let index = 0; index < 5; index += 1) {
-      await user.click(screen.getByRole('button', { name: 'New tab' }));
+      fireEvent.click(entry('Widgets'), { ctrlKey: true, shiftKey: true });
     }
 
     expect(tabs()).toHaveLength(6);

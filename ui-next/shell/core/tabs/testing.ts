@@ -119,6 +119,7 @@ const stack: FixturePlugin = {
       path: ['Stack', ...(connection ? [connection] : []), 'Services', ...(isObject ? [name] : [])],
       facets: isObject ? [group, connection] : [connection],
       key: `${route.contribution}|${group}|${name}`,
+      empty: route.contribution === 'new',
     };
   },
   complete: (route, from) => {
@@ -391,8 +392,6 @@ export function pageTabOf(h: { readonly state: () => TabsState }, id: TabId): Pa
 export type Harness = {
   readonly store: TabsStore;
   readonly world: World;
-  /** The settings the store reads: a test changes them in place. */
-  readonly preferences: { openResults: 'smart' | 'new-tab' | 'current-tab'; reusePreview: boolean };
   readonly state: () => TabsState;
   /** The strip, as tab ids. */
   readonly ids: () => readonly TabId[];
@@ -416,27 +415,26 @@ export function boot(
     readonly initial?: TabsState;
     readonly world?: World;
     readonly samePage?: TabsStoreOptions['samePage'];
+    readonly keepsPage?: TabsStoreOptions['keepsPage'];
   } = {},
 ): Harness {
   const world = options.world ?? makeWorld();
   world.setHome(options.home ?? true);
-  const preferences: Harness['preferences'] = { openResults: 'smart', reusePreview: true };
   let counter = 0;
   const errors: Harness['errors'] = [];
   const store = createTabsStore({
     contributions: world.contributions,
-    preferences: () => preferences,
     newId: () => `t${++counter}`,
     onError: (error, where) => errors.push({ error, where }),
     ...(options.keepAlive ? { keepAlive: options.keepAlive } : {}),
     ...(options.initial ? { initial: options.initial } : {}),
-    ...(options.samePage ? { samePage: options.samePage } : {}),
+    samePage: options.samePage,
+    keepsPage: options.keepsPage,
   });
   const state = () => store.getSnapshot();
   return {
     store,
     world,
-    preferences,
     state,
     errors,
     ids: () => state().order,

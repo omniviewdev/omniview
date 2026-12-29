@@ -1,11 +1,11 @@
-import { withinArea } from './area';
+import { areaOfTab, withinArea } from './area';
 import { isPlainObject } from './json';
 import { clip, savedFace, keepSaid, keyOf } from './face';
 import { normaliseKeepAlive } from './keepAlive';
 import { guardContributions, logError, type ErrorHook, type Plugins } from './plugins';
 import { repairHistory, windowHistory } from './resolve';
 import { normaliseTabRoute, sameRoute } from './route';
-import { changeTab, flagsOf, makeTab } from './state';
+import { changeTab, makeTab } from './state';
 import {
   LIMITS,
   STATE_VERSION,
@@ -145,7 +145,7 @@ function historyBeside(history: unknown): unknown {
 }
 
 /** What the session saves: the order of use, the tab on screen, and the tabs in strip order, each with its route, flags and a window of its history. No page state, and nothing that means "now". */
-export function serialise(state: TabsState): PersistedTabs {
+export function serialise(state: TabsState, plugins?: Pick<Plugins, 'afterLast'>): PersistedTabs {
   const tabs: PersistedTab[] = [];
   for (const id of state.order) {
     const tab = state.tabs[id];
@@ -166,13 +166,29 @@ export function serialise(state: TabsState): PersistedTabs {
             params: entries.map((entry) => paramsOf(entry) ?? null),
           }
         : { entries, index };
+      // An empty tab is Home to a build that knows none.
+      const home =
+        tab.face.empty === true && route.kind === undefined
+          ? plugins?.afterLast({ ...route, params: {} })
+          : undefined;
+      if (home && route.kind === undefined) {
+        tabs.push({
+          id,
+          route: home,
+          empty: route,
+          pinned: tab.flags.pinned,
+          history: { entries: [home], index: 0 },
+        });
+        continue;
+      }
+
       tabs.push({
         id,
         route: bare(route),
         ...(params === undefined ? {} : { params }),
         ...presentation,
         pinned: tab.flags.pinned,
-        preview: tab.flags.preview,
+        ...(tab.beside === 'pins' ? { beside: 'pins' as const } : {}),
         history,
       });
     }
@@ -209,7 +225,7 @@ export type RestoreResult =
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 /**
- * Reads a saved session back into a state. A tab that cannot be read is dropped alone; the pinned zone is put first, one preview is kept, one tab per singleton page is kept, and
+ * Reads a saved session back into a state. A tab that cannot be read is dropped alone; the pinned zone is put first, one tab beside the pins of an area and one tab per singleton page is kept, and
  * the tab on screen is found again. A tab's face is described again by its plugin; when the plugin says nothing yet (it has not loaded) the face it was saved with is kept, so
  * the strip draws the tab as the user left it. Only the tab on screen is mounted: a restored tab has no page until it is shown (ch16 S32).
  */
@@ -238,7 +254,7 @@ export function restoreTabs(raw: unknown, options: RestoreOptions): RestoreResul
     }
   });
 
-  const kept = settle(read, problems);
+  const kept = settle(read, plugins, problems);
   const left = migrated.value.active === null ? leftOf(migrated.value.left, plugins) : undefined;
   if (kept.length === 0 && (left === undefined || tabs.length > 0)) {
     return { ok: false, reason: 'empty', detail: 'no saved tab could be read' };
@@ -291,8 +307,8 @@ function leftOf(saved: unknown, plugins: Plugins): TabRoute | undefined {
   return back === false ? undefined : back;
 }
 
-/** The pinned zone first, one preview, one tab per singleton page: the rules a sound strip keeps, applied to what was read. */
-function settle(read: readonly Tab[], problems: string[]): Tab[] {
+/** The pinned zone first, one tab beside the pins of an area, one tab per singleton page: the rules a sound strip keeps, applied to what was read. */
+function settle(read: readonly Tab[], plugins: Plugins, problems: string[]): Tab[] {
   const ordered = [
     ...read.filter((tab) => tab.flags.pinned),
     ...read.filter((tab) => !tab.flags.pinned),
@@ -302,7 +318,7 @@ function settle(read: readonly Tab[], problems: string[]): Tab[] {
   }
 
   const singletons = new Set<string>();
-  let preview = false;
+  const besides = new Set<string | undefined>();
   const kept: Tab[] = [];
   for (const tab of ordered) {
     if (tab.face.singleton) {
@@ -314,13 +330,17 @@ function settle(read: readonly Tab[], problems: string[]): Tab[] {
       singletons.add(tab.location.key);
     }
 
-    if (tab.flags.preview && preview) {
-      problems.push('there was more than one preview tab');
-      kept.push(changeTab(tab, { flags: flagsOf({ ...tab.flags, preview: false }) }));
-      continue;
+    if (tab.beside !== undefined) {
+      const area = areaOfTab(plugins, tab);
+      if (tab.flags.pinned || besides.has(area)) {
+        problems.push('there was more than one tab beside the pins');
+        kept.push(changeTab(tab, { beside: undefined }));
+        continue;
+      }
+
+      besides.add(area);
     }
 
-    preview ||= tab.flags.preview;
     kept.push(tab);
   }
 
@@ -338,7 +358,8 @@ export function readTab(
   }
 
   const id = text(entry.id);
-  const saved = normaliseTabRoute(beside(entry.route, entry.params));
+  const empty = normaliseTabRoute(entry.empty);
+  const saved = empty ?? normaliseTabRoute(beside(entry.route, entry.params));
   if (id === '' || !saved) {
     note('has no id or no valid route');
     return undefined;
@@ -367,7 +388,7 @@ export function readTab(
   const history = withinArea(
     plugins,
     repairHistory(
-      historyBeside(entry.history),
+      empty === undefined ? historyBeside(entry.history) : undefined,
       route,
       (other) => plugins.restore(other),
       LIMITS.persistedHistory,
@@ -384,7 +405,8 @@ export function readTab(
     face,
     history,
     said: words,
-    flags: { pinned: entry.pinned === true, preview: entry.preview === true },
+    flags: { pinned: entry.pinned === true },
+    ...(entry.beside === 'pins' ? { beside: 'pins' } : {}),
   });
 }
 

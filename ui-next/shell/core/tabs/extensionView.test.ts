@@ -9,7 +9,6 @@ import {
   normaliseTabRoute,
   restoreTabs,
   sameRoute,
-  serialise,
   STATE_VERSION,
   type Contributions,
   type Description,
@@ -18,6 +17,7 @@ import {
   type Route,
   type TabsStore,
 } from './index';
+import { serialise } from './persist';
 import { reroute } from './reroute';
 import { doneId } from './testing';
 
@@ -315,7 +315,7 @@ describe('the host-only mounted location', () => {
     });
     tabs.back(id);
     const second = { ...view, offer: 'peer/another' };
-    tabs.open({ route: second }, { how: 'here', origin: navigationOrigin(tabs.getSnapshot()) });
+    tabs.open({ route: second }, { origin: navigationOrigin(tabs.getSnapshot()) });
     expect(tab(tabs, id).history.entries).toEqual([list, detail, second]);
     expect(tabs.canForward(id)).toBe(false);
     expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
@@ -324,7 +324,7 @@ describe('the host-only mounted location', () => {
   it('creates only a destination when empty; explicit new/background are not deduplicated and scope change alone may reuse', () => {
     const { tabs } = fixture();
     const first = doneId(
-      tabs.open({ route: view }, { how: 'here', origin: navigationOrigin(tabs.getSnapshot()) }),
+      tabs.open({ route: view }, { origin: navigationOrigin(tabs.getSnapshot()) }),
     );
     const same = doneId(tabs.open({ route: view }, { how: 'new' }));
     const east = { ...view, connection: 'east' };
@@ -375,28 +375,16 @@ describe('the host-only mounted location', () => {
     );
   });
 
-  it('keeps a dirty source unchanged until its still-current press is confirmed', () => {
+  it('keeps a dirty source with its page, and opens the view beside it', () => {
     const { tabs } = fixture();
     const id = doneId(tabs.open({ route: detail }));
     tabs.setUnsaved(id, true);
-    const source = tabs.getSnapshot();
-    const origin = navigationOrigin(source);
-    expect(tabs.navigate(id, { route: view }, { origin })).toEqual({
-      status: 'confirm',
-      action: 'navigate',
-      tabs: [id],
-    });
-    expect(tabs.getSnapshot()).toBe(source);
-    // Unrelated background work is not a different initiating visit.
-    tabs.open({ route: peerPage }, { how: 'background' });
-    expect(tabs.navigate(id, { route: view }, { origin, confirmed: true })).toEqual({
-      status: 'done',
-      id,
-    });
-    expect(tab(tabs, id)).toMatchObject({
-      history: { entries: [detail, view], index: 1 },
-      flags: { unsaved: false },
-    });
+    const source = tab(tabs, id);
+    const origin = navigationOrigin(tabs.getSnapshot());
+    const beside = doneId(tabs.navigate(id, { route: view }, { origin }));
+    expect(beside).not.toBe(id);
+    expect(tab(tabs, id)).toBe(source);
+    expect(tab(tabs, beside)).toMatchObject({ history: { entries: [view], index: 0 }, beside: id });
   });
 
   it.each([
@@ -406,21 +394,19 @@ describe('the host-only mounted location', () => {
     'traverse away and back',
     'reload',
     'close and reopen',
-  ] as const)('rejects a delayed confirmation after %s', (change) => {
+  ] as const)('refuses an open that was asked for before %s', (change) => {
     const { tabs, describeView } = fixture();
     const id = doneId(tabs.open({ route: detail }));
     tabs.setUnsaved(id, true);
     const origin = navigationOrigin(tabs.getSnapshot());
-    expect(tabs.open({ route: view }, { how: 'here', origin })).toMatchObject({
-      status: 'confirm',
-    });
     if (change === 'other tab' || change === 'switch away and back') {
       tabs.open({ route: peerPage }, { how: 'new' });
       if (change === 'switch away and back') {
         tabs.activate(id);
       }
     } else if (change === 'different location' || change === 'traverse away and back') {
-      tabs.navigate(id, { route: list }, { confirmed: true });
+      tabs.setUnsaved(id, false);
+      tabs.navigate(id, { route: list });
       if (change === 'traverse away and back') {
         tabs.back(id);
       }
@@ -433,10 +419,10 @@ describe('the host-only mounted location', () => {
 
     const current = tabs.getSnapshot();
     describeView.mockClear();
-    const guard = { origin, confirmed: true };
+    const guard = { origin };
     for (const result of [
       tabs.navigate(id, { route: view }, guard),
-      tabs.open({ route: view }, { how: 'here', ...guard }),
+      tabs.open({ route: view }, guard),
       tabs.forward(id, guard),
     ]) {
       expect(result).toMatchObject({ status: 'refused', reason: 'stale' });
@@ -469,7 +455,6 @@ describe('the host-only mounted location', () => {
       id,
       route: view,
       pinned: false,
-      preview: false,
       history: { entries: [view], index: 0 },
     });
     describeView.mockReturnValue(undefined);

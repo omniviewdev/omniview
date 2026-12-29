@@ -379,30 +379,12 @@ describe('the guard for unsaved changes (ch16 S27)', () => {
     sound(h);
   });
 
-  it('guards leaving the page: in-place navigation, Back and Reload, and clears the flag once discarded', () => {
+  it('guards a reload, and clears the flag once discarded', () => {
     const h = boot({ home: false });
     const b = h.open(cloudPage('instances'));
     h.store.navigate(b, cloudPage('buckets'));
     h.store.setUnsaved(b, true);
 
-    expect(h.store.open(cloudPage('objects'), { how: 'here' })).toEqual({
-      status: 'confirm',
-      action: 'navigate',
-      tabs: [b],
-    });
-    expect(h.store.open(cloudPage('objects'), { how: 'here', confirmed: true })).toMatchObject({
-      status: 'done',
-      id: b,
-      change: 'navigated',
-    });
-    expect(tab(h, b).face.title).toBe('Objects');
-    expect(tab(h, b).flags.unsaved).toBe(false);
-
-    h.store.setUnsaved(b, true);
-    expect(h.store.back(b)).toEqual({ status: 'confirm', action: 'navigate', tabs: [b] });
-    expect(h.store.back(b, { confirmed: true })).toMatchObject({ status: 'done' });
-
-    h.store.setUnsaved(b, true);
     expect(h.store.reload(b)).toEqual({ status: 'confirm', action: 'reload', tabs: [b] });
     expect(h.store.reload(b, { confirmed: true })).toMatchObject({ status: 'done' });
     expect(tab(h, b).flags.unsaved).toBe(false);

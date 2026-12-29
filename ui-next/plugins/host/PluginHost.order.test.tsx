@@ -199,13 +199,7 @@ function Screen({
 function savedTabs(...plugins: readonly string[]): LoadedSession {
   const tabs = plugins.map((plugin, index) => {
     const route = { plugin, contribution: 'items', params: {} };
-    return {
-      id: `saved-${String(index)}`,
-      route,
-      key: `${plugin}:items`,
-      pinned: false,
-      preview: false,
-    };
+    return { id: `saved-${String(index)}`, route, key: `${plugin}:items`, pinned: false };
   });
   const text = JSON.stringify({
     version: SESSION_VERSION,

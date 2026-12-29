@@ -48,7 +48,7 @@ export type Restored = {
 };
 
 export type AttachOptions = {
-  readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
+  readonly tabs: Pick<TabsStore, 'serialise' | 'subscribe'>;
   readonly panel: Pick<PanelStore, 'getSnapshot' | 'subscribe'>;
   /** Whether the Terminal tool exposes its output to a screen reader: the host's choice, saved with the rest. */
   readonly terminalScreenReader: FlagSource;
@@ -253,7 +253,7 @@ export function openSession(
       const writer = createWriter(storage, log, ready);
       const store = {
         getSnapshot: () => ({
-          tabs: tabs.getSnapshot(),
+          tabs,
           panel: panel.getSnapshot(),
           terminalScreenReader: terminalScreenReader.getSnapshot(),
         }),

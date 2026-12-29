@@ -118,7 +118,24 @@ function useTabDraft(tab: EditorTab | undefined, unsaved: boolean): void {
       outlives();
     };
   }, [tabs, tabId, unsaved, mark]);
-  // The first mark, and taking it back, draw the strip again, which an insertion effect may not do.
+  // Behind another tab, too, where a save may end: after the commit, for it draws the strip again, and not once the draft holds a change again.
+  useInsertionEffect(() => {
+    if (unsaved || !marked.current || tabs === undefined || tabId === undefined) {
+      return undefined;
+    }
+
+    let live = true;
+    queueMicrotask(() => {
+      if (live && marked.current) {
+        marked.current = false;
+        tabs.setUnsaved(tabId, false);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [tabs, tabId, unsaved]);
+  // On screen it is marked and taken back at once.
   useLayoutEffect(() => {
     if (unsaved) {
       marked.current = true;

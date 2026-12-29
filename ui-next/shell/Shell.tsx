@@ -16,6 +16,7 @@ import { Palette } from './palette/Palette';
 import { Panel } from './panel/Panel';
 import { PanelProvider } from './panel/context';
 import type { PanelBindings } from './panel/host';
+import { TERMINAL_TOOL_ID } from './panel/terminal/tool';
 import { usePanelChords } from './panel/usePanelChords';
 import { Rail } from './Rail';
 import type { ShellRegistration } from './registration';
@@ -219,8 +220,8 @@ export function Shell({
   const room = useInspectorRoom(inspector);
   const drawn = room ? inspector : undefined;
   useRegionKeys(root, drawn?.onClose);
-  usePanelChords(panel?.store);
-  useTabChords(tabs, panel?.store);
+  usePanelChords(panel?.store, panel?.newSessionOf(TERMINAL_TOOL_ID)?.start);
+  useTabChords(tabs, panel?.store, onNewTab);
 
   const hasRail = (rail !== undefined && rail.entries.length > 0) || pending || held;
   const hasSidebar = sidebar !== undefined || pending;

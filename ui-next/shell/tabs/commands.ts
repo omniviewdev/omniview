@@ -79,6 +79,7 @@ export const TAB_MENU_GROUPS = [
 
 /** What the palette lists, in order: the same rows, and the two that move the focus between tabs. */
 export const TAB_PALETTE_COMMANDS = [
+  'new',
   'close',
   'close-others',
   'close-right',
@@ -94,6 +95,7 @@ export const TAB_PALETTE_COMMANDS = [
 ] as const;
 
 export type TabCommandId =
+  | 'new'
   | 'new-right'
   | 'duplicate'
   | 'pin'
@@ -115,8 +117,9 @@ export function tabCommands(
   { tabs, platform, native, onNewTab, keymap = defaultKeymap(platform, native) }: Deps,
   id: TabId | null,
 ): Record<TabCommandId, TabCommand> {
-  const shortcutOf = (command: 'close' | 'reopen' | 'next' | 'previous'): string | undefined =>
-    shortcutText(keymap, `host.tab.${command}`, platform, native);
+  const shortcutOf = (
+    command: 'new' | 'close' | 'reopen' | 'next' | 'previous',
+  ): string | undefined => shortcutText(keymap, `host.tab.${command}`, platform, native);
 
   const state = tabs.getSnapshot();
   const tab = id === null ? undefined : state.tabs[id];
@@ -149,14 +152,25 @@ export function tabCommands(
   };
   const reopen = tabs.canReopen();
   const others = state.order.length > 1 ? undefined : 'There is no other tab.';
+  const noNew = onNewTab === undefined ? 'This window has no new tab' : undefined;
   const { windows } = tabs;
   const elsewhere = windows?.others() ?? [];
   const moveUnavailable = tab === undefined ? NO_TAB : windows?.moveUnavailable(tab.id);
   return {
+    new: {
+      title: 'New tab',
+      icon: 'plus',
+      shortcut: shortcutOf('new'),
+      unavailable: noNew,
+      run: () => {
+        onNewTab?.();
+        return { status: 'done' };
+      },
+    },
     'new-right': {
       title: 'New tab to the right',
       icon: 'plus',
-      unavailable: none ?? (onNewTab === undefined ? 'This window has no new tab' : undefined),
+      unavailable: none ?? noNew,
       run: () => {
         onNewTab?.(id ?? undefined);
         return { status: 'done' };

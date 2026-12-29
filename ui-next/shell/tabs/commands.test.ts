@@ -23,6 +23,7 @@ describe('why a command cannot run', () => {
     const { ids, reasons } = world(1);
 
     expect(reasons(ids[0] ?? null)).toEqual({
+      new: 'This window has no new tab',
       'new-right': 'This window has no new tab',
       'close-others': 'There are no other tabs',
       'close-right': 'There are no tabs to the right',

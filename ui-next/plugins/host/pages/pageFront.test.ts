@@ -31,10 +31,12 @@ const facts = (
 function setup() {
   let now = facts('acme', 'one');
   let focused = true;
+  let kept = false;
   const askPage = vi.fn<PageFrontWindow['askPage']>(async () => true);
   const shown: PageFrontWindow = {
     facts: () => now,
     focused: () => focused,
+    kept: () => kept,
     subscribe: () => () => undefined,
     askPage,
   };
@@ -43,6 +45,9 @@ function setup() {
   return {
     front,
     askPage,
+    keep: () => {
+      kept = true;
+    },
     go: (next: PageFacts) => {
       now = next;
     },
@@ -66,6 +71,16 @@ describe('a page in front', () => {
     const { front, go } = setup();
     go(facts('acme', 'two', 1, 'south'));
     expect(front()).toBeUndefined();
+  });
+
+  it('stands behind another tab too, while its own tab stays at the page', async () => {
+    const { front, askPage, go, keep } = setup();
+    await front()!(question);
+    keep();
+    go(facts('acme', 'two'));
+    expect(askPage.mock.calls[0][2].stands()).toBe(true);
+    go(facts('acme', 'one', 1, 'north', 'other'));
+    expect(askPage.mock.calls[0][2].stands()).toBe(false);
   });
 
   it('asks over what the request names, and stands while that page does', async () => {

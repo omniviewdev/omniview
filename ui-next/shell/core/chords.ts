@@ -268,7 +268,7 @@ const MAC_PANE_KEYS = {
   H: true,
 };
 
-/** The SDK's `reservedHostChord`, written for one platform's physical modifiers. */
+/** The SDK's `reservedHostChord`, written for one platform's physical modifiers, and New tab (`Mod+T`), which the SDK's list does not hold. */
 function hostPhysicalChord(modifiers: number, key: string): boolean {
   switch (modifiers) {
     case 0:
@@ -283,6 +283,7 @@ function hostPhysicalChord(modifiers: number, key: string): boolean {
 
       switch (key) {
         case 'Tab':
+        case 'T':
         case 'W':
         case 'K':
         case 'J':

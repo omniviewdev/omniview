@@ -19,7 +19,6 @@ function flagsOf(item: StripItem): readonly Flag[] {
         ]),
     ...(item.unsaved ? [{ word: 'unsaved changes', role: 'attention' as const }] : []),
     ...(item.pinned ? [{ word: 'pinned', role: 'info' as const }] : []),
-    ...(item.preview ? [{ word: 'preview', role: 'info' as const }] : []),
   ];
 }
 

@@ -36,7 +36,7 @@ describe('a tab never changes its connection', () => {
     expect(h.store.canBack(north)).toBe(false);
   });
 
-  it.each(['here', 'smart'] as const)(
+  it.each(['smart'] as const)(
     'opens %s in another connection as a tab of its own, and shows it the second time',
     (how) => {
       const h = bootAreas();

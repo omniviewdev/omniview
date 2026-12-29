@@ -2290,6 +2290,40 @@ describe('an edit on the schema page of one object', () => {
     expect(outlivesPlugin(tab)).toBe(true);
   });
 
+  it('finishes a save behind another tab, and takes the mark off there', async () => {
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, undefined, {
+      ...session,
+      attach: (parts) => {
+        tabs = parts.tabs as TabsStore;
+        return session.attach(parts);
+      },
+    });
+    await object(valve(VALVE));
+    const tab = tabs!.getSnapshot().active!;
+    const answer = Promise.withResolvers<void>();
+    wire.run = async () => {
+      await answer.promise;
+      return { record: { id: 'run-1' } };
+    };
+    await typedLabel(user);
+    await press(user, 'Save');
+    await waitFor(() => {
+      expect(sent('Run')).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New tab', hidden: true }));
+    expect(tabs!.getSnapshot().active).not.toBe(tab);
+    expect(tabs!.getSnapshot().tabs[tab]?.flags.unsaved).toBe(true);
+    await act(async () => {
+      answer.resolve();
+    });
+    await waitFor(() => {
+      expect(tabs!.getSnapshot().tabs[tab]?.flags.unsaved).toBe(false);
+    });
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+  });
+
   it("says a save of an object that changed in the host's words", async () => {
     wire.run = failure('CONFLICT', { detail: 'The object changed.', notDispatched: true });
     const { user } = await openValve();
@@ -3519,7 +3553,6 @@ const restored = (tabs: Readonly<Record<string, PageLink>>, active: string) => {
         route: { plugin, contribution: page, params: { ...params, connection } },
         key: `${plugin}:${String(page)}:${id}`,
         pinned: false,
-        preview: false,
       })),
     },
     rail: null,

@@ -71,7 +71,7 @@ function scenario(): number {
     const id = ids[i] ?? '';
     const { plugin = '' } = h.state().tabs[id]?.location.route ?? {};
     const same = i % 2 === 0 ? {} : { connection: `c-${i % 3}` };
-    h.store.navigate(id, dest(plugin, 'buckets', { item: `b-${i}`, ...same }));
+    h.store.navigate(id, dest(plugin, 'buckets', { item: `b-${i}`, ...same }), { byPage: true });
   }
 
   for (const id of ids) {
@@ -154,7 +154,7 @@ describe('500 open tabs', () => {
     () => {
       const run = () => {
         const h = boot({ home: false });
-        const first = h.open(cloudPage('instances', { item: 'i-0' }), { how: 'new' });
+        const first = h.open(stackPage('services'), { how: 'new' });
         for (let i = 1; i < TABS; i += 1) {
           h.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' });
         }
@@ -162,7 +162,8 @@ describe('500 open tabs', () => {
         const found: string[] = [];
         const started = performance.now();
         for (let i = 0; i < TABS; i += 1) {
-          found.push(doneId(h.store.open(cloudPage('instances', { item: 'i-0' }))));
+          h.store.last();
+          found.push(doneId(h.store.open(stackPage('services'))));
         }
 
         const elapsed = performance.now() - started;

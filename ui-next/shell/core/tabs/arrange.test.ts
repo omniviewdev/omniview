@@ -68,32 +68,6 @@ describe('pin and reorder (ch16 S38, S45)', () => {
     ]);
     sound(h);
   });
-
-  it('makes a preview permanent when it is pinned or moved', () => {
-    const h = boot({ home: false });
-    const a = h.open(cloudPage('instances'));
-    const p = h.open(stackPage('services'), { source: 'search' });
-    expect(tab(h, p).flags.preview).toBe(true);
-    h.store.reorder(p, 0);
-    expect(h.ids()).toEqual([p, a]);
-    expect(tab(h, p).flags).toMatchObject({ preview: false, pinned: false });
-
-    const q = h.open(hostPage('plugins'), { source: 'search' });
-    expect(tab(h, q).flags.preview).toBe(true);
-    h.store.pin(q);
-    expect(tab(h, q).flags).toMatchObject({ preview: false, pinned: true });
-    sound(h);
-  });
-
-  it('keeps a preview until keep, and keep on any other tab changes nothing', () => {
-    const h = boot({ home: false });
-    const a = h.open(cloudPage('instances'));
-    const p = h.open(stackPage('services'), { source: 'search' });
-    expect(h.store.keep(a)).toEqual({ status: 'noop' });
-    expect(h.store.keep(p)).toMatchObject({ status: 'done', id: p });
-    expect(tab(h, p).flags.preview).toBe(false);
-    expect(h.store.keep('nope')).toMatchObject({ status: 'refused', reason: 'missing' });
-  });
 });
 
 describe('showing a tab (ch16 S29, S47, S48)', () => {

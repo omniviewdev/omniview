@@ -153,15 +153,12 @@ function window(options: Options = {}) {
     open,
     getSnapshot: () => ({ active: 'current', activeVisit: 1, tabs: { current: { location } } }),
   } as unknown as TabsStore;
-  const refused = vi.fn<(message: string) => void>();
   const store: PaletteStore = createPaletteStore({
     open: (destination, how) => tabs.open(destination, how),
     openDeferred: openResolvedResource(
       resolveIdentifier,
       { getSnapshot: () => entries, subscribe: () => () => undefined },
       tabs,
-      () => undefined,
-      refused,
     ),
     onError: () => undefined,
   });
@@ -176,7 +173,7 @@ function window(options: Options = {}) {
   expect(
     store.registerProvider({ plugin: 'host', pluginName: 'Omniview', ...source }),
   ).toMatchObject({ ok: true });
-  return { graph, store, open, refused };
+  return { graph, store, open };
 }
 
 const type = async (store: PaletteStore, text: string, scope?: readonly Chip[]): Promise<void> => {

@@ -56,7 +56,6 @@ const windowOf = (tabs: readonly SavedTab[], active: string | null) =>
         id,
         route: { plugin: of, contribution, params: connection === undefined ? {} : { connection } },
         pinned: false,
-        preview: false,
       })),
     },
     panel: { version: 1 },
@@ -223,35 +222,38 @@ describe('the sidebar', () => {
 });
 
 describe('the new-tab control', () => {
-  it("opens the landing of the page's app (G8)", () => {
+  it("opens an empty tab of the page's app, with its sidebar (G8)", () => {
     used([PIER, NORTH], 'p', 'n');
     fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
 
-    expect(screen.getByText('Choose a place of Orchard')).toBeInTheDocument();
     expect(tabs()).toHaveLength(3);
+    expect(tabs()[shownTab()]).toHaveTextContent('New tab');
+    expect(railCurrent()).toEqual(['Orchard']);
+    expect(sidebars()).toEqual(['Orchard navigation']);
   });
 
   it.each([
     ['a page of the host', windowOf([NORTH, HOME_TAB], 'h'), 2],
     ['a window with no tab', windowOf([], null), 0],
-  ])('opens Home from %s', (_from, text, before) => {
+  ])('opens an empty tab of the window from %s', (_from, text, before) => {
     mount(text);
     expect(tabs()).toHaveLength(before);
     fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
 
     expect(tabs()).toHaveLength(before + 1);
-    expect(tabs()[shownTab()]).toHaveTextContent('Home');
+    expect(tabs()[shownTab()]).toHaveTextContent('New tab');
     expect(railCurrent()).toEqual([]);
     expect(sidebars()).toEqual([]);
   });
 });
 
 describe('the new-tab control on the page of an app that failed', () => {
-  it('opens Home, not the failure again', () => {
+  it('opens an empty tab of the window, not the failure again', () => {
     mount(windowOf([['b', 'broken', 'widgets', 'x']], 'b'), [ORCHARD, BROKEN]);
     fireEvent.click(every('button[aria-label="New tab"]')[0]);
     expect(tabs()).toHaveLength(2);
-    expect(tabs()[1]).toHaveTextContent('Home');
+    expect(tabs()[1]).toHaveTextContent('New tab');
+    expect(railCurrent()).toEqual([]);
   });
 });
 
@@ -300,24 +302,18 @@ describe('an open that waits for the list of connections', () => {
     expect(railCurrent()).toEqual(['Orchard']);
   });
 
-  it.each([
-    ['a press on the rail', () => railButton('Orchard')],
-    ['the new-tab control', () => every('button[aria-label="New tab"]')[0]],
-  ])(
-    'opens nothing for a person who went to another tab since %s, also one who came back',
-    async (_what, control) => {
-      const listed = slow([PIER, OTHER_PIER], 'p');
-      fireEvent.click(control());
-      fireEvent.click(tabs()[1]);
-      fireEvent.click(tabs()[0]);
-      await listed();
+  it('opens nothing for a person who went to another tab since a press on the rail, also one who came back', async () => {
+    const listed = slow([PIER, OTHER_PIER], 'p');
+    fireEvent.click(railButton('Orchard'));
+    fireEvent.click(tabs()[1]);
+    fireEvent.click(tabs()[0]);
+    await listed();
 
-      expect(tabs()).toHaveLength(2);
-      expect(shownTab()).toBe(0);
-      expect(railCurrent()).toEqual(['Harbour']);
-      expect(sidebars()).toEqual(['Harbour navigation']);
-    },
-  );
+    expect(tabs()).toHaveLength(2);
+    expect(shownTab()).toBe(0);
+    expect(railCurrent()).toEqual(['Harbour']);
+    expect(sidebars()).toEqual(['Harbour navigation']);
+  });
 
   it('opens the last of two presses alone, from the empty window as well', async () => {
     const listed = slow([], null);
@@ -330,75 +326,90 @@ describe('an open that waits for the list of connections', () => {
   });
 });
 
-describe('60 random steps through the window', () => {
-  it('keep the rail, the sidebar, its connection and the scope of one page (G7)', () => {
-    let seed = 77;
-    const next = (n: number) => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      // The high bits: the low ones of such a generator repeat after a few steps.
-      return (seed >>> 16) % n;
-    };
+// One short walk of a fixed seed, on which each planted memory of a place is seen: an app that keeps its first connection, and a rail that keeps its app beside Home. The nightly probe walks many and longer (`ui-next/shell/probes/one-place-probe.mjs`).
+const NIGHTLY = Number(process.env.ONE_PLACE_WALKS ?? 0);
+const STEPS = NIGHTLY > 0 ? 60 : 24;
 
-    mount(windowOf([NORTH, PIER, SOUTH, HOME_TAB], 'n'));
-    const some = (elements: readonly HTMLElement[], then: (element: HTMLElement) => void) => {
-      if (elements.length > 0) {
-        then(elements[next(elements.length)]);
+describe(`${String(STEPS)} random steps through the window`, () => {
+  it.each(NIGHTLY > 0 ? Array.from({ length: NIGHTLY }, (_none, walk) => walk + 1) : [38])(
+    'keep the rail, the sidebar, its connection and the scope of one page (G7), walk %i',
+    (walk) => {
+      let seed = walk;
+      const next = (n: number) => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        // The high bits: the low ones of such a generator repeat after a few steps.
+        return (seed >>> 16) % n;
+      };
+
+      mount(windowOf([NORTH, PIER, SOUTH, HOME_TAB], 'n'));
+      const some = (elements: readonly HTMLElement[], then: (element: HTMLElement) => void) => {
+        if (elements.length > 0) {
+          then(elements[next(elements.length)]);
+        }
+      };
+
+      const click = (element: HTMLElement) => {
+        fireEvent.click(element);
+      };
+
+      const steps: ReadonlyArray<() => void> = [
+        () => {
+          click(railButton('Orchard'));
+        },
+        () => {
+          click(railButton('Harbour'));
+        },
+        () => {
+          some(tabs(), click);
+        },
+        () => {
+          some(tabs(), click);
+        },
+        () => {
+          some(tabs(), (tab) => {
+            fireEvent.keyDown(tab, { key: 'Delete' });
+          });
+        },
+        () => {
+          some(every('[role="treeitem"]'), (row) => {
+            fireEvent.click(row, { ctrlKey: next(3) === 0 });
+          });
+        },
+        () => {
+          click(every('button[aria-label="New tab"]')[0]);
+        },
+        () => {
+          some(every('button[aria-label="Back"], button[aria-label="Forward"]'), click);
+        },
+      ];
+      const apps = new Set<string>();
+      for (let i = 0; i < STEPS; i += 1) {
+        const at = next(steps.length);
+        steps[at]?.();
+        const page = every('main')[0].getAttribute('aria-label')?.replace(' workspace', '') ?? '';
+        const own = page === 'Omniview' ? undefined : page;
+        const where = `step ${String(i)}, operation ${String(at)}, on ${page}`;
+        expect(railCurrent(), where).toEqual(own === undefined ? [] : [own]);
+        // The landing is read in no connection, and its tree says so.
+        const connection = /north|south|pier/.exec(scope() ?? '')?.[0];
+        expect(sidebars(), where).toEqual(own === undefined ? [] : [`${own} navigation`]);
+        apps.add(page);
+        // An empty tab, and a connection with no page open, have the sidebar of the connection and no lane that says it.
+        if (shownTab() < 0 || tabs()[shownTab()].textContent === 'New tab') {
+          continue;
+        }
+
+        expect(treeRows(), where).toEqual(
+          own === undefined
+            ? []
+            : [`Widgets in ${connection ?? 'none'}`, `Gadgets in ${connection ?? 'none'}`],
+        );
       }
-    };
 
-    const click = (element: HTMLElement) => {
-      fireEvent.click(element);
-    };
-
-    const steps: ReadonlyArray<() => void> = [
-      () => {
-        click(railButton('Orchard'));
-      },
-      () => {
-        click(railButton('Harbour'));
-      },
-      () => {
-        some(tabs(), click);
-      },
-      () => {
-        some(tabs(), click);
-      },
-      () => {
-        some(tabs(), (tab) => {
-          fireEvent.keyDown(tab, { key: 'Delete' });
-        });
-      },
-      () => {
-        some(every('[role="treeitem"]'), (row) => {
-          fireEvent.click(row, { ctrlKey: next(3) === 0 });
-        });
-      },
-      () => {
-        click(every('button[aria-label="New tab"]')[0]);
-      },
-      () => {
-        some(every('button[aria-label="Back"], button[aria-label="Forward"]'), click);
-      },
-    ];
-    const apps = new Set<string>();
-    for (let i = 0; i < 60; i += 1) {
-      const at = next(steps.length);
-      steps[at]?.();
-      const page = every('main')[0].getAttribute('aria-label')?.replace(' workspace', '') ?? '';
-      const own = page === 'Omniview' ? undefined : page;
-      const where = `step ${String(i)}, operation ${String(at)}, on ${page}`;
-      expect(railCurrent(), where).toEqual(own === undefined ? [] : [own]);
-      // The landing is read in no connection, and its tree says so.
-      const connection = /north|south|pier/.exec(scope() ?? '')?.[0];
-      expect(sidebars(), where).toEqual(own === undefined ? [] : [`${own} navigation`]);
-      expect(treeRows(), where).toEqual(
-        own === undefined
-          ? []
-          : [`Widgets in ${connection ?? 'none'}`, `Gadgets in ${connection ?? 'none'}`],
-      );
-      apps.add(page);
-    }
-
-    expect([...apps].sort()).toEqual(['Harbour', 'Omniview', 'Orchard']);
-  });
+      // The walk that stands for all of them goes everywhere.
+      if (NIGHTLY === 0) {
+        expect([...apps].sort()).toEqual(['Harbour', 'Omniview', 'Orchard']);
+      }
+    },
+  );
 });

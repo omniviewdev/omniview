@@ -251,6 +251,7 @@
       "centre-slow-open"
     ]
   },
+  "ui-next/shell/probes/one-place-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/palette-plugins-probe.mjs": {
     "probe": true,
     "controls": [

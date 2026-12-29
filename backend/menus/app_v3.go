@@ -108,6 +108,7 @@ type commandRow struct {
 
 func fileCommands() []commandRow {
 	return []commandRow{
+		{label: "New Tab", id: "host.tab.new", legacy: ""},
 		{label: "Close Tab", id: "host.tab.close", legacy: ""},
 		{label: "Reopen Closed Tab", id: "host.tab.reopen", legacy: ""},
 	}

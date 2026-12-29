@@ -244,7 +244,6 @@ describe('a window restored from a session that holds connection keys', () => {
         identity: 'key',
       },
       pinned: false,
-      preview: false,
       history: { entries: [route], index: 0 },
     };
   };
@@ -434,7 +433,6 @@ describe("a connection the host's list names", () => {
         identity: 'key',
       },
       pinned: false,
-      preview: false,
       history: { entries: [route], index: 0 },
     };
   };
@@ -618,7 +616,6 @@ describe('a page about a connection of its plugin', () => {
         identity: 'key',
       },
       pinned: false,
-      preview: false,
       history: { entries: [route], index: 0 },
     };
   };

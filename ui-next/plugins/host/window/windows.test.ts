@@ -617,6 +617,16 @@ describe('moving a tab to a new window', () => {
     return { ...w, id };
   };
 
+  it('stands beside no pinned tab there, where it did here', async () => {
+    const { h, service, tabs } = moving();
+    h.open(cloudPage('buckets'));
+    const { active } = h.state();
+    expect(h.state().tabs[active!].beside).toBe('pins');
+    tabs.windows?.moveToNew(active!);
+    await settled();
+    expect(sessionOf(service.open.mock.calls[0]?.[0]).tabs.tabs[0]).not.toHaveProperty('beside');
+  });
+
   it('opens a window that starts with that tab, as it is saved, and takes it out of this strip only once the window exists, without a place under Recently closed', async () => {
     const { h, id, service, tabs } = moving();
     const closed = h.state().closed;
@@ -651,7 +661,10 @@ describe('moving a tab to a new window', () => {
   });
 
   it.each([
-    ['navigated', (h: Harness, id: string) => h.store.navigate(id, cloudPage('snapshots'))],
+    [
+      'navigated',
+      (h: Harness, id: string) => h.store.navigate(id, cloudPage('snapshots'), { byPage: true }),
+    ],
     ['became unsaved', (h: Harness, id: string) => h.store.setUnsaved(id, true)],
   ])(
     'keeps the tab, and warns, when it %s while the window was opening: what is there is not what was sent',
@@ -717,7 +730,8 @@ describe('moving a tab to another window', () => {
 
   it('transfers mounted history without a face, session origin, or page state, and preserves traversal in the receiver', async () => {
     const { here, there, id } = two();
-    here.tabs.navigate(id, { route: sidebarView });
+    here.h.store.pin(id, false);
+    here.tabs.navigate(id, { route: sidebarView }, { byPage: true });
     here.tabs.setPageState(id, { privateDraft: 'in this window only' });
     const saved = here.tabs.serialise().tabs.find((tab) => tab.id === id);
     expect(saved).not.toHaveProperty('face');

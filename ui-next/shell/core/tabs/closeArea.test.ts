@@ -133,6 +133,8 @@ describe('closing many', () => {
       add(h, US, 'b'),
       add(h, EU, 'c'),
     ];
+    // A new tab stands with the others of its connection; a person put this one between.
+    h.store.reorder(us2, 3);
     expect(h.store.inArea(eu2)).toEqual([eu1, eu2, eu3]);
     h.store.closeMany('left', eu2);
     expect(h.ids()).toEqual([us1, eu2, us2, eu3]);

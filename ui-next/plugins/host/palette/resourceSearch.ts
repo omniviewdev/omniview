@@ -17,7 +17,7 @@ import type {
   Route,
   TabsStore,
 } from '../../../shell';
-import { navigationOrigin, sameRoute, staleOrigin } from '../../../shell/core/tabs';
+import { navigationOrigin, staleOrigin } from '../../../shell/core/tabs';
 import { fitsUtf8, isPlainObject } from '../../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../../shell/core/palette/types';
 import type {
@@ -32,9 +32,7 @@ import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { claimsDetail } from '../../../shell/plugins-page/claims';
 import { schemaObjectTarget } from '../schemaPages/routes';
-import type { AskDiscard } from '../window/useViewNavigation';
 
-const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
 const DETAIL_UNAVAILABLE = 'No detail page is available for this resource.';
 const SOURCE = 'host:resources';
 const SERVICE =
@@ -688,19 +686,15 @@ export function openObservedResource(
   transport: ObservedResourceTransport,
   plugins: PluginSource,
   tabs: TabsStore,
-  ask: AskDiscard,
-  refused: (message: string) => void,
 ): NonNullable<PaletteSeam['openDeferred']> {
-  return openResolvedResource(resolveObserved.bind(null, transport), plugins, tabs, ask, refused);
+  return openResolvedResource(resolveObserved.bind(null, transport), plugins, tabs);
 }
 
-/** Opens the page that shows what `resolve` finds for a row's `openRef`, through the tab model with the row's own modifiers. The unsaved-changes question is asked as any open asks it, and the target is resolved again before the confirmed open. */
+/** Opens the page that shows what `resolve` finds for a row's `openRef`, through the tab model with the row's own modifiers. */
 export function openResolvedResource(
   resolve: ResolveTarget,
   plugins: PluginSource,
   tabs: TabsStore,
-  ask: AskDiscard,
-  refused: (message: string) => void,
 ): NonNullable<PaletteSeam['openDeferred']> {
   return async (handle, options, signal) => {
     const origin = navigationOrigin(tabs.getSnapshot());
@@ -721,48 +715,7 @@ export function openResolvedResource(
         return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
       }
 
-      const destination = { route };
-      const result = tabs.open(destination, { ...options, origin });
-      if (result.status === 'confirm') {
-        ask(result, () => {
-          const before = tabs.getSnapshot();
-          const reopen = async (): Promise<void> => {
-            const resolved = await resolve(handle, new AbortController().signal);
-            const now = tabs.getSnapshot();
-            // The draft may change again while the confirmed selection is being reverified.
-            const changed = result.tabs.some(
-              (id) =>
-                now.tabs[id]?.flags !== before.tabs[id]?.flags ||
-                now.tabs[id]?.location !== before.tabs[id]?.location,
-            );
-            if (
-              resolved?.plugin !== target.plugin ||
-              resolved.addressKey !== target.addressKey ||
-              resolved.incarnation !== target.incarnation ||
-              staleOrigin(now, origin) ||
-              changed
-            ) {
-              refused(OBSERVED_UNAVAILABLE);
-              return;
-            }
-
-            const next = detailRoute(plugins, owner, resolved);
-            if (next === undefined || !sameRoute(route, next)) {
-              refused(DETAIL_UNAVAILABLE);
-              return;
-            }
-
-            const opened = tabs.open(destination, { ...options, origin, confirmed: true });
-            if (opened.status === 'refused') {
-              refused(opened.message);
-            }
-          };
-
-          void reopen();
-        });
-      }
-
-      return result;
+      return tabs.open({ route }, { ...options, origin });
     };
   };
 }

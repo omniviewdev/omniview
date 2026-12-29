@@ -800,6 +800,8 @@ describe("the files that read a route's connection parameter", () => {
     'plugins/host/palette/palette.ts':
       "opens a place in the connection it was last used in, and compares a chip's id with the key: what is drawn is the name",
     'plugins/host/panel/panel.ts': 'addresses a route a session of the bottom panel can open again',
+    'plugins/host/pages/newTabRoute.ts':
+      'says the place an empty tab stands in, which its page then names by the name of the connection',
     'plugins/host/pages/sidebarMount.ts':
       'checks an owner sidebar against the connected inventory; a view face shows the connection name if known, never the route key',
   };
@@ -1053,7 +1055,6 @@ describe("what a plugin's lane and a saved face can hold that is not a name (C1g
         identity: 'key',
       },
       pinned: false,
-      preview: false,
       history: { entries: [route], index: 0 },
     };
     const result = restoreTabs(

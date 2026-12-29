@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import type { TabLabels } from './labels';
+import { revealCurrent } from './tablist';
 
 /**
  * Whether some face of the strip would be out of view in the room the strip has WITHOUT the button: the button's own room is counted back in, so its coming cannot send it away again. Read again when the
@@ -40,5 +41,11 @@ export function useOverflow(
       resize.disconnect();
     };
   }, [scroller, ids, labels]);
+  // The button that comes takes its room from the strip: the tab on screen is brought back in the same commit.
+  useLayoutEffect(() => {
+    if (overflows && scroller.current !== null) {
+      revealCurrent(scroller.current);
+    }
+  }, [overflows, scroller]);
   return overflows;
 }

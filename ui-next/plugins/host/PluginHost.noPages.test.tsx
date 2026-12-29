@@ -64,7 +64,6 @@ async function mount(
           route: routeOf(page, connection),
           key: `acme:${id}`,
           pinned: false,
-          preview: false,
         })),
       },
       rail: null,
@@ -123,6 +122,10 @@ const closeChord = (repeat = false) =>
 const empty = () => screen.queryByRole('heading', { name: 'No pages open in prod-eu' });
 const faces = () => screen.queryAllByRole('tab').map((tab) => tab.getAttribute('aria-label'));
 
+const modal = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
+modal.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
 beforeEach(() => {
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
 });
@@ -180,7 +183,8 @@ describe('the last page of a connection, closed', () => {
     expect(store().getSnapshot().active).toBe('eu');
 
     closeChord();
-    await user.click(screen.getByRole('button', { name: 'Open overview' }));
+    const pages = within(screen.getByRole('list', { name: 'Pages of prod-eu' }));
+    await user.click(pages.getByRole('button', { name: 'Widgets' }));
     expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName('Widgets, prod-eu');
     expect(screen.queryByRole('button', { name: 'Reopen closed tab' })).toBeNull();
   });
@@ -225,5 +229,52 @@ describe('a connection that goes while its empty page is shown', () => {
     install([plugin]);
     expect(await screen.findByRole('heading', { name: 'No pages open in prod-eu' })).toBeVisible();
     expect(error.mock.calls.filter(([line]) => !String(line).includes('[terminal]'))).toEqual([]);
+  });
+});
+
+describe('an empty tab', () => {
+  const plus = () => screen.getByRole('button', { name: 'New tab' });
+  const field = () => screen.getByRole('searchbox', { name: 'Go to a page or object of prod-eu' });
+  const shown = () => screen.getByRole('tab', { selected: true });
+
+  it('stands in the connection it was asked for in, once, and the next page takes its place', async () => {
+    const { user, store } = await mount([
+      ['eu', 'widgets', EU],
+      ['us', 'widgets', US],
+    ]);
+    await user.click(plus());
+    expect(shown()).toHaveAccessibleName(/^New tab/);
+    const { active } = store().getSnapshot();
+    expect(store().areaOf(active ?? '')).toBe(store().areaOf('eu'));
+    expect(field()).toHaveFocus();
+    await user.click(plus());
+    expect(store().getSnapshot().order).toHaveLength(3);
+
+    await user.click(screen.getByRole('button', { name: 'Gadgets' }));
+    expect(shown()).toHaveAccessibleName('Gadgets, prod-eu');
+    expect(store().getSnapshot().order).toHaveLength(3);
+    expect(store().canBack()).toBe(false);
+  });
+
+  it('opens the first page that the field finds on Enter, and goes on in the search with what it does not', async () => {
+    const { user, store } = await mount([['eu', 'widgets', EU]]);
+    await user.click(plus());
+    await user.type(field(), 'gad{Enter}');
+    expect(shown()).toHaveAccessibleName('Gadgets, prod-eu');
+
+    await user.click(plus());
+    await user.type(field(), 'checkout{Enter}');
+    expect(await screen.findByRole('combobox')).toHaveValue('checkout');
+    // The search is narrowed to the connection the tab stands in.
+    expect(screen.getByRole('dialog')).toHaveTextContent('prod-eu');
+    expect(store().getSnapshot().order).toHaveLength(3);
+  });
+
+  it('comes back after a restart, and leaves nothing to reopen when it is closed', async () => {
+    const { store } = await mount([['eu', 'widgets', EU]]);
+    fireEvent.click(plus());
+    expect(store().serialise().tabs).toHaveLength(2);
+    closeChord();
+    expect(store().canReopen().ok).toBe(false);
   });
 });

@@ -128,7 +128,7 @@ async function open(
     tabs: {
       version: 2,
       active: saved[0].id,
-      tabs: saved.map((tab) => ({ ...tab, pinned: false, preview: false })),
+      tabs: saved.map((tab) => ({ ...tab, pinned: false })),
     },
     panel: { version: 1 },
   });
@@ -270,7 +270,7 @@ describe('a tab that names no connection, of a plugin with one', () => {
 
     // The page stays the same one through its own moves and a link to it.
     fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
-    window_.tabs().navigate('t', { route: route('notes', 'north') }, { confirmed: true });
+    window_.tabs().navigate('t', { route: route('notes', 'north') });
     await settle();
     expect(note()).toHaveValue('typed before the list came');
     expect(seen.mounts).toBe(1);
@@ -294,7 +294,7 @@ describe('a tab that names no connection, of a plugin with one', () => {
   it('is named also where it comes from another window after the list', async () => {
     const window_ = await open([{ id: 't', route: route('welcome') }], [{ id: 'north' }]);
     act(() => {
-      window_.tabs().adopt({ id: 'other', route: route('notes'), pinned: false, preview: false });
+      window_.tabs().adopt({ id: 'other', route: route('notes'), pinned: false });
     });
     expect(window_.connectionOf('other')).toBe('north');
   });

@@ -409,7 +409,7 @@ async function mount({
     tabs: {
       version: 2,
       active: 't1',
-      tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }],
+      tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false }],
     },
     rail: null,
     panel: { version: 1 },

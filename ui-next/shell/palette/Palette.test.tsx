@@ -498,7 +498,7 @@ describe('opening a row', () => {
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Meta>}{Enter}{/Meta}');
     expect(m.h.active()).toBe(on);
-    expect(m.h.titles()).toEqual(['Instances', 'Buckets', 'Volumes']);
+    expect(m.h.titles()).toEqual(['Instances', 'Volumes', 'Buckets']);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -508,7 +508,7 @@ describe('opening a row', () => {
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Control>}{Enter}{/Control}');
     expect(m.h.active()).toBe(on);
-    expect(m.h.titles()).toEqual(['Instances', 'Buckets', 'Volumes']);
+    expect(m.h.titles()).toEqual(['Instances', 'Volumes', 'Buckets']);
   });
 
   it('opens here on Option Enter: the tab on screen goes to the place, and no tab is added', async () => {
@@ -527,7 +527,7 @@ describe('opening a row', () => {
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Meta>}{Shift>}{Enter}{/Shift}{/Meta}');
     expect(m.h.active()).not.toBe(on);
-    expect(m.h.titles()).toEqual(['Instances', 'Buckets', 'Volumes']);
+    expect(m.h.titles()).toEqual(['Instances', 'Volumes', 'Buckets']);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -553,8 +553,8 @@ describe('opening a row', () => {
     expect(m.h.active()).not.toBe(volumes);
     fireEvent.click(optionOf('Volumes'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(m.h.active()).toBe(volumes);
-    expect(m.h.titles().filter((title) => title === 'Volumes')).toHaveLength(1);
+    expect(m.h.active()).toBe(on);
+    expect(m.h.titles()).toEqual(['Volumes', 'Volumes', 'Buckets']);
   });
 
   it.each(['all', 'commands'] as const)(
@@ -1016,7 +1016,7 @@ describe('what a row says', () => {
   it('says the open keys that work and no other: a host that cannot open a window does not advertise one', () => {
     const m = mount();
     const foot = partOf(open(m, { kind: 'goto' }), 'foot');
-    for (const label of ['Open', 'Here', 'New tab', 'Background tab']) {
+    for (const label of ['Open', 'New tab', 'Background tab']) {
       expect(within(foot).getByText(label)).toBeInTheDocument();
     }
 

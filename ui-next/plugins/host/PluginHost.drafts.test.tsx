@@ -100,7 +100,7 @@ const question = () => screen.queryByRole('dialog', { name: 'Discard unsaved cha
 const marked = () => screen.queryByRole('tab', { name: /unsaved changes/ });
 
 describe('a draft that the window keeps', () => {
-  it('is there again after its page was left, which asks nothing and leaves the tab marked', async () => {
+  it('stays with its tab, which is marked: what is opened from it opens beside it, and nothing is asked', async () => {
     const { user } = await mount();
     await user.type(field(), 'north');
     await press(user, 'Leave');
@@ -111,7 +111,8 @@ describe('a draft that the window keeps', () => {
       { plugin: 'acme', title: expect.stringContaining('New widget'), kept: true },
     ]);
 
-    await press(user, 'Return');
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    await user.click(screen.getAllByRole('tab')[0]);
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('north');
   });
 
@@ -148,9 +149,7 @@ describe('a draft that the window keeps', () => {
     await press(user, 'Narrow');
     await at('2', 'a');
     expect(field()).toHaveValue('second');
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    await at('1', 'b');
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getAllByRole('tab')[0]);
     await at('2', 'a');
     expect(field()).toHaveValue('first');
   });
@@ -175,7 +174,7 @@ describe('a draft that the window keeps', () => {
     await press(user, 'Other chart');
     await screen.findByRole('heading', { name: 'chart b' });
     expect(field()).toHaveValue('');
-    await press(user, 'Other chart');
+    await user.click(screen.getAllByRole('tab')[0]);
     await screen.findByRole('heading', { name: 'chart a' });
     expect(field()).toHaveValue('north');
   });
@@ -236,7 +235,7 @@ describe('a draft that the window keeps', () => {
     },
   );
 
-  it('holds a value too large for a later load: it stays through a move in the tab, and goes with a new load', async () => {
+  it('holds a value too large for a later load: it stays while another tab is on screen, and goes with a new load', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { store, user } = await mount();
     await press(user, 'Paste a book');
@@ -249,7 +248,7 @@ describe('a draft that the window keeps', () => {
 
     await press(user, 'Leave');
     expect(question()).toBeNull();
-    await press(user, 'Return');
+    await user.click(screen.getAllByRole('tab')[0]);
     expect(
       (await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name' })).value,
     ).toHaveLength(1048576);
