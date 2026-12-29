@@ -81,7 +81,7 @@ func TestVisualGuardRefusesStaleNewlyInvalidAndMissingAssets(t *testing.T) {
 		return `{"id":"user/art","target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"asset":"` + id + `"}}`
 	}
 	require.Equal(t, codes.InvalidArgument, status.Code(guard(stored, visualDocumentOf(5, withAsset(missing)))))
-	asset, err := assets.Put(t.Context(), "art.png", visualPNG(t))
+	asset, err := assets.Put(t.Context(), "art.png", visualPNG(t), visualassets.Side)
 	require.NoError(t, err)
 	require.NoError(t, guard(stored, visualDocumentOf(5, withAsset(asset.ID))))
 }
@@ -191,6 +191,10 @@ func TestVisualOverridesAreASettingOfTheirOwn(t *testing.T) {
 	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), document(missing))))
 	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), `{"version":1,"later":1}`)))
 	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), 7)))
+	// A damaged one is kept, so that it can be said, and another can be written over it.
+	require.True(t, validateVisualOverrides("{").Valid)
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), "{")))
+	require.NoError(t, guard("{", document(good)))
 
 	values := map[string]any{"configuration": visualDocumentOf(4, validVisualRule), "overrides": document(good)}
 	_, changed := MigrateResourceVisuals(assets)(values)

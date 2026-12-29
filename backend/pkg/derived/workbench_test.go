@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
@@ -221,7 +222,7 @@ func TestAnInvalidOverrideIsSkippedByItself(t *testing.T) {
 	for _, issue := range issues {
 		at = append(at, issue.Rule)
 	}
-	if len(overrides.types) != 1 || len(overrides.packs) != 1 || !overrides.packs["fixture/a"].off || fmt.Sprint(at) != "[1 2 4 5]" {
+	if len(overrides.types) != 1 || len(overrides.packs) != 2 || !overrides.packs[0].Off || fmt.Sprint(at) != "[1 2 4 5]" {
 		t.Fatalf("overrides %+v, issues %+v", overrides, issues)
 	}
 	for _, document := range []string{`{"version":2}`, `[]`, `{"version":1,"later":1}`} {
@@ -347,7 +348,7 @@ func TestTheRulesOfOneEntryAreCountedAsOne(t *testing.T) {
 // A rule of the person's that names the image of a pack draws it as the pack does, whichever is known first.
 func TestAPacksMaskIsAMaskInARuleOfThePersons(t *testing.T) {
 	h := newHarness(t)
-	asset, err := h.assets.Put(context.Background(), "pod.svgx", nil)
+	asset, err := h.assets.Put(context.Background(), "pod.svgx", nil, visualassets.Side)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,5 +384,37 @@ func BenchmarkCatalog(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		h.engine.Catalog()
+	}
+}
+
+// A release that knows only the rules can delete a rule, or turn it off, and leaves the change that was made for it.
+func TestAChangeOfAPackIsInForceOnlyWithTheRuleItWasMadeFor(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil, item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}})
+	drawn := *h.style("pods", "a")
+	const changes = `{"version":1,"packs":[{"rule":"fixture/components/image/web","off":true,"by":"user/mine"}]}`
+	rule := func(more string) string {
+		return `{"version":2,"revision":1,"rules":[{"id":"user/mine","target":{"provider":"fixture","type":"pods"},"when":[{"field":"primaryImage","op":"eq","value":"web"}],"style":{"icon":"star"}` + more + `}]}`
+	}
+	h.document(rule(""), changes)
+	expectStyle(t, h.style("pods", "a"), VisualStyle{Icon: "star"})
+	h.document(rule(`,"enabled":false`), changes)
+	expectStyle(t, h.style("pods", "a"), drawn)
+	h.document(rule(""), changes)
+	expectStyle(t, h.style("pods", "a"), VisualStyle{Icon: "star"})
+	h.document(noRules, changes)
+	expectStyle(t, h.style("pods", "a"), drawn)
+}
+
+func TestTheCatalogTellsWhatIsWrongWithTheOverrides(t *testing.T) {
+	h := newHarness(t)
+	h.engine.ApplySettings(noRules, `{"version":1,"packs":[{"rule":"fixture/a"}]}`, false)
+	if got := h.engine.Catalog(); len(got.OverrideIssues) != 1 || got.OverrideIssues[0].Rule != 0 || got.OverrideIssues[0].ID != "fixture/a" || len(got.UserIssues) != 0 {
+		t.Fatalf("issues %+v, of rules %+v", got.OverrideIssues, got.UserIssues)
+	}
+	h.engine.ApplySettings(noRules, `{`, false)
+	if got := h.engine.Catalog().OverrideIssues; len(got) != 1 || got[0].Rule != -1 {
+		t.Fatalf("issues %+v", got)
 	}
 }

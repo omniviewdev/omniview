@@ -94,14 +94,13 @@ func validateVisualDocument(value any) settings.ValidationResult {
 	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }
 
+// validateVisualOverrides accepts any text. One that cannot be read stays as it
+// is stored and the engine reports it: a value refused here would be the default
+// without a word. The guard refuses to write such a one.
 func validateVisualOverrides(value any) settings.ValidationResult {
 	text, ok := value.(string)
 	if !ok || len(text) > visualDocumentLimit {
 		return invalidVisualDocument("The changes of the packs are too large.")
-	}
-	_, issues := derived.ParseOverrides([]byte(text))
-	if issue, broken := envelopeIssue(issues); broken {
-		return invalidVisualDocument(issue.Message)
 	}
 	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }
@@ -163,6 +162,9 @@ func GuardVisualOverrides(assets visualassets.Store) func(current, proposed any)
 		previous, _ := current.(string)
 		before, _ := derived.ParseOverrides([]byte(previous))
 		after, issues := derived.ParseOverrides([]byte(next))
+		if issue, broken := envelopeIssue(issues); broken {
+			return status.Error(codes.InvalidArgument, issue.Message)
+		}
 		if err := guardRuleIssues(previous, next, issues); err != nil {
 			return err
 		}
@@ -339,7 +341,7 @@ func migrateVisualV1(assets visualassets.Store, envelope map[string]json.RawMess
 		if err != nil {
 			continue
 		}
-		if asset, putErr := assets.Put(context.Background(), "asset.png", raster); putErr == nil {
+		if asset, putErr := assets.Put(context.Background(), "asset.png", raster, visualassets.Side); putErr == nil {
 			moved[id] = asset.ID
 		}
 	}

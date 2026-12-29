@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
@@ -25,7 +24,9 @@ const (
 // only the rules reads those and leaves this one as it is.
 type Overrides struct {
 	types []TypeRule
-	packs map[string]packChange
+	packs []PackChange
+	// issues are the problems of the document, which are of no rule.
+	issues []Issue
 }
 
 // TypeRule is the person's own default style of the resource types a target
@@ -58,6 +59,10 @@ type PackChange struct {
 	Own bool `json:"own,omitempty"`
 	// Enabled false: the change is kept and does nothing.
 	Enabled *bool `json:"enabled,omitempty"`
+	// By is the person's rule that the change was made for. Without that rule, or
+	// with it off, the change does nothing: a release that knows only the rules can
+	// take one away, and the pack's rule is then the one that draws.
+	By string `json:"by,omitempty"`
 }
 
 // packChange is a change that is in force.
@@ -73,21 +78,27 @@ func (c PackChange) validate() error {
 	if !c.Off && !c.Own {
 		return errors.New("the change changes nothing")
 	}
+	if len(c.By) > visuals.MaxRuleIDBytes {
+		return errors.New("the change is for no rule")
+	}
 	return nil
 }
 
-func packChanges(changes []PackChange) map[string]packChange {
-	out := make(map[string]packChange, len(changes))
-	for _, change := range changes {
-		if change.Enabled == nil || *change.Enabled {
+func isOn(enabled *bool) bool { return enabled == nil || *enabled }
+
+// packChanges are the changes of pack rules that are in force, by the rule.
+func (r Rules) packChanges() map[string]packChange {
+	on := make(map[string]bool, len(r.rules))
+	for i := range r.rules {
+		on[r.rules[i].ID] = isOn(r.rules[i].Enabled)
+	}
+	out := make(map[string]packChange, len(r.overrides.packs))
+	for _, change := range r.overrides.packs {
+		if isOn(change.Enabled) && (change.By == "" || on[change.By]) {
 			out[change.Rule] = packChange{off: change.Off, own: change.Own}
 		}
 	}
 	return out
-}
-
-func (o Overrides) equal(other Overrides) bool {
-	return slices.Equal(o.types, other.types) && maps.Equal(o.packs, other.packs)
 }
 
 // AssetIDs lists the store assets the styles reference.
@@ -133,10 +144,12 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 		Packs   []json.RawMessage `json:"packs"`
 	}
 	if err := strictDecode(doc, &members); err != nil {
-		return out, []Issue{{Rule: -1, ID: "", Message: "The overrides are not a document."}}
+		out.issues = []Issue{{Rule: -1, ID: "", Message: "Your changes of types and packs cannot be read."}}
+		return out, out.issues
 	}
 	if members.Version != overridesDocVersion {
-		return out, []Issue{{Rule: -1, ID: "", Message: fmt.Sprintf("The version of the overrides is not %d.", overridesDocVersion)}}
+		out.issues = []Issue{{Rule: -1, ID: "", Message: "Your changes of types and packs are of another version of Omniview."}}
+		return out, out.issues
 	}
 	var issues []Issue
 	report := func(at int, id string, err error) {
@@ -150,16 +163,15 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 		}
 		out.types = append(out.types, rule)
 	}
-	var changes []PackChange
 	for i, entry := range members.Packs {
-		change, err := packChangeOf(entry, changes)
+		change, err := packChangeOf(entry, out.packs)
 		if err != nil {
 			report(len(members.Types)+i, change.Rule, err)
 			continue
 		}
-		changes = append(changes, change)
+		out.packs = append(out.packs, change)
 	}
-	out.packs = packChanges(changes)
+	out.issues = issues
 	return out, issues
 }
 

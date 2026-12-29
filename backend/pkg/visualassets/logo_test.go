@@ -58,7 +58,7 @@ func TestNormalizeReadsTheTypeFromTheBytes(t *testing.T) {
 	asWebP, err := base64.StdEncoding.DecodeString(onePixelWebP)
 	require.NoError(t, err)
 	for name, data := range map[string][]byte{"jpeg": asJPEG.Bytes(), "gif": asGIF.Bytes(), "webp": asWebP} {
-		out, refused := normalize("", data)
+		out, refused := normalize("", data, Side)
 		if name == "webp" && refused != nil { // a clear pixel is refused as empty, after it was decoded
 			require.ErrorContains(t, refused, "transparent")
 			continue
@@ -67,25 +67,25 @@ func TestNormalizeReadsTheTypeFromTheBytes(t *testing.T) {
 		_, refused = png.Decode(bytes.NewReader(out))
 		require.NoError(t, refused, name)
 	}
-	_, err = normalize("photo.png", asJPEG.Bytes())
+	_, err = normalize("photo.png", asJPEG.Bytes(), Side)
 	require.ErrorIs(t, err, ErrUnsupported)
 }
 
 func TestNormalizeRefusesBombsOfEveryType(t *testing.T) {
 	// 104 bytes that take more than a gigabyte: a frame of one pixel on a canvas of 16384 on each side.
-	_, err := normalize("", webpOf(16384, 16384, 1, 1))
+	_, err := normalize("", webpOf(16384, 16384, 1, 1), Side)
 	require.ErrorIs(t, err, ErrTooLarge, "the transparency has the size of the canvas")
-	_, err = normalize("", webpOf(1, 1, 16383, 16383))
+	_, err = normalize("", webpOf(1, 1, 16383, 16383), Side)
 	require.ErrorIs(t, err, ErrTooLarge, "the frame counts, not the canvas")
 
 	var small bytes.Buffer
 	require.NoError(t, jpeg.Encode(&small, image.NewGray(image.Rect(0, 0, 8, 8)), nil))
 	many := append(small.Bytes(), bytes.Repeat([]byte("\xff\xda"), 1000)...)
-	_, err = normalize("", many)
+	_, err = normalize("", many, Side)
 	require.ErrorIs(t, err, ErrTooLarge, "scans")
 
 	wide := []byte("GIF89a\xff\xff\xff\xff\x00\x00\x00;")
-	_, err = normalize("", wide)
+	_, err = normalize("", wide, Side)
 	require.ErrorIs(t, err, ErrTooLarge)
 }
 
@@ -112,7 +112,7 @@ func TestALogoIsSeenOnBothSurfaces(t *testing.T) {
 	const drawing = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="%s"/></svg>`
 	for fill, plate := range map[string]bool{"#000": true, "#1c1e22": true, "#fff": true, "#f8f8f0": true, "#f60": false, "#06c": false, "#888": false} {
 		data := []byte(fmt.Sprintf(drawing, fill))
-		plain, err := normalize("", data)
+		plain, err := normalize("", data, Side)
 		require.NoError(t, err)
 		logo, err := logoOf(t.Context(), data)
 		require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestALogoIsSeenOnBothSurfaces(t *testing.T) {
 
 	// A picture with a surface of its own needs no other.
 	boxed := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#fff"/><circle cx="4" cy="4" r="1"/></svg>`)
-	plain, err := normalize("", boxed)
+	plain, err := normalize("", boxed, Side)
 	require.NoError(t, err)
 	logo, err := logoOf(t.Context(), boxed)
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestAnSVGThatTakesTooMuchIsEndedSoon(t *testing.T) {
 		began := time.Now()
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		_, _ = Untrusted(t.Context(), "", svgOf(body))
+		_, _ = Untrusted(t.Context(), "", svgOf(body), Side)
 		runtime.ReadMemStats(&after)
 		require.Less(t, time.Since(began), drawingTime+4*time.Second, name)
 		require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "%s: none of it is taken here", name)
@@ -180,7 +180,7 @@ func TestManyHeavySVGsShareTheirPlaces(t *testing.T) {
 	most := 0
 	var group sync.WaitGroup
 	for range 20 {
-		group.Go(func() { _, _ = Untrusted(t.Context(), "", heavy) })
+		group.Go(func() { _, _ = Untrusted(t.Context(), "", heavy, Side) })
 	}
 	ended := make(chan struct{})
 	go func() { group.Wait(); close(ended) }()
@@ -199,11 +199,11 @@ func TestManyHeavySVGsShareTheirPlaces(t *testing.T) {
 func TestDrawingApartEndsWithTheOneThatAsked(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	_, err := Untrusted(ctx, "", svgOf(`<rect width="9" height="9"/>`))
+	_, err := Untrusted(ctx, "", svgOf(`<rect width="9" height="9"/>`), Side)
 	require.Error(t, err)
-	drawn, err := Untrusted(t.Context(), "a.svg", svgOf(`<rect width="9" height="9"/>`))
+	drawn, err := Untrusted(t.Context(), "a.svg", svgOf(`<rect width="9" height="9"/>`), Side)
 	require.NoError(t, err)
-	here, err := normalize("a.svg", svgOf(`<rect width="9" height="9"/>`))
+	here, err := normalize("a.svg", svgOf(`<rect width="9" height="9"/>`), Side)
 	require.NoError(t, err)
 	require.Equal(t, here, drawn, "drawn as it is drawn here")
 	require.Empty(t, drawings)
@@ -221,15 +221,15 @@ func TestAWrittenNameIsNoIcon(t *testing.T) {
 
 func TestALargeBitmapIsDecodedApart(t *testing.T) {
 	large := solidPNG(t, maxBitmapSide+1, 1000)
-	_, err := normalize("", large)
+	_, err := normalize("", large, Side)
 	require.ErrorIs(t, err, ErrTooLarge)
-	drawn, err := Untrusted(t.Context(), "", large)
+	drawn, err := Untrusted(t.Context(), "", large, Side)
 	require.NoError(t, err)
 	config, err := png.DecodeConfig(bytes.NewReader(drawn))
 	require.NoError(t, err)
 	require.Equal(t, Side, config.Width)
 	require.Equal(t, drawingTimeOfBitmap, drawingTimeOf(large))
 	require.Equal(t, drawingTime, drawingTimeOf(svgOf("")))
-	_, err = Untrusted(t.Context(), "", pngOf(t, image.NewGray(image.Rect(0, 0, maxApartSide+1, 1))))
+	_, err = Untrusted(t.Context(), "", pngOf(t, image.NewGray(image.Rect(0, 0, maxApartSide+1, 1))), Side)
 	require.ErrorIs(t, err, ErrTooLarge)
 }

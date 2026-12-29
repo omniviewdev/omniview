@@ -299,6 +299,9 @@ type CatalogResult struct {
 	// (CatalogRule.Group); null as CatalogRule.Matches.
 	UserMatches map[string]*int `json:"userMatches"`
 	UserIssues  []Issue         `json:"userIssues"`
+	// OverrideIssues are the problems of the person's overrides, numbered as
+	// ParseOverrides numbers them.
+	OverrideIssues []Issue `json:"overrideIssues"`
 }
 
 // CatalogTarget is one known resource type.
@@ -386,7 +389,8 @@ func (e *Engine) describeCatalog() (CatalogResult, *matchCount, []visuals.Rule) 
 	defer e.mu.RUnlock()
 	count := newMatchCount(e.userRules.rules)
 	out := CatalogResult{Targets: []CatalogTarget{}, Connections: []CatalogNamed{}, Folders: []CatalogNamed{}, Packs: []CatalogPack{},
-		UserMatches: map[string]*int{}, UserIssues: append([]Issue{}, e.userIssues...)}
+		UserMatches: map[string]*int{}, UserIssues: append([]Issue{}, e.userIssues...),
+		OverrideIssues: append([]Issue{}, e.userRules.overrides.issues...)}
 	for _, info := range e.sortedKnown() {
 		if info.met {
 			out.Targets = append(out.Targets, catalogTarget(info))

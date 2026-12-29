@@ -118,6 +118,8 @@ type Engine struct {
 	pack      *ruleset
 	rules     map[typeKey]*typeRules
 	userRules Rules
+	// changes are the person's changes of pack rules that are in force.
+	changes map[string]packChange
 	// userRead are the problems of the person's document, and userIssues those and what its rules met here.
 	userRead   []Issue
 	userIssues []Issue
@@ -173,7 +175,7 @@ func NewEngine(opts Options) *Engine {
 		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, logos: map[*entity]struct{}{}, providers: map[string]struct{}{}, pins: map[string]int{},
 		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
-		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil, overrides: Overrides{types: nil, packs: nil}}, userRead: nil, userIssues: nil,
+		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil, overrides: Overrides{types: nil, packs: nil, issues: nil}}, changes: nil, userRead: nil, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
@@ -749,11 +751,7 @@ func (e *Engine) ApplySettings(document, overrides string, remoteArtwork bool) {
 		if document != "" {
 			rules, issues = ParseUserRules([]byte(document))
 		}
-		changes, others := ParseOverrides([]byte(overrides))
-		for _, issue := range others {
-			// They are of no rule in the list.
-			issues = append(issues, Issue{Rule: -1, ID: issue.ID, Message: issue.Message})
-		}
+		changes, _ := ParseOverrides([]byte(overrides)) // the catalog tells its problems
 		e.SetUserRules(rules.With(changes), issues)
 	}
 	e.mu.Lock()

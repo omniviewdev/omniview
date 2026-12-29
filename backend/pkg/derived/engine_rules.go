@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -105,8 +106,9 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 		e.opts.Assets.Retain(visualassets.UserRoot, rules.AssetIDs())
 	}
 	e.mu.Lock()
-	packs := !slices.Equal(e.disabled, rules.disabled) || !e.userRules.overrides.equal(rules.overrides)
-	e.userRules, e.userRead = rules, slices.Clone(issues)
+	changes := rules.packChanges()
+	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.overrides.types, rules.overrides.types) || !maps.Equal(e.changes, changes)
+	e.userRules, e.changes, e.userRead = rules, changes, slices.Clone(issues)
 	e.disabled = slices.Clone(rules.disabled)
 	e.recompileUser()
 	if packs {
@@ -176,7 +178,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []visu
 			if e.opts.Assets == nil {
 				continue
 			}
-			stored, err := e.opts.Assets.Put(ctx, asset.File, asset.Data)
+			stored, err := e.opts.Assets.Put(ctx, asset.File, asset.Data, visualassets.Side)
 			if err != nil {
 				held.issues = append(held.issues, Issue{Rule: -1, ID: "", Message: fmt.Sprintf("Asset %q could not be stored: %s.", asset.ID, err)})
 				continue
@@ -245,12 +247,12 @@ func (e *Engine) recompilePacks() {
 	for _, held := range enabled {
 		pack := held.pack
 		for i := range pack.Connections {
-			if rule := e.userRules.overrides.packs[pack.Connections[i].ID].apply(&pack.Connections[i]); rule != nil {
+			if rule := e.changes[pack.Connections[i].ID].apply(&pack.Connections[i]); rule != nil {
 				inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
 			}
 		}
 		for i := range pack.Rules {
-			if rule := e.userRules.overrides.packs[pack.Rules[i].ID].apply(&pack.Rules[i]); rule != nil {
+			if rule := e.changes[pack.Rules[i].ID].apply(&pack.Rules[i]); rule != nil {
 				inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
 			}
 		}
