@@ -601,11 +601,11 @@ function connectionNameOf(
 /**
  * The rows of the tabs source: each open tab in the strip's order, naming the tab as the tab model does and carrying its route, so a tab of a plugin that did not load is Degraded. Where it is
  * reads as the design lab's does: the crumbs of its path between the plugin's name and the page's own title, then its scope, and the tab on screen is marked. The mark is drawn and never
- * matched, so a search for those words does not find the one tab that holds them.
+ * matched, so a search for those words does not find the one tab that holds them. A tab of another connection than the palette is narrowed to is marked `elsewhere`: what matches as well in this connection goes before it.
  */
 function tabsOf(
   { tabs, plugins, frames, names }: HostPaletteDeps,
-  only: string | null,
+  { plugin: only, scope }: PaletteScope,
 ): PaletteCandidate[] {
   const state = tabs.getSnapshot();
   const rows: PaletteCandidate[] = [];
@@ -631,6 +631,8 @@ function tabsOf(
     }
 
     const page = paletteRoute(route);
+    const key = page === undefined ? undefined : connectionOf(page);
+    const elsewhere = scope?.kind === 'scope' && key !== undefined && key !== scope.id;
     const where = placesOf([
       above.join(' › '),
       connectionNameOf(frames, names, page) ?? tab.face.scope?.label ?? '',
@@ -651,6 +653,9 @@ function tabsOf(
         pluginName === '' ? route.plugin : pluginName,
         page?.contribution ?? identity.title,
       ]),
+      // Of tabs that match equally well, those of the connection the palette is narrowed to come first.
+      order: elsewhere ? state.order.length + rows.length : rows.length,
+      ...(elsewhere ? { elsewhere } : {}),
     });
   }
 
@@ -1688,7 +1693,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       ...OWN,
       title: 'Tabs',
       section: 'tabs',
-      match: (_query, scope) => tabsOf(deps, scope.plugin),
+      match: (_query, scope) => tabsOf(deps, scope),
     },
     {
       id: 'host:connections',

@@ -709,6 +709,7 @@ export function rankAllRows(
   const exact = scoreExactTextMatch(input.words.length);
   const exactResource = (row: Row): number =>
     row.kind === 'resource' && row.score === exact ? 1 : 0;
+  const here = (row: Row): number => (row.elsewhere === true ? 0 : 1);
   const rows: Row[] = [];
   while (true) {
     let lead: Lane | undefined;
@@ -718,6 +719,7 @@ export function rankAllRows(
         row !== undefined &&
         (lead?.next === undefined ||
           (row.score - lead.next.score ||
+            here(row) - here(lead.next) ||
             exactResource(row) - exactResource(lead.next) ||
             lead.order - lane.order) > 0)
       ) {
