@@ -1,4 +1,4 @@
-import type { IconName, IdentityRef } from '@omniviewdev/kit';
+import type { IconName, IdentityRef, MenuItem } from '@omniviewdev/kit';
 import type { AreaKey, TabId } from '../core/tabs';
 
 // What the host says of the places of the window: the connections a person works in, in the order that Home has them. The shell draws them and knows nothing of what a connection is.
@@ -53,4 +53,6 @@ export type PlacesSource = {
   /** Goes to a place: its tab that was used last, else what the place opens with. */
   readonly choose: (place: AreaKey) => void;
   readonly home: () => void;
+  /** What can be done with a place, as it is when its menu opens. */
+  readonly itemsOf: (place: AreaKey) => readonly MenuItem[];
 };

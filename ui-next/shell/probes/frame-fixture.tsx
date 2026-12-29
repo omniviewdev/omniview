@@ -84,6 +84,9 @@ const places: PlacesSource = {
   home: () => {
     tell({ units });
   },
+  itemsOf: () => [
+    { kind: 'action', id: 'open-new', label: 'Open in new tab', onSelect: () => undefined },
+  ],
 };
 
 const pages = [

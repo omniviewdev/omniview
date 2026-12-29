@@ -7,10 +7,12 @@ import type { PanelStore } from '../../../shell/core/panel';
 import { TERMINAL_TOOL_ID } from '../../../shell/panel/terminal/tool';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type { ConnectionsRead } from '../../../shell/connections/types';
+import type { MenuItem } from '@omniviewdev/kit';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { appArea, areaConnectionOf, HOME_AREA } from '../context/contributions';
 import { connectionMark, SHELL, UNSAVED } from './marks';
+import type { PlaceOfMenu } from './menu';
 import { placesOf, type AppFace, type OpenPlace } from './model';
 
 export type PlacesDeps = {
@@ -23,13 +25,14 @@ export type PlacesDeps = {
   /** Opens a connection that has no tab, as Home does. */
   readonly open: (plugin: string, key: string) => void;
   readonly home: () => void;
+  readonly itemsOf: (place: PlaceOfMenu) => readonly MenuItem[];
 };
 
 const NONE: ShellPlaces = { units: [] };
 
 /** The window's places, for the row at its top: it follows the tabs, the connections and what the host says of them, and holds nothing of its own but the last answer. */
 export function createPlaces(deps: PlacesDeps): PlacesSource {
-  const { tabs, plugins, connections, organization, panel, open, home } = deps;
+  const { tabs, plugins, connections, organization, panel, open, home, itemsOf } = deps;
   const listeners = new Set<() => void>();
   let said = NONE;
   let keys = new Map<AreaKey, { readonly plugin: string; readonly key: string }>();
@@ -223,5 +226,11 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       }
     },
     home,
+    itemsOf: (id) =>
+      itemsOf({
+        connection: keys.get(id),
+        kept: placeOf(id)?.kept ?? said.chosen?.kept ?? false,
+        tabs: tabs.getSnapshot().order.filter((tab) => of(tab) === id),
+      }),
   };
 }

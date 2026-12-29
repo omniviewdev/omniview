@@ -45,6 +45,7 @@ function mount(said: ShellPlaces, width = 1440) {
             here: () => 'home',
             choose,
             home,
+            itemsOf: (id) => [{ kind: 'action', id: 'x', label: `Close ${id}`, onSelect: app }],
           }}
           homeMenu={() => [{ kind: 'action', id: 'app', label: 'Cloud', onSelect: app }]}
           row={tabs}
@@ -140,7 +141,7 @@ describe('the rows at the top of the window', () => {
     const { say, nav, drawn } = mount({ units, chosen: place('c9-5') }, 1000);
     expect(drawn()).toEqual(['c9-5, Cloud']);
     const others = () =>
-      [...nav.children]
+      [...within(nav).getByRole('group', { name: 'Places' }).children]
         .slice(0, -1)
         .map((unit) => unit.getAttribute('aria-label') ?? unit.textContent);
     const before = others();
@@ -148,6 +149,21 @@ describe('the rows at the top of the window', () => {
     say({ units, chosen: place('c0-0') });
     expect(drawn()).toEqual(['c0-0, Cloud']);
     expect(others()).toEqual(before);
+  });
+
+  it('are one stop of the keyboard, with the arrows between them, and have a menu each', async () => {
+    const user = userEvent.setup();
+    const { nav, app } = mount({ units: [folder('Store', 'eu', 'us')], chosen: place('eu') });
+    const stops = within(nav)
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+    expect(stops.map((stop) => stop.getAttribute('aria-label'))).toEqual(['eu, Cloud']);
+    stops[0].focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toHaveAccessibleName('us, Cloud');
+    await user.pointer({ keys: '[MouseRight]', target: document.activeElement ?? nav });
+    await user.click(screen.getByRole('menuitem', { name: 'Close us', hidden: true }));
+    expect(app).toHaveBeenCalledTimes(1);
   });
 
   it('lead to the apps and the pages of the window from Home', async () => {

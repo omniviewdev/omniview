@@ -549,6 +549,7 @@ import { preloadSchemaList, SchemaListPart } from './schemaPages/listPart';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { NEW_FRAME } from '../../shell/newFrame';
+import { placeMenu } from './places/menu';
 import { createPlaces } from './places/store';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from '../../shell/pluginRail';
 import type { RailControls } from './window/railLayout';
@@ -6740,6 +6741,16 @@ export function PluginHost({
           home: () => {
             userTabs.open({ route: HOME_ROUTE }, { how: 'smart', source: 'home' });
           },
+          itemsOf: (place) =>
+            placeMenu(
+              {
+                tabs: userTabs,
+                connections: hostConnections,
+                verbs: host.verbs,
+                appName: (plugin) => entryOf(plugins, plugin)?.name ?? plugin,
+              },
+              place,
+            ),
         })
       : undefined,
   );

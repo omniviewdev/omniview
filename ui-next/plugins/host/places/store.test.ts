@@ -42,6 +42,7 @@ function world(phase: 'asked' | 'ready' = 'ready') {
     panel: panel.store,
     open,
     home: () => undefined,
+    itemsOf: () => [],
   });
   const told = vi.fn<() => void>();
   places.subscribe(told);

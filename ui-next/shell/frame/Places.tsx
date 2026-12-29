@@ -3,6 +3,7 @@ import {
   Icon,
   menuTrigger,
   PluginIcon,
+  RovingGroup,
   StatusMark,
   tip,
   useMenu,
@@ -103,6 +104,7 @@ function Chip({
   text,
   cut = false,
   chosen,
+  menu,
   onChoose,
 }: {
   readonly place: Place;
@@ -111,6 +113,7 @@ function Chip({
   /** There is less room than the name needs. */
   readonly cut?: boolean;
   readonly chosen: boolean;
+  readonly menu: string;
   readonly onChoose: (id: string) => void;
 }) {
   const press = usePress(() => {
@@ -126,6 +129,8 @@ function Chip({
       data-shell-part="place"
       data-shell-focus={chosen ? '' : undefined}
       {...tip(saidOf(place).join('\n'))}
+      {...menuTrigger(menu, place.id, 'context')}
+      data-ov-menu-label={`Actions for ${place.name}`}
       {...press}
     >
       <PlaceTile place={place} />
@@ -216,6 +221,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     (key) => units.find(({ id }) => id === key)?.places.map((place) => itemOf(place, choose)),
     units,
   );
+  const actions = useMenu((key) => (key === undefined ? null : places.itemsOf(key)), units);
   const seen = shown.some(
     ({ id, places: held }) => !fit.folded.has(id) && held.some((place) => place.id === chosen?.id),
   );
@@ -232,6 +238,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
         text={Math.min(room, text)}
         cut={text > room}
         chosen={place.id === chosen?.id}
+        menu={actions}
         onChoose={choose}
       />
     );
@@ -247,114 +254,116 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
         data-narrow={narrow ? '' : undefined}
         aria-label="Places"
       >
-        <div ref={probe} className={styles.home}>
-          <button
-            type="button"
-            tabIndex={0}
-            className={styles.chip}
-            aria-current={chosen === undefined ? 'true' : undefined}
-            data-shell-part="homePlace"
-            data-shell-focus={chosen === undefined ? '' : undefined}
-            {...menuTrigger(ways, undefined, 'context')}
-            {...home}
-          >
-            <Icon name="house" />
-            <span className={styles.word}>Home</span>
-          </button>
-          <button
-            type="button"
-            tabIndex={0}
-            className={styles.toggle}
-            aria-label={
-              needed === 0 ? 'Apps and pages' : `Apps and pages, ${String(needed)} need you`
-            }
-            {...menuTrigger(ways)}
-            {...tip('Apps and pages')}
-          >
-            <Icon name="chevron-down" size={12} />
-            {needed === 0 ? null : <i className={styles.dot} aria-hidden="true" />}
-          </button>
-        </div>
-        {shown.map((unit) => {
-          const { id, folder, places: held } = unit;
-          if (folder === undefined) {
-            return chipOf(held[0]);
-          }
-
-          const folded = fit.folded.has(id);
-          const worst = folded ? worstOf(held) : undefined;
-          const holds = folded && held.some((place) => place.id === chosen?.id);
-          return (
-            <div
-              key={id}
-              className={styles.tray}
-              role="group"
-              aria-label={folder.name}
-              data-shell-part="tray"
-              data-folded={folded ? '' : undefined}
-              data-holds={holds ? '' : undefined}
+        <RovingGroup label="Places" gap={6} align="center">
+          <div ref={probe} className={styles.home}>
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.chip}
+              aria-current={chosen === undefined ? 'true' : undefined}
+              data-shell-part="homePlace"
+              data-shell-focus={chosen === undefined ? '' : undefined}
+              {...menuTrigger(ways, undefined, 'context')}
+              {...home}
             >
-              <button
-                type="button"
-                tabIndex={0}
-                className={styles.handle}
-                aria-expanded={!folded}
+              <Icon name="house" />
+              <span className={styles.word}>Home</span>
+            </button>
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.toggle}
+              aria-label={
+                needed === 0 ? 'Apps and pages' : `Apps and pages, ${String(needed)} need you`
+              }
+              {...menuTrigger(ways)}
+              {...tip('Apps and pages')}
+            >
+              <Icon name="chevron-down" size={12} />
+              {needed === 0 ? null : <i className={styles.dot} aria-hidden="true" />}
+            </button>
+          </div>
+          {shown.map((unit) => {
+            const { id, folder, places: held } = unit;
+            if (folder === undefined) {
+              return chipOf(held[0]);
+            }
+
+            const folded = fit.folded.has(id);
+            const worst = folded ? worstOf(held) : undefined;
+            const holds = folded && held.some((place) => place.id === chosen?.id);
+            return (
+              <div
+                key={id}
+                className={styles.tray}
+                role="group"
                 aria-label={folder.name}
-                {...tip(folded ? `Unfold ${folder.name}` : `Fold ${folder.name}`)}
-                onClick={() => {
-                  fold(unit, folded ? 'unfolded' : 'folded');
-                }}
+                data-shell-part="tray"
+                data-folded={folded ? '' : undefined}
+                data-holds={holds ? '' : undefined}
               >
-                <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
-                {folded ? null : <span className={styles.folder}>{folder.name}</span>}
-              </button>
-              {folded ? (
                 <button
                   type="button"
                   tabIndex={0}
-                  className={styles.block}
-                  aria-label={`${folder.name}, ${String(held.length)} ${held.length === 1 ? 'place' : 'places'}${worst === undefined ? '' : `, ${worst.name}: ${worst.mark.word}`}`}
-                  {...menuTrigger(members, id)}
-                  {...tip(
-                    `${folder.name}: ${held.map(({ name }) => name).join(', ')}${worst === undefined ? '' : `\n${worst.name}: ${worst.mark.word}`}`,
-                  )}
+                  className={styles.handle}
+                  aria-expanded={!folded}
+                  aria-label={folder.name}
+                  {...tip(folded ? `Unfold ${folder.name}` : `Fold ${folder.name}`)}
+                  onClick={() => {
+                    fold(unit, folded ? 'unfolded' : 'folded');
+                  }}
                 >
-                  <span className={styles.folder}>{folder.name}</span>
-                  <span className={styles.count}>{held.length}</span>
-                  <span className={styles.tiles}>
-                    {worst === undefined ? (
-                      held.slice(0, 2).map((place) => <PlaceTile key={place.id} place={place} />)
-                    ) : (
-                      <>
-                        <PlaceTile place={worst} />
-                        <Mark mark={worst.mark} />
-                      </>
-                    )}
-                  </span>
+                  <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
+                  {folded ? null : <span className={styles.folder}>{folder.name}</span>}
                 </button>
-              ) : (
-                held.map((place) => chipOf(place))
-              )}
-            </div>
-          );
-        })}
-        {count === 0 ? null : (
-          <button
-            type="button"
-            tabIndex={0}
-            className={styles.more}
-            data-shell-part="morePlaces"
-            aria-label={`${String(count)} more places${lost === undefined ? '' : `, ${lost.name}: ${lost.mark.word}`}`}
-            {...menuTrigger(more)}
-          >
-            <Mark mark={lost?.mark} />
-            {count} more
-            <Icon name="chevron-down" size={12} />
-          </button>
-        )}
-        {chosen === undefined || seen || units.length === 0
-          ? null
-          : chipOf(chosen, narrow ? 104 : 138)}
+                {folded ? (
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.block}
+                    aria-label={`${folder.name}, ${String(held.length)} ${held.length === 1 ? 'place' : 'places'}${worst === undefined ? '' : `, ${worst.name}: ${worst.mark.word}`}`}
+                    {...menuTrigger(members, id)}
+                    {...tip(
+                      `${folder.name}: ${held.map(({ name }) => name).join(', ')}${worst === undefined ? '' : `\n${worst.name}: ${worst.mark.word}`}`,
+                    )}
+                  >
+                    <span className={styles.folder}>{folder.name}</span>
+                    <span className={styles.count}>{held.length}</span>
+                    <span className={styles.tiles}>
+                      {worst === undefined ? (
+                        held.slice(0, 2).map((place) => <PlaceTile key={place.id} place={place} />)
+                      ) : (
+                        <>
+                          <PlaceTile place={worst} />
+                          <Mark mark={worst.mark} />
+                        </>
+                      )}
+                    </span>
+                  </button>
+                ) : (
+                  held.map((place) => chipOf(place))
+                )}
+              </div>
+            );
+          })}
+          {count === 0 ? null : (
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.more}
+              data-shell-part="morePlaces"
+              aria-label={`${String(count)} more places${lost === undefined ? '' : `, ${lost.name}: ${lost.mark.word}`}`}
+              {...menuTrigger(more)}
+            >
+              <Mark mark={lost?.mark} />
+              {count} more
+              <Icon name="chevron-down" size={12} />
+            </button>
+          )}
+          {chosen === undefined || seen || units.length === 0
+            ? null
+            : chipOf(chosen, narrow ? 104 : 138)}
+        </RovingGroup>
       </nav>
       <div ref={lane} className={styles.lane} data-shell-part="dragLane" />
       {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={lane} region={row} />}
