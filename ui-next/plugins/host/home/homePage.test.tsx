@@ -72,6 +72,7 @@ function mount(surface: Surface, options: Options = {}): Mounted {
       />
     ) : (
       <NoTabs
+        none
         plugins={plugins}
         connections={connections}
         onOpen={(id) => {

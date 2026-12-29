@@ -17,7 +17,7 @@ A tab record is split into the parts that different consumers read: `location` (
 ```ts
 open(destination, { how?, source?, after?, confirmed? }): OpenResult   // smart | here | new | background | window
 activate(id) · next() · previous() · goto(n) · last()
-close(id?) · detach(id) · adopt(saved) · closeMany('others' | 'right' | 'left' | 'unpinned') · reopen({ id? }) · duplicate(id?)
+close(id?) · detach(id) · adopt(saved) · closeMany('others' | 'right' | 'left' | 'unpinned' | 'area') · reopen({ id?, area? }) · duplicate(id?)
 navigate(id, destination, { history?: 'push' | 'replace', reuse? }) · replace(id, route)   // replace: an in-page change; reuse: show the tab that already shows the destination
 back(id?) · forward(id?) · canBack(id?) · canForward(id?) · historyList(id?, 'back' | 'forward')
 ```
@@ -31,6 +31,8 @@ For delayed navigation capture `navigationOrigin(store.getSnapshot())` at the in
 `navigate` moves the tab it is told to, so by default two tabs may come to show one place, as `new` and `duplicate` let them. A singleton page is the exception (ch16 S26: going to it shows the tab that holds it and the tab stays where it is), and `reuse: true` asks the same of any place another tab already shows: the tab that shows the key is shown (the one on screen first, else the first in the strip), the tab that was asked to move keeps its route, its history and its unsaved changes, and nothing is asked about them. A tab that is not on screen shows no other one (`refused`, `stale`): the person is elsewhere, and an answer that comes late never changes the tab on screen (`fuzz.test.ts`). With no other tab on the place it moves as it was told, within its area. A change of scope uses it (the host's `switchTab`, `ui-next/plugins/host/connections/actions.ts`: the connection chosen on a tab while another tab already shows that connection's page), so that no two tabs show one place by that way (N4 of the review of HM3b).
 
 **A tab never leaves its area** (`area.ts`). The area of a page is the connection it is read in, whichever plugin draws it (a page, a view in a sidebar, the graph, the settings of the connection), the pages of an app that are read in no connection, or the window's own pages. The host says it (`Contributions.area`); without its word a route is of the connection it names. An `open` or a `navigate` to a page of another area shows the tab that has the page, else makes one: behind the screen where the tab that was asked is not on it. A page cannot ask it of its own tab (`byPage`, `replace`: refused). A page that waits for a choice of its connection has no area: the first one chosen fills its tab, once. What an older build saved may lead through several connections: a tab that comes back keeps the entries of its own. So Back and Forward never change the connection.
+
+**Closing stays in the area too** (`close.ts`). The next tab of the area is shown, else the one before it. With the last one of a connection closed the window is still in it, with no page: `active` is `null` and `left` is the route that was closed, which is saved, and a page that names no connection opens in that one. The mounted pages of the other tabs stay behind, with what is typed in them. The last page of an app outside its connections, or of the window's own, leads Home (`Contributions.afterLast`), and Home itself to the tab used last. `closeMany` takes tabs of the area of the tab it is asked on (`inArea`), and `area` all of them, the pinned too. An uninstall (`closePlugin`) is no close of a person's: the neighbour in the strip is shown.
 
 ## The seam: `Contributions`
 
@@ -60,7 +62,7 @@ The old shell mounted a tab on first show and kept it mounted until it closed, w
 
 ## Saved session
 
-`store.serialise()` writes `{ version, active, recent, tabs }`. Each tab retains its locator, pin and preview flags, and at most 10 history entries around the cursor. Only ordinary pages also save their key and face. No tab saves page state, reveal requests, dirty flags, or authority. The native window service transfers the same plain JSON; the receiving window describes a mounted location from its own inventory, never a sender's face.
+`store.serialise()` writes `{ version, active, recent, left?, tabs }`. Each tab retains its locator, pin and preview flags, and at most 10 history entries around the cursor. Only ordinary pages also save their key and face. No tab saves page state, reveal requests, dirty flags, or authority. The native window service transfers the same plain JSON; the receiving window describes a mounted location from its own inventory, never a sender's face.
 
 `restoreTabs(raw, { contributions })` repairs rather than discards: a damaged tab is dropped alone, the pinned zone comes first, one preview and one tab per singleton page are kept, and only the active tab is mounted. It returns `ok` with `repaired` and `problems`, or `missing`, `unreadable`, `foreign-version`, or `empty`. Version 3 adds `recent`, the order of use; a session of version 2 (0.37) comes back with the tab on screen alone in it, because the strip's order says nothing of use. A newer version is refused, and so is an older one with no step in `MIGRATIONS`. `createSaver({ store, write })` debounces changes for 400 ms, skips identical documents, and `flush()` writes at once when the window closes.
 

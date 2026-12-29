@@ -19,6 +19,7 @@ const ITEMS = [
   'Close tabs to the right',
   'Close tabs to the left',
   'Close all but pinned',
+  'Close all in Cloud',
   'Reopen closed tab',
 ];
 

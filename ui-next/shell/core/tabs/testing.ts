@@ -10,6 +10,7 @@ import type {
   TabId,
   TabsState,
 } from './types';
+import { connectionArea } from './area';
 import { createTabsStore, type TabsStore, type TabsStoreOptions } from './store';
 import { addListener, tellAll } from '../../../listen';
 
@@ -293,6 +294,36 @@ export function makeWorld(): World {
       hasHome = on;
     },
   };
+}
+
+/** The fixture world with what the plugin host says of areas: `overview` of a plugin is read in no connection, a page of the host is the window's own, and the last page of either leads Home. */
+export function areaWorld(): World {
+  const world = makeWorld();
+  const contributions: Contributions = {
+    ...world.contributions,
+    area: (route) => {
+      if (route.kind === undefined && route.plugin === 'host') {
+        const { plugin, connection } = route.params;
+        return typeof plugin === 'string' && typeof connection === 'string'
+          ? connectionArea(plugin, connection)
+          : 'home';
+      }
+
+      const key = route.kind === undefined ? route.params.connection : route.connection;
+      if (typeof key === 'string') {
+        return connectionArea(route.plugin, key);
+      }
+
+      return route.kind === undefined && route.contribution === 'overview'
+        ? `app:${route.plugin}`
+        : undefined;
+    },
+    afterLast: (route) =>
+      route.kind === undefined && route.params.connection === undefined
+        ? { plugin: 'host', contribution: 'home' }
+        : undefined,
+  };
+  return { ...world, contributions };
 }
 
 /** Destinations, written the short way. */

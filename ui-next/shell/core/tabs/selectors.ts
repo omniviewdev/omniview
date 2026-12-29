@@ -1,5 +1,5 @@
 import { NO_CONTEXT, sameContext } from './context';
-import { identities, type IdentityEntry } from './identity';
+import { identities, outside, type IdentityEntry } from './identity';
 import { sameItems } from './json';
 import { sameSubject } from './subject';
 import type { Breadcrumb, Identity, Selectors, StripItem, Tab, TabId, TabsState } from './types';
@@ -10,6 +10,7 @@ import type { Breadcrumb, Identity, Selectors, StripItem, Tab, TabId, TabsState 
 // rule for rows, applied to tabs: a unit renders for its own data).
 
 type Derived = {
+  readonly outside: boolean;
   readonly tabs: TabsState['tabs'];
   readonly order: TabsState['order'];
   readonly entries: ReadonlyMap<TabId, IdentityEntry>;
@@ -62,7 +63,11 @@ export function createSelectors(): Selectors {
     | undefined;
 
   const derive = (state: TabsState): Derived => {
-    if (derived?.tabs === state.tabs && derived.order === state.order) {
+    if (
+      derived?.tabs === state.tabs &&
+      derived.order === state.order &&
+      derived.outside === outside(state)
+    ) {
       return derived;
     }
 
@@ -86,6 +91,7 @@ export function createSelectors(): Selectors {
     }
 
     derived = {
+      outside: outside(state),
       tabs: state.tabs,
       order: state.order,
       entries,

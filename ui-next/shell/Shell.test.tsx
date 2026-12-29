@@ -40,12 +40,11 @@ type Extras = {
   readonly onSidebarIntent?: (id: string, phase: 'on' | 'off') => void;
   readonly onNewTab?: () => void;
   readonly onSelectRail?: (id: string) => void;
-  readonly onCloseWindow?: () => void;
   readonly chrome?: ChromeBindings;
 };
 
 const shellOf = (value: ShellRegistration, tabs: TabsStore, extras: Extras = {}) => (
-  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} chrome={extras.chrome} />
+  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} chrome={extras.chrome} />
 );
 
 /** The shell over the real tab model; `again` hands it another registration, keeping the tabs and the state under them. */
@@ -62,10 +61,10 @@ function renderShell(value: ShellRegistration = registration, extras: Extras = {
 }
 
 /** A shell whose model has no tab and no page to open: the host's own words are in the page region. */
-function renderEmpty(extras: Pick<Extras, 'onNewTab' | 'onCloseWindow'> = {}) {
+function renderEmpty(extras: Pick<Extras, 'onNewTab'> = {}) {
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   return render(
-    <Shell registration={{ plugin: { name: 'Acme' } }} tabs={tabs} renderPage={() => page} empty={<p>Nothing open</p>} onNewTab={extras.onNewTab} onCloseWindow={extras.onCloseWindow} />,
+    <Shell registration={{ plugin: { name: 'Acme' } }} tabs={tabs} renderPage={() => page} empty={<p>Nothing open</p>} onNewTab={extras.onNewTab} />,
   );
 }
 

@@ -1600,6 +1600,27 @@ describe('the area of a page: what a tab stays in', () => {
     expect(area?.(route('slow', 'landing', north))).toBe(connectionArea('slow', 'north'));
   });
 
+  it('is left with no page in a connection, and leads Home from any other', () => {
+    const { afterLast } = contributions;
+    expect(afterLast?.(route('acme', 'widgets', north))).toBeUndefined();
+    expect(afterLast?.(route('acme', 'settings', { id: 'north' }))).toBeUndefined();
+    expect(afterLast?.(route('acme', 'landing'))).toEqual(HOME_ROUTE);
+    expect(afterLast?.(HOME_ROUTE)).toEqual(HOME_ROUTE);
+  });
+
+  it('is known by the name of its connection, never by the key, and by the name of its app', () => {
+    const known = world([ready('acme', 'Acme', { pages, landing: 'landing' })]);
+    const say = (at: Route) => known.contributions.describeArea?.(at);
+    expect(say(route('acme', 'widgets', north))?.name).toBe('this connection');
+    known.names.give('acme', 'north', 'prod-eu');
+    expect(say(route('acme', 'widgets', north))).toEqual({
+      name: 'prod-eu',
+      connection: { visual: 'conn:acme/north', name: 'prod-eu' },
+    });
+    expect(say(route('acme', 'landing'))).toMatchObject({ name: 'Acme', plugin: { id: 'acme' } });
+    expect(say(HOME_ROUTE)?.name).toBe('Home');
+  });
+
   it('is the home of the window for its own pages', () => {
     expect(area?.(route(HOST_PLUGIN, 'settings'))).toBe(area?.(HOME_ROUTE));
   });

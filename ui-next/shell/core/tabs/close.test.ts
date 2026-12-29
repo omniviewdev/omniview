@@ -20,7 +20,7 @@ const sound = (h: Harness) => {
 };
 
 describe('close (ch16 S30)', () => {
-  it('activates the right neighbour, else the left, and keeps the closed tabs newest first with the index they had', () => {
+  it('activates the right neighbour in its area, else the left, and keeps the closed tabs newest first with the index they had', () => {
     const h = boot();
     const [a, b, c] = h.openAll(['instances', 'buckets', 'volumes']);
     h.store.activate(b);
@@ -82,7 +82,7 @@ describe('close (ch16 S30)', () => {
   });
 
   it('closes the last tab of several the same way: closing all the others, then the one that is left', () => {
-    const h = boot();
+    const h = boot({ home: false });
     const [a] = h.openAll(['instances', 'buckets']);
     h.store.closeMany('others', a);
     expect(h.ids()).toEqual([a]);
@@ -178,9 +178,8 @@ describe('reopen (ch16 S43)', () => {
   });
 
   it('rebuilds the strip exactly when many tabs were closed at once (S42, S43)', () => {
-    const h = boot();
-    const home = h.current();
-    const [a, b, c, d] = h.openAll(['instances', 'buckets', 'volumes', 'images']);
+    const h = boot({ home: false });
+    const [home, a, b, c, d] = h.openAll(['objects', 'instances', 'buckets', 'volumes', 'images']);
     h.store.activate(a);
     expect(h.store.closeMany('others', a)).toMatchObject({
       status: 'done',
@@ -296,11 +295,8 @@ describe('reopen (ch16 S43)', () => {
 
 describe('close variants (ch16 S42): pinned tabs are skipped, unsaved tabs ask once', () => {
   it('lists others, right, left and unpinned without the pinned tabs', () => {
-    const h = boot();
-    const ids = [
-      h.current(),
-      ...h.openAll(['instances', 'buckets', 'volumes', 'images', 'snapshots']),
-    ];
+    const h = boot({ home: false });
+    const ids = h.openAll(['objects', 'instances', 'buckets', 'volumes', 'images', 'snapshots']);
     h.store.pin(ids[1]);
     expect(h.ids()).toEqual([ids[1], ids[0], ids[2], ids[3], ids[4], ids[5]]);
 
@@ -369,7 +365,7 @@ describe('the guard for unsaved changes (ch16 S27)', () => {
   });
 
   it('asks once for a whole batch, in strip order', () => {
-    const h = boot();
+    const h = boot({ home: false });
     const [a, b, c] = h.openAll(['instances', 'buckets', 'volumes']);
     h.store.setUnsaved(a, true);
     h.store.setUnsaved(c, true);

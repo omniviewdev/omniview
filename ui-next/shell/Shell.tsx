@@ -83,11 +83,6 @@ export type ShellProps = {
   /** What the strip's new-tab control does. Absent: the strip draws none. */
   readonly onNewTab?: ((after?: TabId) => void) | undefined;
   /**
-   * Closes the window. Command or Control W closes the tab on screen; with no tab on screen there is nothing left for it to close, and on a Mac it asks for this (decision A17: an empty window
-   * is never a trap). Elsewhere it asks for nothing: the main window hides when it closes, and only macOS can bring it back (the Dock icon). Absent where there is no window of the app's own to close, a browser tab: the chord then does nothing.
-   */
-  readonly onCloseWindow?: (() => void) | undefined;
-  /**
    * The bottom panel: its model, and what draws the tools' bodies and the sessions' cards, which are the owners' and not the shell's (`panel/host.ts`). Absent: the window has no panel, no
    * splitter and no toggle, and the grid's panel row is 0 px.
    */
@@ -181,7 +176,6 @@ export function Shell({
   onMoveRail,
   onHideRail,
   onNewTab,
-  onCloseWindow,
   panel,
   palette,
   notices,
@@ -226,7 +220,7 @@ export function Shell({
   const drawn = room ? inspector : undefined;
   useRegionKeys(root, drawn?.onClose);
   usePanelChords(panel?.store);
-  useTabChords(tabs, onCloseWindow, panel?.store);
+  useTabChords(tabs, panel?.store);
 
   const hasRail = (rail !== undefined && rail.entries.length > 0) || pending || held;
   const hasSidebar = sidebar !== undefined || pending;

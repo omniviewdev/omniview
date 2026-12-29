@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { areaWorld, boot, stackPage } from '../core/tabs/testing';
 import { StaticShell, staticTabs, type StaticPage } from '../testing';
 
 const PAGES: readonly StaticPage[] = [
@@ -157,6 +158,43 @@ describe('the list of all tabs', () => {
       'dir',
       'auto',
     );
+  });
+
+  it('puts the tabs of each connection under its name, in the order of the strip, and drops a heading with no match', async () => {
+    widths = { scroll: 900, client: 300 };
+    const h = boot({ home: false, world: areaWorld() });
+    const add = (name: string, connection: string) =>
+      h.open(stackPage('service', { name, connection }), { how: 'new' });
+    const eu = add('api', 'eu');
+    add('api', 'us');
+    const web = add('web', 'eu');
+    render(<StaticShell registration={{ plugin: { name: 'Stack' } }} tabs={h.store} />);
+    const { user, names } = await openList();
+    const groups = () =>
+      within(popover())
+        .getAllByRole('list')
+        .map((list) => [
+          list.getAttribute('aria-label'),
+          within(list).getAllByRole('listitem').length,
+        ]);
+    expect(groups()).toEqual([
+      ['eu (north)', 2],
+      ['us (north)', 1],
+    ]);
+    expect(within(popover()).getAllByText('eu (north)')).toHaveLength(1);
+    expect(names().map((name) => name?.split(',')[0])).toEqual([
+      'api · Service',
+      'web · Service',
+      'api · Service',
+    ]);
+
+    // The keyboard goes through the groups as through one list.
+    await user.keyboard('{ArrowDown}{ArrowDown}{Delete}');
+    expect(h.ids()).not.toContain(web);
+    await user.type(search(), 'us');
+    expect(groups()).toEqual([['us (north)', 1]]);
+    await user.keyboard('{Enter}');
+    expect(h.active()).not.toBe(eu);
   });
 
   it('has the keyboard in the search each time it opens', async () => {

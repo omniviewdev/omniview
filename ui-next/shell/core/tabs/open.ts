@@ -44,6 +44,7 @@ import type {
   OpenOptions,
   OpenResult,
   Reveal,
+  Route,
   RouteInput,
   Scope,
   Tab,
@@ -281,8 +282,12 @@ function createTab(
     active: state.active === old ? null : state.active,
     started: true,
   });
-  const background =
-    kind.background === true && (next.active !== null || route.kind === 'extension-view');
+  // Behind a page of another connection that has none open, too; there itself, the first page is shown.
+  const behind =
+    next.active !== null ||
+    route.kind === 'extension-view' ||
+    (next.left !== undefined && plan.ctx.plugins.area(next.left) !== plan.ctx.plugins.area(route));
+  const background = kind.background === true && behind;
   if (!background) {
     next = show(next, id);
   }
@@ -312,7 +317,13 @@ export function open(
 
   const source = options.source ?? 'api';
   const current = activeTab(state);
-  const resolution = resolveDestination(ctx, destination.route, source, current?.location.route);
+  // In a connection with no page open, a page is opened from where the last one was.
+  const resolution = resolveDestination(
+    ctx,
+    destination.route,
+    source,
+    current?.location.route ?? state.left,
+  );
   if (!resolution.ok) {
     return refuse(state, resolution.reason, resolution.message);
   }
@@ -559,8 +570,13 @@ export function ensureHome(state: TabsState, ctx: Context): TabsState {
   }
 
   const home = ctx.plugins.home();
-  const resolution = home ? resolveDestination(ctx, home, 'home', undefined) : undefined;
-  if (!resolution?.ok) {
+  return home ? openHome(state, ctx, home) : state;
+}
+
+/** The window's Home, as a tab of its own; the same state where it cannot be opened. */
+export function openHome(state: TabsState, ctx: Context, home: Route): TabsState {
+  const resolution = resolveDestination(ctx, home, 'home', undefined);
+  if (!resolution.ok) {
     return state;
   }
 

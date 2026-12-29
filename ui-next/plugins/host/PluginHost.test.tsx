@@ -1176,31 +1176,24 @@ describe('the empty window', () => {
     expect(faces()).toEqual(['Widgets']);
   });
 
-  it('closes the window with Command W on a Mac, once, and only when no tab is left', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    const onCloseWindow = vi.fn();
-    mount([ready()], { onCloseWindow });
+  it.each([
+    ['MacIntel', { metaKey: true }],
+    ['Win32', { ctrlKey: true }],
+  ])(
+    'stays with a further press of the close chord on %s: it closes tabs and never the window',
+    (platform, keys) => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      const onCloseWindow = vi.fn();
+      mount([ready()], { onCloseWindow });
 
-    fireEvent.keyDown(document, { code: 'KeyW', metaKey: true });
-    expect(tabs()).toHaveLength(0);
-    expect(onCloseWindow).not.toHaveBeenCalled();
+      fireEvent.keyDown(document, { code: 'KeyW', ...keys });
+      fireEvent.keyDown(document, { code: 'KeyW', ...keys });
 
-    fireEvent.keyDown(document, { code: 'KeyW', metaKey: true });
-    expect(onCloseWindow).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not close the window with Control W on Windows or Linux, where a main window that hides has no way back: the empty window stays', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
-    const onCloseWindow = vi.fn();
-    mount([ready()], { onCloseWindow });
-
-    fireEvent.keyDown(document, { code: 'KeyW', ctrlKey: true });
-    fireEvent.keyDown(document, { code: 'KeyW', ctrlKey: true });
-
-    expect(tabs()).toHaveLength(0);
-    expect(onCloseWindow).not.toHaveBeenCalled();
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
-  });
+      expect(tabs()).toHaveLength(0);
+      expect(onCloseWindow).not.toHaveBeenCalled();
+      expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    },
+  );
 
   it('is loading, not empty, while a plugin is still on its way', () => {
     mount([ready(), loading()], { session: undefined });

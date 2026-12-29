@@ -822,19 +822,25 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
   }
 });
 
-/** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, and with the only tab. */
+/** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, each of an app of its own, and with the only tab. */
 const TWO_TABS = [
   'Close tab',
-  'Close other tabs',
-  'Close tabs to the left',
-  'Close all but pinned',
+  'Close all but pinned in Beta',
+  'Close all in Beta',
   'Duplicate tab',
   'Pin tab',
   'Reload tab',
   'Next tab',
   'Previous tab',
 ];
-const ONE_TAB = ['Close tab', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab'];
+const ONE_TAB = [
+  'Close tab',
+  'Close all but pinned',
+  'Close all in Acme',
+  'Duplicate tab',
+  'Pin tab',
+  'Reload tab',
+];
 /** The Close tab and Toggle panel chords the palette says. */
 const chordsOf = (w: World) =>
   rowsOf(w, 'commands')
@@ -2355,7 +2361,7 @@ describe("the host's sources", () => {
     for (const [kind, section, count] of [
       ['goto', 'goto', 7],
       ['tabs', 'tabs', 3],
-      ['commands', 'commands', 14],
+      ['commands', 'commands', 13],
     ] as const) {
       w.store.open({ kind });
       expect(rowsOf(w, section)).toHaveLength(count);
@@ -2470,9 +2476,8 @@ describe('the commands', () => {
         .map((row) => [row.title, row.icon, row.shortcut, row.command]),
     ).toEqual([
       ['Close tab', 'close', '⌘W', 'host.tab.close'],
-      ['Close other tabs', 'close', undefined, 'host.tab.close-others'],
-      ['Close tabs to the left', 'close', undefined, 'host.tab.close-left'],
-      ['Close all but pinned', 'close', undefined, 'host.tab.close-unpinned'],
+      ['Close all but pinned in Beta', 'close', undefined, 'host.tab.close-unpinned'],
+      ['Close all in Beta', 'close', undefined, 'host.tab.close-area'],
       ['Duplicate tab', 'copy', undefined, 'host.tab.duplicate'],
       ['Pin tab', 'pin', undefined, 'host.tab.pin'],
       ['Reload tab', 'refresh', undefined, 'host.tab.reload'],
@@ -2592,6 +2597,7 @@ describe('the commands', () => {
       ['Next tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Previous tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Close all but pinned', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
+      ['Close all', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
     ]);
 
     // One tab: it can be closed, and there is no other to go to.
@@ -2606,6 +2612,7 @@ describe('the commands', () => {
       ...['Duplicate tab', 'Pin tab', 'Reload tab'].map((title) => [title, 'available']),
       ...['Reopen closed tab', 'Next tab', 'Previous tab'].map((title) => [title, 'unavailable']),
       ['Close all but pinned', 'available'],
+      ['Close all in Acme', 'available'],
     ]);
 
     w.open(at('beta', 'items'));

@@ -177,6 +177,7 @@ describe('what every surface reads from a tab (ch16 TI1)', () => {
     });
     // The cut is of the names in the strip: it goes with the tab that shared the beginning.
     h.store.close(b);
+    h.store.activate(a);
     expect(identity(h, a)).not.toHaveProperty('cut');
   });
 

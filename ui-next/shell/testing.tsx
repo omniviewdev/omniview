@@ -84,8 +84,6 @@ type StaticShellProps = {
   readonly onNewTab?: (() => void) | undefined;
   /** What choosing an entry of the rail does. Absent: nothing. */
   readonly onSelectRail?: ((id: string) => void) | undefined;
-  /** What the close chord does with no tab on screen. Absent: nothing. */
-  readonly onCloseWindow?: (() => void) | undefined;
   /** The bottom panel (`staticPanel`, ./panel/testing.tsx). Absent: the window has none. */
   readonly panel?: PanelBindings | undefined;
   /** The command palette (`palette/host.ts`). Absent: the window has none, and no Search control. */
@@ -108,7 +106,6 @@ export function StaticShell({
   tabs,
   onNewTab,
   onSelectRail,
-  onCloseWindow,
   panel,
   palette,
   notices,
@@ -128,7 +125,6 @@ export function StaticShell({
       empty={null}
       onNewTab={onNewTab}
       onSelectRail={onSelectRail}
-      onCloseWindow={onCloseWindow}
       panel={panel}
       palette={palette}
       notices={notices}

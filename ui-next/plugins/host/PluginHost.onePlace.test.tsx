@@ -206,13 +206,13 @@ describe('an entry of the rail', () => {
 });
 
 describe('the sidebar', () => {
-  it('is not there with no tab open, and no entry of the rail is current (G10)', () => {
+  it('stays with the last page of a connection closed, with none of its entries current', () => {
     mount(windowOf([NORTH], 'n'));
     fireEvent.keyDown(tabs()[0], { key: 'Delete' });
 
     expect(tabs()).toHaveLength(0);
-    expect(sidebars()).toEqual([]);
-    expect(railCurrent()).toEqual([]);
+    expect(sidebars()).toEqual(['Orchard navigation']);
+    expect(screen.queryByRole('treeitem', { selected: true })).toBeNull();
   });
 
   it('is not reserved for a window with no tab while its plugins load', () => {
