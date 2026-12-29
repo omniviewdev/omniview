@@ -707,6 +707,27 @@ describe('the Resource Visuals page', () => {
     expect(screen.getByRole('switch', { name: 'Use Charts' })).not.toBeChecked();
   });
 
+  it('still knows nothing of a save whose call breaks after the page gave up on it', async () => {
+    const host = await open();
+    let fail: (error: Error) => void = () => undefined;
+    host.holding.wait = new Promise((_, reject) => {
+      fail = reject;
+    });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('switch', { name: 'Use Charts' }));
+      await act(async () => vi.advanceTimersByTimeAsync(PATIENCE_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await act(async () => {
+      fail(new TypeError('Failed to fetch'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByText(/not known whether this was saved/u)).toBeTruthy();
+  });
+
   it('says wherever it is that changes which cannot be read go with the next one', async () => {
     await open(
       undefined,
