@@ -1,8 +1,8 @@
 ---
 kind: fixed
 area: shell
-title: Focus in a page's header
+title: Keyboard focus
 since: 0.37.0
 ---
 
-The keyboard stays on a link of a page's header when its facts change their order, and goes to a **Copy** button when the last link goes. A header that grows narrow keeps its height.
+If you close the notifications by clicking an empty part of the window, the keyboard focus is back on the bell. In the header of a page, it stays on a link when the facts beside it change their order.
