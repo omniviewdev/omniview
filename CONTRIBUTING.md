@@ -101,9 +101,9 @@ The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.
 
 From 0.38 on, the file is made from the change files:
 
-1. On the branch of the release, run `node scripts/changes.mjs prepare 0.38.0`. It moves what waits to `.changes/0.38.0/`, counts the maintenance and writes the notes. It refuses a patch with a breaking change, and a release that would tell again what another one told.
-2. Write what it asks for: a headline, a summary and the highlights. Edit the change files, not the notes, and run `node scripts/changes.mjs notes 0.38.0` again. The tag goes out once `node scripts/changes.mjs ready 0.38.0` says so.
-3. After the release, run `node scripts/changes.mjs settle 0.38.0 --from release/0.38` on `main`. It brings the folder back, and takes what the release told out of `.changes/next/`.
+1. On the branch of the release, run `node scripts/changes.mjs prepare 0.38.0`. It moves what waits to `.changes/0.38.0/`, counts the maintenance and writes the notes. It names what breaks in a patch, and refuses a release that would tell again what another one told.
+2. Write what it asks for: a headline, a summary and the highlights. Edit the change files, not the notes, and run `node scripts/changes.mjs notes 0.38.0` again. If a fix comes after that, run `prepare` again: it adds what waits. The tag goes out once `node scripts/changes.mjs ready 0.38.0` says so.
+3. After the release, run `git fetch origin --tags` and `node scripts/changes.mjs settle 0.38.0` on `main`. It brings the folder back from the tag, and takes what the release told out of `.changes/next/`.
 
 A patch is made the same way on the branch of its minor release: cherry-pick each fix from `main` with its change file, then `prepare 0.38.1`. For a pre-release, `prepare 0.38.0-rc.1` writes notes of what waits and moves nothing.
 

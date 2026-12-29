@@ -258,9 +258,15 @@ function readRelease(file) {
 }
 
 /** What is wrong with the release.json of `version`. */
-export function lintRelease({ base, revision, date }, version) {
+export function lintRelease({ base, revision, date, maintenance, ...rest }, version) {
   const out = [];
   if (version === 'next') return out;
+  for (const key of ['headline', 'summary', 'why'])
+    if (rest[key] !== undefined && typeof rest[key] !== 'string') out.push(`${key} is a text`);
+  const isStep = (step) => ['name', 'from', 'to'].every((key) => typeof step?.[key] === 'string');
+  const { changes, dependencies = [] } = maintenance ?? { changes: 0 };
+  if (!Number.isInteger(changes) || !Array.isArray(dependencies) || !dependencies.every(isStep))
+    out.push('maintenance is { "changes": 3, "dependencies": [{ "name", "from", "to" }] }');
   if (base !== undefined && !(VERSION.test(base) && compareVersions(base, version) < 0))
     out.push(`base is the release that ${version} was made from, an older one: "${base}" is none`);
   if (revision !== undefined && !(Number.isInteger(revision) && revision > 0))

@@ -13,7 +13,7 @@ const FILES = [
 // "⌘⇧F", "Ctrl+Shift+F", "Ctrl F5" and "⌘ +": a sign or a word is one key.
 const keys = (text) =>
   [...text.matchAll(/[⌘⇧⌥⌃]|[^\s+⌘⇧⌥⌃]+|(?<=[\s+⌘⇧⌥⌃])\+$/g)]
-    .map(([key]) => `<kbd>${key}</kbd>`)
+    .map(([key]) => `<kbd>${key.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</kbd>`)
     .join('');
 const inline = (text) => text.replace(/\s*\n+\s*/g, ' ');
 const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -28,6 +28,7 @@ function news({ version, changes }) {
     if (gone.has(id)) return false;
     if (breaking || kind === 'security') return true;
     if (here.has(removes) || here.has(fixes)) return false;
+    // A fault that only a patch of the release before had is one that people have. One that came with this release is none.
     return !(kind === 'fixed' && since && compareVersions(since, version) >= 0);
   });
 }
@@ -47,15 +48,34 @@ export function markdown(release, { previous, picture = () => undefined }) {
     platforms ? ` (${platforms.map((id) => PLATFORM[id]).join(', ')})` : '';
   const other = ({ instead }) =>
     instead && instead !== 'None' ? sentence(`Alternative: ${inline(instead)}`) : undefined;
+  const named = ({ title, severity }) => (severity ? `${title} (${severity} severity)` : title);
+  // A shortcut of the systems that have the feature.
+  const pressed = ({ keys: { mac, other: rest }, platforms = Object.keys(PLATFORM) }) => {
+    const others = ['windows', 'linux'].filter((id) => platforms.includes(id));
+    return sentence(
+      `Press ${[
+        ...(platforms.includes('macos') ? [`${keys(mac)} on macOS`] : []),
+        ...(others.length > 0
+          ? [`${keys(rest)} on ${others.map((id) => PLATFORM[id]).join(' and ')}`]
+          : []),
+      ].join(' or ')}`,
+    );
+  };
+  const amount = (value, unit) =>
+    `${value.toLocaleString('en-US')}${unit === '' || unit === '%' ? unit : ` ${unit}`}`;
+  const measured = ({ label, before, after, unit }) =>
+    `${label}: ${amount(before, unit)} before, **${amount(after, unit)}** now.`;
   const line = (change) =>
     words(
       `- **${areas[change.area].label}${where(change)}:**`,
-      sentence(change.severity ? `${change.title} (${change.severity} severity)` : change.title),
+      sentence(named(change)),
       inline(change.text),
       other(change),
     );
   const byArea = (list) =>
-    [...list].sort((a, b) => areas[a.area].label.localeCompare(areas[b.area].label)).map(line);
+    [...list]
+      .sort((a, b) => areas[a.area].label.localeCompare(areas[b.area].label, 'en'))
+      .map(line);
   const section = (title, lines) => (lines.length > 0 ? [`## ${title}`, lines.join('\n')] : []);
 
   const breaking = people.filter((change) => change.breaking);
@@ -79,7 +99,7 @@ export function markdown(release, { previous, picture = () => undefined }) {
           breaking
             .map((change) =>
               words(
-                `- **${sentence(`${change.title}${where(change)}`)}**`,
+                `- **${sentence(`${named(change)}${where(change)}`)}**`,
                 inline(change.text),
                 other(change),
                 inline(change.action),
@@ -130,13 +150,13 @@ export function markdown(release, { previous, picture = () => undefined }) {
           ...shown.flatMap((change) => {
             const address = change.media && picture(change.media);
             return [
-              `### ${change.title}`,
-              ...(change.keys
-                ? [
-                    `Press ${keys(change.keys.mac)} on macOS or ${keys(change.keys.other)} on Windows and Linux.`,
-                  ]
-                : []),
+              `### ${named(change)}${where(change)}`,
+              ...(change.keys ? [pressed(change)] : []),
               change.text,
+              ...(other(change) && !change.breaking && change.kind !== 'removed'
+                ? [other(change)]
+                : []),
+              ...(change.metric ? [measured(change.metric)] : []),
               ...(address ? [`![${change.alt}](${address})`] : []),
             ];
           }),
@@ -159,7 +179,7 @@ export function markdown(release, { previous, picture = () => undefined }) {
       authors.map((change) =>
         words(
           change.breaking ? '- **Breaking:**' : '-',
-          sentence(change.title),
+          sentence(`${named(change)}${where(change)}`),
           inline(change.text),
           other(change),
           change.action && inline(change.action),
@@ -168,7 +188,9 @@ export function markdown(release, { previous, picture = () => undefined }) {
     ),
     ...section(
       'Updated libraries',
-      (maintenance?.dependencies ?? []).map(({ name, from, to }) => `- ${name}: ${from} → ${to}`),
+      (maintenance?.dependencies ?? []).map(
+        ({ name, from, to }) => `- \`${name}\`: ${from} → ${to}`,
+      ),
     ),
     '<a name="downloads"></a>',
     '## Downloads',
