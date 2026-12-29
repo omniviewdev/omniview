@@ -203,7 +203,7 @@
 
   /* A choice in a heading is as wide as its words. The least width of a select of a settings row is a share of its place, which counts for nothing where the width of the commands is added up: they would
      be measured narrower than they are drawn, and wrap where there is room. */
-  .actions > [data-ov-part='select'] {
+  .actions > [data-ov-part='select'][data-ov-width] {
     min-width: 0;
   }
 
