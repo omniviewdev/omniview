@@ -85,13 +85,13 @@ function record(sourceRevision: string): HostRecord {
   };
 }
 
-function windowHost(connectionAction?: ActionDescriptor) {
+function windowHost(connectionAction?: ActionDescriptor, ofType: ActionDescriptor = restart) {
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   const connections = connectionStore([connection(owner.id, connectionID, 'North')]);
   const load = vi.fn<NonNullable<Parameters<typeof createActionHost>[0]['load']>>(
     async (_id, route, key) => {
       if (key === type.type) {
-        return [restart];
+        return [ofType];
       }
 
       return key === '' && route.connection === connectionID && connectionAction !== undefined
@@ -671,6 +671,45 @@ it('keeps the object of a detail page for the record while its window is covered
     expect(actions.active().map((item) => item.ref.action)).toContain('restart');
   } finally {
     Reflect.deleteProperty(document, 'hidden');
+    stop();
+  }
+});
+
+it.each([
+  ['covered', ['/token'], 'The resource data needed for this action is unavailable.'],
+  ['absent', undefined, undefined],
+])('judges a field of a row that is %s', async (_name, covered, disabled) => {
+  const { actions, options, stop } = windowHost(undefined, {
+    ...restart,
+    availability: {
+      representation: 'raw',
+      when: [{ field: ['token'], op: 'absent' }],
+      reason: 'It has a token.',
+    },
+  });
+  const listed = record('1');
+  // A covered value comes as `null`, with the pointer to it beside the record.
+  const shown: HostRecord = {
+    ...listed,
+    record: { ...listed.record, body: { token: null } },
+    covered,
+  };
+  try {
+    const { result } = renderHook(() =>
+      useListActionPage({
+        ...options,
+        getRowKey: (value: typeof row) => value.id,
+        view: { record: () => shown, typeTarget: type },
+      }),
+    );
+    await act(async () => {
+      result.current.bind?.([row], 'applied', () => true);
+    });
+    act(() => {
+      result.current.onRowFocus?.(row, row.id);
+    });
+    expect(actions.active().map((item) => item.disabledReason)).toEqual([disabled]);
+  } finally {
     stop();
   }
 });

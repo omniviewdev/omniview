@@ -211,6 +211,25 @@ describe('action availability evidence', () => {
     ).toMatch(/unavailable/i);
   });
 
+  it('takes a covered value for unknown, not for one the object lacks', () => {
+    const covered = (op: 'present' | 'absent', ...field: string[]) =>
+      actionDisabledReason(availability({ field, op }), {
+        ...target,
+        record: {
+          ...record,
+          ...tellBody({ kind: 'map', value: { spec: { kind: 'null', value: null } } }),
+        },
+        covered: ['/spec'],
+      });
+    for (const op of ['present', 'absent'] as const) {
+      expect(covered(op, 'spec')).toMatch(/unavailable/i);
+      expect(covered(op, 'spec', 'token')).toMatch(/unavailable/i);
+    }
+
+    // What stands beside a covered value is judged as ever.
+    expect(covered('absent', 'status')).toBeUndefined();
+  });
+
   it('does not mistake incomplete acquisition for a reader-only cut, even with the field present', () => {
     const condition: ActionCondition = { field: ['score'], op: 'present' };
     const body = { score: { kind: 'int64', value: '3' } } as const;
