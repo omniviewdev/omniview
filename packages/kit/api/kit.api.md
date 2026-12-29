@@ -6405,6 +6405,7 @@ export type TimelineRow = {
     readonly cadence?: TimelineCadence | undefined;
     readonly marks?: readonly TimelineMark[] | undefined;
     readonly value?: string | undefined;
+    readonly valueTip?: string | undefined;
     readonly status?: StatusRole | undefined;
     readonly queued?: boolean | undefined;
     readonly duration?: string | undefined;
