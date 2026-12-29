@@ -1476,5 +1476,5 @@ export const THEME_SURFACE_FILLS = [
   ['sheet', { colour: 'bg-dialog', opacity: 'sheet' }],
   ['sheet-raised', { colour: 'bg-popup', opacity: 'sheet' }],
 ] as const;
-export const THEME_RADII = { 'mark': 2, 'control': 4, 'tab': 6, 'popup': 8, 'island': 10 } as const;
+export const THEME_RADII = { 'mark': 3, 'control': 6, 'tab': 6, 'group': 10, 'popup': 12, 'island': 10 } as const;
 export const THEME_TOKEN_PREFIX = '--ov-';

@@ -1,0 +1,162 @@
+import { contrastRatio } from '../../tokens/contrast.ts';
+
+/**
+ * What a theme's planes and inks become on each ground: the frame (the window, its bars and its sidebar), the sheet (a page, a panel) and what floats.
+ * A theme names its colours; the levels of text on the frame, the quiet fills, the separator and the states follow from them here, so that no theme, no
+ * part and no material asks for them one by one.
+ */
+type GroundColor =
+  | 'bg-window'
+  | 'bg-island'
+  | 'bg-popup'
+  | 'bg-inline'
+  | 'fg'
+  | 'fg-muted'
+  | 'fg-secondary'
+  | 'fg-over-accent'
+  | 'icon'
+  | 'border-subtle'
+  | 'border-control'
+  | 'hover-toolbar'
+  | 'selection-active'
+  | 'selection-inactive'
+  | 'focus-ring';
+
+export type GroundTheme = {
+  readonly scheme: string;
+  readonly contrast?: 'normal' | 'high' | undefined;
+  readonly colors: Readonly<Record<GroundColor, string>>;
+};
+
+/**
+ * What the system's material makes of seven desktops (black, white, gray, red, green, blue, dark gray), read from a real window on macOS 27. The inks of the
+ * frame are read over the worst of them.
+ */
+const DESKTOPS = {
+  dark: ['#2A2723', '#5D5A58', '#403E3A', '#632222', '#185C1E', '#32275A', '#2F2B28'],
+  light: ['#D0CECC', '#E5E3E1', '#E0DEDC', '#E9CDCB', '#CCE4CB', '#D9CDE2', '#D6D4D2'],
+} as const;
+
+/** How much of the frame's colour lies over the system's material, in percent. */
+const TINTS = { dark: 30, light: 15 } as const;
+const QUIET = { dark: 7, light: 5 } as const;
+const GROUP = { dark: 5, light: 3 } as const;
+const SELECTED = { dark: 14, light: 8 } as const;
+const SEPARATOR = 10;
+const RAISED = 18;
+const READABLE = 4.5;
+const MARK = 3;
+
+const channels = (hex: string): readonly number[] =>
+  [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+const byte = (value: number): string =>
+  Math.round(value).toString(16).padStart(2, '0').toUpperCase();
+const alphaOf = (hex: string): number =>
+  hex.length === 9 ? Number.parseInt(hex.slice(7), 16) / 255 : 1;
+
+/** `share` percent of a colour over another, as it is painted. */
+function over(top: string, under: string, share: number): string {
+  const behind = channels(under);
+  const part = (share / 100) * alphaOf(top);
+  return `#${channels(top)
+    .map((value, at) => byte(value * part + (behind[at] ?? 0) * (1 - part)))
+    .join('')}`;
+}
+
+const veil = (hex: string, share: number): string => `${hex.slice(0, 7)}${byte(share * 2.55)}`;
+
+/** The least of `pole` that makes `ink` read on every ground. */
+function lift(ink: string, pole: string, grounds: readonly string[], least: number): string {
+  const reads = (color: string) => grounds.every((ground) => contrastRatio(color, ground) >= least);
+  for (let share = 0; share < 100; share++) {
+    const color = over(pole, ink, share);
+    if (reads(color)) {
+      return color;
+    }
+  }
+
+  return pole;
+}
+
+/** The custom properties of a theme's grounds, by name without the prefix; a name that starts with `--_` is the generated stylesheet's own. */
+export function groundProperties(
+  theme: GroundTheme,
+  solid = false,
+): ReadonlyArray<readonly [string, string]> {
+  const { colors } = theme;
+  const mode = theme.scheme === 'light' ? 'light' : 'dark';
+  const high = theme.contrast === 'high';
+  const pole = mode === 'dark' ? '#FFFFFF' : '#000000';
+  const frame = colors['bg-window'].slice(0, 7);
+  const sheet = over(colors['bg-island'], frame, 100);
+  const float = over(colors['bg-popup'], frame, 100);
+  const tint = TINTS[mode];
+  const quiet = high ? colors['bg-inline'] : veil(pole, QUIET[mode]);
+  const chosen = high ? colors['selection-inactive'] : veil(pole, SELECTED[mode]);
+
+  const opaque = high || solid;
+  const grounds = opaque
+    ? [frame]
+    : [frame, ...DESKTOPS[mode].map((desktop) => over(frame, desktop, tint))];
+  const rows = [...grounds, ...grounds.map((ground) => over(chosen, ground, 100))];
+  const onFrame = (ink: string, least: number, at = grounds) =>
+    high ? ink : lift(over(ink, frame, 100), pole, at, least);
+
+  const selection = over(colors['selection-active'], sheet, 100);
+  const inks = [colors['fg-over-accent'], colors.fg];
+  const [first = colors.fg, second = colors.fg] = inks;
+  const onSelection =
+    contrastRatio(first, selection) >= contrastRatio(second, selection) ? first : second;
+
+  let raised = mode === 'dark' ? over(pole, sheet, high ? 0 : RAISED) : '#FFFFFF';
+  for (let share = RAISED; share > 0 && !high && contrastRatio(colors.fg, raised) < READABLE;) {
+    share--;
+    raised = over(pole, sheet, share);
+  }
+
+  // The ring is as light as it can be and still stand off the sheet.
+  let ring = colors['focus-ring'];
+  for (let share = 50; !high && ring.length === 7 && share < 100; share++) {
+    if (contrastRatio(over(ring, sheet, share), sheet) >= MARK) {
+      ring = veil(ring, share);
+    }
+  }
+
+  const group = (ground: string) => (high ? ground : over(pole, ground, GROUP[mode]));
+  return [
+    ['fill', sheet],
+    ['fill-quiet', quiet],
+    ['fill-raised', raised],
+    ['fg-faint', colors['fg-secondary']],
+    ['hover', colors['hover-toolbar']],
+    ['selection', selection],
+    ['selection-fg', onSelection],
+    ['selection-quiet', chosen],
+    ['chosen-fill', 'transparent'],
+    ['border-subtle', high ? colors['border-subtle'] : veil(pole, SEPARATOR)],
+    ['edge', high ? colors['border-control'] : 'transparent'],
+    ['focus-ring', ring],
+    ['focus-ring-width', high ? '2px' : '3px'],
+    ['--_frame', frame],
+    ['--_frame-ground', 'var(--_frame)'],
+    ['--_frame-tinted', opaque ? frame : veil(frame, tint)],
+    ['--_backdrop', 'var(--_frame)'],
+    ['--_frame-group', high ? frame : veil(pole, GROUP[mode])],
+    ['--_frame-fg', onFrame(colors.fg, READABLE, rows)],
+    ['--_frame-fg-muted', onFrame(colors['fg-muted'], READABLE)],
+    ['--_frame-fg-faint', onFrame(colors['fg-secondary'], MARK)],
+    ['--_frame-icon', onFrame(colors.icon, READABLE)],
+    ['--_sheet', sheet],
+    ['--_sheet-group', group(sheet)],
+    ['--_sheet-fg', colors.fg],
+    ['--_sheet-fg-muted', colors['fg-muted']],
+    ['--_sheet-fg-faint', colors['fg-secondary']],
+    ['--_sheet-icon', colors.icon],
+    ['--_float', float],
+    ['--_float-group', group(float)],
+    ['--_group', 'var(--_sheet-group)'],
+  ];
+}
+
+/** The names that `groundProperties` gives a value of its own instead of the palette's literal. */
+export const GROUND_ROLES: ReadonlySet<string> = new Set(['border-subtle', 'focus-ring']);

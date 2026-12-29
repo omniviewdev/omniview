@@ -1,4 +1,5 @@
 import { mixTint } from './deriveColors.ts';
+import { GROUND_ROLES, groundProperties, type GroundTheme } from './grounds.ts';
 import { PLUGIN_DEFAULT_DARK, PLUGIN_DEFAULT_LIGHT } from './pluginColor.ts';
 
 // Resting edges repeat an affordance (a glyph, label or fill). Never use this
@@ -26,9 +27,7 @@ export function renderThemeRule<Colour extends string>(
     readonly id: string;
     readonly scheme: string;
     readonly contrast?: 'normal' | 'high' | undefined;
-    readonly colors: Readonly<
-      Record<NoInfer<Colour> | 'bg-window' | 'bg-island' | 'border-control', string>
-    >;
+    readonly colors: Readonly<Record<NoInfer<Colour>, string>> & GroundTheme['colors'];
   },
   groups: ReadonlyArray<readonly [string, readonly Colour[]]>,
   fills: ReadonlyArray<readonly [string, { readonly colour: Colour; readonly opacity: string }]>,
@@ -60,8 +59,20 @@ export function renderThemeRule<Colour extends string>(
     }
 
     for (const role of roles) {
+      if (GROUND_ROLES.has(role)) {
+        continue;
+      }
+
       lines.push(`    ${prefix}${role}: ${theme.colors[role]};`);
     }
+  }
+
+  if (isDefault) {
+    lines.push('    /* grounds */');
+  }
+
+  for (const [name, value] of groundProperties(theme, forceOpaque)) {
+    lines.push(`    ${name.startsWith('--') ? name : prefix + name}: ${value};`);
   }
 
   const backdrop = `    ${prefix}surface-backdrop: var(--_opaque-window);`;

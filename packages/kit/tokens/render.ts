@@ -1,4 +1,5 @@
 import {
+  CHOSEN_INKS,
   COLOR_DERIVATIONS,
   COLOR_ROLES,
   COLOR_ROLE_DEFAULTS,
@@ -14,6 +15,8 @@ import {
   FIELD_WIDTHS,
   FONT_SIZES,
   FONTS,
+  GROUND_TOKENS,
+  HEIGHTS,
   LAYOUT_TOKENS,
   LINE_HEIGHTS,
   RADII,
@@ -51,6 +54,7 @@ export function tokenNames(): readonly string[] {
     ...LINE_HEIGHTS.map((size) => name(`lh-${size}`)),
     ...SPACING.map((step) => name(`spacing-${step}`)),
     ...Object.keys(RADII).map((role) => name(`radius-${role}`)),
+    ...HEIGHTS.map((height) => name(`height-${height}`)),
     name('control-height'),
     ...Object.keys(FIELD_WIDTHS).map((role) => name(`field-width-${role}`)),
     ...Object.keys(LAYOUT_TOKENS).map((token) => name(token)),
@@ -59,6 +63,7 @@ export function tokenNames(): readonly string[] {
     ...Object.keys(SHADOWS).map((role) => name(`shadow-${role}`)),
     ...densityTokenNames.map((token) => name(token)),
     ...groups.flatMap(([, roles]) => roles.map((role) => name(role))),
+    ...GROUND_TOKENS.map((token) => name(token)),
     name('border-rest'),
     name('surface-backdrop'),
     ...surfaceFills.flatMap(([role]) => [name(`surface-${role}`), name(`surface-${role}-cover`)]),
@@ -131,6 +136,66 @@ export function renderThemePaintVocabulary(themes: readonly ThemeDefinition[]): 
   );
 }
 
+/** One rule for each kind of area, for every theme: a theme gives the values (`grounds.ts`), and an area says which of them its parts read. */
+function areaRules(): string {
+  const inks = (ground: string): Array<[string, string]> =>
+    ['fg', 'fg-muted', 'fg-faint', 'icon'].map((ink) => [name(ink), `var(--_${ground}-${ink})`]);
+  const rule = (area: string, entries: ReadonlyArray<readonly [string, string]>): string =>
+    `  [data-ov-area='${area}'] {\n${declarations(entries, '    ')}\n  }`;
+  const quiet = `var(${name('fg')})`;
+  const chosen = `var(${name('selection-fg')})`;
+  return [
+    '  /* Areas: what an element is decides what the same names mean inside it. */',
+    rule('window', [
+      [name('fill'), 'var(--_frame-ground)'],
+      ['--_group', 'var(--_frame-group)'],
+      ...inks('frame'),
+    ]),
+    rule('sidebar', [[name('fill'), 'transparent']]),
+    rule('content', [
+      [name('fill'), 'var(--_sheet)'],
+      ['--_group', 'var(--_sheet-group)'],
+      ...inks('sheet'),
+    ]),
+    rule('floating', [
+      [name('fill'), 'var(--_float)'],
+      ['--_group', 'var(--_float-group)'],
+      ...inks('sheet'),
+    ]),
+    rule('group', [[name('fill'), 'var(--_group)']]),
+    '  /* The one look of what is chosen: quiet, and in full where the keyboard is while the window is in front. `focus`: chosen while it has the focus itself (an entry of a menu); `quiet`: never in full. */',
+    `  [data-ov-chosen]:not([data-ov-chosen='focus']) {\n${declarations(
+      [
+        [name('chosen-fill'), `var(${name('selection-quiet')})`],
+        [name('fg-muted'), quiet],
+        [name('fg-faint'), quiet],
+      ],
+      '    ',
+    )}\n  }`,
+    `  :root:not([data-window-inactive]) :is(:is([data-ov-chooser]:focus-within, [data-ov-chooser='always']) [data-ov-chosen]:not([data-ov-chosen='focus'], [data-ov-chosen='quiet']), [data-ov-chosen='focus']:focus) {\n${declarations(
+      [
+        [name('chosen-fill'), `var(${name('selection')})`],
+        ...CHOSEN_INKS.map((ink): [string, string] => [name(ink), chosen]),
+        [name('fg-faint'), chosen],
+      ],
+      '    ',
+    )}\n  }`,
+    '  /* Behind another app the frame steps back. */',
+    '  :root[data-window-inactive] {',
+    declarations(
+      [
+        ['--_frame-fg', 'var(--_frame-fg-muted)'],
+        ['--_frame-icon', 'var(--_frame-fg-muted)'],
+      ],
+      '    ',
+    ),
+    '  }',
+    '  @media (prefers-contrast: more) {',
+    `    :root[data-ov-theme] { ${name('edge')}: var(${name('border-control')}); }`,
+    '  }',
+  ].join('\n');
+}
+
 /** Committed integer attributes only. A missing or invalid percentage falls back to 100%; no rules run on slider input. */
 function materialRules(): string {
   // `--_cover-at-rest` is what a sticky part paints while nothing is under it, where its cover cannot equal its surface; `initial` leaves the cover.
@@ -200,6 +265,7 @@ export function renderTokensCss(
             name(`radius-${role}`),
             px(size),
           ]),
+          ...HEIGHTS.map((height): [string, string] => [name(`height-${height}`), px(height)]),
           [name('control-height'), px(CONTROL_HEIGHT)],
           ...Object.entries(FIELD_WIDTHS).map(([role, size]): [string, string] => [
             name(`field-width-${role}`),
@@ -313,7 +379,7 @@ export function renderTokensCss(
     );
   }
 
-  blocks.push(materialRules());
+  blocks.push(areaRules(), materialRules());
 
   return `/* ${BANNER} */\n@layer ov.tokens {\n${blocks.join('\n\n')}\n}\n`;
 }

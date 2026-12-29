@@ -291,6 +291,57 @@ export const SURFACE_FILLS = {
 >;
 
 /**
+ * What an element of a window is (`data-ov-area`). It says what it is and never how it looks: the generated rules give it a ground, text levels and an icon
+ * colour, and `styles/base.css` paints them. A bar has no name: it paints nothing and stands on the area it is in.
+ *
+ * - `window`: the ground of a window, which the system's material can show through.
+ * - `sidebar`: it stands on the window and paints nothing of its own.
+ * - `content`: a page, a panel, an inspector. Always solid.
+ * - `group`: a card or a section inside another area.
+ * - `floating`: a menu, a popover, a dialog, a tip. It has the text of a sheet wherever it opens.
+ */
+export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating'] as const;
+
+/**
+ * The names whose value follows the ground a part stands on, beside `fg`, `fg-muted` and `icon`. `src/theme/grounds.ts` derives them.
+ *
+ * - `fill`: the ground itself, opaque but in a sidebar; a sticky part paints it.
+ * - `fill-quiet`: a field, a button, a count, a well at rest. `fill-raised`: the chosen part of a well, a knob.
+ * - `hover`: under the pointer, laid over what is there.
+ * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
+ * - `chosen-fill`: what an element with `data-ov-chosen` paints; the rules choose between the two.
+ * - `edge`: the line of a part that its fill tells apart: seen in high contrast only.
+ */
+export const GROUND_TOKENS = [
+  'fill',
+  'fill-quiet',
+  'fill-raised',
+  'fg-faint',
+  'hover',
+  'selection',
+  'selection-fg',
+  'selection-quiet',
+  'chosen-fill',
+  'edge',
+  'focus-ring-width',
+] as const;
+
+/** Inks that take the selection's own on a chosen row, so that no mark is lost on the fill. */
+export const CHOSEN_INKS: readonly ColorRole[] = [
+  'fg',
+  'fg-muted',
+  'icon',
+  'link',
+  'border-subtle',
+  'border-control',
+  'success-fg',
+  'warning-fg',
+  'error-fg',
+  ...coreColorRoleGroups.glyph.filter((role) => role !== 'icon-warning-mark'),
+  ...roleKeys(colorSources.status).filter((role) => !role.endsWith('-tint')),
+];
+
+/**
  * Font families. The faces register under these aliases (`Int UI Inter` 400 and 600, `Int UI Mono` 400). Delivering the font
  * files is the host's job (design D4.7) and has not landed: until it does, a stack falls through to the system font.
  * `calt` stays off for every text: Inter's contextual alternates draw the `x` of `7x5nx` as a
@@ -318,7 +369,10 @@ export const DEFAULT_TEXT_SIZE: TextSize = '100';
 export const SPACING = [2, 4, 6, 8, 12, 16, 20, 24] as const;
 
 /** Radii by owner, in pixels (`--ov-radius-<role>`); `50%` (dots, avatars, rings) is a keyword, not a token. */
-export const RADII = { mark: 2, control: 4, tab: 6, popup: 8, island: 10 } as const;
+export const RADII = { mark: 3, control: 6, tab: 6, group: 10, popup: 12, island: 10 } as const;
+
+/** The one scale of heights for controls and bars, in pixels (`--ov-height-N`): a control in a row, a control, a bar, the row over a window. */
+export const HEIGHTS = [24, 28, 32, 40] as const;
 
 /** The height of a standard control, in pixels (`--ov-control-height`). */
 export const CONTROL_HEIGHT = 28;

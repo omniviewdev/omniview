@@ -26,6 +26,12 @@
     user-select: none;
   }
 
+  /* An area paints the ground and the text that the theme gives it. */
+  [data-ov-area] {
+    color: var(--ov-fg);
+    background-color: var(--ov-fill);
+  }
+
   /* An engine's own rule makes the text of an open modal dialog selectable again. */
   dialog {
     -webkit-user-select: none;

@@ -64,12 +64,14 @@ export type RadiusRole =
   | 'mark'
   | 'control'
   | 'tab'
+  | 'group'
   | 'popup'
   | 'island';
 export const RADIUS_ROLES = [
   'mark',
   'control',
   'tab',
+  'group',
   'popup',
   'island',
 ] as const satisfies readonly RadiusRole[];
@@ -405,8 +407,13 @@ export type TokenName =
   | '--ov-radius-mark'
   | '--ov-radius-control'
   | '--ov-radius-tab'
+  | '--ov-radius-group'
   | '--ov-radius-popup'
   | '--ov-radius-island'
+  | '--ov-height-24'
+  | '--ov-height-28'
+  | '--ov-height-32'
+  | '--ov-height-40'
   | '--ov-control-height'
   | '--ov-field-width-short'
   | '--ov-field-width-normal'
@@ -581,6 +588,17 @@ export type TokenName =
   | '--ov-identity-green'
   | '--ov-identity-red'
   | '--ov-shadow-color'
+  | '--ov-fill'
+  | '--ov-fill-quiet'
+  | '--ov-fill-raised'
+  | '--ov-fg-faint'
+  | '--ov-hover'
+  | '--ov-selection'
+  | '--ov-selection-fg'
+  | '--ov-selection-quiet'
+  | '--ov-chosen-fill'
+  | '--ov-edge'
+  | '--ov-focus-ring-width'
   | '--ov-border-rest'
   | '--ov-surface-backdrop'
   | '--ov-surface-chrome'
@@ -617,8 +635,13 @@ export const TOKEN_NAMES = [
   '--ov-radius-mark',
   '--ov-radius-control',
   '--ov-radius-tab',
+  '--ov-radius-group',
   '--ov-radius-popup',
   '--ov-radius-island',
+  '--ov-height-24',
+  '--ov-height-28',
+  '--ov-height-32',
+  '--ov-height-40',
   '--ov-control-height',
   '--ov-field-width-short',
   '--ov-field-width-normal',
@@ -793,6 +816,17 @@ export const TOKEN_NAMES = [
   '--ov-identity-green',
   '--ov-identity-red',
   '--ov-shadow-color',
+  '--ov-fill',
+  '--ov-fill-quiet',
+  '--ov-fill-raised',
+  '--ov-fg-faint',
+  '--ov-hover',
+  '--ov-selection',
+  '--ov-selection-fg',
+  '--ov-selection-quiet',
+  '--ov-chosen-fill',
+  '--ov-edge',
+  '--ov-focus-ring-width',
   '--ov-border-rest',
   '--ov-surface-backdrop',
   '--ov-surface-chrome',

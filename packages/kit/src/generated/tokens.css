@@ -22,11 +22,16 @@
     --ov-spacing-16: 16px;
     --ov-spacing-20: 20px;
     --ov-spacing-24: 24px;
-    --ov-radius-mark: 2px;
-    --ov-radius-control: 4px;
+    --ov-radius-mark: 3px;
+    --ov-radius-control: 6px;
     --ov-radius-tab: 6px;
-    --ov-radius-popup: 8px;
+    --ov-radius-group: 10px;
+    --ov-radius-popup: 12px;
     --ov-radius-island: 10px;
+    --ov-height-24: 24px;
+    --ov-height-28: 28px;
+    --ov-height-32: 32px;
+    --ov-height-40: 40px;
     --ov-control-height: 28px;
     --ov-field-width-short: 112px;
     --ov-field-width-normal: 280px;
@@ -139,7 +144,6 @@
     --ov-icon-disabled: #5F6269;
     --ov-icon-active: #FFFFFF;
     /* border */
-    --ov-border-subtle: #26282C;
     --ov-border-popup: #33353B;
     --ov-border-control: #707378;
     --ov-border-disabled: #33353B;
@@ -216,7 +220,6 @@
     --ov-tint-cyan: #283837;
     --ov-tint-gray: #3D3E43;
     /* focus */
-    --ov-focus-ring: #3871E1;
     --ov-focus-ring-inner: #191A1C;
     /* terminal */
     --ov-terminal-bg: #191A1C;
@@ -290,6 +293,38 @@
     --ov-identity-red: #C94348;
     /* elevation */
     --ov-shadow-color: #000000;
+    /* grounds */
+    --ov-fill: #191A1C;
+    --ov-fill-quiet: #FFFFFF12;
+    --ov-fill-raised: #424345;
+    --ov-fg-faint: #8D9095;
+    --ov-hover: #FFFFFF17;
+    --ov-selection: #2A4371;
+    --ov-selection-fg: #FFFFFF;
+    --ov-selection-quiet: #FFFFFF24;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #FFFFFF1A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #3871E1D4;
+    --ov-focus-ring-width: 3px;
+    --_frame: #26282C;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #26282C4D;
+    --_backdrop: var(--_frame);
+    --_frame-group: #FFFFFF0D;
+    --_frame-fg: #E0E2E6;
+    --_frame-fg-muted: #B9BBBF;
+    --_frame-fg-faint: #96999D;
+    --_frame-icon: #C3C5CB;
+    --_sheet: #191A1C;
+    --_sheet-group: #252527;
+    --_sheet-fg: #D1D3D9;
+    --_sheet-fg-muted: #9FA2A8;
+    --_sheet-fg-faint: #8D9095;
+    --_sheet-icon: #C3C5CB;
+    --_float: #26282C;
+    --_float-group: #313337;
+    --_group: var(--_sheet-group);
     --_opaque-window: #26282C;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(38 40 44 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -337,7 +372,6 @@
     --ov-icon: #CCCED2;
     --ov-icon-disabled: #57595E;
     --ov-icon-active: #FFFFFF;
-    --ov-border-subtle: #2B2D30;
     --ov-border-popup: #393B3E;
     --ov-border-control: #76777A;
     --ov-border-disabled: #393B3E;
@@ -403,7 +437,6 @@
     --ov-tint-purple: #3F3B55;
     --ov-tint-cyan: #2E3D3C;
     --ov-tint-gray: #424348;
-    --ov-focus-ring: #226CF7;
     --ov-focus-ring-inner: #1E1F22;
     --ov-terminal-bg: #1E1F22;
     --ov-terminal-fg: #C8CACE;
@@ -470,6 +503,37 @@
     --ov-identity-green: #398041;
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
+    --ov-fill: #1E1F22;
+    --ov-fill-quiet: #FFFFFF12;
+    --ov-fill-raised: #47474A;
+    --ov-fg-faint: #8D969B;
+    --ov-hover: #FFFFFF17;
+    --ov-selection: #375186;
+    --ov-selection-fg: #FFFFFF;
+    --ov-selection-quiet: #FFFFFF24;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #FFFFFF1A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #226CF7DE;
+    --ov-focus-ring-width: 3px;
+    --_frame: #2B2D30;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #2B2D304D;
+    --_backdrop: var(--_frame);
+    --_frame-group: #FFFFFF0D;
+    --_frame-fg: #E2E4E8;
+    --_frame-fg-muted: #BCBEC2;
+    --_frame-fg-faint: #949CA1;
+    --_frame-icon: #CCCED2;
+    --_sheet: #1E1F22;
+    --_sheet-group: #292A2D;
+    --_sheet-fg: #DFE1E5;
+    --_sheet-fg-muted: #A3A6AC;
+    --_sheet-fg-faint: #8D969B;
+    --_sheet-icon: #CCCED2;
+    --_float: #2B2D30;
+    --_float-group: #36383A;
+    --_group: var(--_sheet-group);
     --_opaque-window: #2B2D30;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(43 45 48 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -516,7 +580,6 @@
     --ov-icon: #343538;
     --ov-icon-disabled: #B7B8BC;
     --ov-icon-active: #1E1F22;
-    --ov-border-subtle: #EDEEF0;
     --ov-border-popup: #DDDEE0;
     --ov-border-control: #878789;
     --ov-border-disabled: #DDDEE0;
@@ -582,7 +645,6 @@
     --ov-tint-purple: #DBD7F5;
     --ov-tint-cyan: #C9E0DE;
     --ov-tint-gray: #D4D4D4;
-    --ov-focus-ring: #2B6EF0;
     --ov-focus-ring-inner: #FFFFFF;
     --ov-terminal-bg: #FFFFFF;
     --ov-terminal-fg: #393A3D;
@@ -649,6 +711,37 @@
     --ov-identity-green: #398041;
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
+    --ov-fill: #FFFFFF;
+    --ov-fill-quiet: #0000000D;
+    --ov-fill-raised: #FFFFFF;
+    --ov-fg-faint: #686A7A;
+    --ov-hover: #00000017;
+    --ov-selection: #A0BEF8;
+    --ov-selection-fg: #1E1F22;
+    --ov-selection-quiet: #00000014;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #0000001A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #2B6EF0BF;
+    --ov-focus-ring-width: 3px;
+    --_frame: #EDEEF0;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #EDEEF026;
+    --_backdrop: var(--_frame);
+    --_frame-group: #00000008;
+    --_frame-fg: #1E1F22;
+    --_frame-fg-muted: #585B62;
+    --_frame-fg-faint: #686A7A;
+    --_frame-icon: #343538;
+    --_sheet: #FFFFFF;
+    --_sheet-group: #F7F7F7;
+    --_sheet-fg: #1E1F22;
+    --_sheet-fg-muted: #5F6269;
+    --_sheet-fg-faint: #686A7A;
+    --_sheet-icon: #343538;
+    --_float: #EDEEF0;
+    --_float-group: #E6E7E9;
+    --_group: var(--_sheet-group);
     --_opaque-window: #EDEEF0;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(237 238 240 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -695,7 +788,6 @@
     --ov-icon: #C3C3C7;
     --ov-icon-disabled: #49494C;
     --ov-icon-active: #FFFFFF;
-    --ov-border-subtle: #1D1D20;
     --ov-border-popup: #303034;
     --ov-border-control: #727276;
     --ov-border-disabled: #303034;
@@ -761,7 +853,6 @@
     --ov-tint-purple: #342F47;
     --ov-tint-cyan: #273837;
     --ov-tint-gray: #2B2B2C;
-    --ov-focus-ring: #7856F7;
     --ov-focus-ring-inner: #0F0F10;
     --ov-terminal-bg: #0F0F10;
     --ov-terminal-fg: #BFBFC3;
@@ -828,6 +919,37 @@
     --ov-identity-green: #398041;
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
+    --ov-fill: #0F0F10;
+    --ov-fill-quiet: #FFFFFF12;
+    --ov-fill-raised: #3A3A3B;
+    --ov-fg-faint: #838A8E;
+    --ov-hover: #FFFFFF17;
+    --ov-selection: #4A3C7D;
+    --ov-selection-fg: #FFFFFF;
+    --ov-selection-quiet: #FFFFFF24;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #FFFFFF1A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #7856F7CC;
+    --ov-focus-ring-width: 3px;
+    --_frame: #1D1D20;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #1D1D204D;
+    --_backdrop: var(--_frame);
+    --_frame-group: #FFFFFF0D;
+    --_frame-fg: #DEDEE1;
+    --_frame-fg-muted: #B6B7BB;
+    --_frame-fg-faint: #8F9699;
+    --_frame-icon: #C3C3C7;
+    --_sheet: #0F0F10;
+    --_sheet-group: #1B1B1C;
+    --_sheet-fg: #D7D7DB;
+    --_sheet-fg-muted: #929399;
+    --_sheet-fg-faint: #838A8E;
+    --_sheet-icon: #C3C3C7;
+    --_float: #1D1D20;
+    --_float-group: #28282B;
+    --_group: var(--_sheet-group);
     --_opaque-window: #1D1D20;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(29 29 32 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -874,7 +996,6 @@
     --ov-icon: #C3C6CD;
     --ov-icon-disabled: #535962;
     --ov-icon-active: #FFFFFF;
-    --ov-border-subtle: #262A31;
     --ov-border-popup: #33373E;
     --ov-border-control: #72757A;
     --ov-border-disabled: #33373E;
@@ -940,7 +1061,6 @@
     --ov-tint-purple: #3E3B56;
     --ov-tint-cyan: #2E3F3F;
     --ov-tint-gray: #3F444B;
-    --ov-focus-ring: #1E76D2;
     --ov-focus-ring-inner: #1C1F24;
     --ov-terminal-bg: #1C1F24;
     --ov-terminal-fg: #C8CCCF;
@@ -1007,6 +1127,37 @@
     --ov-identity-green: #398041;
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
+    --ov-fill: #1C1F24;
+    --ov-fill-quiet: #FFFFFF12;
+    --ov-fill-raised: #45474B;
+    --ov-fg-faint: #88939B;
+    --ov-hover: #FFFFFF17;
+    --ov-selection: #335980;
+    --ov-selection-fg: #FFFFFF;
+    --ov-selection-quiet: #FFFFFF24;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #FFFFFF1A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #1E76D2DB;
+    --ov-focus-ring-width: 3px;
+    --_frame: #262A31;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #262A314D;
+    --_backdrop: var(--_frame);
+    --_frame-group: #FFFFFF0D;
+    --_frame-fg: #E0E3E8;
+    --_frame-fg-muted: #B7BDC6;
+    --_frame-fg-faint: #909BA2;
+    --_frame-icon: #C3C6CD;
+    --_sheet: #1C1F24;
+    --_sheet-group: #272A2F;
+    --_sheet-fg: #D5D9E0;
+    --_sheet-fg-muted: #99A2AF;
+    --_sheet-fg-faint: #88939B;
+    --_sheet-icon: #C3C6CD;
+    --_float: #262A31;
+    --_float-group: #31353B;
+    --_group: var(--_sheet-group);
     --_opaque-window: #262A31;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(38 42 49 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -1053,7 +1204,6 @@
     --ov-icon: #849596;
     --ov-icon-disabled: #3B5A61;
     --ov-icon-active: #FFFFFF;
-    --ov-border-subtle: #073642;
     --ov-border-popup: #123E49;
     --ov-border-control: #648087;
     --ov-border-disabled: #123E49;
@@ -1119,7 +1269,6 @@
     --ov-tint-purple: #1E3E59;
     --ov-tint-cyan: #103F45;
     --ov-tint-gray: #1E444E;
-    --ov-focus-ring: #2079BA;
     --ov-focus-ring-inner: #002B36;
     --ov-terminal-bg: #002B36;
     --ov-terminal-fg: #ACB2B3;
@@ -1186,6 +1335,37 @@
     --ov-identity-green: #398041;
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
+    --ov-fill: #002B36;
+    --ov-fill-quiet: #FFFFFF12;
+    --ov-fill-raised: #244952;
+    --ov-fg-faint: #7BA0A5;
+    --ov-hover: #FFFFFF0D;
+    --ov-selection: #104864;
+    --ov-selection-fg: #FFFFFF;
+    --ov-selection-quiet: #FFFFFF24;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #FFFFFF1A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #2079BAF2;
+    --ov-focus-ring-width: 3px;
+    --_frame: #073642;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #0736424D;
+    --_backdrop: var(--_frame);
+    --_frame-group: #FFFFFF0D;
+    --_frame-fg: #E2E5E5;
+    --_frame-fg-muted: #B8BEC0;
+    --_frame-fg-faint: #7CA1A6;
+    --_frame-icon: #B5BFC0;
+    --_sheet: #002B36;
+    --_sheet-group: #0D3640;
+    --_sheet-fg: #AAB2B2;
+    --_sheet-fg-muted: #9BA4A6;
+    --_sheet-fg-faint: #7BA0A5;
+    --_sheet-icon: #849596;
+    --_float: #073642;
+    --_float-group: #13404B;
+    --_group: var(--_sheet-group);
     --_opaque-window: #073642;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(7 54 66 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -1232,7 +1412,6 @@
     --ov-icon: #66797D;
     --ov-icon-disabled: #B9BFB8;
     --ov-icon-active: #586E75;
-    --ov-border-subtle: #EEE8D5;
     --ov-border-popup: #E3DFCE;
     --ov-border-control: #85837A;
     --ov-border-disabled: #E3DFCE;
@@ -1298,7 +1477,6 @@
     --ov-tint-purple: #DDD3E0;
     --ov-tint-cyan: #CCDCCB;
     --ov-tint-gray: #D2D1C3;
-    --ov-focus-ring: #2079BA;
     --ov-focus-ring-inner: #FDF6E3;
     --ov-terminal-bg: #FDF6E3;
     --ov-terminal-fg: #4F5559;
@@ -1365,6 +1543,37 @@
     --ov-identity-green: #398041;
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
+    --ov-fill: #FDF6E3;
+    --ov-fill-quiet: #0000000D;
+    --ov-fill-raised: #FFFFFF;
+    --ov-fg-faint: #576C5A;
+    --ov-hover: #0000000F;
+    --ov-selection: #B4CEDC;
+    --ov-selection-fg: #47575E;
+    --ov-selection-quiet: #00000014;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #0000001A;
+    --ov-edge: transparent;
+    --ov-focus-ring: #2079BAC7;
+    --ov-focus-ring-width: 3px;
+    --_frame: #EEE8D5;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #EEE8D526;
+    --_backdrop: var(--_frame);
+    --_frame-group: #00000008;
+    --_frame-fg: #435258;
+    --_frame-fg-muted: #4F5C64;
+    --_frame-fg-faint: #576C5A;
+    --_frame-icon: #4F5D60;
+    --_sheet: #FDF6E3;
+    --_sheet-group: #F5EFDC;
+    --_sheet-fg: #47575E;
+    --_sheet-fg-muted: #55636B;
+    --_sheet-fg-faint: #576C5A;
+    --_sheet-icon: #66797D;
+    --_float: #EEE8D5;
+    --_float-group: #E7E1CF;
+    --_group: var(--_sheet-group);
     --_opaque-window: #EEE8D5;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(238 232 213 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -1411,7 +1620,6 @@
     --ov-icon: #E6E6E6;
     --ov-icon-disabled: #5C5C5C;
     --ov-icon-active: #FFFFFF;
-    --ov-border-subtle: #6F6F6F;
     --ov-border-popup: #FFFFFF;
     --ov-border-control: #FFFFFF;
     --ov-border-disabled: #131313;
@@ -1477,7 +1685,6 @@
     --ov-tint-purple: #28243B;
     --ov-tint-cyan: #192A28;
     --ov-tint-gray: #363636;
-    --ov-focus-ring: #6FC3FF;
     --ov-focus-ring-inner: #000000;
     --ov-terminal-bg: #000000;
     --ov-terminal-fg: #E0E0E0;
@@ -1544,6 +1751,37 @@
     --ov-identity-green: #60A766;
     --ov-identity-red: #F56B6C;
     --ov-shadow-color: #000000;
+    --ov-fill: #000000;
+    --ov-fill-quiet: #000000;
+    --ov-fill-raised: #000000;
+    --ov-fg-faint: #979797;
+    --ov-hover: #FFFFFF17;
+    --ov-selection: #294960;
+    --ov-selection-fg: #FFFFFF;
+    --ov-selection-quiet: #131313;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #6F6F6F;
+    --ov-edge: #FFFFFF;
+    --ov-focus-ring: #6FC3FF;
+    --ov-focus-ring-width: 2px;
+    --_frame: #000000;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #000000;
+    --_backdrop: var(--_frame);
+    --_frame-group: #000000;
+    --_frame-fg: #FFFFFF;
+    --_frame-fg-muted: #CCCCCC;
+    --_frame-fg-faint: #979797;
+    --_frame-icon: #E6E6E6;
+    --_sheet: #000000;
+    --_sheet-group: #000000;
+    --_sheet-fg: #FFFFFF;
+    --_sheet-fg-muted: #CCCCCC;
+    --_sheet-fg-faint: #979797;
+    --_sheet-icon: #E6E6E6;
+    --_float: #000000;
+    --_float-group: #000000;
+    --_group: var(--_sheet-group);
     --_opaque-window: #000000;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(0 0 0 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -1590,7 +1828,6 @@
     --ov-icon: #1A1A1A;
     --ov-icon-disabled: #A3A3A3;
     --ov-icon-active: #000000;
-    --ov-border-subtle: #767676;
     --ov-border-popup: #000000;
     --ov-border-control: #000000;
     --ov-border-disabled: #ECECEC;
@@ -1656,7 +1893,6 @@
     --ov-tint-purple: #D7D3EC;
     --ov-tint-cyan: #C8D9D8;
     --ov-tint-gray: #CBCBCB;
-    --ov-focus-ring: #0F4A85;
     --ov-focus-ring-inner: #FFFFFF;
     --ov-terminal-bg: #FFFFFF;
     --ov-terminal-fg: #1F1F1F;
@@ -1723,6 +1959,37 @@
     --ov-identity-green: #196426;
     --ov-identity-red: #A7202D;
     --ov-shadow-color: #000000;
+    --ov-fill: #FFFFFF;
+    --ov-fill-quiet: #FFFFFF;
+    --ov-fill-raised: #FFFFFF;
+    --ov-fg-faint: #585858;
+    --ov-hover: #00000017;
+    --ov-selection: #93ADC8;
+    --ov-selection-fg: #000000;
+    --ov-selection-quiet: #E6E6E6;
+    --ov-chosen-fill: transparent;
+    --ov-border-subtle: #767676;
+    --ov-edge: #000000;
+    --ov-focus-ring: #0F4A85;
+    --ov-focus-ring-width: 2px;
+    --_frame: #FFFFFF;
+    --_frame-ground: var(--_frame);
+    --_frame-tinted: #FFFFFF;
+    --_backdrop: var(--_frame);
+    --_frame-group: #FFFFFF;
+    --_frame-fg: #000000;
+    --_frame-fg-muted: #333333;
+    --_frame-fg-faint: #585858;
+    --_frame-icon: #1A1A1A;
+    --_sheet: #FFFFFF;
+    --_sheet-group: #FFFFFF;
+    --_sheet-fg: #000000;
+    --_sheet-fg-muted: #333333;
+    --_sheet-fg-faint: #585858;
+    --_sheet-icon: #1A1A1A;
+    --_float: #FFFFFF;
+    --_float-group: #FFFFFF;
+    --_group: var(--_sheet-group);
     --_opaque-window: #FFFFFF;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
@@ -1744,6 +2011,78 @@
     --ov-surface-sheet-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
     --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
   }
+  }
+
+  /* Areas: what an element is decides what the same names mean inside it. */
+  [data-ov-area='window'] {
+    --ov-fill: var(--_frame-ground);
+    --_group: var(--_frame-group);
+    --ov-fg: var(--_frame-fg);
+    --ov-fg-muted: var(--_frame-fg-muted);
+    --ov-fg-faint: var(--_frame-fg-faint);
+    --ov-icon: var(--_frame-icon);
+  }
+  [data-ov-area='sidebar'] {
+    --ov-fill: transparent;
+  }
+  [data-ov-area='content'] {
+    --ov-fill: var(--_sheet);
+    --_group: var(--_sheet-group);
+    --ov-fg: var(--_sheet-fg);
+    --ov-fg-muted: var(--_sheet-fg-muted);
+    --ov-fg-faint: var(--_sheet-fg-faint);
+    --ov-icon: var(--_sheet-icon);
+  }
+  [data-ov-area='floating'] {
+    --ov-fill: var(--_float);
+    --_group: var(--_float-group);
+    --ov-fg: var(--_sheet-fg);
+    --ov-fg-muted: var(--_sheet-fg-muted);
+    --ov-fg-faint: var(--_sheet-fg-faint);
+    --ov-icon: var(--_sheet-icon);
+  }
+  [data-ov-area='group'] {
+    --ov-fill: var(--_group);
+  }
+  /* The one look of what is chosen: quiet, and in full where the keyboard is while the window is in front. `focus`: chosen while it has the focus itself (an entry of a menu); `quiet`: never in full. */
+  [data-ov-chosen]:not([data-ov-chosen='focus']) {
+    --ov-chosen-fill: var(--ov-selection-quiet);
+    --ov-fg-muted: var(--ov-fg);
+    --ov-fg-faint: var(--ov-fg);
+  }
+  :root:not([data-window-inactive]) :is(:is([data-ov-chooser]:focus-within, [data-ov-chooser='always']) [data-ov-chosen]:not([data-ov-chosen='focus'], [data-ov-chosen='quiet']), [data-ov-chosen='focus']:focus) {
+    --ov-chosen-fill: var(--ov-selection);
+    --ov-fg: var(--ov-selection-fg);
+    --ov-fg-muted: var(--ov-selection-fg);
+    --ov-icon: var(--ov-selection-fg);
+    --ov-link: var(--ov-selection-fg);
+    --ov-border-subtle: var(--ov-selection-fg);
+    --ov-border-control: var(--ov-selection-fg);
+    --ov-success-fg: var(--ov-selection-fg);
+    --ov-warning-fg: var(--ov-selection-fg);
+    --ov-error-fg: var(--ov-selection-fg);
+    --ov-icon-info: var(--ov-selection-fg);
+    --ov-icon-success: var(--ov-selection-fg);
+    --ov-icon-warning: var(--ov-selection-fg);
+    --ov-icon-error: var(--ov-selection-fg);
+    --ov-icon-chevron: var(--ov-selection-fg);
+    --ov-icon-help: var(--ov-selection-fg);
+    --ov-status-healthy: var(--ov-selection-fg);
+    --ov-status-running: var(--ov-selection-fg);
+    --ov-status-progress: var(--ov-selection-fg);
+    --ov-status-attention: var(--ov-selection-fg);
+    --ov-status-error: var(--ov-selection-fg);
+    --ov-status-stopped: var(--ov-selection-fg);
+    --ov-status-info: var(--ov-selection-fg);
+    --ov-fg-faint: var(--ov-selection-fg);
+  }
+  /* Behind another app the frame steps back. */
+  :root[data-window-inactive] {
+    --_frame-fg: var(--_frame-fg-muted);
+    --_frame-icon: var(--_frame-fg-muted);
+  }
+  @media (prefers-contrast: more) {
+    :root[data-ov-theme] { --ov-edge: var(--ov-border-control); }
   }
 
   /* Material paints: no material attribute (including before the host is ready) means opaque. */

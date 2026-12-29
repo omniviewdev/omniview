@@ -5,7 +5,7 @@ import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 import { DURATIONS, EASINGS, TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { contrastRatio } from './contrast.ts';
-import { COLOR_ROLES, SPACING, SURFACE_FILLS } from './manifest.ts';
+import { COLOR_ROLES, GROUND_TOKENS, SPACING, SURFACE_FILLS } from './manifest.ts';
 import { renderThemePalettes, renderTokenNames, renderTokensCss, tokenNames } from './render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from './themes.ts';
 import { validateThemeDefinitions } from './validate.ts';
@@ -56,6 +56,7 @@ describe('the generated token files', () => {
         .map((decl) => decl.prop);
       const expected = [
         ...COLOR_ROLES,
+        ...GROUND_TOKENS,
         'border-rest',
         'surface-backdrop',
         ...Object.keys(SURFACE_FILLS).flatMap((role) => [
