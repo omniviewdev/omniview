@@ -107,7 +107,7 @@
 //      opened and Back does not return to north (the history entry was replaced). RECENT: Home's Recent lists south and then north, the connections opened last, most recent first, and Connections lists every one; after a reload of the page Recent says the same (the host
 //      keeps it, and a tab that the session brought back is no opening). THE ROW MENU (HM2): Shift+F10 on a focused row opens the kit's menu
 //      (Open, Open in new tab, Edit identity, Copy name); Copy name makes Home's live region say Copied <name>; Open in new tab opens a NEW tab in the connection (one more, on screen, its chip named after it); a row whose start is held is connecting and its Open and Open in new
-//      tab are refused on the items with the reason, Copy name is not. B: a Logs session started from a row of the Items list (opened from the overview by the link of a row) through the host's panel handle (decision A21) is still in the panel after the tab's connection changed, its card says Streaming and its lines
+//      tab are refused on the items with the reason, Copy name is not. B: a Logs session started from a row of the Items list (opened from the overview by the link of a row) through the host's panel handle (decision A21) is still in the panel after south was opened, its card says Streaming and its lines
 //      keep coming, and closing it frees the plugin's feed. O (HM3, the overview): a connection chosen from Home lands on the plugin's home, which is the overview, in ONE tab titled Overview and named after the connection; its one heading is the connection's NAME and
 //      never its key, its path (above the heading and in the status bar) is the plugin and the connection, the sidebar's entry of the overview is the current one, and the page draws a section of each of the three kinds the plugin gave it (a list, a table, key and
 //      value pairs); the link of a row of the list is an anchor that opens the Items list in this tab, the sidebar's entry brings the overview back, the header's Refresh asks the plugin once, and the chip's choice of south keeps the page: the overview of south, with its own
@@ -424,7 +424,7 @@ const CONNECTIONS_CONTROLS = {
   'detail-gives-way':
     /the reason of a start that failed takes the second line of its option from the description/,
   'recent-order':
-    /Home lists the connections the window used last, most recent first: south, where the tab went, and then north, where it was/,
+    /Home lists the connections the window used last, most recent first: south, which was chosen last, and then north/,
   'recent-restored':
     /after a reload with the session kept Home still lists south first in Recent, and north after it: the host keeps the list/,
   'menu-items':
@@ -460,7 +460,7 @@ const CONNECTIONS_CONTROLS = {
   'chip-focus': /the picker closes and the focus is on the page/,
   'chip-replaced': /Back does not return to north/,
   'session-stays':
-    /the Logs session started from north is still in the panel after the tab's connection changed/,
+    /the Logs session started from north is still in the panel after south was opened/,
   'lines-grow': /the session's line count keeps growing after the switch/,
   'palette-row': /the name finds the connection's row/,
   'home-first': /the palette's Home command ranks first for home/,
@@ -483,7 +483,7 @@ const CONNECTIONS_CONTROLS = {
     /the link of a row of the overview opens the Items list in this tab: one tab, in north/,
   'overview-refresh': /the overview's own Refresh asks the plugin to read the page once/,
   'overview-keeps':
-    /after the chip's choice of south the tab is still the overview, and its heading says south/,
+    /after the chip's choice of south the overview is on screen, and its heading says south/,
 };
 // The negative controls of scenario v, the Problems and Operations tools (PT1). Each plants a fault that ITS assertion must see, with its words and no other (`withPremises`). Where an act makes one assertion true (a report a plugin's process makes, a row chosen, a key pressed) the
 // fault is that the act has not been done when the assertion is tried; then the act is done and the assertion is the check. Where one act makes several true (the kill makes three, the refused choice and the connection that answers two each) what is not done yet is not done for any of them, so each has a fault of its
@@ -2015,15 +2015,18 @@ async function checkHealthy(page, base, engine) {
   }
   await page.getByRole('button', { name: 'Retry' }).click();
   await page.getByRole('heading', { level: 2, name: 'Details' }).waitFor({ timeout: 10_000 });
-  // Smart open re-activates: the link of an object that has a tab shows that tab and makes no twin.
+  // A plain link goes on in its own tab, also where another tab has the object, and Back returns.
+  const before = await page.getByRole('tab').count();
   await page.getByRole('tab', { name: /^Items/ }).click();
   await page.getByRole('link', { name: 'vault-keeper' }).click();
-  assert.equal(
-    await page.getByRole('tab').filter({ hasText: '· Item' }).count(),
-    3,
-    `${engine}: smart open showed the tab that had the object`,
-  );
   await page.getByRole('heading', { level: 1, name: 'vault-keeper' }).waitFor();
+  assert.deepEqual(
+    [await page.getByRole('tab').count(), await page.getByRole('tab', { name: /^Items/ }).count()],
+    [before, 0],
+    `${engine}: the link took the tab of the list to the object`,
+  );
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('tab', { name: /^Items/, selected: true }).waitFor();
 
   const unexpected = errors.filter(
     (entry) =>
@@ -2110,7 +2113,7 @@ async function checkRefusals(page, base, engine) {
 
   // and the healthy plugin is still there after all of it.
   await go(OK);
-  await page.getByText('orders-api', { exact: true }).waitFor();
+  await page.getByRole('link', { name: 'orders-api' }).waitFor();
 }
 
 /**
@@ -2758,7 +2761,7 @@ async function checkPalette(page, base, engine) {
 
   // The footer says the four open keys the tab model has, and none for a window. This host cannot open one: Shift Enter is refused with the reason, the palette stays open and nothing opens.
   const keys = await foot.innerText();
-  for (const label of ['Open', 'Here', 'New tab', 'Background tab'])
+  for (const label of ['Open', 'New tab', 'Background tab'])
     assert.ok(keys.includes(label), `${engine}: the footer says ${label} (${keys})`);
   assert.ok(!keys.includes('New window'), `${engine}: and does not say New window (${keys})`);
   await page.keyboard.press('Shift+Enter');
@@ -2804,7 +2807,7 @@ async function checkPalette(page, base, engine) {
     `${engine}: and the tab on screen stayed`,
   );
 
-  // Option Enter opens HERE: the tab on screen goes to the place whatever plugin it is of, where a plain Enter on another plugin's page would open a tab of its own. The tab on screen is called Crash too and
+  // Option Enter is a plain Enter: another plugin's page opens in a tab of its own, and the tab on screen keeps its page. The tab on screen is called Crash too and
   // leads the list, so the second plugin's Crash page is the row the pointer is moved onto.
   await ask('crash');
   const copyCrash = dialog.locator('[data-palette-row*="fixture-b-dup:crash"]');
@@ -2822,8 +2825,8 @@ async function checkPalette(page, base, engine) {
     .waitFor();
   assert.equal(
     await page.getByRole('tab').count(),
-    2,
-    `${engine}: here opened no tab: the tab on screen went to the other plugin's page`,
+    3,
+    `${engine}: the other plugin's page opened in a tab of its own`,
   );
 
   // Command Shift Enter opens a NEW tab and shows it, even for a place that has a tab.
@@ -2834,7 +2837,7 @@ async function checkPalette(page, base, engine) {
     .waitFor();
   await page.keyboard.press(`${mod}+Shift+Enter`);
   await dialog.waitFor({ state: 'detached' });
-  assert.equal(await page.getByRole('tab').count(), 3, `${engine}: a new tab opened`);
+  assert.equal(await page.getByRole('tab').count(), 4, `${engine}: a new tab opened`);
   await page.getByRole('tab', { name: 'Items', selected: true }).waitFor();
 
   // The plugins that did not load are places to go: their homes say Degraded.
@@ -2855,14 +2858,19 @@ async function checkPalette(page, base, engine) {
   const labels = await dialog
     .getByRole('option')
     .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')));
-  // The tab commands are `shell/tabs/commands.ts`'s, those the tab on screen allows now (which of them depends on where it sits in the strip): Close tab is first, with its chord, and Next and Previous are there with two tabs open.
+  // The tab commands are `shell/tabs/commands.ts`'s, those the tab on screen allows now (which of them depends on where it sits in the strip): New tab is first, then Close tab with its chord, and Next and Previous are there with two tabs open.
   const tabLabels = labels.filter(
     (label) => label?.endsWith(', Tabs') === true || label?.includes(', Tabs, ') === true,
   );
   assert.equal(
     tabLabels[0],
+    'Command: New tab, Tabs',
+    `${engine}: New tab is the first tab command, with no chord: a browser keeps it for itself`,
+  );
+  assert.equal(
+    tabLabels[1],
     `Command: Close tab, Tabs, ${mac ? '⌃⌥W' : 'Ctrl+Alt+W'}`,
-    `${engine}: Close tab is the first tab command, with the chord of a browser tab`,
+    `${engine}: Close tab is next, with the chord of a browser tab`,
   );
   assert.ok(
     tabLabels.includes(`Command: Next tab, Tabs, ${mac ? '⌃⌥→' : 'Ctrl+Alt+→'}`) &&
@@ -2968,7 +2976,7 @@ async function checkPalette(page, base, engine) {
     .waitFor();
   assert.equal(
     await page.getByRole('tab').count(),
-    3,
+    4,
     `${engine}: a plain Enter on the page a keyword names opened it in the tab on screen`,
   );
 
@@ -3427,7 +3435,7 @@ async function checkProviders(page, base, engine) {
   // Away from where the palette's rows are drawn, so that the row that is active next is the one the palette chose.
   await page.mouse.move(1, 1);
 
-  // Command Enter opens a background tab, and the tab on screen stays; Option Enter opens here: the tab on screen goes to the other plugin's page; Command Shift Enter opens a new tab and shows it.
+  // Command Enter opens a background tab, and the tab on screen stays; Option Enter is a plain Enter: the other plugin's page opens in a tab of its own; Command Shift Enter opens a new tab and shows it.
   await ask('ledger');
   await answered('fixture-a-ok', 'ledger');
   await page.keyboard.press(`${mod}+Enter`);
@@ -3451,14 +3459,14 @@ async function checkProviders(page, base, engine) {
   await page.getByRole('heading', { level: 1, name: 'vault-keeper' }).waitFor({ timeout: 15_000 });
   assert.equal(
     await strip().count(),
-    2,
-    `${engine}: here opened no tab: the tab on screen went to the other plugin's page`,
+    3,
+    `${engine}: the other plugin's page opened in a tab of its own`,
   );
   await ask('ghost');
   await answered('fixture-a-ok', 'ghost');
   await page.keyboard.press(`${mod}+Shift+Enter`);
   await dialog.waitFor({ state: 'detached' });
-  assert.equal(await strip().count(), 3, `${engine}: a new tab opened`);
+  assert.equal(await strip().count(), 4, `${engine}: a new tab opened`);
   await page.getByRole('heading', { level: 1, name: 'ghost-service' }).waitFor({ timeout: 15_000 });
 
   // A plugin's command, from its match provider: it runs with the argument its row carried and the panel handle the host gave the plugin, and the palette closes.
@@ -7947,7 +7955,11 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       .getByRole('tab', { name: 'Overview, north', exact: true })
       .waitFor({ timeout: 30_000 });
     await chip(page, 'north').waitFor({ timeout: 30_000 });
-    await page.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
+    await page
+      .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
+      .nth(2)
+      .waitFor({ timeout: 30_000 });
     await asserting(
       'north-opens',
       async () =>
@@ -8151,7 +8163,11 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await switching.release();
     await picker(page).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(page, 'south').waitFor({ timeout: 30_000 });
-    await page.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
+    await page
+      .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
+      .nth(2)
+      .waitFor({ timeout: 30_000 });
     await waitUntil(
       'the focus to be on the page',
       async () => (await onOverview(page)) === 'Overview content',
@@ -8182,9 +8198,10 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       tabShape(await tabsOf(page)),
       [
         ['Home', 'Home', false],
-        ['Overview', 'Overview, south', true],
+        ['Overviewnorth', 'Overview, north', false],
+        ['Overviewsouth', 'Overview, south', true],
       ],
-      `${engine}: the tab count did not change: the tab went to south and none opened`,
+      `${engine}: south opened in a tab of its own, and the tab of north is as it was`,
     );
     assert.deepEqual(
       await readiness(),
@@ -8200,7 +8217,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         assert.equal(
           await back.getAttribute('aria-disabled'),
           'true',
-          `${engine}: Back does not return to north: the change replaced the history entry of the tab, so there is no earlier page`,
+          `${engine}: the tab of south starts there, so Back has no earlier page`,
         );
       },
     );
@@ -8228,7 +8245,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         assert.deepEqual(
           await sectionNames(page, 'Recent'),
           ['south', 'north'],
-          `${engine}: Home lists the connections the window used last, most recent first: south, where the tab went, and then north, where it was`,
+          `${engine}: Home lists the connections the window used last, most recent first: south, which was chosen last, and then north`,
         );
         assert.deepEqual(
           await sectionNames(page, 'Connections'),
@@ -8237,7 +8254,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         );
       },
     );
-    // The window comes back as it was left, after a reload of the page. Recent is the host's, so it says what it said, though no tab says north any more (the change of connection REPLACED north's entry), and the tab that comes back is no opening.
+    // The window comes back as it was left, after a reload of the page. Recent is the host's, so it says what it said, and the tab that comes back is no opening.
     await waitUntil(
       'the host to hold the tabs as they are now',
       async () => {
@@ -8246,10 +8263,10 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         const held = saved?.tabs?.tabs ?? [];
         const keys = JSON.stringify(held);
         return (
-          held.length === 2 &&
+          held.length === 3 &&
           held.find((tab) => tab.id === saved.tabs.active)?.route?.plugin === 'host' &&
           keys.includes(SOUTH_KEY) &&
-          !keys.includes(NORTH_KEY)
+          keys.includes(NORTH_KEY)
         );
       },
       15_000,
@@ -8342,7 +8359,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await opensMenu(page, 'north');
     await page.getByRole('menuitem', { name: 'Open in new tab', exact: true }).click();
     await strip(page)
-      .getByRole('tab', { name: 'Overview, north', exact: true })
+      .getByRole('tab', { name: 'Overview, north', exact: true, selected: true })
       .waitFor({ timeout: 30_000 });
     await chip(page, 'north').waitFor({ timeout: 30_000 });
     await asserting(
@@ -8419,7 +8436,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await page.close();
 
-    // Window B: a Logs session started from the page, in the host's panel, stays when the tab's connection changes (decision A21). ---------------------------------------------------------------
+    // Window B: a Logs session started from the page, in the host's panel, stays when another connection is opened (decision A21). ---------------------------------------------------------------
     const { page: second, starts: startsB } = await windowOf();
     // Both connections are connected now: a press on one starts nothing.
     await homeRow(second, 'north').waitFor({ timeout: 30_000 });
@@ -8436,6 +8453,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       .waitFor({ timeout: 30_000 });
     await second
       .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     assert.deepEqual(
@@ -8498,12 +8516,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await chip(second, 'south').waitFor({ timeout: 30_000 });
     await second
       .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     assert.deepEqual(
       await itemsShown(second),
       southRows,
-      `${engine}: the tab went to south while its Logs session was running`,
+      `${engine}: south opened while the Logs session of north was running`,
     );
     await asserting(
       'session-stays',
@@ -8521,18 +8540,18 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         assert.equal(
           await sessionTab.count(),
           1,
-          `${engine}: the Logs session started from north is still in the panel after the tab's connection changed`,
+          `${engine}: the Logs session started from north is still in the panel after south was opened`,
         );
         const card = await cardOf();
         assert.match(
           card,
           /State\s+Streaming/,
-          `${engine}: the Logs session started from north is still in the panel after the tab's connection changed: its card still says Streaming (${JSON.stringify(card)})`,
+          `${engine}: the Logs session started from north is still in the panel after south was opened: its card still says Streaming (${JSON.stringify(card)})`,
         );
         assert.deepEqual(
           await counters(),
           opening,
-          `${engine}: the Logs session started from north is still in the panel after the tab's connection changed: its feed was not closed and none was opened again`,
+          `${engine}: the Logs session started from north is still in the panel after south was opened: its feed was not closed and none was opened again`,
         );
       },
     );
@@ -8586,6 +8605,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await chip(landed, 'north').waitFor({ timeout: 30_000 });
     await landed
       .locator('[data-detail-section="items"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     assert.deepEqual(
@@ -8693,6 +8713,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       .waitFor({ timeout: 30_000 });
     await landed
       .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     await asserting(
@@ -8724,6 +8745,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       .waitFor({ timeout: 30_000 });
     await landed
       .locator('[data-detail-section="items"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     assert.deepEqual(
@@ -8759,7 +8781,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       `${engine}: and the sections are still there after the refresh`,
     );
 
-    // 11. THE PAGE IS KEPT WHEN THE CONNECTION CHANGES: the chip's choice of south, which is connected, takes this tab to the overview of south: one tab, the same page, with south's heading and south's table.
+    // 11. THE PAGE IS KEPT WHEN THE CONNECTION CHANGES: the chip's choice of south, which is connected, opens the overview of south in a tab of its own: the same page, with south's heading and south's table.
     await openPicker(landed, 'north');
     await landed.keyboard.type('sou', { delay: 20 });
     await landed.keyboard.press('Enter');
@@ -8767,6 +8789,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await chip(landed, 'south').waitFor({ timeout: 30_000 });
     await landed
       .locator('[data-detail-section="items"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     await asserting(
@@ -8776,18 +8799,21 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       async () => {
         assert.deepEqual(
           tabShape(await tabsOf(landed)),
-          [['Overview', 'Overview, south', true]],
-          `${engine}: after the chip's choice of south the tab is still the overview: one tab, in south`,
+          [
+            ['Overviewnorth', 'Overview, north', false],
+            ['Overviewsouth', 'Overview, south', true],
+          ],
+          `${engine}: the chip's choice of south opened its overview in a tab of its own`,
         );
         assert.deepEqual(
           await headingsOf(landed),
           ['south'],
-          `${engine}: after the chip's choice of south the tab is still the overview, and its heading says south`,
+          `${engine}: after the chip's choice of south the overview is on screen, and its heading says south`,
         );
         assert.deepEqual(
           await itemsShown(landed),
           southRows,
-          `${engine}: after the chip's choice of south the tab is still the overview, and its table is south's`,
+          `${engine}: after the chip's choice of south the overview is on screen, and its table is south's`,
         );
       },
     );
@@ -8916,12 +8942,16 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await chip(third, 'south').waitFor({ timeout: 30_000 });
     await third
       .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     assert.deepEqual(
       tabShape(await tabsOf(third)),
-      [['Overview', 'Overview, south', true]],
-      `${engine}: Enter on the row switched the tab on screen to south (no tab opened)`,
+      [
+        ['Overviewnorth', 'Overview, north', false],
+        ['Overviewsouth', 'Overview, south', true],
+      ],
+      `${engine}: Enter on the row opened south in a tab of its own`,
     );
     assert.deepEqual(await itemsShown(third), southRows, `${engine}: and its rows are south's`);
     // Home is a command: it shows the Home tab that is open, else opens one. Every chip is taken off (the plugin's page narrows the palette to the plugin and to its connection), so that the other rows that say home are there to be ranked.
@@ -8971,7 +9001,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await third.keyboard.press('Enter');
     await palette(third).waitFor({ state: 'detached', timeout: 15_000 });
-    await waitUntil('2 tabs to be open', async () => (await tabsOf(third)).length === 2, 10_000);
+    await waitUntil('3 tabs to be open', async () => (await tabsOf(third)).length === 3, 10_000);
     assert.deepEqual(
       (await tabsOf(third)).filter((tab) => tab.selected).map((tab) => tab.name),
       ['Home'],
@@ -9001,7 +9031,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     assert.deepEqual(
       (await tabsOf(third)).map((tab) => tab.name).toSorted(),
-      ['Home', 'Overview, south'],
+      ['Home', 'Overview, north', 'Overview, south'],
       `${engine}: the command showed the Home tab that was open and opened no second one, and the tab of south is still there`,
     );
     await third.close();
@@ -9037,6 +9067,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await chip(fourth, 'north').waitFor({ timeout: 30_000 });
     await fourth
       .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     await stopSouth();
@@ -9380,6 +9411,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await chip(fourth, 'south').waitFor({ timeout: 30_000 });
     await fourth
       .locator('[data-shell-region="island"] tbody tr')
+      .filter({ visible: true })
       .nth(2)
       .waitFor({ timeout: 30_000 });
     await waitUntil(
@@ -30839,8 +30871,12 @@ async function checkScope(browser, engine, binary, work) {
     );
 
     // 5. A second tab of north, its overview: it says the choice the first tab made.
-    // The new-tab button opens the plugin's home, its overview, in the connection the window carries: north.
+    // The new-tab button opens an empty tab in the connection the window carries, north, and the page that is pressed there takes its place.
     await page.getByRole('button', { name: 'New tab', exact: true }).click();
+    await page
+      .getByRole('list', { name: 'Pages of north' })
+      .getByRole('button', { name: 'Overview' })
+      .click();
     await tabNamed(page, 'Overview, north').waitFor({ timeout: 30_000 });
     await faceSaying(page, 'outer').waitFor({ timeout: 15_000 });
     await tabNamed(page, 'Items, north').click();

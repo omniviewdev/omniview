@@ -126,7 +126,6 @@ function sessionOf(plugin: string): LoadedSession | undefined {
           route: { plugin, contribution: 'board', params: {} },
           key: `${plugin}:board:`,
           pinned: false,
-          preview: false,
         },
       ],
     },

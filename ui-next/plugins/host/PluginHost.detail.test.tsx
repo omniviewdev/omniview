@@ -435,26 +435,22 @@ describe('a detail page local draft', () => {
   const catalog = [ready(draftPage)];
   const installed = { ...plugins, getSnapshot: () => catalog };
 
-  it('protects the local draft from Back until Discard, and does not restore it on Forward', async () => {
+  it('keeps the local draft over Back, which opens the page before beside it', async () => {
     const { user } = mount({ plugins: installed });
     await user.click(screen.getByRole('link', { name: 'alpha' }));
     await user.click(screen.getByRole('tab', { name: /Notes/ }));
     await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
-    await user.click(screen.getByRole('tab', { name: 'Overview' }));
-    const back = screen.getByRole('button', { name: 'Back' });
-    await user.click(back);
-    const cancel = await screen.findByRole('button', { name: 'Cancel' });
-    expect(cancel).toHaveFocus();
-    await user.click(cancel);
-    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-    await user.click(back);
-    await user.click(await screen.findByRole('button', { name: 'Discard' }));
-    expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Forward' }));
-    await user.click(screen.getByRole('tab', { name: /Notes/ }));
-    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('');
-    expect(selectedTab()).not.toHaveAccessibleName(/unsaved changes/);
+    await user.click(screen.getByRole('tab', { name: /unsaved changes/ }));
+    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
+    expect(screen.getByRole('button', { name: 'Forward' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('retains the draft under keep-alive pressure and closes only after Discard', async () => {

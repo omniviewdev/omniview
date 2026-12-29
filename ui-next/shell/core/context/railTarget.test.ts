@@ -94,9 +94,7 @@ describe('2000 random operations with the rail among them', () => {
       rail,
       rail,
       () =>
-        h.store.open(pick(destinations), {
-          how: pick(['smart', 'here', 'new', 'background'] as const),
-        }),
+        h.store.open(pick(destinations), { how: pick(['smart', 'new', 'background'] as const) }),
       () => h.store.open(pick(destinations), { how: 'background' }),
       () => h.store.close(any()),
       () => h.store.closeMany(pick(['others', 'right', 'left'] as const), any()),

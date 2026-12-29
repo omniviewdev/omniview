@@ -559,7 +559,7 @@ describe('a connection chosen while the overview is on screen', () => {
     await waitFor(() => {
       expect(selectedTab()).toHaveAccessibleName('Overview, south');
     });
-    expect(names()).toEqual(['Overview, north', 'Overview, south', 'Widgets, south']);
+    expect(names()).toEqual(['Overview, north', 'Widgets, south', 'Overview, south']);
   });
 });
 

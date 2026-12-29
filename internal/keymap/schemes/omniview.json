@@ -15,6 +15,7 @@
     "host.view": "View"
   },
   "commands": {
+    "host.tab.new": "New tab",
     "host.tab.close": "Close tab",
     "host.tab.reopen": "Reopen closed tab",
     "host.tab.next": "Next tab",
@@ -56,6 +57,7 @@
     "host.view.zoomReset": "Reset zoom"
   },
   "bindings": [
+    { "command": "host.tab.new", "context": "tabs", "chord": "Mod+T", "window": "app", "menu": { "windows": "text" } },
     { "command": "host.tab.close", "context": "tabs", "chord": "Mod+W", "menu": { "windows": "text" } },
     { "command": "host.tab.close", "context": "tabs", "chord": "Control+Alt+W", "alternate": true },
     { "command": "host.tab.jump.1", "context": "tabs", "chord": "Mod+1" },
@@ -118,6 +120,7 @@
     { "command": "host.region.previous", "context": "global", "chord": "Shift+F6" },
     { "command": "host.region.escape", "context": "global", "chord": "Escape" },
 
+    { "command": "host.terminal.new", "context": "panel", "chord": "Mod+T", "platform": "mac", "window": "app" },
     { "command": "host.terminal.new", "context": "global", "chord": "Control+Shift+`", "platform": "mac", "menuOnly": true, "menu": { "mac": "accelerator" } },
     { "command": "host.terminal.new", "context": "global", "chord": "Control+Shift+T", "platform": "other", "menuOnly": true, "menu": { "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.window.close", "context": "global", "chord": "Mod+Shift+W", "platform": "mac", "menuOnly": true, "menu": { "mac": "accelerator" } },

@@ -21,7 +21,7 @@ export function areaByRoute(route: TabRoute): AreaKey | undefined {
 type Areas = Pick<Plugins, 'area'>;
 
 /** The area of a page, where it says one. */
-function areaOfRoute(areas: Areas, route: TabRoute): AreaKey | undefined {
+export function areaOfRoute(areas: Areas, route: TabRoute): AreaKey | undefined {
   const area = areas.area(route);
   return area === UNKNOWN_AREA ? undefined : area;
 }
@@ -45,12 +45,16 @@ function areaOfHistory(areas: Areas, { entries, index }: PersistedHistory): Area
 export const areaOfTab = (areas: Areas, { history }: Pick<Tab, 'history'>): AreaKey | undefined =>
   areaOfHistory(areas, history);
 
-/** Whether a tab may go to `to`: the page is in its area, or the tab has none and the page is of the same plugin. While the area of either page is not known, nothing may: it could be another one. */
+/** Whether a tab may go to `to`: the page is in its area, or the tab has none and the page is of the same plugin. An empty tab takes any. While the area of either page is not known, nothing may: it could be another one. */
 export function sameArea(
   areas: Areas,
-  tab: Pick<Tab, 'history' | 'location'>,
+  tab: Pick<Tab, 'history' | 'location' | 'face'>,
   to: TabRoute,
 ): boolean {
+  if (tab.face.empty === true && tab.history.entries.length === 1) {
+    return true;
+  }
+
   const there = areas.area(to);
   if (there === UNKNOWN_AREA || areas.area(tab.location.route) === UNKNOWN_AREA) {
     return false;
@@ -63,7 +67,7 @@ export function sameArea(
 /** Whether a step in the history of a tab may lead to `entry`: a page of its area, or one that waits for a choice, which the tab was filled from. An older build moved a tab between connections, and a page of a plugin that loads later says only then that it is of another. */
 export const mayStep = (
   areas: Areas,
-  tab: Pick<Tab, 'history' | 'location'>,
+  tab: Pick<Tab, 'history' | 'location' | 'face'>,
   entry: TabRoute,
 ): boolean => areas.area(entry) === undefined || sameArea(areas, tab, entry);
 

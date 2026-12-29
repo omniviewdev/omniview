@@ -34,7 +34,7 @@ function generator(seed: number) {
 }
 
 const SINGLETONS = ['host:settings', 'host:plugins', 'host:devtools'];
-const hows: readonly OpenHow[] = ['smart', 'here', 'new', 'background', 'window'];
+const hows: readonly OpenHow[] = ['smart', 'new', 'background', 'window'];
 const scopes: readonly CloseScope[] = ['others', 'right', 'left', 'unpinned', 'area'];
 
 function problems(h: Harness): string[] {
@@ -52,6 +52,14 @@ function problems(h: Harness): string[] {
     if (count > 1) {
       bad.push(`${key} is open ${count} times`);
     }
+  }
+
+  // One tab beside the pins of an area.
+  const pins = state.order
+    .filter((id) => state.tabs[id]?.beside === 'pins')
+    .map((id) => h.store.areaOf(id) ?? state.tabs[id]?.location.route.plugin);
+  if (new Set(pins).size !== pins.length) {
+    bad.push('two tabs are beside the pins of one area');
   }
 
   if (state.active !== null && state.mounted[0] !== state.active) {
@@ -95,7 +103,6 @@ describe('4000 random operations', () => {
           h.store.open(pick(destinations), {
             how: pick(hows),
             source: next(2) === 0 ? undefined : 'search',
-            confirmed: next(3) === 0,
           }),
         () => h.store.close(any(), { confirmed: next(2) === 0 }),
         () => h.store.activate(any()),
@@ -105,18 +112,19 @@ describe('4000 random operations', () => {
         () =>
           h.store.reorder(any(), next(8), next(3) === 0 ? { pinned: next(2) === 0 } : undefined),
         () => h.store.closeMany(pick(scopes), any(), { confirmed: next(2) === 0 }),
+        () =>
+          next(20) === 0 ? ids().map((id) => h.store.close(id, { confirmed: true })) : undefined,
         () => h.store.closePlugin(pick(['cloud', 'stack', 'host', 'compute']), { confirmed: true }),
         () => h.store.next(),
         () => h.store.previous(),
         () => h.store.goto(next(9)),
         () => h.store.last(),
-        () => h.store.back(any(), { confirmed: next(2) === 0 }),
-        () => h.store.forward(any(), { confirmed: true }),
-        () => h.store.keep(any()),
+        () => h.store.back(any()),
+        () => h.store.forward(any()),
         () =>
           h.store.navigate(any(), pick(destinations), {
             history: next(4) === 0 ? 'replace' : 'push',
-            confirmed: next(2) === 0,
+            byPage: next(6) === 0,
           }),
         () => h.store.replace(any(), pick(destinations).route),
         () => h.store.reload(any(), { confirmed: true }),
@@ -141,11 +149,17 @@ describe('4000 random operations', () => {
         },
       ];
 
+      const EDITS = {
+        navigate: operations.findIndex((run) => String(run).includes('.navigate(')),
+        reload: operations.findIndex((run) => String(run).includes('.reload(')),
+        setUnsaved: operations.findIndex((run) => String(run).includes('.setUnsaved(')),
+      };
       let emptied = 0;
       let stayed = 0;
       for (let i = 0; i < 4000; i += 1) {
         const k = next(operations.length);
         const areas = new Map(ids().map((id) => [id, h.store.areaOf(id)]));
+        const edited = ids().filter((id) => h.state().tabs[id]?.flags.reported);
         try {
           operations[k]?.();
         } catch (error) {
@@ -163,6 +177,15 @@ describe('4000 random operations', () => {
         for (const [id, area] of areas) {
           if (area !== undefined && h.state().tabs[id] !== undefined) {
             expect(h.store.areaOf(id), `step ${i}, operation ${k}`).toBe(area);
+          }
+        }
+
+        // An edit goes with a reload, with what its page does itself and with nothing else that leaves its tab open.
+        if (![EDITS.navigate, EDITS.reload, EDITS.setUnsaved].includes(k)) {
+          for (const id of edited) {
+            expect(h.state().tabs[id]?.flags.reported ?? true, `step ${i}, operation ${k}`).toBe(
+              true,
+            );
           }
         }
 

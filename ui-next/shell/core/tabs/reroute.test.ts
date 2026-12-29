@@ -15,7 +15,6 @@ describe('reroute', () => {
   it('moves the route on screen, those of the history and those of a closed tab, and forgets what their pages kept', () => {
     const h = boot({ home: false });
     const open = h.open(cloudPage('instances', { region: 'r1', item: 'i-1' }));
-    h.store.keep(open);
     h.store.navigate(open, cloudPage('instances', { region: 'r2', item: 'i-2' }));
     h.store.setPageState(open, { ticked: ['i-2'] });
     h.store.navigate(open, cloudPage('instances', { region: 'r1', item: 'i-3' }));

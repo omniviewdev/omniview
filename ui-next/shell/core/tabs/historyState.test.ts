@@ -160,21 +160,6 @@ describe('Back and Forward: a history entry carries the page state of the page i
     expect(heard).toHaveLength(3);
   });
 
-  it("changes nothing when the step asks about unsaved changes and is not confirmed, and gives the entry's state when it is", () => {
-    const { h, a, state } = onList();
-    h.store.navigate(a, item('i-1'));
-    h.store.setPageState(a, { draft: true });
-    h.store.setUnsaved(a, true);
-    const before = h.state();
-    expect(h.store.back(a)).toEqual({ status: 'confirm', action: 'navigate', tabs: [a] });
-    expect(h.state()).toBe(before);
-    expect(h.store.back(a, { confirmed: true })).toMatchObject({ status: 'done', id: a });
-    expect(stateOf(h, a)).toEqual(state);
-    expect(h.store.forward(a)).toMatchObject({ status: 'done' });
-    expect(stateOf(h, a)).toEqual({ draft: true });
-    sound(h);
-  });
-
   it('changes nothing in the tab when the entry it steps to is a singleton page that another tab holds: that tab is shown, and this one stays where it is', () => {
     const h = boot({ home: false });
     const a = h.open(hostPage('settings'));
@@ -670,7 +655,6 @@ describe("the saved session: the page state of a history entry is for the window
       'id',
       'key',
       'pinned',
-      'preview',
       'route',
     ]);
     expect(Object.keys(document.tabs[0]?.history ?? {})).toEqual(['entries', 'index']);

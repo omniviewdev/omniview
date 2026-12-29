@@ -12,13 +12,15 @@ export type PageFrontWindow = {
   readonly facts: () => PageFacts | undefined;
   /** Whether the person is at this window. */
   readonly focused: () => boolean;
+  /** Whether a page that is not on screen is still in its tab, at the place it was. */
+  readonly kept: (page: PageFacts['active']) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
   readonly askPage: ActionRunner['askPage'];
 };
 
 /**
  * How a question of a run of `pluginID`'s page is put in the window (`../../loader/pageApplyGate.ts`), where that page is on screen and the window is focused as the run is made; `undefined` otherwise. The
- * question then stands while the person stays on that page.
+ * question then stands while that page stays in its tab, also behind another.
  */
 export function pageFrontOf(
   window: PageFrontWindow,
@@ -40,7 +42,9 @@ export function pageFrontOf(
   // A tab keeps its visit through a move to another page in it, so where it is counts too.
   const stands = () => {
     const now = window.facts()?.active;
-    return now?.tabId === tabId && now.visit === visit && now.location === location;
+    return now?.tabId === tabId && now.visit === visit
+      ? now.location === location
+      : window.kept(made.active);
   };
 
   return async (question) => {

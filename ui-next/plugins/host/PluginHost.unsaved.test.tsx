@@ -111,7 +111,7 @@ describe('a tab whose page has a form that holds typed text', () => {
     expect(dirtyTab()).toBeNull();
   });
 
-  it('asks before it is closed, and before its page is left', async () => {
+  it('asks before it is closed, and stays when its page is left', async () => {
     const { user } = await mount();
     await user.type(field(), 'north');
     fireEvent(
@@ -122,19 +122,10 @@ describe('a tab whose page has a form that holds typed text', () => {
     expect(field()).toHaveValue('north');
 
     await user.click(screen.getByRole('button', { name: 'Leave' }));
-    await keep(user);
-    expect(field()).toHaveValue('north');
-
-    await user.click(screen.getByRole('button', { name: 'Leave' }));
-    await user.click(
-      within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole(
-        'button',
-        { name: 'Discard' },
-      ),
-    );
     expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeVisible();
-    expect(heldDrafts()).toEqual([]);
-    expect(screen.queryByRole('tab', { name: /unsaved changes/ })).toBeNull();
+    expect(question()).toBeNull();
+    await user.click(dirtyTab()!);
+    expect(field()).toHaveValue('north');
   });
 
   it('asks nothing for a step within its page, which keeps the text', async () => {
@@ -152,22 +143,26 @@ describe('a tab whose page has a form that holds typed text', () => {
     expect(dirtyTab()).not.toBeNull();
   });
 
-  it('asks before a link to the same page with other parameters, which may draw it anew', async () => {
+  it('opens a link to the same page with other parameters beside, for it may draw it anew', async () => {
     const { user } = await mount();
     await user.type(field(), 'north');
     await user.click(screen.getByRole('button', { name: 'Another chart' }));
-    await keep(user);
+    expect(question()).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'chart b' })).toBeVisible();
+    await user.click(dirtyTab()!);
     expect(screen.getByRole('heading', { name: 'chart a' })).toBeVisible();
     expect(field()).toHaveValue('north');
   });
 
-  it('asks before Back and Forward cross such a link, and not between the entries of its own steps', async () => {
+  it('opens the page before such a link beside, and goes in place between the entries of its own steps', async () => {
     const { user } = await mount();
     await user.click(screen.getByRole('button', { name: 'Another chart' }));
     await screen.findByRole('heading', { name: 'chart b' });
     await user.type(field(), 'north');
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    await keep(user);
+    expect(question()).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'chart a' })).toBeVisible();
+    await user.click(dirtyTab()!);
     expect(screen.getByRole('heading', { name: 'chart b' })).toBeVisible();
     expect(field()).toHaveValue('north');
 

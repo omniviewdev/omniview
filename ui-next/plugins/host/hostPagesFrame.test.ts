@@ -92,7 +92,7 @@ describe("the window's frame for a host page", () => {
       tabs: {
         version: 2,
         active: 'host-tab',
-        tabs: [{ id: 'host-tab', route, key: 'host:plugins', pinned: false, preview: false }],
+        tabs: [{ id: 'host-tab', route, key: 'host:plugins', pinned: false }],
       },
       rail: null,
       panel: { version: 1 },
@@ -164,7 +164,6 @@ describe("the window's frame for a host page", () => {
             id: 'h',
             route: { plugin: HOST_PLUGIN, contribution: 'home', params: {} },
             pinned: false,
-            preview: false,
           },
         ],
       },
@@ -232,7 +231,6 @@ describe("the window's frame for a host page", () => {
       route: { plugin: HOST_PLUGIN, contribution: tab.contribution, params: {} },
       key: `host:${tab.contribution}`,
       pinned: false,
-      preview: false,
     }));
     const text = JSON.stringify({
       version: SESSION_VERSION,

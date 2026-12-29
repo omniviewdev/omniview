@@ -3519,7 +3519,6 @@ const restored = (tabs: Readonly<Record<string, PageLink>>, active: string) => {
         route: { plugin, contribution: page, params: { ...params, connection } },
         key: `${plugin}:${String(page)}:${id}`,
         pinned: false,
-        preview: false,
       })),
     },
     rail: null,

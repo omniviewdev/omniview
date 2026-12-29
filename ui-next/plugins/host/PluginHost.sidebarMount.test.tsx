@@ -302,7 +302,6 @@ const saved = (id: string, entries: TabRoute[]): PersistedTab => ({
   id,
   route: entries.at(-1)!,
   pinned: false,
-  preview: false,
   history: { entries, index: entries.length - 1 },
 });
 const navigation = (name: 'Back' | 'Forward') =>
@@ -960,43 +959,20 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
   });
 
-  it('never commits a cancelled press, a stale tab confirmation, or a binding replaced by a source reload during confirmation', async () => {
-    const { tabs, expand, authority } = await workspace();
+  it('opens beside a tab with unsaved changes, whose history stays as it was', async () => {
+    const { tabs, expand } = await workspace();
     const leaf = await expand();
     act(() => {
       tabs.setUnsaved('T', true);
     });
-    const before = tabs.getSnapshot().tabs.T.history;
+    const { T: before } = tabs.getSnapshot().tabs;
     fireEvent.click(leaf);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(tabs.getSnapshot().tabs.T.history).toBe(before);
-    fireEvent.click(leaf);
-    act(() => {
-      tabs.activate('peer');
-      tabs.activate('T');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(tabs.getSnapshot().tabs.T.history).toBe(before);
-    fireEvent.click(await expand());
-    act(() => {
-      tabs.activate('peer');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(tabs.getSnapshot().active).toBe('peer');
-    expect(tabs.getSnapshot().tabs.T.history).toBe(before);
-    act(() => {
-      tabs.activate('T');
-    });
-    fireEvent.click(await expand());
-    await act(async () =>
-      authority.replaceSources([ownerSource, { ...peerSource, generation: 'peer-reloaded' }]),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(tabs.getSnapshot().tabs.T.history).toBe(before);
-    expect(readRole).not.toHaveBeenCalled();
-    fireEvent.click(item('Tool Manager'));
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(await screen.findByText(managerBody)).toBeVisible();
+    const { active, tabs: now } = tabs.getSnapshot();
+    expect(active).not.toBe('T');
+    expect(now[active ?? '']?.beside).toBe('T');
+    expect(now.T.history).toBe(before.history);
+    expect(now.T.flags.unsaved).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a source that returns to the view on screen draws it again', async () => {

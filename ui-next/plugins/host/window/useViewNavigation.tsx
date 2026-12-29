@@ -224,34 +224,9 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
 
     return {
       ...tabs,
-      open: (destination, options) => {
-        const result = tabs.open(destination, options);
-        if (result.status === 'confirm') {
-          const at = options?.origin ?? navigationOrigin(tabs.getSnapshot());
-          askFor(result, () => tabs.open(destination, { ...options, origin: at, confirmed: true }));
-        }
-
-        return result;
-      },
-      navigate: (id, destination, options) => {
-        const result = tabs.navigate(id, destination, options);
-        if (result.status === 'confirm') {
-          askFor(result, () => tabs.navigate(id, destination, { ...options, confirmed: true }));
-        }
-
-        return result;
-      },
       close: (id, options) =>
         one(id, (tab, confirmed) =>
           tabs.close(tab, confirmed ? { ...options, confirmed } : options),
-        ),
-      back: (id, options) =>
-        one(id, (tab, confirmed) =>
-          tabs.back(tab, confirmed ? { ...options, confirmed } : options),
-        ),
-      forward: (id, options) =>
-        one(id, (tab, confirmed) =>
-          tabs.forward(tab, confirmed ? { ...options, confirmed } : options),
         ),
       reload: (id, options) =>
         one(id, (tab, confirmed) =>
@@ -298,13 +273,12 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
   };
 }
 
-/** A view press retains its initiating location and the caller's exact binding across confirmation. */
+/** A view press retains its initiating location and the caller's exact binding. */
 export function useViewNavigation(
   tabs: TabsStore,
   notices: NoticesStore,
   navigation: TabNavigation,
 ) {
-  const { ask } = navigation;
   const confirm = useSyncExternalStore(
     navigation.subscribe,
     navigation.getSnapshot,
@@ -314,57 +288,42 @@ export function useViewNavigation(
   const open = useCallback<OpenView>(
     (route, how, source, allowed, requestedOrigin, arrived) => {
       const origin = requestedOrigin ?? navigationOrigin(tabs.getSnapshot());
-      function dispatch(confirmed: boolean): void {
-        if (allowed && !allowed()) {
-          return;
-        }
-
-        const options = { origin, confirmed, source };
-        const result =
-          how === 'here' && origin.id !== null
-            ? tabs.navigate(origin.id, { route }, { ...options, history: 'push', reuse: false })
-            : tabs.open({ route }, { ...options, how: how === 'here' ? 'new' : how });
-        if (result.status === 'confirm') {
-          ask(result, () => {
-            dispatch(true);
-          });
-        } else if (result.status === 'refused') {
-          notices.notify({
-            severity: 'error',
-            title: "Couldn't open view",
-            detail: result.message,
-            initiator: 'user',
-          });
-        } else if (arrived && result.status === 'done') {
-          arrived();
-        } else if (
-          route.kind === 'extension-view' &&
-          how === 'here' &&
-          (result.status === 'noop' || result.status === 'done') &&
-          origin.location &&
-          sameRoute(origin.location.route, route)
-        ) {
-          // Explicitly selecting a withdrawn view is fresh demand, without a second entry in history.
-          setSelection((n) => n + 1);
-        }
+      if (allowed && !allowed()) {
+        return;
       }
 
-      dispatch(false);
+      const result = tabs.open({ route }, { origin, source, how });
+      if (result.status === 'refused') {
+        notices.notify({
+          severity: 'error',
+          title: "Couldn't open view",
+          detail: result.message,
+          initiator: 'user',
+        });
+      } else if (arrived && result.status === 'done') {
+        arrived();
+      } else if (
+        route.kind === 'extension-view' &&
+        how === 'smart' &&
+        result.status === 'done' &&
+        origin.location &&
+        sameRoute(origin.location.route, route)
+      ) {
+        // Explicitly selecting a withdrawn view is fresh demand, without a second entry in history.
+        setSelection((n) => n + 1);
+      }
     },
-    [tabs, notices, ask],
+    [tabs, notices],
   );
-  const action = confirm?.action;
-  let message = 'Leaving this page discards its changes.';
+  let message = 'Reloading this tab discards its changes.';
   if (confirm?.saving === true) {
     message = 'A change is on its way and may still be written. Unsaved edits are lost.';
-  } else if (action === 'close') {
+  } else if (confirm?.action === 'close') {
     const asked = (confirm?.tabs ?? []).flatMap((id) => {
       const tab = tabs.getSnapshot().tabs[id];
       return tab ? [tab] : [];
     });
-    message = `Closing discards the changes in ${asked.some(keptAlone) ? listed(asked) : 'the selected tabs'}.`;
-  } else if (action === 'reload') {
-    message = 'Reloading this tab discards its changes.';
+    message = `Closing discards the changes in ${listed(asked)}.`;
   }
 
   const dialog = confirm && (

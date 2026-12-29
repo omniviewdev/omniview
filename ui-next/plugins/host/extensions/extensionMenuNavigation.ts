@@ -282,11 +282,10 @@ export function useDetailMenuNavigation(
           origin.current() &&
           authority.point(menu.point).includes(menu) &&
           authority.point(binding.point).includes(binding);
-        open(locator.route, 'here', 'menu', valid, from, () => {
+        open(locator.route, 'smart', 'menu', valid, from, () => {
           const arrived = navigationOrigin(tabs.getSnapshot());
           if (
             arrived.id &&
-            arrived.id === from.id &&
             arrived.location &&
             sameRoute(arrived.location.route, locator.route) &&
             valid()

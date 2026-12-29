@@ -1,8 +1,14 @@
-import { Tree as KitTree, type TreeHandle, type TreeNode as KitNode } from '@omniviewdev/kit';
+import {
+  Tree as KitTree,
+  type MenuItem,
+  type TreeHandle,
+  type TreeNode as KitNode,
+} from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { countValue } from './core/count';
 import { platformOf } from './core/chords';
 import { dispositionOf, type ModifierEvent } from './core/tabs';
+import { useOpensWindows } from './tabs/context';
 import {
   expandedIds,
   hasNode,
@@ -239,6 +245,25 @@ export function Tree({
     setState((before) => ({ ...before, open: next }));
   };
 
+  const windows = useOpensWindows();
+  const menuOf = ({ id, children }: KitNode): readonly MenuItem[] => {
+    // An item is the press that opens there: the middle button, and a click with Shift.
+    const item = (key: string, words: string, press: ModifierEvent): MenuItem => ({
+      kind: 'action',
+      id: key,
+      label: words,
+      onSelect: () => {
+        onChoose?.(id, press);
+      },
+    });
+    return children === undefined
+      ? [
+          item('open-tab', 'Open in new tab', { button: 1 }),
+          ...(windows ? [item('open-window', 'Open in new window', { shiftKey: true })] : []),
+        ]
+      : [];
+  };
+
   return (
     // The region keys (F6) focus what is marked `data-shell-focus`: the box takes the focus for the region and hands it to the tree's Tab stop.
     <div
@@ -253,6 +278,7 @@ export function Tree({
     >
       <KitTree
         handle={handle}
+        contextMenu={onChoose === undefined ? undefined : menuOf}
         label={label}
         nodes={kitNodes}
         open={state.open}
@@ -270,11 +296,11 @@ export function Tree({
           }
         }}
         holdFocus={(node, event) =>
-          leaves?.includes(node.id) === true &&
+          (node.children === undefined || leaves?.includes(node.id) === true) &&
           dispositionOf(event, { platform: platformOf(navigator) }) === 'background'
         }
-        onAuxSelect={(id, _node, event) => {
-          if (leaves?.includes(id) === true) {
+        onAuxSelect={(id, node, event) => {
+          if (node.children === undefined || leaves?.includes(id) === true) {
             event.preventDefault();
             onChoose?.(id, event);
           }

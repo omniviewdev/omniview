@@ -1099,7 +1099,6 @@ describe('the pages source', () => {
     w.store.open({ kind: 'goto' });
     expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual([
       'Open',
-      'Here',
       'New tab',
       'Background tab',
     ]);
@@ -1126,7 +1125,6 @@ describe('the pages source', () => {
     w.store.open({ kind: 'goto' });
     expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual([
       'Open',
-      'Here',
       'New tab',
       'Background tab',
       'New window',
@@ -2580,6 +2578,7 @@ describe('the commands', () => {
     expect(
       rowsOf(w, 'commands').map((row) => [row.title.text, row.availability, row.word]),
     ).toEqual([
+      ['New tab', { state: 'unavailable', reason: 'This window has no new tab' }, 'Unavailable'],
       ...[
         'Close tab',
         'Close other tabs',
@@ -2604,6 +2603,7 @@ describe('the commands', () => {
     w.open(at('acme', 'widgets'));
     w.store.refresh();
     expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.availability.state])).toEqual([
+      ['New tab', 'unavailable'],
       ['Close tab', 'available'],
       ...['Close other tabs', 'Close tabs to the right', 'Close tabs to the left'].map((title) => [
         title,
@@ -2775,7 +2775,7 @@ describe('the commands', () => {
     vi.useRealTimers();
   });
 
-  it("offers New terminal when the window has the Terminal tool: in the tool's own words and glyph, in the Panel context, and with no chord, which only the app's menu binds", () => {
+  it("offers New terminal when the window has the Terminal tool: in the tool's own words and glyph, in the Panel context, and with no chord in a browser tab, which keeps it for itself", () => {
     const without = build({ platform: 'mac', panel: createPanelStore() });
     without.store.open({ kind: 'commands' });
     expect(titlesOf(without, 'commands')).not.toContain(NEW_TERMINAL);
@@ -3483,7 +3483,7 @@ describe('through the palette store', () => {
     w.open(at('beta', 'items'));
     const stop = w.palette.attach();
 
-    // The page of another plugin than the tab on screen: it opens in a tab of its own, a preview.
+    // The page of another plugin than the tab on screen: it opens in a tab of its own, after those of its app.
     w.store.open(w.palette.opening());
     w.store.setQuery('gadgets');
     expect(w.store.getSnapshot().rows[0]).toMatchObject({
@@ -3491,7 +3491,7 @@ describe('through the palette store', () => {
       title: { text: 'Gadgets' },
     });
     expect(w.store.activate()).toMatchObject({ status: 'opened' });
-    expect(stripOf(w)).toEqual(['acme/widgets', 'beta/items', 'acme/gadgets']);
+    expect(stripOf(w)).toEqual(['acme/widgets', 'acme/gadgets', 'beta/items']);
     expect(w.store.getSnapshot().open).toBe(false);
 
     w.store.open(w.palette.opening());

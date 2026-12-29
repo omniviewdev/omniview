@@ -26,7 +26,6 @@ const stripItemOf = (id: TabId, identity: Identity, tab: Tab): StripItem =>
     context: tab.face.context ?? NO_CONTEXT,
     scope: tab.face.scope?.label ?? '',
     pinned: tab.flags.pinned,
-    preview: tab.flags.preview,
     unsaved: tab.flags.unsaved,
     attention: tab.flags.attention,
     singleton: tab.face.singleton,
@@ -40,7 +39,6 @@ const sameStripItem = (item: StripItem, identity: Identity, tab: Tab): boolean =
   item.icon === tab.face.icon &&
   item.scope === (tab.face.scope?.label ?? '') &&
   item.pinned === tab.flags.pinned &&
-  item.preview === tab.flags.preview &&
   item.unsaved === tab.flags.unsaved &&
   item.attention === tab.flags.attention &&
   item.singleton === tab.face.singleton &&

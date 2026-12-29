@@ -59,7 +59,6 @@ const savedTab = (
   key: `${plugin}:${page}`,
   face: face(title, pluginName),
   pinned: false,
-  preview: false,
   history: { entries: [{ plugin, contribution: page, params: {} }], index: 0 },
 });
 const savedWindow = (
@@ -498,7 +497,7 @@ describe('saving the window', () => {
     ).toEqual([
       ['gone', 'items', 'Items'],
       ['acme', 'widgets', 'Widgets'],
-      ['acme', 'widgets', 'Widgets'],
+      ['host', 'new-tab', 'New tab'],
     ]);
   });
 });

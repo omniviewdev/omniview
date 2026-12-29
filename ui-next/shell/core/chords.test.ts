@@ -114,6 +114,11 @@ describe('the two lists of chords the host keeps', () => {
     }
   });
 
+  it('reserves T, which opens a tab, against a plugin and a person alike', () => {
+    expect(isHostChord('Mod+T')).toBe(true);
+    expect(isReservedChord('Mod+T')).toBe(true);
+  });
+
   it('reserves B with Control or Command alone', () => {
     expect(isHostChord('Control+B')).toBe(true);
     expect(isHostChord('Meta+B')).toBe(true);

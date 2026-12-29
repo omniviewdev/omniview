@@ -136,7 +136,11 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
           const result =
             how === 'replace'
               ? tabs.replace(tabId, next)
-              : tabs.navigate(tabId, { route: next }, { history: 'push', source: 'page' });
+              : tabs.navigate(
+                  tabId,
+                  { route: next },
+                  { history: 'push', source: 'page', byPage: tabs.sameArea(tabId, next) },
+                );
           return result.status === 'noop' || (result.status === 'done' && result.id === tabId);
         },
         memory,

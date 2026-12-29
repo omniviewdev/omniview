@@ -1218,7 +1218,7 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
     rows: document.querySelectorAll('[role=region][aria-label="Widgets"] tbody tr').length,
   }));
   // Switch to Clock: its timer runs; switch back and forth: it stops while hidden and takes up again.
-  await tabs.nth(1).click();
+  await tabs.nth(2).click();
   await sleep(300);
   const t1 = await page.evaluate(() => window.__ticks.alpha ?? 0);
   await sleep(200);
@@ -1228,7 +1228,7 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
   const hiddenFrom = await page.evaluate(() => window.__ticks.alpha ?? 0);
   await sleep(400);
   const hiddenTo = await page.evaluate(() => window.__ticks.alpha ?? 0);
-  await tabs.nth(1).click();
+  await tabs.nth(2).click();
   await sleep(300);
   const resumed = await page.evaluate(() => window.__ticks.alpha ?? 0);
   log.timer = {
@@ -1280,7 +1280,7 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
     fail(where, `slots: ${JSON.stringify(all)}`);
   if (hidden.some((slot) => slot.nodes === 0)) fail(where, 'a hidden page lost its DOM');
   // The cap: five pages mounted, then the least recently shown is unmounted. Open four more tabs.
-  for (let i = 0; i < 4; i += 1) await page.click('[aria-label="New tab"]');
+  for (let i = 0; i < 4; i += 1) await anotherWidgets(page);
   await sleep(300);
   const capped = await slots();
   log.cap = { tabs: await tabs.count(), mounted: capped.length };
@@ -1291,6 +1291,10 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
   await context.close();
 }
 
+/** Another tab of the list, in front: Command, or Control, and Shift held on its entry in the sidebar. */
+const anotherWidgets = (page) =>
+  page.click('[role=treeitem]:has-text("Widgets")', { modifiers: ['ControlOrMeta', 'Shift'] });
+
 /** How long a switch takes, with a list of 500 rows mounted in the tab that is left and in the one that is reached: from the click to the frame after it is presented. Recorded for a budget proposal, never judged. */
 async function switchTimes(browser, engine, viewportName, viewport, origin) {
   const { page, context } = await open(
@@ -1299,7 +1303,7 @@ async function switchTimes(browser, engine, viewportName, viewport, origin) {
     viewport,
   );
   await page.waitForSelector('[role=region][aria-label="Widgets"] tbody tr');
-  await page.click('[aria-label="New tab"]');
+  await anotherWidgets(page);
   await page.waitForFunction(
     (selector) => document.querySelectorAll(selector).length === 2,
     STRIP_TABS,

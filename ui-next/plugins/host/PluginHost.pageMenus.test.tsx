@@ -995,13 +995,12 @@ async function mount(
           : landingRoute;
   const here = unnamed ? { ...routed, params: {} } : routed;
   const tabs = [
-    { id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } },
+    { id: 'T', pinned: false, route: here, history: { entries: [here], index: 0 } },
     ...(two
       ? [
           {
             id: 'U',
             pinned: false,
-            preview: false,
             route: boardRoute,
             history: { entries: [boardRoute], index: 0 },
           },
@@ -1496,10 +1495,9 @@ it('asks for the page of the tab as the tab goes elsewhere', async () => {
     expect(servedNeeds(authority)).toBe(JSON.stringify(['owner', 'west']));
   });
   act(() => {
-    tabs().open(
-      { route: { plugin: 'cmd', contribution: 'widgets', params: { connection: 'west' } } },
-      { how: 'here' },
-    );
+    tabs().open({
+      route: { plugin: 'cmd', contribution: 'widgets', params: { connection: 'west' } },
+    });
   });
   expect(servedNeeds(authority)).toBe('');
 });
@@ -3511,7 +3509,7 @@ const BEFORE_READY: Array<[string, Options, (shown: Shown) => Promise<void> | vo
       fireEvent.click(step('Back'));
       expect(await screen.findByRole('button', { name: 'alpha' })).toBeVisible();
       act(() => {
-        tabs().open({ route: itemRoute('alpha') }, { how: 'here' });
+        tabs().open({ route: itemRoute('alpha') });
       });
     },
   ],
@@ -3552,19 +3550,16 @@ it.each(BEFORE_READY)(
   },
 );
 
-it('asks before it leaves a tab that has unsaved changes: nothing opens when the person cancels, and the tab is selected when they discard', async () => {
+it('opens beside a tab that has unsaved changes, and asks nothing', async () => {
   const { tabs } = await mount('list', { detail: 'page' });
   act(() => {
     tabs().setUnsaved('T', true);
   });
   openRow('alpha');
   await choose('Show inspection');
-  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-  expect(history(tabs())).toEqual({ entries: [listRoute], index: 0 });
-  openRow('alpha');
-  await choose('Show inspection');
-  fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
   expect(await screen.findByRole('tab', { name: 'Inspection', selected: true })).toBeVisible();
+  expect(history(tabs())).toEqual({ entries: [listRoute], index: 0 });
+  expect(tabs().getSnapshot().tabs.T?.flags.unsaved).toBe(true);
 });
 
 const SURFACES: Array<[string, () => Promise<{ readonly authority: ExtensionAuthority }>]> = [

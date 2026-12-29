@@ -50,7 +50,7 @@ import { chordGlyphs } from '@omniviewdev/kit';
 import { shortcutText } from '../../../shell/core/keymap/shortcuts';
 import { defaultKeymap, PAGE_SEARCH_KEY, type Keymap } from '../../../shell/core/keymap/keymap';
 import { activePageIn } from '../../../shell/core/context';
-import type { TabRoute } from '../../../shell/core/tabs';
+import type { TabId, TabResult, TabRoute } from '../../../shell/core/tabs';
 import { KEYMAP_SETTINGS_TARGET } from '../../../shell/settings/model/target';
 import { openable } from '../../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { readTarget } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
@@ -78,7 +78,14 @@ import type { ConnectionVerbs } from '../connections';
 import type { HostConnections } from '../../../shell/connections/contracts';
 import type { HostConnection } from '../../../shell/connections/types';
 import { faceOf } from '../../../shell/connections/words';
-import { connectionOf, objectOf, placeOf, routeKey } from '../context/contributions';
+import { newTabPlace } from '../pages/newTabRoute';
+import {
+  areaConnectionOf,
+  connectionOf,
+  objectOf,
+  placeOf,
+  routeKey,
+} from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
 import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from '../../../shell/hostPages';
@@ -193,6 +200,8 @@ export type HostPaletteDeps = {
   /** Opens the accessible scrollback view of the terminal on screen (`Terminals.openAccessibleView`; says whether there was one). Absent: the window has no Terminal tool, and the command is not offered. */
   readonly terminalAccessibleView?: (() => boolean) | undefined;
   /** Starts a session in the Terminal tool, as its `+` does. Absent: the window has no Terminal tool, and the command is not offered. */
+  /** Opens an empty tab (`openNewTab`). Absent: the window has none. */
+  readonly newTab?: ((after?: TabId) => TabResult) | undefined;
   readonly newTerminal?: (() => void) | undefined;
   /**
    * The Terminal's pane commands: focus the next and the previous pane, resize a pane (the keyboard goes to a sash) and equalise the panes. A terminal takes Tab and every Control chord and F6 leaves it, so these are the way to the other panes and to a
@@ -728,6 +737,7 @@ function commandsOf(
     filterButton,
     terminalScreenReader,
     terminalAccessibleView,
+    newTab,
     newTerminal,
     terminalPanes,
     slots,
@@ -741,7 +751,10 @@ function commandsOf(
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
-  const tabRows = tabCommands({ tabs, platform, native, keymap }, tabs.getSnapshot().active);
+  const tabRows = tabCommands(
+    { tabs, platform, native, keymap, onNewTab: newTab },
+    tabs.getSnapshot().active,
+  );
   const commands: HostCommand[] = TAB_PALETTE_COMMANDS.map((id) => ({
     id: `host.tab.${id}`,
     title: tabRows[id].title,
@@ -1160,7 +1173,7 @@ function commandsOf(
   // The host's own pages. Home, Plugins and Data sources (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
   // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter(
-    (candidate) => candidate.unavailable?.() === undefined,
+    (candidate) => candidate.empty !== true && candidate.unavailable?.() === undefined,
   )) {
     commands.push({
       id: `host.${page.id}`,
@@ -1614,24 +1627,13 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   const store = createPaletteStore({
     // What the tab model made of the open (the route with the connection the tab was given) is what is remembered, whichever tab it opened, so a place is remembered as it was reached and not as its row named it.
     open: (destination, options) => {
-      const remember = (id: string) => {
-        const route = paletteRoute(tabs.getSnapshot().tabs[id]?.location.route);
-        if (route !== undefined) {
-          store.record({ route, kind: 'page' });
-        }
-      };
-
       const result = tabs.open(destination, options);
-      if (result.status === 'done') {
-        remember(result.id);
-      }
-
-      if (result.status === 'confirm') {
-        void deps.tabNavigation?.answered(result)?.then((applied) => {
-          if (applied?.status === 'done' && 'id' in applied) {
-            remember(applied.id);
-          }
-        });
+      const route =
+        result.status === 'done'
+          ? paletteRoute(tabs.getSnapshot().tabs[result.id]?.location.route)
+          : undefined;
+      if (route !== undefined) {
+        store.record({ route, kind: 'page' });
       }
 
       return result;
@@ -1924,20 +1926,33 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   /** The route on screen, and the chips that narrow the search to the tab's own plugin and scope when that plugin is ready (ch16 S69). */
   const opening = (): OpenPalette => {
     const tab = activePageIn(tabs)?.tab;
-    if (tab === undefined) {
+    const entries = plugins.getSnapshot();
+    // An empty tab, and a connection whose last page was closed, are a place as a page is.
+    const vacant = tab === undefined ? tabs.getSnapshot().left : tab.location.route;
+    const place =
+      tab === undefined || newTabPlace(vacant) !== undefined
+        ? vacant && (areaConnectionOf(entries, vacant) ?? newTabPlace(vacant))
+        : undefined;
+    if (tab === undefined && place === undefined) {
       return { current: undefined, scope: [] };
     }
 
-    const entries = plugins.getSnapshot();
-    const current = paletteRoute(tab.location.route);
-    const entry = entries.find((candidate) => candidate.id === tab.location.route.plugin);
+    const current = tab && paletteRoute(tab.location.route);
+    const owner = place === undefined ? tab?.location.route.plugin : place.plugin;
+    const entry = entries.find((candidate) => candidate.id === owner);
     if (entry?.phase !== 'ready') {
       return { current, scope: [] };
     }
 
     const marked = railOf(entries).find((candidate) => candidate.id === entry.id);
     const pluginIcon = marked?.icon;
-    const { scope } = tab.face;
+    const at = place && 'key' in place ? place.key : undefined;
+    const scope =
+      place === undefined
+        ? tab?.face.scope
+        : at === undefined
+          ? undefined
+          : { id: at, label: names?.named(entry.id, at) ?? names?.get(entry.id, at) ?? '' };
     // The chips say the connection by its name; its key stays the chip's id, which is what a plugin's provider is asked with. With no name known the palette is narrowed to the plugin alone: a chip would have to say the key.
     const named =
       connectionNameOf(frames, names, current) ??

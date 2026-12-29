@@ -78,21 +78,17 @@ describe('the saved session', () => {
         'id',
         'key',
         'pinned',
-        'preview',
         'route',
       ]);
     }
   });
 
-  it('comes back as it was: order, pins, the tab on screen, titles, keys, preview, and a history window of 10 around the current entry', () => {
+  it('comes back as it was: order, pins, the tab on screen, titles, keys, and a history window of 10 around the current entry', () => {
     const first = boot({ home: false });
     const a = first.open(cloudPage('instances', { region: 'r1' }));
     const [b0, b1] = first.openAll(['buckets', 'volumes']);
     first.store.pin(a);
     first.open(stackPage('services'));
-    // A page of another plugin than the one on screen, from a search: a new preview tab.
-    const preview = first.open(cloudPage('snapshots'), { source: 'search' });
-    expect(tab(first, preview).flags.preview).toBe(true);
     for (let i = 0; i < 14; i += 1) {
       first.store.navigate(b0 ?? '', cloudPage('buckets', { item: `i-${i}` }));
     }
@@ -106,15 +102,9 @@ describe('the saved session', () => {
     const view = (h: Harness) =>
       h
         .ids()
-        .map((id) => [
-          tab(h, id).face.title,
-          tab(h, id).location.key,
-          tab(h, id).flags.pinned,
-          tab(h, id).flags.preview,
-        ]);
+        .map((id) => [tab(h, id).face.title, tab(h, id).location.key, tab(h, id).flags.pinned]);
     expect(view(second)).toEqual(view(first));
     expect(second.active()).toBe(first.active());
-    expect(second.state().tabs[preview]?.flags.preview).toBe(true);
 
     // The history window of the tab that moved 14 times kept its current entry, and 9 before it.
     const long = tab(second, b0 ?? '').history;
@@ -236,7 +226,7 @@ describe('a store that cannot be used falls back (the shell opens the home page,
 });
 
 describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () => {
-  it('drops what cannot be a tab alone, orders the pinned zone first, keeps one preview, and finds the tab on screen again', () => {
+  it('drops what cannot be a tab alone, orders the pinned zone first, and finds the tab on screen again', () => {
     const world = makeWorld();
     const raw = doc(
       [
@@ -259,9 +249,8 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
     expect(result.problems.length).toBeGreaterThan(0);
     const h = boot({ home: false, initial: result.state, world });
     expect(h.ids()).toEqual(['b', 'e', 'a', 'c', 'd', 'g', 'h']);
-    expect(h.ids().filter((id) => tab(h, id).flags.preview)).toEqual(['c']);
-    expect(tab(h, 'e').flags).toMatchObject({ pinned: true, preview: false });
-    expect(tab(h, 'h').flags).toMatchObject({ pinned: false, preview: false });
+    expect(tab(h, 'e').flags.pinned).toBe(true);
+    expect(tab(h, 'h').flags.pinned).toBe(false);
     expect(h.active()).toBe('b');
     expect(tab(h, 'g').history).toEqual({ entries: [tab(h, 'g').location.route], index: 0 });
     sound(h);
@@ -621,9 +610,7 @@ describe('mutation fuzz: 600 damaged sessions always start sound', () => {
     const first = boot({ home: false, world });
     const [a, b] = first.openAll(['instances', 'buckets', 'volumes']);
     first.open(hostPage('settings'));
-    first.store.keep(
-      first.open(stackPage('services', { connection: 'one' }), { source: 'search', how: 'new' }),
-    );
+    first.open(stackPage('services', { connection: 'one' }), { how: 'new' });
     for (let i = 0; i < 5; i += 1) {
       first.store.navigate(b ?? '', cloudPage('buckets', { item: `i-${i}` }));
     }

@@ -550,7 +550,6 @@ const saved = (
             identity: 'key',
           },
           pinned: false,
-          preview: false,
           history: { entries: [{ plugin, contribution: page, params }], index: 0 },
         })),
       },
@@ -594,7 +593,7 @@ afterEach(() => {
 });
 
 describe('a plugin that declares a landing', () => {
-  it("is what Home's row, the rail and + open, with no choosing of a connection and without waiting for the list of connections", async () => {
+  it("is what Home's row and the rail open, with no choosing of a connection and without waiting for the list of connections", async () => {
     const host = fakeHost();
     host.hold();
     const { user } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) }, host);
@@ -619,7 +618,7 @@ describe('a plugin that declares a landing', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
-    expect(faces()).toEqual(['Home', 'Acme home', 'Acme home']);
+    expect(faces()).toEqual(['Home', 'Acme home', 'New tab']);
   });
 
   it('is what a route to a page of a connection that names no connection opens, with two connections and none used: the plugin chooses nothing for the person', async () => {
@@ -983,12 +982,13 @@ describe('a custom page that changes its own parameters', () => {
     await user.click(screen.getByRole('button', { name: 'Set the filter' }));
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'New tab' }));
-    expect(await screen.findByText('Filter: all')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Link to connected' }), {
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(await screen.findByText('Filter: connected')).toBeInTheDocument();
     expect(search()).toHaveValue('');
     await user.type(search(), 'xyz');
-    await user.click(screen.getByRole('button', { name: 'Push the filter' }));
-    expect(await screen.findByText('Filter: connected')).toBeInTheDocument();
 
     await user.click(screen.getAllByRole('tab')[0]);
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();

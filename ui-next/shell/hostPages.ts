@@ -99,6 +99,8 @@ export type HostPageDefinition = {
    * Whether the page is one tab in the whole window (ch16 S9, S26): Plugins is. Absent: it is. `false` is an ordinary tab, of which several may exist (Home), and an entry to it opens a new tab, unless the page asks to show one that is open (`reuse`).
    */
   readonly singleton?: boolean | undefined;
+  /** The page of an empty tab: what is opened next takes its place (`Description.empty`), and no entry of the palette opens it. Absent: it is a page as any other. */
+  readonly empty?: boolean | undefined;
   /**
    * An entry to a page that is not a singleton shows a tab that is already open on the page, the first in the strip's order, before it opens another one (the top row's Home button and the palette's command both do). Absent: every entry opens a tab. Moot for a singleton, which is always shown where it is.
    */

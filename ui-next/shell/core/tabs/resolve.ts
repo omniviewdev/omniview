@@ -8,7 +8,6 @@ import {
   type Face,
   type History,
   type Json,
-  type Preferences,
   type TabDestination,
   type TabRoute,
   type TabId,
@@ -20,7 +19,6 @@ import {
 export type Context = {
   readonly plugins: Plugins;
   readonly newId: () => TabId;
-  readonly preferences: () => Preferences;
   /** Whether the page that is drawn in the tab `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
   readonly keepsPage?: ((from: Tab, to: Resolved) => boolean) | undefined;
   /** Whether two routes are the same page in the same connection, about the same thing, so that only its filters (or the part of it that is shown) differ. Without it no two routes are. */
@@ -32,20 +30,25 @@ export type Context = {
 export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly key: string };
 
 /**
- * Whether a move of the tab asks first (ch16 S27): for what the page says of itself always, and for the typed text of its forms but where the move is the page's own (`byPage`): its `setParams`, or a step between entries it pushed. A move by a link, the
+ * Whether a move of the tab would lose an edit (ch16 S27): what the page says of itself always, and the typed text of its forms but where the move is the page's own (`byPage`): its `setParams`, or a step between entries it pushed. A move by a link, the
  * sidebar or `open` may draw the page anew also where it is the same page, for a plugin can key what it draws by its parameters.
  */
 export const losesDraft = (ctx: Context, tab: Tab, byPage: boolean): boolean =>
   tab.flags.reported || (tab.flags.holding && !byPage && ctx.holds?.(tab.id) !== false);
 
-/** The flags of a tab that moved to `to`: the page starts clean, but for the text of its forms where the page stays. */
-export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) =>
-  flagsOf({
+/** Whether a tab keeps its page: it is pinned, or it has an edit, also one whose text the window keeps through a move. What is opened from it opens beside it (`open.ts`). */
+export const holdsPage = (ctx: Context, tab: Tab): boolean =>
+  tab.flags.pinned || tab.flags.keeping || losesDraft(ctx, tab, false);
+
+/** The flags of a tab that moved to `to`: the page starts clean, but where the page stays drawn, and what is typed in it with it. */
+export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) => {
+  const stays = ctx.keepsPage?.(tab, to) === true;
+  return flagsOf({
     ...tab.flags,
-    preview: false,
-    reported: false,
-    holding: tab.flags.holding && ctx.keepsPage?.(tab, to) === true,
+    reported: tab.flags.reported && stays,
+    holding: tab.flags.holding && stays,
   });
+};
 
 export type Resolution =
   | { readonly ok: true; readonly resolved: Resolved; readonly availability: Availability }

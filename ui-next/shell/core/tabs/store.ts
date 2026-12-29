@@ -5,7 +5,6 @@ import {
   consumeReveal,
   goto,
   historyList,
-  keep,
   last,
   markAttention,
   pin,
@@ -54,7 +53,6 @@ import type {
   OpenOptions,
   OpenResult,
   PersistedTabs,
-  Preferences,
   ReopenCheck,
   ReopenOptions,
   RouteInput,
@@ -79,8 +77,6 @@ export type TabsStoreOptions = {
   readonly initial?: TabsState | undefined;
   /** Overrides the policy of `initial`; see `KeepAlive` and `DEFAULT_KEEP_ALIVE`. */
   readonly keepAlive?: Partial<KeepAlive> | undefined;
-  /** The settings that change where a search result opens; read at each open. Default: smart, with a preview tab. */
-  readonly preferences?: (() => Preferences) | undefined;
   /** Which moves keep the page that is drawn, and so the mark of its forms (`Context.keepsPage`). Default: none. */
   readonly keepsPage?: Context['keepsPage'];
   /** `Context.samePage`. */
@@ -152,8 +148,6 @@ export type TabsStore = {
     to: number,
     options?: { readonly pinned?: boolean | undefined },
   ) => TabResult;
-  /** Makes a preview tab permanent. */
-  readonly keep: (id?: TabId) => TabResult;
 
   readonly back: (id?: TabId, guard?: NavigationGuard) => TabResult;
   readonly forward: (id?: TabId, guard?: NavigationGuard) => TabResult;
@@ -192,11 +186,6 @@ export type TabsStore = {
   readonly dispose: () => void;
 };
 
-const DEFAULT_PREFERENCES: Preferences = Object.freeze({
-  openResults: 'smart',
-  reusePreview: true,
-});
-
 /** A random id from the platform; without one the clock and a counter stand in, which is unique within a run. */
 let fallbackCounter = 0;
 export function newUuid(): TabId {
@@ -225,7 +214,6 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
   const ctx: Context = {
     plugins: guardContributions(options.contributions, onError),
     newId: options.newId ?? newUuid,
-    preferences: options.preferences ?? (() => DEFAULT_PREFERENCES),
     keepsPage: options.keepsPage,
     samePage: options.samePage,
     holds: options.holds,
@@ -326,7 +314,6 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
 
     pin: (id, pinned) => run(pin(state, target(id), pinned)),
     reorder: (id, to, reorderOptions) => run(reorder(state, id, to, reorderOptions)),
-    keep: (id) => run(keep(state, target(id))),
 
     back: (id, guard) => run(step(state, ctx, target(id), 'back', guard)),
     forward: (id, guard) => run(step(state, ctx, target(id), 'forward', guard)),
@@ -346,7 +333,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
 
     refresh: refreshNow,
     setKeepAlive: (change) => run(setKeepAlive(state, change)),
-    serialise: () => serialise(state),
+    serialise: () => serialise(state, ctx.plugins),
     dispose: () => {
       stop?.();
       stop = undefined;

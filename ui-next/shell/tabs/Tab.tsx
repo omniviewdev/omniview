@@ -157,7 +157,6 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
       data-tab-id={id}
       data-active={active ? '' : undefined}
       data-pinned={item.pinned ? '' : undefined}
-      data-preview={item.preview ? '' : undefined}
       data-labels={labels === 'full' ? undefined : labels}
       data-ov-menu-label={`Actions for ${identity.title}`}
       {...menuTrigger(menu, id, 'context')}
@@ -195,7 +194,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
           store.activate(id);
         }}
         onDoubleClick={() => {
-          store.keep(id);
+          store.pin(id, true);
         }}
         onMouseDown={(event) => {
           // Pointerdown already activated the page. Do not let the subsequent mouse
@@ -217,9 +216,9 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         <span className={styles.lead}>
           <TabGlyph item={item} />
         </span>
-        {item.pinned || item.preview ? (
+        {item.pinned ? (
           <span className={styles.mark}>
-            <Icon name={item.pinned ? 'pin' : 'eye'} />
+            <Icon name="pin" />
           </span>
         ) : null}
         {labels === 'icon' ? null : (

@@ -106,6 +106,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     singleton: route.kind === undefined && source.singleton === true,
     identity:
       route.kind === undefined && source.identity === 'none' ? ('none' as const) : ('key' as const),
+    ...(source.empty === true ? { empty: true as const } : {}),
     ...(subject === undefined ? {} : { subject }),
     ...(context === undefined ? {} : { context }),
   });
@@ -154,6 +155,7 @@ export function savedFace(value: unknown, route: Route): Face {
     pluginName: text(source.pluginName),
     singleton: source.singleton === true,
     identity: source.identity === 'none' ? 'none' : undefined,
+    empty: source.empty === true,
     subject: normaliseSubject(source.subject),
     context: normaliseContext(source.context),
   });

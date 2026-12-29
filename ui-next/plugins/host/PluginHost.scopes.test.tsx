@@ -242,7 +242,6 @@ function sessionOf(places: readonly Place[]): LoadedSession {
     },
     key: `${place.plugin}:${place.page}:${place.connection ?? ''}`,
     pinned: false,
-    preview: false,
   }));
   const text = JSON.stringify({
     version: SESSION_VERSION,

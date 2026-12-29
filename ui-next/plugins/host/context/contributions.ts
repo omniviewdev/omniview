@@ -18,6 +18,7 @@ import {
 } from '../../../shell/core/tabs';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { GRAPH_PAGE } from '../../../graph/route';
+import { NEW_TAB_PAGE, newTabPlace } from '../pages/newTabRoute';
 import type {
   ContributionV1,
   CustomPageV1,
@@ -362,13 +363,16 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
 export const readsNoConnection = (page: PageV1 | undefined): boolean =>
   page?.kind === 'custom' && page.scope === 'plugin';
 
-/** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page names another plugin's in its parameters. */
+/** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page and the page of an empty tab name another plugin's in their parameters. */
 export function shownConnectionOf(
   entries: readonly PluginEntry[],
   route: TabRoute,
 ): { readonly plugin: string; readonly key: string } | undefined {
   if (route.kind !== 'extension-view' && route.plugin === HOST_PLUGIN) {
-    const plugin = route.contribution === GRAPH_PAGE ? textParamsOf(route).plugin : undefined;
+    const plugin =
+      route.contribution === GRAPH_PAGE || route.contribution === NEW_TAB_PAGE
+        ? textParamsOf(route).plugin
+        : undefined;
     const key = connectionOf(route);
     return plugin === undefined || key === undefined ? undefined : { plugin, key };
   }
@@ -414,7 +418,7 @@ export function areaConnectionOf(
 }
 
 /**
- * The area of a page, which a tab never leaves (`Contributions.area`): its connection; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice.
+ * The area of a page, which a tab never leaves (`Contributions.area`): its connection; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice. Not known while its plugin has not loaded.
  */
 function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | undefined {
   const connection = areaConnectionOf(entries, route);
@@ -424,6 +428,15 @@ function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | und
 
   if (route.kind === 'extension-view') {
     return appArea(route.plugin);
+  }
+
+  const empty = newTabPlace(route)?.plugin;
+  if (empty !== undefined) {
+    // An app with a landing has pages of its own; in any other, what is opened first says the connection.
+    const app = entries.find((candidate) => candidate.id === empty);
+    return app?.phase === 'ready' && app.contribution.landing === undefined
+      ? undefined
+      : appArea(empty);
   }
 
   if (route.plugin === HOST_PLUGIN) {
@@ -456,11 +469,12 @@ function areaFaceOf(
     return { name, connection: connectionIdentity({ plugin, key, name }) };
   }
 
-  if (route.plugin === HOST_PLUGIN) {
+  const owner = newTabPlace(route)?.plugin ?? route.plugin;
+  if (owner === HOST_PLUGIN) {
     return { name: 'Home', plugin: { id: HOST_PLUGIN, name: 'Home', icon: { glyph: 'house' } } };
   }
 
-  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const entry = entries.find((candidate) => candidate.id === owner);
   const { plugin } = entry === undefined ? {} : tabContextOf({ entry });
   return plugin && { name: plugin.name, plugin };
 }
@@ -667,6 +681,7 @@ export function createContributions({
           title: hosted.titleOf?.(route) ?? hosted.title,
           icon: hosted.icon,
           singleton: hosted.singleton !== false,
+          empty: hosted.empty,
           path: [],
         };
       }
@@ -892,7 +907,10 @@ export function createContributions({
       }
 
       // A sidebar entry names a page, not a connection: the page opens in the connection of the tab it is opened from.
-      const inherited = from?.plugin === route.plugin ? connectionOf(from) : undefined;
+      const inherited =
+        from !== undefined && (newTabPlace(from)?.plugin ?? from.plugin) === route.plugin
+          ? connectionOf(from)
+          : undefined;
       let params =
         route.params.connection === undefined && typeof inherited === 'string'
           ? { ...route.params, connection: inherited }

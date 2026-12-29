@@ -55,7 +55,6 @@ const tab = (id: string, connection: string) => {
     route,
     key: `acme:widgets:${connection}`,
     pinned: false,
-    preview: false,
     history: { entries: [route], index: 0 },
     face: {
       title: connection,

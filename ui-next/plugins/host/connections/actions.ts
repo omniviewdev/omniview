@@ -4,16 +4,14 @@ import {
   navigationOrigin,
   pressedAt,
   type ExtensionViewRoute,
-  type OpenResult,
   type PressedAt,
   type TabRoute,
 } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { connectionOf, objectOf, readsNoConnection } from '../context/contributions';
 import { type PluginSource, entryOf } from '../../loader/pluginSource';
-import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
-import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelIn } from '../../../shell/connections/labels';
 import type { ConnectOutcome } from '../../../shell/connections/types';
@@ -42,7 +40,6 @@ export type ConnectionActionsDeps = {
   readonly connections: ConnectionsStore;
   /** Re-read this mounted leaf's declaration, admission and collisions. Never resolve it as an ordinary page. */
   readonly viewBinding?: ((route: ExtensionViewRoute) => ExtensionBinding | undefined) | undefined;
-  readonly askDiscard?: AskDiscard | undefined;
   /** Says what a start that ended after the person had left came to. */
   readonly notify?: NoticesStore['notify'] | undefined;
   /** Tells a screen reader, once, which page of which connection is on screen now. */
@@ -50,7 +47,6 @@ export type ConnectionActionsDeps = {
 };
 
 const NOT_AVAILABLE = 'This plugin is not available.';
-const UNSAVED = 'This tab has unsaved changes.';
 const LEFT = 'You went to another page first.';
 
 export function createConnectionActions({
@@ -58,7 +54,6 @@ export function createConnectionActions({
   plugins,
   connections,
   viewBinding,
-  askDiscard,
   notify,
   say,
 }: ConnectionActionsDeps): ConnectionActions {
@@ -108,32 +103,9 @@ export function createConnectionActions({
     readonly status: string;
     readonly message?: string;
   }): ActionResult => {
-    if (result.status === 'refused') {
-      return { ok: false, reason: result.message ?? NOT_AVAILABLE };
-    }
-
-    return result.status === 'confirm' ? { ok: false, reason: UNSAVED } : { ok: true };
-  };
-
-  const afterDiscard = (
-    result: OpenResult,
-    retry: () => ActionResult,
-  ): ActionResult | Promise<ActionResult> => {
-    if (result.status !== 'confirm' || !askDiscard) {
-      return answerOf(result);
-    }
-
-    return new Promise<ActionResult>((resolve) => {
-      askDiscard(
-        result,
-        () => {
-          resolve(retry());
-        },
-        () => {
-          resolve({ ok: false, reason: 'Navigation cancelled.', cancelled: true });
-        },
-      );
-    });
+    return result.status === 'refused'
+      ? { ok: false, reason: result.message ?? NOT_AVAILABLE }
+      : { ok: true };
   };
 
   // One that waits for a person counts: it is gone to as it is, and its page tells them.
@@ -320,18 +292,7 @@ export function createConnectionActions({
       ...options,
       follow: linked === press || options.how === 'background' ? pressed : NOWHERE,
     };
-    const result = tabs.open({ route }, link);
-    const origin =
-      result.status === 'confirm'
-        ? (options.origin ?? navigationOrigin(tabs.getSnapshot()))
-        : undefined;
-    return afterDiscard(result, () => {
-      if (!sameLoad(readyEntry(plugin), entry) || !connected(plugin, key)) {
-        return { ok: false, reason: NOT_AVAILABLE };
-      }
-
-      return answerOf(tabs.open({ route }, { ...link, origin, confirmed: true }));
-    });
+    return answerOf(tabs.open({ route }, link));
   };
 
   const goOrSwitch: ConnectionActions['goOrSwitch'] = async (plugin, key) => {

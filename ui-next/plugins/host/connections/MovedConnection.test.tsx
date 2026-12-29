@@ -357,7 +357,7 @@ describe('a window that comes back after another one answered a move', () => {
     const tabs = boot({ home: false });
     tabs.open(cloudPage('instances', { connection }));
     if (then !== undefined) {
-      tabs.store.open(cloudPage('volumes', { connection: then }), { how: 'here' });
+      tabs.store.open(cloudPage('volumes', { connection: then }));
     }
 
     h.store.onMoves((moves) => {

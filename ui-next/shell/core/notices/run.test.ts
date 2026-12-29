@@ -45,7 +45,7 @@ describe('a route action', () => {
     expect(opened.map((entry) => entry.options.how)).toEqual([
       'window',
       'background',
-      'here',
+      'smart',
       'new',
     ]);
   });
