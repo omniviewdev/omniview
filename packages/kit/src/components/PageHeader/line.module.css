@@ -22,7 +22,6 @@
     display: contents;
   }
 
-  .start,
   .facts,
   .end {
     display: flex;
@@ -31,9 +30,9 @@
     min-width: 0;
   }
 
-  /* The name gives way first, down to its two ends. */
+  /* Its parts are the line's own. The name gives way first, down to its two ends; then the tabs scroll. */
   .start {
-    flex: 0 1000 auto;
+    display: contents;
   }
 
   .facts {
@@ -47,13 +46,13 @@
     margin-inline-start: auto;
   }
 
-  .start:not(:has(button, h1, span)),
   .end:not(:has(button, span)) {
     display: none;
   }
 
   .title {
     display: flex;
+    flex: 0 1000 auto;
     min-width: 0;
     margin: 0;
     outline: none;
@@ -70,8 +69,8 @@
     text-overflow: ellipsis;
   }
 
-  .head[data-ov-cut] {
-    min-width: 10ch;
+  .title:has([data-ov-cut]) {
+    min-width: 20ch;
   }
 
   .tail {
