@@ -14,7 +14,7 @@ import {
   type IconName,
 } from '@omniviewdev/kit';
 import { Fragment, type ReactNode } from 'react';
-import type { Change, Maintenance, Media } from './core/types';
+import type { Change, Maintenance, Media, Release } from './core/types';
 import { countsOf, inOrder } from './core/view';
 import { amount, KIND, PLATFORM, platformHere, TONE } from './words';
 import styles from './whatsNew.module.css';
@@ -135,17 +135,31 @@ type Level = 3 | 4;
 
 function Row({
   change,
+  area,
   under,
   opener,
   onEnlarge,
 }: {
   readonly under: Level;
   readonly change: Change;
+  readonly area: string | undefined;
   readonly opener: Opener | undefined;
   readonly onEnlarge: ((change: Change) => void) | undefined;
 }) {
-  const { kind, title, text, severity, breaking, platforms, instead, action, metric, media, alt } =
-    change;
+  const {
+    kind,
+    title,
+    text,
+    severity,
+    breaking,
+    platforms,
+    instead,
+    action,
+    when,
+    metric,
+    media,
+    alt,
+  } = change;
   const Name = under === 3 ? 'h4' : 'h5';
   return (
     <li className={styles.row} data-kind={kind}>
@@ -156,6 +170,7 @@ function Row({
       <div className={styles.what}>
         <Name className={styles.name}>
           {title}
+          {area === undefined ? null : <span className={styles.area}>{area}</span>}
           {severity === undefined ? null : <Chip size="small">{capital(severity)}</Chip>}
           {breaking === true ? (
             <Chip size="small" tone="warning">
@@ -173,6 +188,7 @@ function Row({
           <p className={styles.line}>
             <Icon name="arrow-right" size={12} />
             <span>
+              <span className={styles.spoken}>Alternative: </span>
               <Inline text={instead} />
             </span>
           </p>
@@ -181,6 +197,11 @@ function Row({
           <p className={styles.line}>
             <Icon name="status-warning" />
             <span>
+              {when === 'before' ? (
+                <strong>Before you update: </strong>
+              ) : (
+                <span className={styles.spoken}>To do: </span>
+              )}
               <Inline text={action} />
             </span>
           </p>
@@ -222,13 +243,26 @@ export type ChangeTools = {
 export function ChangeRows({
   changes,
   under = 3,
+  areas,
   opener,
   onEnlarge,
-}: ChangeTools & { readonly changes: readonly Change[]; readonly under?: Level }) {
+}: ChangeTools & {
+  readonly changes: readonly Change[];
+  readonly under?: Level;
+  /** Where the list is of several areas and no heading says which: their names. */
+  readonly areas?: Release['areas'] | undefined;
+}) {
   return (
     <ul className={styles.rows}>
       {inOrder(changes).map((change) => (
-        <Row key={change.id} change={change} under={under} opener={opener} onEnlarge={onEnlarge} />
+        <Row
+          key={change.id}
+          change={change}
+          area={areas && (areas[change.area]?.label ?? change.area)}
+          under={under}
+          opener={opener}
+          onEnlarge={onEnlarge}
+        />
       ))}
     </ul>
   );

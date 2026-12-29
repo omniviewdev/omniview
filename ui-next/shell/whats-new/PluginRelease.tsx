@@ -8,14 +8,19 @@ import styles from './whatsNew.module.css';
 /** Up to here a release is one list: a card for each area would be more frame than words. */
 const SHORT = 6;
 
-/** What a release of a plugin tells the person on this computer. `undefined` where it has changes and none is for them: that is no release without changes, and its Markdown says whom it is for. */
+/** What a release of a plugin tells the person on this computer. `undefined` where its Markdown says more: it has changes and none is for them, or it says nothing at all. */
 export function toldHere(release: Release): readonly Change[] | undefined {
   // The update server has the pictures of Omniview's own releases, and nobody has a plugin's yet.
   const changes = forPerson(newsOf(release), platformHere()).map(
     ({ media: _media, alt: _alt, ...change }): Change => change,
   );
-  return changes.length === 0 && release.changes.length > 0 ? undefined : changes;
+  const saysNothing =
+    release.changes.length === 0 &&
+    [release.summary, release.why, release.maintenance].every((part) => part === undefined);
+  return changes.length === 0 && (release.changes.length > 0 || saysNothing) ? undefined : changes;
 }
+
+const isBreaking = ({ breaking }: Change): boolean => breaking === true;
 
 /** One release of a plugin, as a list of its own under the heading of its version. */
 export function PluginRelease({
@@ -29,7 +34,10 @@ export function PluginRelease({
   const upkeep = (
     <MaintenanceCard level={4} upkeep={upkeepOf([release])} why={why === undefined ? [] : [why]} />
   );
-  const groups = byArea(changes);
+  // What breaks is not looked for in the third card.
+  const groups = byArea(changes).toSorted(
+    ([, a], [, b]) => Number(b.some(isBreaking)) - Number(a.some(isBreaking)),
+  );
   return (
     <div className={styles.release} data-ov-selectable="">
       {headline === undefined ? null : <Text as="p">{headline}</Text>}
@@ -39,7 +47,11 @@ export function PluginRelease({
           <KindBar changes={changes} />
           {changes.length <= SHORT || groups.length === 1 ? (
             <SectionCard title="Changes" level={4} count={changes.length}>
-              <ChangeRows under={4} changes={changes} />
+              <ChangeRows
+                under={4}
+                changes={changes}
+                areas={groups.length === 1 ? undefined : areas}
+              />
             </SectionCard>
           ) : (
             groups.map(([id, inside]) => (

@@ -36,6 +36,8 @@ const KINDS: readonly Kind[] = [
   'security',
   'known',
 ];
+const WHEN = ['before', 'after'] as const;
+const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 const PLATFORMS: readonly Platform[] = ['macos', 'windows', 'linux'];
 
 function mediaOf(value: unknown): Media | undefined {
@@ -82,9 +84,9 @@ function changeOf(wire: Wire): Change | undefined {
       platforms,
       breaking: wire.breaking === true ? true : undefined,
       action: text(wire.action),
-      when: oneOf(['before', 'after'], wire.when),
+      when: oneOf(WHEN, wire.when),
       instead: text(wire.instead),
-      severity: oneOf(['low', 'medium', 'high', 'critical'], wire.severity),
+      severity: oneOf(SEVERITIES, wire.severity),
       open: text(wire.open),
       keys: mac === undefined ? undefined : { mac, other: text(keys.other) ?? mac },
       highlight: count(wire.highlight),
@@ -165,14 +167,17 @@ const MOST = { changes: 300, libraries: 300, amount: 1e12 };
 /** Whether nothing of a change is lost on the way: a word that this Omniview does not know would hide it, or say something else of it. */
 const isKnown = (wire: Wire): boolean =>
   oneOf(KINDS, wire.kind) !== undefined &&
+  (wire.breaking === undefined || typeof wire.breaking === 'boolean') &&
+  (wire.when === undefined || oneOf(WHEN, wire.when) !== undefined) &&
+  (wire.severity === undefined || oneOf(SEVERITIES, wire.severity) !== undefined) &&
   (wire.audience === undefined || wire.audience === 'user' || wire.audience === 'plugin-author') &&
   (wire.platforms === undefined ||
     (Array.isArray(wire.platforms) &&
       wire.platforms.length > 0 &&
       wire.platforms.every((one) => oneOf(PLATFORMS, one) !== undefined))) &&
   (wire.metric === undefined ||
-    [record(wire.metric).before, record(wire.metric).after].every(
-      (value) => (count(value) ?? Infinity) <= MOST.amount,
+    [metricOf(wire.metric)?.before, metricOf(wire.metric)?.after].every(
+      (value) => (value ?? Infinity) <= MOST.amount,
     ));
 
 /** The release that a plugin's publisher sent for a version, where all of it can be read. Anybody can publish one: what is not plainly a whole release of this version is none, and its Markdown is there. */
@@ -191,6 +196,8 @@ export function pluginRelease(answer: string | undefined, version: string): Rele
       list(wire.changes).every(isKnown) &&
       release.changes.length <= MOST.changes &&
       (release.maintenance?.dependencies?.length ?? 0) <= MOST.libraries &&
+      (release.maintenance?.dependencies?.length ?? 0) ===
+        list(record(wire.maintenance).dependencies).length &&
       new Set(release.changes.map(({ id }) => id)).size === release.changes.length
       ? release
       : undefined;

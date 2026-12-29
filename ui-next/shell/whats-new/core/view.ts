@@ -3,7 +3,7 @@ import type { Change, Kind, Maintenance, Platform, Release } from './types';
 
 // How much there is to show, and in which order. The range decides, never the author: a release with nothing to picture is not drawn as one with gaps.
 
-/** What asks for attention first. */
+/** What asks for attention first, after what breaks. */
 const ORDER: readonly Kind[] = [
   'security',
   'new',
@@ -18,6 +18,7 @@ const ORDER: readonly Kind[] = [
 export const inOrder = (changes: readonly Change[]): readonly Change[] =>
   changes.toSorted(
     (a, b) =>
+      Number(b.breaking ?? false) - Number(a.breaking ?? false) ||
       ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) ||
       Number(b.metric !== undefined) - Number(a.metric !== undefined),
   );

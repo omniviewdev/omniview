@@ -194,7 +194,12 @@ describe('pluginRelease', () => {
         { kind: undefined },
         { metric: { label: 'Start', before: 1e13, after: 1, unit: 's' } },
         { metric: { label: 'Start', before: 'slow', after: 1 } },
+        { metric: { before: 2, after: 1 } },
+        { breaking: 'true' },
+        { severity: 'terrible' },
+        { when: 'soon' },
       ].map((odd) => sent({ changes: [{ id: 'a', kind: 'new', title: 'A', ...odd }] })),
+      sent({ maintenance: { changes: 1, dependencies: [{ name: 'a', to: '2' }] } }),
       sent({
         changes: Array.from({ length: 301 }, (_, i) => ({ id: `c${i}`, kind: 'new', title: 'A' })),
       }),

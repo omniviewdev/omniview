@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Changelog } from './Changelog';
 import { publishedRelease } from './core/testing';
@@ -105,9 +105,41 @@ describe('Changelog', () => {
       unmount();
     }
 
+    // Nothing at all, beside notes that say something.
+    const { unmount } = show(sent([]));
+    expect(await screen.findByRole('heading', { name: 'In Markdown' })).toBeInTheDocument();
+    unmount();
+
     show(sent([], { summary: 'The last one for older clusters.' }));
     expect(screen.getByText('The last one for older clusters.')).toBeInTheDocument();
     expect(screen.queryByText('No visible changes')).not.toBeInTheDocument();
+  });
+
+  it('says what breaks first, where a change belongs, and what to do before the update', () => {
+    const breaking = { breaking: true, action: 'Export the history.', when: 'before' };
+    const { unmount } = show(sent([change('a'), change('b', { area: 'lists', ...breaking })]));
+    const [first, second] = card(/^Changes/).getAllByRole('listitem');
+    expect(first).toHaveTextContent(/Title b\s*Lists.*Before you update: Export the history\./);
+    expect(second).toHaveTextContent(/Title a\s*Helm/);
+    unmount();
+
+    const many = Array.from({ length: 6 }, (_, index) => change(`h${index}`));
+    show(sent([...many, change('b', { area: 'lists', ...breaking, instead: 'Views' })]));
+    const areas = screen.getAllByRole('heading', { level: 4 }).map((name) => name.textContent);
+    expect(areas[0]).toMatch(/Lists/);
+    expect(screen.getByText('Alternative:')).toBeInTheDocument();
+  });
+
+  it('goes to the first of the older releases when the button that asked for them is gone', () => {
+    const releases = Array.from({ length: 8 }, (_, index) =>
+      publishedRelease(`1.0.${8 - index}`, { changelog: `Words ${index}` }),
+    );
+    render(<Changelog releases={releases} installed={undefined} onOpenLink={undefined} />);
+    const button = screen.getByRole('button', { name: 'Show older releases' });
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+    expect(screen.getAllByRole('article')[6]).toHaveFocus();
   });
 
   it('shows the Markdown where there is no data, or none that this Omniview can read', async () => {
