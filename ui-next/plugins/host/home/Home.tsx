@@ -34,7 +34,7 @@ import { useLongStart } from '../pages/longStart';
 import type { SaidAsk } from '../../../shell/organization/types';
 import styles from './Home.module.css';
 
-// The Home page (HM1, HM2; ch16 S8, S9, S34): what needs an answer, the favourites, the folders, the connections opened last, what was left open and what resolved; and beside them every connection, by app, and the plugins you can open. The host says which
+// The Home page (HM1, HM2; ch16 S8, S9, S34): what needs an answer, the favourites, the folders, the connections opened last and the plugins you can open, and under them what was left open and what resolved; and beside them every connection, by app. The host says which
 // blocks there are and what is in them (`organization/types.ts`); one with nothing in it is not drawn, so that a person with one connection sees the connection and the plugin and nothing else.
 //
 // It draws what it is given: plain data in, what was chosen out. It reads no store of its own (its connections' tiles follow the window's visual store through the kit's `Avatar`) and knows no plugin; the host makes the rows (`homeModel.ts`), owns the menu a row opens, and does what a choice means (`homePage.tsx`).
@@ -161,10 +161,8 @@ export type HomeProps = {
   readonly onReadAgain?: (() => void) | undefined;
   /** The person knows of a loss, by its number. */
   readonly onConfirm?: ((noted: number) => void) | undefined;
-  /** The section of what was left open, where something is: the host's, under Recent. */
-  readonly leftOpen?: ReactNode;
-  /** The section of what resolved, where there is something to say: the host's, under what was left open. */
-  readonly resolved?: ReactNode;
+  /** The host's sections that come after the page is drawn, or absent: what was left open and what resolved. They stand last in their column, so that nothing that is there leaves its place. */
+  readonly late?: ReactNode;
   /** Signs in to a connection whose login was refused, its plugin and its key. Absent: no row offers it. */
   readonly onSignIn?: ((plugin: string, key: string) => void) | undefined;
   /** The button beside a connection whose start is under way. Absent: no row has it. */
@@ -173,9 +171,6 @@ export type HomeProps = {
 
 /** With more connections than this the page has a field to narrow the list of all of them by name: a short list is read, a long one is searched. */
 const FILTER_ABOVE = 6;
-
-/** From this width of the page it has two columns (`Home.module.css`). */
-const TWO_COLUMNS = 760;
 
 const NO_WORDS: readonly string[] = [];
 /** What a row that is given no menu is made a trigger by: nothing. */
@@ -516,7 +511,6 @@ function askWords({ state, asOf }: SaidAsk): { readonly text: string; readonly a
 }
 
 type YoursProps = Pick<HomeProps, 'model' | 'unread' | 'onReadAgain' | 'onConfirm'> & {
-  readonly late: ReactNode;
   readonly row: Omit<RowProps, 'row'>;
 };
 
@@ -526,7 +520,6 @@ function Yours({
   unread,
   onReadAgain,
   onConfirm,
-  late,
   row,
 }: YoursProps) {
   return (
@@ -596,7 +589,6 @@ function Yours({
           </SectionCard>
         </section>
       )}
-      {late}
       {notes.length === 0 && unread !== true ? null : (
         <div className={styles.notes} data-home-part="notes">
           {notes.map((note) => (
@@ -765,42 +757,13 @@ export function Home({
   unread,
   onReadAgain,
   onConfirm,
-  leftOpen,
-  resolved,
+  late,
 }: HomeProps) {
   const { groups } = model;
   const searchable = groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
-  // Whether the page is in one column, as its stylesheet judges it: the sections that come late then stand under the connections, so that no connection moves from under the pointer.
-  const gridRef = useRef<HTMLDivElement>(null);
-  const [oneColumn, setOneColumn] = useState(false);
-  const isLate = [leftOpen, resolved].some(Boolean);
-  useLayoutEffect(() => {
-    const grid = gridRef.current;
-    if (grid === null || !isLate) {
-      return undefined;
-    }
-
-    const measure = (): void => {
-      setOneColumn(grid.clientWidth > 0 && grid.clientWidth < TWO_COLUMNS);
-    };
-
-    measure();
-    const observer =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(grid);
-    return () => {
-      observer?.disconnect();
-    };
-  }, [isLate]);
   // The focus comes to the first thing of the page that has a row, or to the field where there is one: the first of them in the document is the one.
   const entry = !searchable && connections !== 'loading';
   const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel, entry };
-  const late = isLate ? (
-    <>
-      {leftOpen}
-      {resolved}
-    </>
-  ) : null;
   const { asks, favourites, folders, recent, notes } = model;
   const yours =
     asks.length +
@@ -810,9 +773,7 @@ export function Home({
       folders.length +
       recent.length +
       notes.length >
-      0 ||
-    unread === true ||
-    (isLate && !oneColumn);
+      0 || unread === true;
   return (
     <ViewFrame
       label="Home content"
@@ -830,14 +791,13 @@ export function Home({
     >
       <div className={styles.home}>
         {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
-        <div ref={gridRef} className={styles.grid} onKeyDown={typeIntoField}>
+        <div className={styles.grid} onKeyDown={typeIntoField}>
           {yours ? (
             <Yours
               model={model}
               unread={unread}
               onReadAgain={onReadAgain}
               onConfirm={onConfirm}
-              late={oneColumn ? null : late}
               row={row}
             />
           ) : null}
@@ -850,12 +810,14 @@ export function Home({
               onRetry={onRetry}
               row={row}
             />
-            {oneColumn && late !== null ? <div className={styles.yours}>{late}</div> : null}
-            {entries.length === 0 ? null : (
+            {entries.length > 0 || Boolean(late) ? (
               <div className={styles.main} data-home-part="main">
-                <Plugins entries={entries} pageEntry={entry} onOpen={onOpenPlugin} />
+                {entries.length === 0 ? null : (
+                  <Plugins entries={entries} pageEntry={entry} onOpen={onOpenPlugin} />
+                )}
+                {late}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}

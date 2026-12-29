@@ -11,7 +11,7 @@
     min-inline-size: 0;
   }
 
-  /* One column: what the person made and did, then every connection and the plugins. From 760 px of the page's own width, two: the first takes three parts and the second two (280 px at the least). */
+  /* One column: what the person made and did, then every connection and the plugins, and what comes late under them. From 760 px of the page's own width, two: the first takes three parts and the second two (280 px at the least). */
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -22,6 +22,7 @@
 
   .yours,
   .all,
+  .main,
   .folders {
     display: flex;
     flex-direction: column;
@@ -30,7 +31,7 @@
   }
 
   @container (min-width: 760px) {
-    /* A block keeps its place whatever else there is: the connections, under the field that narrows them, have the second column, and the plugins the first, under what the person made. The last row takes what the connections are taller by.
+    /* A block keeps its place whatever else there is: the connections, under the field that narrows them, have the second column, and the plugins the first, under what the person made, with what comes late under them. The last row takes what the connections are taller by.
        The box of the connections and the plugins goes away, so that the grid places both. */
     .grid {
       grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
@@ -79,7 +80,6 @@
     }
   }
 
-  .main,
   .connections {
     min-inline-size: 0;
   }

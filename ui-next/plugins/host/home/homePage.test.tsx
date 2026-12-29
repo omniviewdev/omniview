@@ -2,7 +2,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { HostConnection } from '../../../shell/connections/types';
-import { homePage } from './homePage';
+import { HomeContent, homePage } from './homePage';
 import {
   connection,
   connectionStore,
@@ -15,6 +15,8 @@ import {
 } from './homeTesting';
 import { NoTabs } from '../pages/NoTabs';
 import { labelled } from '../../../shell/connections/labels';
+import { createHostProblems } from '../problems/store';
+import { fakeProblemsService } from '../problems/testing';
 
 // Home as the window makes it (homePage.tsx): what it reads of the plugins and the connections, what a choice does, the menu of a row, the Retry, and what it tells a person who cannot see it. The tab's page and the empty window are one
 // component (decision A17), so each thing here is held in both. What a page draws of the rows it is given is `Home.test.tsx`; what the rows are made of is `homeModel.test.ts`.
@@ -324,6 +326,68 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       'elsewhere',
       'sandbox',
     ]);
+  });
+
+  it('stays when the card of what resolved cannot be drawn, which is reported, and has the card again when what resolved can be drawn', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const service = fakeProblemsService();
+    const host = createHostProblems(
+      service.api,
+      (plugin) => plugin,
+      (_plugin, name) => name,
+    );
+    host.attach();
+    const resolves = (label: unknown): void => {
+      service.resolves({
+        rows: [
+          {
+            row: {
+              id: 'x',
+              source: 'alerts',
+              key: 'x',
+              severity: 'error',
+              label: label as string,
+              title: 'T',
+              sourceName: 'a',
+              targetName: 't',
+              subject: { kind: 'plugin', plugin: 'a' },
+              firstSeen: '2026-12-25T10:00:00Z',
+              lastSeen: '',
+              count: 1,
+              state: '',
+            },
+            at: '2026-12-25T10:05:00Z',
+            times: 1,
+          },
+        ],
+      });
+    };
+    resolves({ not: 'words' });
+    render(
+      <HomeContent
+        plugins={pluginSource([acme, beta])}
+        connections={hostConnections(connectionStore(STARTING))}
+        empty={false}
+        onOpenPlugin={vi.fn()}
+        problems={{ host, open: vi.fn(), showProblems: vi.fn() }}
+      />,
+    );
+    await vi.waitFor(() => {
+      expect(report).toHaveBeenCalledWith(
+        "[placements] Home's resolved failed to render",
+        expect.any(Error),
+        expect.any(String),
+      );
+    });
+    expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'sandbox']);
+    expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
+
+    resolves('Restarted repeatedly');
+    expect(
+      await within(await screen.findByRole('region', { name: 'Resolved' })).findByText(
+        'Restarted repeatedly',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('draws no connections for a window that has no connection API, and says nothing of them', () => {

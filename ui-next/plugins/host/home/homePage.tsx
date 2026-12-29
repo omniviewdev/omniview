@@ -40,6 +40,12 @@ const NO_ORGANIZATION = {
   getSnapshot: (): OrganizationState => NOT_SAID,
 };
 
+type LateCards = {
+  readonly Left?: typeof HomeLeftOpen | undefined;
+  readonly Resolved?: typeof HomeResolved | undefined;
+};
+const NO_CARDS: LateCards = {};
+
 const unsubscribed = (): (() => void) => () => undefined;
 const noneLeft = (): boolean => false;
 
@@ -114,35 +120,43 @@ export function HomeContent({
     host?.subscribe ?? unsubscribed,
     () => host?.getSnapshot().resolved,
   );
-  // The section's code comes when there is something to say. One that does not arrive leaves Home as it is, and is asked for again.
-  const [Card, setCard] = useState<typeof HomeResolved>();
-  useEffect(() => {
-    if (some) {
-      import('../problems/HomeResolved')
-        .then((module) => {
-          const { default: card } = module;
-          setCard(() => card);
-        })
-        .catch(() => undefined);
-    }
-  }, [some]);
-  // The same for what was left open. The list is read while Home is on screen; with nothing in it no code of the section is asked for.
+  // The list of what was left open is read while Home is on screen.
   const left = problems?.leftOpen;
   const anyLeft = useSyncExternalStore(
     left?.list.subscribe ?? unsubscribed,
     left === undefined ? noneLeft : () => left.list.getSnapshot().length > 0,
   );
-  const [LeftCard, setLeftCard] = useState<typeof HomeLeftOpen>();
+  // The code of the two sections comes when one of them has something to say, and together, so that the faster one does not decide which stands first. One that does not arrive leaves Home as it is, and is asked for again.
+  const [{ Left, Resolved }, setCards] = useState<LateCards>(NO_CARDS);
   useEffect(() => {
-    if (anyLeft) {
-      import('../leftopen/HomeLeftOpen')
-        .then((module) => {
-          const { default: card } = module;
-          setLeftCard(() => card);
-        })
-        .catch(() => undefined);
+    if (anyLeft || some) {
+      void Promise.allSettled([
+        import('../leftopen/HomeLeftOpen').then(({ default: card }) => card),
+        import('../problems/HomeResolved').then(({ default: card }) => card),
+      ]).then(([left, resolved]) => {
+        setCards({
+          Left: left.status === 'fulfilled' ? left.value : undefined,
+          Resolved: resolved.status === 'fulfilled' ? resolved.value : undefined,
+        });
+      });
     }
-  }, [anyLeft]);
+  }, [anyLeft, some]);
+  const leftOpen = anyLeft && Left !== undefined && (
+    <PlacementBoundary key="left" placement="Home's left open" fallback={() => null}>
+      <Left {...left!} open={problems!.open} />
+    </PlacementBoundary>
+  );
+  // What was left open stands first. A card that stands keeps its place: one that comes, or comes back, goes under it.
+  const [isResolvedShown, setResolvedShown] = useState(false);
+  const [isResolvedFirst, setResolvedFirst] = useState(false);
+  const isResolvedAlone = leftOpen === false && isResolvedShown;
+  if ((leftOpen === false || !isResolvedShown) && isResolvedFirst !== isResolvedAlone) {
+    setResolvedFirst(isResolvedAlone);
+  }
+
+  const resolved = some && Resolved !== undefined && (
+    <Resolved key="resolved" problems={problems!} onShown={setResolvedShown} />
+  );
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -326,15 +340,13 @@ export function HomeContent({
       onSignIn={signIn}
       onCancel={cancel}
       onRetry={retry}
-      leftOpen={
-        anyLeft &&
-        LeftCard && (
-          <PlacementBoundary placement="Home's left open" fallback={() => null}>
-            <LeftCard {...left!} open={problems!.open} />
-          </PlacementBoundary>
-        )
+      late={
+        leftOpen || resolved
+          ? isResolvedFirst
+            ? [resolved, leftOpen]
+            : [leftOpen, resolved]
+          : null
       }
-      resolved={some && Card && <Card problems={problems!} />}
     />
   );
 }
