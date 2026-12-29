@@ -106,8 +106,8 @@ export function HeaderCell({
               app
             ) : (
               <>
-                <span className={styles.state}>{app}</span>
                 {plate}
+                <span className={styles.state}>{app}</span>
               </>
             )
           ) : (
