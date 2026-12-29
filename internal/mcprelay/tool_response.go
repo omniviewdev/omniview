@@ -97,6 +97,9 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 	switch {
 	case errors.As(err, new(stoppedWriteError)):
 		return stoppedResult(err), nil
+	case apperror.IsNotSent(err):
+		// The host's own refusal of the send, in the words a person reads.
+		return errorResult(apperror.ForResource(err, "").Detail), nil
 	case errors.As(err, &failure):
 		return result, nil
 	case errors.As(err, &refusal):

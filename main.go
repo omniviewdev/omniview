@@ -182,6 +182,8 @@ func newUICapabilityControllers(
 	metricController := pluginmetric.NewController(log, settingsProvider, resourceController)
 	execController.SetReferenceAdmitter(admitReference)
 	networkerController.SetReferenceAdmitter(admitReference, resourceController.ReferenceCurrent)
+	execController.SetWriteGate(resourceController.WriteGate())
+	networkerController.SetWriteGate(resourceController.WriteGate())
 	logsController.SetReferenceAdmitter(resourceController.AdmitReference)
 	logsController.SetUIReferenceAdmitter(admitReference)
 	logsV2Controller.SetReferenceAdmitter(resourceController.AdmitReference)

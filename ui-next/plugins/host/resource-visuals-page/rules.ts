@@ -785,7 +785,10 @@ export function tellProblem(
         instead(undefined);
       },
       (later: unknown) => {
-        instead(visualProblem(later, fallback));
+        // A call that broke says nothing of what the host did with it.
+        if (!isLost(later)) {
+          instead(visualProblem(later, fallback));
+        }
       },
     );
   }

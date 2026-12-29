@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -69,6 +70,7 @@ func TestWindowRealmForwardBindingPreservesOwnerAndSessionLifetime(t *testing.T)
 			ctrl := NewController(logging.NewNop(), nil, connections).(*controller)
 			provider := &forwardingProvider{}
 			ctrl.clients = map[string]Provider{"plugin": provider}
+			ctrl.SetWriteGate(writegate.New())
 			boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
 				if principal.Owner() != owner {
 					return resourcev2.NewError("FORBIDDEN", "Reference belongs to another window.")
@@ -118,6 +120,7 @@ func TestForwardControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 	ctrl := NewController(logging.NewNop(), nil, connections).(*controller)
 	provider := &forwardingProvider{}
 	ctrl.clients = map[string]Provider{"plugin": provider}
+	ctrl.SetWriteGate(writegate.New())
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
 		require.Equal(t, invocation.KindAgent, principal.Kind())
 		require.Equal(t, scope.Principal().Owner(), principal.Owner())

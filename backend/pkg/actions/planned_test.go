@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -107,7 +108,10 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 		Covered:        func(resourcev2.Value) ([][]string, error) { return s.secret, nil },
 		Recheck:        func(context.Context, resourcev2.MutationRequest) error { return nil },
 		Release:        func() {},
-		Dispatch: func(_ context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+		Dispatch: func(_ context.Context, pass writegate.Pass, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+			if err := pass.Take(owner, sent.Route.Connection); err != nil {
+				return resourcev2.Record{}, err
+			}
 			if s.sending != nil {
 				s.sending(id)
 			}

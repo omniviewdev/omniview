@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -35,7 +36,7 @@ func (listed) GetConnection(context.Context, string, string) (sdktypes.Connectio
 
 func TestTheForwardsOfOneConnectionAreClosed(t *testing.T) {
 	provider := &closingProvider{Provider: nil, closed: nil}
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{
 		"one":              {pluginID: "p", connectionID: "c"},
 		"two":              {pluginID: "p", connectionID: "c"},
 		"other connection": {pluginID: "p", connectionID: "d"},
@@ -62,7 +63,7 @@ func (p *overtaken) StartPortForwardSession(*sdktypes.PluginContext, networker.P
 // A forward that was being made when its connection was found to reach another system forwards to the old address: it is closed, and not kept.
 func TestAForwardOvertakenByAMoveIsNotKept(t *testing.T) {
 	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: nil}
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
 	provider.during = func() { assert.NoError(t, c.CloseSessionsOf("p", "c")) }
 
 	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
@@ -86,13 +87,14 @@ func (l movingLookup) GetConnection(ctx context.Context, plugin, connection stri
 func TestAForwardWhoseConnectionMovedDuringItsLookupIsNotKept(t *testing.T) {
 	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() {}}
 	lookup := movingLookup{listed: listed{}, during: nil}
-	c := &controller{logger: logging.NewNop(), clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
 	lookup.during = func() { assert.NoError(t, c.CloseSessionsOf("p", "c")) }
 	c.resourceClient = lookup
 
 	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
 
 	require.ErrorContains(t, err, "points at another cluster")
+	require.Empty(t, provider.closed, "it was not started")
 	require.Zero(t, c.CountSessions("p", "c"))
 }
 
@@ -103,7 +105,7 @@ func (p *refusingClose) ClosePortForwardSession(*sdktypes.PluginContext, string)
 }
 
 func TestAForwardThatDidNotCloseIsSaidAndKept(t *testing.T) {
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": &refusingClose{}}, sessionIndex: map[string]sessionIndex{
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": &refusingClose{}}, sessionIndex: map[string]sessionIndex{
 		"one": {pluginID: "p", connectionID: "c"},
 	}}
 	require.ErrorContains(t, c.CloseSessionsOf("p", "c"), "The provider could not complete the operation.")
@@ -113,7 +115,7 @@ func TestAForwardThatDidNotCloseIsSaidAndKept(t *testing.T) {
 // A forward that is asked for while its plugin ends, as in an automatic update, would end with it: it is refused before the plugin hears of it.
 func TestAForwardIsNotStartedWhileItsPluginEnds(t *testing.T) {
 	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() { t.Error("the plugin was asked") }}
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
 	ending := errors.New("it is ending")
 	c.SetEnds(func(plugin, connection string) error {
 		assert.Equal(t, [2]string{"p", "c"}, [2]string{plugin, connection})
@@ -137,7 +139,7 @@ func (p *failingStart) StartPortForwardSession(*sdktypes.PluginContext, networke
 func TestAForwardThatIsBeingMadeIsCounted(t *testing.T) {
 	for name, starts := range map[string]bool{"it starts": true, "it does not": false} {
 		t.Run(name, func(t *testing.T) {
-			c := &controller{logger: logging.NewNop(), resourceClient: listed{}, sessionIndex: map[string]sessionIndex{}}
+			c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, sessionIndex: map[string]sessionIndex{}}
 			making, told := 0, -1
 			c.SetEnds(func(string, string) error { return nil }, func() { told = c.CountSessions("p", "") })
 			made := overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() { making = c.CountSessions("p", "c") }}
@@ -159,7 +161,7 @@ func TestAForwardThatIsBeingMadeIsCounted(t *testing.T) {
 
 // The host asks the cluster for the pod before the plugin makes the forward. On a slow cluster that is what takes long, and it counts as well.
 func TestAForwardCountsWhileItsPodIsLookedUp(t *testing.T) {
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": &emptyStart{}}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": &emptyStart{}}, sessionIndex: map[string]sessionIndex{}}
 	looking, told := 0, -1
 	c.SetEnds(func(string, string) error { return nil }, func() { told = c.CountSessions("p", "") })
 	gone := errors.New("no such pod")
@@ -184,7 +186,7 @@ func (*emptyStart) StartPortForwardSession(*sdktypes.PluginContext, networker.Po
 }
 
 func TestAForwardThatThePluginAnsweredWithNothingIsAFailure(t *testing.T) {
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": &emptyStart{}}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": &emptyStart{}}, sessionIndex: map[string]sessionIndex{}}
 
 	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
 
@@ -198,7 +200,7 @@ func TestAForwardWhoseStartHangsCountsForAWhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		answer := make(chan struct{})
 		provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() { <-answer }}
-		c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+		c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
 		var told atomic.Int32
 		c.SetEnds(func(string, string) error { return nil }, func() { told.Add(1) })
 		started := make(chan error)
@@ -228,7 +230,7 @@ func TestAForwardWhoseStartHangsCountsForAWhile(t *testing.T) {
 // What waits for the forwards of a plugin to end is told of an end, once the forward is no longer counted.
 func TestTheEndOfAForwardIsTold(t *testing.T) {
 	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() {}}
-	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
 	var counted []int
 	c.SetEnds(func(string, string) error { return nil }, func() { counted = append(counted, c.CountSessions("p", "")) })
 	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})

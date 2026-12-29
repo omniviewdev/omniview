@@ -1,7 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, render as renderDOM, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Profiler, useState, type ReactNode } from 'react';
+import { Profiler, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPluginsModel, type PluginsModel } from './core/model';
 import { catalogEntry, harness, inventoryEntry, settle } from './core/testing';
@@ -29,9 +29,11 @@ const render = (children: ReactNode) => renderDOM(children, { wrapper: MenuHost 
 function List({
   model,
   catalog = blankCatalog,
+  registryPicker,
 }: {
   readonly model: PluginsModel;
   readonly catalog?: Catalog;
+  readonly registryPicker?: ComponentProps<typeof PluginList>['registryPicker'];
 }) {
   const [source, setSource] = useState<Source>('installed');
   const [choice, setChoice] = useState<string | null>(null);
@@ -43,6 +45,7 @@ function List({
       catalog={catalog}
       listingChoice={choice}
       onListingChoice={setChoice}
+      registryPicker={registryPicker}
     />
   );
 }
@@ -84,6 +87,40 @@ const rowOf = (name: string): HTMLElement => {
 };
 
 describe('the pane', () => {
+  it('keeps the search and the list options where they are when the source changes, and the choice of a registry under them', async () => {
+    const { model } = await opened(four);
+    const user = userEvent.setup();
+    const onSelect = vi.fn<(id: string) => void>();
+    render(
+      <List
+        model={model}
+        registryPicker={{
+          registries: [
+            { id: 'one', name: 'One', url: 'https://one.example', source: 'one', builtin: true },
+            { id: 'two', name: 'Two', url: 'https://two.example', source: 'two', builtin: false },
+          ],
+          selected: 'one',
+          onSelect,
+        }}
+      />,
+    );
+    const controls = () =>
+      Array.from(
+        document.querySelector('[data-pl-part="list-head"]')!.querySelectorAll('input, select'),
+        (control) => control.getAttribute('aria-label'),
+      );
+    const above = () =>
+      document.querySelector('[data-pl-part="list-head"] [role="toolbar"]')!.previousElementSibling;
+    const search = above();
+
+    expect(controls()).toEqual(['Search plugins']);
+    await user.click(screen.getByRole('radio', { name: 'Registry 0' }));
+    expect(controls()).toEqual(['Search plugins', 'Registry']);
+    expect(above()).toBe(search);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Registry' }), 'two');
+    expect(onSelect).toHaveBeenCalledWith('two');
+  });
+
   it('gives the installed view an accessible source switch and a count', async () => {
     const { model } = await opened(four);
     render(<List model={model} />);

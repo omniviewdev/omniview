@@ -471,6 +471,8 @@ const READ_ROWS = () => {
       lane: rect(part('lane')),
       slot: rect(part('reset-slot')),
       control: first !== null && first.getAttribute('data-ov-part') !== 'help' ? rect(first) : null,
+      // What a person sees of a switch is its pill, not the target around it.
+      start: rect(first?.getAttribute('role') === 'switch' ? first.firstElementChild : first)?.[0],
       divider: rect(divider),
       dividerFill: divider === null ? null : getComputedStyle(divider).backgroundColor,
       shadow: getComputedStyle(row).boxShadow,
@@ -648,10 +650,10 @@ function checkGeometry(page_, read, where, id) {
       );
     if (row.layout === 'aligned') {
       check(
-        row.control !== null && near(row.control[0] - row.row[0], 208),
+        row.control !== null && near(row.start - row.row[0], 208),
         here_,
         'page.rows.column',
-        `${row.id}'s control starts ${row.control === null ? '?' : round(row.control[0] - row.row[0])} px in, wanted 208 (the 200 px label column and 8)`,
+        `${row.id}'s control starts ${row.control === null ? '?' : round(row.start - row.row[0])} px in, wanted 208 (the 200 px label column and 8)`,
       );
       check(
         row.control !== null && row.control[2] <= 420.01,

@@ -460,6 +460,39 @@ describe('a route that asks for the registry', () => {
 });
 
 describe('registry', () => {
+  it('keeps the word of a newer release in its place while the plugin is switched off, and still says each state', async () => {
+    const archive = { revision: 'managed-archive' };
+    const { h } = await mount([inventoryEntry('berry', archive)], {
+      entries: [],
+      seeded: true,
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry', { latest_version: '2.0.0' })],
+        releases: async () => ({
+          versions: [publishedRelease('2.0.0')],
+          effectiveChannel: 'stable',
+          more: false,
+        }),
+      }),
+    });
+    const lane = () => detail().querySelector('[data-pl-part="lane"]');
+    const enter = async (enabled: boolean, phase: string) => {
+      h.list.current = [inventoryEntry('berry', { ...archive, enabled, phase })];
+      await act(async () => {
+        h.events.emit('plugin/inventory_changed', { pluginID: 'berry' });
+        await settle();
+      });
+    };
+    await waitFor(() => {
+      expect(lane()).toHaveTextContent('Berry is running Registry release available: 2.0.0');
+    });
+
+    await enter(true, 'Stopping');
+    expect(lane()).toHaveTextContent('Stopping Berry… Registry release available: 2.0.0');
+    await enter(false, 'Installed');
+    expect(lane()).toHaveTextContent('Berry is disabled Registry release available: 2.0.0');
+    expect(lane()).not.toHaveAttribute('data-pl-silent');
+  });
+
   it('offers the release a review names when the recommendation window does not lead to it, and confirms it as any other', async () => {
     const reviewed = publishedRelease('2.0.0');
     const newer = publishedRelease('3.0.0', { compatible: false });

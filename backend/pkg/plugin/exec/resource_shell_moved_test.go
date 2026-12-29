@@ -65,7 +65,8 @@ func TestAShellAdmittedBeforeAMoveIsNotStartedAfterIt(t *testing.T) {
 
 	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 
-	requireSessionNotFound(t, err)
+	require.Equal(t, "CONFLICT", resourcev2.ErrorCode(err))
+	require.ErrorContains(t, err, shellMovedWords)
 	require.Nil(t, attachment)
 	require.Empty(t, s.p.session.ID, "no process was asked for")
 	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, fixtureConnection))
