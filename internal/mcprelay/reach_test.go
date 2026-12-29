@@ -742,3 +742,19 @@ func TestAllowingAnOwnerSaysWhatItLendsAgain(t *testing.T) {
 		})
 	}
 }
+
+// A question about one of two connections that are called the same says its id beside the name, also where a plugin lends it.
+func TestAReachQuestionSaysWhichOfTwoConnectionsOfOneName(t *testing.T) {
+	r, _, person := newReach(t)
+	r.hub.shown = map[string]string{"widgets/alpha": "prod", "widgets/beta": "Prod"}
+	r.reach(t, reachAlpha(), ReachNever)
+	r.reach(t, reachAlpha(), ReachChange)
+	asked := person.questions()
+	require.Len(t, asked, 1)
+	require.Equal(t, "Agents may change prod (alpha)", asked[0].Title)
+	require.Contains(t, asked[0].Message, "prod (alpha): Never → Change.")
+
+	r.hub.shown["widgets/beta"] = "stage"
+	require.Equal(t, "prod", r.relay.questionName(t.Context(), "widgets", "alpha"))
+	require.Equal(t, "gone", r.relay.questionName(t.Context(), "widgets", "gone"))
+}

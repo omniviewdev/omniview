@@ -8,6 +8,7 @@ import type { ConnectionsStore } from './store';
 import type { ConnectionBusy, HostConnection } from './types';
 import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './words';
 import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
+import { labelOf } from './labels';
 
 // What a page of a plugin may do to its connections besides opening one (KL4; `ConnectionsHostV1`): start one without opening a page, check one, stop one, remove one, rename one (LH3b), and load them again. Each answers `{ ok: true }` or why not in a
 // sentence, and never rejects; each is the host's call, attributed to the plugin whose handle made it (`connectionsHost.ts` gives the plugin).
@@ -41,7 +42,10 @@ export type ConnectionVerbsDeps = {
   /** The window's list, which holds a connection for a verb while it runs (`store.hold`). */
   readonly store: ConnectionsStore;
   /** The host's own calls. */
-  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'stopInUse' | 'remove' | 'removeInUse' | 'rename' | 'history'>;
+  readonly api: Pick<
+    ConnectionsApi,
+    'check' | 'stop' | 'stopInUse' | 'remove' | 'removeInUse' | 'rename' | 'history'
+  >;
   /** What a stop would reach, asked when the question is made. */
   readonly reach: (plugin: string, key: string) => Reach | Promise<Reach>;
 };
@@ -52,24 +56,42 @@ const OK: ConnectionVerbResultV1 = Object.freeze({ ok: true });
 const CHECK_FAILED = 'The connection could not be checked.';
 const STOP_FAILED = 'The connection did not stop.';
 const REMOVE_FAILED = 'The connection was not removed.';
-const CLEAR_OPTION = { label: 'Also clear its recorded history', detail: 'Deletes everything recorded in its history. This cannot be undone.' } as const;
+const CLEAR_OPTION = {
+  label: 'Also clear its recorded history',
+  detail: 'Deletes everything recorded in its history. This cannot be undone.',
+} as const;
 const RENAME_FAILED = 'The connection was not renamed.';
 
 /** Who a question is about: the connection by its name, its description and where it stands, in the host's words. */
 function subjectOf(entry: HostConnection): ConfirmSubject {
   const { role, word } = faceOf(entry);
-  return { name: entry.name, kind: 'Connection', meta: entry.detail, status: { role, label: word } };
+  return {
+    name: labelOf(entry),
+    kind: 'Connection',
+    meta: entry.detail,
+    status: { role, label: word },
+  };
 }
 
 /** The question of a stop: what it reaches, in the host's words, and a verb that fills the button with the error role, as the design's Tier 1 confirmations do (the mock's K58.2). */
-function disconnectQuestion(entry: HostConnection, { tabs, unsaved, sessions, also }: Reach): Question {
-  const reached = [tabs === 0 ? '' : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'}`, sessions === 0 ? '' : `${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`, ...(also?.split(', ') ?? [])].filter((part) => part !== '');
+function disconnectQuestion(
+  entry: HostConnection,
+  { tabs, unsaved, sessions, also }: Reach,
+): Question {
+  const reached = [
+    tabs === 0 ? '' : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'}`,
+    sessions === 0 ? '' : `${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`,
+    ...(also?.split(', ') ?? []),
+  ].filter((part) => part !== '');
   return {
     title: 'Disconnect',
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.join(', ').replace(/, (?=[^,]*$)/, ' and ')} of ${entry.name} will lose the connection.`,
+    message:
+      reached.length === 0
+        ? `Stops browsing ${labelOf(entry)}.`
+        : `${reached.join(', ').replace(/, (?=[^,]*$)/, ' and ')} of ${labelOf(entry)} will lose the connection.`,
     ...(unsaved === undefined || unsaved === 0 ? {} : { unsaved }),
     confirmLabel: 'Disconnect',
   };
@@ -92,7 +114,12 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
   const questions = createQuestions();
 
   /** Runs `work` while the verb holds the connection, or answers why it cannot be held. The hold goes after the list was read again, whichever way `work` ended. */
-  const holding = async (plugin: string, key: string, busy: Exclude<ConnectionBusy, 'connecting'>, work: () => Promise<ConnectionVerbResultV1>): Promise<ConnectionVerbResultV1> => {
+  const holding = async (
+    plugin: string,
+    key: string,
+    busy: Exclude<ConnectionBusy, 'connecting'>,
+    work: () => Promise<ConnectionVerbResultV1>,
+  ): Promise<ConnectionVerbResultV1> => {
     const held = store.hold(plugin, key, busy);
     if (!held.ok) {
       return { ok: false, reason: held.reason };
@@ -106,43 +133,74 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
   };
 
   /** The operation of a verb that asked first, once the person said yes: the host's call, and what it said if it threw. */
-  const confirmed = async (plugin: string, key: string, busy: 'disconnecting' | 'removing', call: () => Promise<unknown>, fallback: string): Promise<ConnectionVerbResultV1> =>
+  const confirmed = async (
+    plugin: string,
+    key: string,
+    busy: 'disconnecting' | 'removing',
+    call: () => Promise<unknown>,
+    fallback: string,
+  ): Promise<ConnectionVerbResultV1> =>
     holding(plugin, key, busy, async () => {
       try {
         await call();
         return OK;
       } catch (error) {
-        return parseAppError(error).code === 'DECLINED' ? CANCELLED : { ok: false, reason: verbFailure(error, fallback) };
+        return parseAppError(error).code === 'DECLINED'
+          ? CANCELLED
+          : { ok: false, reason: verbFailure(error, fallback) };
       }
     });
 
   /**
    * What runs on the connection is the host's to ask about, and it then asks for the whole verb: a person is never asked twice. `undefined` where nothing runs, and the host asked and did nothing: the window asks its own question.
    */
-  const askedByHost = async (plugin: string, key: string, busy: 'disconnecting' | 'removing', inUse: (plugin: string, key: string) => Promise<boolean>, fallback: string): Promise<ConnectionVerbResultV1 | undefined> => {
+  const askedByHost = async (
+    plugin: string,
+    key: string,
+    busy: 'disconnecting' | 'removing',
+    inUse: (plugin: string, key: string) => Promise<boolean>,
+    fallback: string,
+  ): Promise<ConnectionVerbResultV1 | undefined> => {
     let asked = true;
-    const result = await confirmed(plugin, key, busy, async () => {
-      asked = await inUse(plugin, key);
-    }, fallback);
+    const result = await confirmed(
+      plugin,
+      key,
+      busy,
+      async () => {
+        asked = await inUse(plugin, key);
+      },
+      fallback,
+    );
     return asked ? result : undefined;
   };
 
   /** The connection a verb that asks first is about, or the sentence of why it is not asked at all: it is not listed, or something is being done to it. */
   const askable = (plugin: string, key: string): HostConnection | string => {
-    const entry = store.getSnapshot().connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+    const entry = store
+      .getSnapshot()
+      .connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
     return entry === undefined ? NOT_LISTED : (refusalOf(entry) ?? entry);
   };
 
   return {
     connect: async (plugin, key) => {
       // A connection that moved is connected to only on a person's word: the plugin's Connect asks for it.
-      const asked = store.moves()?.ask(questions, plugin, key);
+      const asked = store.moves()?.ask(
+        questions,
+        store
+          .getSnapshot()
+          .connections.find((entry) => entry.plugin === plugin && entry.key === key),
+      );
       if (asked !== undefined) {
         return asked;
       }
 
       const outcome = await store.connect(plugin, key);
-      return outcome.status === 'connected' ? OK : outcome.cancelled === true ? CANCELLED : { ok: false, reason: outcome.reason };
+      return outcome.status === 'connected'
+        ? OK
+        : outcome.cancelled === true
+          ? CANCELLED
+          : { ok: false, reason: outcome.reason };
     },
     check: async (plugin, key) =>
       holding(plugin, key, 'checking', async () => {
@@ -159,14 +217,21 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         return { ok: false, reason: entry };
       }
 
-      const answered = api.stopInUse === undefined ? undefined : await askedByHost(plugin, key, 'disconnecting', api.stopInUse, STOP_FAILED);
+      const answered =
+        api.stopInUse === undefined
+          ? undefined
+          : await askedByHost(plugin, key, 'disconnecting', api.stopInUse, STOP_FAILED);
       if (answered !== undefined) {
         return answered;
       }
 
       const reached = reach(plugin, key);
       // Only an answer that has to be waited for is: a window alone asks in the same turn.
-      return questions.ask(disconnectQuestion(entry, reached instanceof Promise ? await reached : reached), async () => confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED));
+      return questions.ask(
+        disconnectQuestion(entry, reached instanceof Promise ? await reached : reached),
+        async () =>
+          confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED),
+      );
     },
     remove: async (plugin, key) => {
       const entry = askable(plugin, key);
@@ -174,7 +239,10 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         return { ok: false, reason: entry };
       }
 
-      const answered = api.removeInUse === undefined ? undefined : await askedByHost(plugin, key, 'removing', api.removeInUse, REMOVE_FAILED);
+      const answered =
+        api.removeInUse === undefined
+          ? undefined
+          : await askedByHost(plugin, key, 'removing', api.removeInUse, REMOVE_FAILED);
       if (answered !== undefined) {
         if (answered.ok) {
           dropConnectionDrafts(plugin, key);

@@ -1,5 +1,5 @@
 /* The status lane (ch16 S133; the mock's `.plug-lane`): 80 px at least, 12 px of margin above and below and 12 px inside, whatever it says and in either look, so a state change moves nothing under it. A notice has the 1 px edge and the fill of
-   its tone, and a glyph. The quiet lane (a plugin that runs or is on its way) has the inline fill and muted 12 px words in two lines of 24 px, 4 px apart (the mock's lines are as tall as the link button some of them hold), and no edge or glyph.
+   its tone, and a glyph. The quiet lane (a plugin that runs, is off or is on its way) has the inline fill and muted 12 px words in two lines of 24 px, 4 px apart (the mock's lines are as tall as the link button some of them hold), and no edge or glyph.
    Host composition, so it sits in ov.shell. */
 @layer ov.shell {
   .lane {
@@ -34,7 +34,8 @@
     min-block-size: 86px;
   }
 
-  .lane[data-pl-silent='true'] {
+  .lane[data-pl-silent='true'],
+  .unseen {
     position: absolute;
     overflow: hidden;
     clip-path: inset(50%);

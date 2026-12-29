@@ -35,6 +35,8 @@ const (
 	maxBitmapBytes = 2 << 20
 	// Side is the largest stored side; an SVG fills a Side×Side transparent square.
 	Side = 64
+	// PictureSide is Side of a picture, which is drawn at up to 40 pixels, twice that on a dense screen.
+	PictureSide = 128
 	// A bitmap is decoded only within these dimensions (decompression bombs inflate
 	// a few kilobytes into gigabytes of pixels).
 	maxBitmapSide = 2048
@@ -87,35 +89,36 @@ var bitmaps = [...]bitmap{
 
 // Untrusted turns an image of a stranger, which a person chose or a server sent,
 // into a PNG as normalize does. An SVG is drawn in a process of its own, and so is a large bitmap.
-func Untrusted(ctx context.Context, name string, data []byte) ([]byte, error) {
-	out, err := normalizeWith(name, data, func(svg []byte) ([]byte, error) {
+// side is the largest side of the PNG: Side or PictureSide.
+func Untrusted(ctx context.Context, name string, data []byte, side int) ([]byte, error) {
+	out, err := normalizeWith(name, data, side, func(svg []byte) ([]byte, error) {
 		// What is refused by its form needs no process.
 		if _, err := sanitizeSVG(svg); err != nil {
 			return nil, err
 		}
-		return drawApart(ctx, svg)
+		return drawApart(ctx, svg, side)
 	})
 	if errors.Is(err, errForApart) {
-		return drawApart(ctx, data)
+		return drawApart(ctx, data, side)
 	}
 	return out, err
 }
 
 // normalize turns an image into the stored PNG: decoded, bounded, scaled to at
-// most Side and re-encoded, so no publisher bytes or ancillary chunks survive.
+// most side and re-encoded, so no publisher bytes or ancillary chunks survive.
 // The bytes say the type; the name's extension, when it has one, must agree.
-func normalize(name string, data []byte) ([]byte, error) {
-	return normalizeWith(name, data, rasterizeSVG)
+func normalize(name string, data []byte, side int) ([]byte, error) {
+	return normalizeWith(name, data, side, func(svg []byte) ([]byte, error) { return rasterizeSVG(svg, side) })
 }
 
-func normalizeWith(name string, data []byte, draw func([]byte) ([]byte, error)) ([]byte, error) {
+func normalizeWith(name string, data []byte, side int, draw func([]byte) ([]byte, error)) ([]byte, error) {
 	ext := strings.ToLower(path.Ext(name))
 	for _, kind := range bitmaps {
 		if kind.begins(data) {
 			if ext != "" && !slices.Contains(kind.extensions, ext) {
 				return nil, ErrUnsupported
 			}
-			return normalizeBitmap(kind, data, maxBitmapSide)
+			return normalizeBitmap(kind, data, maxBitmapSide, side)
 		}
 	}
 	if !looksLikeSVG(data) || (ext != "" && ext != ".svg") {
@@ -181,7 +184,7 @@ func looksLikeSVG(data []byte) bool {
 }
 
 //nolint:nonamedreturns // The deferred recover replaces the result of a decoder that panicked.
-func normalizeBitmap(kind bitmap, data []byte, limit int) (out []byte, err error) {
+func normalizeBitmap(kind bitmap, data []byte, limit, side int) (out []byte, err error) {
 	if len(data) > maxBitmapBytes {
 		return nil, ErrTooLarge
 	}
@@ -192,9 +195,9 @@ func normalizeBitmap(kind bitmap, data []byte, limit int) (out []byte, err error
 	if config.Width <= 0 || config.Height <= 0 {
 		return nil, ErrInvalidImage
 	}
-	if side := max(config.Width, config.Height); side > maxApartSide {
+	if longest := max(config.Width, config.Height); longest > maxApartSide {
 		return nil, ErrTooLarge
-	} else if side > limit {
+	} else if longest > limit {
 		return nil, errForApart
 	}
 	// The largest ones take tens of megabytes while they are decoded, so there is one at a time.
@@ -209,28 +212,28 @@ func normalizeBitmap(kind bitmap, data []byte, limit int) (out []byte, err error
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidImage, err)
 	}
+	return encode(shrunk(decoded, side))
+}
+
+// shrunk is decoded with sides of at most side.
+func shrunk(decoded image.Image, side int) *image.NRGBA {
 	bounds := decoded.Bounds()
-	width, height := fit(float64(bounds.Dx()), float64(bounds.Dy()), bounds.Dx() > Side || bounds.Dy() > Side)
+	width, height := bounds.Dx(), bounds.Dy()
+	if longest := max(width, height); longest > side {
+		scale := float64(side) / float64(longest)
+		width, height = max(1, int(math.Round(float64(width)*scale))), max(1, int(math.Round(float64(height)*scale)))
+	}
 	pixels := image.NewNRGBA(image.Rect(0, 0, width, height))
 	if width == bounds.Dx() && height == bounds.Dy() {
 		xdraw.Draw(pixels, pixels.Bounds(), decoded, bounds.Min, xdraw.Src)
 	} else {
 		xdraw.CatmullRom.Scale(pixels, pixels.Bounds(), decoded, bounds, xdraw.Src, nil)
 	}
-	return encode(pixels)
-}
-
-// fit returns the integer size of w×h scaled to fit Side, or unscaled when !shrink.
-func fit(w, h float64, shrink bool) (int, int) {
-	if !shrink {
-		return int(w), int(h)
-	}
-	scale := Side / math.Max(w, h)
-	return max(1, int(math.Round(w*scale))), max(1, int(math.Round(h*scale)))
+	return pixels
 }
 
 //nolint:nonamedreturns // The deferred recover replaces the result of a drawing that panicked.
-func rasterizeSVG(data []byte) (out []byte, err error) {
+func rasterizeSVG(data []byte, side int) (out []byte, err error) {
 	clean, err := sanitizeSVG(data)
 	if err != nil {
 		return nil, err
@@ -251,12 +254,13 @@ func rasterizeSVG(data []byte) (out []byte, err error) {
 		return nil, fmt.Errorf("%w: SVG has no usable viewBox or size", ErrInvalidImage)
 	}
 	// Preserve the aspect ratio and center the drawing in a transparent square.
-	scale := Side / math.Max(box.W, box.H)
-	offsetX, offsetY := (Side-box.W*scale)/2, (Side-box.H*scale)/2 //nolint:mnd // Half the free space on each side centers the drawing.
+	length := float64(side)
+	scale := length / math.Max(box.W, box.H)
+	offsetX, offsetY := (length-box.W*scale)/2, (length-box.H*scale)/2 //nolint:mnd // Half the free space on each side centers the drawing.
 	icon.Transform = rasterx.Identity.Translate(offsetX, offsetY).Scale(scale, scale).Translate(-box.X, -box.Y)
-	canvas := image.NewRGBA(image.Rect(0, 0, Side, Side))
-	scanner := &boundedScanner{Scanner: rasterx.NewScannerGV(Side, Side, canvas, canvas.Bounds()), until: time.Now().Add(maxDrawing), at: fixed.P(0, 0), work: 0}
-	icon.Draw(rasterx.NewDasher(Side, Side, scanner), 1)
+	canvas := image.NewRGBA(image.Rect(0, 0, side, side))
+	scanner := &boundedScanner{Scanner: rasterx.NewScannerGV(side, side, canvas, canvas.Bounds()), until: time.Now().Add(maxDrawing), at: fixed.P(0, 0), work: 0, far: farOutside * side}
+	icon.Draw(rasterx.NewDasher(side, side, scanner), 1)
 	pixels := image.NewNRGBA(canvas.Bounds())
 	xdraw.Draw(pixels, pixels.Bounds(), canvas, canvas.Bounds().Min, xdraw.Src)
 	return encode(pixels)
@@ -269,16 +273,21 @@ type boundedScanner struct {
 	until time.Time
 	at    fixed.Point26_6
 	work  int
+	// far is as far outside of the picture as a point stays.
+	far int
 }
 
+// farOutside is how many sides of the picture that is.
+const farOutside = 16
+
 func (s *boundedScanner) Start(at fixed.Point26_6) {
-	s.at = near(at)
+	s.at = s.near(at)
 	s.Scanner.Start(s.at)
 }
 
 func (s *boundedScanner) Line(to fixed.Point26_6) {
 	const line = 16 // what a line costs beside its rows
-	to = near(to)
+	to = s.near(to)
 	s.work += line + max(to.Y-s.at.Y, s.at.Y-to.Y).Ceil()
 	if s.work > maxDrawingWork {
 		panic("the drawing is too complex") // rasterizeSVG recovers it
@@ -295,9 +304,8 @@ func (s *boundedScanner) Draw() {
 }
 
 // near moves a point that is far outside of the picture nearer to it.
-func near(p fixed.Point26_6) fixed.Point26_6 {
-	const far = 16 * Side
-	inside := func(v fixed.Int26_6) fixed.Int26_6 { return min(max(v, fixed.I(-far)), fixed.I(far)) }
+func (s *boundedScanner) near(p fixed.Point26_6) fixed.Point26_6 {
+	inside := func(v fixed.Int26_6) fixed.Int26_6 { return min(max(v, fixed.I(-s.far)), fixed.I(s.far)) }
 	return fixed.Point26_6{X: inside(p.X), Y: inside(p.Y)}
 }
 

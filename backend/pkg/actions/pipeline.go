@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -34,6 +36,7 @@ type Host interface {
 // Hub owns resource action admission, execution and run observation.
 type Hub struct {
 	host             Host
+	gate             *writegate.Gate
 	runs             *Runs
 	deletions        deleteFlights
 	registry         *Registry
@@ -80,7 +83,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		registry.log = host.Log
 	}
 	return &Hub{
-		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
+		host: host, gate: writegate.New(), runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: registry, recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil},
@@ -88,6 +91,10 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil},
 	}
 }
+
+// WriteGate is the one gate of the host's writes and sessions: the hub asks it, and so does every controller that sends
+// something to a plugin.
+func (h *Hub) WriteGate() *writegate.Gate { return h.gate }
 
 func (h *Hub) Runs() *Runs         { return h.runs }
 func (h *Hub) Registry() *Registry { return h.registry }
@@ -379,9 +386,10 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		observation = &unaryObservation{delivered: sync.Once{}, requestID: request.ID(), recording: recording, observer: observer}
 	}
 	prepared, ok := action.source.Provider.(preparedActioner)
+	var pass writegate.Pass
 	send, answered, admissionErr := ctx, func() {}, ErrCannotRunActions
 	if ok {
-		send, answered, admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, recording, proof)
+		send, answered, pass, admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, recording, proof)
 	}
 	defer answered()
 	if admissionErr != nil {
@@ -390,18 +398,27 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		}
 		return resourcev2.Value{}, false, admissionErr
 	}
-	if observation != nil {
-		stop := context.AfterFunc(ctx, func() {
-			observation.publish(ctx, actionObservationLostEvent(observation.requestID), false, ctx.Err())
-		})
-		defer stop()
-	}
-
-	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
+	unwatch := func() bool { return false }
+	defer func() { unwatch() }()
+	value, dispatched, replyErr := h.callUnary(send, pluginID, action, pass, prepared, func() {
+		markDispatched(recording)
+		if observation != nil {
+			// Only of a call that is made can the end of its context leave open what became of it.
+			unwatch = context.AfterFunc(ctx, func() {
+				observation.publish(ctx, actionObservationLostEvent(observation.requestID), false, ctx.Err())
+			})
+		}
+	})
+	reached := true
 	if again, moved := h.toSendAgain(send, pluginID, action, replyErr); moved {
 		action = again
 		send = catalogContext(send, action.Request.Route, action.observation.key.stamp.Revision)
-		value, dispatched, replyErr = h.callUnary(send, pluginID, action, prepared, func() {})
+		// The first call was made, whatever becomes of this one.
+		if pass, replyErr = h.ownPass(send, pluginID, action); replyErr == nil {
+			value, reached, replyErr = h.callUnary(send, pluginID, action, pass, prepared, func() {})
+		} else {
+			reached = false
+		}
 	}
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
@@ -413,7 +430,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	if resourcev2.ErrorCode(replyErr) == actionResetRequired {
 		action.Invalidate()
 	}
-	if validationErr := action.validateUnaryReply(ctx, value, replyErr); validationErr != nil {
+	if validationErr := action.validateUnaryReply(ctx, value, replyErr); reached && validationErr != nil {
 		if observation != nil {
 			observation.publish(ctx, unobservedActionEvent(validationErr, observation.requestID), false, validationErr)
 		}
@@ -436,12 +453,13 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	return value, true, nil
 }
 
-// commitUnaryDispatch passes the last gates before the one call to the provider. It answers the context the call is made under, and what is called once it
-// has answered.
+// commitUnaryDispatch passes the last gates before the one call to the provider. It answers the context the call is made under, what is called once it
+// has answered, and the pass of an action on a connection of its own plugin.
 func (h *Hub) commitUnaryDispatch(
 	ctx context.Context, pluginID string, action preparedAction, recording Recording, proof *bulkChildProof,
-) (context.Context, func(), error) {
+) (context.Context, func(), writegate.Pass, error) {
 	send, answered := ctx, func() {}
+	var pass writegate.Pass
 	admissionCtx := ctx
 	if proof != nil {
 		// Batch preparation already refreshed the native evidence under a
@@ -449,43 +467,88 @@ func (h *Hub) commitUnaryDispatch(
 		admissionCtx = action.Context
 	}
 	if err := h.validateActionDispatch(admissionCtx, pluginID, action, false); err != nil {
-		return send, answered, err
+		return send, answered, pass, err
 	}
-	if err := keepWrite(ctx, action); err != nil {
-		return send, answered, err
+	// Before the write is kept: a caller that gave up while the gate was asked sends nothing. Nothing below waits.
+	pass, err := h.ownPass(ctx, pluginID, action)
+	if err != nil {
+		return send, answered, pass, err
+	}
+	if err = keepWrite(ctx, action); err != nil {
+		return send, answered, pass, err
 	}
 	// Before the commit: a write that an end refuses here was not sent, and is recorded so.
 	if action.writes() {
 		descriptor := action.Request.ExpectedDescriptor
-		var err error
 		if send, answered, err = h.AwaitWrite(ctx, pluginID, descriptor.ConnectionOwner, descriptor.Label, recording); err != nil {
-			return send, answered, err
+			return send, answered, pass, err
 		}
 	}
-	if err := action.consent.commit(); err != nil {
-		return send, answered, err
+	if err = action.consent.commit(); err != nil {
+		return send, answered, pass, err
 	}
 	if proof != nil {
-		return send, answered, proof.consume(ctx, admissionCtx, action.Request)
+		return send, answered, pass, proof.consume(ctx, admissionCtx, action.Request)
 	}
-	return send, answered, nil
+	return send, answered, pass, nil
+}
+
+// ownPass asks the gate for one send of an action on a connection of its own plugin. An action that borrows its connection has no pass yet: its own is
+// asked for once its grant is made ([Hub.callGranted]).
+func (h *Hub) ownPass(ctx context.Context, pluginID string, a preparedAction) (writegate.Pass, error) {
+	if borrows(a.Request.ExpectedDescriptor) {
+		return writegate.Pass{}, nil
+	}
+	return h.mayDispatch(ctx, pluginID, a)
 }
 
 // callUnary is the one call to the provider. onDispatch runs as the call is about to reach it. It answers whether the call was made:
-// an action that borrows a connection takes the narrow path of callDelegated, which can refuse before the provider is called.
-func (h *Hub) callUnary(ctx context.Context, pluginID string, a preparedAction, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
+// an action that borrows a connection takes the narrow path of callDelegated, which can refuse. pass is of any other ([Hub.ownPass]).
+func (h *Hub) callUnary(ctx context.Context, pluginID string, a preparedAction, pass writegate.Pass, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
 	if !borrows(a.Request.ExpectedDescriptor) {
 		onDispatch()
-		value, err := a.callUnary(ctx, prepared)
+		value, err := a.callUnary(ctx, pluginID, pass, prepared)
 		return value, true, err
 	}
 	return h.callDelegated(ctx, pluginID, a, prepared, onDispatch)
 }
 
-func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner) (_ resourcev2.Value, retErr error) {
+func (a preparedAction) callUnary(ctx context.Context, pluginID string, pass writegate.Pass, prepared preparedActioner) (_ resourcev2.Value, retErr error) {
 	ctx, span := startActionStage(ctx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
+	return a.send(ctx, pluginID, pass, prepared)
+}
+
+// mayDispatch asks the gate for one send of the action, right before it. A dry run and a cached read send nothing that it guards, and do not ask.
+func (h *Hub) mayDispatch(ctx context.Context, pluginID string, a preparedAction) (writegate.Pass, error) {
+	effect := writegate.Write
+	switch a.Request.ExpectedDescriptor.Effect {
+	case sdkaction.EffectRead, sdkaction.EffectOpenUI:
+		effect = writegate.Read
+	case sdkaction.EffectWrite, sdkaction.EffectDestructive:
+	}
+	return h.gate.Ask(ctx, a.connectionOwner(pluginID), a.Request.Route.Connection, effect)
+}
+
+// connectionOwner is the plugin whose connection the action is on: another than the one that runs it, for a borrowed connection.
+func (a preparedAction) connectionOwner(pluginID string) string {
+	return cmp.Or(a.Request.ExpectedDescriptor.ConnectionOwner, pluginID)
+}
+
+// send hands the action to the plugin.
+func (a preparedAction) send(ctx context.Context, pluginID string, pass writegate.Pass, prepared preparedActioner) (resourcev2.Value, error) {
+	if err := pass.Take(a.connectionOwner(pluginID), a.Request.Route.Connection); err != nil {
+		return resourcev2.Value{}, err
+	}
 	return prepared.ActionPrepared(ctx, handedRequest(a.Request), a.Type)
+}
+
+// sendStream hands a streaming action to the plugin.
+func (a preparedAction) sendStream(ctx context.Context, pluginID string, pass writegate.Pass, dispatch preparedStreamingActioner, events chan<- actionStreamEvent) error {
+	if err := pass.Take(a.connectionOwner(pluginID), a.Request.Route.Connection); err != nil {
+		return err
+	}
+	return dispatch.StreamActionPrepared(ctx, handedRequest(a.Request), a.Type, events)
 }
 
 func (a preparedAction) validateUnaryReply(ctx context.Context, value resourcev2.Value, replyErr error) error {
@@ -593,7 +656,7 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 func failedActionEvent(err error, requestID string) ActionEventDTO {
 	app := apperror.ForResource(err, requestID)
 	app.Err = nil
-	return ActionEventDTO{Type: sdkaction.EventError, Data: nil, Error: app, Activity: nil}
+	return ActionEventDTO{Type: sdkaction.EventError, Data: nil, Error: app, Activity: nil, Run: nil, refused: false, wroteNothing: false, notSent: apperror.IsNotSent(err)}
 }
 
 func failedActionSnapshot(err error, requestID string) ActionSnapshot {

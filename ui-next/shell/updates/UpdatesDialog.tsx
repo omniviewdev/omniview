@@ -1,19 +1,33 @@
-import { Button, FormActions, Notice, ProgressBar, Sheet, Text, TextInput } from '@omniviewdev/kit';
+import {
+  Button,
+  FormActions,
+  Notice,
+  ProgressBar,
+  Sheet,
+  Text,
+  TextInput,
+  ValueChange,
+} from '@omniviewdev/kit';
 import {
   lazy,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type ComponentProps,
+  type ReactNode,
 } from 'react';
+import { BeforeUpdate, holdsBack } from '../whats-new/BeforeUpdate';
+import { NewsBoundary } from '../whats-new/NewsBoundary';
 import { copyToClipboard } from '../panel/logs/clipboard';
 import { packageSize } from '../plugins-page/ReleasePanels';
 import type PluginSectionView from './PluginSection';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
 import type { PluginUpdate, UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
+import { useNotes } from './useNotes';
 import {
   bytesOf,
   channelName,
@@ -186,21 +200,70 @@ function footerOf(
   }
 }
 
+type Height = {
+  readonly last: () => number | undefined;
+  readonly keep: (height: number | undefined) => void;
+};
+
+function rememberHeight(): Height {
+  let height: number | undefined;
+  return {
+    last: () => height,
+    keep: (next) => {
+      height = next;
+    },
+  };
+}
+
 function Found({
   updates,
   status,
+  progress,
   disabled,
+  height,
 }: {
   readonly updates: Updates;
   readonly status: UpdateStatus;
+  /** How far the work on it is. Its place is there from the start, above what can be long. */
+  readonly progress: ReactNode;
   readonly disabled: string | undefined;
+  /** How high what the update brings was, kept for the version that takes the place of this one while the dialog is open. */
+  readonly height: Height;
 }) {
   const [all, setAll] = useState(false);
+  // The button that asked for all of them is gone: the focus goes to what it brought.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (all) {
+      list.current?.focus();
+    }
+  }, [all]);
   const seen = status.changes.filter((change) => !UNSEEN.test(change.subject));
   const shown = all
     ? status.changes
     : (seen.length === 0 ? status.changes : seen).slice(0, CHANGES_SHOWN);
   const published = publishedDay(status);
+  const read = useNotes(updates, status);
+  const [broken, setBroken] = useState(false);
+  const notes = broken ? undefined : read;
+  // The room of notes that were still on their way when this was drawn. It stays as it is when they come, and when there are none: nothing moves under the pointer.
+  const [room] = useState(height.last);
+  const [held] = useState(read === 'reading' || room !== undefined);
+  const news = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!all) {
+      height.keep(news.current?.offsetHeight);
+    }
+  });
+  // The button that shows what the list leaves out, or "" where it holds everything.
+  const hidden =
+    notes === undefined
+      ? shown.length === status.changes.length
+        ? ''
+        : `Show all ${status.changes.length}`
+      : notes !== 'reading' && holdsBack(notes, status.version, status.availableVersion)
+        ? 'All changes'
+        : '';
   const link = (label: string, url: string) =>
     url === '' ? null : (
       <Button
@@ -217,7 +280,9 @@ function Found({
     );
   return (
     <>
-      <Text as="p" variant="title">{`${status.version} → ${status.availableVersion}`}</Text>
+      <Text as="p" variant="title">
+        <ValueChange from={status.version} to={status.availableVersion} />
+      </Text>
       <Text tone="muted">
         {[
           `${channelName(status.switchTarget || status.channel)} channel`,
@@ -227,23 +292,58 @@ function Found({
           .filter(Boolean)
           .join(' · ')}
       </Text>
-      {status.changes.length === 0 ? null : (
-        <section className={styles.news} aria-label="What’s new">
+      <div className={styles.progress}>{progress}</div>
+      {notes === undefined && status.changes.length === 0 && !held ? null : notes !== undefined ? (
+        <section
+          ref={news}
+          className={styles.news}
+          data-held={held && !all ? '' : undefined}
+          style={{ '--_room': room === undefined ? undefined : `${room}px` }}
+          aria-label="What’s new"
+        >
+          <NewsBoundary
+            onFail={() => {
+              setBroken(true);
+            }}
+          >
+            <BeforeUpdate
+              releases={notes}
+              from={status.version}
+              to={status.availableVersion}
+              all={all}
+            />
+          </NewsBoundary>
+        </section>
+      ) : (
+        <section
+          ref={news}
+          className={styles.news}
+          data-held={held && !all ? '' : undefined}
+          style={{ '--_room': room === undefined ? undefined : `${room}px` }}
+          aria-label="What’s new"
+        >
           <Text as="h3" variant="title">
             What’s new
           </Text>
-          <ul className={styles.changes}>
-            {shown.map((change) => (
-              <li key={change.sha}>{change.subject}</li>
-            ))}
-          </ul>
+          {shown.length === 0 ? (
+            <Text tone="muted">No release notes yet.</Text>
+          ) : (
+            <ul ref={list} className={styles.changes} tabIndex={-1}>
+              {shown.map((change) => (
+                <li key={change.sha}>{change.subject}</li>
+              ))}
+            </ul>
+          )}
           {status.changesPartial ? (
             <Text tone="muted">Older changes are on the compare page.</Text>
           ) : null}
         </section>
       )}
       <div className={styles.links}>
-        {shown.length === status.changes.length ? null : (
+        {link('Compare on GitHub', status.compareUrl)}
+        {link('Release notes', status.releaseUrl)}
+        {/* Last: it comes with the notes, and nothing beside it moves. */}
+        {hidden === '' || all ? null : (
           <Button
             size="row"
             variant="secondary"
@@ -251,10 +351,10 @@ function Found({
             onClick={() => {
               setAll(true);
             }}
-          >{`Show all ${status.changes.length}`}</Button>
+          >
+            {hidden}
+          </Button>
         )}
-        {link('Compare on GitHub', status.compareUrl)}
-        {link('Release notes', status.releaseUrl)}
       </div>
     </>
   );
@@ -314,6 +414,7 @@ function AppUpdate({
 }) {
   const { status, checking, progress, error } = snapshot;
   const [copied, setCopied] = useState('');
+  const [height] = useState(rememberHeight);
   if (status === undefined) {
     return error === '' ? (
       <ProgressBar label="Reading the update status" value="indeterminate" />
@@ -328,11 +429,26 @@ function AppUpdate({
   const failure = error === '' ? status.error : error;
   const found =
     status.availableVersion !== '' &&
-    ['available', 'downloading', 'verifying', 'installing', 'ready', 'error'].includes(state);
+    ['checking', 'available', 'downloading', 'verifying', 'installing', 'ready', 'error'].includes(
+      state,
+    );
   const percent = percentOf(progress);
   const downloaded = [bytesOf(progress), percent === 'indeterminate' ? undefined : `${percent}%`]
     .filter(Boolean)
     .join(' · ');
+  const working =
+    state === 'checking' || (checking && !BUSY_STATES.has(state)) ? (
+      <ProgressBar label="Checking for updates" value="indeterminate" />
+    ) : state === 'downloading' ? (
+      <>
+        <ProgressBar label="Downloading the update" value={percent} valueText={bytesOf(progress)} />
+        {downloaded === '' ? null : <Text tone="muted">{downloaded}</Text>}
+      </>
+    ) : state === 'verifying' ? (
+      <ProgressBar label="Verifying the download" value="indeterminate" />
+    ) : state === 'installing' ? (
+      <ProgressBar label="Preparing the update" value="indeterminate" />
+    ) : null;
   const brew =
     status.installation.manager === 'homebrew' && status.installation.package !== ''
       ? `brew upgrade --cask omniviewdev/tap/${status.installation.package}`
@@ -340,32 +456,23 @@ function AppUpdate({
   return (
     <div className={styles.app}>
       {found ? (
-        <Found updates={updates} status={status} disabled={disabled} />
+        <Found
+          key={status.availableVersion}
+          updates={updates}
+          status={status}
+          progress={working}
+          disabled={disabled}
+          height={height}
+        />
       ) : (
-        <Text
-          as="p"
-          variant="title"
-        >{`Omniview ${status.version} · ${channelName(status.channel)}`}</Text>
-      )}
-      {state === 'checking' || (checking && !BUSY_STATES.has(state)) ? (
-        <ProgressBar label="Checking for updates" value="indeterminate" />
-      ) : null}
-      {state === 'downloading' ? (
         <>
-          <ProgressBar
-            label="Downloading the update"
-            value={percentOf(progress)}
-            valueText={bytesOf(progress)}
-          />
-          {downloaded === '' ? null : <Text tone="muted">{downloaded}</Text>}
+          <Text
+            as="p"
+            variant="title"
+          >{`Omniview ${status.version} · ${channelName(status.channel)}`}</Text>
+          {working}
         </>
-      ) : null}
-      {state === 'verifying' ? (
-        <ProgressBar label="Verifying the download" value="indeterminate" />
-      ) : null}
-      {state === 'installing' ? (
-        <ProgressBar label="Preparing the update" value="indeterminate" />
-      ) : null}
+      )}
       {failure === '' ? null : (
         <Notice tone={state === 'ready' ? 'warning' : 'error'} live="alert">
           {failure}
@@ -445,13 +552,20 @@ export function UpdatesDialog({
     if (dialog && !dialog.contains(document.activeElement)) {
       dialog.querySelector<HTMLElement>('[data-ov-part="cancel"]')?.focus();
     }
-  }, [snapshot.status?.state, restart.phase, snapshot.plugins.available.length, snapshot.updating]);
+  }, [
+    snapshot.status?.state,
+    snapshot.status?.availableVersion,
+    restart.phase,
+    snapshot.plugins.available.length,
+    snapshot.updating,
+  ]);
   return (
     <Sheet
       title={UPDATES_TITLE}
       icon="download"
       onClose={updates.close}
       closeDisabledReason={disabled}
+      holdTop
       data-updates-part="dialog"
       footer={<FormActions {...footer} />}
     >

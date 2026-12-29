@@ -1252,9 +1252,10 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     });
   });
 
-  it('does not bring back the tab of a terminal that was closed while it was looked for, and attaches nothing for it', async () => {
-    const [a, b] = [keyedFeed(), keyedFeed()];
-    const open = vi.fn(() => b);
+  /** A reloaded window where the person closes the tab of `term-b` while the host is asked, which then lists both. */
+  async function closedWhileSought(busy: TerminalBusy) {
+    const [a, b] = [keyedFeed(), keyedFeed({ busy: async () => Promise.resolve(busy) })];
+    const close = vi.spyOn(b, 'close');
     let answer: (targets: readonly TerminalTarget[]) => void = () => undefined;
     const r = reloaded(
       {
@@ -1267,15 +1268,35 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     );
     const stop = r.terminals.attach();
     r.store.closeSession('term-b');
-
-    answer([found('term-a', a), { ...found('term-b', b), open }]);
+    answer([found('term-a', a), found('term-b', b)]);
     await turns();
+    return { ...r, close, stop, tabs: () => Object.keys(r.store.getSnapshot().sessions) };
+  }
 
-    expect(Object.keys(r.store.getSnapshot().sessions)).toEqual(['term-a']);
-    expect(open).not.toHaveBeenCalled();
-    expect(r.terminals.sessions.feedOf('term-a')).toBe(a);
-    stop();
+  it('ends a terminal at once, with no tab, where nothing runs in one whose tab was closed while it was looked for', async () => {
+    const r = await closedWhileSought({ state: 'idle' });
+
+    expect(r.tabs()).toEqual(['term-a']);
+    expect(r.close).toHaveBeenCalledTimes(1);
+    r.stop();
   });
+
+  it.each<[string, TerminalBusy]>([
+    ['something runs in', { state: 'busy', cause: 'command' }],
+    ['the host cannot tell what runs in', { state: 'unknown' }],
+  ])(
+    'brings the tab back with the question, and ends nothing, where %s a terminal whose tab was closed while it was looked for',
+    async (_name, busy) => {
+      const r = await closedWhileSought(busy);
+
+      expect(r.tabs()).toEqual(['term-a', 'term-b']);
+      await vi.waitFor(() => {
+        expect(r.terminals.modal.open()).toBe(true);
+      });
+      expect(r.close).not.toHaveBeenCalled();
+      r.stop();
+    },
+  );
 
   it('asks the host for its terminals once, when the window attaches and not before, and gives each the saved tab of its id', async () => {
     const [a, b] = [keyedFeed(), keyedFeed()];

@@ -60,6 +60,8 @@ export function fakeHost(initial: Record<string, unknown> = wireStatus()) {
     listChannels: vi.fn<UpdateClient['listChannels']>(async () => held.channels),
     switchChannel: vi.fn<UpdateClient['switchChannel']>(async () => undefined),
     showUpdates: vi.fn<UpdateClient['showUpdates']>(async () => undefined),
+    // No notes, as for every release before there were any.
+    releaseNotes: vi.fn<UpdateClient['releaseNotes']>(async () => '[]'),
     pluginUpdates: vi.fn<UpdateClient['pluginUpdates']>(async () => held.plugins),
     openURL: vi.fn<UpdateClient['openURL']>(async () => undefined),
     install: vi.fn<UpdateClient['install']>(async () => undefined),

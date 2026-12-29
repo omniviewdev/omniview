@@ -1,14 +1,28 @@
 import { dispositionOf, type Contributions, type TabsStore } from '../../../shell';
 import type { NoticesStore } from '../../../shell/core/notices';
-import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../../shell/panel/activity';
+import type {
+  ActivityFeed,
+  ActivityRecordLike,
+  SourceResolver,
+} from '../../../shell/panel/activity';
 import { HOST_SOURCE } from '../../../shell/panel/activity';
 import type { ToolBadges } from '../../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
-import { OPERATIONS_TOOL_ID, type AnotherQuestion, type CancelFailure, type Operations } from '../../../shell/panel/operations';
+import {
+  OPERATIONS_TOOL_ID,
+  type AnotherQuestion,
+  type CancelFailure,
+  type Operations,
+} from '../../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Fixes } from '../../../shell/panel/problems';
 import type { HostProblems } from '../problems/store';
 import type { WindowActionHost } from '../actions/host';
-import { problemProposal, projectProblemFixes, sameProblemProposal, type ProblemProposal } from '../actions/project/problems';
+import {
+  problemProposal,
+  projectProblemFixes,
+  sameProblemProposal,
+  type ProblemProposal,
+} from '../actions/project/problems';
 import { triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
@@ -35,7 +49,11 @@ import type { PluginEntry } from '../../loader/pluginStore';
 /** The name of a plugin the window shows: its contribution's name once it is ready, else the name its manifest gives it, else its id (an installed plugin the window has not been told of). */
 function nameOf(plugins: PluginSource, id: string): string {
   const entry = plugins.getSnapshot().find((candidate) => candidate.id === id);
-  return entry === undefined ? (plugins.nameOf?.(id) ?? id) : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
+  return entry === undefined
+    ? (plugins.nameOf?.(id) ?? id)
+    : entry.phase === 'ready'
+      ? entry.contribution.plugin.name
+      : entry.name;
 }
 
 /** The host's own work is `Omniview`: a record that names no plugin. */
@@ -67,12 +85,18 @@ function indexConnections(list: readonly HostConnection[]): ConnectionNames {
  * was renamed) is the next answer. The connection store's list is the same array until something in it changes, so the names are indexed when the list is another one and not before: a lookup costs one step however many connections
  * the window has and however many rows ask (a hundred alerts over five thousand connections would otherwise read about a million of them every time the alerts are made again, which is every tick of every task).
  */
-export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsStore, 'getSnapshot'> | undefined): SourceResolver {
+export function resolverOf(
+  plugins: PluginSource,
+  connections: Pick<ConnectionsStore, 'getSnapshot'> | undefined,
+): SourceResolver {
   // The list that the index was made from, and the index.
   let listed: readonly HostConnection[] | undefined;
   let names: ConnectionNames = new Map();
   return {
-    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins, id) }),
+    plugin: (id) =>
+      id === undefined || id === ''
+        ? { id: HOST_SOURCE, name: HOST_NAME }
+        : { id, name: nameOf(plugins, id) },
     opens: (id) => plugins.getSnapshot().some((entry) => entry.id === id),
     connection: (plugin, key) => {
       if (connections === undefined) {
@@ -87,7 +111,8 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
 
       return names.get(plugin)?.get(key);
     },
-    shows: (plugin, connection, address) => resourceRoute(plugins, { plugin, connection, reference: { address } }) !== undefined,
+    shows: (plugin, connection, address) =>
+      resourceRoute(plugins, { plugin, connection, reference: { address } }) !== undefined,
   };
 }
 
@@ -96,9 +121,13 @@ export type PanelToolsDeps = {
   /** Absent: the window has no connection data, and names none. */
   readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> | undefined;
   /** Absent: the window has no extension authority, and no extension is ever a problem. */
-  readonly extensions?: Pick<ExtensionAuthority, 'refusals' | 'sourceName' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
+  readonly extensions?:
+    | Pick<ExtensionAuthority, 'refusals' | 'sourceName' | 'subscribeCatalogue' | 'diagnostics'>
+    | undefined;
   /** The one action host of this window. */
-  readonly actions?: Pick<WindowActionHost, 'store' | 'runner' | 'connectionReady' | 'subscribe'> | undefined;
+  readonly actions?:
+    | Pick<WindowActionHost, 'store' | 'runner' | 'connectionReady' | 'subscribe'>
+    | undefined;
   readonly problemActionOwners?: ProblemActionOwners | undefined;
   readonly feed: ActivityFeed;
   readonly problems: Pick<HostProblems, 'attach' | 'publish' | 'fixes' | 'renamed'>;
@@ -119,7 +148,10 @@ export type ProblemActionOwners = {
 
 /** Preserve scalar load evidence across reattachments without keeping unloaded contributions alive. */
 export function createProblemActionOwners(): ProblemActionOwners {
-  const loads = new WeakMap<Record<string, unknown>, { readonly generation: string | undefined; readonly token: symbol }>();
+  const loads = new WeakMap<
+    Record<string, unknown>,
+    { readonly generation: string | undefined; readonly token: symbol }
+  >();
   return {
     sightings: new Map(),
     loadOf: (entry) => {
@@ -152,7 +184,11 @@ const UNOBSERVED_ALERT = 'Activity is unavailable.';
 const UNOBSERVED_ROUTE = 'The alert’s connection is not ready.';
 const UNKNOWN_INSTANCE = 'This alert does not identify the current resource instance.';
 
-function problemActions({ store, runner, connectionReady }: NonNullable<PanelToolsDeps['actions']>, { plugins, feed }: ProblemActionDeps, { sightings, loadOf }: ProblemActionOwners) {
+function problemActions(
+  { store, runner, connectionReady }: NonNullable<PanelToolsDeps['actions']>,
+  { plugins, feed }: ProblemActionDeps,
+  { sightings, loadOf }: ProblemActionOwners,
+) {
   let live: ReadonlyMap<string, LiveProposal> | undefined;
   const releases = new Map<string, () => void>();
   const parsed = new WeakMap<ActivityRecordLike, ProblemProposal | null>();
@@ -188,18 +224,30 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
         continue;
       }
 
-      const { target: { pluginID, route, reference } } = proposal;
+      const {
+        target: { pluginID, route, reference },
+      } = proposal;
       const { occurrences } = record.alert;
       const load = loadOf(ownerOf(pluginID));
       let sighting = sightings.get(record.id);
       // The activity service supplies proposals only while their native reporter is live.
       // Bind those proposals to the first ready UI load, including when the feed arrives before inventory.
-      if (observable && (sighting === undefined || sighting.occurrences < occurrences ||
-          (sighting.occurrences === occurrences && sighting.load === undefined && load !== undefined))) {
+      if (
+        observable &&
+        (sighting === undefined ||
+          sighting.occurrences < occurrences ||
+          (sighting.occurrences === occurrences &&
+            sighting.load === undefined &&
+            load !== undefined))
+      ) {
         sighting = { occurrences, load };
         sightings.set(record.id, sighting);
         seen?.add(record.id);
-      } else if (sighting?.occurrences === occurrences && typeof sighting.load === 'symbol' && sighting.load !== load) {
+      } else if (
+        sighting?.occurrences === occurrences &&
+        typeof sighting.load === 'symbol' &&
+        sighting.load !== load
+      ) {
         // Seeing the bound load end is irreversible for this occurrence.
         sighting = { occurrences, load: null };
         sightings.set(record.id, sighting);
@@ -222,13 +270,26 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
       }
 
       const proposer = sighting?.occurrences === occurrences ? sighting.load : undefined;
-      const reason = !observable ? UNOBSERVED_ALERT : proposer !== load ? STALE_ALERT :
-        !routeReady ? UNOBSERVED_ROUTE : reference.incarnation === undefined ? UNKNOWN_INSTANCE : undefined;
+      const reason = !observable
+        ? UNOBSERVED_ALERT
+        : proposer !== load
+          ? STALE_ALERT
+          : !routeReady
+            ? UNOBSERVED_ROUTE
+            : reference.incarnation === undefined
+              ? UNKNOWN_INSTANCE
+              : undefined;
       const previous = live?.get(record.id);
       next ??= new Map();
-      next.set(record.id, previous?.occurrences === occurrences && previous.load === load &&
-        previous.disabledReason === reason && (previous.proposal === proposal || sameProblemProposal(previous.proposal, proposal))
-        ? previous : { occurrences, proposal, load, disabledReason: reason });
+      next.set(
+        record.id,
+        previous?.occurrences === occurrences &&
+          previous.load === load &&
+          previous.disabledReason === reason &&
+          (previous.proposal === proposal || sameProblemProposal(previous.proposal, proposal))
+          ? previous
+          : { occurrences, proposal, load, disabledReason: reason },
+      );
     }
 
     live = next;
@@ -268,51 +329,68 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
     }
 
     const items = projectProblemFixes(held.proposal, store.items(held.proposal.target));
-    if (previous?.items.length === items.length && previous.items.every((item, index) =>
-      item.descriptor === items[index].descriptor && store.current(item))) {
+    if (
+      previous?.items.length === items.length &&
+      previous.items.every(
+        (item, index) => item.descriptor === items[index].descriptor && store.current(item),
+      )
+    ) {
       previous.version = version;
       return previous.fixes;
     }
 
-    const fixes = items.length === 0 ? undefined : items.map((item) => {
-      const disabledReason = held.disabledReason ?? item.disabledReason;
-      const current = (): boolean => {
-        if (disabledReason !== undefined || live?.get(id) !== held ||
-            feed.getError() !== undefined || !store.current(item)) {
-          return false;
-        }
+    const fixes =
+      items.length === 0
+        ? undefined
+        : items.map((item) => {
+            const disabledReason = held.disabledReason ?? item.disabledReason;
+            const current = (): boolean => {
+              if (
+                disabledReason !== undefined ||
+                live?.get(id) !== held ||
+                feed.getError() !== undefined ||
+                !store.current(item)
+              ) {
+                return false;
+              }
 
-        const { pluginID, route } = held.proposal.target;
-        if (loadOf(ownerOf(pluginID)) !== held.load || !connectionReady(pluginID, route.connection)) {
-          return false;
-        }
+              const { pluginID, route } = held.proposal.target;
+              if (
+                loadOf(ownerOf(pluginID)) !== held.load ||
+                !connectionReady(pluginID, route.connection)
+              ) {
+                return false;
+              }
 
-        const record = feed.getSnapshot().find((entry) => entry.id === id);
-        const proposal = record?.alert?.occurrences === held.occurrences ? problemProposal(record) : undefined;
-        return proposal !== undefined && sameProblemProposal(held.proposal, proposal);
-      };
+              const record = feed.getSnapshot().find((entry) => entry.id === id);
+              const proposal =
+                record?.alert?.occurrences === held.occurrences
+                  ? problemProposal(record)
+                  : undefined;
+              return proposal !== undefined && sameProblemProposal(held.proposal, proposal);
+            };
 
-      return {
-        label: item.descriptor.label,
-        disabledReason,
-        destructive: item.descriptor.effect === 'destructive',
-        run: () => {
-          if (!current()) {
-            return;
-          }
+            return {
+              label: item.descriptor.label,
+              disabledReason,
+              destructive: item.descriptor.effect === 'destructive',
+              run: () => {
+                if (!current()) {
+                  return;
+                }
 
-          triggerAction(runner, item, {
-            current,
-            watch: (changed) => {
-              running.add(changed);
-              return () => {
-                running.delete(changed); 
-              };
-            },
+                triggerAction(runner, item, {
+                  current,
+                  watch: (changed) => {
+                    running.add(changed);
+                    return () => {
+                      running.delete(changed);
+                    };
+                  },
+                });
+              },
+            };
           });
-        },
-      };
-    });
     held.catalog = { version, items, fixes };
     return fixes;
   }
@@ -337,8 +415,21 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
 }
 
 /** Keeps both tools current without polling. Detaching releases all retained catalogs. */
-export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, actions, problemActionOwners = createProblemActionOwners() }: PanelToolsDeps): () => void {
-  const fixes = actions === undefined ? undefined : problemActions(actions, { plugins, feed }, problemActionOwners);
+export function attachPanelTools({
+  plugins,
+  connections,
+  feed,
+  problems,
+  operations,
+  resolve,
+  extensions,
+  actions,
+  problemActionOwners = createProblemActionOwners(),
+}: PanelToolsDeps): () => void {
+  const fixes =
+    actions === undefined
+      ? undefined
+      : problemActions(actions, { plugins, feed }, problemActionOwners);
   let syncingAlerts = false;
   let stopped: ReturnType<typeof pluginConditions> = [];
   const syncPlugins = (): void => {
@@ -376,7 +467,16 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
   };
 
   const syncExtensions = (): void => {
-    problems.publish('extensions', extensions === undefined ? [] : extensionConditions(extensions.refusals(), extensions.diagnostics.getSnapshot(), (id) => extensions.sourceName(id) ?? resolve.plugin(id).name));
+    problems.publish(
+      'extensions',
+      extensions === undefined
+        ? []
+        : extensionConditions(
+            extensions.refusals(),
+            extensions.diagnostics.getSnapshot(),
+            (id) => extensions.sourceName(id) ?? resolve.plugin(id).name,
+          ),
+    );
   };
 
   // A plugin's name or a connection's changed: every row that names one is made again.
@@ -420,7 +520,10 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
  * What the tool tabs carry: the Problems tab how many are open, the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
  * identity while it says the same, and a tab is told whenever either model changes and renders when its own badge did.
  */
-export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe'>, operations: Operations): ToolBadges {
+export function badgesOf(
+  problems: Pick<HostProblems, 'getSnapshot' | 'subscribe'>,
+  operations: Operations,
+): ToolBadges {
   return {
     subscribe: (listener) => {
       const stopProblems = problems.subscribe(listener);
@@ -430,7 +533,12 @@ export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe
         stopOperations();
       };
     },
-    of: (tool) => (tool === PROBLEMS_TOOL_ID ? problems.getSnapshot().badge : tool === OPERATIONS_TOOL_ID ? operations.getSnapshot().badge : undefined),
+    of: (tool) =>
+      tool === PROBLEMS_TOOL_ID
+        ? problems.getSnapshot().badge
+        : tool === OPERATIONS_TOOL_ID
+          ? operations.getSnapshot().badge
+          : undefined,
   };
 }
 
@@ -440,7 +548,10 @@ export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe
  * nothing to stop, and nothing is said: its row says how it ended. The words are the host's own: nothing
  * of the error's text is drawn (the host's refusals are plain Go errors whose text holds what the producer wrote).
  */
-export function cancelFailed(store: NoticesStore, { title, error, running, retry }: CancelFailure): void {
+export function cancelFailed(
+  store: NoticesStore,
+  { title, error, running, retry }: CancelFailure,
+): void {
   if (!running) {
     return;
   }
@@ -456,16 +567,31 @@ export function cancelFailed(store: NoticesStore, { title, error, running, retry
 }
 
 /** Says that the question of an operation could not be brought to the front. */
-export function questionNotShown(store: NoticesStore, title: string, another?: AnotherQuestion): void {
+export function questionNotShown(
+  store: NoticesStore,
+  title: string,
+  another?: AnotherQuestion,
+): void {
   if (another !== undefined) {
     store.notify({
-      severity: 'info', title: 'Another question is open', detail: another.title === undefined ? undefined : `“${another.title}”`, initiator: 'user',
-      actions: another.answer === undefined ? [] : [{ id: 'answer', label: 'Answer', primary: true, run: another.answer }],
+      severity: 'info',
+      title: 'Another question is open',
+      detail: another.title === undefined ? undefined : `“${another.title}”`,
+      initiator: 'user',
+      actions:
+        another.answer === undefined
+          ? []
+          : [{ id: 'answer', label: 'Answer', primary: true, run: another.answer }],
     });
     return;
   }
 
-  store.notify({ severity: 'warning', title: `Couldn't show the question of ${title}`, detail: 'It may have been answered.', initiator: 'user' });
+  store.notify({
+    severity: 'warning',
+    title: `Couldn't show the question of ${title}`,
+    detail: 'It may have been answered.',
+    initiator: 'user',
+  });
 }
 
 export type SubjectOpenerDeps = {
@@ -491,18 +617,45 @@ export type SubjectOpenerDeps = {
  * changes). For a plugin the window does not have (uninstalled or turned off while a record of it remained: an alert, a task of its history) it is what the host says of a route it cannot serve (`availability`), asked of the host and written
  * nowhere here. `source` names the tool in the tab model's record of where an open came from.
  */
-export function subjectOpener({ tabs, resourceRoute, contributions, connections, notices, resolve, platform }: SubjectOpenerDeps, source: string): OpenSubject {
+export function subjectOpener(
+  {
+    tabs,
+    resourceRoute,
+    contributions,
+    connections,
+    notices,
+    resolve,
+    platform,
+  }: SubjectOpenerDeps,
+  source: string,
+): OpenSubject {
   /** Tells that what the button named could not be opened, with the sentence it was given when it was given one. */
-  const refused = (subject: Exclude<Subject, { readonly kind: 'host' | 'resource' }>, detail: string | undefined): void => {
-    const name = (subject.kind === 'connection' ? resolve.connection(subject.plugin, subject.connection) : undefined) ?? resolve.plugin(subject.plugin).name;
-    notices.notify({ severity: 'error', title: `Couldn't open ${name}`, detail, initiator: 'user' });
+  const refused = (
+    subject: Exclude<Subject, { readonly kind: 'host' | 'resource' }>,
+    detail: string | undefined,
+  ): void => {
+    const name =
+      (subject.kind === 'connection'
+        ? resolve.connection(subject.plugin, subject.connection)
+        : undefined) ?? resolve.plugin(subject.plugin).name;
+    notices.notify({
+      severity: 'error',
+      title: `Couldn't open ${name}`,
+      detail,
+      initiator: 'user',
+    });
   };
 
   return (subject, event) => {
     const how = dispositionOf(event, { platform });
     if (subject.kind === 'host') {
       // A page of the host is always there to open: the tab model's own rules (smart open, a singleton page shown where it is) decide where.
-      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: subject.params ?? {} } }, { how, source });
+      tabs.open(
+        {
+          route: { plugin: HOST_PLUGIN, contribution: subject.page, params: subject.params ?? {} },
+        },
+        { how, source },
+      );
       return;
     }
 
@@ -510,7 +663,12 @@ export function subjectOpener({ tabs, resourceRoute, contributions, connections,
       const { plugin, connection, address } = subject;
       const route = resourceRoute({ plugin, connection, reference: { address } });
       if (route === undefined) {
-        notices.notify({ severity: 'error', title: `Couldn't open ${address.id}`, detail: 'No page shows this resource.', initiator: 'user' });
+        notices.notify({
+          severity: 'error',
+          title: `Couldn't open ${address.id}`,
+          detail: 'No page shows this resource.',
+          initiator: 'user',
+        });
       } else {
         tabs.open({ route }, { how, source });
       }
@@ -519,19 +677,28 @@ export function subjectOpener({ tabs, resourceRoute, contributions, connections,
     }
 
     if (subject.kind === 'connection') {
-      void connections?.actions.go(subject.plugin, subject.connection, { how, source }).then((result) => {
-        if (!result.ok && !result.cancelled) {
-          refused(subject, result.reason);
-        }
-      });
+      void connections?.actions
+        .go(subject.plugin, subject.connection, { how, source })
+        .then((result) => {
+          if (!result.ok && !result.cancelled && !result.told) {
+            refused(subject, result.reason);
+          }
+        });
       return;
     }
 
     const home = contributions.home?.(subject.plugin);
     if (home === undefined) {
       // The window holds no page of the plugin. The host says why in its own words, the ones it would refuse an open of it with.
-      const verdict = contributions.availability?.({ plugin: subject.plugin, contribution: HOME_PAGE, params: {} });
-      refused(subject, verdict === undefined || verdict.state === 'available' ? undefined : verdict.reason);
+      const verdict = contributions.availability?.({
+        plugin: subject.plugin,
+        contribution: HOME_PAGE,
+        params: {},
+      });
+      refused(
+        subject,
+        verdict === undefined || verdict.state === 'available' ? undefined : verdict.reason,
+      );
       return;
     }
 

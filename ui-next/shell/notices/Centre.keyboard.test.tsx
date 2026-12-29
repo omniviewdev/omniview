@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mountWindow, teardown, type MountedWindow } from './testing';
 
@@ -76,6 +76,17 @@ describe('closing', () => {
     await m.user.click(screen.getByRole('button', { name: 'Inside the page' }));
     expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Inside the page' })).toHaveFocus();
+  });
+
+  it('gives the focus back to the bell after a press on a place that takes none', async () => {
+    const m = mountWindow();
+    await three(m);
+    await m.user.click(bell());
+    await m.user.click(document.body);
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull();
+    await waitFor(() => {
+      expect(bell()).toHaveFocus();
+    });
   });
 
   it("stays open for a press inside it, and the bell's own press closes it once and does not open it again", async () => {

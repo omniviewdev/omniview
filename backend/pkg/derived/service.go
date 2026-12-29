@@ -14,7 +14,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // EventVisuals is the per-window topic of binding changes. The host emits it
@@ -265,8 +264,8 @@ func (s *ResourceVisuals) unwatchLocked(held *visualWindow, key string) {
 	}
 }
 
-// Preview reports what a user rule draft would match and restyle. It changes nothing.
-func (s *ResourceVisuals) Preview(ctx context.Context, draft visuals.Rule) (PreviewResult, error) {
+// Preview reports what a draft matches and how each match would look. It changes nothing.
+func (s *ResourceVisuals) Preview(ctx context.Context, draft PreviewDraft) (PreviewResult, error) {
 	if _, err := s.window(ctx); err != nil {
 		return PreviewResult{}, err
 	}
@@ -284,6 +283,16 @@ func (s *ResourceVisuals) Catalog(ctx context.Context) (CatalogResult, error) {
 // PutAsset stores an uploaded PNG or SVG (base64) and answers its id and URL.
 // The image is decoded, sanitized and re-encoded; a rule then names the id.
 func (s *ResourceVisuals) PutAsset(ctx context.Context, name string, data string) (visualassets.Asset, error) {
+	return s.putImage(ctx, name, data, visualassets.Side)
+}
+
+// PutPicture is PutAsset for a picture that no rule names, of a connection or a type: it is kept at 32, 64 and 128 pixels, and under a
+// name that a release which does not know of it leaves alone.
+func (s *ResourceVisuals) PutPicture(ctx context.Context, name string, data string) (visualassets.Asset, error) {
+	return s.putImage(ctx, name, data, visualassets.PictureSide)
+}
+
+func (s *ResourceVisuals) putImage(ctx context.Context, name string, data string, side int) (visualassets.Asset, error) {
 	if _, err := s.window(ctx); err != nil {
 		return visualassets.Asset{}, err
 	}
@@ -298,8 +307,8 @@ func (s *ResourceVisuals) PutAsset(ctx context.Context, name string, data string
 		return visualassets.Asset{}, resourcev2.NewError("INVALID_REQUEST", "The image data is not base64.")
 	}
 	var asset visualassets.Asset
-	if raw, err = visualassets.Untrusted(ctx, name, raw); err == nil {
-		asset, err = s.assets.Put(ctx, "", raw)
+	if raw, err = visualassets.Untrusted(ctx, name, raw, side); err == nil {
+		asset, err = s.assets.Put(ctx, "", raw, side)
 	}
 	switch {
 	case err == nil:

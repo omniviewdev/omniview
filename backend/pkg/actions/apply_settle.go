@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -146,13 +147,14 @@ const (
 )
 
 // dispatchApply sends the write that was settled. A plugin that answers a conflict wrote nothing: where the object then stands at another revision than
-// the one sent, it moved between the read and the write, and the whole comparison is made again. It says whether a write may have happened.
-func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyWrite, draft resourcev2.Value, review *applyReview) (bool, error) {
+// the one sent, it moved between the read and the write, and the whole comparison is made again. pass is for the first send, and each later one asks
+// the gate again. It says whether a write may have happened.
+func (h *Hub) dispatchApply(pluginID string, pass writegate.Pass, plan ApplyPlan, asked, write applyWrite, draft resourcev2.Value, review *applyReview) (bool, error) {
 	// Nothing else ends a write that no window's call ends.
 	ctx, cancel := context.WithTimeout(plan.Context, ExecutionDeadline)
 	defer cancel()
 	for settled := 0; ; settled++ {
-		_, err := plan.Dispatch(ctx, write.sent)
+		_, err := plan.Dispatch(ctx, pass, write.sent)
 		if refusalClass(err) != applyConflictCode || settled == applyResettles {
 			return true, err
 		}
@@ -169,6 +171,9 @@ func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyW
 		}
 		if h.runs.Blocked(pluginID) {
 			return false, unavailableAction()
+		}
+		if pass, err = h.gate.Ask(ctx, pluginID, write.sent.Route.Connection, writegate.Write); err != nil {
+			return false, err
 		}
 	}
 }

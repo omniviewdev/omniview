@@ -57,6 +57,8 @@ const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 // The line names a picture by its bytes and never holds one: "time.webp 1500x941 78514 sha256:8b8d…"
 export const MEDIA = /^([\w-]+\.webp) (\d+)x(\d+) (\d+) sha256:([0-9a-f]{64})$/;
+// The apps take none above 512 KB, and fetch each when it is first shown.
+const PICTURE = 300 * 1024;
 const COMMIT_SUBJECT = /^[a-z]+(?:\([^)]*\))?!?:\s/;
 // A title is a heading: two lines in a list of highlights. The text has no length: it says what a person needs.
 const TITLE = 60;
@@ -172,7 +174,7 @@ function prose(name, text) {
 }
 
 /** What is wrong with an entry, one line each. */
-export function lint(entry, areas) {
+export function lint(entry, areas, pages) {
   const out = [];
   const title = entry.title ?? '';
   const words = [title, entry.body, entry.action, entry.instead].filter(Boolean).join('\n');
@@ -182,6 +184,10 @@ export function lint(entry, areas) {
   if (areas && entry.area && !Object.hasOwn(areas, entry.area))
     out.push(
       `area "${entry.area}" is not in .changes/areas.json. Known: ${Object.keys(areas).join(', ')}`,
+    );
+  if (pages && entry.open && !Object.hasOwn(pages, entry.open))
+    out.push(
+      `open "${entry.open}" is not in .changes/pages.json. Known: ${Object.keys(pages).join(', ')}`,
     );
   if (!entry.body && entry.kind !== 'removed')
     out.push('the text is missing: what changed, for the person who uses it');
@@ -209,6 +215,11 @@ export function lint(entry, areas) {
     out.push(
       'fixed needs since: the first release that had the fault. If no release had it, it is no news: it belongs to the change that brought it',
     );
+  const [, , , , bytes] = MEDIA.exec(entry.media) ?? [];
+  if (Number(bytes) > PICTURE)
+    out.push(
+      `the picture has ${Math.ceil(bytes / 1024)} KB: ${PICTURE / 1024} at most, and 150 for one that does not move`,
+    );
   if (MEDIA.test(entry.media) && !entry.alt) out.push('media needs alt: what the picture shows');
   for (const pin of entry.callouts ?? [])
     if (!/^\d{1,2} \d{1,2} \S/.test(pin))
@@ -225,6 +236,12 @@ export function lint(entry, areas) {
 }
 
 export const readAreas = (dir) => JSON.parse(readFileSync(join(dir, 'areas.json'), 'utf8'));
+
+/** The pages a change can offer to open, by the names the app uses. */
+export const readPages = (dir) => {
+  const file = join(dir, 'pages.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+};
 
 /** Numbers first, and a pre-release before its release. */
 export function compareVersions(a, b) {
@@ -279,6 +296,7 @@ export function lintRelease({ base, revision, date, maintenance, ...rest }, vers
 /** Every release under `dir`, and what is wrong: `{ areas, releases: [{ version, base, changes }], problems: [{ where, text }] }`. */
 export function load(dir) {
   const areas = readAreas(dir);
+  const pages = readPages(dir);
   const releases = [];
   const problems = [];
   const named = new Map();
@@ -327,7 +345,7 @@ export function load(dir) {
       }
       const name = file.slice(0, -3);
       const { entry, problems: bad } = parse(readFileSync(where, 'utf8'), name);
-      const all = entry ? [...bad, ...lint(entry, areas)] : bad;
+      const all = entry ? [...bad, ...lint(entry, areas, pages)] : bad;
       named.set(name, [...(named.get(name) ?? []), version]);
       problems.push(...all.map((text) => ({ where, text })));
       if (entry) changes.push(entry);

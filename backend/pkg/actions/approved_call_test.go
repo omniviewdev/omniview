@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -213,7 +214,7 @@ func TestAnApprovedSaveThatIsNeverAnsweredEndsUnknown(t *testing.T) {
 						return resourcev2.Record{Reference: reference, SourceRevision: new("r1"), Body: object("1")}, nil
 					},
 					Recheck: func(context.Context, resourcev2.MutationRequest) error { return nil },
-					Dispatch: func(ctx context.Context, _ resourcev2.MutationRequest) (resourcev2.Record, error) {
+					Dispatch: func(ctx context.Context, _ writegate.Pass, _ resourcev2.MutationRequest) (resourcev2.Record, error) {
 						select {
 						case <-ctx.Done():
 							return resourcev2.Record{}, ctx.Err()

@@ -617,7 +617,7 @@ retry:
 	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	s.selection, s.object = selection, object
 	s.opener = opener
-	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
+	s.visuals, s.links = sc.ctrl.newVisualHolder(pluginID, target.Route.Connection), links
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
 	s.status = sourceStatusOf("opening", mode)

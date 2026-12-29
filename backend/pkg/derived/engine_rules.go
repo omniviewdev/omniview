@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,6 +32,8 @@ type typeEntry struct {
 	index    int
 	style    visuals.Style
 	asset    *assetRef
+	// user: the person's own, which goes before a pack's of the same specificity.
+	user bool
 }
 
 func (t *typeEntry) hasIcon() bool { return t.style.Icon != "" || t.asset != nil }
@@ -100,33 +103,83 @@ type PackFailure struct {
 // nothing (Options.UnsavedRules).
 func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 	if e.opts.Assets != nil && !e.opts.UnsavedRules {
-		e.opts.Assets.Retain(visualassets.UserRoot, rules.AssetIDs())
-	}
-	inputs := make([]compiledRule, 0, len(rules.rules))
-	for i := range rules.rules {
-		rule := &rules.rules[i]
-		var asset *assetRef
-		if rule.Style.Asset != "" && e.opts.Assets != nil {
-			if stored, ok := e.opts.Assets.Lookup(rule.Style.Asset); ok {
-				asset = &assetRef{id: stored.ID, url: stored.URL, mode: visuals.ModeImage}
-			}
+		if ids, known := e.picturesOf(rules); known {
+			e.opts.Assets.Retain(visualassets.UserRoot, ids)
 		}
-		inputs = append(inputs, compiledRule{rule: rule, pack: "", asset: asset})
 	}
 	e.mu.Lock()
-	next, failures := compileRules(inputs, tierUser, e.user)
-	e.userRules = rules
-	e.userIssues = slices.Clone(issues)
-	for _, failure := range failures {
-		e.userIssues = append(e.userIssues, Issue{Rule: rules.indexOf(failure.id), ID: failure.id, Message: failure.message})
-	}
-	disabled := !slices.Equal(e.disabled, rules.disabled)
+	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.overrides.types, rules.overrides.types)
+	e.userRules, e.userRead = rules, slices.Clone(issues)
 	e.disabled = slices.Clone(rules.disabled)
-	e.swapRules(tierUser, next)
-	if disabled {
+	e.recompileUser()
+	if changes := rules.overrides.packChanges(e.user); packs || !maps.Equal(e.changes, changes) {
+		e.changes = changes
 		e.recompilePacks()
 	}
 	e.unlockAndWake()
+}
+
+// picturesOf is the images that the person's documents name. While the overrides
+// cannot be read, those that they named last stay. False when they were never
+// read: the store is told nothing then, and collects nothing.
+func (e *Engine) picturesOf(rules Rules) ([]string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ids := rules.AssetIDs()
+	if !rules.overrides.unreadable {
+		e.overridesRead, e.typePictures = true, rules.overrides.AssetIDs()
+		return ids, true
+	}
+	return append(ids, e.typePictures...), e.overridesRead
+}
+
+// recompileUser compiles the person's rules: after a change of them, and of the
+// packs, whose images one of them may use.
+func (e *Engine) recompileUser() {
+	inputs := make([]compiledRule, 0, len(e.userRules.rules))
+	for i := range e.userRules.rules {
+		rule := &e.userRules.rules[i]
+		inputs = append(inputs, compiledRule{rule: rule, pack: "", asset: e.userAsset(rule.Style.Asset)})
+	}
+	next, failures := compileRules(inputs, tierUser, e.user)
+	e.userIssues = slices.Clone(e.userRead)
+	for _, failure := range failures {
+		e.userIssues = append(e.userIssues, Issue{Rule: e.userRules.indexOf(failure.id), ID: failure.id, Message: failure.message})
+	}
+	e.swapRules(tierUser, next)
+}
+
+// userAsset is the stored image a rule of the person's names, a mask when a pack
+// ships it as one.
+func (e *Engine) userAsset(id string) *assetRef {
+	if id == "" || e.opts.Assets == nil {
+		return nil
+	}
+	stored, ok := e.opts.Assets.Lookup(id)
+	if !ok {
+		return nil
+	}
+	mode := visuals.ModeImage
+	for _, packs := range e.packs {
+		for _, held := range packs {
+			for _, asset := range held.assets {
+				if asset.id == id && asset.mode == visuals.ModeMask {
+					mode = visuals.ModeMask
+				}
+			}
+		}
+	}
+	return &assetRef{id: stored.ID, url: stored.URL, mode: mode}
+}
+
+// userEntries are type styles of the person's among the packs'.
+func (e *Engine) userEntries(types []TypeRule) []typeEntry {
+	entries := make([]typeEntry, 0, len(types))
+	for i, own := range types {
+		entries = append(entries, typeEntry{provider: own.Target.Provider, pattern: own.Target.Type, spec: specOf(own.Target.Type),
+			pack: "", index: i, style: own.Style, asset: e.userAsset(own.Style.Asset), user: true})
+	}
+	return entries
 }
 
 // SetPluginPacks replaces the packs a plugin ships (nil when it unloads). Pack
@@ -141,7 +194,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []visu
 			if e.opts.Assets == nil {
 				continue
 			}
-			stored, err := e.opts.Assets.Put(ctx, asset.File, asset.Data)
+			stored, err := e.opts.Assets.Put(ctx, asset.File, asset.Data, visualassets.Side)
 			if err != nil {
 				held.issues = append(held.issues, Issue{Rule: -1, ID: "", Message: fmt.Sprintf("Asset %q could not be stored: %s.", asset.ID, err)})
 				continue
@@ -183,6 +236,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []visu
 		}
 	}
 	e.recompilePacks()
+	e.recompileUser()
 	e.unlockAndWake()
 }
 
@@ -205,21 +259,20 @@ func comparePackID(a, b *loadedPack) int { return strings.Compare(a.pack.ID, b.p
 func (e *Engine) recompilePacks() {
 	enabled := e.enabledPacks()
 	var inputs []compiledRule
-	var entries []typeEntry
+	entries := e.userEntries(e.userRules.overrides.types)
 	for _, held := range enabled {
 		pack := held.pack
 		for i := range pack.Connections {
-			rule := &pack.Connections[i]
-			inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			if rule := e.changes[pack.Connections[i].ID].apply(&pack.Connections[i]); rule != nil {
+				inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			}
 		}
 		for i := range pack.Rules {
-			rule := &pack.Rules[i]
-			inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			if rule := e.changes[pack.Rules[i].ID].apply(&pack.Rules[i]); rule != nil {
+				inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			}
 		}
-		for i, entry := range pack.Types {
-			entries = append(entries, typeEntry{provider: entry.Target.Provider, pattern: entry.Target.Type, spec: specOf(entry.Target.Type),
-				pack: pack.ID, index: i, style: entry.Style, asset: held.assets[entry.Style.Asset]})
-		}
+		entries = append(entries, held.typeEntries()...)
 	}
 	next, failures := compileRules(inputs, tierPack, e.pack)
 	for _, held := range enabled {
@@ -234,6 +287,15 @@ func (e *Engine) recompilePacks() {
 	}
 	e.swapRules(tierPack, next)
 	e.setTypeEntries(entries, compileGraphHints(enabled))
+}
+
+func (held *loadedPack) typeEntries() []typeEntry {
+	entries := make([]typeEntry, 0, len(held.pack.Types))
+	for i, entry := range held.pack.Types {
+		entries = append(entries, typeEntry{provider: entry.Target.Provider, pattern: entry.Target.Type, spec: specOf(entry.Target.Type),
+			pack: held.pack.ID, index: i, style: entry.Style, asset: held.assets[entry.Style.Asset], user: false})
+	}
+	return entries
 }
 
 func ruleIndex(p *visuals.Pack, id string) int {
@@ -360,7 +422,7 @@ func changedRules(prev, next *ruleset) []*crule {
 
 func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	sameDefaults := slices.EqualFunc(e.entries, entries, func(a, b typeEntry) bool {
-		return a.provider == b.provider && a.pattern == b.pattern && a.pack == b.pack && a.index == b.index && a.style == b.style && a.asset == b.asset
+		return a.provider == b.provider && a.pattern == b.pattern && a.pack == b.pack && a.index == b.index && a.style == b.style && sameAsset(a.asset, b.asset) && a.user == b.user
 	})
 	previous := e.graphHints
 	if graphs.reuse(previous) && sameDefaults {
@@ -427,7 +489,24 @@ func (e *Engine) forgetUnnamedTypes() {
 	}
 }
 
-// defaultFor is the pack type default of one type, per property.
+func sameAsset(a, b *assetRef) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// reaches reports whether an entry styles a type: it covers it, and no entry
+// names the type more closely.
+func (t *typeEntry) reaches(entries []typeEntry, provider, typ string) bool {
+	covers := func(entry *typeEntry) bool { return entry.provider == provider && matchesPattern(entry.pattern, typ) }
+	if !covers(t) {
+		return false
+	}
+	for i := range entries {
+		if entries[i].spec < t.spec && covers(&entries[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// defaultFor is the type default of one type, per property.
 func (e *Engine) defaultFor(provider, typ string) *typeDefault {
 	key := typeKey{provider: provider, typ: typ, part: ""}
 	if held, ok := e.defaults[key]; ok {
@@ -483,6 +562,9 @@ func betterEntry(a, b *typeEntry) bool {
 	}
 	if a.spec != b.spec {
 		return a.spec < b.spec
+	}
+	if a.user != b.user {
+		return a.user
 	}
 	if order := strings.Compare(a.pack, b.pack); order != 0 {
 		return order < 0

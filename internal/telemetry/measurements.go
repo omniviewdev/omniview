@@ -200,6 +200,17 @@ func RecordPluginManifestTelemetryRejected(ctx context.Context, pluginID string)
 	}
 }
 
+// RecordUnreferencedForward counts a port forward that names its resource by no reference, by the plugin that is asked for it.
+// Such a forward can be refused once no current plugin has one.
+func RecordUnreferencedForward(ctx context.Context, pluginID string) {
+	if !pluginIDPattern.MatchString(pluginID) {
+		pluginID = "other"
+	}
+	if m := activeMetrics.Load(); m != nil {
+		m.PluginSessionsUnreferenced.Add(ctx, 1, metric.WithAttributes(telemetrykeys.AttrPluginID.String(pluginID)))
+	}
+}
+
 // PipelineState is sampled under the coordinator's own lock. Inflight includes
 // retired providers until they return, not merely until cancellation is requested.
 type PipelineState struct {
@@ -283,6 +294,12 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 		return err
 	}
 	if m.PluginStreamEvents, err = meter.Int64Counter("omniview.plugin.stream.events"); err != nil {
+		return err
+	}
+	if m.PluginSessionsUnreferenced, err = meter.Int64Counter(
+		telemetrykeys.MetricPluginSessionsUnreferenced,
+		metric.WithUnit(telemetrykeys.MetricPluginSessionsUnreferencedUnit),
+		metric.WithDescription("Port forwards asked for without the reference of their resource")); err != nil {
 		return err
 	}
 	if m.PluginManifestTelemetryRejected, err = meter.Int64Counter(

@@ -11,7 +11,7 @@
 //                   long-name comparison with the mock reads (strip-probe.mjs, section `names`), and what a label that is cut says when it is pointed at (this case mounts the window's one tooltip)
 //   ?case=injected  the registration a probe puts in `window.__registration` before the page runs, an empty page: the frame compared with the mock's reference screen
 //   ?case=tabs&tabs=N&active=K   N tabs (default 5), the K-th on screen (default the last); tabs=N also works with other frames, e.g. bare or long. `window.__tabs` is the model, `window.__commits` counts commits.
-//   ?case=titles&pages=<json>   the tabs the probe names, `[{ title, scope? }]`, the first on screen: the text of the strip against the mock's (strip-probe.mjs, sections `titles` and `twins`; strip-text-cases.mjs)
+//   ?case=titles&pages=<json>   the tabs the probe names, `[{ title, scope?, group? }]`, the first on screen: the text of the strip against the mock's (strip-probe.mjs, sections `titles` and `twins`; strip-text-cases.mjs)
 //   ?case=panel     the frame `full` and the bottom panel (panel/testing.tsx: the real model over the five tools the mock's host offers, the first of which has a `+`), closed; `window.__panel` is the model
 //                   a probe opens, fills and resizes, and `window.__lines()` reads every stream body's count; `window.__opened` lists the addresses a session card's link was asked to open (A21: a link that
 //                   cannot open must not appear in it)
@@ -20,7 +20,15 @@
 //   ?case=panes     the frame `full` with three trees in its sidebar, the second with the page on screen in a long group and the third closed; `window.__panel` is the layout model
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { Button, InspectorPanel, MenuHost, ThemeProvider, TooltipHost, useMenu, type IconName } from '@omniviewdev/kit';
+import {
+  Button,
+  InspectorPanel,
+  MenuHost,
+  ThemeProvider,
+  TooltipHost,
+  useMenu,
+  type IconName,
+} from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { Profiler, useEffect, useState, type ReactNode } from 'react';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
@@ -32,7 +40,10 @@ import { StreamBody, staticPanel } from '../panel/testing';
 import styles from './fixture.module.css';
 
 /** What a case registers: the frame, and the words of its one tab. */
-type Described = ShellRegistration & { readonly tab: { readonly title: string; readonly icon: IconName }; readonly path: readonly string[] };
+type Described = ShellRegistration & {
+  readonly tab: { readonly title: string; readonly icon: IconName };
+  readonly path: readonly string[];
+};
 
 const full: Described = {
   plugin: { name: 'Acme' },
@@ -42,7 +53,14 @@ const full: Described = {
   sidebar: {
     label: 'Acme resources',
     title: 'Resources',
-    nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Entry', icon: 'box', count: 89 }] }],
+    nodes: [
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'layers',
+        children: [{ id: 'entry', label: 'Entry', icon: 'box', count: 89 }],
+      },
+    ],
     open: ['group'],
     current: 'entry',
   },
@@ -65,7 +83,12 @@ const deep: Described = {
       icon: 'layers' as const,
       children: [
         { id: `g${index}-a`, label: `Entry ${index}`, icon: 'box' as const, count: index },
-        { id: `g${index}-b`, label: `Nested ${index}`, icon: 'box' as const, children: [{ id: `g${index}-b-x`, label: `Leaf ${index}`, icon: 'box' as const }] },
+        {
+          id: `g${index}-b`,
+          label: `Nested ${index}`,
+          icon: 'box' as const,
+          children: [{ id: `g${index}-b-x`, label: `Leaf ${index}`, icon: 'box' as const }],
+        },
       ],
     })),
     open: ['g0', 'g0-b'],
@@ -74,7 +97,11 @@ const deep: Described = {
 };
 
 /** The entries of `?case=names`, as the probe wrote them in the address. */
-type NamedEntry = { readonly id: string; readonly label: string; readonly count?: ShellTreeNode['count'] };
+type NamedEntry = {
+  readonly id: string;
+  readonly label: string;
+  readonly count?: ShellTreeNode['count'];
+};
 const named: Described = {
   ...full,
   sidebar: {
@@ -85,7 +112,16 @@ const named: Described = {
         id: 'g',
         label: 'Group',
         icon: 'layers',
-        children: (JSON.parse(new URLSearchParams(window.location.search).get('names') ?? '[]') as readonly NamedEntry[]).map(({ id, label, count }) => ({ id, label, icon: 'box' as const, ...(count === undefined ? {} : { count }) })),
+        children: (
+          JSON.parse(
+            new URLSearchParams(window.location.search).get('names') ?? '[]',
+          ) as readonly NamedEntry[]
+        ).map(({ id, label, count }) => ({
+          id,
+          label,
+          icon: 'box' as const,
+          ...(count === undefined ? {} : { count }),
+        })),
       },
     ],
     open: ['g'],
@@ -110,11 +146,28 @@ const paned: Described = {
         status: { role: 'attention', label: '2 late' },
         nodes: [
           { id: 'open-orders', label: 'Open', icon: 'box', count: 12 },
-          { id: 'late', label: 'Late', icon: 'clock', count: 30, children: Array.from({ length: 30 }, (_, index) => ({ id: `late-${String(index)}`, label: `Order ${String(index)}`, icon: 'box' as const })) },
+          {
+            id: 'late',
+            label: 'Late',
+            icon: 'clock',
+            count: 30,
+            children: Array.from({ length: 30 }, (_, index) => ({
+              id: `late-${String(index)}`,
+              label: `Order ${String(index)}`,
+              icon: 'box' as const,
+            })),
+          },
         ],
         actions: [{ id: 'add', label: 'Add order', icon: 'plus', onSelect: () => undefined }],
       },
-      { id: 'notes', title: 'Notes', icon: 'file-text', weight: 60, collapsed: true, nodes: [{ id: 'note', label: 'A note', icon: 'box' }] },
+      {
+        id: 'notes',
+        title: 'Notes',
+        icon: 'file-text',
+        weight: 60,
+        collapsed: true,
+        nodes: [{ id: 'note', label: 'A note', icon: 'box' }],
+      },
     ],
   },
 };
@@ -123,13 +176,30 @@ type Case = { readonly described: Described; readonly page: () => ReactNode };
 
 const cases: Record<string, Case> = {
   full: { described: full, page: () => <></> },
-  bare: { described: { plugin: { name: 'Acme' }, tab: { title: 'Home', icon: 'box' }, path: ['Acme', 'Home'] }, page: () => <p>A page.</p> },
+  bare: {
+    described: {
+      plugin: { name: 'Acme' },
+      tab: { title: 'Home', icon: 'box' },
+      path: ['Acme', 'Home'],
+    },
+    page: () => <p>A page.</p>,
+  },
   long: {
     described: {
       ...full,
       tab: { title: words, icon: 'box' },
       path: ['Acme ' + words, 'north ' + words, 'Entries ' + words],
-      sidebar: { ...full.sidebar!, nodes: [{ id: 'group', label: words, icon: 'layers', children: [{ id: 'entry', label: words, icon: 'box', count: 1234567 }] }] },
+      sidebar: {
+        ...full.sidebar!,
+        nodes: [
+          {
+            id: 'group',
+            label: words,
+            icon: 'layers',
+            children: [{ id: 'entry', label: words, icon: 'box', count: 1234567 }],
+          },
+        ],
+      },
       scope: [
         { label: 'Connection', icon: 'server', text: words },
         { label: 'Scope', icon: 'folder-tree', text: words },
@@ -140,7 +210,10 @@ const cases: Record<string, Case> = {
   deep: { described: deep, page: () => <p>A page.</p> },
   names: { described: named, page: () => <></> },
   // The registration a probe injects as `window.__registration` before the page runs (the words of the mock's reference screen, which the probe owns): this file names none.
-  injected: { described: (Reflect.get(window, '__registration') as Described | undefined) ?? full, page: () => <></> },
+  injected: {
+    described: (Reflect.get(window, '__registration') as Described | undefined) ?? full,
+    page: () => <></>,
+  },
   scroll: {
     described: full,
     page: () => (
@@ -177,14 +250,37 @@ const { tab, path, ...registration } = chosen.described;
 const many = params.get('case') === 'tabs' || params.has('tabs');
 /** `?case=titles`: the tabs a probe names in the address, each a page of its own (a title and, when two read alike, the scope that tells them apart). */
 const titled = params.get('case') === 'titles';
-const titledPages = titled ? (JSON.parse(params.get('pages') ?? '[]') as ReadonlyArray<{ readonly title: string; readonly scope?: string }>) : [];
+const titledPages = titled
+  ? (JSON.parse(params.get('pages') ?? '[]') as ReadonlyArray<{
+      readonly title: string;
+      readonly scope?: string;
+      readonly group?: string;
+    }>)
+  : [];
 const count = many ? Math.max(1, Number(params.get('tabs') ?? '5')) : 1;
 const pages: StaticPage[] = titled
-  ? titledPages.map(({ title, scope }) => ({ title, icon: 'box' as const, path: ['Acme', title], scope }))
+  ? titledPages.map(({ title, scope, group }) => ({
+      title,
+      icon: 'box' as const,
+      path: ['Acme', title],
+      scope,
+      group,
+      context:
+        group === undefined || scope === undefined
+          ? undefined
+          : { connection: { id: scope, name: scope } },
+    }))
   : many
-    ? Array.from({ length: count }, (_, index) => ({ title: `Page ${String(index + 1)}`, icon: 'box' as const, path: ['Acme', `Page ${String(index + 1)}`] }))
+    ? Array.from({ length: count }, (_, index) => ({
+        title: `Page ${String(index + 1)}`,
+        icon: 'box' as const,
+        path: ['Acme', `Page ${String(index + 1)}`],
+      }))
     : [{ title: tab.title, icon: tab.icon, path }];
-const tabs = staticTabs(pages, many ? Math.min(count, Math.max(1, Number(params.get('active') ?? count))) - 1 : 0);
+const tabs = staticTabs(
+  pages,
+  many ? Math.min(count, Math.max(1, Number(params.get('active') ?? count))) - 1 : 0,
+);
 Reflect.set(window, '__tabs', tabs);
 
 /** `?case=panel`: the bottom panel over the real model; `+` of the first tool starts `session-01`, `session-02`, ... A terminal's card says what the mock's says of a local shell. */
@@ -194,48 +290,73 @@ Reflect.set(window, '__opened', opened);
 const panel =
   params.get('case') === 'panel'
     ? staticPanel({
-      tools: PANEL_TOOLS,
-      start: {
-        terminal: {
-          label: 'New terminal',
-          open: () => {
-            started += 1;
-            return { title: `session-${String(started).padStart(2, '0')}`, state: 'running' };
+        tools: PANEL_TOOLS,
+        start: {
+          terminal: {
+            label: 'New terminal',
+            open: () => {
+              started += 1;
+              return { title: `session-${String(started).padStart(2, '0')}`, state: 'running' };
+            },
           },
         },
-      },
-      // A body with one control of its own, as a body that has a toolbar has: the keyboard path goes on into it after the strip. A plugin's body draws its controls with the kit's parts, as every body is
-      // to: a raw native button here took the browser's own colours on the dark surface (Linux WebKit: axe `color-contrast`, serious).
-      renderBody: (session, visible) => (
-        <>
-          <StreamBody session={session} visible={visible} />
-          <Button data-fixture="body-stop">Pause</Button>
-        </>
-      ),
-      // A session called `tall` has more facts than any window has room for: its card is clamped to the room and scrolls (the kit's hover card).
-      cardOf: (session) =>
-        session.tool === 'terminal'
-          ? {
-            kind: 'Shell',
-            facts: session.title === 'tall' ? Array.from({ length: 40 }, (_, index) => [`Fact ${String(index + 1)}`, `Value ${String(index + 1)}`] as const) : [['Target', 'Local shell (zsh)'], ['Details', 'This computer']],
-            state: session.state === 'running' ? { label: 'Connected' } : undefined,
-            actions: session.state === 'running' ? [{ label: 'Stop', onSelect: () => undefined }] : [],
-          }
-          : undefined,
-      // Where the link of a card goes: nowhere in a fixture, but a probe reads what it was asked to open (`window.__opened`, the addresses in order), so a link that cannot open is seen not to.
-      linkOf: (route) => ({
-        href: `#/${route.plugin}/${route.contribution}`,
-        open: () => {
-          opened.push(`${route.plugin}/${route.contribution}`);
-        },
-      }),
-    })
-    : params.get('case') === 'panes' ? staticPanel({}) : undefined;
+        // A body with one control of its own, as a body that has a toolbar has: the keyboard path goes on into it after the strip. A plugin's body draws its controls with the kit's parts, as every body is
+        // to: a raw native button here took the browser's own colours on the dark surface (Linux WebKit: axe `color-contrast`, serious).
+        renderBody: (session, visible) => (
+          <>
+            <StreamBody session={session} visible={visible} />
+            <Button data-fixture="body-stop">Pause</Button>
+          </>
+        ),
+        // A session called `tall` has more facts than any window has room for: its card is clamped to the room and scrolls (the kit's hover card).
+        cardOf: (session) =>
+          session.tool === 'terminal'
+            ? {
+                kind: 'Shell',
+                facts:
+                  session.title === 'tall'
+                    ? Array.from(
+                        { length: 40 },
+                        (_, index) =>
+                          [`Fact ${String(index + 1)}`, `Value ${String(index + 1)}`] as const,
+                      )
+                    : [
+                        ['Target', 'Local shell (zsh)'],
+                        ['Details', 'This computer'],
+                      ],
+                state: session.state === 'running' ? { label: 'Connected' } : undefined,
+                actions:
+                  session.state === 'running' ? [{ label: 'Stop', onSelect: () => undefined }] : [],
+              }
+            : undefined,
+        // Where the link of a card goes: nowhere in a fixture, but a probe reads what it was asked to open (`window.__opened`, the addresses in order), so a link that cannot open is seen not to.
+        linkOf: (route) => ({
+          href: `#/${route.plugin}/${route.contribution}`,
+          open: () => {
+            opened.push(`${route.plugin}/${route.contribution}`);
+          },
+        }),
+      })
+    : params.get('case') === 'panes'
+      ? staticPanel({})
+      : undefined;
 Reflect.set(window, '__panel', panel?.store);
-Reflect.set(window, '__lines', () => Object.fromEntries([...document.querySelectorAll('[data-fixture="stream"]')].map((el) => [el.getAttribute('data-session'), Number(el.getAttribute('data-lines'))])));
+Reflect.set(window, '__lines', () =>
+  Object.fromEntries(
+    [...document.querySelectorAll('[data-fixture="stream"]')].map((el) => [
+      el.getAttribute('data-session'),
+      Number(el.getAttribute('data-lines')),
+    ]),
+  ),
+);
 
 /** What `?case=inspector` lets the probe read and drive: set once here, and the frame below sets what drives it. */
-const inspected: { closed: number; swap: () => void; bare: () => void; drop: () => void } = { closed: 0, swap: () => undefined, bare: () => undefined, drop: () => undefined };
+const inspected: { closed: number; swap: () => void; bare: () => void; drop: () => void } = {
+  closed: 0,
+  swap: () => undefined,
+  bare: () => undefined,
+  drop: () => undefined,
+};
 Reflect.set(window, '__inspector', inspected);
 
 function InspectorFrame() {
@@ -267,27 +388,34 @@ function InspectorFrame() {
   }, []);
   const inspector = open
     ? {
-      label: 'Acme details',
-      onClose: close,
-      content: (
-        <InspectorPanel
-          title={`Entry ${String(record)}`}
-          icon="box"
-          meta="checkout · north-1"
-          status={{ role: 'running', label: 'Running' }}
-          rows={[
-            { label: 'Kind', value: 'Widget' },
-            { label: 'Version', value: '1.8.2' },
-            { label: 'Identifier', value: 'w-02048ad7d2f67a78c', mono: true, copyLabel: 'identifier' },
-            { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
-          ]}
-          primary={bare ? undefined : { label: 'Open', icon: 'arrow-right', onSelect: () => undefined }}
-          menu={{ id: menu, key: `entry-${String(record)}` }}
-          onCopy={() => undefined}
-          onClose={close}
-        />
-      ),
-    }
+        label: 'Acme details',
+        onClose: close,
+        content: (
+          <InspectorPanel
+            title={`Entry ${String(record)}`}
+            icon="box"
+            meta="checkout · north-1"
+            status={{ role: 'running', label: 'Running' }}
+            rows={[
+              { label: 'Kind', value: 'Widget' },
+              { label: 'Version', value: '1.8.2' },
+              {
+                label: 'Identifier',
+                value: 'w-02048ad7d2f67a78c',
+                mono: true,
+                copyLabel: 'identifier',
+              },
+              { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
+            ]}
+            primary={
+              bare ? undefined : { label: 'Open', icon: 'arrow-right', onSelect: () => undefined }
+            }
+            menu={{ id: menu, key: `entry-${String(record)}` }}
+            onCopy={() => undefined}
+            onClose={close}
+          />
+        ),
+      }
     : undefined;
   return (
     <StaticShell registration={{ ...registration, inspector }} tabs={tabs}>
@@ -313,14 +441,36 @@ function PanesFrame({ children }: { readonly children: ReactNode }) {
   const [listed, setListed] = useState(false);
   const { sidebar } = registration;
   const panes = sidebar?.panes ?? [];
-  const { shown, list } = arrangeViews([{ id: 'main', title: sidebar?.title ?? '' }, ...panes], trees, 16, setTrees);
-  const views = { ...list, open: listed, onOpen: () => {
-    setListed(true);
-  }, onClose: () => {
-    setListed(false);
-  } };
+  const { shown, list } = arrangeViews(
+    [{ id: 'main', title: sidebar?.title ?? '' }, ...panes],
+    trees,
+    16,
+    setTrees,
+  );
+  const views = {
+    ...list,
+    open: listed,
+    onOpen: () => {
+      setListed(true);
+    },
+    onClose: () => {
+      setListed(false);
+    },
+  };
   return (
-    <StaticShell registration={{ ...registration, sidebar: sidebar && { ...sidebar, panes: panes.filter(({ id }) => shown.includes(id)), order: shown, views } }} tabs={tabs} panel={panel}>
+    <StaticShell
+      registration={{
+        ...registration,
+        sidebar: sidebar && {
+          ...sidebar,
+          panes: panes.filter(({ id }) => shown.includes(id)),
+          order: shown,
+          views,
+        },
+      }}
+      tabs={tabs}
+      panel={panel}
+    >
       {children}
     </StaticShell>
   );
@@ -356,9 +506,17 @@ createRoot(document.getElementById('root')!).render(
           onNewTab={
             many || titled
               ? () => {
-                // The strip's `+`: a new page after the last one, through the model (the host's `+` opens a plugin's home page the same way).
-                tabs.open({ route: { plugin: 'acme', contribution: `p${String(tabs.getSnapshot().order.length)}` } }, { how: 'new' });
-              }
+                  // The strip's `+`: a new page after the last one, through the model (the host's `+` opens a plugin's home page the same way).
+                  tabs.open(
+                    {
+                      route: {
+                        plugin: 'acme',
+                        contribution: `p${String(tabs.getSnapshot().order.length)}`,
+                      },
+                    },
+                    { how: 'new' },
+                  );
+                }
               : undefined
           }
         >

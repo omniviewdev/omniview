@@ -165,6 +165,7 @@ const (
 	settingBell                  = "bell"
 	settingBindings              = "bindings"
 	settingConfiguration         = "configuration"
+	settingOverrides             = "overrides"
 	settingCopyOnSelect          = "copyOnSelect"
 	settingCursorBlink           = "cursorBlink"
 	settingCursorStyle           = "cursorStyle"
@@ -265,6 +266,7 @@ func generalRows() []row {
 		newRow(settingLiveMetrics, groupMetrics).asDisplay(settings.DisplayRadio),
 		newRow(settingUpdateMode, groupUpdates).asDisplay(settings.DisplayRadio),
 		newRow(settingCheckInterval, groupUpdates).withUnit("h").withRange(1.0, float64(MaxCheckIntervalHours)).enabledIf(&settings.Condition{Setting: settingUpdateMode, NotEquals: UpdateModeManual}).disabledBecause("Choose Automatic or Check only to check in the background."),
+		newRow(settingWhatsNew, groupUpdates).asDisplay(settings.DisplayRadio),
 	}
 }
 
@@ -402,6 +404,7 @@ func resourceVisualsRows() []row {
 	return []row{
 		newRow(settingRemoteArtwork, "artwork"),
 		newRow(settingConfiguration, groupRules).withEditor("host:resource-visuals"),
+		newRow(settingOverrides, groupRules).withEditor("host:resource-visuals"),
 	}
 }
 

@@ -2628,7 +2628,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:529f90b8ba97cc43f8b26c9afa7b0085d3c7d5307f77189db81418adbfbe0823",
+      "digest": "sha256:81fe4e13c812c320bdbfdc22f67afdcd90ed5c4db77efc6928c34af49339bda2",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4439,44 +4439,8 @@
           "since": 0
         },
         {
-          "key": "export:MarkdownAlertKind",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownBlocks",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownCode",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownFences",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownHeading",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownImage",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownOutline",
-          "since": 76
-        },
-        {
           "key": "export:MarkdownProps",
           "since": 0
-        },
-        {
-          "key": "export:MarkdownRenderer",
-          "since": 76
-        },
-        {
-          "key": "export:MarkdownRenderers",
-          "since": 76
         },
         {
           "key": "export:MatchMode",
@@ -6227,6 +6191,14 @@
           "since": 0
         },
         {
+          "key": "export:Workbench",
+          "since": 76
+        },
+        {
+          "key": "export:WorkbenchProps",
+          "since": 76
+        },
+        {
           "key": "export:WorkspaceToolbar",
           "since": 0
         },
@@ -6557,14 +6529,6 @@
         {
           "key": "export:useHoverCard",
           "since": 0
-        },
-        {
-          "key": "export:useMarkdownHeadings",
-          "since": 76
-        },
-        {
-          "key": "export:useMarkdownOutline",
-          "since": 76
         },
         {
           "key": "export:useMenu",

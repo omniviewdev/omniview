@@ -30,9 +30,9 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
   const commands = palette?.windowCommands;
   const row = useRef<HTMLElement>(null);
   const lane = useRef<HTMLDivElement>(null);
-  // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, and a fullscreen window hides them:
-  // in both the area goes, and the row's content starts at the left edge.
-  const [native] = useState(isNativeWindow);
+  // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, a fullscreen window hides them, and on Linux
+  // they are in the desktop's own title bar: in all three the area goes, and the row's content starts at the left edge.
+  const [native] = useState(() => isNativeWindow() && !window.navigator.platform.startsWith('Linux'));
   const [fullscreen, setFullscreen] = useState(isFullscreenWindow);
   useEffect(() => {
     const update = () => {

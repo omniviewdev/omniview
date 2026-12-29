@@ -56,9 +56,16 @@
         0,
         var(--_settings-control-max, var(--ov-settings-control-max))
       );
+    /* A switch is lower than the other controls: its line is as high as theirs, so that the label, the control and the reset slot share a centre. */
+    grid-template-rows: minmax(var(--ov-control-height), auto);
     column-gap: var(--ov-spacing-8);
     /* The help and the message stand 2 px under the control's box. */
     row-gap: var(--ov-spacing-2);
+  }
+
+  /* A switch paints its pill 4 px inside its target: the pill, not the target, stands at the start of the column. */
+  .root .body > [data-ov-layout='aligned'] [role='switch'] {
+    margin-inline-start: calc(-1 * var(--ov-spacing-4));
   }
 
   /* The label is centred on the control's first line (the grid's first row is the control's), and regular: only a group header is bold. */

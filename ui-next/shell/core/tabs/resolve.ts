@@ -2,7 +2,18 @@ import { flagsOf, historyOf } from './state';
 import { normaliseTabRoute, sameRoute } from './route';
 import { isObject, isPlainObject } from './json';
 import type { Plugins } from './plugins';
-import { LIMITS, type Availability, type Face, type History, type Json, type Preferences, type TabDestination, type TabRoute, type TabId, type Location, type Tab } from './types';
+import {
+  LIMITS,
+  type Availability,
+  type Face,
+  type History,
+  type Json,
+  type Preferences,
+  type TabDestination,
+  type TabRoute,
+  type TabId,
+  type Tab,
+} from './types';
 
 // What every operation needs besides the state, and how a destination becomes a route, a face and a key.
 
@@ -10,8 +21,8 @@ export type Context = {
   readonly plugins: Plugins;
   readonly newId: () => TabId;
   readonly preferences: () => Preferences;
-  /** Whether the page that is drawn at `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
-  readonly keepsPage?: ((from: Location, to: Resolved) => boolean) | undefined;
+  /** Whether the page that is drawn in the tab `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
+  readonly keepsPage?: ((from: Tab, to: Resolved) => boolean) | undefined;
   /** Whether a form in the tab's page holds typed text now. The mark (`Flags.holding`) follows the forms a moment later, so a form that is sent and leads away in one step is not asked about. Without it the mark is taken. */
   readonly holds?: ((id: TabId) => boolean) | undefined;
 };
@@ -22,10 +33,17 @@ export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly
  * Whether a move of the tab asks first (ch16 S27): for what the page says of itself always, and for the typed text of its forms but where the move is the page's own (`byPage`): its `setParams`, or a step between entries it pushed. A move by a link, the
  * sidebar or `open` may draw the page anew also where it is the same page, for a plugin can key what it draws by its parameters.
  */
-export const losesDraft = (ctx: Context, tab: Tab, byPage: boolean): boolean => tab.flags.reported || (tab.flags.holding && !byPage && ctx.holds?.(tab.id) !== false);
+export const losesDraft = (ctx: Context, tab: Tab, byPage: boolean): boolean =>
+  tab.flags.reported || (tab.flags.holding && !byPage && ctx.holds?.(tab.id) !== false);
 
 /** The flags of a tab that moved to `to`: the page starts clean, but for the text of its forms where the page stays. */
-export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) => flagsOf({ ...tab.flags, preview: false, reported: false, holding: tab.flags.holding && ctx.keepsPage?.(tab.location, to) === true });
+export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) =>
+  flagsOf({
+    ...tab.flags,
+    preview: false,
+    reported: false,
+    holding: tab.flags.holding && ctx.keepsPage?.(tab, to) === true,
+  });
 
 export type Resolution =
   | { readonly ok: true; readonly resolved: Resolved; readonly availability: Availability }
@@ -35,15 +53,28 @@ export type Resolution =
  * The route a destination opens, as its plugin completes it from the route the user is on, and what the plugin says about it. Refused when the route is not valid data, when
  * the plugin refuses to complete it, and when the plugin cannot serve it (ch16 S65: a degraded one opens, to a recovery page).
  */
-export function resolveDestination(ctx: Context, input: TabDestination['route'], source: string, from: TabRoute | undefined): Resolution {
+export function resolveDestination(
+  ctx: Context,
+  input: TabDestination['route'],
+  source: string,
+  from: TabRoute | undefined,
+): Resolution {
   const asked = normaliseTabRoute(input);
   if (!asked) {
-    return { ok: false, reason: 'invalid', message: 'The destination is not a valid tab location.' };
+    return {
+      ok: false,
+      reason: 'invalid',
+      message: 'The destination is not a valid tab location.',
+    };
   }
 
   const route = ctx.plugins.complete(asked, from, source);
   if (!route) {
-    return { ok: false, reason: 'unavailable', message: `${asked.plugin} did not open ${asked.kind === 'extension-view' ? asked.offer : asked.contribution}.` };
+    return {
+      ok: false,
+      reason: 'unavailable',
+      message: `${asked.plugin} did not open ${asked.kind === 'extension-view' ? asked.offer : asked.contribution}.`,
+    };
   }
 
   const availability = ctx.plugins.availability(route);
@@ -71,7 +102,9 @@ const OF_A_VISIT: readonly string[] = [PAGE_SCROLL, PAGE_ASKED_FILTER];
 export type PageStateLineage = { readonly kind: 'page-state-lineage' };
 const pageStateLineages = new WeakMap<Readonly<Record<string, unknown>>, PageStateLineage>();
 
-export function pageStateLineage(state: Readonly<Record<string, unknown>>): PageStateLineage | undefined {
+export function pageStateLineage(
+  state: Readonly<Record<string, unknown>>,
+): PageStateLineage | undefined {
   return pageStateLineages.get(state);
 }
 
@@ -95,7 +128,9 @@ export function seeded(state: Json): Json {
     return state;
   }
 
-  const rest = Object.fromEntries(Object.entries(state).filter(([member]) => !OF_A_VISIT.includes(member)));
+  const rest = Object.fromEntries(
+    Object.entries(state).filter(([member]) => !OF_A_VISIT.includes(member)),
+  );
   if (Object.keys(rest).length === 0) {
     return null;
   }
@@ -106,9 +141,11 @@ export function seeded(state: Json): Json {
 }
 
 /** What each entry's page kept when it was left, one for each entry: `null` where nothing was (`History.states`, which is absent while nothing was kept). */
-const statesOf = (history: History): Json[] => history.entries.map((_entry, i) => history.states?.[i] ?? null);
+const statesOf = (history: History): Json[] =>
+  history.entries.map((_entry, i) => history.states?.[i] ?? null);
 /** `History.own`, one for each entry. */
-const ownOf = (history: History): boolean[] => history.entries.map((_entry, i) => history.own?.[i] === true);
+const ownOf = (history: History): boolean[] =>
+  history.entries.map((_entry, i) => history.own?.[i] === true);
 
 /**
  * A tab's place at one more step (ch16 S60): the entry after the current one, the entries ahead of it dropped with what their pages kept, at most 50 kept, the oldest and what its page kept going first.
@@ -132,7 +169,10 @@ export function pushed(history: History, route: TabRoute, left: Json, byPage = f
     }
   }
 
-  return { history: historyOf([...entries, route], entries.length, [...states, null], [...own, byPage]), pageState };
+  return {
+    history: historyOf([...entries, route], entries.length, [...states, null], [...own, byPage]),
+    pageState,
+  };
 }
 
 /** A step to the entry at `to` (ch16 S50): the entry the tab leaves keeps `left`, and the page of the entry it goes to is given what that entry kept, which it no longer holds: the page on screen keeps its own. */
@@ -147,22 +187,38 @@ export function stepped(history: History, to: number, left: Json): Moved {
 /**
  * The current entry is another route (a change inside the page, or of its scope): what the other entries' pages kept stays with them. A change that is not the page's own (`byPage`) puts another page between its neighbours.
  */
-export const replaced = (history: History, route: TabRoute, byPage: boolean): History => historyOf(history.entries.map((entry, i) => (i === history.index ? route : entry)), history.index, history.states,
-  byPage ? history.own : history.own?.map((linked, i) => linked && i !== history.index && i !== history.index + 1));
+export const replaced = (history: History, route: TabRoute, byPage: boolean): History =>
+  historyOf(
+    history.entries.map((entry, i) => (i === history.index ? route : entry)),
+    history.index,
+    history.states,
+    byPage
+      ? history.own
+      : history.own?.map((linked, i) => linked && i !== history.index && i !== history.index + 1),
+  );
 
-const historyStart = (index: number, count: number, limit: number): number => Math.min(Math.max(index - Math.floor(limit / 2), 0), Math.max(0, count - limit));
+const historyStart = (index: number, count: number, limit: number): number =>
+  Math.min(Math.max(index - Math.floor(limit / 2), 0), Math.max(0, count - limit));
 
 /** The history a saved tab keeps: at most 10 entries, around the current one (ch16 S32). */
 export function windowHistory(history: History): History {
   const start = historyStart(history.index, history.entries.length, LIMITS.persistedHistory);
-  return historyOf(history.entries.slice(start, start + LIMITS.persistedHistory), history.index - start);
+  return historyOf(
+    history.entries.slice(start, start + LIMITS.persistedHistory),
+    history.index - start,
+  );
 }
 
 /**
  * A history read back from data that may be damaged: the entries that are routes (each as `mapEntry` has it, which may drop it), in order, around the entry that is the tab's own.
  * When that entry did not survive, or is not the tab's route, the history starts over at the route.
  */
-export function repairHistory(raw: unknown, current: TabRoute, mapEntry: (route: TabRoute) => TabRoute | false, limit: number = LIMITS.history): History {
+export function repairHistory(
+  raw: unknown,
+  current: TabRoute,
+  mapEntry: (route: TabRoute) => TabRoute | false,
+  limit: number = LIMITS.history,
+): History {
   const input: readonly unknown[] = isObject(raw) && Array.isArray(raw.entries) ? raw.entries : [];
   const at: unknown = isObject(raw) ? raw.index : undefined;
   const active = typeof at === 'number' && Number.isInteger(at) ? at : input.length - 1;

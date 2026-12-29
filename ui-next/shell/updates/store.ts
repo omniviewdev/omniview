@@ -1,4 +1,5 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import type { Release } from '../whats-new/core/types';
 import {
   NO_PLUGIN_UPDATES,
   parseActiveWork,
@@ -12,6 +13,7 @@ import {
   type UpdateClient,
   type UpdateStatus,
 } from './types';
+import { toldByNotes } from './types';
 
 // The window's one model of updates: the app's status, the plugins' updates, the restart question and whether the dialog is open. Framework-free, over an injected client. Nothing polls: the host's events say what changed.
 
@@ -81,6 +83,10 @@ export type Updates = {
   readonly restartAnyway: () => Promise<void>;
   readonly cancelRestart: () => void;
   readonly openURL: (url: string) => void;
+  /** The releases up to that version, or nothing where they do not tell of it. Read once for a version, unless that failed. */
+  readonly notesOf: (version: string) => Promise<readonly Release[] | undefined>;
+  /** The same, where they were read already. A dialog that has them at its first frame moves nothing when they come. */
+  readonly notesHere: (version: string) => readonly Release[] | undefined;
 };
 
 const messageOf = (error: unknown): string =>
@@ -191,6 +197,18 @@ export function createUpdates(
           : undefined,
       ...(before?.state !== status.state ? { error: '' } : {}),
     });
+    // Read before the dialog opens, so that it does not have to wait for them.
+    if (
+      snapshot.main === true &&
+      toldByNotes(status) &&
+      (before?.availableVersion !== status.availableVersion ||
+        before.lastCheckedAt !== status.lastCheckedAt)
+    ) {
+      // Notes can come after the update, and are corrected.
+      notes.delete(status.availableVersion);
+      void notesOf(status.availableVersion);
+    }
+
     // A background check follows the person's interval: it is when the plugins' updates are looked at again.
     // The first answer may come after the read that was waiting for it gave up.
     if (snapshot.main === true && primed && before === undefined && flight === undefined) {
@@ -316,6 +334,56 @@ export function createUpdates(
     } finally {
       publish({ updating: false, step: undefined });
     }
+  };
+
+  const notes = new Map<string, Promise<readonly Release[] | undefined>>();
+  const notesRead = new Map<string, readonly Release[]>();
+  const notesHere = (version: string) => notesRead.get(version);
+  const notesOf = async (version: string): Promise<readonly Release[] | undefined> => {
+    const kept = notes.get(version);
+    if (kept !== undefined) {
+      return kept;
+    }
+
+    // A check that came meanwhile reads them again: what an older one brings later is not the newest.
+    const isNewest = (): boolean => notes.get(version) === read;
+    const forget = (): void => {
+      if (isNewest()) {
+        notes.delete(version);
+      }
+    };
+
+    const read = (async () => {
+      try {
+        const [{ releasesOf, tellsAll, withOwn }, { releases: own }, answer] = await Promise.all([
+          import('../whats-new/core/wire'),
+          import('virtual:releases'),
+          client.releaseNotes(),
+        ]);
+        const running = snapshot.status?.version;
+        const sent = releasesOf(answer);
+        const all = running === undefined ? sent : withOwn(sent, own, running);
+        // Half of what is new is no answer to what is new.
+        if (!tellsAll(all, running ?? version, version)) {
+          // They can come after the update.
+          forget();
+          return undefined;
+        }
+
+        if (isNewest() || !notesRead.has(version)) {
+          notesRead.set(version, all);
+        }
+
+        return all;
+      } catch (error) {
+        // An update is offered without them. The next look asks again.
+        console.warn('[updates] the release notes could not be read', error);
+        forget();
+        return undefined;
+      }
+    })();
+    notes.set(version, read);
+    return read;
   };
 
   const cancel = async (): Promise<void> => {
@@ -553,5 +621,7 @@ export function createUpdates(
         publish({ error: `Couldn’t open the link. ${messageOf(error)}` });
       });
     },
+    notesOf,
+    notesHere,
   };
 }

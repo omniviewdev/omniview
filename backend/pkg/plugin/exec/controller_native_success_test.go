@@ -194,6 +194,7 @@ while IFS= read -r ignored; do :; done`)
 	}
 
 	ctrl := NewController(logger, nil, resources).(*controller)
+	ctrl.SetWriteGate(resources.WriteGate())
 	ctrl.ctx = ctx // No local terminal manager/UI runtime is needed for plugin exec.
 	ctrl.outputMux = make(chan execProviderOutput, 16)
 	ctrl.OnPluginInit(pluginID, config.PluginMeta{})
