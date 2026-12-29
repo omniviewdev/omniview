@@ -1,23 +1,12 @@
 import { EmptyState, Icon, SearchField, SectionCard, Text } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Change, Kind, Release } from './core/types';
-import { countsOf } from './core/view';
+import { byArea, countsOf } from './core/view';
 import { ChangeRows, iconOf, KindBar, type ChangeTools } from './parts';
 import { TONE } from './words';
 import styles from './whatsNew.module.css';
 
 type Areas = Release['areas'];
-
-const byArea = (
-  changes: readonly Change[],
-): ReadonlyArray<readonly [string, readonly Change[]]> => {
-  const areas = new Map<string, Change[]>();
-  for (const change of changes) {
-    areas.set(change.area, [...(areas.get(change.area) ?? []), change]);
-  }
-
-  return [...areas].sort(([, a], [, b]) => b.length - a.length);
-};
 
 /** The pane that scrolls around `inside`, or the window where none does. */
 function usePane(inside: RefObject<HTMLElement | null>) {

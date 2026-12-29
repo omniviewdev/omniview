@@ -130,17 +130,23 @@ export function OpenButton({
 
 const capital = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
+/** The heading a list of changes stands under. */
+type Level = 3 | 4;
+
 function Row({
   change,
+  under,
   opener,
   onEnlarge,
 }: {
+  readonly under: Level;
   readonly change: Change;
   readonly opener: Opener | undefined;
   readonly onEnlarge: ((change: Change) => void) | undefined;
 }) {
   const { kind, title, text, severity, breaking, platforms, instead, action, metric, media, alt } =
     change;
+  const Name = under === 3 ? 'h4' : 'h5';
   return (
     <li className={styles.row} data-kind={kind}>
       <span className={styles.kind}>
@@ -148,7 +154,7 @@ function Row({
         {KIND[kind]}
       </span>
       <div className={styles.what}>
-        <h4 className={styles.name}>
+        <Name className={styles.name}>
           {title}
           {severity === undefined ? null : <Chip size="small">{capital(severity)}</Chip>}
           {breaking === true ? (
@@ -161,7 +167,7 @@ function Row({
               {PLATFORM[platform]}
             </Chip>
           ))}
-        </h4>
+        </Name>
         <Prose text={text} />
         {instead === undefined || instead === 'None' ? null : (
           <p className={styles.line}>
@@ -200,6 +206,7 @@ function Row({
             />
           </div>
         )}
+        <Keys keys={change.keys} />
         <OpenButton change={change} opener={opener} size="row" />
       </div>
     </li>
@@ -214,13 +221,14 @@ export type ChangeTools = {
 
 export function ChangeRows({
   changes,
+  under = 3,
   opener,
   onEnlarge,
-}: ChangeTools & { readonly changes: readonly Change[] }) {
+}: ChangeTools & { readonly changes: readonly Change[]; readonly under?: Level }) {
   return (
     <ul className={styles.rows}>
       {inOrder(changes).map((change) => (
-        <Row key={change.id} change={change} opener={opener} onEnlarge={onEnlarge} />
+        <Row key={change.id} change={change} under={under} opener={opener} onEnlarge={onEnlarge} />
       ))}
     </ul>
   );
@@ -229,13 +237,15 @@ export function ChangeRows({
 export function MaintenanceCard({
   upkeep: { changes, dependencies = [] },
   why,
+  level = 3,
 }: {
+  readonly level?: Level;
   readonly upkeep: Maintenance;
   readonly why: readonly string[];
 }) {
   // A number alone says nothing.
   return dependencies.length === 0 && why.length === 0 ? null : (
-    <SectionCard title="Maintenance" level={3} count={changes === 0 ? undefined : changes} pad>
+    <SectionCard title="Maintenance" level={level} count={changes === 0 ? undefined : changes} pad>
       <Prose text={why.join('\n\n')} />
       {dependencies.length === 0 ? null : (
         <ul className={styles.libraries}>

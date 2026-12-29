@@ -284,6 +284,15 @@
     min-inline-size: 0;
   }
 
+  /* One release among others, in a column that starts its items at the left. */
+  .release {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    align-self: stretch;
+    min-inline-size: 0;
+  }
+
   /* It takes the focus from the button that asked for it, and is no control. */
   .list:focus {
     outline: none;

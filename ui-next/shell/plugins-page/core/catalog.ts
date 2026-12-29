@@ -94,6 +94,8 @@ export type Release = {
   readonly platform_available?: boolean | null | undefined;
   /** What the testers of a shared build should try. */
   readonly test_notes?: string | undefined;
+  /** The release as data, as its publisher sent it: `omniview.release/v1` as JSON. */
+  readonly release?: string | undefined;
 };
 
 export type ReleaseHistory = {

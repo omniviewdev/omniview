@@ -92,6 +92,8 @@ type VersionInfo struct {
 	RegistrySource    string `json:"registry_source"`
 	// TestNotes says what the testers of a shared build should try.
 	TestNotes string `json:"test_notes,omitempty"`
+	// Release is the release as data (schema omniview.release/v1), as its publisher sent it: JSON that only its reader takes apart. Empty means none.
+	Release string `json:"release,omitempty"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -624,7 +626,7 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 	versions := make([]VersionInfo, 0, len(result.Items))
 	for _, item := range result.Items {
 		if header {
-			item.Changelog = ""
+			item.Changelog, item.Release = "", nil
 		}
 		versions = append(versions, projectVersion(item, source, platform, discovery.supported, nightly))
 	}
@@ -673,7 +675,7 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: compatible,
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
 		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source, NoVersionYet: headline,
-		TestNotes: v.TestNotes,
+		TestNotes: v.TestNotes, Release: string(v.Release),
 	}
 }
 

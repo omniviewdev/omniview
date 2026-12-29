@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { releases as real } from 'virtual:releases';
 import { change } from '../fixtures';
 import type { Release } from './types';
-import { releasesOf, tellsAll, withOwn } from './wire';
+import { pluginRelease, releasesOf, tellsAll, withOwn } from './wire';
 
 const schema = 'omniview.release/v1';
 const read = (value: unknown) => releasesOf(JSON.stringify(value));
@@ -13,10 +13,21 @@ const one = (change: Record<string, unknown>) =>
 describe('the releases of the update service', () => {
   it('come out as this build has its own', () => {
     const own = real.filter(({ version }) => version !== 'next');
-    const clean = own.map(({ version, areas, changes, date, headline, why, base, maintenance }) =>
-      JSON.parse(
-        JSON.stringify({ version, areas, changes, date, headline, why, base, maintenance }),
-      ),
+    const clean = own.map(
+      ({ version, areas, changes, date, headline, summary, why, base, maintenance }) =>
+        JSON.parse(
+          JSON.stringify({
+            version,
+            areas,
+            changes,
+            date,
+            headline,
+            summary,
+            why,
+            base,
+            maintenance,
+          }),
+        ),
     );
     // A field that no window reads is left out.
     const known = read(own);
@@ -143,5 +154,58 @@ describe('the whole way', () => {
     expect(tellsAll(broken('0.38.0'), '0.37.1', '0.38.1')).toBe(false);
     expect(tellsAll(broken('0.37.3'), '0.37.3', '0.38.1')).toBe(false);
     expect(tellsAll(broken('0.37.0'), '0.37.1', '0.38.1')).toBe(true);
+  });
+});
+
+describe('pluginRelease', () => {
+  const sent = (more: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      schema: 'omniview.release/v1',
+      version: '1.2.0',
+      areas: { helm: { label: 'Helm', icon: 'package' } },
+      changes: [{ id: 'a', kind: 'new', area: 'helm', title: 'A', text: 'B.' }],
+      ...more,
+    });
+
+  it('reads the release of a version, and of its candidate', () => {
+    for (const version of ['1.2.0', '1.2.0-rc.1']) {
+      expect(pluginRelease(sent(), version)?.changes).toHaveLength(1);
+    }
+  });
+
+  it('reads nothing that is not the whole release of that version', () => {
+    for (const answer of [
+      undefined,
+      '',
+      'null',
+      '[]',
+      '{',
+      sent({ version: '1.1.0' }),
+      sent({ version: 7 }),
+      sent({ schema: 'omniview.release/v2' }),
+      sent({ changes: [{ id: 'a' }] }),
+      sent({ changes: {} }),
+      ...[
+        { platforms: ['Linux'] },
+        { platforms: [] },
+        { platforms: 'linux' },
+        { audience: 'everybody' },
+        { kind: 'broken' },
+        { kind: undefined },
+        { metric: { label: 'Start', before: 1e13, after: 1, unit: 's' } },
+        { metric: { label: 'Start', before: 'slow', after: 1 } },
+      ].map((odd) => sent({ changes: [{ id: 'a', kind: 'new', title: 'A', ...odd }] })),
+      sent({
+        changes: Array.from({ length: 301 }, (_, i) => ({ id: `c${i}`, kind: 'new', title: 'A' })),
+      }),
+      sent({
+        changes: [
+          { id: 'a', title: 'A' },
+          { id: 'a', title: 'B' },
+        ],
+      }),
+    ]) {
+      expect(pluginRelease(answer, '1.2.0'), answer).toBeUndefined();
+    }
   });
 });
