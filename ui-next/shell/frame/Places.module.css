@@ -227,4 +227,14 @@
     box-sizing: border-box;
     padding-inline-end: var(--ov-spacing-8);
   }
+
+  /* Behind another app the row steps back. What a place says of itself stays as it is. */
+  [data-window-inactive] .chip {
+    color: var(--ov-fg-muted);
+  }
+
+  [data-window-inactive] .chip[aria-current],
+  [data-window-inactive] .tray[data-holds] {
+    background-color: var(--ov-hover-row);
+  }
 }

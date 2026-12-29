@@ -167,4 +167,14 @@
   .strip [data-shell-part='tab'] > [aria-hidden='true'] {
     inset-block-start: calc(50% - 12px);
   }
+
+  /* Behind another app the row steps back. */
+  [data-window-inactive] .cell [data-ov-tone='default'],
+  [data-window-inactive] .strip [data-shell-part='tab'] [data-ov-tone='default'] {
+    color: var(--ov-fg-muted);
+  }
+
+  [data-window-inactive] .strip [data-shell-part='tab'][data-active]::after {
+    background-color: var(--ov-border-control);
+  }
 }
