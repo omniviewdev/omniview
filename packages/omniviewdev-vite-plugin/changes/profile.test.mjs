@@ -21,7 +21,7 @@ const script = fileURLToPath(new URL('cli.mjs', import.meta.url));
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-function repository(remote) {
+function repository(remote, ui = 'ui') {
   const root = mkdtempSync(path.join(tmpdir(), 'plugin-'));
   made.push(root);
   const git = (...args) => {
@@ -37,9 +37,14 @@ function repository(remote) {
     git('add', '-A');
     git('commit', '-qm', subject);
   };
+  // By its own path, or by the one that a plugin's author types.
+  let as = script;
+  const installed = () => {
+    as = path.join(root, ui, 'node_modules/@omniviewdev/vite-plugin/changes/cli.mjs');
+  };
   const run = (...args) => {
     const [cwd, env] = Array.isArray(args[0]) ? args.shift() : ['.', {}];
-    const result = spawnSync(process.execPath, [script, ...args], {
+    const result = spawnSync(process.execPath, [as, ...args], {
       cwd: path.join(root, cwd),
       encoding: 'utf8',
       env: { ...process.env, GITHUB_EVENT_PATH: '', ...env },
@@ -49,12 +54,12 @@ function repository(remote) {
   git('init', '-q', '-b', 'main');
   git('remote', 'add', 'origin', remote);
   write('.gitignore', 'node_modules\n');
-  write('ui/package.json', '{"dependencies":{"a":"1.0.0"}}');
+  write(`${ui}/package.json`, '{"dependencies":{"a":"1.0.0"}}');
   // Where a package manager puts it: a link to a store.
-  mkdirSync(path.join(root, 'ui/node_modules/@omniviewdev'), { recursive: true });
+  mkdirSync(path.join(root, ui, 'node_modules/@omniviewdev'), { recursive: true });
   symlinkSync(
     fileURLToPath(new URL('..', import.meta.url)),
-    path.join(root, 'ui/node_modules/@omniviewdev/vite-plugin'),
+    path.join(root, ui, 'node_modules/@omniviewdev/vite-plugin'),
   );
   commit('start');
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
@@ -79,7 +84,7 @@ function repository(remote) {
     );
     assert.equal(said.status, 0, said.said);
   };
-  return { root, git, write, commit, run, read, name, add };
+  return { root, git, write, commit, run, read, name, add, installed };
 }
 
 const COMMAND = 'node ui/node_modules/@omniviewdev/vite-plugin/changes/cli.mjs';
@@ -177,6 +182,121 @@ test('it works from any folder of the repository, and nowhere else', () => {
   assert.equal(existsSync(path.join(root, 'ui/.changes')), false);
   assert.equal(run(['ui', {}], 'init').status, 0);
   assert.equal(existsSync(path.join(root, '.changes/config.json')), true);
+});
+
+test('it says how it was run, wherever the interface is, and what to do first', () => {
+  const { write, commit, run, read, name, add, installed, git } = repository(
+    'https://github.com/me/my-plugin',
+    'web app',
+  );
+  installed();
+  const command = "node 'web app/node_modules/@omniviewdev/vite-plugin/changes/cli.mjs'";
+  for (const first of ['check', 'add', 'prepare', 'document'])
+    assert.equal(run(first).said, `There is no .changes here yet: ${command} init\n`, first);
+  assert.ok(run('--help').said.startsWith(`usage: ${command} init`));
+  run('init');
+  assert.equal(JSON.parse(read('.changes/config.json')).command, command);
+  name();
+  add('lists', 'new');
+  commit('feat: lists');
+  run('prepare', '0.1.0');
+  commit('chore: 0.1.0');
+  git('tag', 'v0.1.0');
+  write('web app/package.json', '{"dependencies":{"a":"2.0.0"}}');
+  commit('chore: a library');
+  run('prepare', '0.1.1');
+  assert.deepEqual(JSON.parse(read('.changes/0.1.1/release.json')).maintenance.dependencies, [
+    { name: 'a', from: '1.0.0', to: '2.0.0' },
+  ]);
+  // A second plugin in a folder of the first has no releases of its own.
+  write('other/.changes/next/x.md', '');
+  assert.match(run(['other', {}], 'check').said, /^other\/\.changes is not in the root/);
+});
+
+test('what is ready can be published', () => {
+  const { root, write, commit, run, read, name, git, add } = repository(
+    'https://github.com/me/my-plugin',
+  );
+  git('tag', 'v0.1.0');
+  run('init');
+  name();
+  commit('chore: changes');
+  assert.match(
+    run('ready', '0.2.0').said,
+    /There is no \.changes\/0\.2\.0: node ui.* prepare 0\.2\.0/,
+  );
+  assert.equal(run('ready', '0.2.0').status, 1);
+  // Written by hand: no data, which is not a release without changes.
+  const byHand = run('document', '0.1.0');
+  assert.deepEqual(byHand, {
+    status: 0,
+    said: 'The notes of 0.1.0 were written by hand, so there is no data to publish.\n',
+  });
+
+  add('first', 'new');
+  const one = read('.changes/next/first.md');
+  const words = (count, length) => {
+    rmSync(path.join(root, '.changes/next'), { recursive: true });
+    for (let i = 0; i < count; i += 1)
+      write(
+        `.changes/next/n${i}.md`,
+        one.replace('It has lists.', 'It has lists. '.repeat(length)),
+      );
+    commit('feat: many');
+  };
+  for (const [count, length, problem] of [
+    [70, 70, /As data 0\.2\.0-rc\.1 has \d+ KB, and the marketplace takes 64/],
+    [301, 1, /has 301 changes, and Omniview draws 300/],
+  ]) {
+    words(count, length);
+    run('prepare', '0.2.0-rc.1');
+    commit('docs: notes');
+    assert.match(run('ready', '0.2.0-rc.1').said, problem);
+    assert.match(run('document', '0.2.0-rc.1').said, problem);
+    assert.equal(run('document', '0.2.0-rc.1').status, 1);
+  }
+  words(300, 1);
+  run('prepare', '0.2.0-rc.1');
+  commit('docs: notes');
+  assert.match(run('ready', '0.2.0-rc.1').said, /is ready/);
+
+  // Notes that somebody has begun by hand.
+  write('docs/releases/0.2.0.md', 'Mine.');
+  assert.match(run('prepare', '0.2.0').said, /docs\/releases\/0\.2\.0\.md is not committed/);
+  assert.equal(read('docs/releases/0.2.0.md'), 'Mine.');
+});
+
+test('the notes of a plugin have nothing that only GitHub draws', () => {
+  const { commit, run, read, name, add } = repository('https://github.com/me/my-plugin');
+  run('init');
+  name();
+  add('lists', 'changed', '--breaking', 'true', '--action', 'Save them again.');
+  commit('feat: lists');
+  run('prepare', '0.1.0');
+  const notes = read('docs/releases/0.1.0.md');
+  assert.doesNotMatch(notes, /\[!|<a |user-content/);
+  assert.match(notes, /> \*\*This release has breaking changes\.\*\* Read "Upgrading"/);
+});
+
+test('a wrong areas.json is named, before anything is moved', () => {
+  const { root, write, commit, run, name, add } = repository('https://github.com/me/my-plugin');
+  run('init');
+  name();
+  add('lists', 'new');
+  for (const [areas, problem] of [
+    ['{"general":{"icon":"puzzle"}}', /areas\.json has "general" without what an area needs/],
+    ['{"general":{"label":"G","paths":"pkg/"}}', /has "general" without/],
+    ['{"general":{"label":"G"},}', /areas\.json cannot be read/],
+    ['[]', /areas\.json is an object/],
+  ]) {
+    write('.changes/areas.json', areas);
+    commit('chore: areas');
+    assert.match(run('check').said, problem);
+    assert.match(run('prepare', '0.1.0').said, problem);
+    assert.equal(existsSync(path.join(root, '.changes/0.1.0')), false);
+  }
+  rmSync(path.join(root, '.changes/areas.json'));
+  assert.match(run('check').said, /areas\.json is missing/);
 });
 
 test('what a config says is checked, and says what to write', () => {

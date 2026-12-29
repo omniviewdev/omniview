@@ -87,3 +87,13 @@ test('a type or paths that nobody notices need no answer; a break always does', 
   for (const path of ['main.go', 'ui-next/shell/Rail.tsx', 'packages/kit/src/index.ts', 'go.mod'])
     assert.equal(isQuietPath(path), false, path);
 });
+
+test('what a reader would refuse is refused here', () => {
+  const file = (field) => `---\nkind: new\narea: sdk\ntitle: Lists\n${field}\n---\n\nWords.\n`;
+  for (const field of ['platforms: ,', 'platforms: [ , ]', 'affects: ,'])
+    assert.match(parse(file(field), 'a').problems.join(), /is empty/, field);
+  const { entry } = parse(file('metric: Start | 1 | 2000000000000 | s'), 'a');
+  assert.match(lint(entry, AREAS).join(), /metric has a number/);
+  // An editor's mark at the start of the file.
+  assert.deepEqual(parse(`\uFEFF${file('needs: a')}`, 'a').problems, []);
+});

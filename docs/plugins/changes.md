@@ -1,6 +1,6 @@
 # Telling what a release of a plugin brings
 
-A plugin writes its release notes from the same change files as Omniview: one small file per change in `.changes/next/`, by whoever makes the change. The commands come with `@omniviewdev/vite-plugin`. They need Node and Git, and a repository on GitHub whose releases are tagged `v1.2.3`.
+A plugin writes its release notes from the same change files as Omniview: one small file per change in `.changes/next/`, by whoever makes the change. The commands come with `@omniviewdev/vite-plugin`. They need Node and Git, and a repository on GitHub whose releases are tagged `v1.2.3`. One repository is one plugin, with `.changes` in its root.
 
 ## Start
 
@@ -13,7 +13,7 @@ node ui/node_modules/@omniviewdev/vite-plugin/changes/cli.mjs init
 It writes three things:
 
 - `.changes/config.json`: write the plugin's name. The rest is filled in: its repository, how the commands are run, and where its notes are.
-- `.changes/areas.json`: the parts of the plugin that people know, each with an icon of the kit and the paths it is made from. The one with the longest path that fits is suggested.
+- `.changes/areas.json`: the parts of the plugin that people know, each with a label, an icon of the kit and the paths it is made from. The one with the longest path that fits is suggested.
 - `.changes/<version>/`: the newest release you have a tag for, whose notes were written by hand. The next release begins after it.
 
 Run the commands by that path and not with `npx omniview-changes`: where a package manager does not find a command, it can fetch a stranger's package of that name.
@@ -33,6 +33,6 @@ They stand for `node ui/node_modules/@omniviewdev/vite-plugin/changes/cli.mjs`, 
 
 `add --help` lists every field.
 
-`prepare` writes the notes in Markdown to `docs/releases/<version>.md`, for GitHub and for `changelog-file` of the publish action. `document` prints the same release as data, for its `release-file`. For a candidate such as `1.2.0-rc.1` both tell what waits.
+`prepare` writes the notes in Markdown to `docs/releases/<version>.md`, for GitHub and for `changelog-file` of the publish action. `document` prints the same release as data, for its `release-file`. A release whose notes were written by hand has no data: `document` prints nothing then. For a candidate such as `1.2.0-rc.1` both tell what waits.
 
 A change can have a picture in the Markdown: put a WebP file into `docs/releases/<version>/` and name it in the change file as `media: <file> <width>x<height> <bytes> sha256:<hash>`, with `alt:`. The document leaves pictures out, because the marketplace has no place for them yet.

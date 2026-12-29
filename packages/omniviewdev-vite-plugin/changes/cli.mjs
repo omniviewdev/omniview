@@ -21,9 +21,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { published, tooMuch } from './document.mjs';
 import {
   answer,
   compareVersions,
@@ -235,7 +236,9 @@ function problemsOf(root) {
   return {
     releases,
     problems: [
-      ...problems.map(({ where, text }) => `${where.replace(`${root}/`, '')}: ${text}`),
+      ...problems.map(
+        ({ where, text }) => `${relative(root, where).split(sep).join('/')}: ${text}`,
+      ),
       ...waiting.flatMap((change) =>
         notOut(root, releases, change).map((text) => `.changes/next/${change.id}.md: ${text}`),
       ),
@@ -345,6 +348,9 @@ function writeNotes(root, version) {
 // A change of these kinds in a patch is worth a second look.
 const ADDS = ['new', 'removed', 'deprecated', 'changed'];
 
+/** The folder that this package is installed in, by how it is run: a plugin's interface. */
+const uiOf = ({ command }) => /^node '?([^']*?)node_modules\//.exec(command)?.[1];
+
 /** The releases that are out at `origin`, or none where it cannot be asked. */
 function elsewhere(root) {
   const asked = spawnSync('git', ['-C', root, 'ls-remote', '--tags', '--refs', 'origin', 'v*'], {
@@ -444,10 +450,16 @@ function prepareRelease(root, version) {
   const now = new Date();
   const two = (number) => String(number).padStart(2, '0');
   const isAgain = existsSync(join(dir, version));
+  const file = notesFile(readProfile(dir), version);
+  if (!isAgain && run(['status', '--porcelain', '--untracked-files=all', '--', file]) !== '')
+    throw new Error(
+      `${file} is not committed, and this writes the notes over it. Take what it says into the change files, or commit it first.`,
+    );
   const changes = prepare(dir, version, {
     // The day of the person who makes the release.
     date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
-    upkeep: previous === undefined ? undefined : maintenance(run, `v${previous}`),
+    upkeep:
+      previous === undefined ? undefined : maintenance(run, `v${previous}`, uiOf(readProfile(dir))),
   });
   console.log(
     isAgain
@@ -535,6 +547,9 @@ function settleRelease(root, version, from) {
   return 0;
 }
 
+/** Omniview says nothing of itself. */
+const isPlugin = (dir) => existsSync(join(dir, 'config.json'));
+
 function readyRelease(root, version) {
   const dir = join(root, '.changes');
   const profile = readProfile(dir);
@@ -567,12 +582,20 @@ function readyRelease(root, version) {
       );
       return 1;
     }
+    // The marketplace takes no version without notes, and Omniview's own releases have a way of their own.
+    if (isPlugin(dir)) {
+      console.error(`There is no .changes/${version}: ${CLI} prepare ${version}`);
+      return 1;
+    }
     console.log(
       `::warning title=Release notes::There is no .changes/${version}. ${profile.name} tells nobody what this release brings.`,
     );
     return 0;
   }
-  const left = ready(root, version);
+  const left = [
+    ...ready(root, version),
+    ...(isPlugin(dir) ? tooMuch(releaseOf(dir, version)) : []),
+  ];
   for (const item of left) console.error(item);
   if (left.length === 0) console.log(`${version} is ready.`);
   return left.length === 0 ? 0 : 1;
@@ -589,25 +612,43 @@ const FLAGS = {
   settle: ['from'],
 };
 
-/** One release as data, for whoever publishes it: the marketplace takes a plugin's with the version. Pictures stay out, for it has no place for them yet. */
+/** One release as data, for whoever publishes it: the marketplace takes a plugin's with the version. Nothing where a person wrote its notes: then they are all there is. */
 function printDocument(root, version) {
   const document = releaseOf(join(root, '.changes'), version);
   if (document === undefined || version === 'next')
     throw new Error(
       `.changes/${version || '<version>'} is not there: name a release that is prepared.`,
     );
-  const changes = document.changes.map(({ media, alt, callouts, ...change }) => change);
-  console.log(JSON.stringify({ ...document, changes }));
+  if (document.handwritten) {
+    console.error(`The notes of ${version} were written by hand, so there is no data to publish.`);
+    return 0;
+  }
+  const most = tooMuch(document);
+  if (most.length > 0) throw new Error(most.join('\n'));
+  console.log(published(document));
   return 0;
+}
+
+const OWN = 'node_modules/@omniviewdev/vite-plugin/changes/cli.mjs';
+const asCommand = (path) =>
+  `node ${/^[\w./@-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`}`;
+
+/** How this was run, seen from `root`, if that is how a plugin has it. By the name it was run by: a package manager keeps the file itself elsewhere. */
+function asRun(root) {
+  const path = relative(root, resolve(process.argv[1] ?? ''))
+    .split(sep)
+    .join('/');
+  return path === OWN || path.endsWith(`/${OWN}`) ? asCommand(path) : undefined;
 }
 
 /** Where this package is installed in the repository, for people and pipelines to run it by. */
 function commandIn(root) {
-  const own = 'node_modules/@omniviewdev/vite-plugin/changes/cli.mjs';
+  const run = asRun(root);
+  if (run !== undefined && !run.includes('../')) return run;
   const found = list(git(root, ['ls-files', '-z', '--', 'package.json', '*/package.json']))
-    .map((file) => file.replace(/package\.json$/, own))
+    .map((file) => file.replace(/package\.json$/, OWN))
     .find((file) => existsSync(join(root, file)));
-  return found === undefined ? PLUGIN.command : `node ${found}`;
+  return found === undefined ? PLUGIN.command : asCommand(found);
 }
 
 /** The first files of a repository that has no .changes yet. */
@@ -659,11 +700,19 @@ function here() {
     encoding: 'utf8',
   });
   if (status !== 0) throw error ?? new Error(stderr.trim());
-  return stdout.trim();
+  const root = resolve(stdout.trim());
+  // One repository, one plugin: the tags, and what came between them, are of all of it.
+  for (let at = process.cwd(); at !== root && dirname(at) !== at; at = dirname(at))
+    if (existsSync(join(at, '.changes')))
+      throw new Error(
+        `${relative(root, at).split(sep).join('/')}/.changes is not in the root of the repository, where a release is made: move it there.`,
+      );
+  return root;
 }
 
 export async function main(argv, { root, env = process.env } = {}) {
   const [command, ...rest] = argv;
+  CLI = asRun(process.cwd()) ?? CLI;
   const fields = {};
   const names = [];
   for (let i = 0; i < rest.length; i += 1) {
@@ -696,7 +745,10 @@ export async function main(argv, { root, env = process.env } = {}) {
   }
   try {
     if (command === 'init') return init(at);
-    CLI = readProfile(join(at, '.changes')).command;
+    const isThere = existsSync(join(at, '.changes'));
+    if (!isThere && command !== 'size' && (command === 'add' || Object.hasOwn(FLAGS, command)))
+      throw new Error(`There is no .changes here yet: ${commandIn(at)} init`);
+    if (isThere) CLI = readProfile(join(at, '.changes')).command;
     if (command === 'add') {
       if (names.length === 0 || 'help' in fields) {
         console.log(`${CLI} add <name> --body '<text>', or --body - to read it\n  ${fieldHelp()}`);

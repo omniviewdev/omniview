@@ -144,9 +144,10 @@ export function markdown(
       : []),
   ];
 
+  const heading = previous === undefined ? 'Upgrading' : `Upgrading from ${previous}`;
   const links = [
     ...(downloads ? ['[Download](#user-content-downloads)'] : []),
-    ...(upgrade.length > 0 ? ['[Upgrade notes](#user-content-upgrading)'] : []),
+    ...(downloads && upgrade.length > 0 ? ['[Upgrade notes](#user-content-upgrading)'] : []),
     // The first release has nothing to be compared with.
     ...(previous === undefined || !downloads
       ? []
@@ -161,7 +162,10 @@ export function markdown(
     ...(why ? [why] : []),
     ...(breaking.length > 0
       ? [
-          '> [!IMPORTANT]\n> This release has breaking changes. Read the [upgrade notes](#user-content-upgrading) before you update.',
+          downloads
+            ? '> [!IMPORTANT]\n> This release has breaking changes. Read the [upgrade notes](#user-content-upgrading) before you update.'
+            : // A plugin's notes are read in Omniview and on the marketplace, which know neither.
+              `> **This release has breaking changes.** Read "${heading}" before you update.`,
         ]
       : []),
     ...(shown.length > 0
@@ -186,11 +190,7 @@ export function markdown(
     ...section('Features and enhancements', byArea(of('new', 'improved', 'changed', 'deprecated'))),
     ...section('Bug fixes', byArea(of('fixed'))),
     ...(upgrade.length > 0
-      ? [
-          '<a name="upgrading"></a>',
-          previous === undefined ? '## Upgrading' : `## Upgrading from ${previous}`,
-          ...upgrade,
-        ]
+      ? [...(downloads ? ['<a name="upgrading"></a>'] : []), `## ${heading}`, ...upgrade]
       : []),
     ...section('Known issues', [
       ...of('known').map((change) =>

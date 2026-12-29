@@ -7,6 +7,32 @@ import { ancestry, compareVersions, load, MEDIA } from './notes.mjs';
 /** A reader takes a document whose major version it knows, and leaves out what it does not know in it. */
 export const SCHEMA = 'omniview.release/v1';
 
+/** What the marketplace takes with a version, and what Omniview draws of it: of a longer one it shows the Markdown. */
+const MOST = { bytes: 64 * 1024, changes: 300 };
+
+/** One release for whoever publishes it, on one line. Pictures stay out, for the marketplace has no place for them yet. */
+export function published(release) {
+  const changes = release.changes.map(({ media, alt, callouts, ...change }) => change);
+  return JSON.stringify({ ...release, changes });
+}
+
+/** Why a release cannot be published as data, one line each. */
+export function tooMuch(release) {
+  const bytes = Buffer.byteLength(published(release));
+  return [
+    ...(bytes > MOST.bytes
+      ? [
+          `As data ${release.version} has ${Math.ceil(bytes / 1024)} KB, and the marketplace takes ${MOST.bytes / 1024}: shorten the longest texts.`,
+        ]
+      : []),
+    ...(release.changes.length > MOST.changes
+      ? [
+          `${release.version} has ${release.changes.length} changes, and Omniview draws ${MOST.changes}: tell those that belong together as one.`,
+        ]
+      : []),
+  ];
+}
+
 const split = (text, at) => text.split(at).map((part) => part.trim());
 
 /** One change as the document holds it: what a file writes on one line, taken apart. */

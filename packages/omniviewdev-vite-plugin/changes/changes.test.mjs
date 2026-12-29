@@ -56,7 +56,10 @@ function repository() {
   git('init', '-q');
   write(
     '.changes/areas.json',
-    JSON.stringify({ terminal: { label: 'Terminal', paths: ['ui/terminal/'] }, shell: {} }),
+    JSON.stringify({
+      terminal: { label: 'Terminal', paths: ['ui/terminal/'] },
+      shell: { label: 'Shell' },
+    }),
   );
   write('.changes/large-files.json', '{}');
   write('.changes/0.37.0/release.json', '{}');
