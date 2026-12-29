@@ -5,7 +5,7 @@
 // It lists the paths the change touches (`git diff --name-only` between <base> and <head>, default `HEAD^1` and `HEAD`: the base of the merge commit a pull request is checked out as, and
 // that commit), puts each in an area, and decides a class for the whole change:
 //
-//   docs    every path is documentation: README.md, Markdown under docs/, anything under docs/ui-next/status/. The host and UI jobs are skipped; the repository guard is not.
+//   docs    every path is documentation: README.md, Markdown under docs/, anything under docs/ui-next/status/, the change files under .changes/. The host and UI jobs are skipped; the repository guard is not.
 //   ui      every path is the new UI (ui-next/, packages/kit/) or its documentation (docs/ui-next/): the Go linter, which reads no UI file, is skipped. The Go checks are not: Go tests read ui-next files.
 //   go      every path is a Go source file (N34): the UI build and the component tests are skipped, the Go jobs and the C02 corpus (Go makes it, the runtime reads it) are not.
 //   all     anything else, and a change with no path: every job runs. A path the script has never seen is "other", and "other" is absorbing. A run that is not a pull request (the nightly run) is `all`.
@@ -32,6 +32,8 @@ export const CLASSES = ['docs', 'ui', 'go', 'all'];
 // `.sh`, `.zip`) stays out: a fixture, a recipe or a bench input can be read. Markdown outside docs/ stays out too: the API reports, the vocabulary guard's scan, changesets and skills read it.
 const DOCS_MARKDOWN = /^docs\/(?:[^/]+\/)*[^/]+\.md$/;
 const STATUS_EVIDENCE = /^docs\/ui-next\/status\//;
+// Read by scripts/changes.mjs alone, in the repository guard, which always runs. A change of the UI or of Go carries one of these files and must stay `ui` or `go`.
+const CHANGE_FILES = /^\.changes\/(?:[^/]+\/)?[^/]+\.(?:md|json)$/;
 
 /** The new UI and its documentation. */
 const UI_ROOTS = ['ui-next/', 'packages/kit/', 'docs/ui-next/'];
@@ -56,6 +58,7 @@ export function pathArea(file) {
   if (
     file === 'README.md' ||
     DOCS_MARKDOWN.test(file) ||
+    CHANGE_FILES.test(file) ||
     (STATUS_EVIDENCE.test(file) && !GO_INPUT.test(file))
   )
     return 'docs';
