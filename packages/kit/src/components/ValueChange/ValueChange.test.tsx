@@ -12,7 +12,7 @@ const part = (container: HTMLElement, name: string) =>
   container.querySelector<HTMLElement>(`[data-ov-part="${name}"]`);
 
 describe('ValueChange', () => {
-  it('reads, and copies, as "old to new": the arrow is decoration', () => {
+  it('reads as "old to new": the arrow is decoration', () => {
     const { container } = render(<ValueChange from="0.36.0" to="0.37.0" />);
     expect(container.textContent).toBe('0.36.0 to 0.37.0');
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
