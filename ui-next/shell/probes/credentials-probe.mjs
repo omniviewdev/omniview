@@ -3107,6 +3107,28 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
 
 const BIND_DIALOG = 'dialog[data-cu-part="bind"]';
 
+// The connection of the bind sheet is the kit's RichSelect, a button with a list of its own, and each choice wears its connection's tile: no native select to read or set.
+async function openConnections(page, sheet) {
+  await sheet.getByLabel(/^Connection/).click();
+  const list = page.getByRole('listbox');
+  await list.waitFor();
+  return list;
+}
+
+async function connectionChoices(page, sheet) {
+  const list = await openConnections(page, sheet);
+  const names = await list.getByRole('option').allInnerTexts();
+  await page.keyboard.press('Escape');
+  await list.waitFor({ state: 'detached' });
+  return names.map((name) => name.trim().split('\n').at(-1).trim());
+}
+
+async function chooseConnection(page, sheet, name) {
+  const list = await openConnections(page, sheet);
+  await list.getByRole('option', { name }).click();
+  await list.waitFor({ state: 'detached' });
+}
+
 /** What the sheet that binds, changes or clears a slot says and holds now, or null when it is not open: its frame in the window, its title and words, each select with its options and what it holds, how Apply stands (each option: chosen, off), the warning of Now and its height, what the chosen slot holds now (and how tall that is), the notice that the slot changed meanwhile, the label of its confirm and whether it is off, the facts it only reads, and whether a connection's key is anywhere in the page. */
 const BIND_READ = (selector) => {
   const dialog = document.querySelector(selector);
@@ -3303,7 +3325,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
     else {
       const first = await read();
       const lacks = [];
-      const connections = first?.selects.find((select) => select.label.startsWith('Connection'));
+      const connections = { options: await connectionChoices(page, sheet) };
       const slots = first?.selects.find((select) => select.label.startsWith('Slot'));
       if (
         first === null ||
@@ -3324,7 +3346,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
         );
       if (first?.leaked === true)
         lacks.push("a connection's key is in the markup of the page (wanted nowhere)");
-      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Review apps' });
+      await chooseConnection(page, sheet, 'Review apps');
       await sheet.getByLabel(/^Slot/).selectOption({ label: 'deploy' });
       await sleep(150);
       const free = await read();
@@ -3380,7 +3402,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
     if (!(await detailButton('dev-login', 'Bind')))
       fail('scene.bind', 'the sheet is not open after Bind was pressed in the detail of dev-login');
     else {
-      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Staging' });
+      await chooseConnection(page, sheet, 'Staging');
       await sleep(150);
       const view = await read();
       const holding = 'Replaces ci-token';
@@ -3493,7 +3515,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
         'the sheet is not open after Bind was pressed in the detail of dev-login, the second time',
       );
     else {
-      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Production' });
+      await chooseConnection(page, sheet, 'Production');
       await sleep(100);
       const before2 = await read();
       if (
@@ -3615,7 +3637,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
         'the sheet is not open after Bind was pressed in the detail of ci-token, for the bind the host refuses',
       );
     else {
-      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Staging' });
+      await chooseConnection(page, sheet, 'Staging');
       await sheet.getByLabel(/^Slot/).selectOption({ label: 'deploy' });
       await sleep(150);
       await sheet.getByRole('button', { name: 'Bind', exact: true }).click();

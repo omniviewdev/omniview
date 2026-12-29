@@ -236,7 +236,12 @@ async function flood(
       }
     };
 
-    channel.port2.postMessage(null);
+    // The first is posted just after a frame, so that the burst is whole before the next one. A frame inside it has a commit to draw, which on a runner outlasts a frame, and Chromium then runs one task a frame: the events arrive apart, and the count of commits says how the runner scheduled them and nothing of the product.
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        channel.port2.postMessage(null);
+      });
+    });
   });
 }
 

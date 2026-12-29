@@ -303,6 +303,11 @@ async function parity(browser, engine, viewportName, viewport, origin) {
     fixtureUrl(origin, 'case=long&tabs=30'),
     viewport,
   );
+  // The button of the list of all tabs comes with its code and takes room from the scroller, which brings the tab on screen into view again before the next paint. Read before that paint, the tab is cut by the button's room.
+  await page.waitForSelector('[data-shell-part="tabStrip"] [data-all-tabs]');
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   const got = await page.evaluate(READ);
   const scope = got.scope;
   const active = got.tabs[got.activeIndex];

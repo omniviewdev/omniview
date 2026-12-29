@@ -117,9 +117,10 @@ export const SAMPLER = `
 })();
 `;
 
-/** The two bridges a desktop web view gives the page (`core/native.ts`): the window draws its safe area for the window controls only where they are there, as in the app, and the mock's references have it. */
+/** The two bridges a desktop web view gives the page (`core/native.ts`): the window draws its safe area for the window controls only where they are there, as in the app, and the mock's references have it.
+ *  A Linux window has its controls in the desktop's title bar and draws no such area (`TopRow.tsx`), so a runner on Linux says it is Windows, which writes the keys as Linux does. */
 export const NATIVE_BRIDGE =
-  'window.chrome = { ...window.chrome, webview: { postMessage() {} } }; window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } };';
+  "window.chrome = { ...window.chrome, webview: { postMessage() {} } }; window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } }; if (navigator.platform.startsWith('Linux')) Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'Win32' });";
 
 /** Opens a page in a fresh context at `viewport`: errors collected, the mock's words injected where the case asks (`?case=injected`), the first frame waited for. */
 export async function open(

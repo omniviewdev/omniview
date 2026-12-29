@@ -692,7 +692,7 @@ const ROW_ORDER = {
     'themeMode,theme,density,textSize,tabLabels,windowMaterial,chromeOpacity,contentOpacity,menuOpacity,sheetOpacity,motion,reduceTransparency'
       .split(',')
       .map((key) => `appearance.${key}`),
-  general: 'language,restoreSession,update_mode,check_interval_hours,live_metrics'
+  general: 'language,restoreSession,update_mode,check_interval_hours,whats_new,live_metrics'
     .split(',')
     .map((key) => `general.${key}`),
   editor:
