@@ -30,7 +30,6 @@
     align-items: flex-start;
     gap: var(--ov-spacing-12);
     min-width: 0;
-    margin-block-end: var(--ov-spacing-12);
   }
 
   .main {
@@ -46,7 +45,6 @@
   /* No aside: the main column alone, the page's whole width. */
   .single {
     min-width: 0;
-    margin-block-end: var(--ov-spacing-12);
   }
 
   /* The line of a section the limits cut: its rows that are not drawn, said once and in the same words for every plugin. */
@@ -85,6 +83,11 @@
   .last {
     flex: 1 0 100%;
     min-width: 0;
+  }
+
+  /* With nothing in it, it takes no gap of the pair either. */
+  .last:empty {
+    display: none;
   }
 
   /* What an Overview draws beside its own sections (lateSections.tsx): while the page waits it takes no room and draws nothing, and is laid out at its width. */

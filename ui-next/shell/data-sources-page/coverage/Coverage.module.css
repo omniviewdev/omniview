@@ -12,7 +12,7 @@
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
-    padding: var(--ov-spacing-12);
+    padding: var(--ov-spacing-4);
     overflow: auto;
   }
 
@@ -65,7 +65,7 @@
   .map thead th {
     position: sticky;
     z-index: 1;
-    inset-block-start: calc(-1 * var(--ov-spacing-12));
+    inset-block-start: calc(-1 * var(--ov-spacing-4));
     padding-block: var(--ov-spacing-8);
     /* A border of a collapsed table stays behind when its cell sticks; a shadow comes along. */
     box-shadow: 0 1px 0 var(--ov-border-subtle);

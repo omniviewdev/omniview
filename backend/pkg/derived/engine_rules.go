@@ -102,11 +102,7 @@ type PackFailure struct {
 // reference are retained under visualassets.UserRoot; unsaved rules retain
 // nothing (Options.UnsavedRules).
 func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
-	if e.opts.Assets != nil && !e.opts.UnsavedRules {
-		if ids, known := e.picturesOf(rules); known {
-			e.opts.Assets.Retain(visualassets.UserRoot, ids)
-		}
-	}
+	e.retainPictures(rules)
 	e.mu.Lock()
 	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.overrides.types, rules.overrides.types)
 	e.userRules, e.userRead = rules, slices.Clone(issues)
@@ -119,18 +115,48 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 	e.unlockAndWake()
 }
 
-// picturesOf is the images that the person's documents name. While the overrides
-// cannot be read, those that they named last stay. False when they were never
-// read: the store is told nothing then, and collects nothing.
-func (e *Engine) picturesOf(rules Rules) ([]string, bool) {
+// SettingsUnread says whether the documents that are applied stand in for saved
+// ones that could not be read.
+func (e *Engine) SettingsUnread(unread bool) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	ids := rules.AssetIDs()
-	if !rules.overrides.unreadable {
-		e.overridesRead, e.typePictures = true, rules.overrides.AssetIDs()
-		return ids, true
+	changed, rules := e.settingsUnread != unread, e.userRules
+	e.settingsUnread = unread
+	e.mu.Unlock()
+	if changed {
+		e.retainPictures(rules)
 	}
-	return append(ids, e.typePictures...), e.overridesRead
+}
+
+// heldPictures are the images that a document named when it was last read.
+type heldPictures struct {
+	named []string
+	read  bool
+}
+
+// hold is the one rule for a document that names images: while it cannot be
+// read, those it named last stay. False when it was never read: nobody knows
+// then what it names, and nothing may be collected.
+func (h *heldPictures) hold(named []string, unreadable bool) ([]string, bool) {
+	if !unreadable {
+		h.named, h.read = named, true
+	}
+	return h.named, h.read
+}
+
+// retainPictures tells the store what the person's documents name, once that is
+// known of each.
+func (e *Engine) retainPictures(rules Rules) {
+	if e.opts.Assets == nil || e.opts.UnsavedRules {
+		return
+	}
+	var none Overrides
+	e.mu.Lock()
+	ruled, rulesKnown := e.rulePictures.hold(rules.With(none).AssetIDs(), rules.unreadable || e.settingsUnread)
+	typed, typesKnown := e.typePictures.hold(rules.overrides.AssetIDs(), rules.overrides.unreadable || e.settingsUnread)
+	e.mu.Unlock()
+	if rulesKnown && typesKnown {
+		e.opts.Assets.Retain(visualassets.UserRoot, slices.Concat(ruled, typed))
+	}
 }
 
 // recompileUser compiles the person's rules: after a change of them, and of the

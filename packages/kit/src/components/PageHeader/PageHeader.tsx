@@ -12,6 +12,7 @@ import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
+import type { LinkTarget } from '../Link';
 import type { KindTileTone, TilePlate } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
@@ -21,6 +22,7 @@ import { isBrandMarkId } from '../BrandMark/marks';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
+import { Facts } from './Facts';
 import { laneMode } from './lane';
 import { overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
@@ -92,10 +94,14 @@ export type PageHeaderState = {
 
 /** A fact of the identity line: its text, optionally a glyph before it and a Copy button after it. */
 export type PageHeaderFact = {
+  /** Names the fact whatever its text and target say: a linked fact keeps its link, and the focus on it, by this (without one, by its target). Unique among the facts, and never given to a fact that means something else: an open menu of facts follows it. */
+  readonly id?: string | undefined;
   readonly text: string;
   /** An identifier or another run in the code face. */
   readonly mono?: boolean | undefined;
   readonly icon?: IconName | undefined;
+  /** Makes the text a link (the kit's `Link`), for a count that leads to what it counts. It is as high as the text. Such a fact is not one of the four: every one is drawn, and they come after the others. */
+  readonly to?: LinkTarget | undefined;
   /** A Copy button named "Copy <label>", whole when the text is cut. The caller copies: the kit reaches no clipboard. */
   readonly copy?: { readonly label: string; readonly onCopy: () => void } | undefined;
 };
@@ -135,7 +141,7 @@ export type PageHeaderProps = {
   readonly qualifier?: string | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
-  /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
+  /** The facts after the state: at most four that only say (an id, a kind, a group, an age), more are not drawn; then every one with `to`. Linked ones that do not fit the line are in one `+n` menu. */
   readonly facts?: readonly PageHeaderFact[] | undefined;
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
@@ -585,7 +591,10 @@ export function PageHeader({
         });
 
   const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
-  const shownFacts = (facts ?? []).slice(0, MAX_FACTS);
+  const shownFacts = [
+    ...(facts ?? []).filter((fact) => fact.to === undefined).slice(0, MAX_FACTS),
+    ...(facts ?? []).filter((fact) => fact.to !== undefined),
+  ];
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
   const hasMeta = identity || plainNote !== undefined;
@@ -694,31 +703,7 @@ export function PageHeader({
                 )}
               </span>
             )}
-            {shownFacts.length === 0 ? null : (
-              <span className={styles.facts}>
-                {shownFacts.map((fact, index) => (
-                  <span
-                    key={`${String(index)}:${fact.text}`}
-                    className={styles.fact}
-                    data-ov-fact=""
-                    data-ov-mono={fact.mono === true ? '' : undefined}
-                  >
-                    {fact.icon === undefined ? null : <Icon name={fact.icon} />}
-                    <span className={styles.factText} data-ov-clip="">
-                      {fact.text}
-                    </span>
-                    {fact.copy === undefined ? null : (
-                      <IconButton
-                        icon="copy"
-                        label={`Copy ${fact.copy.label}`}
-                        variant="ghost"
-                        onClick={fact.copy.onCopy}
-                      />
-                    )}
-                  </span>
-                ))}
-              </span>
-            )}
+            {shownFacts.length === 0 ? null : <Facts facts={shownFacts} />}
             {plainNote === undefined ? null : <span className={styles.note}>{plainNote}</span>}
             {reason === undefined ? null : (
               <span className={styles.reason} data-ov-reason="" data-ov-clip="">
