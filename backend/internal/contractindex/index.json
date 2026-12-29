@@ -2622,13 +2622,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 77,
+      "revision": 78,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:cc545b254fd95d15bf719872d5f35836aa4df4394635985678185397cb17b406",
+      "digest": "sha256:5310e27e779db16094c5cdcfba33fe8f051933bfbd799c5e9675e32352f6ece9",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4439,8 +4439,44 @@
           "since": 0
         },
         {
+          "key": "export:MarkdownAlertKind",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownBlocks",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownCode",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownFences",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownHeading",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownImage",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownOutline",
+          "since": 78
+        },
+        {
           "key": "export:MarkdownProps",
           "since": 0
+        },
+        {
+          "key": "export:MarkdownRenderer",
+          "since": 78
+        },
+        {
+          "key": "export:MarkdownRenderers",
+          "since": 78
         },
         {
           "key": "export:MatchMode",
@@ -6529,6 +6565,14 @@
         {
           "key": "export:useHoverCard",
           "since": 0
+        },
+        {
+          "key": "export:useMarkdownHeadings",
+          "since": 78
+        },
+        {
+          "key": "export:useMarkdownOutline",
+          "since": 78
         },
         {
           "key": "export:useMenu",
