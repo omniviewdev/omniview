@@ -10,9 +10,9 @@ import (
 )
 
 // The length of testdata/root_go_files.txt. Lower it with every removed line; never raise it.
-const maxRootGoFiles = 7
+const maxRootGoFiles = 2
 
-// The root is `package main`: the composition of the host, not a place for features. testdata/root_go_files.txt lists the files that are
+// The root is `package main`: the entry point, not a place for features; backend/host composes the host. testdata/root_go_files.txt lists the files that are
 // there today, and it only gets shorter.
 func TestNoNewGoFilesInTheRoot(t *testing.T) {
 	listed, err := os.ReadFile(filepath.Join("testdata", "root_go_files.txt"))
@@ -33,7 +33,7 @@ func TestNoNewGoFilesInTheRoot(t *testing.T) {
 		present = append(present, name)
 		if !slices.Contains(allowed, name) {
 			t.Errorf("%s is a new Go file in the repository root. Put the feature in a package under backend/ (internal/ for platform "+
-				"and development tooling) and wire it in main.go. Do not add it to root_go_files.txt.", name)
+				"and development tooling) and wire it in backend/host. Do not add it to root_go_files.txt.", name)
 		}
 	}
 	for _, name := range allowed {

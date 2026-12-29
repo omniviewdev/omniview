@@ -1,7 +1,2 @@
 main.go
-main_audit_policy_test.go
-main_audit_services_test.go
-main_audit_state_test.go
-main_capability_provenance_test.go
-main_unbacked_ui_test.go
-updater_helper_startup_test.go
+main_test.go

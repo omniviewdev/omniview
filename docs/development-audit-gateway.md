@@ -85,7 +85,7 @@ Some allowed events carry error text or host paths, text that the local UI can s
 
 A bound method that is not in `policy.json` fails `go test .` (`TestEveryBoundMethodIsClassified`), and a development host refuses to start when it registers such a service.
 
-1. Add the service to `boundServiceTypes` in `main.go` if it is new, then run `task bindings`.
+1. Add the service to `boundServiceTypes` in `backend/host/host.go` if it is new, then run `task bindings`.
 2. Add one row per method to `internal/auditgate/policy.json`, keeping `methods` sorted by `fqn` (a test checks it). The name is the Go package path, the type and the method, with `main` as the package path of the root package. The `reason` states the main fact, such as what the method writes or why reading it is safe.
 3. Decide. **Allow** only what a read-only inspection of the running app needs and that does not write persisted configuration, files, settings, plugins or credentials, start a shell, listener or install, control a native window or dialog, or hand out secret material the host itself holds, such as a token. An allowed row can still change live or in-memory state (starting or stopping a connection, opening a source view, subscribing to a stream, a log session), make the host call out (the marketplace, providers, metric backends) and return whatever secrets plugins, logs or provider data contain; say which in the row's `reason`. **Deny** everything else, and deny when unsure. `allow` never means free of side effects.
 4. Run `go test . ./internal/auditgate/`. `TestDangerousMethodsStayDenied` pins the methods that would give a remote browser the OS user's authority; flipping one of them is a deliberate change to that list.
@@ -102,7 +102,7 @@ Add a rule to `events` with `match` set to `exact`, `prefix` or `suffix`, a `dec
 
 The tests cover the registration sites:
 
-- `TestBoundServiceTypesDeclareEveryRegisteredService` compares only the number of `application.NewService` calls in `main.go` with the length of `boundServiceTypes()`; the exact comparison of types is the startup check above. A registered service with bound methods that `boundServiceTypes()` misses also fails `TestPolicyMatchesGeneratedBindings`.
+- `TestBoundServiceTypesDeclareEveryRegisteredService` compares only the number of `application.NewService` calls in `backend/host` with the length of `boundServiceTypes()`; the exact comparison of types is the startup check above. A registered service with bound methods that `boundServiceTypes()` misses also fails `TestPolicyMatchesGeneratedBindings`.
 - `controlhost.Register` registers `developmentControlLifecycle` from `internal/devcontrol/host` in the development profile, outside both startup checks, and `boundServiceTypes()` does not list it. `TestDevelopmentControlLifecycleSurfaceIsLifecycleOnly` parses its source and allows only Wails' four lifecycle method names and no embedded fields, and the `devcontrol`-tagged `TestDevelopmentControlLifecycleBindsNoUnclassifiedMethod` checks the compiled type; CI runs the tagged test through `task check:go-test-devcontrol` (`.github/workflows/pr-checks.yml`).
 - `TestServiceRegistrationSitesAreKnown` fails when any other file registers a Wails service.
 - Wails mounts a registered service that implements `http.Handler` at `ServiceOptions.Route`, which bypasses `/wails/runtime` and every check here. The host sets no route, and `TestHostSetsNoServiceRoute` fails on `NewServiceWithOptions` or a `ServiceOptions` literal with `Route`.

@@ -7,7 +7,7 @@
 //
 // What it protects, and why:
 //
-//   dist/.gitkeep             MUST be in the tree and on disk. main.go embeds `all:dist` (main.go:92), and `go build` refuses an embed pattern that matches no file. `dist/` is the frontend
+//   dist/.gitkeep             MUST be in the tree and on disk. main.go embeds `all:dist`, and `go build` refuses an embed pattern that matches no file. `dist/` is the frontend
 //                             build's output and is ignored (.gitignore: `dist`, `!dist/.gitkeep`), so this is the one tracked file of the directory, and every frontend build deletes it
 //                             (docs/ui-next/AGENTS.md, "Traps"): `git add -A` or `git commit -a` after a build commits the deletion and the Go build fails on `all:dist`.
 //   dist/ (anything else)     MUST NOT be tracked. It is the output of the flavour built last (building one flavour replaces the other): a tracked file there is a build output that was

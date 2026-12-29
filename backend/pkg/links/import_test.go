@@ -19,7 +19,7 @@ import (
 func TestOnlyTheFilesThatFillTheIndexImportIt(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	allowed := map[string]string{
-		"main.go": "makes the index, gives it to the ingest and closes it",
+		"backend/host/host.go": "makes the index, gives it to the ingest and closes it",
 		filepath.Join("backend", "pkg", "plugin", "resource", "graph_ingest_linkindex.go"): "the ingest fills it, and asks the connections it follows to list again",
 		filepath.Join("backend", "pkg", "plugin", "resource", "graph_query_linksource.go"): "gives the hub the one reader of it, which is the only way a read gets at it",
 		filepath.Join("backend", "pkg", "graphquery", "links.go"):                          "the hub reads it, through the Reader, and applies the reach of the call to what it reads",

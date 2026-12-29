@@ -481,7 +481,7 @@ func TestHubLevelWithoutHubIsOff(t *testing.T) {
 	}
 }
 
-// The hub's tracer provider is what main.go hands the middleware (through otel's global). At
+// The hub's tracer provider is what backend/host hands the middleware (through otel's global). At
 // off it returns noop spans; the middleware must not depend on a recording span.
 func TestNoopTracerStillPassesTheCall(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })

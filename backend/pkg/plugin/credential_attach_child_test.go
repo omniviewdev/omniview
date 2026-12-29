@@ -221,7 +221,7 @@ func skipCrashRecovery(t *testing.T) {
 	}
 }
 
-// recoverable wires the chain as main.go wires the host: a crash that the controller finds is told to the manager, which has
+// recoverable wires the chain as backend/host wires the host: a crash that the controller finds is told to the manager, which has
 // the health checker that recovers a plugin that crashed.
 func (c *attachChain) recoverable() {
 	c.t.Helper()

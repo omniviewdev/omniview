@@ -1,12 +1,10 @@
-package main
+package host
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
@@ -107,18 +105,14 @@ func (*unreviewedService) Unreviewed() {}
 // service in main without declaring it there, including services that expose
 // no bound method and therefore leave no trace in the generated bindings.
 func TestBoundServiceTypesDeclareEveryRegisteredService(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, parser.SkipObjectResolution)
-	require.NoError(t, err)
 	registrations := 0
-	ast.Inspect(file, func(node ast.Node) bool {
-		call, isCall := node.(*ast.CallExpr)
-		if isCall && repolayout.IsNewServiceCall(call) {
+	inspectHost(t, func(node ast.Node) {
+		if call, isCall := node.(*ast.CallExpr); isCall && repolayout.IsNewServiceCall(call) {
 			registrations++
 		}
-		return true
 	})
 	require.Len(t, boundServiceTypes(), registrations,
-		"main.go registers %d services: keep boundServiceTypes in step", registrations)
+		"the composition registers %d services: keep boundServiceTypes in step", registrations)
 }
 
 var byIDPattern = regexp.MustCompile(`\$Call\.ByID\((\d+)`)
@@ -127,7 +121,7 @@ var byIDPattern = regexp.MustCompile(`\$Call\.ByID\((\d+)`)
 // one file that uses each ID.
 func generatedBindingIDs(t testing.TB) map[uint32]string {
 	t.Helper()
-	root := filepath.Join("packages", "omniviewdev-runtime", "src", "bindings")
+	root := filepath.Join("..", "..", "packages", "omniviewdev-runtime", "src", "bindings")
 	ids := make(map[uint32]string)
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".ts") {
@@ -184,7 +178,7 @@ func TestPolicyMatchesGeneratedBindings(t *testing.T) {
 		"bound methods absent from the generated bindings: run `task bindings`")
 	require.Empty(t, notBound,
 		"generated bindings for methods the policy does not enumerate: "+
-			"list the service in boundServiceTypes (main.go) and classify its methods")
+			"list the service in boundServiceTypes (backend/host) and classify its methods")
 	require.Len(t, generated, len(computed))
 }
 
@@ -213,24 +207,16 @@ func runtimeRequest(body string) auditgate.RuntimeRequest {
 // Where nothing was wired to decide, the plugin service refuses the person's own window too (localAccess in backend/pkg/plugin), so main has to say
 // who may install a plugin and reach a private registry.
 func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
-	require.NoError(t, err)
 	var wired []string
-	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Recv != nil || function.Name.Name != "main" {
-			continue
+	inspectHost(t, func(node ast.Node) {
+		assignment, assigns := node.(*ast.AssignStmt)
+		if !assigns {
+			return
 		}
-		for _, statement := range function.Body.List {
-			assignment, assigns := statement.(*ast.AssignStmt)
-			if !assigns {
-				continue
-			}
-			if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
-				wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
-			}
+		if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
+			wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
 		}
-	}
+	})
 	require.ElementsMatch(t, []string{
 		"pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow",
 		"pluginManagerSvc.AuthorizeLocalInstall = (func(ctx context.Context) bool literal)",
@@ -242,7 +228,7 @@ func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
 func handedOver(t *testing.T, literal, field string) []ast.Expr {
 	t.Helper()
 	var values []ast.Expr
-	repolayout.HostSources(t, ".", func(path string, source []byte) {
+	repolayout.HostSources(t, filepath.Join("..", ".."), func(path string, source []byte) {
 		if !bytes.Contains(source, []byte(literal)) {
 			return
 		}
@@ -667,7 +653,7 @@ var registeredEventPattern = regexp.MustCompile(`export const \w+ = "([^"]+)";`)
 // rule, so adding one forces a decision instead of falling to the default drop.
 func TestRegisteredEventNamesAreClassified(t *testing.T) {
 	policy := auditPolicy(t)
-	path := filepath.Join("packages", "omniviewdev-runtime", "src", "bindings", "events", "index.ts")
+	path := filepath.Join("..", "..", "packages", "omniviewdev-runtime", "src", "bindings", "events", "index.ts")
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 	matches := registeredEventPattern.FindAllSubmatch(content, -1)

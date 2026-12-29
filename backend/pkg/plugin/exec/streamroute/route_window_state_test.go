@@ -23,7 +23,7 @@ import (
 // S3 OF THE REVIEW OF PR 704. The protocol document told the UI to keep the capability in the host's window-state slot, and that slot
 // is the one place where every window and every caller can read it: GetState and ListStates take a window name and check no caller
 // (in the server build every page is named main), and windows.json keeps the slots on disk in plaintext. The host itself never puts
-// a capability there, and this test is what keeps it so: the real window service, made on the route's application as main.go makes
+// a capability there, and this test is what keeps it so: the real window service, made on the route's application as backend/host makes
 // it, is asked everything it can be asked about state after every step of the life of two channel terminals, which run through the
 // real route and the real bindings, and not one answer may hold a capability, nor the session file once the service has written it.
 //
@@ -47,7 +47,7 @@ func guarded(t *testing.T, name string, assertion func()) {
 // marker is what the harmless slot holds: a JSON string, which the session file keeps and the answers return.
 const marker = `"a-harmless-marker"`
 
-// windowState is a window service as main.go makes it, on the route's application and with its session file in a directory of the
+// windowState is a window service as backend/host makes it, on the route's application and with its session file in a directory of the
 // test, and the capabilities that the test has seen: what it asks, and whether any answer holds one of them.
 type windowState struct {
 	t            *testing.T

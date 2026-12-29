@@ -122,7 +122,7 @@ var serverProcess struct {
 	windows atomic.Int32
 }
 
-// theServerApplication starts the application the way main.go does: the main
+// theServerApplication starts the application the way backend/host does: the main
 // window is created before Run and is the first window of the registry.
 func theServerApplication(t *testing.T) (*application.App, int) {
 	t.Helper()
