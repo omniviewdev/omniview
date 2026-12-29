@@ -291,7 +291,7 @@ const NO_TABS = JSON.stringify({
   panel: { version: 1 },
 });
 
-/** The plugin with a `page` that says "Choose connection" in its lane where it has no name for its connection, as the pages of the Kubernetes and AWS plugins do. */
+/** The plugin with a `page` that says "Choose connection" in its lane where it has no name for its connection, as the pages of real plugins do. */
 const unnamedOn = (page: string): ContributionV1 => {
   const scope = [
     { label: 'Connection', role: 'connection', icon: 'server', text: 'Choose connection' },
