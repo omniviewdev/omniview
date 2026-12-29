@@ -1,4 +1,6 @@
 import type { MenuItem } from '@omniviewdev/kit';
+import { clip } from '../../../shell';
+import type { ConnectionNamed } from '../../../shell/organization/contracts';
 import type { HostConnections } from '../../../shell/connections/contracts';
 import { loginActOf } from '../../../shell/connections/words';
 import type { TabId, TabsStore } from '../../../shell/core/tabs';
@@ -27,6 +29,53 @@ const separated = (groups: ReadonlyArray<readonly MenuItem[]>): readonly MenuIte
     .flatMap((items, at) =>
       at === 0 ? items : [{ kind: 'separator' as const, id: `separator-${String(at)}` }, ...items],
     );
+
+/** The person's own folders, and the way into each and out of it: a move to another takes the connection out of the one that it stands in here. */
+function foldersOf(connections: HostConnections, named: ConnectionNamed): readonly MenuItem[] {
+  const { folders, organization } = connections;
+  const home = organization?.getSnapshot().home;
+  const own = home?.folders.filter(({ keeper }) => keeper === undefined) ?? [];
+  if (folders === undefined || home === undefined || own.length === 0) {
+    return [];
+  }
+
+  const holds = own.filter(({ rows }) =>
+    rows.some((at) => home.rows[at]?.plugin === named.plugin && home.rows[at].key === named.key),
+  );
+  const from = holds.at(0);
+  return [
+    {
+      kind: 'submenu',
+      id: 'folder',
+      label: from === undefined ? 'Add to folder' : 'Move to folder',
+      items: own.map((folder) => ({
+        kind: 'action',
+        id: folder.key,
+        label: folder.name,
+        disabled: holds.includes(folder) ? 'It is in this folder' : false,
+        onSelect: () => {
+          void folders.add(folder, [named]).then(async (answer) => {
+            if (answer.kind === 'saved' && from !== undefined) {
+              await folders.remove(from, named);
+            }
+          });
+        },
+      })),
+    },
+    ...(from === undefined
+      ? []
+      : [
+          {
+            kind: 'action' as const,
+            id: 'out-of-folder',
+            label: `Remove from ${clip(from.name, 40)}`,
+            onSelect: () => {
+              void folders.remove(from, named);
+            },
+          },
+        ]),
+  ];
+}
 
 /** What can be done with a place from the row. No command here deletes. */
 export function placeMenu(
@@ -57,6 +106,12 @@ export function placeMenu(
     .connections.find((one) => one.plugin === plugin && one.key === key);
   const where = cards?.where(plugin);
   const login = live?.busy === undefined && live !== undefined ? loginActOf(live) : undefined;
+  const name =
+    live?.name ??
+    connections.organization
+      ?.getSnapshot()
+      .home?.rows.find((row) => row.plugin === plugin && row.key === key)?.name ??
+    key;
   return separated([
     [
       {
@@ -89,6 +144,7 @@ export function placeMenu(
                 : 'Not known now',
             onSelect: () => undefined,
           },
+      ...foldersOf(connections, { plugin, key, name }),
     ],
     [
       ...(login === undefined
