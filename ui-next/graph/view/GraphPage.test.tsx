@@ -15,7 +15,7 @@ import { createTabsStore, Shell, type Location, type TabsStore } from '../../she
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { category, fakeHost, setting } from '../../shell/settings/model/testing';
 import { liveStatus } from '../../shell/settings/runtime';
-import type { HostConnections } from '../../plugins/host/connections';
+import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';

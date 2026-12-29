@@ -1,7 +1,7 @@
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import { fakeFindingService } from '../checks/testing';
-import type { ProblemsApi } from './api';
+import type { ProblemsApi } from '../../../shell/panel/problems/hostProblems';
 import { addListener } from '../../../listen';
 
 // The host's problems service for the tests of the window: it lists what a test says the host has and what the window published, and says that the list may be another. It searches, orders and counts nothing.

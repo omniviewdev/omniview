@@ -21,7 +21,7 @@ import {
 } from './arrange';
 import { createChromeFacts } from './chromeFacts';
 import type { HostItemStore } from './hostItems';
-import type { ItemPlacement } from './itemResult';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { createItemController, type ChromeNavigation, type ItemController } from './items';
 import { hasItems, pointOf } from './points';
 import type { ChromeSources } from './useChromeBindings';

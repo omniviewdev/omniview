@@ -1,19 +1,19 @@
 import type { IconName } from '@omniviewdev/kit';
 import { vi, type Mock } from 'vitest';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ConnectionsApi } from '../connections';
 import type {
   ActionResult,
   ConnectionActions,
-  ConnectionsApi,
   ConnectionsStore,
   HostConnections,
-} from '../connections';
+} from '../../../shell/connections/contracts';
 import type { ConnectionState, HostConnection } from '../../../shell/connections/types';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
-import type { Cards } from '../organization/cards';
+import type { Cards } from '../../../shell/organization/contracts';
 import { cardCalls } from '../organization/cardTesting';
-import type { OrganizationStore } from '../organization/store';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type {
   OrganizationState,
   SaidFolder,

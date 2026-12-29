@@ -6,7 +6,7 @@ import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import { createTabsStore, type TabsStore } from '../../shell';
 import { NOT_LIVE } from '../../shell/core/history/NotLive';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
-import type { HostConnections } from '../../plugins/host/connections';
+import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';

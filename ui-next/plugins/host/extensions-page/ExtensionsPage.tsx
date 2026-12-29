@@ -36,11 +36,11 @@ import { compileListFilter } from '../../../page/listFilters';
 import type { TabsStore } from '../../../shell';
 import { type HostPageDefinition, type HostPageProps } from '../hostPages';
 import { HOST_PLUGIN } from '../../../shell/hostPage';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
-import type { SlotSwitch } from '../extensions/slotSwitch';
+import type { SlotSwitch } from '../../../shell/slotSwitch';
 import { STATE_ROLE, STATE_WORD } from '../extensions/extensionWords';
 import {
   EXTENSION_FILTERS,

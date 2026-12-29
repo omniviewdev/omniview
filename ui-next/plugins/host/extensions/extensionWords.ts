@@ -1,6 +1,10 @@
 import type { StatusRole } from '@omniviewdev/kit';
-import type { ExtensionState } from './extensionAuthority';
-import type { OfferAction, PointKind, PointPlacement } from './extensionDeclarations';
+import type { ExtensionState } from '../../../shell/plugins-page/extensionTypes';
+import type {
+  OfferAction,
+  PointKind,
+  PointPlacement,
+} from '../../../shell/plugins-page/extensionTypes';
 
 // The host's words for what the extension system has: where a point puts what is offered to it, what it accepts, and the states of an extension. The Extensions page, the slot overlay and the Plugins page say them, and
 // know no plugin: a plugin's own words (its name, a label) are drawn through the host's text gate where the authority makes them.

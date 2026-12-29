@@ -7,7 +7,7 @@ import {
 import type { WindowActionHost } from '../../../plugins/host/actions/host';
 import { RunIssue } from '../../../plugins/host/actions/run';
 import type { ActionItemV1, ActionTargetV1 } from '../../../plugins/host/actions/types';
-import type { LeftOpenEntry } from './types';
+import type { LeftOpen, LeftOpenEntry, LeftOpenRowData } from './types';
 
 /** The host's service of what was left open (`leftopen/desktop`) and its event `leftopen:changed`. */
 export type LeftOpenApi = {
@@ -19,13 +19,6 @@ export type LeftOpenApi = {
   }>;
   readonly dismiss: (id: string) => Promise<void>;
   readonly subscribe: (changed: () => void) => () => void;
-};
-
-export type LeftOpenRowData = {
-  readonly entry: LeftOpenEntry;
-  readonly offReason?: string | undefined;
-  /** Runs the opposite, as the action it is, with its own question. Absent: it cannot be run now. */
-  readonly run?: (() => void) | undefined;
 };
 
 export type LeftOpenDeps = {
@@ -61,7 +54,7 @@ const stillOpen = (entries: readonly LeftOpenEntry[], { id, target }: LeftOpenEn
 /**
  * The one store of what was left open, for Activity and Home: it reads the list while someone listens, and again at each change. The catalog of a row's opposite is held only then too: it is what says whether the person may run it.
  */
-export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
+export function createLeftOpen({ api, actions, fail }: LeftOpenDeps): LeftOpen {
   let entries: readonly LeftOpenEntry[] = [];
   let rows = NONE;
   let dropped = 0;
@@ -340,5 +333,3 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
       ),
   };
 }
-
-export type LeftOpen = ReturnType<typeof createLeftOpen>;

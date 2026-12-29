@@ -21,7 +21,7 @@ import {
 } from '../../../shell/panel/terminal/resourceShellFeed';
 import type { TerminalFeedHandle } from '../../../shell/panel/terminal/feed';
 import type { TerminalSessions } from '../../../shell/panel/terminal/TerminalSessions';
-import type { ConnectionsStore } from '../connections/store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';
 import type { ContextOf } from '../pages/tabContext';

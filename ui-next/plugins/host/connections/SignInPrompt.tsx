@@ -1,9 +1,10 @@
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { ConfirmDialog, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useSyncExternalStore } from 'react';
-import { signInWords, type SignInsStore } from './signIn';
+import { signInWords } from './signIn';
+import { type SignInsStore } from '../../../shell/connections/contracts';
 import { labelOf } from '../../../shell/connections/labels';
-import type { ConnectionsStore } from './store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 
 // The dialog of a sign-in the host runs for a connection (`signIn.ts`): the kit's `ConfirmDialog`, drawn by the host over the window while the host waits for the person, as `aws sso login` waits in a terminal. It names the connection, says that the
 // host opened the sign-in page in the browser, and shows the code that the page shows (to compare) or asks for (to type). Its command opens the page again; Cancel ends the sign-in, in every window. It goes when the host says the sign-in is over.

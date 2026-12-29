@@ -7,7 +7,8 @@ import type {
   ListPageDefinition,
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage, ListPage } from '../../../page';
-import { createConnectionsStore, type ConnectionsApi, type HostConnections } from '../connections';
+import { createConnectionsStore, type ConnectionsApi } from '../connections';
+import { type HostConnections } from '../../../shell/connections/contracts';
 import { faceOf, loginActOf } from '../../../shell/connections/words';
 import type { StateRecord } from '../connections/api';
 import { HeldPage } from './HeldPage';

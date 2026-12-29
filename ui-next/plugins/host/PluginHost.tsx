@@ -182,8 +182,9 @@ import {
   type Operations,
 } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
-import type { ProblemsApi } from './problems/api';
-import { createHostProblems, type HostProblems } from './problems/store';
+import type { ProblemsApi } from '../../shell/panel/problems/hostProblems';
+import { createHostProblems } from './problems/store';
+import { type HostProblems } from '../../shell/panel/problems/hostProblems';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { openThemeRegistry, PLUGINS_ROUTE, pluginsPage } from '../../shell/plugins-page';
 import { hostModalOpen } from '../../shell/consent/ConsentPrompt';
@@ -197,11 +198,8 @@ import { whatsNewPage } from './whatsNew/page';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { isWorkspacePage, OPEN_WORKSPACE_PAGE_EVENT } from '../../shell/settings/workspacePages';
-import {
-  createLeftOpen,
-  type LeftOpen,
-  type LeftOpenApi,
-} from '../../shell/activity/leftopen/model';
+import { createLeftOpen, type LeftOpenApi } from '../../shell/activity/leftopen/model';
+import { type LeftOpen } from '../../shell/activity/leftopen/types';
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
@@ -278,12 +276,11 @@ import {
   createSignIns,
   IdentityEditing,
   pickerOf,
-  SignInPrompt,
   type ConnectionsApi,
-  type ConnectionsStore,
   type ConnectionVerbs,
-  type HostConnections,
+  SignInPrompt,
 } from './connections';
+import { type ConnectionsStore, type HostConnections } from '../../shell/connections/contracts';
 import { type ConnectionsState } from '../../shell/connections/types';
 import { isReading } from '../../shell/connections/words';
 import { connectionSettingsOf } from './connections/connectionSettings';
@@ -376,7 +373,8 @@ import {
   type OpenView,
   type TabNavigation,
 } from './window/useViewNavigation';
-import { homePage, type HomeProblems } from './home/homePage';
+import { homePage } from './home/homePage';
+import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
 import { sourceGapOf } from './pages/sourceGap';
 import {
   HOME_PAGE_ID,
@@ -555,7 +553,8 @@ import { devPluginsPage } from '../../shell/dev-plugins-page';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { graphPage } from '../../graph';
 import { SlotOverlayGate } from './extensions/SlotOverlayGate';
-import { createSlotSwitch, type SlotSwitch } from './extensions/slotSwitch';
+import { createSlotSwitch } from './extensions/slotSwitch';
+import { type SlotSwitch } from '../../shell/slotSwitch';
 import { useSlotsChord } from './extensions/useSlotsChord';
 
 const FirstStart = lazy(async () =>

@@ -3,7 +3,7 @@ import type {
   FindingsHostV1,
   GraphResourceTarget,
 } from '@omniviewdev/runtime/ui/v2';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 
 // `ctx.findings`: what each plugin's pages read the findings of their own checks through. The handle answers for its own plugin alone. What reads them (`../checks/objectFindings.ts`, `../checks/connectionFindings.ts`) is loaded by the first reader: the entry of the window holds none of it, and nothing is known until it has come, `unavailable` where it cannot.
 

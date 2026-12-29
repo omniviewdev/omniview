@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
-import type { ConnectionsStore } from './store';
-import type { EditedConnection, IdentityEdits } from './identityEdits';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
+import type { EditedConnection, IdentityEdits } from '../../../shell/connections/contracts';
 
 const Editor = lazy(async () =>
   import('./IdentityEditor').then((module) => ({ default: module.IdentityEditor })),

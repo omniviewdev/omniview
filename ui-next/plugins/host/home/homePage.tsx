@@ -1,21 +1,20 @@
 import { useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { LeftOpen } from '../../../shell/activity/leftopen/model';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
-import { editIdentityItem, type HostConnections } from '../connections';
+import { editIdentityItem } from '../connections';
+import { type HostConnections } from '../../../shell/connections/contracts';
 import { type ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
-import type { OpenSubject } from '../../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeEntriesOf, homeModelOf, rowKeeper } from './homeModel';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
 import type { OrganizationState } from '../../../shell/organization/types';
-import type { HostProblems } from '../problems/store';
 import { useReadAgain } from './readAgain';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from '../hostPages';
+import type { HomeProblems } from '../../../shell/panel/problems/hostProblems';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they
 // cannot differ. It reads what the window knows (the plugins and the connections), joins it with what the host says of them (`homeModel.ts`), and decides what a choice means; `Home` draws what it is given. A window with no connection
@@ -36,18 +35,6 @@ const NO_ORGANIZATION = {
   subscribe: (): (() => void) => () => undefined,
   getSnapshot: (): OrganizationState => NOT_SAID,
 };
-
-/** What Home asks of the window's problems, to show what resolved. */
-export type HomeProblems = {
-  readonly host: HostProblems;
-  readonly open: OpenSubject;
-  /** Shows the Problems tool. */
-  readonly showProblems: () => void;
-  /** What the person left open, which stands over what resolved, and the way to Activity for all of it. Absent: the window keeps none. */
-  readonly leftOpen?: HomeLeft | undefined;
-};
-
-export type HomeLeft = { readonly list: LeftOpen; readonly showActivity: () => void };
 
 const unsubscribed = (): (() => void) => () => undefined;
 const noneLeft = (): boolean => false;

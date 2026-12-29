@@ -1,11 +1,12 @@
-import type { LookTone } from './identityEdits';
+import type { LookTone } from '../../../shell/connections/contracts';
 import type { ConfirmSubject } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionIdentity, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ConnectionsApi } from './api';
-import { CANCELLED, createQuestions, type Question, type Questions } from './questions';
+import { CANCELLED, createQuestions } from './questions';
+import { type Question, type Questions } from '../../../shell/connections/contracts';
 import type { Reach } from './reach';
-import type { ConnectionsStore } from './store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { ConnectionBusy, HostConnection } from '../../../shell/connections/types';
 import {
   faceOf,

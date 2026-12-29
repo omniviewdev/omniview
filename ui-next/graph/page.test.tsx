@@ -6,7 +6,7 @@ import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createTabsStore, SettleContext, type TabsStore } from '../shell';
 import type { RecordedStore } from '../shell/settings/model/recordedConnections';
-import type { HostConnections } from '../plugins/host/connections';
+import type { HostConnections } from '../shell/connections/contracts';
 import { createContributions } from '../plugins/host/context/contributions';
 import { type PluginSource } from '../plugins/loader/pluginSource';
 import { hostPageOf, registerHostPage, type HostPageProps } from '../plugins/host/hostPages';

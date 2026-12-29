@@ -25,7 +25,7 @@ import type {
   IdentityChange,
   LookStyle,
   LookTone,
-} from './identityEdits';
+} from '../../../shell/connections/contracts';
 import styles from './IdentityEditor.module.css';
 import { PictureChoice, PictureCrop } from './PictureCrop';
 import type { HostConnection } from '../../../shell/connections/types';

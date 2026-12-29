@@ -12,9 +12,9 @@ import {
   type DeclaredExtensionPoint,
   type ExtensionCatalogue,
   type ExtensionSource,
-  type ExtensionState,
   type ExtensionSwitches,
 } from '../extensions/extensionAuthority';
+import { type ExtensionState } from '../../../shell/plugins-page/extensionTypes';
 import type { ExtensionRecord } from '../extensions/extensionDiagnostics';
 import {
   ALL_OFF_REASON,

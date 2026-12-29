@@ -5,11 +5,11 @@ import type {
   CatalogueEntry,
   DeclaredExtensionPoint,
   ExtensionCatalogue,
-  ExtensionState,
   ExtensionSwitches,
   Selector,
   SourceInfo,
 } from '../extensions/extensionAuthority';
+import type { ExtensionState } from '../../../shell/plugins-page/extensionTypes';
 import { pluginOf } from '../extensions/extensionDeclarations';
 import type { ExtensionRecord } from '../extensions/extensionDiagnostics';
 import type { RuntimeCalls } from '../extensions/extensionRuntime';

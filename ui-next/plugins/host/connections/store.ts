@@ -5,7 +5,7 @@ import {
 } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { nameText } from '../../../shell/connections/connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
-import type { Moves } from './moves';
+import type { Moves } from '../../../shell/connections/contracts';
 import type {
   ConnectionBusy,
   ConnectionState,
@@ -33,78 +33,7 @@ import {
 import { labelled, labelOf, type Labelled } from '../../../shell/connections/labels';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import { addListener } from '../../../listen';
-
-// What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
-// React reads it through `useSyncExternalStore` (`getSnapshot` is the same object until something in it changes), and the host is injected (`ConnectionsApi`), so the rules here are tests with no runtime and no host.
-//
-// THE LIST is what the last read that worked said (`GetAllConnectionStates`: a readiness word and the host's error for each connection of each plugin), sorted by plugin, then by name, then by key. A window that
-// has never read has an empty list and `loaded: false`, so an empty window is never mistaken for a plugin with no connections; a read that failed keeps the list and says `failed: true`.
-//
-// READS. A read that is asked for while another is in flight shares it, unless the host has changed since that one began (an event was heard, or a start of this window ended): a read that began before the change may
-// not have seen it, so the next is a new one. Two reads can then be in flight, and the one that began first never overwrites what the one that began last has already said (the generation counter).
-//
-// STARTS. `connect` marks the connection `connecting` at once and keeps the mark until the read that follows the start has landed, whether the start worked or failed, so a list never goes back to the state it had before the
-// start in between. The store keeps no memory of a failed start: the host does (its list says FAILED, with its own `readinessError`, the public form of why, and `connection/status` tells every window that something changed),
-// so a connection is what the last list said, whichever window made the start, and a list that says something else the next time is believed. The one thing that comes from the start itself is the answer of `connect`: its
-// rejection (or the status it answered) is worded for the caller, given to it and not stored.
-//
-// HOLDS. A verb that is not a start (a check, a stop, a removal: `verbs.ts`) holds the connection while it runs: the list says what it is doing (`busy`) and every other verb on the connection, a start included, is refused with a
-// sentence until it is over, so a connection is never started while it is stopped, nor stopped while it is removed. A hold is let go like a start's mark, after the read that follows the verb has landed. A connection that is connecting, here
-// or in another window, is never held: the verbs are refused for it, and `cancel` ends its start.
-//
-// EVENTS. `attach` keeps the window in step with the host while it lives: the host says that something changed (`connection/status`, and `<plugin>/connection/sync` for each plugin), not what, so every event
-// asks for a read, and a burst of them asks for one, 100 ms after the first.
-
-/** What `hold` answers: the connection is held until `release`, or the sentence of why it is not. */
-export type Hold =
-  | { readonly ok: true; readonly release: () => Promise<void> }
-  | { readonly ok: false; readonly reason: string };
-
-export type ConnectionsStore = {
-  /** The state. The same object until something in it changes. */
-  readonly getSnapshot: () => ConnectionsState;
-  /** Called after every change of the state, and never for a read or a start that changed nothing. Answers the function that stops it. */
-  readonly subscribe: (listener: () => void) => () => void;
-  /** What is open changed (`ConnectionsStoreOptions.named`): the labels follow. */
-  readonly relabel: () => void;
-  /** Reads the host's list now. Calls that overlap share one read, unless the host changed after it began. Never rejects: a read that failed is `failed: true`. */
-  readonly refresh: () => Promise<void>;
-  /**
-   * Starts a connection of a plugin by its key. A connection that is listed and connected is not started: the answer is `connected`. Otherwise it is `connecting` at once, and the answer comes after the host ended the
-   * start AND the list was read again, so whoever routes on it finds the state current. The answer is what the start came to (a failure carries its class and one line that is safe to show); what the connection is afterwards is what
-   * the list says, and the store keeps nothing of a failed start of its own. Calls for the same connection that overlap share one start. A connection that a verb holds is not started: the answer is a failure that says so. Never rejects.
-   */
-  readonly connect: (plugin: string, key: string) => Promise<ConnectOutcome>;
-  /**
-   * `connect` for a start that no person pressed for: the plain start, which the host refuses while a person's disconnect holds, and no sign-in after it, so that nothing opens by itself. A press that comes while it runs starts after it.
-   */
-  readonly startUnasked: (plugin: string, key: string) => Promise<ConnectOutcome>;
-  /** `connect`, for a press that says so: a connection whose login is not done yet is started anew too. The host ends that login first. */
-  readonly startOver: (plugin: string, key: string) => Promise<ConnectOutcome>;
-  /** Takes back a start under way. The host ends one that runs, in every window, and holds the connection as a disconnect does. One that goes on says why as its `reason`. */
-  readonly cancel: (plugin: string, key: string) => Promise<void>;
-  /** What this window keeps of the connections that moved: none until the host says one has (`moves.ts`, loaded then). */
-  readonly moves: () => Moves | undefined;
-  /** Calls `run` with it when it is made, before the window is told of the first move. */
-  readonly onMoves: (run: (moves: Moves) => void) => void;
-  /**
-   * Holds a connection for a verb (`busy`): it is listed with what the verb is doing and nothing else runs on it, until `release`, which reads the list again and only then lets go. Not held, and told why in a sentence: the connection
-   * is not listed, another verb holds it, or it is connecting.
-   */
-  readonly hold: (plugin: string, key: string, busy: Exclude<ConnectionBusy, 'connecting'>) => Hold;
-  /**
-   * Asks the plugin's backend to load its connections again (`LoadConnections`) and then reads the host's list. Calls for the same plugin that overlap share one. Never rejects: a load that failed is `failed: true` (the host clears the
-   * plugin's list for one that the plugin failed, and a list with nothing in it must not pass for a plugin with no connections; it keeps the list where it gave up waiting), until the next read that lands.
-   */
-  readonly reload: (plugin: string) => Promise<void>;
-  /** Reads the host's list again after a change of this window's own that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before it is not shared, so the list the call waits for saw it. Never rejects. */
-  readonly changed: () => Promise<void>;
-  /**
-   * Keeps the window in step with the host while it lives: reads once, follows `connection/status` and the sync of each plugin `plugins` lists, and reads again 100 ms after the first event of a burst; a plugin that comes after the attach is followed when `onPlugins` says
-   * so, and the list is read once more for it. Answers the function that undoes it: nothing is followed or scheduled afterwards and a read in flight changes nothing. Attached twice, one set of events stays until both are undone.
-   */
-  readonly attach: () => () => void;
-};
+import type { ConnectionsStore, Hold } from '../../../shell/connections/contracts';
 
 export type ConnectionsStoreOptions = {
   /** The connections that something open names (a tab, a session of the panel), by the name it says: one that the list has no more still counts in the labels, so that a new one of its name is not taken for it. */

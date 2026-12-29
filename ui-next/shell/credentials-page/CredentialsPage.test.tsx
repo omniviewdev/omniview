@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Activity, type ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostConnections } from '../../plugins/host/connections';
+import type { HostConnections } from '../connections/contracts';
 import type { HostConnection } from '../connections/types';
 import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
 import { pageMemoryOf } from '../pageMemory';

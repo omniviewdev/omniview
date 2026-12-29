@@ -20,7 +20,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelIn } from '../../../shell/connections/labels';
 import { HOST_PLUGIN } from '../../../shell/hostPage';
 import type { PluginSource } from '../../loader/pluginSource';

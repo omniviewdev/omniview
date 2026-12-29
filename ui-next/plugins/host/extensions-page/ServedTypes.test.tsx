@@ -2,7 +2,7 @@ import type { ExtensionEdge } from '@omniviewdev/runtime/internal/extensions-v2'
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../../shell';
-import type { HostConnections } from '../connections';
+import type { HostConnections } from '../../../shell/connections/contracts';
 import type { ConnectionState } from '../../../shell/connections/types';
 import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';

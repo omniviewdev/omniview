@@ -6,7 +6,7 @@ import type * as Kit from '@omniviewdev/kit';
 import { LinkProvider } from '@omniviewdev/kit';
 import { createTabsStore, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
-import type { HostConnections } from '../../plugins/host/connections';
+import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';

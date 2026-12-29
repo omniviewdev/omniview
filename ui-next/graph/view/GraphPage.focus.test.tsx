@@ -15,7 +15,7 @@ import { createTabContextStore } from '../../shell/core/context';
 import { boot } from '../../shell/core/panel/testing';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { DrawnPageContext, type DrawnPage } from '../../shell/tabs/drawn';
-import type { HostConnections } from '../../plugins/host/connections';
+import type { HostConnections } from '../../shell/connections/contracts';
 import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { createPageContext, PageContextSourceContext } from '../../plugins/host/context/context';

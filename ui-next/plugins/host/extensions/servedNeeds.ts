@@ -6,7 +6,7 @@ import {
 import { addressOfKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
 import type { ShownReading } from '../../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { Asking, ExtensionAuthority } from './extensionAuthority';
-import type { PreparedEdge } from './extensionContract';
+import type { PreparedEdge } from '../../../shell/plugins-page/extensionTypes';
 import { asksOf } from './extensionProjection';
 
 // What placements and pages ask of catalogs, and what is answered. It is loaded with the followers (`ServesFollowers.tsx`) and not with the window: the authority holds only the data.

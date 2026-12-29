@@ -14,7 +14,7 @@ import type { Condition, FindingRef, Severity } from '../../../shell/panel/probl
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { ModifierEvent } from '../../../shell/core/tabs';
 import { subjectOf } from '../problems/condition';
-import type { HostProblems } from '../problems/store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import { snoozedWords, underIt } from '../../../shell/panel/problems/words';
 import styles from './FindingDetail.module.css';
 import { useHeldDraft } from '../../../shell/useHeldDraft';

@@ -4,9 +4,8 @@ import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useState, type ReactElement } from 'react';
 import { SCHEMA_LIST_PAGE } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { GRAPH_PAGE } from '../../../graph/route';
-import { useReportSettled, type Route, type TabsStore } from '../../../shell';
+import { useReportSettled, type Route } from '../../../shell';
 import type { TabRoute } from '../../../shell/core/tabs';
-import type { PanelStore } from '../../../shell/core/panel';
 import { reroute } from '../../../shell/core/tabs/reroute';
 import {
   connectionOf,
@@ -16,19 +15,17 @@ import {
   textParamsOf,
 } from '../context/contributions';
 import { HOME_PAGE } from '../../../shell/hostPage';
-import { type PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPage';
 import { SelectionCleared } from '../pages/pageSelection';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { ConnectionsApi, SeenMove, SeenMoves } from './api';
-import type { Questions } from './questions';
-import type { ConnectionsStore } from './store';
-import type { ConnectionsState } from '../../../shell/connections/types';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { ConnectOutcome, HostConnection, MoveNotice } from '../../../shell/connections/types';
 import { verbFailure } from '../../../shell/connections/words';
 import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
 import { labelOf } from '../../../shell/connections/labels';
+import type { Moves } from '../../../shell/connections/contracts';
 
 // What a window does about a connection that now reaches another system, loaded the first time the host says one has moved. A window that knew the connection before draws none of its pages until its person dismisses the notice, whoever
 // answered the host, and its tabs leave that cluster's objects, so that none of them ever shows, or acts on, the object of the same name on the other.
@@ -203,42 +200,6 @@ function MovedNotice({ connection, reconnect, dismiss }: NoticeProps) {
     </>
   );
 }
-
-/** What a window has of the connections that moved. */
-export type Moves = {
-  /** A read of the host's list, with what this window has to tell of each connection laid on it. */
-  readonly note: (
-    answer: readonly HostConnection[],
-    previous: readonly HostConnection[],
-  ) => readonly HostConnection[];
-  /** This window's person dismisses the notice of a move that was answered. Nothing happens while the host still waits. */
-  readonly dismiss: (plugin: string, key: string) => void;
-  /** A person's Reconnect: the answer about the move they were shown, then this window's notice of that move goes and it connects. Rejects when the host refuses the answer. */
-  readonly reconnect: (plugin: string, key: string, move: string) => Promise<ConnectOutcome>;
-  /** Why a start of `entry` is not asked of the host: nothing unless it waits for a person. */
-  readonly refusal: (entry: HostConnection | undefined) => ConnectOutcome | undefined;
-  /** What stands in the place of the page at `route`; nothing for a page that is drawn. The very same element while its connection does not change. */
-  readonly page: (
-    entries: readonly PluginEntry[],
-    known: ConnectionsState,
-    route: TabRoute,
-  ) => ReactElement | undefined;
-  /** The question a plugin's Connect of a connection that waits asks, of `entry` as the store has it; nothing for another. */
-  readonly ask: (
-    questions: Questions,
-    entry: HostConnection | undefined,
-  ) => Promise<ConnectionVerbResultV1> | undefined;
-  /**
-   * Takes the window's tabs off the objects of a connection that moved: when this window first hears of it, and then whatever is opened while the notice stands, so that no tab, history or saved session of it names one when the notice is
-   * dismissed.
-   */
-  readonly watch: (
-    store: ConnectionsStore,
-    tabs: TabsStore,
-    plugins: PluginSource,
-    panel?: Pick<PanelStore, 'sayMoved'>,
-  ) => void;
-};
 
 /** `list` is the host's list as the window has it, `lay` stands another in its place, and `made` is told of this before the read it was made for is taken. */
 export function createMoves(

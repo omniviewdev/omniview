@@ -3,11 +3,11 @@ import { FindingDetail } from '../checks/FindingDetail';
 import { ProblemsBody } from '../../../shell/panel/problems/ProblemsBody';
 import type { Coverage, Problems, Resolved } from '../../../shell/panel/problems/types';
 import type { OpenSubject } from '../../../shell/panel/subject';
-import type { HostConnections } from '../connections';
+import type { HostConnections } from '../../../shell/connections/contracts';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import { faceOf, loginActOf } from '../../../shell/connections/words';
 import { createProblemsList } from './list';
-import type { HostProblems } from './store';
+import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import { labelIn } from '../../../shell/connections/labels';
 
 // The body of the Problems tool of a window, loaded when the tool is first drawn.

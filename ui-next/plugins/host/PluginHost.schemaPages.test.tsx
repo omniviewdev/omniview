@@ -27,7 +27,7 @@ import { ServesGate } from './extensions/ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import { cardCalls } from './organization/cardTesting';
-import type { OrganizationApi } from './organization/store';
+import type { OrganizationApi } from '../../shell/organization/contracts';
 import type { GraphSource } from './relationships/graphHost';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';

@@ -1,57 +1,17 @@
 import { clip } from '../../../shell';
 import type { NoticesStore } from '../../../shell/core/notices';
 import { nameText } from '../../../shell/connections/connectionName';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelOf } from '../../../shell/connections/labels';
 import { refusalOf } from './refusal';
-import type { OrganizationStore } from './store';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
 import { addListener } from '../../../listen';
+import type { Cards, CardTarget, SavedCard } from '../../../shell/organization/contracts';
 
 // The cards of the window's connections: whether one can be edited here, which one is open (`CardSheet.tsx`), the notice after a change with its Undo, and the favourites that a row's menu changes. Home, the menu of the connection and the palette ask this one part.
 
 /** How much of a name a notice says: its sentence is one line. */
 const NAME = 60;
-
-/** The card that is open. */
-export type CardTarget = {
-  /** Two openings are two sheets. */
-  readonly serial: number;
-  readonly plugin: string;
-  readonly key: string;
-  /** What the person reads for the connection, and for its app. */
-  readonly name: string;
-  readonly app: string;
-  /** The name it has by now: another window may rename it while the sheet is open. */
-  readonly follow?:
-    | { readonly subscribe: (listener: () => void) => () => void; readonly name: () => string }
-    | undefined;
-};
-
-/** What was saved. */
-export type SavedCard = {
-  readonly plugin: string;
-  readonly key: string;
-  readonly name: string;
-  readonly revision?: number | undefined;
-  readonly final?: boolean | undefined;
-};
-
-/** What was not saved after its sheet was closed, and why. */
-export type UnsavedCard = { readonly name: string; readonly reason: string };
-
-export type Cards = {
-  readonly getSnapshot: () => CardTarget | undefined;
-  readonly subscribe: (listener: () => void) => () => void;
-  /** Where the card of a connection of the plugin is edited: here, or in the app, which keeps it. Nothing until the host has said it. */
-  readonly where: (plugin: string) => 'here' | 'app' | undefined;
-  readonly edit: (plugin: string, key: string) => void;
-  /** Closes the sheet of that serial, and no other: an answer that is late may come when another one is open. */
-  readonly close: (serial: number) => void;
-  readonly saved: (card: SavedCard) => void;
-  readonly unsaved: (card: UnsavedCard) => void;
-  /** Whether it was done. Why not is in a notice. */
-  readonly favourite: (plugin: string, key: string, on: boolean) => Promise<boolean>;
-};
 
 export type CardsDeps = {
   readonly organization: Pick<OrganizationStore, 'getSnapshot' | 'card' | 'change' | 'undo'>;

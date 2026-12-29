@@ -54,7 +54,7 @@ import {
   type StepOf,
 } from './cardDraft';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
-import type { CardTarget, SavedCard, UnsavedCard } from './cards';
+import type { CardTarget, SavedCard, UnsavedCard } from '../../../shell/organization/contracts';
 import {
   conflictWords,
   earlierWords,
@@ -64,7 +64,7 @@ import {
   saidBy,
 } from './cardWords';
 import { refusalOf } from './refusal';
-import type { OrganizationStore } from './store';
+import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type {
   CardChange,
   CardConflict,

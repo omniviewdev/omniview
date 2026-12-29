@@ -3,7 +3,7 @@ import type {
   Row,
   SearchAnswer,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import type { ProblemsApi } from './api';
+import type { ProblemsApi } from '../../../shell/panel/problems/hostProblems';
 import { createProblemsList } from './list';
 import { createHostProblems, publication } from './store';
 

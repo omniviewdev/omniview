@@ -10,7 +10,7 @@ import type {
 import { LIMITS } from '../../../shell/core/tabs/types';
 import { line } from '../../../shell/core/notices/text';
 import { isReading } from '../../../shell/connections/words';
-import type { ConnectionsStore } from '../connections/store';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { ConnectionsState } from '../../../shell/connections/types';
 import { connectionOf, readsNoConnection } from '../context/contributions';
 import type {

@@ -15,7 +15,7 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { DetailLayoutBinding } from '../../../page/columnLayout';
 import type { Route, TabId, TabsStore } from '../../../shell';
-import type { ConnectionsStore } from '../connections';
+import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import type { PluginEntry } from '../../loader/pluginStore';

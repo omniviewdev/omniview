@@ -5,8 +5,8 @@ import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { openExternal } from '../../../shell/openExternal';
 import { organizationHost } from '../organization/api';
-import type { OrganizationApi } from '../organization/store';
-import type { ConnectionLooksApi } from './identityEdits';
+import type { OrganizationApi } from '../../../shell/organization/contracts';
+import type { ConnectionLooksApi } from '../../../shell/connections/contracts';
 import { productionLooks } from './looksApi';
 import { clearOffered } from './history';
 import {
