@@ -5,7 +5,7 @@ import type {
   ListPageV1,
   ListPageViewV1,
 } from '@omniviewdev/runtime/ui/pages/v1';
-import { HOME_PAGE } from './host/context/contributions';
+import { HOME_PAGE } from '../shell/hostPage';
 import type { InstalledPlugin } from './host/window/inventory';
 import type { EventSource } from './loader/lifecycle';
 import type { PluginEntry } from './loader/pluginStore';

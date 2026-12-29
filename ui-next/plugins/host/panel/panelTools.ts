@@ -30,7 +30,7 @@ import type { ConnectionActions, ConnectionsStore } from '../connections';
 import type { HostConnection } from '../../../shell/connections/types';
 import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { HOME_PAGE } from '../context/contributions';
+import { HOME_PAGE } from '../../../shell/hostPage';
 import { type PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPage';
 import { resourceRoute } from '../pages/resources';

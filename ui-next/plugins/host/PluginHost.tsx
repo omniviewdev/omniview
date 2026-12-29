@@ -320,7 +320,6 @@ import {
   describeCustom,
   describeDetail,
   describeOverview,
-  HOME_PAGE,
   identityOf,
   objectOf,
   OVERVIEW_SUBJECT,
@@ -331,6 +330,7 @@ import {
   textParamsOf,
   type PluginChoice,
 } from './context/contributions';
+import { HOME_PAGE } from '../../shell/hostPage';
 import { type PluginSource } from '../loader/pluginSource';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';

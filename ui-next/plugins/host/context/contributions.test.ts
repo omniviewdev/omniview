@@ -9,12 +9,12 @@ import {
   askedPage,
   createContributions,
   describeDetail,
-  HOME_PAGE,
   inOnlyConnection,
   readsNoConnection,
   routeKey,
   type PluginChoice,
 } from './contributions';
+import { HOME_PAGE } from '../../../shell/hostPage';
 import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore } from '../home/homeTesting';
 import { HOME_ROUTE, registerHostPage } from '../hostPages';

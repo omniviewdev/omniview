@@ -10,12 +10,12 @@ import type { PanelStore } from '../../../shell/core/panel';
 import { reroute } from '../../../shell/core/tabs/reroute';
 import {
   connectionOf,
-  HOME_PAGE,
   objectOf,
   pageOf,
   readsNoConnection,
   textParamsOf,
 } from '../context/contributions';
+import { HOME_PAGE } from '../../../shell/hostPage';
 import { type PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPage';
 import { SelectionCleared } from '../pages/pageSelection';
