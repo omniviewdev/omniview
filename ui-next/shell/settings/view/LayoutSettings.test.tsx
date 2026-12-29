@@ -57,6 +57,21 @@ describe('the Layout page', () => {
     expectNoProse(container);
   });
 
+  it('is not a failure, and says no layout is the chosen one, while the layout is being read', async () => {
+    mount();
+    const row = screen.getByRole('radiogroup', { name: 'Relationships' });
+    expect(screen.queryByText('The layout could not be read.')).toBeNull();
+    expect(within(row).queryByRole('radio', { checked: true })).toBeNull();
+    await within(row).findByRole('radio', { name: 'List', checked: true });
+  });
+
+  it('says so when the layout could not be read', async () => {
+    const host = memoryLayoutHost(ARRANGED);
+    host.fail(1);
+    render(<LayoutSettings document={createHostDocument(host.client(), LAYOUT_DOCUMENT)} />);
+    expect(await screen.findAllByText('The layout could not be read.')).not.toHaveLength(0);
+  });
+
   it("keeps a layout chosen here, and gives the default back with the row's reset", async () => {
     const user = userEvent.setup();
     const { host } = mount();

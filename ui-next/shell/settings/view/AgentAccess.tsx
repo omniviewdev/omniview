@@ -4,6 +4,7 @@ import {
   Icon,
   IconButton,
   Notice,
+  Pending,
   SearchField,
   SegmentedControl,
   SettingsRow,
@@ -450,7 +451,11 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
   );
 
   if (listed.phase === 'loading') {
-    return <p role="status">Loading</p>;
+    return (
+      <p role="status">
+        <Pending>Loading</Pending>
+      </p>
+    );
   }
 
   if (listed.phase === 'failed') {

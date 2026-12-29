@@ -17,7 +17,7 @@ import { SettingsJumpContext, type SettingsJump } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsModel } from '../model/adapter';
 import type { SessionState, SettingsSession } from '../model/session';
-import { SettingsSlots } from './coreSlots';
+import { preloadPages, SettingsSlots } from './coreSlots';
 import { Nav, type NavNotice } from './Nav';
 import { Page, type HeadingLevel, type PageView } from './Page';
 import { sectionsOfPage } from './sectionTree';
@@ -477,6 +477,7 @@ export type BodyProps = {
  */
 export function Body({ session, page: memory, headingLevel, request = 0 }: BodyProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
+  useEffect(preloadPages, []);
   // A page that was not looking (a laptop that slept, a tab in the background, a dropped events connection that came back) asks the host again when it is looked at: the host's `settings/changed` is not replayed.
   useEffect(() => {
     const ask = (): void => {
