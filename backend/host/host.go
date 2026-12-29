@@ -438,15 +438,7 @@ func Run(cfg Config) {
 
 	fieldInstall := fieldGateway != "" && profile.Descriptor.Kind == "production" && profile.Descriptor.Channel == "feature-ui-next"
 	telemetryDev := version.IsDevelopment() && !fieldInstall
-	settingsStore, coreDefinitions := openSettingsStore(stateDir, telemetryDev)
-	if settingsStore != nil {
-		cleanup.add(func() { settingsStore.Close() })
-		if migrateErr := settingsstore.MigrateFromGOB(stateDir.Root(), settingsStore); migrateErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: settings migration had errors: %v\n", migrateErr)
-		}
-	}
-
-	visualAssets, coreSettings := loadCoreSettings(stateDir, settingsStore, coreDefinitions)
+	settingsStore, visualAssets, coreSettings := openSettings(stateDir, &cleanup, telemetryDev)
 	networkController, networkTransport := installNetwork(coreSettings)
 	settingsProvider := coreSettings.Provider()
 	artworkHold, visualArtwork := openArtwork(stateDir, settingsStore, coreSettings, settingsProvider, visualAssets, networkTransport)
