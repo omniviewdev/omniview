@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 82,
+  "revision": 83,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bfbc685dc405634953bc4b875171a1a71fe3bdbbfb28c6b625b66aceda85f35c",
+  "digest": "sha256:94039a4896f82a125716c15a2cad6ae78feece88a4eb8824e3934650d3d8a080",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1794,8 +1794,16 @@
       "since": 0
     },
     {
+      "key": "export:LogViewOneRow",
+      "since": 83
+    },
+    {
       "key": "export:LogViewProps",
       "since": 0
+    },
+    {
+      "key": "export:LogViewRoom",
+      "since": 83
     },
     {
       "key": "export:LogViewRow",
@@ -10826,8 +10834,16 @@
       "since": 0
     },
     {
+      "key": "member:LogViewControls.showAsWritten",
+      "since": 83
+    },
+    {
       "key": "member:LogViewControls.sourceCounts",
       "since": 0
+    },
+    {
+      "key": "member:LogViewControls.stepMatch",
+      "since": 83
     },
     {
       "key": "member:LogViewControls.subscribe",
@@ -10844,6 +10860,22 @@
     {
       "key": "member:LogViewCopy.text",
       "since": 0
+    },
+    {
+      "key": "member:LogViewOneRow.end",
+      "since": 83
+    },
+    {
+      "key": "member:LogViewOneRow.start",
+      "since": 83
+    },
+    {
+      "key": "member:LogViewOneRow.status",
+      "since": 83
+    },
+    {
+      "key": "member:LogViewOneRow.tone",
+      "since": 83
     },
     {
       "key": "member:LogViewProps.controls",
@@ -10892,6 +10924,10 @@
     {
       "key": "member:LogViewProps.onSourcesChange",
       "since": 0
+    },
+    {
+      "key": "member:LogViewProps.oneRow",
+      "since": 83
     },
     {
       "key": "member:LogViewProps.readOptions",
@@ -10964,6 +11000,10 @@
     {
       "key": "member:LogViewRows.text",
       "since": 0
+    },
+    {
+      "key": "member:LogViewState.asWritten",
+      "since": 83
     },
     {
       "key": "member:LogViewState.drawn",

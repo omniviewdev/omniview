@@ -268,10 +268,12 @@ describe('the session strip', () => {
         renderBody: () => (
           <LogToolbar
             tools={[
+              { id: 'follow', label: 'Follow', icon: 'arrow-down-to-line' },
               { id: 'pause', label: 'Pause log updates', icon: 'pause', pressed: false },
+              { id: 'wrap', label: 'Wrap lines', icon: 'wrap-text' },
               { id: 'clear', label: 'Clear', icon: 'eraser' },
+              { id: 'copy', label: 'Copy', icon: 'copy' },
             ]}
-            slots={1}
             onPress={vi.fn()}
           />
         ),
@@ -280,7 +282,7 @@ describe('the session strip', () => {
         wrapper: MenuHost,
       });
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }), { detail: 0 });
-      const item = screen.getByRole('menuitem', { name: 'Pause log updates' });
+      const item = screen.getByRole('menuitem', { name: 'Copy' });
       expect(region()).toContainElement(item);
       expect(item).toHaveFocus();
 

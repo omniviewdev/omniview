@@ -110,6 +110,8 @@ function FollowedLog({
           feed={feed}
           session={session.id}
           title={session.title}
+          scope={session.scope}
+          context={session.context}
           moved={
             session.state === 'ended' || session.state === 'failed' ? session.moved : undefined
           }

@@ -54,16 +54,17 @@ const partsOf = (bar: HTMLElement): readonly string[] =>
   [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the status bar', () => {
-  it('draws the panel toggle, the path, the items the host seats and the bell, in that order', () => {
+  it('draws the panel toggle, the place of the session, the path, the items the host seats and the bell, in that order', () => {
     const bar = mount();
 
-    expect(partsOf(bar)).toEqual(['toolbar', 'nav', 'span', 'button']);
-    const [toolbar, path, item, bell] = [...bar.children];
+    expect(partsOf(bar)).toEqual(['toolbar', 'div', 'nav', 'span', 'button']);
+    const [toolbar, session, path, item, bell] = [...bar.children];
     expect(
       within(toolbar as HTMLElement)
         .getAllByRole('button')
         .map((button) => button.getAttribute('data-shell-part')),
     ).toEqual(['panelToggle']);
+    expect(session).toBeEmptyDOMElement();
     expect(path).toBe(screen.getByRole('navigation', { name: 'Current resource' }));
     expect(item).toBe(screen.getByTestId('host-item'));
     expect(bell).toBe(bar.querySelector('[data-notices-part="bell"]'));

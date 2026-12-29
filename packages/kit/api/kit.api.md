@@ -3413,6 +3413,8 @@ export type LogViewControls = {
     readonly follow: (on: boolean) => void;
     readonly pause: (on: boolean) => void;
     readonly clear: () => void;
+    readonly showAsWritten: (on: boolean) => void;
+    readonly stepMatch: (by: 1 | -1) => void;
     readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
     readonly rows: () => LogViewRows | undefined;
     readonly sourceCounts: (id: string) => LogSourceCounts | undefined;
@@ -3423,6 +3425,14 @@ export type LogViewControls = {
 export type LogViewCopy = {
     readonly text: string;
     readonly lines: number;
+};
+
+// @public
+export type LogViewOneRow = {
+    readonly start?: ReactNode | undefined;
+    readonly end?: ((room: LogViewRoom) => ReactNode) | undefined;
+    readonly status: Element | null;
+    readonly tone?: 'warning' | undefined;
 };
 
 // @public
@@ -3445,7 +3455,11 @@ export type LogViewProps = {
     readonly statusNote?: string | undefined;
     readonly wrap?: boolean | undefined;
     readonly excerpt?: number | undefined;
+    readonly oneRow?: LogViewOneRow | undefined;
 } & DataAttributes;
+
+// @public
+export type LogViewRoom = 'wide' | 'narrow' | 'tight';
 
 // @public
 export type LogViewRow = {
@@ -3475,6 +3489,7 @@ export type LogViewState = {
     readonly held: boolean;
     readonly paused: boolean;
     readonly feed: LogFeedState;
+    readonly asWritten?: boolean | undefined;
 };
 
 // @public

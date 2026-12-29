@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import type { LogViewModel } from '../../log/logViewModel';
-import { droppedNote, sourcesRead, statText } from '../../log/statText';
+import { behindText, droppedNote, sourcesRead, statParts, statText } from '../../log/statText';
 import type { LogFeedSource, LogFeedState } from '../../log/types';
 import { Button } from '../Button';
 import styles from './LogView.module.css';
@@ -17,6 +18,10 @@ type StatusStripProps = {
   /** The sources the feed lists (`LogFeedSnapshot.sources`): the strip says which of them are not read while the session goes on. */
   readonly sources: readonly LogFeedSource[] | undefined;
   readonly following: boolean;
+  /**
+   * The view has no strip of its own: the numbers are drawn in this element (`null`: nowhere, as another view has it), and what must not be missed stands over the end of the last line. Absent: the strip.
+   */
+  readonly seat?: Element | null | undefined;
   /** Lets the feed's lines through again. */
   readonly onResume: () => void;
   /** Back to the live end of the log; the caller moves the focus to the list. */
@@ -65,6 +70,7 @@ export function StatusStrip({
   wrapNote,
   sources,
   following,
+  seat,
   onResume,
   onJumpToLatest,
 }: StatusStripProps) {
@@ -81,16 +87,47 @@ export function StatusStrip({
   const said = fromHost ?? (quiet ? undefined : wrapNote);
   const unread = said === undefined ? read?.sentence : undefined;
   const heard = useSettled(unread, SETTLED_MS);
+  const input = { ...stats, live: live && !quiet, paused, following };
+  const floats = seat !== undefined;
+  const behind = floats && live ? behindText(input) : undefined;
+  const parts = statParts(input);
   return (
-    <div className={styles.strip} role="group" aria-label="Session status">
-      {over === undefined ? null : <span className={styles.state}>{over}</span>}
+    <div
+      className={floats ? styles.float : styles.strip}
+      role="group"
+      aria-label="Session status"
+      data-ov-shown={
+        said !== undefined || unread !== undefined || behind !== undefined ? '' : undefined
+      }
+    >
+      {floats || over === undefined ? null : <span className={styles.state}>{over}</span>}
       {/* Always in the strip, empty at rest: a live region that appears together with its text is not announced, so the text is put into a region that was already there. */}
       <span className={styles.note} role="status" data-ov-tip={said}>
         {said}
       </span>
-      <span className={styles.stat} aria-live="off" aria-description={note} data-ov-tip={note}>
-        {statText({ ...stats, live: live && !quiet, paused, following })}
-      </span>
+      {seat === undefined ? (
+        <span className={styles.stat} aria-live="off" aria-description={note} data-ov-tip={note}>
+          {statText(input)}
+        </span>
+      ) : null}
+      {behind === undefined ? null : <span className={styles.behind}>{behind}</span>}
+      {seat === undefined || seat === null
+        ? null
+        : createPortal(
+            <span
+              className={styles.numbers}
+              aria-live="off"
+              aria-description={note}
+              data-ov-tip={note}
+              data-ov-part="log-numbers"
+            >
+              <span>{over ?? parts.state}</span>
+              <span>{parts.lines}</span>
+              <span>{parts.rate}</span>
+              {parts.dropped === '' ? null : <span>{parts.dropped}</span>}
+            </span>,
+            seat,
+          )}
       {unread === undefined ? null : (
         <span
           className={styles.unread}

@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { useMeasure } from '../../shared/useMeasure';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
 import { wrapCapNote } from '../../log/statText';
@@ -23,15 +24,44 @@ import { Icon } from '../Icon';
 import type { SourceChips, SourceChipsProps } from '../SourceChips';
 import { SourceTagsContext } from '../SourceChips/tags';
 import { FindBar } from './FindBar';
-import { LevelFilter } from './LevelFilter';
+import { LevelFilter, LevelMenu } from './LevelFilter';
 import { LogList } from './LogList';
-import { bindLogViewControls, type LogViewControls } from './LogViewControls';
+import { bindLogViewControls, bindWrittenChoice, type LogViewControls } from './LogViewControls';
 import { StatusStrip } from './StatusStrip';
 import { useThrottled } from './useThrottled';
 import styles from './LogView.module.css';
 
 /** How long a log that is still starting waits for any answer before it says there is none. */
 const NO_ANSWER_MS = 10_000;
+/** The widths, in px, under which one row shows less: a menu of the levels in place of a button for each, then its glyphs without their words. */
+const NARROW = 1300;
+const TIGHT = 760;
+
+/** How much room one row has. `narrow`: the levels are a menu, and beside `sources` there are no buttons of the previous and the next match. `tight`: there are none in any case, and the menus are glyphs. */
+export type LogViewRoom = 'wide' | 'narrow' | 'tight';
+const ROOMS: readonly LogViewRoom[] = ['tight', 'narrow', 'wide'];
+
+/** Which of the rooms a view has, from 1, and not its width: a view is drawn again when the answer changes. 0 while it is not laid out. */
+const roomOf = ({ clientWidth }: Element): number => {
+  if (clientWidth === 0) {
+    return 0;
+  }
+
+  return 1 + [TIGHT, NARROW].filter((width) => clientWidth >= width).length;
+};
+
+/** The one row of a view that has no other line of its own (`LogViewProps.oneRow`). */
+export type LogViewOneRow = {
+  /** What the row begins with: whose log it is. */
+  readonly start?: ReactNode | undefined;
+  /** What the row ends with: the host's tools. It is told how much room the row has, as the view itself shows less where there is less of it. `LogViewControls.stepMatch` is for a match whose buttons are gone. */
+  readonly end?: ((room: LogViewRoom) => ReactNode) | undefined;
+  /** Where the numbers are drawn (how many lines, how fast, whether the list follows): an element of the host's, outside the view. `null`: they are not drawn now. */
+  readonly status: Element | null;
+  /** `warning`: the whole row is drawn in the ground of a warning (the log is of another place than the page beside it). It moves nothing. */
+  readonly tone?: 'warning' | undefined;
+};
+
 /** The props of the log view. Closed: no `className`, no `style`; `data-*` passes through to its root. */
 export type LogViewProps = {
   /** The session's name ("worker-0 · app"): the accessible name of the log and of its list. Required: a list of lines with no name says nothing. */
@@ -106,6 +136,11 @@ export type LogViewProps = {
    * Absent: the whole view, as high as its place.
    */
   readonly excerpt?: number | undefined;
+  /**
+   * Everything the view says besides its lines stands in ONE row over them: `start`, the search, the level, `readOptions`, `sources` and `end`. The heads of the columns are read out and not drawn, there is no status strip, and the first line is whole
+   * while the list stands at its end. A pause, a list that is scrolled back and a note stand over the end of the last line, with the way back. The choice of JSON as it is written is the controls' (`LogViewState.asWritten`). Absent: the view with its three lines.
+   */
+  readonly oneRow?: LogViewOneRow | undefined;
 } & DataAttributes;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -140,6 +175,7 @@ export function LogView({
   wrap = false,
   excerpt,
   noticeAction,
+  oneRow,
   ...rest
 }: LogViewProps) {
   const whole = excerpt === undefined;
@@ -222,8 +258,23 @@ export function LogView({
     model.setFormatted(formatted);
   }, [model, formatted]);
 
+  const single = oneRow !== undefined;
+  const writtenOffered = single && json && !wrap;
+  useLayoutEffect(() => {
+    if (controls !== undefined && writtenOffered) {
+      bindWrittenChoice(controls, { on: asWritten, set: setAsWritten });
+      return () => {
+        bindWrittenChoice(controls, undefined);
+      };
+    }
+
+    return undefined;
+  }, [controls, writtenOffered, asWritten]);
+
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const measured = ROOMS[useMeasure(rootRef, roomOf, ROOMS.length) - 1] ?? 'wide';
+  const room = single ? measured : 'wide';
 
   useLayoutEffect(() => {
     model.setHiddenSources(hiddenSources);
@@ -327,11 +378,19 @@ export function LogView({
       aria-label={`Log, ${label}`}
       data-ov-timestamps={timestamps}
       data-ov-excerpt={whole ? undefined : 'true'}
+      data-ov-one-row={single ? 'true' : undefined}
+      data-ov-room={single ? room : undefined}
       style={{ '--_most': excerpt }}
       onKeyDown={onRootKeyDown}
     >
       {whole ? (
-        <div className={styles.filters} role="group" aria-label="Log filters">
+        <div
+          className={styles.filters}
+          role="group"
+          aria-label="Log filters"
+          data-ov-tone={oneRow?.tone}
+        >
+          {oneRow?.start}
           <FindBar
             options={options}
             onOptionsChange={(next) => {
@@ -341,9 +400,15 @@ export function LogView({
             search={snapshot.search}
             model={model}
             listRef={listRef}
+            inField={single}
+            steps={room === 'wide' || (room === 'narrow' && sources === undefined)}
           />
-          <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
-          {json && !wrap ? (
+          {room === 'wide' ? (
+            <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
+          ) : (
+            <LevelMenu rank={snapshot.minRank} onChange={chooseLevel} iconOnly={room === 'tight'} />
+          )}
+          {json && !wrap && !single ? (
             <div className={styles.seg}>
               <button
                 type="button"
@@ -364,6 +429,7 @@ export function LogView({
           {sources === undefined ? null : (
             <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>
           )}
+          {oneRow?.end === undefined ? null : <div className={styles.end}>{oneRow.end(room)}</div>}
         </div>
       ) : null}
       <div className={styles.main}>
@@ -426,6 +492,7 @@ export function LogView({
           wrapNote={wrapNote}
           sources={status.sources}
           following={snapshot.following}
+          seat={oneRow?.status}
           onResume={() => {
             feed.resume();
             // The button goes with the pause: the focus it held goes to the list, as it does for Jump to latest.

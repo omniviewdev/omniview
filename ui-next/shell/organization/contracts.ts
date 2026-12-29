@@ -7,6 +7,7 @@ import type {
   CardConflict,
   CardResult,
   CardStep,
+  Environment,
 } from './types';
 
 export type OrganizationStore = Omit<OrganizationApi, 'follow'> & {
@@ -141,4 +142,10 @@ export type Folders = {
   readonly undeleted: (name: string) => void;
   /** Tells that the code of the sheets did not come. */
   readonly unloaded: () => void;
+};
+
+/** The environment of a connection, as the person marked it: read while somebody follows it. `of` answers the same object while it says the same. */
+export type EnvironmentSource = {
+  readonly of: (plugin: string, key: string) => Environment | undefined;
+  readonly follow: (plugin: string, key: string, listener: () => void) => () => void;
 };
