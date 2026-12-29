@@ -227,13 +227,13 @@ func CheckGoEnvironmentFile(consumer string, declared Published) error {
 	if path == "" {
 		directory, err := os.UserConfigDir()
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // no config directory is no refusal; launch checks again
 		}
 		path = filepath.Join(directory, "go", "env")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // an unreadable file is no refusal; launch checks again
 	}
 	var flags string
 	for _, line := range strings.Split(string(data), "\n") {

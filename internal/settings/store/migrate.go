@@ -99,7 +99,7 @@ func migrateCore(path string, s *Store, skipped *[]string) error {
 	store, err := decodeGOB(data)
 	if err != nil {
 		*skipped = append(*skipped, path)
-		return nil
+		return nil //nolint:nilerr // the file is reported in skipped
 	}
 
 	for catID, cat := range store {
@@ -129,7 +129,7 @@ func migratePlugin(path, pluginID string, s *Store, skipped *[]string) error {
 	store, err := decodeGOB(data)
 	if err != nil {
 		*skipped = append(*skipped, path)
-		return nil
+		return nil //nolint:nilerr // the file is reported in skipped
 	}
 
 	var values map[string]any
