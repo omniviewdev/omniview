@@ -368,7 +368,7 @@ func Run(cfg Config) {
 				})
 			})
 		}
-		os.Exit(1)
+		os.Exit(1) //nolint:gocritic // as in main before the move: only perf.Close is skipped, on a failed start
 	}
 	options.Assets.Middleware = assetMiddleware(&profile, perf, inspectorRequested, &pluginAssets, &defaultAssets, &loadThemeBoot)
 	serverMode := application.System.IsServer()
@@ -389,7 +389,7 @@ func Run(cfg Config) {
 		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
 	}
 	allowOneInstance(&options, profile, second)
-	if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil {
+	if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil { //nolint:govet // shadows err in a scope that does not use the outer one
 		fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", err)
 		os.Exit(1)
 	}
@@ -957,7 +957,7 @@ func Run(cfg Config) {
 	builtinCatalog, err := plugin.NewCatalog([]plugin.CatalogEntry{
 		grafana.CatalogEntry(func() (*os.Root, error) {
 			const statePath = "builtin/grafana"
-			if err := stateDir.RootDir().MkdirAll(statePath, 0700); err != nil {
+			if err := stateDir.RootDir().MkdirAll(statePath, 0700); err != nil { //nolint:govet,mnd // shadows err in a scope that does not use the outer one; owner-only mode
 				return nil, err
 			}
 			return stateDir.RootDir().OpenRoot(statePath)
@@ -1052,8 +1052,8 @@ func Run(cfg Config) {
 		&plugin.PluginReloaderAdapter{Mgr: pluginManager},
 		settingsProvider,
 	)
-	if profile.Descriptor.Kind == "development" {
-		home, err := os.UserHomeDir()
+	if profile.Descriptor.Kind == "development" { //nolint:goconst,nestif // the kind as the descriptor spells it; the development workspace wiring stands in one block
+		home, err := os.UserHomeDir() //nolint:govet // shadows err in a scope that does not use the outer one
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "fatal: cannot locate workspace session registry: %v\n", err)
 			os.Exit(1)
@@ -1069,12 +1069,12 @@ func Run(cfg Config) {
 			os.Exit(1)
 		}
 		if bridgeEndpoint != "" {
-			source, err := profile.Workspace.RepositoryPath("omniview")
+			source, err := profile.Workspace.RepositoryPath("omniview") //nolint:govet // shadows err in a scope that does not use the outer one
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "fatal: cannot resolve managed host source")
 				os.Exit(1)
 			}
-			host, err := devsession.CaptureProcess(os.Getpid(), devsession.ProcessOwner{WorkspaceID: profile.Descriptor.WorkspaceID, Generation: profile.Descriptor.Generation, Role: "host", Source: source})
+			host, err := devsession.CaptureProcess(os.Getpid(), devsession.ProcessOwner{WorkspaceID: profile.Descriptor.WorkspaceID, Generation: profile.Descriptor.Generation, Role: "host", Source: source}) //nolint:goconst // names this process to the development session
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "fatal: cannot capture managed host identity")
 				os.Exit(1)
@@ -1096,7 +1096,7 @@ func Run(cfg Config) {
 			var commands map[string]devserver.PNPMCommand
 			decoder := json.NewDecoder(strings.NewReader(raw))
 			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&commands); err != nil {
+			if err := decoder.Decode(&commands); err != nil { //nolint:govet // shadows err in a scope that does not use the outer one
 				fmt.Fprintln(os.Stderr, "fatal: invalid workspace package-manager command map")
 				os.Exit(1)
 			}
@@ -1104,13 +1104,13 @@ func Run(cfg Config) {
 				fmt.Fprintln(os.Stderr, "fatal: workspace package-manager command map must contain one JSON value")
 				os.Exit(1)
 			}
-			if err := devServerManager.ConfigurePNPMCommands(commands); err != nil {
+			if err := devServerManager.ConfigurePNPMCommands(commands); err != nil { //nolint:govet // shadows err in a scope that does not use the outer one
 				fmt.Fprintln(os.Stderr, "fatal: cannot configure source-bound workspace package managers")
 				os.Exit(1)
 			}
 		}
 		if os.Getenv("OMNIVIEW_WORKSPACE_GRAPH_WATCH") == "1" {
-			if err := devServerManager.ConfigureDependencyWatching(false); err != nil {
+			if err := devServerManager.ConfigureDependencyWatching(false); err != nil { //nolint:govet // shadows err in a scope that does not use the outer one
 				fmt.Fprintf(os.Stderr, "fatal: cannot configure workspace watch ownership: %v\n", err)
 				os.Exit(1)
 			}
@@ -1187,7 +1187,7 @@ func Run(cfg Config) {
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
 	second.ReplacedBy(func() bool { return update.Replaces(updateService) || desktopQuit != nil && desktopQuit.BySystem() })
 	update.Wire(updateService, func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
-		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
+		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said) //nolint:exhaustruct // the fields left unset keep their defaults or are wired below
 	}, func() time.Duration { return update.CheckIntervalOf(coreSettings.CategoryValues("general")) }, raiseMainWindow)
 
 	// Create the bootstrap service that wraps startup/shutdown logic
@@ -1246,7 +1246,7 @@ func Run(cfg Config) {
 		Bundle:              reportwindow.LocalBundleOptions(profile.Descriptor.StateRoot, profile.Descriptor.Channel, coreSettings.CategoryValues, slowness),
 		CurrentCrashSession: telemetryidentity.SessionID(),
 	})
-	appearanceService := &settingsservice.Binding{Service: coreSettings}
+	appearanceService := &settingsservice.Binding{Service: coreSettings} //nolint:exhaustruct // the fields left unset keep their defaults or are wired below
 	if !serverMode {
 		appearanceService.ChoosePath = window.PathChooser(func(ctx context.Context) bool {
 			_, _, admitErr := authenticatedWindows.AdmitCaller(ctx)
@@ -1302,7 +1302,7 @@ func Run(cfg Config) {
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	var borrowedChanged func(changed func()) (stop func())
 	var watchBorrowedRoute func(context.Context, string, string, string) context.Context
-	if borrower, ok := pluginManager.(interface {
+	if borrower, ok := pluginManager.(interface { //nolint:govet // shadows ok, which nothing reads after this
 		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 		OnPluginPhaseChange(changed func()) (stop func())
 		WatchBorrowedRoute(context.Context, string, string, string) context.Context
@@ -1352,7 +1352,7 @@ func Run(cfg Config) {
 			os.Exit(1)
 		}
 	}
-	mcpRelay := mcprelay.New(mcprelay.Options{
+	mcpRelay := mcprelay.New(mcprelay.Options{ //nolint:exhaustruct // the fields left unset keep their defaults or are wired below
 		Log:                 log,
 		Store:               mcpRelayStore,
 		Connections:         resourceController,
@@ -1612,7 +1612,7 @@ func Run(cfg Config) {
 	// such a stall (plans/04 section 2.4). It follows the main window through the same visibility reads, from the window's
 	// first show on. The server build has no native page to ping. A nil heartbeat does nothing.
 	var ipcHeartbeat *telemetry.Heartbeat
-	if !serverMode {
+	if !serverMode { //nolint:nestif // the desktop-only wiring stands in one block
 		visibility.Watch(mainWindow)
 		app.Window.OnCreate(visibility.Watch)
 		// WKWebView and WebView2 report the end of their webview process (window event, Wails log), and WebKitGTK's own signal does
