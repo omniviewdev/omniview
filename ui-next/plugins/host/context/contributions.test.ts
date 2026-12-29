@@ -1446,7 +1446,8 @@ describe('whether two routes are one page, with other filters at most', () => {
       ready('acme', 'Acme plugin', {
         pages: {
           ...pages,
-          all: custom({ scope: 'plugin' }),
+          all: custom({ scope: 'plugin', layout: 'pane' }),
+          unsaid: custom({ scope: 'plugin', layout: 'frame' }),
           about: custom({ scope: 'plugin', subject: 'id' }),
           object: custom({
             definition: {
@@ -1467,6 +1468,12 @@ describe('whether two routes are one page, with other filters at most', () => {
     ['a list in two connections', ['widgets', north], ['widgets', { connection: 'south' }], false],
     ['two pages', ['widgets', north], ['all', {}], false],
     ['a page of no connection', ['all', { q: 'a' }], ['all', { q: 'b' }], true],
+    [
+      'a page that is no list and does not say what it is about',
+      ['unsaid', { a: '1' }],
+      ['unsaid', { a: '2' }],
+      false,
+    ],
     ['two connections that a page is about', ['about', { id: 'a' }], ['about', { id: 'b' }], false],
     ['one of them', ['about', { id: 'a' }], ['about', { id: 'a', tab: 'x' }], true],
     [

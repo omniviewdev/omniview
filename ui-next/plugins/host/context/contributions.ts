@@ -303,7 +303,7 @@ export function placeOf(plugins: PluginSource, route: Route): string | undefined
 
 /**
  * Whether two routes are one page of a plugin in one connection, about one thing, so that only its filters or the part of it that is shown differ (`Context.samePage` of the tab model). A page says what it is about with its `definition` or its `subject`; the host's schema pages are
- * about the type and the object that their route names. Of a page that says neither, every parameter is taken for a filter. A page of the host, and one of a plugin that has not loaded, is never said to be the same.
+ * about the type and the object that their route names. Of a page that says neither, the parameters are filters where it is a list: a custom page is one where it fills its pane as a data view does (`layout: 'pane'`). Of any other nobody knows what its parameters name, so it is never said to be the same. A page of the host, and one of a plugin that has not loaded, is never said to be the same.
  */
 export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boolean {
   if (
@@ -331,6 +331,15 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
   }
 
   const about = page.kind === 'custom' && page.scope === 'plugin' ? page.subject : undefined;
+  if (
+    page.kind === 'custom' &&
+    page.definition === undefined &&
+    about === undefined &&
+    page.layout !== 'pane'
+  ) {
+    return false;
+  }
+
   return (
     placeOf(plugins, a) === placeOf(plugins, b) &&
     (about === undefined || a.params[about] === b.params[about])
