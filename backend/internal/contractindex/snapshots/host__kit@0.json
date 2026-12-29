@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 80,
+  "revision": 81,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:cff71f2ca476a893ee8067ba56956561a456513d07beaf26f21d73cd327a6790",
+  "digest": "sha256:6bae11923a11aadc543d5682f19351242c856a88415c6b88f90d15427fa1f200",
   "items": [
     {
       "key": "export:AccessChip",
@@ -3992,6 +3992,10 @@
     {
       "key": "export:useTheme",
       "since": 0
+    },
+    {
+      "key": "export:useWidth",
+      "since": 81
     },
     {
       "key": "export:withheldMenuItems",

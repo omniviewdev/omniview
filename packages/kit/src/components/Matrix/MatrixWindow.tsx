@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useVirtualRows } from '../../table/useVirtualRows';
-import { heightOf, useMeasure } from '../DataTable/useMeasure';
+import { heightOf, useMeasure } from '../../shared/useMeasure';
 import type { MatrixViewport } from './Matrix';
 import { runAt, type RowPlan } from './rowGroups';
 import styles from './Matrix.module.css';

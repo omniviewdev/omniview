@@ -26,7 +26,7 @@ import type {
   DataTableProps,
   DataTableSort,
 } from './types';
-import { heightOf, useMeasure, viewHeightOf, widthOf } from './useMeasure';
+import { heightOf, useMeasure, viewHeightOf, widthOf } from '../../shared/useMeasure';
 import { useDrawnRows } from './useDrawnRows';
 import { useNestRows } from './useNestRows';
 import { useNestView } from './useNestView';

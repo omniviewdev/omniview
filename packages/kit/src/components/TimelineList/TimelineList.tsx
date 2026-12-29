@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
-import { heightOf, useMeasure } from '../DataTable/useMeasure';
+import { heightOf, useMeasure } from '../../shared/useMeasure';
 import { resolveZone } from '../TimeAxis/zone';
 import { ChangeRow, DayHeader, DayProbe, GapRow, Spacer, StartRow } from './Rows';
 import { EmptyBody, FailedBody, Footer, LoadingBody, NothingBody } from './States';

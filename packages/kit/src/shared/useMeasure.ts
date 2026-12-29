@@ -1,4 +1,11 @@
-import { useLayoutEffect, useReducer, useState, useSyncExternalStore, type RefObject } from 'react';
+import {
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 
 /** The height of an element in whole pixels: what a row is, read from the probe. */
 export const heightOf = (element: Element): number =>
@@ -90,6 +97,13 @@ function follow(element: Element, read: () => boolean): () => void {
   };
 }
 
+type Following = {
+  readonly element: Element;
+  readonly read: (element: Element) => number;
+  readonly measure: Measure;
+  readonly stop: (() => void) | undefined;
+};
+
 /**
  * A measure of one element that follows it: read once before the first paint and again whenever the element's size changes, through the page's one
  * ResizeObserver. `fallback` stands until the element has a size (it has none before layout, nor in a test without one). A reading of 0
@@ -106,10 +120,22 @@ export function useMeasure(
   const [measure] = useState(() => measureOf(fallback));
   const value = useSyncExternalStore(measure.subscribe, measure.get, measure.get);
   const [, renderAgain] = useReducer((count: number) => count + 1, 0);
+  // What is followed now. A ref says nothing when it is given another element, so every render of its owner looks at it.
+  const followedRef = useRef<Following | undefined>(undefined);
   useLayoutEffect(() => {
     const element = ref.current;
+    const following = followedRef.current;
+    if (
+      (following?.element ?? null) === element &&
+      (following === undefined || (following.read === read && following.measure === measure))
+    ) {
+      return;
+    }
+
+    following?.stop?.();
+    followedRef.current = undefined;
     if (element === null) {
-      return undefined;
+      return;
     }
 
     // Before React listens to the store: a state set in a layout effect is rendered before the paint.
@@ -117,17 +143,38 @@ export function useMeasure(
       renderAgain();
     }
 
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
+    const stop =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : follow(element, () => {
+            const changed = measure.keep(read(element));
+            if (changed) {
+              measure.tell();
+            }
 
-    return follow(element, () => {
-      const changed = measure.keep(read(element));
-      if (changed) {
-        measure.tell();
-      }
-      return changed;
-    });
-  }, [ref, read, measure]);
+            return changed;
+          });
+    followedRef.current = { element, read, measure, stop };
+  });
+  // Stops at the end alone. With StrictMode this runs and the effect above follows again.
+  useLayoutEffect(
+    () => () => {
+      followedRef.current?.stop?.();
+      followedRef.current = undefined;
+    },
+    [],
+  );
   return value;
+}
+
+/**
+ * The width of an element that follows it, ready in the same frame: use this instead of setting state from a `ResizeObserver`.
+ *
+ * In px, its `clientWidth`: the padding is in it, a scrollbar is not. `fallback` stands until the element has a size; a hidden or
+ * removed element keeps the last one, so the answer is never 0. An element the ref is given later, or in place of another, is followed
+ * from the next render of the component that calls this.
+ * @category Hooks
+ */
+export function useWidth(ref: RefObject<Element | null>, fallback: number): number {
+  return useMeasure(ref, widthOf, fallback);
 }

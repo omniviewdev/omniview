@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type RefObject, type UIEvent } from 'react';
 import { windowOf, type RowWindow } from '../../log/window';
-import { heightOf, useMeasure } from '../DataTable/useMeasure';
+import { heightOf, useMeasure } from '../../shared/useMeasure';
 
 /** Rows mounted beyond the rows in view on each side, and the step the window moves in (the log list's own values, `log/logViewModel.ts`): React draws a new window once per step, not once per row. */
 const OVERSCAN = 8;

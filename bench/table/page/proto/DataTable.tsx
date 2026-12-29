@@ -17,11 +17,7 @@ import {
   type TouchEvent as ReactTouchEvent,
 } from 'react';
 import { dataAttributes } from '../../../../packages/kit/src/shared/dataAttributes';
-import {
-  heightOf,
-  useMeasure,
-  widthOf,
-} from '../../../../packages/kit/src/components/DataTable/useMeasure';
+import { heightOf, useMeasure, widthOf } from '../../../../packages/kit/src/shared/useMeasure';
 import { useVirtualRows } from '../../../../packages/kit/src/table/useVirtualRows';
 import styles from './DataTable.module.css';
 import {

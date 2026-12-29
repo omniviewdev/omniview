@@ -10,7 +10,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import { Count } from '../Count';
-import { useMeasure, widthOf as roomOf } from '../DataTable/useMeasure';
+import { useMeasure, widthOf as roomOf } from '../../shared/useMeasure';
 import { useHoverCard } from '../HoverCard';
 import { Icon, type IconName } from '../Icon';
 import { Link, type LinkedRowLinkTarget, type LinkTarget } from '../Link';

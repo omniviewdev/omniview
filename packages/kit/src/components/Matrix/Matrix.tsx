@@ -12,7 +12,7 @@ import bars from '../../shared/placeholder.module.css';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
-import { useMeasure } from '../DataTable/useMeasure';
+import { useMeasure } from '../../shared/useMeasure';
 import { Icon, type IconName } from '../Icon';
 import { Link, type LinkTarget } from '../Link';
 import { MiddleEllipsis } from '../MiddleEllipsis';
