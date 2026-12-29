@@ -1,5 +1,5 @@
 import type { PageOperation } from '@omniviewdev/kit';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
 /** How long a refresh the user asked for is felt at least, even when the read is instant (slice 1a plan 1.4; the mock's `FELT`). */
 export const FELT_MS = 700;
@@ -10,7 +10,18 @@ export const FELT_MS = 700;
  */
 export const REFRESH_LIMIT_MS = 30_000;
 
+const LIMIT_SAID = `did not answer in ${String(REFRESH_LIMIT_MS / 1000)} s`;
+
 type Phase = 'idle' | 'running' | 'updated' | 'failed';
+
+/** An ask, from the click until the page has said its end. It is over once, by its answer, its failure or the limit: what comes after that is a late answer, which is nobody's. */
+type Asked = {
+  readonly at: number;
+  /** Which scope it was asked for, by number. */
+  readonly turn: number;
+  /** How the read ended: well, or why it did not finish. */
+  end?: 'well' | { readonly said: string; readonly detail?: unknown };
+};
 
 export type RefreshFeedback = {
   /** The page header's operation slot: `null` at rest (the slot stays, empty, so nothing moves when it fills), else the record to present. */
@@ -46,6 +57,8 @@ type Options = {
  *
  * A read that rejects or throws, or that has not answered in `REFRESH_LIMIT_MS`, is said too (S3): the slot says "Refresh did not finish", a failure that stays until it is dismissed, with a Retry that asks again, and the command is available again.
  * The words are the page's own and the plugin's go to the log. The list page and the detail page, and so an overview, draw this one hook, so they all say it. A read that is given up on and answers later changes nothing: what was said stays said.
+ * A page whose tab is left is kept, and its effects are taken down (`Activity`): no clock runs meanwhile. Once it is back, a read that still runs is waited for again, for what is left of the limit; one that failed is said then; and one that ended
+ * well is not, as "Updated" would come long after it.
  * An acknowledgement belongs to the scope that asked for it. A new confirmed scope retires it, but a provisional receipt gap does not.
  */
 export function useRefreshFeedback({
@@ -57,8 +70,10 @@ export function useRefreshFeedback({
 }: Options): RefreshFeedback {
   const [phase, setPhase] = useState<Phase>('idle');
   const [scopeInForce, setScopeInForce] = useState(scope);
+  const [turn, setTurn] = useState(0);
   if (scope !== undefined && scope !== scopeInForce) {
     setScopeInForce(scope);
+    setTurn(turn + 1);
     setPhase('idle');
   }
 
@@ -66,9 +81,8 @@ export function useRefreshFeedback({
   // The wait for the read, which `REFRESH_LIMIT_MS` bounds.
   const limit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Set in the handler itself: two clicks in one frame both see the phase of the last render.
-  const asked = useRef(false);
-  // The ask whose read is waited for, by number: each ask is over once, by its answer, its failure or the limit, and what comes after that is a late answer, which is nobody's.
-  const run = useRef(0);
+  const asked = useRef<Asked>(undefined);
+  const isShown = useRef(false);
   // The latest `failed`, read when the clock fires: the source may have failed after the click.
   const failedNow = useRef(failed);
 
@@ -76,76 +90,107 @@ export function useRefreshFeedback({
     failedNow.current = failed;
   }, [failed]);
 
-  useLayoutEffect(
-    () => () => {
-      run.current += 1;
-      asked.current = false;
-      clearTimeout(timer.current);
-      clearTimeout(limit.current);
-    },
-    [scopeInForce],
-  );
+  /** Says how an ask ended, and has the command back. */
+  const say = (mine: Asked): void => {
+    if (mine.end === 'well') {
+      timer.current = setTimeout(
+        () => {
+          asked.current = undefined;
+          setPhase(failedNow.current ? 'idle' : 'updated');
+        },
+        Math.max(0, FELT_MS - (Date.now() - mine.at)),
+      );
+    } else if (mine.end !== undefined) {
+      const { said, detail } = mine.end;
+      console.error(
+        `[page] the refresh of ${title} ${said}`,
+        ...(detail === undefined ? [] : [detail]),
+      );
+      asked.current = undefined;
+      setPhase('failed');
+    }
+  };
 
-  const ask = () => {
-    if (asked.current) {
+  const over = (mine: Asked, end: NonNullable<Asked['end']>): void => {
+    // Only the current ask can end, and it ends once.
+    if (asked.current !== mine || mine.end !== undefined) {
       return;
     }
 
-    asked.current = true;
-    run.current += 1;
-    const mine = run.current;
-    setPhase('running');
-    const started = Date.now();
-    // Only the current ask can end the wait for its read.
-    const over = (): boolean => {
-      if (run.current !== mine) {
-        return false;
-      }
+    mine.end = end;
+    clearTimeout(limit.current);
+    if (isShown.current) {
+      say(mine);
+    }
+  };
 
-      run.current += 1;
-      clearTimeout(limit.current);
-      return true;
-    };
-
-    const didNotFinish = (said: string, detail?: unknown): void => {
-      if (over()) {
-        console.error(
-          `[page] the refresh of ${title} ${said}`,
-          ...(detail === undefined ? [] : [detail]),
-        );
-        asked.current = false;
-        setPhase('failed');
-      }
-    };
-
+  const wait = (mine: Asked, left: number): void => {
     limit.current = setTimeout(() => {
-      didNotFinish(`did not answer in ${String(REFRESH_LIMIT_MS / 1000)} s`);
-    }, REFRESH_LIMIT_MS);
+      over(mine, { said: LIMIT_SAID });
+    }, left);
+  };
+
+  const comeBack = useEffectEvent((): void => {
+    const mine = asked.current;
+    if (mine === undefined) {
+      // An "Updated" that stood as the page was left is long past.
+      if (phase === 'updated') {
+        setPhase('idle');
+      }
+
+      return;
+    }
+
+    const left = REFRESH_LIMIT_MS - (Date.now() - mine.at);
+    if (mine.turn !== turn) {
+      asked.current = undefined;
+    } else if (mine.end === 'well') {
+      asked.current = undefined;
+      setPhase('idle');
+    } else if (mine.end !== undefined) {
+      say(mine);
+    } else if (left <= 0) {
+      over(mine, { said: LIMIT_SAID });
+    } else {
+      wait(mine, left);
+    }
+  });
+
+  // The page is shown, for the first time or again, or another scope is.
+  useLayoutEffect(() => {
+    isShown.current = true;
+    // oxlint-disable-next-line react/set-state-in-effect -- only an effect hears that the page is back
+    comeBack();
+    return () => {
+      isShown.current = false;
+      clearTimeout(timer.current);
+      clearTimeout(limit.current);
+    };
+  }, [turn]);
+
+  const ask = () => {
+    if (asked.current !== undefined) {
+      return;
+    }
+
+    const mine: Asked = { at: Date.now(), turn };
+    asked.current = mine;
+    setPhase('running');
+    wait(mine, REFRESH_LIMIT_MS);
     let read: Promise<void>;
     try {
       read = Promise.resolve(refresh());
     } catch (error) {
-      didNotFinish('threw', error);
+      over(mine, { said: 'threw', detail: error });
       return;
     }
 
     void read.then(
       () => {
-        if (!over()) {
-          return;
-        }
-
-        timer.current = setTimeout(
-          () => {
-            timer.current = undefined;
-            asked.current = false;
-            setPhase(failedNow.current ? 'idle' : 'updated');
-          },
-          Math.max(0, FELT_MS - (Date.now() - started)),
-        );
+        over(mine, 'well');
       },
       (error: unknown) => {
-        didNotFinish('was rejected', error);
+        over(mine, { said: 'was rejected', detail: error });
       },
     );
   };
