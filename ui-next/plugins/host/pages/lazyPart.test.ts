@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { lazyPart } from './lazyPart';
+import { componentOf, lazyPart } from './lazyPart';
 
 /** A loader as a build writes it: the chunk's own file name, hashed, and, for a chunk that holds more than one module, the member that is this one. */
 const built = (source: string, load: () => Promise<unknown>) =>
@@ -45,4 +45,10 @@ it('asks the loader again where no build wrote an address, and holds what came',
   await expect(ask()).resolves.toBe('here');
   expect(load).toHaveBeenCalledTimes(2);
   expect(importFrom).not.toHaveBeenCalled();
+});
+
+it('leaves a part that cannot be loaded to its boundary where nothing is given to stand for it', async () => {
+  const load = lazyPart(async () => Promise.reject(new Error('offline')));
+  await expect(componentOf(load, () => 'part')()).rejects.toThrow('offline');
+  await expect(componentOf(load, () => 'part', 'lost')()).resolves.toEqual({ default: 'lost' });
 });

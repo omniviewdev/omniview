@@ -371,6 +371,7 @@ import {
 } from './hostPages';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
+import { componentOf, lazyPart } from './pages/lazyPart';
 import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
@@ -5027,8 +5028,9 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
 /** What sends the page on screen for agents, and says so: fetched by a window the host made. */
 const PageSharing = lazy(async () => import('./context/PageSharing'));
 
-/** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
-const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+/** The body of the Problems tool and the list it draws: fetched when the panel first opens, so that it is there when the tool's tab is pressed. */
+const loadProblemsTool = lazyPart(async () => import('./problems/ProblemsTool'));
+const ProblemsTool = lazy(componentOf(loadProblemsTool, (part) => part.default));
 const NothingChosen = lazy(async () => import('./pages/NothingChosen'));
 
 /** The sheet of one finding, as the Operations tool and its page open it. */
@@ -5037,9 +5039,10 @@ const FindingSheet = lazy(async () => ({
 }));
 
 /** The same for the Operations tool. */
-const OperationsTool = lazy(async () => ({
-  default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody,
-}));
+const loadOperationsTool = lazyPart(
+  async () => import('../../shell/panel/operations/OperationsBody'),
+);
+const OperationsTool = lazy(componentOf(loadOperationsTool, (part) => part.OperationsBody));
 
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
@@ -5885,6 +5888,21 @@ export function PluginHost({
 
   // What a person is about to open is warmed while the window is on screen: the palette's highlighted row is followed, and a warm-up is let go when its page opens, its plugin changes or the window goes (`createWarmup`).
   useEffect(() => host.warmup.attach(host.palette.store), [host]);
+
+  // The tools whose bodies have code of their own are read when the panel opens, so that each is there when its tab is pressed. One that fails is read again by its tool.
+  useEffect(() => {
+    const { subscribeTo, getSnapshot, selectors } = host.panel;
+    const preload = (open: boolean): void => {
+      if (open) {
+        for (const load of [loadProblemsTool, loadOperationsTool]) {
+          load().catch(() => undefined);
+        }
+      }
+    };
+
+    preload(selectors.open(getSnapshot()));
+    return subscribeTo(selectors.open, preload);
+  }, [host]);
 
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);

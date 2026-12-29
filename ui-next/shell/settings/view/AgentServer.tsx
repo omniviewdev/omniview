@@ -3,6 +3,7 @@ import {
   GroupHeader,
   Notice,
   NumberInput,
+  Pending,
   Select,
   SettingsRow,
   Stack,
@@ -227,7 +228,9 @@ function Server({
             Agent server unreadable
           </Notice>
         ) : (
-          <p role="status">Loading</p>
+          <p role="status">
+            <Pending>Loading</Pending>
+          </p>
         )}
         {/* The connections keep their place among these, so that they stay what they were once the server has been read. */}
         {null}
