@@ -86,8 +86,8 @@ func withOpen(open func(string) error) *Opener {
 }
 
 // SetOwn says where the host's own servers listen, as `host:port` strings, asked each time an address is checked (a server may start and stop). A listener that is not
-// loopback names the host's interface address too. Until it is called the opener does not know the host's servers, and refuses every
-// address of this machine.
+// loopback names the host's interface address too. Until it is called the opener does not know the host's servers, and refuses every loopback and
+// unspecified address (localhost among them); an address of an interface is not known to be the host's until then.
 func (o *Opener) SetOwn(addresses func() []string) {
 	o.mu.Lock()
 	o.own = addresses

@@ -6,7 +6,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// SaveService saves what a page exports to a path the person picks in the native save dialog.
+// SaveService saves what a page exports: SaveFileDialog asks the person for a path in the native dialog, and WriteFileContent
+// writes to any path the page sends, whether a person picked it or not.
 type SaveService struct{}
 
 // FileDialogOptions defines options for file dialogs exposed to the frontend.
@@ -52,7 +53,7 @@ func (*SaveService) SaveFileDialog(opts FileDialogOptions) (string, error) {
 	return dialog.PromptForSingleSelection()
 }
 
-// WriteFileContent writes string content to the given file path.
+// WriteFileContent writes string content to any path the page sends; nothing checks that the save dialog gave it.
 func (*SaveService) WriteFileContent(path string, content string) error {
-	return os.WriteFile(path, []byte(content), 0644) //nolint:gosec // an export the person saves where they chose, readable as any file they save
+	return os.WriteFile(path, []byte(content), 0644) //nolint:gosec // an export, readable as any file a person saves
 }

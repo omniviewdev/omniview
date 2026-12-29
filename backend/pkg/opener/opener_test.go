@@ -176,8 +176,8 @@ func TestTheServersAreAskedEachTime(t *testing.T) {
 	opens(t, o, rec, "http://localhost:5000/")
 }
 
-// A host that forgot to say where its servers are opens nothing on this machine, rather than a server of its own.
-func TestAnOpenerThatWasNotToldTheHostsServersRefusesThisMachine(t *testing.T) {
+// A host that forgot to say where its servers are opens no loopback or unspecified address, rather than a server of its own.
+func TestAnOpenerThatWasNotToldTheHostsServersRefusesTheLoopback(t *testing.T) {
 	rec := &recorder{}
 	fresh := withOpen(rec.open)
 	for _, raw := range []string{"http://localhost:5000/", "http://127.0.0.1/", "http://[::1]:34115/", "http://0.0.0.0:9/"} {
