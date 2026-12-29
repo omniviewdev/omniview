@@ -41,7 +41,7 @@ const files = execFileSync('git', ['ls-files', '-z', '*.test.mjs'], { cwd: root,
     (file) => file && /from ['"]node:test['"]/.test(readFileSync(path.join(root, file), 'utf8')),
   );
 
-test('every node:test file is run by a workflow or started by a Vitest file', () => {
+test('every `*.test.mjs` of node:test is run by a workflow or started by a Vitest file', () => {
   assert.ok(files.length > 0);
   assert.deepEqual(unrun(files, [...commands, ...spawned.split('\n')]), []);
 });
