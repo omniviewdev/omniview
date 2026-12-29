@@ -25,8 +25,8 @@ type RowProps<TRow> = {
   readonly selected: boolean | undefined;
   /** It is the table's current row; undefined for every other, so that naming a row renders no other. */
   readonly current: true | undefined;
-  /** The accessible name of the row's checkbox. */
-  readonly selectLabel: string;
+  /** The accessible name of the row's checkbox; undefined for a row that cannot be ticked, which has none. */
+  readonly selectLabel: string | undefined;
   /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
   readonly selectReason: string | undefined;
   /** The id of the table's one element that holds the reason, for `aria-describedby`. */
@@ -43,8 +43,10 @@ type RowProps<TRow> = {
   readonly buttons: readonly DataTableRowButton[] | undefined;
   /** What the row is called in the names of those buttons. */
   readonly buttonRowName: string | undefined;
-  /** The row's identity (`getRowKey`), the context key of the menu. */
+  /** The row's identity (`getRowKey`). */
   readonly rowKey: string;
+  /** What the menu's resolver is given: the row's identity, or what the table says in its place. */
+  readonly menuKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
   readonly start: boolean;
   /** The row's level in a nested table, from 1; undefined in a flat one, as the three below. */
@@ -58,7 +60,7 @@ type RowProps<TRow> = {
 };
 
 /** How deep the indent goes: a row below this stands where the one above it does. */
-const INDENTS = 8;
+export const INDENTS = 8;
 
 /** The indent, with its guides, and the chevron's place, before what the identity cell draws. */
 function Nested({
@@ -114,6 +116,7 @@ function RowImpl<TRow>({
   buttons,
   buttonRowName,
   rowKey,
+  menuKey,
   start,
   level,
   setSize,
@@ -130,7 +133,7 @@ function RowImpl<TRow>({
         className={styles.menu}
         aria-label={menuLabel}
         data-ov-tip="Actions"
-        {...menuTrigger(menu, rowKey)}
+        {...menuTrigger(menu, menuKey)}
       >
         <Icon name="ellipsis" />
       </button>
@@ -168,18 +171,20 @@ function RowImpl<TRow>({
           data-ov-pin={pins.pinned[0] ? 0 : undefined}
           data-ov-edge={pins.edge === 0 ? '' : undefined}
         >
-          <input
-            type="checkbox"
-            tabIndex={0}
-            className={styles.check}
-            checked={selected}
-            onChange={noop}
-            aria-label={selectLabel}
-            aria-disabled={selectReason === undefined ? undefined : 'true'}
-            aria-describedby={selectReason === undefined ? undefined : selectReasonId}
-            data-ov-tip={selectReason}
-            data-ov-select=""
-          />
+          {selectLabel === undefined ? null : (
+            <input
+              type="checkbox"
+              tabIndex={0}
+              className={styles.check}
+              checked={selected}
+              onChange={noop}
+              aria-label={selectLabel}
+              aria-disabled={selectReason === undefined ? undefined : 'true'}
+              aria-describedby={selectReason === undefined ? undefined : selectReasonId}
+              data-ov-tip={selectReason}
+              data-ov-select=""
+            />
+          )}
         </td>
       )}
       {columns.map((column, position) => {
@@ -241,6 +246,7 @@ function RowImpl<TRow>({
     </>
   );
   const group = start ? 'start' : undefined;
+  const chosen = selectLabel === undefined ? current : (selected ?? current);
   // A flat row says none of the rest (an undefined attribute is none); a nested one takes the focus itself and says where it stands.
   return menu === undefined ? (
     <tr
@@ -256,7 +262,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : (selected ?? current)}
+      aria-selected={level === undefined ? undefined : chosen}
     >
       {cells}
     </tr>
@@ -274,8 +280,8 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : (selected ?? current)}
-      {...menuTrigger(menu, rowKey, 'context')}
+      aria-selected={level === undefined ? undefined : chosen}
+      {...menuTrigger(menu, menuKey, 'context')}
     >
       {cells}
     </tr>

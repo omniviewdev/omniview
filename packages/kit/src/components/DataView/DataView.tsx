@@ -121,7 +121,9 @@ function TableOf<TRow>({
       initialFit={table.initialFit}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
+      rowMenuKey={table.rowMenuKey}
       rowMenuLabel={table.rowMenuLabel}
+      rowMenuShown={table.rowMenuShown}
       rowButtons={table.rowButtons}
       pending={pending}
       pendingRows={table.pendingRows}
@@ -129,6 +131,7 @@ function TableOf<TRow>({
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
       onDrawnRows={table.onDrawnRows}
+      handle={table.handle}
     />
   );
 }

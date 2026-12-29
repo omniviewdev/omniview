@@ -1,5 +1,6 @@
 import {
   Button,
+  Chip,
   DataTable,
   FieldPath,
   Icon,
@@ -11,11 +12,13 @@ import {
   Status,
   useMenu,
   type DataTableColumn,
+  type DataTableHandle,
+  type DataTableHeading,
   type DataTableLayout,
   type DataTableRowButtons,
   type DataTableSort,
 } from '@omniviewdev/kit';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
 type Job = {
@@ -997,3 +1000,221 @@ export const CurrentRowWithSelection = () => (
     }}
   />
 );
+
+type Place = {
+  readonly key: string;
+  readonly name: string;
+  readonly app?: string;
+  readonly region?: string;
+  readonly opened?: string;
+  /** Kept by someone else: it cannot be ticked. */
+  readonly kept?: true;
+  /** A folder, with what is in it. */
+  readonly places?: readonly Place[];
+};
+
+const place = (name: string, app: string, region: string, opened: string): Place => ({
+  key: name,
+  name,
+  app,
+  region,
+  opened,
+});
+const EVERY: Place = place('checkout-eu', 'Compute', 'eu-central-1', 'Today');
+const FOLDERS: readonly Place[] = [
+  {
+    key: 'folder/payments',
+    name: 'Payments',
+    places: [
+      EVERY,
+      place('ledger-eu', 'Compute', 'eu-central-1', 'Today'),
+      place('payments-account', 'Accounts', 'eu-central-1', 'Yesterday'),
+    ],
+  },
+  {
+    key: 'folder/lab',
+    name: 'Lab',
+    places: [
+      place('sandbox-1', 'Compute', 'us-east-1', '3 days ago'),
+      EVERY,
+      { ...place('shared-registry', 'Images', 'us-east-1', '12 days ago'), kept: true },
+    ],
+  },
+  {
+    key: 'folder/archive',
+    name: 'Archive of everything that was moved out of the old region last year',
+    places: [place('old-eu', 'Compute', 'eu-west-1', '8 months ago')],
+  },
+];
+const placeKey = (row: Place) => row.key;
+const placesOf = (row: Place) => row.places;
+const canTick = (row: Place) => row.kept !== true;
+const placeColumns: ReadonlyArray<DataTableColumn<Place>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    text: (row) => (row.places === undefined ? row.name : ''),
+    cell: (row) => <Link to={{ page: row.key }}>{row.name}</Link>,
+  },
+  { id: 'app', header: 'App', fit: 'fixed', width: 110, cell: (row) => row.app },
+  {
+    id: 'region',
+    header: 'Region',
+    fit: 'flex',
+    givesWay: true,
+    text: (row) => row.region ?? '',
+    cell: (row) => row.region,
+  },
+  { id: 'opened', header: 'Last opened', fit: 'fixed', width: 120, cell: (row) => row.opened },
+];
+
+/**
+ * `nest.heading` draws a parent row as a heading over all columns: its chevron folds it, its name is a link here, and its box takes what is in it. `checkout-eu` stands in two folders and is ticked in both.
+ * `boxes`, `keys` and `press` make it a list for choosing many: boxes and menus come under the pointer, Space ticks, and once something is ticked a press on a row ticks too. "Rename Lab" puts a name field in a heading.
+ */
+export const GroupedList = () => {
+  const handle = useRef<DataTableHandle>(null);
+  const [folders, setFolders] = useState(FOLDERS);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(['folder/payments', 'folder/lab']));
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set(['sandbox-1']));
+  const [draft, setDraft] = useState<string | undefined>();
+  const [last, setLast] = useState('Nothing opened');
+  const put = (rows: readonly Place[], on: boolean) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const row of rows) {
+        next[on ? 'add' : 'delete'](row.key);
+      }
+
+      return next;
+    });
+  };
+
+  const rename = () => {
+    setDraft('Lab');
+  };
+
+  const menu = useMenu((key) => [
+    {
+      kind: 'action',
+      id: 'open',
+      label: 'Open',
+      onSelect: () => {
+        setLast(`Opened ${key ?? ''}`);
+      },
+    },
+  ]);
+  const heading = useCallback(
+    (row: Place): DataTableHeading | undefined => {
+      if (row.places === undefined) {
+        return undefined;
+      }
+
+      const taken =
+        draft !== undefined &&
+        folders.some((folder) => folder.key !== row.key && folder.name === draft.trim());
+      return {
+        name: row.name,
+        picture: <Icon name="folder" />,
+        to: { page: row.key },
+        count: row.places.length,
+        countLabel: `${row.places.length} ${row.places.length === 1 ? 'place' : 'places'}`,
+        text: row.key === 'folder/payments' ? '2 of 3 connected' : undefined,
+        commands: row.key === 'folder/archive' ? <Chip>Rule</Chip> : undefined,
+        field:
+          draft === undefined || row.key !== 'folder/lab'
+            ? undefined
+            : {
+                label: 'Folder name',
+                value: draft,
+                onChange: setDraft,
+                error: taken ? `There is already a folder "${draft.trim()}".` : undefined,
+                onConfirm: () => {
+                  if (!taken) {
+                    setFolders((current) =>
+                      current.map((folder) =>
+                        folder.key === row.key
+                          ? { ...folder, name: draft.trim() || folder.name }
+                          : folder,
+                      ),
+                    );
+                    setDraft(undefined);
+                  }
+                },
+                onCancel: () => {
+                  setDraft(undefined);
+                },
+              },
+      };
+    },
+    [draft, folders],
+  );
+  const links = useMemo(
+    () => ({
+      hrefOf: () => '#',
+      onOpen: (target: { readonly page: string }) => {
+        setLast(`Opened ${target.page}`);
+      },
+    }),
+    [],
+  );
+  return (
+    <LinkProvider handler={links}>
+      <Stack gap={8}>
+        <Stack direction="row" gap={8} align="center">
+          <Button variant="secondary" onClick={rename}>
+            Rename Lab
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setLast(handle.current?.reveal('old-eu', { focus: true }) ? 'Shown' : 'Not shown');
+            }}
+          >
+            Show old-eu
+          </Button>
+        </Stack>
+        <DataTable
+          label="Places"
+          handle={handle}
+          rows={folders}
+          getRowKey={placeKey}
+          columns={placeColumns}
+          rowGlyph={20}
+          maxHeight={320}
+          onRowActivate={(row) => {
+            setLast(`Opened ${row.name}`);
+          }}
+          nest={{ children: placesOf, open, onOpenChange: setOpen, heading }}
+          selection={{
+            selected,
+            label: (row) =>
+              row.places === undefined ? `Select ${row.name}` : `Select all in ${row.name}`,
+            onToggle: (row) => {
+              put([row], !selected.has(row.key));
+            },
+            onRange: put,
+            selectable: canTick,
+            boxes: 'near',
+            keys: 'space',
+            press: 'row',
+          }}
+          rowMenu={menu}
+          rowMenuKey={(row, folder) =>
+            folder === undefined ? row.key : `${row.key} in ${folder.key}`
+          }
+          rowMenuLabel={(row, folder) =>
+            folder === undefined
+              ? `Actions for ${row.name}`
+              : `Actions for ${row.name} in ${folder.name}`
+          }
+          rowMenuShown="near"
+        />
+        <span data-example-wide="">
+          {last}. {selected.size} selected.
+        </span>
+      </Stack>
+    </LinkProvider>
+  );
+};
