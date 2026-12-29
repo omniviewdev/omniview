@@ -103,7 +103,9 @@ type PackFailure struct {
 // nothing (Options.UnsavedRules).
 func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 	if e.opts.Assets != nil && !e.opts.UnsavedRules {
-		e.opts.Assets.Retain(visualassets.UserRoot, rules.AssetIDs())
+		if ids, known := e.picturesOf(rules); known {
+			e.opts.Assets.Retain(visualassets.UserRoot, ids)
+		}
 	}
 	e.mu.Lock()
 	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.overrides.types, rules.overrides.types)
@@ -115,6 +117,20 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 		e.recompilePacks()
 	}
 	e.unlockAndWake()
+}
+
+// picturesOf is the images that the person's documents name. While the overrides
+// cannot be read, those that they named last stay. False when they were never
+// read: the store is told nothing then, and collects nothing.
+func (e *Engine) picturesOf(rules Rules) ([]string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ids := rules.AssetIDs()
+	if !rules.overrides.unreadable {
+		e.overridesRead, e.typePictures = true, rules.overrides.AssetIDs()
+		return ids, true
+	}
+	return append(ids, e.typePictures...), e.overridesRead
 }
 
 // recompileUser compiles the person's rules: after a change of them, and of the

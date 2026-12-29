@@ -1,13 +1,4 @@
-import {
-  Checkbox,
-  EmptyState,
-  LoadingBody,
-  Picture,
-  SectionCard,
-  Select,
-  Sheet,
-  Text,
-} from '@omniviewdev/kit';
+import { Checkbox, EmptyState, LoadingBody, SectionCard, Select, Text } from '@omniviewdev/kit';
 import { use, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { releases } from 'virtual:releases';
 import { openExternal } from '../openExternal';
@@ -22,10 +13,10 @@ import { Highlights } from './Highlights';
 import {
   ChangeRows,
   KindBar,
+  LargePicture,
   MaintenanceCard,
   NothingVisible,
   OpenButton,
-  pictureOf,
   Prose,
   type Opener,
 } from './parts';
@@ -230,26 +221,12 @@ export function WhatsNew({ opener, releases, running }: WhatsNewProps) {
           </AllChanges>
         </>
       ) : null}
-      {large?.media === undefined ? null : (
-        <Sheet
-          title={large.title}
-          size="settings"
-          onClose={() => {
-            setLarge(undefined);
-          }}
-        >
-          <div className={styles.large}>
-            <div style={{ '--_ratio': large.media.width / large.media.height }}>
-              <Picture
-                src={pictureOf(large.media)}
-                alt={large.alt ?? ''}
-                width={large.media.width}
-                height={large.media.height}
-              />
-            </div>
-          </div>
-        </Sheet>
-      )}
+      <LargePicture
+        change={large}
+        onClose={() => {
+          setLarge(undefined);
+        }}
+      />
     </div>
   );
 }

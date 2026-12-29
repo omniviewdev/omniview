@@ -116,6 +116,8 @@ export type UpdateClient = {
   readonly switchChannel: (target: string, copyCurrentData: boolean) => Promise<unknown>;
   /** Focuses the main window, which opens its update dialog. */
   readonly showUpdates: (check: boolean) => Promise<unknown>;
+  /** The documents of the newest releases, as JSON. It fails where there are none. */
+  readonly releaseNotes: () => Promise<string>;
   readonly pluginUpdates: () => Promise<unknown>;
   readonly install: (pluginID: string, release: unknown) => Promise<unknown>;
   readonly on: (event: string, listener: (data: unknown) => void) => () => void;
@@ -223,3 +225,7 @@ export function parseProgress(value: unknown): DownloadProgress {
 
 export const parseActiveWork = (value: unknown): ActiveWork[] =>
   list(value, (item) => ({ kind: text(item.kind), description: text(item.description) }));
+
+/** Whether a person reads what an update brings from its notes. Nightlies and feature builds are told by their commits. */
+export const toldByNotes = ({ availableVersion, channel, switchTarget }: UpdateStatus): boolean =>
+  availableVersion !== '' && channel === 'stable' && switchTarget === '';

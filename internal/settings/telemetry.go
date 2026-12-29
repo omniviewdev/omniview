@@ -40,7 +40,8 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 			Label: "What Omniview shares",
 			Description: "Omniview records diagnostics on this computer and shares them only as you choose here. " +
 				"Your organization's policy can lower this. " +
-				"Requests for updates and plugins always name the app version, system and processor type. " +
+				"Requests for updates, release notes and plugins always name the app version, system and processor type. " +
+				"“What’s new” loads its pictures from our update server; if you check for updates manually, only after you do. " +
 				"Checks for plugin updates list the plugins you installed from a registry. " +
 				"Our update and plugin servers log the IP address of each request.",
 			Type:    settings.Text,

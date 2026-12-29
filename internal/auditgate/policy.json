@@ -501,6 +501,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Download", "decision": "deny", "reason": "downloads and stages an application update"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.DeleteChannelData", "decision": "deny", "reason": "permanently deletes local channel profile data"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.ListChannels", "decision": "allow", "reason": "reads channel metadata and local profile existence"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.ReleaseNotes", "decision": "allow", "reason": "reads the published release notes from the update server"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Restart", "decision": "deny", "reason": "restarts the host and replaces the application"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.ShowUpdates", "decision": "deny", "reason": "moves the local main window forward and opens updates in it"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Status", "decision": "allow", "reason": "reads the updater's in-memory state and versions"},

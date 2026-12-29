@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { createActivityFeed, type ActivityRecordLike } from '../../shell/panel/activity';
 import { unloadedFailure } from '../loader/failure';
@@ -182,6 +182,25 @@ const openNorth = async (): Promise<HTMLElement> =>
 HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
   this.open = true;
 };
+
+describe('the tools with code of their own', () => {
+  // A body that suspends is held back by React for up to 300 ms after its fallback.
+  it('are drawn in the press on their tab, once the panel is open', async () => {
+    // The app's own window: only there are they read before the press.
+    vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: () => undefined } } });
+    const { user } = mount();
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await act(async () => vi.dynamicImportSettled());
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
+    expect(screen.getByText('No activity')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));
+    expect(document.querySelector('[data-shell-part="problemsBody"]')).not.toBeNull();
+    // The tool's first read of the host's list answers.
+    await act(async () => undefined);
+    vi.unstubAllGlobals();
+  });
+});
 
 describe('the link from an operation to its finding', () => {
   it("opens the finding's sheet in the window, with the connection by its name", async () => {
