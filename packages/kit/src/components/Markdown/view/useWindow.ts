@@ -5,6 +5,7 @@
 import {
   measureElement as measuredSize,
   type Range,
+  type VirtualItem,
   type Virtualizer,
 } from '@tanstack/react-virtual';
 import {
@@ -71,7 +72,8 @@ class Controls {
   #answer: number[] = [];
   /** Where the engine believes the document to be. */
   #believed: number | undefined;
-  #isAtEnd = false;
+  /** The ends of the page since it was last still. Whoever goes to one of them goes to the end, also when it moves on the way. */
+  #ends = new Set<number>();
   #engine: Engine | undefined;
   #scroller: Element | null = null;
   #look: (() => void) | undefined;
@@ -114,6 +116,7 @@ class Controls {
     const scroller = engine.scrollElement;
     const root = this.#root.current;
     this.#engine = engine;
+    engine.shouldAdjustScrollPositionOnItemSizeChange = this.#isBeforeReader;
     if (scroller === null || root === null) {
       return undefined;
     }
@@ -126,10 +129,12 @@ class Controls {
 
     const look = () => {
       tell(false);
+      this.keepEnd();
+      this.restart();
     };
 
     const scrolled = () => {
-      this.#isAtEnd = endOf(scroller) - scroller.scrollTop <= 1;
+      this.#ends.add(endOf(scroller));
       tell(true);
       clearTimeout(timer);
       timer = setTimeout(look, SETTLED);
@@ -196,16 +201,35 @@ class Controls {
       const before = scroller.scrollTop;
       scroller.scrollTop += change;
       // The page can be too short for all of it until the new heights are laid out. The engine asks for the rest then.
-      this.#believed = wanted - (change - (scroller.scrollTop - before));
+      const moved = scroller.scrollTop - before;
+      this.#believed = wanted - (change - moved);
+      // A scroll that the browser animates goes on to where it was going, by as much further.
+      this.#ends = new Set([...this.#ends].map((end) => end + moved));
     }
   };
 
-  /** Goes on to the end when what stands there turned out to be taller than was expected. */
+  /** The page is still, or is another one: only its end of now counts. */
+  readonly restart = () => {
+    this.#ends.clear();
+    if (this.#scroller !== null) {
+      this.#ends.add(endOf(this.#scroller));
+    }
+  };
+
+  /** Goes on to the end when what stands before it turned out to be taller than was expected. */
   readonly keepEnd = () => {
     const scroller = this.#scroller;
-    if (this.#isAtEnd && scroller !== null) {
-      scroller.scrollTop = endOf(scroller);
+    if (scroller === null) {
+      return;
     }
+
+    const at = scroller.scrollTop;
+    const end = endOf(scroller);
+    if (at < end - 1 && [...this.#ends].some((former) => Math.abs(at - former) <= 1)) {
+      scroller.scrollTop = end;
+    }
+
+    this.#ends.add(end);
   };
 
   /** The groups to mount. `takesFocus` tells of a group whether the Tab key stops in it. */
@@ -238,6 +262,35 @@ class Controls {
     }
 
     return this.#answer;
+  };
+
+  /**
+   * Whether something moves that was in view when a group turns out to have another height. What comes into view in the same moment has not been
+   * seen elsewhere, and to correct the position for it would take back a part of a fast scroll, or stop one that the browser animates.
+   */
+  readonly #isBeforeReader = ({ index }: VirtualItem, _change: number, engine: Engine): boolean => {
+    const scroller = engine.scrollElement;
+    const root = this.#root.current;
+    if (scroller === null || root === null) {
+      return false;
+    }
+
+    const top = offsetIn(scroller, root);
+    const bottom = top + scroller.clientHeight;
+    const groups = engine.measurementsCache;
+    const first = engine.getVirtualItemForOffset(top)?.index ?? 0;
+    for (let at = Math.max(index + 1, first); at < groups.length; at += 1) {
+      const group = groups[at]!;
+      if (group.start >= bottom) {
+        return false;
+      }
+
+      if (group.end > top && engine.itemSizeCache.has(group.key)) {
+        return true;
+      }
+    }
+
+    return false;
   };
 }
 
@@ -292,6 +345,8 @@ export function useWindow(
   useLayoutEffect(() => {
     if (enabled && drawn.current === groups) {
       controls.keepEnd();
+    } else if (enabled) {
+      controls.restart();
     }
 
     drawn.current = groups;

@@ -421,6 +421,7 @@ export class MarkdownDocument {
     if (!live && this.#hasLateTitles) {
       this.#reset(true);
       this.#advance();
+      this.#hasLateTitles = false;
     }
 
     return this.#snapshot;
@@ -585,6 +586,10 @@ export class MarkdownDocument {
 
     const renamed = this.#define(finished, this.#index, formerTail);
     const alsoRenamed = this.#define(last, this.#tail, formerTail);
+    // What looked like a definition can turn out to be none, after a heading was read with it.
+    this.#hasLateTitles ||=
+      [...formerTail.links.keys()].some((name) => this.linkOf(name) === undefined) ||
+      [...formerTail.notes.keys()].some((name) => this.#noteOf(name) === undefined);
     // Parsed together, as most of what is read here is a line.
     const titled = drafts.filter(
       (draft, index) => mayHoldHeading(draft) && this.#titles.takes(draft, index < whole),
