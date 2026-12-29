@@ -235,7 +235,7 @@ func (f *lockScopeFixture) probes(t *testing.T) []lockProbe {
 			t.Cleanup(func() { _ = ctrl.OnPluginStop(id, defaultMeta()) })
 			return nil
 		}},
-		// Controls: read paths that never take profilesMu.
+		// Controls: read paths that never take the profile lock.
 		{name: "ListConnections(p1) [control]", proceed: true, run: func() error {
 			_, err := ctrl.ListConnections(testInvocationContext(), "p1")
 			return err
@@ -313,7 +313,7 @@ func reportLockProbes(t *testing.T, probes []lockProbe, pending []bool, held str
 		switch {
 		case probe.proceed && pending[i]:
 			t.Errorf("%s was blocked while %s(p1, slow) was in flight inside the provider: "+
-				"profilesMu is held across the plugin RPC", probe.name, held)
+				"the profile lock is held across the plugin RPC", probe.name, held)
 		case probe.proceed:
 			t.Logf("returned promptly: %s while %s(p1, slow) was in flight", probe.name, held)
 		default:
@@ -323,8 +323,8 @@ func reportLockProbes(t *testing.T, probes []lockProbe, pending []bool, held str
 }
 
 // Lock scope: StartConnection and StopConnection used to take the
-// controller-wide profilesMu and keep it across the plugin RPC
-// (provider.StartConnection / provider.StopConnection). The mutex is one per
+// controller-wide profile lock and keep it across the plugin RPC
+// (provider.StartConnection / provider.StopConnection). The mutex was one per
 // controller, not per plugin or per connection, so a single slow or hung
 // connection start stalled start, stop, profile list/save, discovery and
 // watch-driven refresh for every other connection of every plugin.
@@ -372,12 +372,12 @@ func TestInFlightConnectionLifecycleRPCDoesNotBlockUnrelatedHostOperations(t *te
 	}
 }
 
-// Re-entrancy: StartConnection used to hold profilesMu across
+// Re-entrancy: StartConnection used to hold the profile lock across
 // provider.StartConnection. A provider may call back into the host while its
 // start RPC is running, for example to read a connection's stored profile. The
 // only host paths that expose a connection's stored profile and its private
 // credentials are ListConnectionProfiles and the profile transactions, and they
-// take profilesMu. A callback built on them waited on the lock that the very
+// take the profile lock. A callback built on them waited on the lock that the very
 // start waiting for it held, which deadlocked until a timeout. Connection lookup
 // and registered-state paths do not take the lock and are the controls.
 //
@@ -453,7 +453,7 @@ func TestProviderStartCanCallBackIntoHostForConnectionProfileAndState(t *testing
 		switch {
 		case probe.proceed && pending[i]:
 			t.Errorf("%s issued from inside provider.StartConnection did not return within %s: "+
-				"StartConnection holds profilesMu across the plugin RPC and this host path needs it, so a provider "+
+				"StartConnection holds the profile lock across the plugin RPC and this host path needs it, so a provider "+
 				"calling back into it while starting would deadlock", probe.name, lockScopeWindow)
 		case probe.proceed:
 			t.Logf("returned promptly: %s from inside provider.StartConnection", probe.name)

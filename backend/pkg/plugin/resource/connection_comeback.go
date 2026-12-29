@@ -53,6 +53,23 @@ type comeback struct {
 type comebacks struct {
 	mu      sync.Mutex
 	plugins map[string]*comeback
+	// removed counts, by plugin, how often it was uninstalled: what a start of before learns is not kept for the next.
+	removed map[string]uint64
+}
+
+func (of *comebacks) removalsOf(pluginID string) uint64 {
+	of.mu.Lock()
+	defer of.mu.Unlock()
+	return of.removed[pluginID]
+}
+
+// unlessRemoved runs keep unless the plugin was uninstalled since removalsOf answered seen. An uninstall waits for it.
+func (of *comebacks) unlessRemoved(pluginID string, seen uint64, keep func()) {
+	of.mu.Lock()
+	defer of.mu.Unlock()
+	if of.removed[pluginID] == seen {
+		keep()
+	}
 }
 
 // PluginGone notes which connections of the plugin are on, just before they end with it: died says that its process did, else a load of
@@ -221,10 +238,14 @@ type returning struct {
 
 // comingBack are the connections that the host starts once the plugin has listed them, those that a window shows first, and how long it
 // waits before. They read PENDING from now on. The names are of those that it starts no more, which are held from now on.
-func (c *controller) comingBack(pluginID string) ([]returning, []string, time.Duration) {
+// generation is the process that starts.
+func (c *controller) comingBack(pluginID string, generation *pluginState) ([]returning, []string, time.Duration) {
 	c.comebacks.mu.Lock()
 	defer c.comebacks.mu.Unlock()
 	noted := c.comebacks.plugins[pluginID]
+	if noted != nil {
+		generation.follows = noted.died
+	}
 	if noted == nil || len(noted.on) == 0 {
 		return nil, nil, 0
 	}
@@ -268,12 +289,20 @@ func (c *controller) cameBack(pluginID, connectionID string) {
 
 // bringBack starts the connections of the plugin that is up again, a few at a time.
 func (c *controller) bringBack(pluginID string, generation *pluginState, back []returning, pause time.Duration) {
+	listed := c.getConnections(pluginID)
+	// A stop ends the generation before it takes its list: a list read while it has not ended is the generation's.
+	if generation.ctx.Err() != nil {
+		for _, one := range back {
+			one.expected.end()
+		}
+		return // The plugin ended meanwhile: what it is owed stays owed.
+	}
 	c.comebacks.mu.Lock()
-	if noted := c.comebacks.plugins[pluginID]; noted != nil {
-		noted.afterDeath = false // The plugin is up: its next end can be another.
+	// The plugin is up: its next end can be another. A death noted since it began is this one's, and keeps its pause.
+	if noted := c.comebacks.plugins[pluginID]; noted != nil && noted.died.Equal(generation.follows) {
+		noted.afterDeath = false
 	}
 	c.comebacks.mu.Unlock()
-	listed := c.getConnections(pluginID)
 	back = slices.DeleteFunc(back, func(one returning) bool {
 		gone := !slices.ContainsFunc(listed, hasID(one.id))
 		if gone {
@@ -316,10 +345,12 @@ func (c *controller) bringOneBack(quit context.Context, pluginID string, generat
 		return // The plugin ended meanwhile: the connection is owed its start still.
 	}
 	if one.expected.stands() {
+		removals := c.comebacks.removalsOf(pluginID)
 		status, err := c.startByItself(quit, pluginID, one.id)
 		isRefused := status.Status == types.ConnectionStatusUnauthorized || (err != nil && apperror.ForResource(err, "").Code == unauthorizedCode)
 		if isRefused && !c.connectionStarted(pluginID, one.id) {
-			c.keepRefusal(pluginID, one.id, loginRefusal()) // Also where the plugin ended before the answer was taken.
+			// Also where the plugin ended before the answer was taken, and not where it was uninstalled meanwhile.
+			c.comebacks.unlessRemoved(pluginID, removals, func() { c.keepRefusal(pluginID, one.id, loginRefusal()) })
 		} else if err != nil && (generation.ctx.Err() != nil || (generation.backend != nil && generation.backend.Exited())) {
 			return // Its plugin died of it, or beside it.
 		}
@@ -331,18 +362,29 @@ func (c *controller) bringOneBack(quit context.Context, pluginID string, generat
 }
 
 // holdStopped says of connections that are held since their plugin started that it keeps stopping.
-func (c *controller) holdStopped(pluginID string, connectionIDs []string) {
+func (c *controller) holdStopped(pluginID string, generation *pluginState, connectionIDs []string) {
 	// Of the class of a plugin that failed: a server that does not answer is another thing, and is told as such.
 	failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
 	failure.Detail, failure.Err = pluginKeepsStopping, nil
 	for _, id := range connectionIDs {
-		if !slices.ContainsFunc(c.getConnections(pluginID), hasID(id)) {
+		listed := c.getConnections(pluginID)
+		if generation.ctx.Err() != nil {
+			return // As in bringBack: a list that is gone with its plugin releases nothing.
+		}
+		if !slices.ContainsFunc(listed, hasID(id)) {
 			c.ReleaseConnection(pluginID, id)
 			continue
 		}
+		// Under the lock that a stop takes the generation under: a plugin that replaced it hears nothing of the hold.
 		c.pluginsMu.RLock()
-		name := c.keepStartFailure(pluginID, id, failure)
+		isCurrent, name := c.plugins[pluginID] == generation && generation.ctx.Err() == nil, ""
+		if isCurrent {
+			name = c.keepStartFailure(pluginID, id, failure)
+		}
 		c.pluginsMu.RUnlock()
+		if !isCurrent {
+			return
+		}
 		c.emitHeld(heldConnection{pluginID, id}, true)
 		c.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID: pluginID, ConnectionID: id, Status: string(types.ConnectionStatusFailed), Name: name, Error: failure, Since: nil,
@@ -500,6 +542,10 @@ func (c *controller) forgetRefusal(pluginID, connectionID string) {
 func (c *controller) forgetPlugin(pluginID string) {
 	c.comebacks.mu.Lock()
 	delete(c.comebacks.plugins, pluginID)
+	if c.comebacks.removed == nil {
+		c.comebacks.removed = make(map[string]uint64)
+	}
+	c.comebacks.removed[pluginID]++
 	c.comebacks.mu.Unlock()
 	c.connsMu.Lock()
 	delete(c.refusedLogins, pluginID)

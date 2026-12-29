@@ -1,10 +1,28 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { isSilent, silentSentence } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
+import {
+  isSilent,
+  silentSentence,
+} from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { nameText } from './connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
-import { CONNECTING, detailOf, failureOf, labelsOf, LOGGING_IN, loginActOf, nameOf, NOT_CANCELLED, NOT_LISTED, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness, verbFailure } from './words';
+import {
+  CONNECTING,
+  detailOf,
+  failureOf,
+  labelsOf,
+  LOGGING_IN,
+  loginActOf,
+  nameOf,
+  NOT_CANCELLED,
+  NOT_LISTED,
+  outcomeOfStatus,
+  refusalOf,
+  sameLabels,
+  stateOfReadiness,
+  verbFailure,
+} from './words';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
 // React reads it through `useSyncExternalStore` (`getSnapshot` is the same object until something in it changes), and the host is injected (`ConnectionsApi`), so the rules here are tests with no runtime and no host.
@@ -31,6 +49,8 @@ import { CONNECTING, detailOf, failureOf, labelsOf, LOGGING_IN, loginActOf, name
 export type ConnectionsState = {
   /** A read has finished, whether it worked or not. Until then the list is empty because nothing was asked, not because there is nothing. */
   readonly loaded: boolean;
+  /** The plugins whose first list the host does not have yet: they have no row, and that is no word of what they have (`isReading`). Absent: none. */
+  readonly reading?: readonly string[] | undefined;
   /** The last read failed. The list is what the last read that worked said (empty before one). */
   readonly failed: boolean;
   /** Every plugin's connections as the host said them, sorted by plugin id, then name, then key, with a start of this window that is running shown as connecting. The same array until something in it changes. */
@@ -38,7 +58,9 @@ export type ConnectionsState = {
 };
 
 /** What `hold` answers: the connection is held until `release`, or the sentence of why it is not. */
-export type Hold = { readonly ok: true; readonly release: () => Promise<void> } | { readonly ok: false; readonly reason: string };
+export type Hold =
+  | { readonly ok: true; readonly release: () => Promise<void> }
+  | { readonly ok: false; readonly reason: string };
 
 export type ConnectionsStore = {
   /** The state. The same object until something in it changes. */
@@ -72,7 +94,7 @@ export type ConnectionsStore = {
   readonly hold: (plugin: string, key: string, busy: Exclude<ConnectionBusy, 'connecting'>) => Hold;
   /**
    * Asks the plugin's backend to load its connections again (`LoadConnections`) and then reads the host's list. Calls for the same plugin that overlap share one. Never rejects: a load that failed is `failed: true` (the host clears the
-   * plugin's list for it, and a list with nothing in it must not pass for a plugin with no connections), until the next read that lands.
+   * plugin's list for one that the plugin failed, and a list with nothing in it must not pass for a plugin with no connections; it keeps the list where it gave up waiting), until the next read that lands.
    */
   readonly reload: (plugin: string) => Promise<void>;
   /** Reads the host's list again after a change of this window's own that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before it is not shared, so the list the call waits for saw it. Never rejects. */
@@ -133,11 +155,33 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
     for (const record of records) {
       const { state, reason, code } = stateOfReadiness(record.readiness, record.readinessError);
       const source = nameText(record.sourceName);
-      const found = record.readinessSince === undefined ? Number.NaN : Date.parse(record.readinessSince);
+      const found =
+        record.readinessSince === undefined ? Number.NaN : Date.parse(record.readinessSince);
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
       // A server that went silent, or gave a start no answer in time, is said as the pages say it, without the name that every row shows; a failure with a reason of its own keeps it.
       const silent = state === 'unreachable' && isSilent(record.readinessError?.code, since);
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.pending === 'login' ? { loggingIn: true as const, face: LOGGING_IN } : state === 'connected' && record.pending ? { face: CONNECTING } : {}), ...(record.held ? { held: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined, ...(record.moveCause ? { cause: record.moveCause } : {}) });
+      connections.push({
+        plugin,
+        key: record.connection.id,
+        name: nameOf(record.connection),
+        ...(source === undefined ? {} : { sourceName: source }),
+        ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}),
+        detail: detailOf(record.connection),
+        labels: labelsOf(record.connection),
+        state,
+        ...(record.pending === 'login'
+          ? { loggingIn: true as const, face: LOGGING_IN }
+          : state === 'connected' && record.pending
+            ? { face: CONNECTING }
+            : {}),
+        ...(record.held ? { held: true as const } : {}),
+        reason: silent ? silentSentence(undefined, since, reason) : reason,
+        ...(code === undefined ? {} : { code }),
+        ...(since === undefined ? {} : { since }),
+        latest: record.moveID,
+        moved: record.moved ? record.moveID : undefined,
+        ...(record.moveCause ? { cause: record.moveCause } : {}),
+      });
     }
   }
 
@@ -145,7 +189,10 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
 }
 
 /** `next`, with each connection that is the same as the one `previous` holds for it being that very object, and the whole array being `previous` when nothing differs. */
-function reuse(previous: readonly HostConnection[], next: readonly HostConnection[]): readonly HostConnection[] {
+function reuse(
+  previous: readonly HostConnection[],
+  next: readonly HostConnection[],
+): readonly HostConnection[] {
   const held = new Map<string, HostConnection>();
   for (const entry of previous) {
     held.set(idOf(entry.plugin, entry.key), entry);
@@ -153,9 +200,25 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.face === entry.face && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.notice === entry.notice ? before : entry;
+    return before?.name === entry.name &&
+      before.sourceName === entry.sourceName &&
+      before.unnamed === entry.unnamed &&
+      before.detail === entry.detail &&
+      sameLabels(before.labels, entry.labels) &&
+      before.state === entry.state &&
+      before.held === entry.held &&
+      before.face === entry.face &&
+      before.reason === entry.reason &&
+      before.code === entry.code &&
+      before.since === entry.since &&
+      before.busy === entry.busy &&
+      before.notice === entry.notice
+      ? before
+      : entry;
   });
-  return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
+  return kept.length === previous.length && kept.every((entry, index) => entry === previous[index])
+    ? previous
+    : kept;
 }
 
 const later = (run: () => void, ms: number): (() => void) => {
@@ -167,6 +230,9 @@ const later = (run: () => void, ms: number): (() => void) => {
 
 /** A read that is in flight, and the version of the host it began at. */
 type Read = { readonly version: number; readonly done: Promise<void> };
+
+/** What one read asks: the number of its last ask, and what that ask heard of the plugins whose first list has not come (`said`). */
+type Ask = { number: number; said?: { readonly atIt: readonly string[] | undefined } | undefined };
 
 /** Who asks for a start: a person's press (`over` where it says to start a login anew), or the window itself. */
 type How = 'press' | 'over' | 'unasked';
@@ -180,7 +246,10 @@ type Session = {
   readonly stop: () => void;
 };
 
-export function createConnectionsStore(api: ConnectionsApi, options: ConnectionsStoreOptions = {}): ConnectionsStore {
+export function createConnectionsStore(
+  api: ConnectionsApi,
+  options: ConnectionsStoreOptions = {},
+): ConnectionsStore {
   const schedule = options.schedule ?? later;
   const listeners = new Set<() => void>();
   let snapshot: ConnectionsState = { loaded: false, failed: false, connections: [] };
@@ -191,6 +260,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // How many reads said a list: one that failed leaves the rows as they were.
   let lists = 0;
   let didFail = false;
+  let reading: readonly string[] | undefined;
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
@@ -250,17 +320,36 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   const publish = (): void => {
     const connections = reuse(snapshot.connections, overlay());
-    if (snapshot.loaded === hasLoaded && snapshot.failed === didFail && snapshot.connections === connections) {
+    if (
+      snapshot.loaded === hasLoaded &&
+      snapshot.failed === didFail &&
+      snapshot.connections === connections &&
+      snapshot.reading === reading
+    ) {
       return;
     }
 
-    snapshot = { loaded: hasLoaded, failed: didFail, connections };
+    snapshot = {
+      loaded: hasLoaded,
+      failed: didFail,
+      connections,
+      ...(reading === undefined ? {} : { reading }),
+    };
     notify();
   };
 
   /** Takes the answer of a read: the list it said, or that it failed (which keeps the list). */
-  const apply = (answer: readonly HostConnection[] | undefined): void => {
+  const apply = (answer: readonly HostConnection[] | undefined, said: Ask['said']): void => {
     hasLoaded = true;
+    // A plugin is read no more only with a list that was read: until then it has said none, and no page of it is opened on no chosen connection. Where the list could not be read, the ones named now are added.
+    let atIt = said === undefined ? reading : said.atIt;
+    if (answer === undefined && said !== undefined && reading !== undefined) {
+      atIt = [...new Set([...reading, ...(said.atIt ?? [])])];
+    }
+
+    // The same plugins are the same array, so that a read that changed nothing tells nobody.
+    reading = reading?.join('\n') === atIt?.join('\n') ? reading : atIt;
+
     if (answer === undefined) {
       didFail = true;
     } else {
@@ -299,11 +388,23 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
-  /** The host's list, asked again while a connection is changing. Each ask takes a new number (`read.number`): an answer is as new as the ask that got it. */
-  const states = async (read: { number: number }) => {
+  /** The host's list. `read.said` is what the same ask heard of the plugins whose first list has not come, also where the list then failed. */
+  const ask = async (read: Ask) => {
+    // Asked before the list: a plugin whose list comes in between is then said to be at it still, and never to have none.
+    read.said = undefined;
+    if (api.reading !== undefined) {
+      const named = await api.reading();
+      read.said = { atIt: named?.length ? named : undefined };
+    }
+
+    return api.states();
+  };
+
+  /** `ask`, made again while a connection is changing. Each ask takes a new number (`read.number`): an answer is as new as the ask that got it. */
+  const states = async (read: Ask) => {
     for (const ms of ASK_AGAIN_MS) {
       try {
-        return await api.states();
+        return await ask(read);
       } catch (error) {
         // A list asked for later may have landed while this ask was out.
         if (!isChanging(error) || read.number <= newest || !(await pause(ms, read.number))) {
@@ -315,12 +416,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       }
     }
 
-    return api.states();
+    return ask(read);
   };
 
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
-    const read = { number: generation };
+    const read: Ask = { number: generation };
     try {
       let listed = flatten(await states(read));
       // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
@@ -329,12 +430,24 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
         try {
           const made = await import('./moves');
           const saved = await api.seenMoves?.read();
-          moves ??= made.createMoves(api.accept, connect, changed, () => host, (next) => {
-            host = next;
-            publish();
-          }, moved, saved === undefined || api.seenMoves === undefined ? undefined : { saved: saved.seen, made: saved.made, write: api.seenMoves.write });
+          moves ??= made.createMoves(
+            api.accept,
+            connect,
+            changed,
+            () => host,
+            (next) => {
+              host = next;
+              publish();
+            },
+            moved,
+            saved === undefined || api.seenMoves === undefined
+              ? undefined
+              : { saved: saved.seen, made: saved.made, write: api.seenMoves.write },
+          );
         } catch {
-          listed = listed.map((entry) => (entry.latest ? { ...entry, held: true, state: 'disconnected' } : entry));
+          listed = listed.map((entry) =>
+            entry.latest ? { ...entry, held: true, state: 'disconnected' } : entry,
+          );
         }
       }
 
@@ -345,7 +458,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
     if (read.number > newest) {
       newest = read.number;
-      apply(answer);
+      apply(answer, read.said);
       // A read that only failed ends no wait: the one that waits may still get the list.
       if (answer !== undefined) {
         endWaitsBefore(read.number);
@@ -421,7 +534,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
           onEvent();
         }
       } catch (error) {
-        console.error('[connections] could not follow the plugins\' connections', error);
+        console.error("[connections] could not follow the plugins' connections", error);
       }
     };
 
@@ -430,7 +543,11 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const stopHeld = api.onHeld?.((plugin, key, held) => {
       // No read begun before the word is taken: it would undo it.
       newest = started;
-      host = host.map((entry): HostConnection => (entry.plugin === plugin && entry.key === key ? { ...entry, held: held || undefined } : entry));
+      host = host.map((entry): HostConnection =>
+        entry.plugin === plugin && entry.key === key
+          ? { ...entry, held: held || undefined }
+          : entry,
+      );
       publish();
       onEvent();
     });
@@ -491,7 +608,11 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     try {
       return outcomeOfStatus(await start(plugin, key));
     } catch (error) {
-      return { status: 'failed', ...failureOf(error), ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}) };
+      return {
+        status: 'failed',
+        ...failureOf(error),
+        ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}),
+      };
     }
   };
 
@@ -500,12 +621,18 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
    * person approved it, still marked as connecting. A host that offers no sign-in, a connection that has none and a sign-in that a person cancelled leave the start's own answer; one that was not approved, or failed, says why, as a sign-in that
    * is still needed.
    */
-  const signedIn = async (plugin: string, key: string, needed: Extract<ConnectOutcome, { readonly status: 'failed' }>): Promise<ConnectOutcome> => {
+  const signedIn = async (
+    plugin: string,
+    key: string,
+    needed: Extract<ConnectOutcome, { readonly status: 'failed' }>,
+  ): Promise<ConnectOutcome> => {
     if (api.signIn === undefined) {
       return needed;
     }
 
-    const result = await api.signIn(plugin, key).catch((error: unknown) => ({ status: 'ended', reason: failureOf(error).reason }) as const);
+    const result = await api
+      .signIn(plugin, key)
+      .catch((error: unknown) => ({ status: 'ended', reason: failureOf(error).reason }) as const);
     switch (result.status) {
       case 'signed-in':
         return ended(plugin, key);
@@ -517,24 +644,45 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
-  const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
+  const rowOf = (plugin: string, key: string) =>
+    snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
 
   /**
    * Connected is connected, whatever became of the start's own answer: it can be lost on the way, and another start can have got through. Not while a login is open, which is what a start over was to end, and not for a person who took the start
    * back: nothing is opened for them.
    */
   const settled = (outcome: ConnectOutcome, row: HostConnection | undefined): ConnectOutcome =>
-    (row?.state === 'connected' && row.loggingIn !== true && !(outcome.status === 'failed' && outcome.cancelled === true) ? CONNECTED : outcome);
+    row?.state === 'connected' &&
+    row.loggingIn !== true &&
+    !(outcome.status === 'failed' && outcome.cancelled === true)
+      ? CONNECTED
+      : outcome;
 
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
-  const finish = async (plugin: string, key: string, id: string, how: How, prior: ReturnType<typeof rowOf>): Promise<ConnectOutcome> => {
+  const finish = async (
+    plugin: string,
+    key: string,
+    id: string,
+    how: How,
+    prior: ReturnType<typeof rowOf>,
+  ): Promise<ConnectOutcome> => {
     let outcome: ConnectOutcome;
     let before: number;
-    let runs: Promise<ConnectOutcome> | undefined = ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
+    let runs: Promise<ConnectOutcome> | undefined = ended(
+      plugin,
+      key,
+      how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined,
+    );
     let isPress = how !== 'unasked';
     do {
       const first: ConnectOutcome = await runs;
-      outcome = isPress && (takeovers.get(id) ?? runs) === runs && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
+      outcome =
+        isPress &&
+        (takeovers.get(id) ?? runs) === runs &&
+        first.status === 'failed' &&
+        first.state === 'unauthorized'
+          ? await signedIn(plugin, key, first)
+          : first;
       // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
       version += 1;
       before = lists;
@@ -557,14 +705,30 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     // A read that did not land left the rows of before the start, which say nothing of how it ended.
     const row = lists > before ? rowOf(plugin, key) : undefined;
     // A start that was cancelled where the row still holds the failure of the attempt before ended in that it was cancelled. A new failure is told.
-    const isOld = outcome.status === 'failed' && outcome.cancelled === true && row?.state === prior?.state && row?.reason === prior?.reason;
-    return row?.reason === undefined || isOld ? settled(outcome, row) : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
+    const isOld =
+      outcome.status === 'failed' &&
+      outcome.cancelled === true &&
+      row?.state === prior?.state &&
+      row?.reason === prior?.reason;
+    return row?.reason === undefined || isOld
+      ? settled(outcome, row)
+      : {
+          status: 'failed',
+          state: row.state as Exclude<
+            typeof row.state,
+            'connected' | 'connecting' | 'disconnected'
+          >,
+          reason: row.reason,
+        };
   };
 
-  const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, 'press');
+  const connect = async (plugin: string, key: string): Promise<ConnectOutcome> =>
+    begin(plugin, key, 'press');
 
   const startUnasked = async (plugin: string, key: string): Promise<ConnectOutcome> =>
-    (api.startUnasked === undefined ? { status: 'failed', state: 'failed', reason: NOT_UNASKED } : begin(plugin, key, 'unasked'));
+    api.startUnasked === undefined
+      ? { status: 'failed', state: 'failed', reason: NOT_UNASKED }
+      : begin(plugin, key, 'unasked');
 
   const begin = async (plugin: string, key: string, how: How): Promise<ConnectOutcome> => {
     const id = idOf(plugin, key);
@@ -594,7 +758,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       // A person who cancelled that start cancelled the press that waited behind it too. One that ended for another start (another window started over) leaves the connection connecting or connected, and the press goes on.
       return running.then(async (outcome) => {
         const state = rowOf(plugin, key)?.state;
-        return outcome.status === 'failed' && outcome.cancelled === true && state !== 'connecting' && state !== 'connected' ? outcome : begin(plugin, key, how);
+        return outcome.status === 'failed' &&
+          outcome.cancelled === true &&
+          state !== 'connecting' &&
+          state !== 'connected'
+          ? outcome
+          : begin(plugin, key, how);
       });
     }
 
@@ -617,7 +786,13 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
     // Marked, started and registered before anything is told to anyone, so that nobody who hears the mark can start it twice.
     marks.add(id);
-    const attempt = finish(plugin, key, id, how === 'over' && (entry === undefined || loginActOf(entry) !== 'Start over') ? 'press' : how, entry);
+    const attempt = finish(
+      plugin,
+      key,
+      id,
+      how === 'over' && (entry === undefined || loginActOf(entry) !== 'Start over') ? 'press' : how,
+      entry,
+    );
     attempts.set(id, attempt);
     if (how === 'unasked') {
       unasked.add(id);
@@ -673,7 +848,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     // The host is not what a read in flight has seen: the load has changed it.
     version += 1;
     await refresh();
-    // The host clears the plugin's list for a load that failed, and a list with nothing in it is not an answer to "what are its connections": the view says they could not be read, until the next read that lands.
+    // The host clears the plugin's list for a load that the plugin failed, and keeps it where it gave up waiting. A list with nothing in it is not an answer to "what are its connections": the view says they could not be read, until the next read that lands.
     if (!isLoaded) {
       didFail = true;
       publish();
@@ -723,7 +898,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
         await api.cancel?.(plugin, key);
       } catch (error) {
         if (marks.has(id)) {
-          kept.set(id, parseAppError(error).code === 'DECLINED' ? NOT_CANCELLED : verbFailure(error, NOT_CANCELLED));
+          kept.set(
+            id,
+            parseAppError(error).code === 'DECLINED'
+              ? NOT_CANCELLED
+              : verbFailure(error, NOT_CANCELLED),
+          );
           publish();
         }
       }
