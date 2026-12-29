@@ -268,30 +268,6 @@ it('cuts the words and the id of a heading in the outline', () => {
   expect(heading?.id).toHaveLength(256);
 });
 
-it('draws a word that turns too often as it is written, however it is marked', () => {
-  const drawn = (source: string) => {
-    const document = new MarkdownDocument();
-    const [block] = blocksOf(document.read(source, false));
-    return document.nodesOf(block!)[0]?.type;
-  };
-
-  expect(drawn('אa'.repeat(600))).toBe('written');
-  expect(drawn('א*a*'.repeat(20))).toBe('written');
-  expect(drawn(`<p>${'אa<b>a</b>'.repeat(400)}`)).toBe('written');
-  expect(drawn(`<table>${'<tr><td>שלום</td></tr>'.repeat(400)}`)).toBe('element');
-  expect(
-    drawn(
-      `<table>${`<tr><td><a href="https://a.test/${'a'.repeat(100)}">✅</a></td></tr>`.repeat(500)}`,
-    ),
-  ).toBe('element');
-  expect(drawn('א٠\u00A0'.repeat(400))).toBe('written');
-  expect(drawn(`<p><img alt="${'א٠'.repeat(600)}">`)).toBe('written');
-  expect(drawn(`![${'א٠'.repeat(600)}](a)`)).toBe('written');
-  expect(drawn(`<p><img alt="${'a中 '.repeat(6000)}">`)).toBe('written');
-  expect(drawn('שלום '.repeat(600))).toBe('paragraph');
-  expect(drawn('a'.repeat(3000))).toBe('paragraph');
-});
-
 describe('the window of a document', () => {
   const words = (size: number) => 'word word word word\n\n'.repeat(Math.ceil(size / 21));
 

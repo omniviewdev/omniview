@@ -3,7 +3,7 @@
 import type { FootnoteDefinition, FootnoteReference, Table, TableRow } from 'mdast';
 import { cutAt, type BlockKind, type Cut, type OpenMark } from './blocks';
 import { elementsOf } from './elements';
-import { decode, elementNamesIn, openAfter, weave, type DocumentNode, isPhrasing } from './html';
+import { decode, elementNamesIn, openAfter, weave, type DocumentNode } from './html';
 import {
   DEEPEST_DRAWN,
   LONGEST,
@@ -18,12 +18,12 @@ import {
   READ_TITLES,
   weightOf,
 } from './limits';
-import { definedIn, identifierOf, namesIn, noteReferencesIn, textOf, walk, wordsOf } from './parse';
+import { definedIn, identifierOf, namesIn, noteReferencesIn, textOf, walk } from './parse';
 import { page } from './page';
 import { asWritten, DocumentParser, type Later, type Parsed, type Unit } from './parser';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
-import { cutAt as cutText, isForeign, Turns, withoutLooseSkin } from './tangle';
+import { cutAt as cutText } from './text';
 import { cutName, slugOf, Slugs } from './slug';
 
 /** The levels of a heading. */
@@ -118,8 +118,6 @@ const GROUP_HEIGHT = 600;
 const REGION_SIZE = 64 * 1024;
 const REGION_BLOCKS = 400;
 const ROWS = 16;
-/** The words of an HTML block that has more than Latin letters. */
-const MOST_FOREIGN = 64 * 1024;
 /** The characters of a heading in the outline. */
 const cut = (heading: string) => cutText(heading, 300);
 /** After this long without more text, blocks are parsed again for the names that were defined meanwhile. */
@@ -381,12 +379,6 @@ function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number
 
   let rest = left;
   for (const node of nodes) {
-    // Only HTML has a longer text, and one of many fonts takes long to lay out.
-    const words = wordsOf(node) ?? '';
-    if (words.length > LONGEST && isForeign(words)) {
-      return -1;
-    }
-
     rest -= elementsOfNode(node);
     if (rest >= 0 && 'children' in node) {
       rest = leftOf(node.children, rest, depth + 1);
@@ -400,53 +392,12 @@ function leftOf(nodes: readonly DocumentNode[], left: number, depth = 0): number
   return rest;
 }
 
-/** Whether the words of a paragraph turn their direction too often, through all the nodes that are drawn in its lines. */
-function hasManyTurns(nodes: readonly DocumentNode[]): boolean {
-  let turns = new Turns();
-  const goesOn = (some: readonly DocumentNode[]): boolean =>
-    some.some((node) => {
-      const words = wordsOf(node);
-      if (words !== undefined) {
-        return turns.isTooMany(words);
-      }
-
-      const isInLine = isPhrasing(node) && node.type !== 'break';
-      if (!isInLine) {
-        turns = new Turns();
-      }
-
-      const is = 'children' in node && goesOn(node.children);
-      if (!isInLine) {
-        turns = new Turns();
-      }
-
-      return is;
-    });
-  return goesOn(nodes);
-}
-
-/** Whether there are more words than a browser lays out quickly in letters of many fonts. */
-function hasMuchForeign(nodes: readonly DocumentNode[]): boolean {
-  let length = 0;
-  let isSomeForeign = false;
-  for (const node of walk(nodes)) {
-    const words = wordsOf(node) ?? '';
-    length += words.length;
-    isSomeForeign ||= isForeign(words);
-  }
-
-  return isSomeForeign && length > MOST_FOREIGN;
-}
-
 /** Whether what a text was read to takes more than a page can bear. */
-export const isTooMuch = (text: string, nodes: readonly DocumentNode[]) =>
-  leftOf(nodes, MOST_IN_BLOCK) < 0 ||
-  (text.length > MOST_FOREIGN && hasMuchForeign(nodes)) ||
-  hasManyTurns(nodes);
+export const isTooMuch = (nodes: readonly DocumentNode[]) => leftOf(nodes, MOST_IN_BLOCK) < 0;
 
 /** A block that is drawn with more than a page can bear is drawn as it is written. */
 const bounded = ({ head, text }: Block, nodes: readonly DocumentNode[]): readonly DocumentNode[] =>
-  isTooMuch(text, nodes) ? asWritten(head + text) : nodes;
+  isTooMuch(nodes) ? asWritten(head + text) : nodes;
 
 function call(turns: Set<() => void>) {
   const all = [...turns];
@@ -1129,8 +1080,9 @@ export class MarkdownDocument {
   }
 
   #read(source: string, live: boolean) {
-    const text = withoutLooseSkin(
-      (source.codePointAt(0) === 0xfeff ? source.slice(1) : source).replaceAll(/\r\n?/g, '\n'),
+    const text = (source.codePointAt(0) === 0xfeff ? source.slice(1) : source).replaceAll(
+      /\r\n?/g,
+      '\n',
     );
     const former = this.#text;
     const isNew = !text.startsWith(former);

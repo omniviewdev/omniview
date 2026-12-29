@@ -1,34 +1,25 @@
-// The only two ways for a string of the document to reach the page: as words that are laid out, and as the value of an attribute. Whatever draws a
-// field of a node sends it through one of them, however short it should be. `words.test.tsx` holds that for every field there is.
+// The ways for a string of the document to reach the page that have a limit: endless code, the value of an attribute, and the name of an element.
+// The words of a text are laid out as they are. `words.test.tsx` holds this for every field there is.
 import { Fragment, type ReactNode } from 'react';
-import { LONGEST, LONGEST_NAME } from '../engine/limits';
-import { cutAt, piecesOf, turnsTooOften } from '../engine/tangle';
+import { LONGEST_NAME } from '../engine/limits';
+import { cutAt, piecesOf } from '../engine/text';
 import styles from '../Markdown.module.css';
 
 /** The characters of a name that is read out or shown beside something. */
 const LONGEST_LABEL = 300;
 
-/** Words of any length. */
-export function Words({ text }: { readonly text: string }): ReactNode {
+/** Code of any length. */
+export function Endless({ text }: { readonly text: string }): ReactNode {
   const pieces = piecesOf(text);
   return pieces.length === 1
     ? text
     : pieces.map((piece, at) => (
         <Fragment key={at}>
-          <span
-            className={styles.piece}
-            data-ov-unbroken={turnsTooOften(piece.text) ? '' : undefined}
-          >
-            {piece.text}
-          </span>
+          <span className={styles.piece}>{piece.text}</span>
           {piece.endsLine ? '\n' : null}
         </Fragment>
       ));
 }
-
-/** Words that stand among others. As a block with more of them is drawn as it is written, only what no limit has seen is drawn in pieces. */
-export const drawWords = (text: string, key?: number): ReactNode =>
-  text.length <= LONGEST ? text : <Words key={key} text={text} />;
 
 /** The value of an attribute. */
 export const labelOf = (text: string) => cutAt(text, LONGEST_LABEL);

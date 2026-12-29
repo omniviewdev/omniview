@@ -4,9 +4,9 @@ import { Fragment, memo, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../Icon';
 import { notePlace, type Block, type Note, type NotePlace } from '../engine/document';
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
-import { identifierOf, textOf, wordsOf } from '../engine/parse';
+import { identifierOf, textOf } from '../engine/parse';
 import { isClosed } from '../engine/parser';
-import { isTangled } from '../engine/tangle';
+import { isTurning } from '../engine/text';
 import styles from '../Markdown.module.css';
 import type { MarkdownAlertKind, MarkdownCode, MarkdownHeading } from '../types';
 import { custom } from './Custom';
@@ -14,7 +14,7 @@ import { useReady } from './useReady';
 import { CodeBlock, Written } from './Code';
 import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
-import { drawWords, labelOf, nameOf } from './words';
+import { labelOf, nameOf } from './words';
 
 /** The ids that were given to nodes of the block beforehand, in reading order. */
 export type Ids = ReadonlyMap<DocumentNode, string>;
@@ -49,11 +49,11 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
   const { settings } = drawing;
   switch (node.type) {
     case 'text': {
-      return drawWords(node.value, key);
+      return node.value;
     }
 
     case 'inlineCode': {
-      return <code key={key}>{drawWords(node.value)}</code>;
+      return <code key={key}>{node.value}</code>;
     }
 
     case 'emphasis': {
@@ -89,7 +89,7 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
     case 'footnoteReference': {
       const place = settings.document.numberOf(node);
       return place === undefined ? (
-        drawWords(wordsOf(node) ?? '', key)
+        `[^${node.label ?? node.identifier}]`
       ) : (
         <Reference key={key} place={place} />
       );
@@ -259,7 +259,7 @@ function Picture({
 }): ReactNode {
   const address = useSettings().addresses.picture(src, alt);
   return address === '' ? (
-    drawWords(alt)
+    labelOf(alt)
   ) : (
     <img
       src={address}
@@ -742,7 +742,7 @@ export const NoteItem = memo(function NoteItem({
     <li
       id={prefix + noteKey(number)}
       tabIndex={-1}
-      data-ov-tangled={isTangled(block.text) ? '' : undefined}
+      data-ov-turning={isTurning(block.text) ? '' : undefined}
     >
       {drawAll(last?.type === 'paragraph' ? content.slice(0, -1) : content, drawing)}
       {last?.type === 'paragraph' ? (

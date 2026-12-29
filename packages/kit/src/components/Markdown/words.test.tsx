@@ -189,16 +189,25 @@ function overLimit(container: HTMLElement): readonly string[] {
     }
   }
 
-  const tree = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  while (tree.nextNode()) {
-    const value = tree.currentNode.nodeValue ?? '';
-    if (value.length > (/[^\0-~]/.test(value) ? 1025 : 8 * 1024)) {
-      wrong.push(`text of ${value.length}`);
+  for (const code of container.querySelectorAll('pre > code')) {
+    const tree = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    while (tree.nextNode()) {
+      const { length } = tree.currentNode.nodeValue ?? '';
+      // Code in one piece can have as much.
+      if (length > 4096) {
+        wrong.push(`code of ${length}`);
+      }
     }
   }
 
   return wrong;
 }
+
+it('shows the beginning of what a picture says, however long that is', async () => {
+  const { container } = render(<Markdown source={`![${'a '.repeat(2000)}](a.png)`} />);
+  await act(async () => vi.dynamicImportSettled());
+  expect(container.querySelector('p')?.textContent).toHaveLength(300);
+});
 
 const leaving: LinkHandler = {
   hrefOf: () => '#',
@@ -292,7 +301,7 @@ it('keeps the limits in names, notes, regions, the outline and the parts of a pl
     `| ${name} |\n|-|\n| ${name} |`,
     `\`\`\`${name}\n${name}\n\`\`\``,
     `[^${name}]: ${name}`,
-    `[${name}]: https://a.test/${name}`,
+    `[${name}]: https://a.test/${name.slice(0, 100)}`,
   ].join('\n\n');
   const { container } = render(<Page text={source} />);
   await vi.waitFor(async () => {
@@ -300,7 +309,7 @@ it('keeps the limits in names, notes, regions, the outline and the parts of a pl
     expect(container.querySelector('[data-ov-part=spacer]')).toBeNull();
   });
   expect(heading).toHaveBeenCalled();
-  expect(overLimit(container).filter((what) => !what.startsWith('text of'))).toEqual([]);
+  expect(overLimit(container)).toEqual([]);
   const headings = outline?.headings() ?? [];
   expect(headings).toHaveLength(3);
   expect(headings.every(({ id, text: words }) => id.length <= 300 && words.length <= 300)).toBe(

@@ -113,16 +113,11 @@
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-editor);
   }
-  /* Only in a text that no one writes, where a browser takes too long to break the words (`tangle.ts`). */
-  .root [data-ov-unbroken] {
-    overflow-wrap: normal;
-    word-break: keep-all;
-  }
-  .root .tangled {
+  .root .turning {
     display: contents;
   }
   /* What isolates a text counts among what is open in each other, and is left out when that is too much. A box of its own is not in it. */
-  .root [data-ov-tangled] :is(bdi, [data-ov-part='external-link'] [data-ov-part='host']) {
+  .root [data-ov-turning] :is(bdi, [data-ov-part='external-link'] [data-ov-part='host']) {
     display: inline-block;
     max-inline-size: 100%;
   }
@@ -132,9 +127,6 @@
     vertical-align: top;
     content-visibility: auto;
     contain-intrinsic-size: auto 4000px auto 200px;
-  }
-  .root .plain .piece {
-    max-inline-size: 100%;
   }
   .root .codeBar {
     display: contents;
@@ -162,11 +154,8 @@
     margin: 0;
   }
   /* What is shown as it is written is still read in the width there is. */
-  .root :is(.plain, .wide) {
+  .root .plain {
     white-space: pre-wrap;
-  }
-  .root .wide {
-    overflow-x: auto;
   }
 
   .root [data-ov-syntax='keyword'] {

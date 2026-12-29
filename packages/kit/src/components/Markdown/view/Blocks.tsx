@@ -3,7 +3,7 @@ import { codeOf, isTooMuch, type Block, type Group, type Region } from '../engin
 import type { BlockKind } from '../engine/blocks';
 import { weave, type DocumentNode } from '../engine/html';
 import { walk } from '../engine/parse';
-import { isTangled } from '../engine/tangle';
+import { isTurning } from '../engine/text';
 import styles from '../Markdown.module.css';
 import { Written } from './Code';
 import { drawAll, drawCode, drawTable, NO_IDS, NoteItem, type Ids } from './nodes';
@@ -94,8 +94,8 @@ function StampedBlock({
 const CODE: ReadonlySet<BlockKind> = new Set(['fence', 'indented', 'rule']);
 
 /** A block that turns the direction more often than a browser can follow. */
-const Tangled = ({ children }: { readonly children: ReactNode }) => (
-  <div className={styles.tangled} data-ov-tangled="">
+const Turning = ({ children }: { readonly children: ReactNode }) => (
+  <div className={styles.turning} data-ov-turning="">
     {children}
   </div>
 );
@@ -104,8 +104,8 @@ const BlockView = memo(function BlockView({ block }: { readonly block: Block }) 
   const drawn =
     block.names.length === 0 ? <StandingBlock block={block} /> : <LinkedBlock block={block} />;
   // Code and what is drawn as it is written see to it themselves.
-  return !block.plain && !CODE.has(block.kind) && isTangled(block.head + block.text) ? (
-    <Tangled>{drawn}</Tangled>
+  return !block.plain && !CODE.has(block.kind) && isTurning(block.head + block.text) ? (
+    <Turning>{drawn}</Turning>
   ) : (
     drawn
   );
@@ -123,7 +123,7 @@ function RegionView({ region }: { readonly region: Region }): ReactNode {
   );
   const slugs = members.flatMap((member) => (member.kind === 'html' ? member.slugs : []));
   const written = members.map((member) => (member.kind === 'html' ? member.text : '')).join('\n');
-  if (isTooMuch(written, nodes)) {
+  if (isTooMuch(nodes)) {
     return members.map((member) => <BlockView key={member.id} block={member} />);
   }
 
@@ -135,7 +135,7 @@ function RegionView({ region }: { readonly region: Region }): ReactNode {
       return member === undefined ? null : <BlockView key={`block ${member.id}`} block={member} />;
     },
   });
-  return isTangled(written) ? <Tangled>{drawn}</Tangled> : drawn;
+  return isTurning(written) ? <Turning>{drawn}</Turning> : drawn;
 }
 
 /** Blocks that are mounted together. Its place is on the element, which is how the window measures it. */

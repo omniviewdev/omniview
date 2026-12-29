@@ -3,10 +3,10 @@ import hidden from '../../../shared/visuallyHidden.module.css';
 import { IconButton } from '../../IconButton';
 import type * as Highlighter from '../highlight/scan';
 import { MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
-import { isEndless, turnsTooOften } from '../engine/tangle';
+import { isEndless } from '../engine/text';
 import styles from '../Markdown.module.css';
 import type { MarkdownCode } from '../types';
-import { Words } from './words';
+import { Endless } from './words';
 
 /** What is longer is the name of no language, and no use as a label. */
 const LONGEST_LANGUAGE = 40;
@@ -44,25 +44,9 @@ const RunView = memo(function RunView({ run }: { readonly run: Highlighter.Run }
   );
 });
 
-export function Written({ text }: { readonly text: string }): ReactNode {
-  // Words that are not broken can be wider than the page.
-  return turnsTooOften(text) ? (
-    <pre
-      tabIndex={0}
-      role="group"
-      aria-label="Text"
-      className={styles.wide}
-      data-ov-unbroken=""
-      data-ov-scroll-region=""
-    >
-      <Words text={text} />
-    </pre>
-  ) : (
-    <pre className={styles.plain}>
-      <Words text={text} />
-    </pre>
-  );
-}
+export const Written = ({ text }: { readonly text: string }) => (
+  <pre className={styles.plain}>{text}</pre>
+);
 
 function Coloured({
   highlighter,
@@ -79,7 +63,7 @@ function Coloured({
   const most = Math.min(2 * MOST_IN_BLOCK, MOST_ON_LINE * text.split('\n').length);
   // Counted, whatever the highlighter was to stop at.
   return runs.length === 0 || pieces > most || isEndless(text) ? (
-    <Words text={text} />
+    <Endless text={text} />
   ) : (
     runs.map((run) => <RunView key={run.start} run={run} />)
   );
@@ -114,7 +98,7 @@ function Highlighted({ language, text }: { readonly language: string; readonly t
   return wanted && highlighter !== undefined ? (
     <Coloured key={language} highlighter={highlighter} language={language} text={text} />
   ) : (
-    <Words text={text} />
+    <Endless text={text} />
   );
 }
 

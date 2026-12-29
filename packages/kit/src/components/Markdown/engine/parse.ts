@@ -78,23 +78,6 @@ export function* noteReferencesIn(nodes: readonly DocumentNode[]): Generator<Foo
   }
 }
 
-/** The words that a node is drawn with, beside those of its children. */
-export function wordsOf(node: DocumentNode): string | undefined {
-  if (node.type === 'text' || node.type === 'inlineCode') {
-    return node.value;
-  }
-
-  if (node.type === 'image' || node.type === 'imageReference') {
-    return node.alt ?? '';
-  }
-
-  if (node.type === 'footnoteReference') {
-    return `[^${node.label ?? node.identifier}]`;
-  }
-
-  return node.type === 'element' && node.tag === 'img' ? (node.attributes.alt ?? '') : undefined;
-}
-
 /** The words of a heading as its outline and its id have them. A picture has none. */
 export function textOf(nodes: readonly DocumentNode[]): string {
   let text = '';
