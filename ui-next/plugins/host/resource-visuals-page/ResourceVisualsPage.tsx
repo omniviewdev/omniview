@@ -41,6 +41,7 @@ import { createFocusNext, FocusNextContext } from './focus';
 import {
   createRows,
   groupBy,
+  isBare,
   isOverridden,
   itemsOf,
   packNames,
@@ -613,7 +614,7 @@ export function ResourceVisualsPage({
           )
         }
         panel={
-          item === undefined ? undefined : (
+          item === undefined || isBare(item) ? undefined : (
             <Matches
               key={item.key}
               answer={answer}
