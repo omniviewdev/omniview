@@ -5,18 +5,47 @@ import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZOOM_COMMANDS } from '../../../TextZoom';
-import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../../shell';
+import {
+  createPanelStore,
+  createTabsStore,
+  ACCESSIBLE_VIEW_COMMAND,
+  NEW_TERMINAL,
+  seedChips,
+  SCREEN_READER_COMMAND,
+  TERMINAL_TOOL,
+  TERMINAL_TOOL_ID,
+  type Destination,
+  type PaletteStore,
+  type PanelStore,
+  type Route,
+  type TabsStore,
+} from '../../../shell';
 import { PAGE_SEARCH_KEY } from '../../../shell/core/keymap/keymap';
 import { KEYMAP_SETTINGS_TARGET } from '../../../shell/settings/model/target';
-import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  FrameV1,
+  PaletteCommandV1,
+  PaletteJsonV1,
+  PaletteMatchProviderV1,
+  PaletteRowV1,
+  PaletteSearchProviderV1,
+  PaletteV1,
+  PanelHostV1,
+  SidebarNodeV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, widgetPage } from '../../testing';
 import { memoryBindings } from '../../../shell/chords/testing';
 import { createActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
 import { ConnectionNames } from '../connections/connectionName';
-import { createContributions, HOME_PAGE, routeKey, type PluginSource } from '../context/contributions';
-import { connection, connectionStore } from '../home/homeTesting';
+import {
+  createContributions,
+  HOME_PAGE,
+  routeKey,
+  type PluginSource,
+} from '../context/contributions';
+import { connection, connectionStore, hostConnections } from '../home/homeTesting';
 import type { ChromeBar, ChromeBindings } from '../../../shell/chrome/types';
 import type { UpdatesSnapshot } from '../../../shell/updates/store';
 import { NO_PLUGIN_UPDATES, parseStatus } from '../../../shell/updates/types';
@@ -26,11 +55,15 @@ import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from '../context/published';
 
 const startPaletteAction = vi.hoisted(() => vi.fn());
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
-  ...await original<Record<string, unknown>>(),
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
   startResourceAction: startPaletteAction,
   watchHostActionReadiness: vi.fn(() => () => undefined),
-  withHostActionConnectionReady: async (_plugin: string, _route: AccessRoute, dispatch: () => Promise<unknown>) => dispatch(),
+  withHostActionConnectionReady: async (
+    _plugin: string,
+    _route: AccessRoute,
+    dispatch: () => Promise<unknown>,
+  ) => dispatch(),
 }));
 
 // The host's side of the command palette (palette.ts): the three sources it registers (pages, tabs, commands), the commands it runs, what the palette opens with, and what it keeps up to date while
@@ -46,14 +79,24 @@ const BETA_NODES: readonly SidebarNodeV1[] = [
     icon: 'folder-tree',
     children: [
       { id: 'items', label: 'Items', icon: 'box', keywords: ['stuff'] },
-      { id: 'storage', label: 'Storage', icon: 'folder-tree', children: [{ id: 'racks', label: 'Racks', icon: 'server', keywords: ['rk', 'shelf'] }] },
+      {
+        id: 'storage',
+        label: 'Storage',
+        icon: 'folder-tree',
+        children: [{ id: 'racks', label: 'Racks', icon: 'server', keywords: ['rk', 'shelf'] }],
+      },
     ],
   },
   // Opens nothing: no page has this id, so the sidebar draws no entry for it and neither does the palette.
   { id: 'soon', label: 'Soon', icon: 'clock', keywords: ['sn'] },
 ];
 
-const ready = (id: string, name: string, patch: Parameters<typeof acme>[0]): PluginEntry => ({ id, name, phase: 'ready', contribution: acme(patch) });
+const ready = (id: string, name: string, patch: Parameters<typeof acme>[0]): PluginEntry => ({
+  id,
+  name,
+  phase: 'ready',
+  contribution: acme(patch),
+});
 
 /** Its home page's title (Widgets) is not its name, and the leaf that opens it is labelled Start. */
 const ACME = ready('acme', 'Acme plugin', {
@@ -80,7 +123,11 @@ const BETA = ready('beta', 'Beta plugin', {
   plugin: { name: 'Beta' },
   rail: { icon: 'server', order: 1 },
   sidebar: { label: 'Beta navigation', title: 'Beta', nodes: BETA_NODES },
-  pages: { overview: widgetPage('Beta', answering([], 'Beta')), items: widgetPage('Items', answering([], 'Items')), racks: widgetPage('Racks', answering([], 'Racks')) },
+  pages: {
+    overview: widgetPage('Beta', answering([], 'Beta')),
+    items: widgetPage('Items', answering([], 'Items')),
+    racks: widgetPage('Racks', answering([], 'Racks')),
+  },
   home: 'overview',
 });
 
@@ -109,12 +156,17 @@ const COPY_PATCH: Parameters<typeof acme>[0] = {
 const COPY = ready('copy', 'Acme Copy plugin', COPY_PATCH);
 
 const GAMMA: PluginEntry = { id: 'gamma', name: 'Gamma plugin', phase: 'loading' };
-const DELTA: PluginEntry = { id: 'delta', name: 'Delta plugin', phase: 'failed', failure: { kind: 'missing', message: 'The plugin\'s interface could not be read.' } };
+const DELTA: PluginEntry = {
+  id: 'delta',
+  name: 'Delta plugin',
+  phase: 'failed',
+  failure: { kind: 'missing', message: "The plugin's interface could not be read." },
+};
 
 /** The plugins as the store lists them, which is not the rail's order. */
 const ENTRIES: readonly PluginEntry[] = [GAMMA, ACME, DELTA, BETA];
 
-/** The sidebar nodes the plugin on the rail published, with a count of who listens. */
+/** The sidebar nodes the plugin on screen published, with a count of who listens. */
 class CountedNodes extends Published<readonly SidebarNodeV1[] | null> {
   live = 0;
 
@@ -170,7 +222,7 @@ type Setup = {
   readonly onCloseWindow?: () => void;
   readonly onQuit?: () => void;
   /** Where each plugin was last shown, as the host remembers it: what a page of a plugin that is not on screen opens at. */
-  readonly remembered?: (plugin: string) => Route | undefined;
+  readonly lastShown?: (plugin: string) => Route | undefined;
   /** Replaces what the palette is given as the tab store: a test that needs an answer the real one cannot give. */
   readonly tabs?: (real: TabsStore) => TabsStore;
   /** Hears the rows a plugin's provider answered that were left out, and why. */
@@ -196,6 +248,7 @@ type Setup = {
   readonly filterButton?: HostPaletteDeps['filterButton'];
   readonly actions?: HostPaletteDeps['actions'];
   readonly bindings?: HostPaletteDeps['bindings'];
+  readonly connections?: HostPaletteDeps['connections'];
   /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
   readonly names?: ConnectionNames;
 };
@@ -241,7 +294,34 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, onQuit: setup.onQuit, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, pageLayouts: setup.pageLayouts, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({
+    tabs: watched.store,
+    plugins,
+    contributions,
+    nodes,
+    frames,
+    names: setup.names,
+    panel: setup.panel,
+    platform: setup.platform ?? 'mac',
+    onCloseWindow: setup.onCloseWindow,
+    onQuit: setup.onQuit,
+    lastShown: setup.lastShown,
+    report: setup.report,
+    panelHosts: setup.panelHosts,
+    terminalScreenReader: setup.terminalScreenReader,
+    terminalAccessibleView: setup.terminalAccessibleView,
+    terminalPanes: setup.terminalPanes,
+    pageLayouts: setup.pageLayouts,
+    openSettings: setup.openSettings,
+    updates: setup.updates,
+    openReport: setup.openReport,
+    filterButton: setup.filterButton,
+    newTerminal: setup.newTerminal,
+    slots: setup.slots,
+    actions: setup.actions,
+    bindings: setup.bindings,
+    connections: setup.connections,
+  });
   return {
     palette,
     store: palette.store,
@@ -269,39 +349,75 @@ function build(setup: Setup = {}): World {
   };
 }
 
-const at = (plugin: string, contribution: string, connection?: string): Destination => ({ route: { plugin, contribution, params: connection === undefined ? {} : { connection } } });
+const at = (plugin: string, contribution: string, connection?: string): Destination => ({
+  route: { plugin, contribution, params: connection === undefined ? {} : { connection } },
+});
 
 /** The route a destination names. */
-const routeAt = (plugin: string, contribution: string, connection?: string): Route => ({ plugin, contribution, params: connection === undefined ? {} : { connection } });
+const routeAt = (plugin: string, contribution: string, connection?: string): Route => ({
+  plugin,
+  contribution,
+  params: connection === undefined ? {} : { connection },
+});
 
 /** The scope lane of a page that says which connection it is read in, by name: the face a plugin's data hook returns, labelled Connection (C1f). */
-const laneOf = (name: string): FrameV1['scope'] => [{ label: 'Connection', icon: 'server', text: name }];
+const laneOf = (name: string): FrameV1['scope'] => [
+  { label: 'Connection', icon: 'server', text: name },
+];
 
 /** The page at `route` was drawn, and published its tab, its path and the lane that names its connection `name` (what the plugin's data hook answered). The path is the page alone unless it says another. */
-function nameConnection(w: World, route: Route, name: string, title = 'Widgets', path: readonly string[] = [title]): void {
+function nameConnection(
+  w: World,
+  route: Route,
+  name: string,
+  title = 'Widgets',
+  path: readonly string[] = [title],
+): void {
   w.frames.publish(routeKey(route), { tab: { title, icon: 'box' }, path, scope: laneOf(name) });
 }
 
-const rowsOf = (w: World, section: string) => w.store.getSnapshot().sections.find((candidate) => candidate.id === section)?.rows ?? [];
-const titlesOf = (w: World, section: string): string[] => rowsOf(w, section).map((row) => row.title.text);
+const rowsOf = (w: World, section: string) =>
+  w.store.getSnapshot().sections.find((candidate) => candidate.id === section)?.rows ?? [];
+const titlesOf = (w: World, section: string): string[] =>
+  rowsOf(w, section).map((row) => row.title.text);
 
 describe('foreground actions in the Commands source', () => {
   const descriptor: ActionDescriptor = {
-    id: 'review', label: 'Review focused item', description: '', icon: 'box', scope: 'instance', effect: 'write', streaming: false,
-    presentation: { palette: true }, paramsSchema: { type: 'object', properties: { note: { type: 'string' } } }, keybinding: 'Alt+Shift+F7',
+    id: 'review',
+    label: 'Review focused item',
+    description: '',
+    icon: 'box',
+    scope: 'instance',
+    effect: 'write',
+    streaming: false,
+    presentation: { palette: true },
+    paramsSchema: { type: 'object', properties: { note: { type: 'string' } } },
+    keybinding: 'Alt+Shift+F7',
   };
 
   function fixture(setup: Pick<Setup, 'bindings' | 'openSettings' | 'platform'> = {}) {
-    const load = vi.fn(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
+    const load = vi.fn(async () => [
+      descriptor,
+      { ...descriptor, id: 'preview', label: 'Preview focused item' },
+    ]);
     const catalog = createActionStore(load);
     const runner = createActionRunner(catalog);
     const target = (id: string, connection = 'west'): ActionTargetV1 => ({
-      pluginID: 'acme', route: { connection },
-      reference: { address: { provider: 'acme', authority: 'realm', type: 'acme/item', scope: [], id } },
+      pluginID: 'acme',
+      route: { connection },
+      reference: {
+        address: { provider: 'acme', authority: 'realm', type: 'acme/item', scope: [], id },
+      },
     });
     let focused = target('one');
     const origins = new WeakMap<ActionItemV1, ActionTargetV1>();
-    let projection: { readonly target: ActionTargetV1; readonly version: number; readonly items: readonly ActionItemV1[] } | undefined;
+    let projection:
+      | {
+          readonly target: ActionTargetV1;
+          readonly version: number;
+          readonly items: readonly ActionItemV1[];
+        }
+      | undefined;
     let revision = 0;
     const listeners = new Set<() => void>();
     const publish = () => {
@@ -315,8 +431,11 @@ describe('foreground actions in the Commands source', () => {
     const actions = {
       active: vi.fn(() => {
         const version = catalog.snapshot();
-        if (projection?.target === focused && (projection.version === version ||
-            (projection.items.length > 0 && projection.items.every(catalog.current)))) {
+        if (
+          projection?.target === focused &&
+          (projection.version === version ||
+            (projection.items.length > 0 && projection.items.every(catalog.current)))
+        ) {
           return projection.items;
         }
 
@@ -328,14 +447,15 @@ describe('foreground actions in the Commands source', () => {
         projection = { target: focused, version, items };
         return items;
       }),
-      current: item => origins.get(item) === focused && catalog.current(item),
+      current: (item) => origins.get(item) === focused && catalog.current(item),
       gone: () => false,
       pin: () => () => true,
-      snapshot: () => revision, runner,
-      subscribe: listener => {
+      snapshot: () => revision,
+      runner,
+      subscribe: (listener) => {
         listeners.add(listener);
         return () => {
-          listeners.delete(listener); 
+          listeners.delete(listener);
         };
       },
     } satisfies NonNullable<HostPaletteDeps['actions']>;
@@ -351,7 +471,14 @@ describe('foreground actions in the Commands source', () => {
     w.store.setQuery('Review focused item');
 
     return {
-      ...w, catalog, load, readActions: actions.active, runner, listeners, target, detachPalette,
+      ...w,
+      catalog,
+      load,
+      readActions: actions.active,
+      runner,
+      listeners,
+      target,
+      detachPalette,
       focus(id: string, notify = true) {
         focused = target(id);
         if (notify) {
@@ -359,7 +486,7 @@ describe('foreground actions in the Commands source', () => {
         }
       },
       pick(title = descriptor.label) {
-        const row = rowsOf(w, 'commands').find(candidate => candidate.title.text === title);
+        const row = rowsOf(w, 'commands').find((candidate) => candidate.title.text === title);
         if (row?.action.type !== 'run') {
           throw new Error('Missing action row');
         }
@@ -378,7 +505,12 @@ describe('foreground actions in the Commands source', () => {
 
   it('shows accepted shortcuts live, not descriptor suggestions, and opens their workspace settings', async () => {
     const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: false });
-    const key = { pluginID: 'acme', action: 'review', scope: 'instance', resourceType: 'acme/item' } as const;
+    const key = {
+      pluginID: 'acme',
+      action: 'review',
+      scope: 'instance',
+      resourceType: 'acme/item',
+    } as const;
     const openSettings = vi.fn();
     const w = fixture({ platform: 'other', bindings, openSettings });
     try {
@@ -473,30 +605,40 @@ describe('foreground actions in the Commands source', () => {
     expect(w.listeners.size).toBe(0);
   });
 
-  it.each([false, true])('does not let Enter run a replacement target (explicit selection: %s)', async explicit => {
-    const w = fixture();
-    try {
-      await Promise.resolve();
-      const original = w.pick();
-      expect(w.store.getSnapshot().active).toBe(original.id);
-      if (explicit) {
-        expect(w.store.focus(original.id)).toBe(true);
-      }
+  it.each([false, true])(
+    'does not let Enter run a replacement target (explicit selection: %s)',
+    async (explicit) => {
+      const w = fixture();
+      try {
+        await Promise.resolve();
+        const original = w.pick();
+        expect(w.store.getSnapshot().active).toBe(original.id);
+        if (explicit) {
+          expect(w.store.focus(original.id)).toBe(true);
+        }
 
-      w.focus('two');
-      const replacement = w.pick();
-      expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'refused', reason: 'none' });
-      expect(w.store.getSnapshot().open).toBe(true);
-      expect(w.store.focus(replacement.id)).toBe(true);
-      expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'ran', outcome: 'done' });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({
-        kind: 'parameters', item: { ref: { target: { reference: { address: { id: 'two' } } } } },
-      });
-    } finally {
-      w.dispose();
-    }
-  });
+        w.focus('two');
+        const replacement = w.pick();
+        expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({
+          status: 'refused',
+          reason: 'none',
+        });
+        expect(w.store.getSnapshot().open).toBe(true);
+        expect(w.store.focus(replacement.id)).toBe(true);
+        expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({
+          status: 'ran',
+          outcome: 'done',
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(w.runner.getSnapshot()).toMatchObject({
+          kind: 'parameters',
+          item: { ref: { target: { reference: { address: { id: 'two' } } } } },
+        });
+      } finally {
+        w.dispose();
+      }
+    },
+  );
 
   it('accepts a pressed action after a different connection loads its catalog before release', async () => {
     const w = fixture();
@@ -507,7 +649,10 @@ describe('foreground actions in the Commands source', () => {
       const releaseOther = w.catalog.retain(w.target('one', 'east'));
       try {
         await Promise.resolve();
-        expect(w.store.activate(original.id, undefined, before)).toMatchObject({ status: 'ran', outcome: 'done' });
+        expect(w.store.activate(original.id, undefined, before)).toMatchObject({
+          status: 'ran',
+          outcome: 'done',
+        });
         await vi.advanceTimersByTimeAsync(0);
         expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
       } finally {
@@ -531,13 +676,17 @@ describe('foreground actions in the Commands source', () => {
 
       const releaseOther = w.catalog.retain(w.target('one', 'east'));
       await Promise.resolve();
-      const input = { kind: 'map', value: { note: { kind: 'string', value: 'Keep this draft' } } } as const;
+      const input = {
+        kind: 'map',
+        value: { note: { kind: 'string', value: 'Keep this draft' } },
+      } as const;
       startPaletteAction.mockResolvedValueOnce({ id: 'admitted' });
       form.submit(input);
       await vi.advanceTimersByTimeAsync(0);
       expect(startPaletteAction).toHaveBeenCalledOnce();
       expect(startPaletteAction.mock.calls[0]?.[0]).toMatchObject({
-        pluginID: 'acme', request: { action: 'review', route: { connection: 'west' }, input },
+        pluginID: 'acme',
+        request: { action: 'review', route: { connection: 'west' }, input },
       });
       expect(w.runner.getSnapshot()).toBeNull();
       releaseOther();
@@ -557,24 +706,39 @@ describe('foreground actions in the Commands source', () => {
       expect(first).toMatchObject({ kind: 'parameters' });
       w.store.open({ kind: 'commands' });
       w.store.setQuery('Preview focused item');
-      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'refused' });
-      expect(w.store.getSnapshot()).toMatchObject({ open: true, notice: 'Preview focused item: Another action is already running in this window.' });
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({
+        status: 'ran',
+        outcome: 'refused',
+      });
+      expect(w.store.getSnapshot()).toMatchObject({
+        open: true,
+        notice: 'Preview focused item: Another action is already running in this window.',
+      });
       expect(w.runner.getSnapshot()).toBe(first);
     } finally {
       w.dispose();
     }
   });
 
-  it('closes at another pick while the host\'s question is open, and says nothing: the question is what the press is for', async () => {
+  it("closes at another pick while the host's question is open, and says nothing: the question is what the press is for", async () => {
     const w = fixture();
     try {
       await Promise.resolve();
       // The runtime's call, which the window cancels when it ends.
-      // oxlint-disable-next-line typescript/promise-function-async -- The call retains its own cancel method.
-      startPaletteAction.mockImplementation((_request: unknown, _observe: unknown, approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> }) => Object.assign(
-        approval.ask({ id: 'q-1', title: 'Review alpha?', label: 'Review' }).then(() => ({ id: 'admitted' })),
-        { cancel: () => undefined },
-      ));
+      startPaletteAction.mockImplementation(
+        // oxlint-disable-next-line typescript/promise-function-async -- The call retains its own cancel method.
+        (
+          _request: unknown,
+          _observe: unknown,
+          approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> },
+        ) =>
+          Object.assign(
+            approval
+              .ask({ id: 'q-1', title: 'Review alpha?', label: 'Review' })
+              .then(() => ({ id: 'admitted' })),
+            { cancel: () => undefined },
+          ),
+      );
       w.store.activate(w.pick().id);
       await vi.advanceTimersByTimeAsync(0);
       const form = w.runner.getSnapshot();
@@ -589,7 +753,10 @@ describe('foreground actions in the Commands source', () => {
       const open = w.runner.getSnapshot();
       w.store.open({ kind: 'commands' });
       w.store.setQuery('Preview focused item');
-      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({
+        status: 'ran',
+        outcome: 'done',
+      });
       expect(w.store.getSnapshot()).toMatchObject({ open: false });
       expect(w.runner.getSnapshot()).toBe(open);
     } finally {
@@ -621,7 +788,10 @@ describe('foreground actions in the Commands source', () => {
       w.focus('three', false);
       form.submit({ kind: 'map', value: {} });
       await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'Another resource is in focus now. Go back to this one to continue.' });
+      expect(w.runner.getSnapshot()).toMatchObject({
+        kind: 'parameters',
+        blocked: 'Another resource is in focus now. Go back to this one to continue.',
+      });
     } finally {
       w.dispose();
     }
@@ -633,13 +803,16 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
   const detach = w.palette.attach();
   try {
     w.store.registerProvider({
-      id: 'host:delayed', plugin: 'host', local: true, section: { id: 'delayed', title: 'Delayed' },
+      id: 'host:delayed',
+      plugin: 'host',
+      local: true,
+      section: { id: 'delayed', title: 'Delayed' },
       supports: (_scope, query) => query === 'pending',
       search: async () => Promise.withResolvers<never>().promise,
     });
     w.store.open();
     w.store.setQuery('gadgets');
-    const shown = () => w.store.getSnapshot().rows.some(row => row.title.text === 'Gadgets');
+    const shown = () => w.store.getSnapshot().rows.some((row) => row.title.text === 'Gadgets');
     expect(shown()).toBe(true);
     w.store.setQuery('pending');
     expect(shown()).toBe(true);
@@ -652,10 +825,23 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
 });
 
 /** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, and with the only tab. */
-const TWO_TABS = ['Close tab', 'Close other tabs', 'Close tabs to the left', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab', 'Next tab', 'Previous tab'];
+const TWO_TABS = [
+  'Close tab',
+  'Close other tabs',
+  'Close tabs to the left',
+  'Close all but pinned',
+  'Duplicate tab',
+  'Pin tab',
+  'Reload tab',
+  'Next tab',
+  'Previous tab',
+];
 const ONE_TAB = ['Close tab', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab'];
 /** The Close tab and Toggle panel chords the palette says. */
-const chordsOf = (w: World) => rowsOf(w, 'commands').filter((row) => ['Close tab', 'Toggle panel'].includes(row.title.text)).map((row) => [row.title.text, row.shortcut]);
+const chordsOf = (w: World) =>
+  rowsOf(w, 'commands')
+    .filter((row) => ['Close tab', 'Toggle panel'].includes(row.title.text))
+    .map((row) => [row.title.text, row.shortcut]);
 
 /** The palette says nothing matched `query`: it offers the places to start from instead, and counts no result. */
 function expectNoResults(w: World, query: string): void {
@@ -666,7 +852,9 @@ function expectNoResults(w: World, query: string): void {
 function rowTitled(w: World, title: string) {
   const row = w.store.getSnapshot().rows.find((candidate) => candidate.title.text === title);
   if (row === undefined) {
-    throw new Error(`no row is titled "${title}": ${JSON.stringify(w.store.getSnapshot().rows.map((candidate) => candidate.title.text))}`);
+    throw new Error(
+      `no row is titled "${title}": ${JSON.stringify(w.store.getSnapshot().rows.map((candidate) => candidate.title.text))}`,
+    );
   }
 
   return row;
@@ -674,7 +862,8 @@ function rowTitled(w: World, title: string) {
 
 describe('the page search row', () => {
   it('says the key the shell recognises', () => {
-    document.body.innerHTML = '<div data-shell-region="island"><div data-page-empty=""><input data-ov-search=""></div></div>';
+    document.body.innerHTML =
+      '<div data-shell-region="island"><div data-page-empty=""><input data-ov-search=""></div></div>';
     const w = build();
 
     w.store.open({ kind: 'commands' });
@@ -708,7 +897,7 @@ afterEach(() => {
 });
 
 describe('the pages source', () => {
-  it('opens on the homes of the plugins: the ones that are ready in the rail\'s order, then the others as the source lists them', () => {
+  it("opens on the homes of the plugins: the ones that are ready in the rail's order, then the others as the source lists them", () => {
     const w = build();
     w.store.open();
 
@@ -720,21 +909,33 @@ describe('the pages source', () => {
     expect(titlesOf(w, 'goto')).toEqual(['Beta', 'Acme', 'Delta plugin', 'Gamma plugin']);
   });
 
-  it('draws the home of a plugin that is the product of a brand by the brand\'s mark, as the rail does, and the fault glyph of one that did not load by no mark', () => {
-    const w = build({ entries: [{ ...BETA, brand: 'postgresql' }, ACME, { ...DELTA, brand: 'postgresql' }] });
+  it("draws the home of a plugin that is the product of a brand by the brand's mark, as the rail does, and the fault glyph of one that did not load by no mark", () => {
+    const w = build({
+      entries: [{ ...BETA, brand: 'postgresql' }, ACME, { ...DELTA, brand: 'postgresql' }],
+    });
     w.store.open();
 
-    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon, row.tile?.brand])).toEqual([['Beta', 'server', 'postgresql'], ['Acme', 'layers', undefined], ['Delta plugin', 'status-error', undefined]]);
+    expect(
+      rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon, row.tile?.brand]),
+    ).toEqual([
+      ['Beta', 'server', 'postgresql'],
+      ['Acme', 'layers', undefined],
+      ['Delta plugin', 'status-error', undefined],
+    ]);
   });
 
   it('draws the home of a plugin that has not loaded by the glyph of its category, and by the generic one when it names none', () => {
     const w = build({ entries: [{ ...GAMMA, categoryGlyph: 'database' }] });
     w.store.open();
-    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([['Gamma plugin', 'database']]);
+    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([
+      ['Gamma plugin', 'database'],
+    ]);
 
     const plain = build({ entries: [GAMMA] });
     plain.store.open();
-    expect(rowsOf(plain, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([['Gamma plugin', 'package']]);
+    expect(rowsOf(plain, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([
+      ['Gamma plugin', 'package'],
+    ]);
   });
 
   it('makes one row for the home of each plugin, whatever state it is in: its glyph, its words, and the page it opens; a plugin that is not ready is Degraded', () => {
@@ -742,12 +943,62 @@ describe('the pages source', () => {
     w.store.open();
 
     expect(
-      rowsOf(w, 'goto').map((row) => ({ kind: row.kind, noun: row.noun, title: row.title.text, context: row.context.text, icon: row.tile?.icon, tone: row.tile?.tone, word: row.word, route: row.route, plugin: row.plugin })),
+      rowsOf(w, 'goto').map((row) => ({
+        kind: row.kind,
+        noun: row.noun,
+        title: row.title.text,
+        context: row.context.text,
+        icon: row.tile?.icon,
+        tone: row.tile?.tone,
+        word: row.word,
+        route: row.route,
+        plugin: row.plugin,
+      })),
     ).toEqual([
-      { kind: 'home', noun: 'Plugin home', title: 'Beta', context: 'Overview', icon: 'server', tone: 'neutral', word: '', route: { plugin: 'beta', contribution: 'overview', params: {} }, plugin: 'host' },
-      { kind: 'home', noun: 'Plugin home', title: 'Acme', context: 'Widgets', icon: 'layers', tone: 'neutral', word: '', route: { plugin: 'acme', contribution: 'widgets', params: {} }, plugin: 'host' },
-      { kind: 'home', noun: 'Plugin home', title: 'Gamma plugin', context: '', icon: 'package', tone: 'neutral', word: 'Degraded', route: { plugin: 'gamma', contribution: HOME_PAGE, params: {} }, plugin: 'host' },
-      { kind: 'home', noun: 'Plugin home', title: 'Delta plugin', context: '', icon: 'status-error', tone: 'neutral', word: 'Degraded', route: { plugin: 'delta', contribution: HOME_PAGE, params: {} }, plugin: 'host' },
+      {
+        kind: 'home',
+        noun: 'Plugin home',
+        title: 'Beta',
+        context: 'Overview',
+        icon: 'server',
+        tone: 'neutral',
+        word: '',
+        route: { plugin: 'beta', contribution: 'overview', params: {} },
+        plugin: 'host',
+      },
+      {
+        kind: 'home',
+        noun: 'Plugin home',
+        title: 'Acme',
+        context: 'Widgets',
+        icon: 'layers',
+        tone: 'neutral',
+        word: '',
+        route: { plugin: 'acme', contribution: 'widgets', params: {} },
+        plugin: 'host',
+      },
+      {
+        kind: 'home',
+        noun: 'Plugin home',
+        title: 'Gamma plugin',
+        context: '',
+        icon: 'package',
+        tone: 'neutral',
+        word: 'Degraded',
+        route: { plugin: 'gamma', contribution: HOME_PAGE, params: {} },
+        plugin: 'host',
+      },
+      {
+        kind: 'home',
+        noun: 'Plugin home',
+        title: 'Delta plugin',
+        context: '',
+        icon: 'status-error',
+        tone: 'neutral',
+        word: 'Degraded',
+        route: { plugin: 'delta', contribution: HOME_PAGE, params: {} },
+        plugin: 'host',
+      },
     ]);
   });
 
@@ -766,25 +1017,44 @@ describe('the pages source', () => {
     ]);
   });
 
-  it('opens a leaf at its page, as a page of the plugin that has the leaf\'s own glyph', () => {
+  it("opens a leaf at its page, as a page of the plugin that has the leaf's own glyph", () => {
     const w = build();
     w.store.open({ kind: 'goto' });
     const racks = rowTitled(w, 'Racks');
 
-    expect(racks).toMatchObject({ kind: 'page', noun: 'Page', route: { plugin: 'beta', contribution: 'racks', params: {} }, tile: { icon: 'server', tone: 'neutral' }, availability: { state: 'available' } });
-    expect(racks.action).toMatchObject({ type: 'open', destination: { route: { plugin: 'beta', contribution: 'racks' } } });
+    expect(racks).toMatchObject({
+      kind: 'page',
+      noun: 'Page',
+      route: { plugin: 'beta', contribution: 'racks', params: {} },
+      tile: { icon: 'server', tone: 'neutral' },
+      availability: { state: 'available' },
+    });
+    expect(racks.action).toMatchObject({
+      type: 'open',
+      destination: { route: { plugin: 'beta', contribution: 'racks' } },
+    });
   });
 
-  it('lists an entry that opens a page with parameters as that place, a row of its own beside the page\'s, and no row for one that opens a connection: the palette lists the plugin\'s connections itself (KL5)', () => {
+  it("lists an entry that opens a page with parameters as that place, a row of its own beside the page's, and no row for one that opens a connection: the palette lists the plugin's connections itself (KL5)", () => {
     const w = build();
     w.nodes.publish('beta', [
       { id: 'items', label: 'Items', icon: 'box' },
-      { id: 'recent', label: 'Recent items', icon: 'clock', page: 'items', params: { sort: 'recent' } },
+      {
+        id: 'recent',
+        label: 'Recent items',
+        icon: 'clock',
+        page: 'items',
+        params: { sort: 'recent' },
+      },
       { id: 'north', label: 'north', icon: 'server', connection: 'north-1' },
     ]);
     w.store.open({ kind: 'goto' });
 
-    expect(rowsOf(w, 'goto').filter((row) => row.route?.plugin === 'beta').map((row) => [row.kind, row.title.text, row.route?.contribution, row.route?.params])).toEqual([
+    expect(
+      rowsOf(w, 'goto')
+        .filter((row) => row.route?.plugin === 'beta')
+        .map((row) => [row.kind, row.title.text, row.route?.contribution, row.route?.params]),
+    ).toEqual([
       ['home', 'Beta', 'overview', {}],
       ['page', 'Items', 'items', {}],
       ['page', 'Recent items', 'items', { sort: 'recent' }],
@@ -792,39 +1062,80 @@ describe('the pages source', () => {
   });
 
   it('opens a page of a plugin that is not on screen at the connection that plugin was last used in, as its own sidebar does, and leaves the plugin on screen to the tab model', () => {
-    const w = build({ remembered: (plugin) => (plugin === 'acme' ? { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } } : undefined) });
+    const w = build({
+      lastShown: (plugin) =>
+        plugin === 'acme'
+          ? { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } }
+          : undefined,
+    });
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'goto' });
-    expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: { connection: 'north' } });
-    expect(rowTitled(w, 'Racks').route).toEqual({ plugin: 'beta', contribution: 'racks', params: {} });
+    expect(rowTitled(w, 'Gadgets').route).toEqual({
+      plugin: 'acme',
+      contribution: 'gadgets',
+      params: { connection: 'north' },
+    });
+    expect(rowTitled(w, 'Racks').route).toEqual({
+      plugin: 'beta',
+      contribution: 'racks',
+      params: {},
+    });
     w.store.close();
     w.open(at('acme', 'widgets', 'south'));
     w.store.open({ kind: 'goto' });
-    expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: {} });
+    expect(rowTitled(w, 'Gadgets').route).toEqual({
+      plugin: 'acme',
+      contribution: 'gadgets',
+      params: {},
+    });
   });
 
   it('says only the keys that work for a place: in a browser tab, which has one window, the four open keys of the tab model and no New window, and Shift+Enter is refused with the reason', () => {
     const w = build();
     w.store.open({ kind: 'goto' });
-    expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual(['Open', 'Here', 'New tab', 'Background tab']);
+    expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual([
+      'Open',
+      'Here',
+      'New tab',
+      'Background tab',
+    ]);
 
     const tabsBefore = w.tabs.getSnapshot().order.length;
-    expect(w.store.activate(undefined, { shiftKey: true })).toMatchObject({ status: 'refused', message: 'This window cannot open another one yet.' });
+    expect(w.store.activate(undefined, { shiftKey: true })).toMatchObject({
+      status: 'refused',
+      message: 'This window cannot open another one yet.',
+    });
     expect(w.store.getSnapshot().open).toBe(true);
     expect(w.tabs.getSnapshot().order).toHaveLength(tabsBefore);
   });
 
   it('says New window and opens the place in a window of its own on Shift+Enter where the app has windows', () => {
-    const windows: NonNullable<TabsStore['windows']> = { others: () => [], moveUnavailable: () => undefined, moveToNew: vi.fn(), moveTo: vi.fn(), dragOut: vi.fn(), receive: vi.fn() };
+    const windows: NonNullable<TabsStore['windows']> = {
+      others: () => [],
+      moveUnavailable: () => undefined,
+      moveToNew: vi.fn(),
+      moveTo: vi.fn(),
+      dragOut: vi.fn(),
+      receive: vi.fn(),
+    };
     const w = build({ tabs: (real) => ({ ...real, windows }) });
     w.store.open({ kind: 'goto' });
-    expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual(['Open', 'Here', 'New tab', 'Background tab', 'New window']);
+    expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual([
+      'Open',
+      'Here',
+      'New tab',
+      'Background tab',
+      'New window',
+    ]);
 
-    expect(w.store.activate(undefined, { shiftKey: true })).toMatchObject({ status: 'opened', result: { status: 'window' } });
+    expect(w.store.activate(undefined, { shiftKey: true })).toMatchObject({
+      status: 'opened',
+      result: { status: 'window' },
+    });
     expect(w.store.getSnapshot().open).toBe(false);
   });
 
-  it('does not offer the leaf that opens the plugin\'s home as a second row: its label joins the home\'s context when that was empty, and the home\'s keywords in any case', () => {
+  it("does not offer the leaf that opens the plugin's home as a second row: its label joins the home's context when that was empty, and the home's keywords in any case", () => {
     const w = build();
     w.store.open({ kind: 'goto' });
     expect(titlesOf(w, 'goto')).not.toContain('Overview');
@@ -839,7 +1150,7 @@ describe('the pages source', () => {
     expect(rowTitled(w, 'Acme').context.text).toBe('Widgets');
   });
 
-  it('finds a page by the plugin\'s name and by the groups it sits in, which the row says', () => {
+  it("finds a page by the plugin's name and by the groups it sits in, which the row says", () => {
     const w = build();
     w.store.open();
 
@@ -849,7 +1160,7 @@ describe('the pages source', () => {
     expect(titlesOf(w, 'goto')).toEqual(['Racks']);
   });
 
-  it('reads the nodes the plugin published over its skeleton, and says the plugin\'s name for a leaf that sits in no group; a glyph the kit lacks is passed on', () => {
+  it("reads the nodes the plugin published over its skeleton, and says the plugin's name for a leaf that sits in no group; a glyph the kit lacks is passed on", () => {
     const w = build();
     w.nodes.publish('acme', [
       { id: 'gadgets', label: 'Gizmos', icon: 'not-a-glyph' as SidebarNodeV1['icon'] },
@@ -857,7 +1168,11 @@ describe('the pages source', () => {
     ]);
     w.store.open({ kind: 'goto' });
 
-    expect(rowsOf(w, 'goto').filter((row) => row.route?.plugin === 'acme').map((row) => [row.title.text, row.context.text, row.tile?.icon])).toEqual([
+    expect(
+      rowsOf(w, 'goto')
+        .filter((row) => row.route?.plugin === 'acme')
+        .map((row) => [row.title.text, row.context.text, row.tile?.icon]),
+    ).toEqual([
       ['Acme', 'Widgets', 'layers'],
       ['Gizmos', 'Acme', 'not-a-glyph'],
     ]);
@@ -865,7 +1180,11 @@ describe('the pages source', () => {
     // A hook that answered nothing leaves the skeleton.
     w.nodes.publish('acme', null);
     w.store.refresh();
-    expect(rowsOf(w, 'goto').filter((row) => row.route?.plugin === 'acme').map((row) => row.title.text)).toEqual(['Acme', 'Gadgets']);
+    expect(
+      rowsOf(w, 'goto')
+        .filter((row) => row.route?.plugin === 'acme')
+        .map((row) => row.title.text),
+    ).toEqual(['Acme', 'Gadgets']);
   });
 
   it('reads the plugins and the nodes each time the palette asks, so nothing it kept can be stale', () => {
@@ -885,14 +1204,21 @@ describe('the pages source', () => {
 
   it('answers only for the plugin the palette is narrowed to', () => {
     const w = build();
-    w.store.open({ kind: 'goto', scope: seedChips({ plugin: 'beta', pluginName: 'Beta', scope: { id: 'north', label: 'north' } }) });
+    w.store.open({
+      kind: 'goto',
+      scope: seedChips({
+        plugin: 'beta',
+        pluginName: 'Beta',
+        scope: { id: 'north', label: 'north' },
+      }),
+    });
 
     expect(titlesOf(w, 'goto')).toEqual(['Beta', 'Items', 'Racks']);
     w.store.setQuery('gadgets');
     expectNoResults(w, 'gadgets');
   });
 
-  it('draws every glyph it chooses from the kit\'s own', () => {
+  it("draws every glyph it chooses from the kit's own", () => {
     const w = build();
     w.store.open({ kind: 'goto' });
 
@@ -908,14 +1234,15 @@ describe('the pages source', () => {
 // connection and it is not scoped to one; else the group alone: "Workloads"), and the words a row is found by are its keywords. A destination offered twice is one row (`seen` in `gotoCandidates`: "the same destination
 // offered twice is one row that keeps the context and the keywords either one gave"), and an open tab is a row of Tabs besides (its screenshot shows one page under Tabs and again under Go to). What a plugin's own
 // keywords add is the host's: they are names for the page, and the kit's text matcher ranks a name as it ranks a title.
-describe('the pages source: the plugin\'s keywords, where each page says it is, and one row for a route (C1e)', () => {
+describe("the pages source: the plugin's keywords, where each page says it is, and one row for a route (C1e)", () => {
   const gotoOf = (w: World, query: string): string[] => {
     w.store.setQuery(query);
     return titlesOf(w, 'goto');
   };
 
   /** The chain of a palette narrowed to a plugin and nothing under it: the first chip of the one a tab with a connection makes (`seedChips` makes none for a tab without one). */
-  const pluginOnly = (plugin: string, name: string) => seedChips({ plugin, pluginName: name, scope: { id: 'x', label: 'x' } }).slice(0, 1);
+  const pluginOnly = (plugin: string, name: string) =>
+    seedChips({ plugin, pluginName: name, scope: { id: 'x', label: 'x' } }).slice(0, 1);
 
   describe('the keywords of a leaf', () => {
     it('find the page by a name the label does not hold, and rank it as the label ranks: a keyword typed whole leads the pages whose titles only hold its letters', () => {
@@ -943,15 +1270,19 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       expect(JSON.stringify(racks)).not.toContain('shelf');
     });
 
-    it('are the names of the plugin\'s home when the leaf that opens it carries them: the home is the one row for that page', () => {
+    it("are the names of the plugin's home when the leaf that opens it carries them: the home is the one row for that page", () => {
       const w = build();
       w.store.open({ kind: 'goto' });
       expect(gotoOf(w, 'ov')).toEqual(['Beta']);
       expect(rowTitled(w, 'Beta').score).toBe(100 * 6);
-      expect(rowTitled(w, 'Beta').route).toEqual({ plugin: 'beta', contribution: 'overview', params: {} });
+      expect(rowTitled(w, 'Beta').route).toEqual({
+        plugin: 'beta',
+        contribution: 'overview',
+        params: {},
+      });
     });
 
-    it('are read from the nodes the plugin\'s hook published, in place of the skeleton\'s: a page that is no longer named so is no longer found so', () => {
+    it("are read from the nodes the plugin's hook published, in place of the skeleton's: a page that is no longer named so is no longer found so", () => {
       const w = build();
       w.store.open({ kind: 'goto' });
       w.nodes.publish('beta', [
@@ -967,12 +1298,20 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
 
     it('are not read from a group: a group is not a page', () => {
       const w = build();
-      w.nodes.publish('acme', [{ id: 'group', label: 'Group', icon: 'layers', keywords: ['grp'], children: [{ id: 'widgets', label: 'Start', icon: 'box' }] }]);
+      w.nodes.publish('acme', [
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          keywords: ['grp'],
+          children: [{ id: 'widgets', label: 'Start', icon: 'box' }],
+        },
+      ]);
       w.store.open({ kind: 'goto' });
       expect(gotoOf(w, 'grp')).toEqual([]);
     });
 
-    it('leave a node that has none as it was: no keywords, or an empty list, is a page found by its label, its group and its plugin\'s name', () => {
+    it("leave a node that has none as it was: no keywords, or an empty list, is a page found by its label, its group and its plugin's name", () => {
       const w = build();
       w.nodes.publish('acme', [{ id: 'gadgets', label: 'Gadgets', icon: 'box', keywords: [] }]);
       w.store.open({ kind: 'goto' });
@@ -983,10 +1322,29 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       expect(gotoOf(w, 'acme')).toEqual(['Acme', 'Gadgets']);
     });
 
-    it('are bounded: a keyword that is not one word of at most 32 characters, or comes after the eighth, is left out and said once to the plugin\'s author, and the page keeps its other names', () => {
+    it("are bounded: a keyword that is not one word of at most 32 characters, or comes after the eighth, is left out and said once to the plugin's author, and the page keeps its other names", () => {
       const problems: Array<{ readonly provider: string; readonly message: string }> = [];
       const w = build({ report: (problem) => problems.push(problem) });
-      w.nodes.publish('acme', [{ id: 'gadgets', label: 'Gadgets', icon: 'box', keywords: ['gd', 3 as unknown as string, 'two words', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'] }]);
+      w.nodes.publish('acme', [
+        {
+          id: 'gadgets',
+          label: 'Gadgets',
+          icon: 'box',
+          keywords: [
+            'gd',
+            3 as unknown as string,
+            'two words',
+            'g1',
+            'g2',
+            'g3',
+            'g4',
+            'g5',
+            'g6',
+            'g7',
+            'g8',
+          ],
+        },
+      ]);
       w.store.open({ kind: 'goto' });
 
       expect(gotoOf(w, 'gd')).toEqual(['Gadgets']);
@@ -998,13 +1356,24 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.store.refresh();
       w.store.setQuery('gd');
       expect(problems).toEqual([
-        { provider: 'acme:sidebar', message: 'sidebar entry "gadgets": keyword 2 is not a word of 1 to 32 characters, with no white space in it: it is left out' },
-        { provider: 'acme:sidebar', message: 'sidebar entry "gadgets": keyword 3 is not a word of 1 to 32 characters, with no white space in it: it is left out' },
-        { provider: 'acme:sidebar', message: 'sidebar entry "gadgets": more than 8 keywords: the rest are left out' },
+        {
+          provider: 'acme:sidebar',
+          message:
+            'sidebar entry "gadgets": keyword 2 is not a word of 1 to 32 characters, with no white space in it: it is left out',
+        },
+        {
+          provider: 'acme:sidebar',
+          message:
+            'sidebar entry "gadgets": keyword 3 is not a word of 1 to 32 characters, with no white space in it: it is left out',
+        },
+        {
+          provider: 'acme:sidebar',
+          message: 'sidebar entry "gadgets": more than 8 keywords: the rest are left out',
+        },
       ]);
     });
 
-    it('are read where they are used, whatever a plugin\'s node does: a node whose keywords throw costs the page its keywords and the source nothing', () => {
+    it("are read where they are used, whatever a plugin's node does: a node whose keywords throw costs the page its keywords and the source nothing", () => {
       const problems: string[] = [];
       // The skeleton of a bundle is the plugin's own object, and admission does not read `keywords`; a node a hook answers is plain data (`Published` holds JSON), so a getter that throws can only be in the skeleton.
       const hostile = {
@@ -1015,19 +1384,31 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
           throw new Error('no');
         },
       } as unknown as SidebarNodeV1;
-      const w = build({ entries: [ready('acme', 'Acme plugin', { sidebar: { label: 'Acme navigation', title: 'Acme', nodes: [hostile] } })], report: (problem) => problems.push(problem.message) });
+      const w = build({
+        entries: [
+          ready('acme', 'Acme plugin', {
+            sidebar: { label: 'Acme navigation', title: 'Acme', nodes: [hostile] },
+          }),
+        ],
+        report: (problem) => problems.push(problem.message),
+      });
       w.store.open({ kind: 'goto' });
 
       expect(titlesOf(w, 'goto')).toEqual(['Acme', 'Gadgets']);
-      expect(problems).toEqual(['sidebar entry "gadgets": keywords is not a list of words: it is left out']);
+      expect(problems).toEqual([
+        'sidebar entry "gadgets": keywords is not a list of words: it is left out',
+      ]);
     });
   });
 
   describe('where a page says it is', () => {
-    const NORTH = (plugin: string): Route | undefined => (plugin === 'acme' ? { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } } : undefined);
+    const NORTH = (plugin: string): Route | undefined =>
+      plugin === 'acme'
+        ? { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } }
+        : undefined;
     const contextOf = (w: World, title: string): string => rowTitled(w, title).context.text;
 
-    it('is the group alone when no connection is known: the plugin\'s name is said only for a page that sits in no group', () => {
+    it("is the group alone when no connection is known: the plugin's name is said only for a page that sits in no group", () => {
       const w = build();
       w.store.open({ kind: 'goto' });
       expect(contextOf(w, 'Gadgets')).toBe('Group');
@@ -1039,7 +1420,7 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
     });
 
     it('is the connection alone for a page that sits in no group, whether or not a chip says it: the host makes no group up (the design lab says "Cluster" for such a page, which only its plugin can say)', () => {
-      const w = build({ remembered: NORTH });
+      const w = build({ lastShown: NORTH });
       nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
       nameConnection(w, routeAt('acme', 'widgets', 'south'), 'south');
       w.nodes.publish('acme', [{ id: 'gadgets', label: 'Gizmos', icon: 'box' }]);
@@ -1048,7 +1429,14 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.store.close();
 
       w.open(at('acme', 'widgets', 'south'));
-      w.store.open({ kind: 'goto', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'south', label: 'south' } }) });
+      w.store.open({
+        kind: 'goto',
+        scope: seedChips({
+          plugin: 'acme',
+          pluginName: 'Acme',
+          scope: { id: 'south', label: 'south' },
+        }),
+      });
       expect(contextOf(w, 'Gizmos')).toBe('south');
       // A page with a group says the group alone under the same chip.
       w.nodes.publish('acme', null);
@@ -1057,14 +1445,18 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
     });
 
     it('is the connection first and then the group when the page opens in a connection and the palette is not narrowed to it: the connection of the tab on screen, or else the one the plugin was last used in', () => {
-      const w = build({ remembered: NORTH });
+      const w = build({ lastShown: NORTH });
       nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
       nameConnection(w, routeAt('acme', 'widgets', 'south'), 'south');
       w.open(at('beta', 'items'));
       w.store.open({ kind: 'goto' });
       // Acme is not on screen: it opens at the connection it was last used in.
       expect(contextOf(w, 'Gadgets')).toBe('north · Group');
-      expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: { connection: 'north' } });
+      expect(rowTitled(w, 'Gadgets').route).toEqual({
+        plugin: 'acme',
+        contribution: 'gadgets',
+        params: { connection: 'north' },
+      });
       // Beta has none.
       expect(contextOf(w, 'Racks')).toBe('Inventory › Storage');
       w.store.close();
@@ -1073,14 +1465,25 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.open(at('acme', 'widgets', 'south'));
       w.store.open({ kind: 'goto' });
       expect(contextOf(w, 'Gadgets')).toBe('south · Group');
-      expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: {} });
+      expect(rowTitled(w, 'Gadgets').route).toEqual({
+        plugin: 'acme',
+        contribution: 'gadgets',
+        params: {},
+      });
     });
 
-    it('is the group alone when the palette is narrowed to the connection: the chip says it, as the design lab\'s rows do when it is scoped to one connection', () => {
+    it("is the group alone when the palette is narrowed to the connection: the chip says it, as the design lab's rows do when it is scoped to one connection", () => {
       const w = build();
       nameConnection(w, routeAt('acme', 'widgets', 'south'), 'south');
       w.open(at('acme', 'widgets', 'south'));
-      w.store.open({ kind: 'goto', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'south', label: 'south' } }) });
+      w.store.open({
+        kind: 'goto',
+        scope: seedChips({
+          plugin: 'acme',
+          pluginName: 'Acme',
+          scope: { id: 'south', label: 'south' },
+        }),
+      });
       expect(titlesOf(w, 'goto')).toEqual(['Acme', 'Gadgets']);
       expect(contextOf(w, 'Gadgets')).toBe('Group');
 
@@ -1094,20 +1497,34 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       const w = build();
       nameConnection(w, routeAt('acme', 'widgets', 'south'), 'south');
       w.open(at('acme', 'widgets', 'south'));
-      w.store.open({ kind: 'goto', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'north', label: 'north' } }) });
+      w.store.open({
+        kind: 'goto',
+        scope: seedChips({
+          plugin: 'acme',
+          pluginName: 'Acme',
+          scope: { id: 'north', label: 'north' },
+        }),
+      });
       expect(contextOf(w, 'Gadgets')).toBe('south · Group');
     });
 
-    it('names a place once: a group that is the connection\'s name is not said twice', () => {
-      const w = build({ remembered: NORTH });
+    it("names a place once: a group that is the connection's name is not said twice", () => {
+      const w = build({ lastShown: NORTH });
       nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
-      w.nodes.publish('acme', [{ id: 'group', label: 'North', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }] }]);
+      w.nodes.publish('acme', [
+        {
+          id: 'group',
+          label: 'North',
+          icon: 'layers',
+          children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }],
+        },
+      ]);
       w.store.open({ kind: 'goto' });
       expect(contextOf(w, 'Gadgets')).toBe('north');
     });
 
     it('finds a page by its connection, which the row says, as the design lab finds a kind by the connection its row names', () => {
-      const w = build({ remembered: NORTH });
+      const w = build({ lastShown: NORTH });
       nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
       w.store.open({ kind: 'goto' });
       expect(gotoOf(w, 'north')).toEqual(['Gadgets']);
@@ -1118,12 +1535,26 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
     it('lists a page the sidebar names twice once, with the words either said: the first label and context, and the keywords of both', () => {
       const w = build();
       w.nodes.publish('acme', [
-        { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box', keywords: ['gd'] }] },
-        { id: 'other', label: 'Other', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets again', icon: 'box', keywords: ['gz'] }] },
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box', keywords: ['gd'] }],
+        },
+        {
+          id: 'other',
+          label: 'Other',
+          icon: 'layers',
+          children: [{ id: 'gadgets', label: 'Gadgets again', icon: 'box', keywords: ['gz'] }],
+        },
       ]);
       w.store.open({ kind: 'goto' });
 
-      expect(rowsOf(w, 'goto').filter((row) => row.route?.contribution === 'gadgets').map((row) => [row.title.text, row.context.text])).toEqual([['Gadgets', 'Group']]);
+      expect(
+        rowsOf(w, 'goto')
+          .filter((row) => row.route?.contribution === 'gadgets')
+          .map((row) => [row.title.text, row.context.text]),
+      ).toEqual([['Gadgets', 'Group']]);
       expect(gotoOf(w, 'gd')).toEqual(['Gadgets']);
       expect(gotoOf(w, 'gz')).toEqual(['Gadgets']);
       expect(gotoOf(w, 'again')).toEqual([]);
@@ -1132,24 +1563,47 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
     it('keeps the groups of every entry that names the page as words the page is found by, while the row says the groups of one: a page named in two groups is found by either', () => {
       const w = build();
       w.nodes.publish('acme', [
-        { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }] },
-        { id: 'other', label: 'Other', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }] },
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }],
+        },
+        {
+          id: 'other',
+          label: 'Other',
+          icon: 'layers',
+          children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }],
+        },
       ]);
       w.store.open({ kind: 'goto' });
 
-      expect(rowsOf(w, 'goto').filter((row) => row.route?.contribution === 'gadgets').map((row) => [row.title.text, row.context.text])).toEqual([['Gadgets', 'Group']]);
+      expect(
+        rowsOf(w, 'goto')
+          .filter((row) => row.route?.contribution === 'gadgets')
+          .map((row) => [row.title.text, row.context.text]),
+      ).toEqual([['Gadgets', 'Group']]);
       expect(gotoOf(w, 'other')).toEqual(['Gadgets']);
     });
 
-    it('says the first group an entry gave: a page named at the top and again in a group is in that group, and not the plugin\'s own', () => {
+    it("says the first group an entry gave: a page named at the top and again in a group is in that group, and not the plugin's own", () => {
       const w = build();
       w.nodes.publish('acme', [
         { id: 'gadgets', label: 'Gadgets', icon: 'box' },
-        { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }] },
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }],
+        },
       ]);
       w.store.open({ kind: 'goto' });
 
-      expect(rowsOf(w, 'goto').filter((row) => row.route?.contribution === 'gadgets').map((row) => [row.title.text, row.context.text])).toEqual([['Gadgets', 'Group']]);
+      expect(
+        rowsOf(w, 'goto')
+          .filter((row) => row.route?.contribution === 'gadgets')
+          .map((row) => [row.title.text, row.context.text]),
+      ).toEqual([['Gadgets', 'Group']]);
     });
 
     it('lists the page that a tab has open under Tabs and under Go to, as the design lab does: they are two sources, and the tab is not the page', () => {
@@ -1158,12 +1612,21 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.store.open();
       w.store.setQuery('items');
 
-      const sections = w.store.getSnapshot().sections.map((section) => [section.id, section.rows.map((row) => `${row.kind}:${row.title.text}`)]);
+      const sections = w.store
+        .getSnapshot()
+        .sections.map((section) => [
+          section.id,
+          section.rows.map((row) => `${row.kind}:${row.title.text}`),
+        ]);
       expect(sections).toEqual([
         ['tabs', ['tab:Items']],
         ['goto', ['page:Items']],
       ]);
-      expect(rowTitled(w, 'Items').route).toEqual({ plugin: 'beta', contribution: 'items', params: {} });
+      expect(rowTitled(w, 'Items').route).toEqual({
+        plugin: 'beta',
+        contribution: 'items',
+        params: {},
+      });
     });
 
     it('lists no page of a plugin twice because it brings the same word twice, or because the plugin is listed twice', () => {
@@ -1179,7 +1642,7 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
     const twins = (extra: Setup = {}): World => build({ entries: [ACME, COPY], ...extra });
     const gadgetsOf = (w: World) => rowsOf(w, 'goto').filter((row) => row.title.text === 'Gadgets');
 
-    it('are told apart by the plugin\'s name, first, on those rows only: in the text drawn and in the name a screen reader reads', () => {
+    it("are told apart by the plugin's name, first, on those rows only: in the text drawn and in the name a screen reader reads", () => {
       const w = twins();
       w.store.open({ kind: 'goto' });
       expect(gadgetsOf(w).map((row) => [row.context.text, row.name])).toEqual([
@@ -1188,7 +1651,14 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       ]);
       // The page only one of them has reads as it did, and so do the homes.
       expect(rowTitled(w, 'Sprockets').context.text).toBe('Group');
-      expect(rowsOf(w, 'goto').filter((row) => row.kind === 'home').map((row) => [row.title.text, row.context.text])).toEqual([['Acme', 'Widgets'], ['Acme Copy', 'Widgets']]);
+      expect(
+        rowsOf(w, 'goto')
+          .filter((row) => row.kind === 'home')
+          .map((row) => [row.title.text, row.context.text]),
+      ).toEqual([
+        ['Acme', 'Widgets'],
+        ['Acme Copy', 'Widgets'],
+      ]);
     });
 
     it('is judged on the rows the source lists and not on the query: a query that leaves one of them out does not change what the other reads', () => {
@@ -1197,7 +1667,10 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.store.setQuery('copy');
       expect(gadgetsOf(w).map((row) => row.context.text)).toEqual(['Acme Copy · Group']);
       w.store.setQuery('gadgets');
-      expect(gadgetsOf(w).map((row) => row.context.text)).toEqual(['Acme · Group', 'Acme Copy · Group']);
+      expect(gadgetsOf(w).map((row) => row.context.text)).toEqual([
+        'Acme · Group',
+        'Acme Copy · Group',
+      ]);
     });
 
     it('is not needed when the palette is narrowed to one plugin: only its rows are listed, and the chip says whose they are', () => {
@@ -1207,19 +1680,37 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
     });
 
     it('is not needed when they already differ: another connection tells them apart', () => {
-      const w = twins({ remembered: (plugin) => ({ plugin, contribution: 'widgets', params: { connection: plugin === 'acme' ? 'north' : 'south' } }) });
+      const w = twins({
+        lastShown: (plugin) => ({
+          plugin,
+          contribution: 'widgets',
+          params: { connection: plugin === 'acme' ? 'north' : 'south' },
+        }),
+      });
       nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
       nameConnection(w, routeAt('copy', 'widgets', 'south'), 'south');
       w.store.open({ kind: 'goto' });
-      expect(gadgetsOf(w).map((row) => row.context.text)).toEqual(['north · Group', 'south · Group']);
+      expect(gadgetsOf(w).map((row) => row.context.text)).toEqual([
+        'north · Group',
+        'south · Group',
+      ]);
     });
 
     it('comes before the connection when they read alike there too', () => {
-      const w = twins({ remembered: (plugin) => ({ plugin, contribution: 'widgets', params: { connection: 'north' } }) });
+      const w = twins({
+        lastShown: (plugin) => ({
+          plugin,
+          contribution: 'widgets',
+          params: { connection: 'north' },
+        }),
+      });
       nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
       nameConnection(w, routeAt('copy', 'widgets', 'north'), 'north');
       w.store.open({ kind: 'goto' });
-      expect(gadgetsOf(w).map((row) => row.context.text)).toEqual(['Acme · north · Group', 'Acme Copy · north · Group']);
+      expect(gadgetsOf(w).map((row) => row.context.text)).toEqual([
+        'Acme · north · Group',
+        'Acme Copy · north · Group',
+      ]);
     });
 
     it('is not made of a name they share, and not for two pages of one plugin: the name would not tell them apart, so they read as they did', () => {
@@ -1229,9 +1720,23 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       expect(gadgetsOf(w).map((row) => row.context.text)).toEqual(['Group', 'Group']);
 
       const one = build({ entries: [COPY] });
-      one.nodes.publish('copy', [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'gadgets', label: 'Same', icon: 'box' }, { id: 'sprockets', label: 'Same', icon: 'box' }] }]);
+      one.nodes.publish('copy', [
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          children: [
+            { id: 'gadgets', label: 'Same', icon: 'box' },
+            { id: 'sprockets', label: 'Same', icon: 'box' },
+          ],
+        },
+      ]);
       one.store.open({ kind: 'goto' });
-      expect(rowsOf(one, 'goto').filter((row) => row.title.text === 'Same').map((row) => row.context.text)).toEqual(['Group', 'Group']);
+      expect(
+        rowsOf(one, 'goto')
+          .filter((row) => row.title.text === 'Same')
+          .map((row) => row.context.text),
+      ).toEqual(['Group', 'Group']);
     });
   });
 });
@@ -1246,7 +1751,10 @@ describe('the connection a row says: its name, and never the key a route carries
   /** Every text the palette draws and the accessible name of every row, in every section, and the label of every chip. */
   const drawnOf = (w: World): string[] => {
     const snapshot = w.store.getSnapshot();
-    return [...snapshot.rows.flatMap((row) => [row.title.text, row.context.text, row.name]), ...snapshot.chips.map((chip) => chip.label)];
+    return [
+      ...snapshot.rows.flatMap((row) => [row.title.text, row.context.text, row.name]),
+      ...snapshot.chips.map((chip) => chip.label),
+    ];
   };
 
   const keysIn = (w: World): string[] => drawnOf(w).filter((text) => text.includes(ID));
@@ -1271,7 +1779,11 @@ describe('the connection a row says: its name, and never the key a route carries
       expect(rowTitled(w, 'Gadgets').name).toBe(`Page: Gadgets, ${NAME} · Group`);
       expect(keysIn(w)).toEqual([]);
       // It opens through the tab model, which gives the page the connection of the tab it is opened from.
-      expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: {} });
+      expect(rowTitled(w, 'Gadgets').route).toEqual({
+        plugin: 'acme',
+        contribution: 'gadgets',
+        params: {},
+      });
     });
 
     it('says the name alone for a page that sits in no group', () => {
@@ -1283,7 +1795,7 @@ describe('the connection a row says: its name, and never the key a route carries
       expect(keysIn(w)).toEqual([]);
     });
 
-    it('says no connection when no lane names it: the group alone, the plugin\'s name for a page with no group, and never the key', () => {
+    it("says no connection when no lane names it: the group alone, the plugin's name for a page with no group, and never the key", () => {
       const w = onScreen(false);
       w.store.open({ kind: 'goto' });
       expect(contextOf(w, 'Gadgets')).toBe('Group');
@@ -1296,16 +1808,24 @@ describe('the connection a row says: its name, and never the key a route carries
 
     it('says no connection when the lane has no face that names one: a lane of another kind is not read as the connection', () => {
       const w = build();
-      w.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Widgets'], scope: [{ label: 'Region', icon: 'server', text: 'eu-west-1' }] });
+      w.frames.publish(routeKey(ROUTE), {
+        tab: { title: 'Widgets', icon: 'box' },
+        path: ['Widgets'],
+        scope: [{ label: 'Region', icon: 'server', text: 'eu-west-1' }],
+      });
       w.open({ route: ROUTE });
       w.store.open({ kind: 'goto' });
 
       expect(contextOf(w, 'Gadgets')).toBe('Group');
     });
 
-    it('reads the face the plugin marked as the connection, whatever it is labelled: the marker is the contract\'s, the label Connection is the convention for a plugin built before it', () => {
+    it("reads the face the plugin marked as the connection, whatever it is labelled: the marker is the contract's, the label Connection is the convention for a plugin built before it", () => {
       const marked = onScreen(false);
-      marked.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Widgets'], scope: [{ label: 'Cluster', icon: 'server', text: NAME, role: 'connection' }] });
+      marked.frames.publish(routeKey(ROUTE), {
+        tab: { title: 'Widgets', icon: 'box' },
+        path: ['Widgets'],
+        scope: [{ label: 'Cluster', icon: 'server', text: NAME, role: 'connection' }],
+      });
       marked.store.open({ kind: 'goto' });
       expect(contextOf(marked, 'Gadgets')).toBe(`${NAME} · Group`);
       expect(keysIn(marked)).toEqual([]);
@@ -1326,10 +1846,28 @@ describe('the connection a row says: its name, and never the key a route carries
 
     it('reads a lane that is not what the contract says as no name, and never throws: what a plugin publishes is not trusted', () => {
       const w = onScreen(false);
-      const lanes: unknown[] = ['north', 42, null, [], [null, 3, 'x', { label: 3, text: NAME }, { label: 'Connection' }, { label: 'Connection', text: 7 }, { label: 'Connection', text: '  ' }]];
+      const lanes: unknown[] = [
+        'north',
+        42,
+        null,
+        [],
+        [
+          null,
+          3,
+          'x',
+          { label: 3, text: NAME },
+          { label: 'Connection' },
+          { label: 'Connection', text: 7 },
+          { label: 'Connection', text: '  ' },
+        ],
+      ];
       const reads = (title: string, says: string): void => {
         for (const lane of lanes) {
-          w.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Widgets'], scope: lane as FrameV1['scope'] });
+          w.frames.publish(routeKey(ROUTE), {
+            tab: { title: 'Widgets', icon: 'box' },
+            path: ['Widgets'],
+            scope: lane as FrameV1['scope'],
+          });
           w.store.refresh();
           expect(contextOf(w, title), JSON.stringify(lane)).toBe(says);
         }
@@ -1343,7 +1881,14 @@ describe('the connection a row says: its name, and never the key a route carries
       reads('Gizmos', 'Acme');
 
       // The first face that names a connection is the one: a later one does not take its place, and the case of the label and the white space around the label and the text do not matter.
-      w.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Widgets'], scope: [{ label: ' connection ', icon: 'server', text: `  ${NAME} ` }, { label: 'Connection', icon: 'server', text: 'other' }] });
+      w.frames.publish(routeKey(ROUTE), {
+        tab: { title: 'Widgets', icon: 'box' },
+        path: ['Widgets'],
+        scope: [
+          { label: ' connection ', icon: 'server', text: `  ${NAME} ` },
+          { label: 'Connection', icon: 'server', text: 'other' },
+        ],
+      });
       w.store.refresh();
       expect(contextOf(w, 'Gizmos')).toBe(NAME);
     });
@@ -1361,18 +1906,22 @@ describe('the connection a row says: its name, and never the key a route carries
     });
 
     it('says the connection a plugin that is not on screen was last used in by the name its page said then, and opens the page in that connection by the key', () => {
-      const w = build({ remembered: (plugin) => (plugin === 'acme' ? ROUTE : undefined) });
+      const w = build({ lastShown: (plugin) => (plugin === 'acme' ? ROUTE : undefined) });
       nameConnection(w, ROUTE, NAME);
       w.open(at('beta', 'items'));
       w.store.open({ kind: 'goto' });
 
       expect(contextOf(w, 'Gadgets')).toBe(`${NAME} · Group`);
-      expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: { connection: ID } });
+      expect(rowTitled(w, 'Gadgets').route).toEqual({
+        plugin: 'acme',
+        contribution: 'gadgets',
+        params: { connection: ID },
+      });
       expect(keysIn(w)).toEqual([]);
     });
 
     it('says no connection for that plugin when its page was never drawn in this window, and still opens the page in the connection', () => {
-      const w = build({ remembered: (plugin) => (plugin === 'acme' ? ROUTE : undefined) });
+      const w = build({ lastShown: (plugin) => (plugin === 'acme' ? ROUTE : undefined) });
       w.open(at('beta', 'items'));
       w.store.open({ kind: 'goto' });
 
@@ -1384,7 +1933,10 @@ describe('the connection a row says: its name, and never the key a route carries
     it('says the name as soon as the page publishes it: a palette that is open when the lane arrives is made again', () => {
       // The page was drawn before: its tab and its path are what they will be, and only the lane arrives, so nothing but the frames tells the palette.
       const w = build();
-      w.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Widgets'] });
+      w.frames.publish(routeKey(ROUTE), {
+        tab: { title: 'Widgets', icon: 'box' },
+        path: ['Widgets'],
+      });
       w.open({ route: ROUTE });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -1397,7 +1949,7 @@ describe('the connection a row says: its name, and never the key a route carries
   });
 
   describe('in the chips that narrow the palette', () => {
-    it('says the name, and the key travels as the chip\'s id, which is what a plugin\'s provider is asked with', () => {
+    it("says the name, and the key travels as the chip's id, which is what a plugin's provider is asked with", () => {
       const w = onScreen();
       expect(w.palette.opening().scope).toMatchObject([
         { kind: 'plugin', label: 'Acme' },
@@ -1421,7 +1973,7 @@ describe('the connection a row says: its name, and never the key a route carries
   });
 
   describe('in Tabs', () => {
-    it('says the connection of a tab once, by its name: the crumb the host makes from the key (a detail page\'s path) is the name, and so is the scope', () => {
+    it("says the connection of a tab once, by its name: the crumb the host makes from the key (a detail page's path) is the name, and so is the scope", () => {
       const w = build();
       nameConnection(w, ROUTE, NAME, 'Widgets', ['Acme', ID, 'Widgets']);
       w.open({ route: ROUTE });
@@ -1433,7 +1985,10 @@ describe('the connection a row says: its name, and never the key a route carries
 
     it('says no connection for a tab that no lane names, and never the key: its crumb of the key is left out', () => {
       const w = build();
-      w.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', ID, 'Widgets'] });
+      w.frames.publish(routeKey(ROUTE), {
+        tab: { title: 'Widgets', icon: 'box' },
+        path: ['Acme', ID, 'Widgets'],
+      });
       w.open({ route: ROUTE });
       w.store.open({ kind: 'tabs' });
 
@@ -1450,12 +2005,15 @@ describe('the connection a row says: its name, and never the key a route carries
       w.open({ route: other });
       w.store.open({ kind: 'tabs' });
 
-      expect(rowsOf(w, 'tabs').map((row) => row.context.text)).toEqual([NAME, 'other · Current tab']);
+      expect(rowsOf(w, 'tabs').map((row) => row.context.text)).toEqual([
+        NAME,
+        'other · Current tab',
+      ]);
     });
   });
 
   describe('in Recent', () => {
-    it('says the place the user was on by the connection\'s name, described again by the plugin: the crumb and the scope the host made from the key are the name', () => {
+    it("says the place the user was on by the connection's name, described again by the plugin: the crumb and the scope the host made from the key are the name", () => {
       const w = build();
       const stop = w.palette.attach();
       nameConnection(w, ROUTE, NAME, 'Widgets', ['Acme', ID, 'Widgets']);
@@ -1463,7 +2021,9 @@ describe('the connection a row says: its name, and never the key a route carries
       w.open(at('beta', 'items'));
       w.store.open(w.palette.opening());
 
-      expect(rowsOf(w, 'recent').map((row) => [row.title.text, row.context.text])).toEqual([['Widgets', `Acme · ${NAME}`]]);
+      expect(rowsOf(w, 'recent').map((row) => [row.title.text, row.context.text])).toEqual([
+        ['Widgets', `Acme · ${NAME}`],
+      ]);
       expect(keysIn(w)).toEqual([]);
       stop();
     });
@@ -1471,23 +2031,31 @@ describe('the connection a row says: its name, and never the key a route carries
     it('says no connection for a place no lane names, and never the key', () => {
       const w = build();
       const stop = w.palette.attach();
-      w.frames.publish(routeKey(ROUTE), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', ID, 'Widgets'] });
+      w.frames.publish(routeKey(ROUTE), {
+        tab: { title: 'Widgets', icon: 'box' },
+        path: ['Acme', ID, 'Widgets'],
+      });
       w.open({ route: ROUTE });
       w.open(at('beta', 'items'));
       w.store.open(w.palette.opening());
 
-      expect(rowsOf(w, 'recent').map((row) => [row.title.text, row.context.text])).toEqual([['Widgets', 'Acme']]);
+      expect(rowsOf(w, 'recent').map((row) => [row.title.text, row.context.text])).toEqual([
+        ['Widgets', 'Acme'],
+      ]);
       expect(keysIn(w)).toEqual([]);
       stop();
     });
 
-    it('says the connection of a place that carries no key by its lane\'s name, as Go to and Tabs say it, and says none when no lane names one', () => {
+    it("says the connection of a place that carries no key by its lane's name, as Go to and Tabs say it, and says none when no lane names one", () => {
       const w = build();
       const stop = w.palette.attach();
       const plain = routeAt('acme', 'widgets');
       const other = routeAt('acme', 'gadgets');
       nameConnection(w, plain, NAME);
-      w.frames.publish(routeKey(other), { tab: { title: 'Gadgets', icon: 'box' }, path: ['Gadgets'] });
+      w.frames.publish(routeKey(other), {
+        tab: { title: 'Gadgets', icon: 'box' },
+        path: ['Gadgets'],
+      });
       w.open({ route: plain });
       w.open({ route: other });
       w.open(at('beta', 'items'));
@@ -1519,7 +2087,7 @@ describe('the connection a row says after a rename (LH3b)', () => {
     };
   };
 
-  it('says the name the host\'s list gives in the rows of a page and of a tab and in the chip, over what the page that is on screen published before the rename', () => {
+  it("says the name the host's list gives in the rows of a page and of a tab and in the chip, over what the page that is on screen published before the rename", () => {
     const { store, names, rename } = renamed();
     const w = build({ names });
     nameConnection(w, ROUTE, 'north');
@@ -1532,7 +2100,10 @@ describe('the connection a row says after a rename (LH3b)', () => {
     w.store.open({ kind: 'tabs' });
     expect(rowsOf(w, 'tabs').map((row) => row.context.text)).toEqual(['North prod · Current tab']);
     w.store.close();
-    expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Acme' }, { kind: 'scope', id: ID, label: 'North prod' }]);
+    expect(w.palette.opening().scope).toMatchObject([
+      { kind: 'plugin', label: 'Acme' },
+      { kind: 'scope', id: ID, label: 'North prod' },
+    ]);
 
     store.set({ connections: [] });
     w.store.open({ kind: 'goto' });
@@ -1540,30 +2111,101 @@ describe('the connection a row says after a rename (LH3b)', () => {
   });
 });
 
+describe('the command that goes to a connection', () => {
+  it('says why it could not, unless a notice has said it or the person cancelled it: then the palette stays as it is', async () => {
+    const connections = hostConnections(connectionStore([connection('acme', 'north', 'north')]));
+    const w = build({ connections });
+    const command = { id: 'host.connection.go', arg: { plugin: 'acme', connection: 'north' } };
+    const answers = vi.mocked(connections.actions.goOrSwitch);
+    answers.mockResolvedValueOnce({ ok: false, reason: 'Connection refused.' });
+    await expect(w.palette.run(command)).resolves.toEqual({
+      ok: false,
+      reason: 'Connection refused.',
+    });
+    answers.mockResolvedValueOnce({
+      ok: false,
+      reason: 'You went to another page first.',
+      told: true,
+    });
+    await expect(w.palette.run(command)).resolves.toEqual({ keepOpen: true });
+    answers.mockResolvedValueOnce({
+      ok: false,
+      reason: 'The connection needs you to sign in.',
+      cancelled: true,
+    });
+    await expect(w.palette.run(command)).resolves.toEqual({ keepOpen: true });
+  });
+});
+
 describe('the tabs source', () => {
   /** Three tabs: a page of acme in a connection, a page of beta, and a deep page of beta in a connection, whose plugin says where it is. The last is on screen. */
   function strip() {
     const w = build();
-    nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north', 'Widgets', ['Acme', 'north', 'Widgets']);
+    nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north', 'Widgets', [
+      'Acme',
+      'north',
+      'Widgets',
+    ]);
     const north = w.open(at('acme', 'widgets', 'north'));
     const items = w.open(at('beta', 'items'));
-    w.frames.publish(routeKey({ plugin: 'beta', contribution: 'racks', params: { connection: 'north' } }), { tab: { title: 'Racks', icon: 'server' }, path: ['Beta', 'Inventory', 'Storage', 'Racks'], scope: laneOf('north') });
+    w.frames.publish(
+      routeKey({ plugin: 'beta', contribution: 'racks', params: { connection: 'north' } }),
+      {
+        tab: { title: 'Racks', icon: 'server' },
+        path: ['Beta', 'Inventory', 'Storage', 'Racks'],
+        scope: laneOf('north'),
+      },
+    );
     const racks = w.open(at('beta', 'racks', 'north'));
     return { w, north, items, racks };
   }
 
-  it('lists the open tabs in the strip\'s order: the tab\'s title and glyph, and where it is', () => {
+  it("lists the open tabs in the strip's order: the tab's title and glyph, and where it is", () => {
     const { w, north, items, racks } = strip();
     w.store.open({ kind: 'tabs' });
 
-    expect(rowsOf(w, 'tabs').map((row) => ({ kind: row.kind, noun: row.noun, title: row.title.text, context: row.context.text, icon: row.tile?.icon, plugin: row.plugin, action: row.action.type === 'activate' ? row.action.tab : row.action.type }))).toEqual([
-      { kind: 'tab', noun: 'Tab', title: 'Widgets', context: 'north', icon: 'box', plugin: 'host', action: north },
-      { kind: 'tab', noun: 'Tab', title: 'Items', context: '', icon: 'box', plugin: 'host', action: items },
-      { kind: 'tab', noun: 'Tab', title: 'Racks', context: 'Inventory › Storage · north · Current tab', icon: 'server', plugin: 'host', action: racks },
+    expect(
+      rowsOf(w, 'tabs').map((row) => ({
+        kind: row.kind,
+        noun: row.noun,
+        title: row.title.text,
+        context: row.context.text,
+        icon: row.tile?.icon,
+        plugin: row.plugin,
+        action: row.action.type === 'activate' ? row.action.tab : row.action.type,
+      })),
+    ).toEqual([
+      {
+        kind: 'tab',
+        noun: 'Tab',
+        title: 'Widgets',
+        context: 'north',
+        icon: 'box',
+        plugin: 'host',
+        action: north,
+      },
+      {
+        kind: 'tab',
+        noun: 'Tab',
+        title: 'Items',
+        context: '',
+        icon: 'box',
+        plugin: 'host',
+        action: items,
+      },
+      {
+        kind: 'tab',
+        noun: 'Tab',
+        title: 'Racks',
+        context: 'Inventory › Storage · north · Current tab',
+        icon: 'server',
+        plugin: 'host',
+        action: racks,
+      },
     ]);
   });
 
-  it('puts the crumbs between the plugin\'s name and the page\'s own title first, then the scope, and says a place once: a connection that the path names is not told twice', () => {
+  it("puts the crumbs between the plugin's name and the page's own title first, then the scope, and says a place once: a connection that the path names is not told twice", () => {
     const { w } = strip();
     w.store.open({ kind: 'tabs' });
     const contexts = rowsOf(w, 'tabs').map((row) => row.context.text);
@@ -1585,7 +2227,7 @@ describe('the tabs source', () => {
     expect(rowsOf(w, 'tabs')[0]?.context.text).toContain('Current tab');
   });
 
-  it('finds a tab by the plugin\'s name and by the page\'s id', () => {
+  it("finds a tab by the plugin's name and by the page's id", () => {
     const { w } = strip();
     w.store.open({ kind: 'tabs' });
 
@@ -1595,25 +2237,36 @@ describe('the tabs source', () => {
     expect(titlesOf(w, 'tabs')).toEqual(['Widgets']);
   });
 
-  it('carries the tab\'s own route, so a tab of a plugin that did not load is Degraded', () => {
+  it("carries the tab's own route, so a tab of a plugin that did not load is Degraded", () => {
     const w = build();
     w.open(at('delta', HOME_PAGE));
     w.store.open({ kind: 'tabs' });
 
-    expect(rowsOf(w, 'tabs').map((row) => [row.title.text, row.word, row.tile?.icon])).toEqual([['Delta plugin', 'Degraded', 'status-error']]);
-    expect(rowsOf(w, 'tabs')[0]?.route).toEqual({ plugin: 'delta', contribution: HOME_PAGE, params: {} });
+    expect(rowsOf(w, 'tabs').map((row) => [row.title.text, row.word, row.tile?.icon])).toEqual([
+      ['Delta plugin', 'Degraded', 'status-error'],
+    ]);
+    expect(rowsOf(w, 'tabs')[0]?.route).toEqual({
+      plugin: 'delta',
+      contribution: HOME_PAGE,
+      params: {},
+    });
   });
 
   it('activates a mounted view by tab id without exposing it as a plugin page destination', () => {
     const w = build();
-    const mounted = w.tabs.open({ route: { kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'beta/inspect' } }, { how: 'background' });
+    const mounted = w.tabs.open(
+      { route: { kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'beta/inspect' } },
+      { how: 'background' },
+    );
     if (mounted.status !== 'done') {
       throw new Error('Expected the background view tab to open');
     }
 
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'tabs' });
-    const row = rowsOf(w, 'tabs').find(({ action }) => action.type === 'activate' && action.tab === mounted.id);
+    const row = rowsOf(w, 'tabs').find(
+      ({ action }) => action.type === 'activate' && action.tab === mounted.id,
+    );
     if (!row) {
       throw new Error('No palette row for the mounted view tab');
     }
@@ -1638,7 +2291,14 @@ describe('the tabs source', () => {
 
   it('answers only for the plugin the palette is narrowed to, and has no row for a window with no tab', () => {
     const { w } = strip();
-    w.store.open({ kind: 'tabs', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'north', label: 'north' } }) });
+    w.store.open({
+      kind: 'tabs',
+      scope: seedChips({
+        plugin: 'acme',
+        pluginName: 'Acme',
+        scope: { id: 'north', label: 'north' },
+      }),
+    });
     expect(titlesOf(w, 'tabs')).toEqual(['Widgets']);
 
     const empty = build();
@@ -1647,7 +2307,7 @@ describe('the tabs source', () => {
   });
 });
 
-describe('the host\'s sources', () => {
+describe("the host's sources", () => {
   it('offer only candidates the model takes as data: it drops none, and says no source gave it something unusable', () => {
     const w = build({ platform: 'mac', panel: createPanelStore(), onCloseWindow: vi.fn() });
     w.open(at('acme', 'widgets', 'north'));
@@ -1655,7 +2315,11 @@ describe('the host\'s sources', () => {
     w.open(at('delta', HOME_PAGE));
 
     // Each kind lists whole what its source offers, so the model reads every candidate.
-    for (const [kind, section, count] of [['goto', 'goto', 7], ['tabs', 'tabs', 3], ['commands', 'commands', 14]] as const) {
+    for (const [kind, section, count] of [
+      ['goto', 'goto', 7],
+      ['tabs', 'tabs', 3],
+      ['commands', 'commands', 14],
+    ] as const) {
       w.store.open({ kind });
       expect(rowsOf(w, section)).toHaveLength(count);
       expect(w.store.getSnapshot().sources).toEqual([]);
@@ -1663,12 +2327,21 @@ describe('the host\'s sources', () => {
     }
   });
 
-  it('are named for the status band as the host\'s own, and a source that fails takes none of the others with it', () => {
+  it("are named for the status band as the host's own, and a source that fails takes none of the others with it", () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const w = build({
-      entries: [ready('acme', 'Acme plugin', { sidebar: { label: 'Acme', title: 'Acme', nodes: [], get panes(): never {
-        throw new Error('The panes could not be read.');
-      } } })],
+      entries: [
+        ready('acme', 'Acme plugin', {
+          sidebar: {
+            label: 'Acme',
+            title: 'Acme',
+            nodes: [],
+            get panes(): never {
+              throw new Error('The panes could not be read.');
+            },
+          },
+        }),
+      ],
       tabs: (real) => ({
         ...real,
         selectors: {
@@ -1698,15 +2371,67 @@ describe('the commands', () => {
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
 
-    const rows = rowsOf(w, 'commands').map((row) => ({ title: row.title.text, context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, command: row.action.type === 'run' ? row.action.command.id : row.action.type, kind: row.kind, state: row.availability.state }));
+    const rows = rowsOf(w, 'commands').map((row) => ({
+      title: row.title.text,
+      context: row.context.text,
+      icon: row.tile?.icon,
+      shortcut: row.shortcut,
+      command: row.action.type === 'run' ? row.action.command.id : row.action.type,
+      kind: row.kind,
+      state: row.availability.state,
+    }));
     expect(rows.filter((row) => row.context !== 'Tabs')).toEqual([
-      { title: 'Toggle maximized panel', context: 'Panel', icon: 'external-link', shortcut: '⌘⇧J', command: 'host.panel.maximize', kind: 'command', state: 'available' },
-      { title: 'Toggle panel', context: 'Panel', icon: 'panel-bottom', shortcut: '⌘J', command: 'host.panel.toggle', kind: 'command', state: 'available' },
-      { title: 'Toggle sidebar', context: 'Sidebar', icon: 'panel-left', shortcut: '⌘B', command: 'host.sidebar.toggle', kind: 'command', state: 'available' },
-      { title: 'Reset sidebar width', context: 'Sidebar', icon: 'panel-left', shortcut: undefined, command: 'host.sidebar.resetWidth', kind: 'command', state: 'available' },
-      { title: 'Close window', context: 'Window', icon: 'close', shortcut: '⌘⇧W', command: 'host.window.close', kind: 'command', state: 'available' },
+      {
+        title: 'Toggle maximized panel',
+        context: 'Panel',
+        icon: 'external-link',
+        shortcut: '⌘⇧J',
+        command: 'host.panel.maximize',
+        kind: 'command',
+        state: 'available',
+      },
+      {
+        title: 'Toggle panel',
+        context: 'Panel',
+        icon: 'panel-bottom',
+        shortcut: '⌘J',
+        command: 'host.panel.toggle',
+        kind: 'command',
+        state: 'available',
+      },
+      {
+        title: 'Toggle sidebar',
+        context: 'Sidebar',
+        icon: 'panel-left',
+        shortcut: '⌘B',
+        command: 'host.sidebar.toggle',
+        kind: 'command',
+        state: 'available',
+      },
+      {
+        title: 'Reset sidebar width',
+        context: 'Sidebar',
+        icon: 'panel-left',
+        shortcut: undefined,
+        command: 'host.sidebar.resetWidth',
+        kind: 'command',
+        state: 'available',
+      },
+      {
+        title: 'Close window',
+        context: 'Window',
+        icon: 'close',
+        shortcut: '⌘⇧W',
+        command: 'host.window.close',
+        kind: 'command',
+        state: 'available',
+      },
     ]);
-    expect(rows.filter((row) => row.context === 'Tabs').map((row) => [row.title, row.icon, row.shortcut, row.command])).toEqual([
+    expect(
+      rows
+        .filter((row) => row.context === 'Tabs')
+        .map((row) => [row.title, row.icon, row.shortcut, row.command]),
+    ).toEqual([
       ['Close tab', 'close', '⌘W', 'host.tab.close'],
       ['Close other tabs', 'close', undefined, 'host.tab.close-others'],
       ['Close tabs to the left', 'close', undefined, 'host.tab.close-left'],
@@ -1733,20 +2458,27 @@ describe('the commands', () => {
     ]);
   });
 
-  it('offers Quit where there is no application menu: the app\'s own window on Windows and Linux, not a Mac', () => {
+  it("offers Quit where there is no application menu: the app's own window on Windows and Linux, not a Mac", () => {
     const quit = vi.fn();
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
     const windows = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
     windows.store.open({ kind: 'commands' });
     windows.store.setQuery('quit');
-    expect(rowsOf(windows, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', undefined]]);
+    expect(rowsOf(windows, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([
+      ['Quit', undefined],
+    ]);
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
     const w = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
     w.store.open({ kind: 'commands' });
     w.store.setQuery('quit');
-    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', 'Ctrl+Q']]);
+    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([
+      ['Quit', 'Ctrl+Q'],
+    ]);
     expect(titlesOf(w, 'commands')).toEqual(['Quit']);
-    expect(w.store.activate(rowsOf(w, 'commands')[0].id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowsOf(w, 'commands')[0].id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(quit).toHaveBeenCalledOnce();
 
     const mac = build({ platform: 'mac', onCloseWindow: vi.fn(), onQuit: quit });
@@ -1755,12 +2487,18 @@ describe('the commands', () => {
     expectNoResults(mac, 'quit');
   });
 
-  it('says the chords the shell binds with Control Option where the window is a browser tab and not the app\'s own, because a browser keeps Command and Control W and J for itself', () => {
-    for (const [platform, close, toggle] of [['mac', '⌃⌥W', '⌃⌥J'], ['other', 'Ctrl+Alt+W', 'Ctrl+Alt+J']] as const) {
+  it("says the chords the shell binds with Control Option where the window is a browser tab and not the app's own, because a browser keeps Command and Control W and J for itself", () => {
+    for (const [platform, close, toggle] of [
+      ['mac', '⌃⌥W', '⌃⌥J'],
+      ['other', 'Ctrl+Alt+W', 'Ctrl+Alt+J'],
+    ] as const) {
       const w = build({ platform, panel: createPanelStore() });
       w.open(at('acme', 'widgets'));
       w.store.open({ kind: 'commands' });
-      expect(chordsOf(w)).toEqual([['Close tab', close], ['Toggle panel', toggle]]);
+      expect(chordsOf(w)).toEqual([
+        ['Close tab', close],
+        ['Toggle panel', toggle],
+      ]);
     }
   });
 
@@ -1775,7 +2513,13 @@ describe('the commands', () => {
     panel.open(at('acme', 'widgets'));
     panel.open(at('beta', 'items'));
     panel.store.open({ kind: 'commands' });
-    expect(titlesOf(panel, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
+    expect(titlesOf(panel, 'commands')).toEqual([
+      ...TWO_TABS,
+      'Toggle maximized panel',
+      'Toggle panel',
+      'Toggle sidebar',
+      'Reset sidebar width',
+    ]);
 
     const window = build({ platform: 'mac', onCloseWindow: vi.fn() });
     window.open(at('acme', 'widgets'));
@@ -1791,9 +2535,23 @@ describe('the commands', () => {
     expect(titlesOf(w, 'commands')).toEqual([]);
 
     w.store.setQuery('tab');
-    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.availability, row.word])).toEqual([
-      ...['Close tab', 'Close other tabs', 'Close tabs to the right', 'Close tabs to the left', 'Duplicate tab', 'Pin tab', 'Reload tab'].map((title) => [title, { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable']),
-      ['Reopen closed tab', { state: 'unavailable', reason: 'There are no recently closed tabs' }, 'Unavailable'],
+    expect(
+      rowsOf(w, 'commands').map((row) => [row.title.text, row.availability, row.word]),
+    ).toEqual([
+      ...[
+        'Close tab',
+        'Close other tabs',
+        'Close tabs to the right',
+        'Close tabs to the left',
+        'Duplicate tab',
+        'Pin tab',
+        'Reload tab',
+      ].map((title) => [title, { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable']),
+      [
+        'Reopen closed tab',
+        { state: 'unavailable', reason: 'There are no recently closed tabs' },
+        'Unavailable',
+      ],
       ['Next tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Previous tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Close all but pinned', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
@@ -1804,7 +2562,10 @@ describe('the commands', () => {
     w.store.refresh();
     expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.availability.state])).toEqual([
       ['Close tab', 'available'],
-      ...['Close other tabs', 'Close tabs to the right', 'Close tabs to the left'].map((title) => [title, 'unavailable']),
+      ...['Close other tabs', 'Close tabs to the right', 'Close tabs to the left'].map((title) => [
+        title,
+        'unavailable',
+      ]),
       ...['Duplicate tab', 'Pin tab', 'Reload tab'].map((title) => [title, 'available']),
       ...['Reopen closed tab', 'Next tab', 'Previous tab'].map((title) => [title, 'unavailable']),
       ['Close all but pinned', 'available'],
@@ -1812,15 +2573,32 @@ describe('the commands', () => {
 
     w.open(at('beta', 'items'));
     w.store.refresh();
-    expect(rowsOf(w, 'commands').filter((row) => ['Close tab', 'Next tab', 'Previous tab'].includes(row.title.text)).map((row) => row.availability.state)).toEqual(['available', 'available', 'available']);
+    expect(
+      rowsOf(w, 'commands')
+        .filter((row) => ['Close tab', 'Next tab', 'Previous tab'].includes(row.title.text))
+        .map((row) => row.availability.state),
+    ).toEqual(['available', 'available', 'available']);
   });
 
-  it('answers while the palette is narrowed to a plugin: the host\'s commands stay reachable', () => {
+  it("answers while the palette is narrowed to a plugin: the host's commands stay reachable", () => {
     const w = build({ platform: 'mac', panel: createPanelStore() });
     w.open(at('acme', 'widgets'));
-    w.store.open({ kind: 'commands', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'north', label: 'north' } }) });
+    w.store.open({
+      kind: 'commands',
+      scope: seedChips({
+        plugin: 'acme',
+        pluginName: 'Acme',
+        scope: { id: 'north', label: 'north' },
+      }),
+    });
 
-    expect(titlesOf(w, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
+    expect(titlesOf(w, 'commands')).toEqual([
+      ...ONE_TAB,
+      'Toggle maximized panel',
+      'Toggle panel',
+      'Toggle sidebar',
+      'Reset sidebar width',
+    ]);
   });
 
   it('finds a command by the words of its title', () => {
@@ -1829,12 +2607,16 @@ describe('the commands', () => {
     w.store.open();
 
     w.store.setQuery('toggle');
-    expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel', 'Toggle sidebar']);
+    expect(titlesOf(w, 'commands').sort()).toEqual([
+      'Toggle maximized panel',
+      'Toggle panel',
+      'Toggle sidebar',
+    ]);
     w.store.setQuery('panel');
     expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel']);
   });
 
-  it('draws every glyph it chooses from the kit\'s own', () => {
+  it("draws every glyph it chooses from the kit's own", () => {
     const w = build({ platform: 'mac', panel: createPanelStore(), onCloseWindow: vi.fn() });
     w.open(at('acme', 'widgets'));
     w.open(at('beta', 'items'));
@@ -1846,20 +2628,44 @@ describe('the commands', () => {
     }
   });
 
-  it('offers the Terminal\'s screen reader switch only when the window has the Terminal tool: titled as the tool\'s own words have it, in the Panel context, with the tool\'s glyph, and with no chord, which none is bound to', () => {
+  it("offers the Terminal's screen reader switch only when the window has the Terminal tool: titled as the tool's own words have it, in the Panel context, with the tool's glyph, and with no chord, which none is bound to", () => {
     const without = build({ platform: 'mac', panel: createPanelStore() });
     without.open(at('acme', 'widgets'));
     without.store.open({ kind: 'commands' });
-    expect(titlesOf(without, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
+    expect(titlesOf(without, 'commands')).toEqual([
+      ...ONE_TAB,
+      'Toggle maximized panel',
+      'Toggle panel',
+      'Toggle sidebar',
+      'Reset sidebar width',
+    ]);
 
-    const w = build({ platform: 'mac', panel: createPanelStore(), terminalScreenReader: { toggle: () => true, say: vi.fn() } });
+    const w = build({
+      platform: 'mac',
+      panel: createPanelStore(),
+      terminalScreenReader: { toggle: () => true, say: vi.fn() },
+    });
     w.open(at('acme', 'widgets'));
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
-    expect(titlesOf(w, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width', 'Terminal: Toggle Screen Reader Mode']);
+    expect(titlesOf(w, 'commands')).toEqual([
+      ...TWO_TABS,
+      'Toggle maximized panel',
+      'Toggle panel',
+      'Toggle sidebar',
+      'Reset sidebar width',
+      'Terminal: Toggle Screen Reader Mode',
+    ]);
     expect(SCREEN_READER_COMMAND).toBe('Terminal: Toggle Screen Reader Mode');
     const row = rowTitled(w, SCREEN_READER_COMMAND);
-    expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, kind: row.kind, state: row.availability.state, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({
+    expect({
+      context: row.context.text,
+      icon: row.tile?.icon,
+      shortcut: row.shortcut,
+      kind: row.kind,
+      state: row.availability.state,
+      command: row.action.type === 'run' ? row.action.command.id : row.action.type,
+    }).toEqual({
       context: 'Panel',
       icon: TERMINAL_TOOL.icon,
       shortcut: undefined,
@@ -1886,11 +2692,14 @@ describe('the commands', () => {
     target = undefined;
     vi.runAllTimers();
     expect(open).toHaveBeenCalledTimes(1);
-    expect(w.palette.run({ id: 'host.list.addFilter' })).toEqual({ ok: false, reason: 'This command is not available.' });
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toEqual({
+      ok: false,
+      reason: 'This command is not available.',
+    });
     vi.useRealTimers();
   });
 
-  it('lists the Terminal\'s accessible scrollback command only when the window has the Terminal tool, and running it opens the view one task after the palette is gone', () => {
+  it("lists the Terminal's accessible scrollback command only when the window has the Terminal tool, and running it opens the view one task after the palette is gone", () => {
     vi.useFakeTimers();
     const without = build({ platform: 'other' });
     without.store.open({ kind: 'commands' });
@@ -1900,7 +2709,14 @@ describe('the commands', () => {
     const w = build({ platform: 'other', terminalAccessibleView: open });
     w.store.open({ kind: 'commands' });
     const row = rowTitled(w, ACCESSIBLE_VIEW_COMMAND);
-    expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, kind: row.kind, state: row.availability.state, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({
+    expect({
+      context: row.context.text,
+      icon: row.tile?.icon,
+      shortcut: row.shortcut,
+      kind: row.kind,
+      state: row.availability.state,
+      command: row.action.type === 'run' ? row.action.command.id : row.action.type,
+    }).toEqual({
       context: 'Panel',
       icon: TERMINAL_TOOL.icon,
       shortcut: 'Alt+F2',
@@ -1915,7 +2731,7 @@ describe('the commands', () => {
     vi.useRealTimers();
   });
 
-  it('offers New terminal when the window has the Terminal tool: in the tool\'s own words and glyph, in the Panel context, and with no chord, which only the app\'s menu binds', () => {
+  it("offers New terminal when the window has the Terminal tool: in the tool's own words and glyph, in the Panel context, and with no chord, which only the app's menu binds", () => {
     const without = build({ platform: 'mac', panel: createPanelStore() });
     without.store.open({ kind: 'commands' });
     expect(titlesOf(without, 'commands')).not.toContain(NEW_TERMINAL);
@@ -1923,7 +2739,17 @@ describe('the commands', () => {
     const w = build({ platform: 'mac', panel: createPanelStore(), newTerminal: vi.fn() });
     w.store.open({ kind: 'commands' });
     const row = rowTitled(w, NEW_TERMINAL);
-    expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({ context: 'Panel', icon: TERMINAL_TOOL.icon, shortcut: undefined, command: 'host.terminal.new' });
+    expect({
+      context: row.context.text,
+      icon: row.tile?.icon,
+      shortcut: row.shortcut,
+      command: row.action.type === 'run' ? row.action.command.id : row.action.type,
+    }).toEqual({
+      context: 'Panel',
+      icon: TERMINAL_TOOL.icon,
+      shortcut: undefined,
+      command: 'host.terminal.new',
+    });
   });
 
   it('offers Report a Problem and Report Slowness when the window can open the report window, each for its category and one task after the palette closes', () => {
@@ -1937,7 +2763,10 @@ describe('the commands', () => {
     const w = build({ platform: 'mac', openReport });
     w.store.open({ kind: 'commands' });
     const problem = rowTitled(w, 'Report a Problem…');
-    expect({ context: problem.context.text, command: problem.action.type === 'run' ? problem.action.command.id : problem.action.type }).toEqual({ context: 'Window', command: 'host.report.problem' });
+    expect({
+      context: problem.context.text,
+      command: problem.action.type === 'run' ? problem.action.command.id : problem.action.type,
+    }).toEqual({ context: 'Window', command: 'host.report.problem' });
     expect(w.palette.run({ id: 'host.report.problem' })).toBe(true);
     expect(w.palette.run({ id: 'host.report.slowness' })).toBe(true);
     expect(openReport).not.toHaveBeenCalled();
@@ -1946,17 +2775,31 @@ describe('the commands', () => {
     vi.useRealTimers();
   });
 
-  it('offers Settings with the mock\'s gear when the window can open it', () => {
+  it("offers Settings with the mock's gear when the window can open it", () => {
     const w = build({ platform: 'mac', openSettings: vi.fn() });
     w.open(at('acme', 'widgets'));
     w.store.open({ kind: 'commands' });
     const row = rowTitled(w, 'Settings');
-    expect({ context: row.context.text, icon: row.tile?.icon, kind: row.kind, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({ context: 'Window', icon: 'settings', kind: 'command', command: 'host.settings.open' });
+    expect({
+      context: row.context.text,
+      icon: row.tile?.icon,
+      kind: row.kind,
+      command: row.action.type === 'run' ? row.action.command.id : row.action.type,
+    }).toEqual({
+      context: 'Window',
+      icon: 'settings',
+      kind: 'command',
+      command: 'host.settings.open',
+    });
   });
 
   it('finds the screen reader switch by the words a person would type for it, and offers it whichever platform: the chords are not its own', () => {
     for (const platform of ['mac', 'other'] as const) {
-      const w = build({ platform, panel: createPanelStore(), terminalScreenReader: { toggle: () => true, say: vi.fn() } });
+      const w = build({
+        platform,
+        panel: createPanelStore(),
+        terminalScreenReader: { toggle: () => true, say: vi.fn() },
+      });
       w.open(at('acme', 'widgets'));
       w.store.open();
       for (const query of ['screen reader', 'reader mode', 'terminal toggle']) {
@@ -1989,11 +2832,17 @@ describe('running a command', () => {
     expect(w.tabs.getSnapshot().active).toBe(last);
 
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, 'Next tab').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Next tab').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(w.tabs.getSnapshot().active).toBe(first);
 
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, 'Previous tab').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Previous tab').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(w.tabs.getSnapshot().active).toBe(last);
   });
 
@@ -2031,7 +2880,13 @@ describe('running a command', () => {
 
   it('refuses a command it does not know, with a reason', () => {
     const w = build();
-    w.store.registerProvider({ id: 'beta:commands', plugin: 'beta', pluginName: 'Beta', section: 'commands', match: () => [{ id: 'zap', kind: 'command', title: 'Zap', command: { id: 'beta.zap' } }] });
+    w.store.registerProvider({
+      id: 'beta:commands',
+      plugin: 'beta',
+      pluginName: 'Beta',
+      section: 'commands',
+      match: () => [{ id: 'zap', kind: 'command', title: 'Zap', command: { id: 'beta.zap' } }],
+    });
     w.store.open({ kind: 'commands' });
 
     const result = w.store.activate(rowTitled(w, 'Zap').id);
@@ -2056,18 +2911,27 @@ describe('running a command', () => {
     expect(w.store.getSnapshot().open).toBe(true);
   });
 
-  it('refuses with the model\'s own message when the tab model refuses', () => {
-    const w = build({ tabs: (real) => ({ ...real, close: () => ({ status: 'refused', reason: 'missing', message: 'The tab went away.' }) }) });
+  it("refuses with the model's own message when the tab model refuses", () => {
+    const w = build({
+      tabs: (real) => ({
+        ...real,
+        close: () => ({ status: 'refused', reason: 'missing', message: 'The tab went away.' }),
+      }),
+    });
     w.open(at('acme', 'widgets'));
     w.store.open({ kind: 'commands' });
 
-    expect(w.store.activate(rowTitled(w, 'Close tab').id)).toMatchObject({ status: 'ran', outcome: 'refused' });
+    expect(w.store.activate(rowTitled(w, 'Close tab').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'refused',
+    });
     expect(w.store.getSnapshot().notice).toBe('Close tab: The tab went away.');
     expect(stripOf(w)).toEqual(['acme/widgets']);
   });
 
   it('toggles the panel the way the chord does, the focus included: open, and the focus goes into the panel; again, and it goes back to the page', async () => {
-    document.body.innerHTML = '<main id="page" data-shell-region="island" tabindex="-1" data-shell-focus></main><div data-shell-region="panel"><div id="tool" tabindex="0" data-shell-focus></div></div>';
+    document.body.innerHTML =
+      '<main id="page" data-shell-region="island" tabindex="-1" data-shell-focus></main><div data-shell-region="panel"><div id="tool" tabindex="0" data-shell-focus></div></div>';
     const panel = createPanelStore();
     panel.registerTool(TERMINAL_TOOL);
     const w = build({ panel });
@@ -2075,13 +2939,19 @@ describe('running a command', () => {
     expect(panel.getSnapshot().open).toBe(false);
 
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, 'Toggle panel').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Toggle panel').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     await Promise.resolve();
     expect(panel.getSnapshot().open).toBe(true);
     expect(document.activeElement?.id).toBe('tool');
 
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, 'Toggle panel').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Toggle panel').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     await Promise.resolve();
     expect(panel.getSnapshot().open).toBe(false);
     expect(document.activeElement?.id).toBe('page');
@@ -2092,18 +2962,28 @@ describe('running a command', () => {
     const w = build({ platform: 'mac', onCloseWindow });
     w.store.open({ kind: 'commands' });
 
-    expect(w.store.activate(rowTitled(w, 'Close window').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Close window').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(onCloseWindow).toHaveBeenCalledTimes(1);
     expect(w.store.getSnapshot().open).toBe(false);
   });
 
-  it('flips the Terminal\'s screen reader choice once, and says what it came to once, a task later: the palette that ran the command is a modal dialog until then, and a live region that is not in the accessibility tree is not heard', () => {
+  it("flips the Terminal's screen reader choice once, and says what it came to once, a task later: the palette that ran the command is a modal dialog until then, and a live region that is not in the accessibility tree is not heard", () => {
     const toggle = vi.fn(() => true);
     const say = vi.fn();
-    const w = build({ platform: 'mac', panel: createPanelStore(), terminalScreenReader: { toggle, say } });
+    const w = build({
+      platform: 'mac',
+      panel: createPanelStore(),
+      terminalScreenReader: { toggle, say },
+    });
     w.store.open({ kind: 'commands' });
 
-    expect(w.store.activate(rowTitled(w, SCREEN_READER_COMMAND).id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, SCREEN_READER_COMMAND).id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(toggle).toHaveBeenCalledTimes(1);
     expect(w.store.getSnapshot().open).toBe(false);
     expect(say).not.toHaveBeenCalled();
@@ -2116,40 +2996,79 @@ describe('running a command', () => {
 
   it('says off when the choice came to off: what is said is what the choice is now, not what the command was asked', () => {
     const say = vi.fn();
-    const w = build({ platform: 'other', panel: createPanelStore(), terminalScreenReader: { toggle: () => false, say } });
+    const w = build({
+      platform: 'other',
+      panel: createPanelStore(),
+      terminalScreenReader: { toggle: () => false, say },
+    });
     w.store.open({ kind: 'commands' });
 
-    expect(w.store.activate(rowTitled(w, SCREEN_READER_COMMAND).id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, SCREEN_READER_COMMAND).id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     vi.advanceTimersByTime(0);
     expect(say).toHaveBeenCalledTimes(1);
     expect(say).toHaveBeenCalledWith('Terminal screen reader mode off.');
   });
 
   it('offers the extension slots command only where the window has them, says what it will do now, and toggles the overlay once and says what it came to a task later', () => {
-    expect(build({ platform: 'mac' }).palette.run({ id: 'host.extensions.slots' })).toMatchObject({ ok: false });
+    expect(build({ platform: 'mac' }).palette.run({ id: 'host.extensions.slots' })).toMatchObject({
+      ok: false,
+    });
     const overlay = createSlotSwitch();
     const say = vi.fn();
     const w = build({ platform: 'mac', slots: { overlay, say } });
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, 'Show extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Show extension slots').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(overlay.on).toBe(true);
     expect(say).not.toHaveBeenCalled();
     vi.advanceTimersByTime(0);
-    expect(say).toHaveBeenCalledExactlyOnceWith('Extension slots shown. The list of them is at the end of the window.');
+    expect(say).toHaveBeenCalledExactlyOnceWith(
+      'Extension slots shown. The list of them is at the end of the window.',
+    );
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, 'Hide extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, 'Hide extension slots').id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(overlay.on).toBe(false);
   });
 
   describe('Customize layout of the bars', () => {
     /** A bar as the shell is given it, with the one thing the palette asks of it: whether it has something to arrange, and what opens its list. */
     const barOf = (arrangeable: boolean, open: () => void): ChromeBar => ({
-      subscribe: () => () => undefined, ids: () => [], entry: () => undefined, arrangeable: () => arrangeable, activate: () => undefined, hide: () => undefined, failed: () => undefined,
-      arrangement: { subscribe: () => () => undefined, getSnapshot: () => ({ items: [], layout: undefined, unwritable: undefined }), write: () => undefined },
-      customize: { subscribe: () => () => undefined, getSnapshot: () => undefined, open, close: () => undefined },
+      subscribe: () => () => undefined,
+      ids: () => [],
+      entry: () => undefined,
+      arrangeable: () => arrangeable,
+      activate: () => undefined,
+      hide: () => undefined,
+      failed: () => undefined,
+      arrangement: {
+        subscribe: () => () => undefined,
+        getSnapshot: () => ({ items: [], layout: undefined, unwritable: undefined }),
+        write: () => undefined,
+      },
+      customize: {
+        subscribe: () => () => undefined,
+        getSnapshot: () => undefined,
+        open,
+        close: () => undefined,
+      },
     });
-    const bars = (status: ChromeBar, top: ChromeBar): ChromeBindings => ({ statusBar: { bar: status, Items: () => null }, topBar: { bar: top, Items: () => null } });
-    const ids = (w: World) => w.palette.commands().map((command) => command.id).filter((id) => id.endsWith('.customize'));
+    const bars = (status: ChromeBar, top: ChromeBar): ChromeBindings => ({
+      statusBar: { bar: status, Items: () => null },
+      topBar: { bar: top, Items: () => null },
+    });
+    const ids = (w: World) =>
+      w.palette
+        .commands()
+        .map((command) => command.id)
+        .filter((id) => id.endsWith('.customize'));
 
     it('is listed for a bar that has something to arrange once the window has drawn its bars, and for none before and none after they go: it is bindable, and bound to no chord', () => {
       const w = build({ platform: 'mac' });
@@ -2159,7 +3078,12 @@ describe('running a command', () => {
       expect(ids(w)).toEqual(['host.statusBar.customize']);
       w.palette.seat(bars(barOf(true, vi.fn()), barOf(true, vi.fn())));
       expect(ids(w)).toEqual(['host.statusBar.customize', 'host.topBar.customize']);
-      expect(w.palette.commands().filter(({ id }) => id.endsWith('.customize')).map(({ title }) => title)).toEqual(['Status bar: Customize layout', 'Top bar: Customize layout']);
+      expect(
+        w.palette
+          .commands()
+          .filter(({ id }) => id.endsWith('.customize'))
+          .map(({ title }) => title),
+      ).toEqual(['Status bar: Customize layout', 'Top bar: Customize layout']);
 
       w.palette.seat(undefined);
       expect(ids(w)).toEqual([]);
@@ -2172,7 +3096,10 @@ describe('running a command', () => {
       w.palette.seat(bars(barOf(true, status), barOf(true, top)));
       w.store.open({ kind: 'commands' });
 
-      expect(w.store.activate(rowTitled(w, 'Top bar: Customize layout').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.activate(rowTitled(w, 'Top bar: Customize layout').id)).toMatchObject({
+        status: 'ran',
+        outcome: 'done',
+      });
       expect(top).not.toHaveBeenCalled();
       vi.advanceTimersByTime(0);
       expect(top).toHaveBeenCalledOnce();
@@ -2189,14 +3116,17 @@ describe('running a command', () => {
 describe('running a command by its id: what the app menu does', () => {
   const UNKNOWN = { ok: false, reason: 'This command is not available.' };
 
-  it('runs it as a chosen row does, and answers in the command\'s own words when it cannot', () => {
+  it("runs it as a chosen row does, and answers in the command's own words when it cannot", () => {
     const w = build({ panel: createPanelStore() });
     w.open(at('acme', 'widgets'));
     w.open(at('beta', 'items'));
 
     expect(w.palette.run({ id: 'host.tab.close' })).toBe(true);
     expect(stripOf(w)).toEqual(['acme/widgets']);
-    expect(w.palette.run({ id: 'host.tab.next' })).toEqual({ ok: false, reason: 'There is no other tab.' });
+    expect(w.palette.run({ id: 'host.tab.next' })).toEqual({
+      ok: false,
+      reason: 'There is no other tab.',
+    });
   });
 
   it('starts a terminal for host.terminal.new where the window has the Terminal tool, and knows no such command where it has none', async () => {
@@ -2227,8 +3157,11 @@ describe('running a command by its id: what the app menu does', () => {
     expect(build().palette.run({ id: 'host.nope' })).toEqual(UNKNOWN);
   });
 
-  it('runs every command the app menu\'s table names (backend/menus/app_v3.go): the table and the host\'s commands cannot drift apart', () => {
-    const source = readFileSync(path.join(__dirname, '../../../../backend/menus/app_v3.go'), 'utf8');
+  it("runs every command the app menu's table names (backend/menus/app_v3.go): the table and the host's commands cannot drift apart", () => {
+    const source = readFileSync(
+      path.join(__dirname, '../../../../backend/menus/app_v3.go'),
+      'utf8',
+    );
     const ids = [...source.matchAll(/\bid: "([^"]*)"/g)].map((match) => match[1] ?? '');
     const w = build({ panel: createPanelStore(), newTerminal: vi.fn() });
 
@@ -2238,7 +3171,9 @@ describe('running a command by its id: what the app menu does', () => {
       expect(w.palette.run({ id }), id).not.toEqual(UNKNOWN);
     }
 
-    expect(ids.filter((named) => Object.hasOwn(ZOOM_COMMANDS, named))).toEqual(Object.keys(ZOOM_COMMANDS));
+    expect(ids.filter((named) => Object.hasOwn(ZOOM_COMMANDS, named))).toEqual(
+      Object.keys(ZOOM_COMMANDS),
+    );
   });
 });
 
@@ -2251,33 +3186,49 @@ describe('what the palette opens with', () => {
     expect(w.palette.opening()).toEqual({
       current: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } },
       scope: [
-        { kind: 'plugin', id: 'acme', label: 'Acme', plugin: 'acme', noun: 'plugin', icon: 'layers' },
+        {
+          kind: 'plugin',
+          id: 'acme',
+          label: 'Acme',
+          plugin: 'acme',
+          noun: 'plugin',
+          icon: 'layers',
+        },
         { kind: 'scope', id: 'north', label: 'north', plugin: 'acme', noun: 'scope', icon: '' },
       ],
     });
   });
 
-  it('names the plugin as the plugin does and draws it with the glyph of its rail entry, the host\'s own when it gave none', () => {
+  it("names the plugin as the plugin does and draws it with the glyph of its rail entry, the host's own when it gave none", () => {
     const plain = ready('plain', 'Plain plugin', { plugin: { name: 'Plain' }, rail: true });
     const w = build({ entries: [plain] });
     nameConnection(w, routeAt('plain', 'widgets', 'north'), 'north');
     w.open(at('plain', 'widgets', 'north'));
 
-    expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Plain', icon: 'package' }, { kind: 'scope', id: 'north' }]);
+    expect(w.palette.opening().scope).toMatchObject([
+      { kind: 'plugin', label: 'Plain', icon: 'package' },
+      { kind: 'scope', id: 'north' },
+    ]);
   });
 
   it('takes the place and no chips from a tab that has no scope', () => {
     const w = build();
     w.open(at('acme', 'widgets'));
 
-    expect(w.palette.opening()).toEqual({ current: { plugin: 'acme', contribution: 'widgets', params: {} }, scope: [] });
+    expect(w.palette.opening()).toEqual({
+      current: { plugin: 'acme', contribution: 'widgets', params: {} },
+      scope: [],
+    });
   });
 
   it('takes no chips from a tab whose plugin is not ready, though it has a scope: the route is still the one on screen', () => {
     const w = build();
     w.open(at('gamma', HOME_PAGE, 'north'));
 
-    expect(w.palette.opening()).toEqual({ current: { plugin: 'gamma', contribution: HOME_PAGE, params: { connection: 'north' } }, scope: [] });
+    expect(w.palette.opening()).toEqual({
+      current: { plugin: 'gamma', contribution: HOME_PAGE, params: { connection: 'north' } },
+      scope: [],
+    });
   });
 
   it('has nothing to say when no tab is on screen', () => {
@@ -2297,8 +3248,16 @@ describe('what the palette opens with', () => {
     w.store.open(w.palette.opening());
     expect(w.store.getSnapshot().chips.map((chip) => chip.label)).toEqual(['Acme', 'north']);
     // Recent holds the place the user was on before, and not the one they are on.
-    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual(['gadgets', 'widgets']);
-    expect(w.store.getSnapshot().sections.find((section) => section.id === 'recent')?.rows.map((row) => row.title.text)).toEqual(['Widgets']);
+    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual([
+      'gadgets',
+      'widgets',
+    ]);
+    expect(
+      w.store
+        .getSnapshot()
+        .sections.find((section) => section.id === 'recent')
+        ?.rows.map((row) => row.title.text),
+    ).toEqual(['Widgets']);
     stop();
   });
 });
@@ -2308,14 +3267,27 @@ describe('attach', () => {
     const w = build();
     const first = w.open(at('acme', 'widgets'));
     const stop = w.palette.attach();
-    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual(['widgets']);
+    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual([
+      'widgets',
+    ]);
 
     w.open(at('beta', 'items'));
-    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual(['items', 'widgets']);
-    expect(w.store.getSnapshot().recents[0]).toMatchObject({ kind: 'page', title: 'Items', context: 'Beta', icon: 'box' });
+    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual([
+      'items',
+      'widgets',
+    ]);
+    expect(w.store.getSnapshot().recents[0]).toMatchObject({
+      kind: 'page',
+      title: 'Items',
+      context: 'Beta',
+      icon: 'box',
+    });
 
     w.tabs.activate(first);
-    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual(['widgets', 'items']);
+    expect(w.store.getSnapshot().recents.map((recent) => recent.route.contribution)).toEqual([
+      'widgets',
+      'items',
+    ]);
     stop();
   });
 
@@ -2328,7 +3300,9 @@ describe('attach', () => {
     expect(w.store.getSnapshot().recents).toEqual([]);
 
     w.set(ENTRIES);
-    expect(w.store.getSnapshot().recents.map((recent) => [recent.route.contribution, recent.title])).toEqual([['widgets', 'Widgets']]);
+    expect(
+      w.store.getSnapshot().recents.map((recent) => [recent.route.contribution, recent.title]),
+    ).toEqual([['widgets', 'Widgets']]);
     stop();
   });
 
@@ -2460,14 +3434,20 @@ describe('through the palette store', () => {
     // The page of another plugin than the tab on screen: it opens in a tab of its own, a preview.
     w.store.open(w.palette.opening());
     w.store.setQuery('gadgets');
-    expect(w.store.getSnapshot().rows[0]).toMatchObject({ kind: 'page', title: { text: 'Gadgets' } });
+    expect(w.store.getSnapshot().rows[0]).toMatchObject({
+      kind: 'page',
+      title: { text: 'Gadgets' },
+    });
     expect(w.store.activate()).toMatchObject({ status: 'opened' });
     expect(stripOf(w)).toEqual(['acme/widgets', 'beta/items', 'acme/gadgets']);
     expect(w.store.getSnapshot().open).toBe(false);
 
     w.store.open(w.palette.opening());
     w.store.setQuery('close');
-    expect(w.store.getSnapshot().rows[0]).toMatchObject({ kind: 'command', title: { text: 'Close tab' } });
+    expect(w.store.getSnapshot().rows[0]).toMatchObject({
+      kind: 'command',
+      title: { text: 'Close tab' },
+    });
     expect(w.store.activate()).toMatchObject({ status: 'ran', outcome: 'done' });
     expect(stripOf(w)).toEqual(['acme/widgets', 'beta/items']);
     expect(w.store.getSnapshot().open).toBe(false);
@@ -2482,25 +3462,60 @@ describe('through the palette store', () => {
 
     w.store.open(w.palette.opening());
     w.store.setQuery('widgets');
-    expect(w.store.getSnapshot().rows[0]).toMatchObject({ kind: 'tab', title: { text: 'Widgets' } });
+    expect(w.store.getSnapshot().rows[0]).toMatchObject({
+      kind: 'tab',
+      title: { text: 'Widgets' },
+    });
     expect(w.store.activate()).toMatchObject({ status: 'opened' });
     expect(w.tabs.getSnapshot().active).toBe(first);
 
     w.store.open(w.palette.opening());
-    expect(w.store.getSnapshot().sections.find((section) => section.id === 'recent')?.rows.map((row) => row.title.text)).toEqual(['Items']);
+    expect(
+      w.store
+        .getSnapshot()
+        .sections.find((section) => section.id === 'recent')
+        ?.rows.map((row) => row.title.text),
+    ).toEqual(['Items']);
     stop();
   });
 
   describe('an object whose page keeps its tab in the route', () => {
-    const order = { kind: 'custom', scope: 'connection', title: 'Order', icon: 'box', Body: () => null, definition: { kind: 'Order', tile: { icon: 'box', tone: 'blue' }, identity: { name: 'name', facets: ['group'] } } } as const;
+    const order = {
+      kind: 'custom',
+      scope: 'connection',
+      title: 'Order',
+      icon: 'box',
+      Body: () => null,
+      definition: {
+        kind: 'Order',
+        tile: { icon: 'box', tone: 'blue' },
+        identity: { name: 'name', facets: ['group'] },
+      },
+    } as const;
     const SHOP = ready('shop', 'Shop', { pages: { ...acme({}).pages, order } });
-    const part = (name: string, tab?: string, connection = 'north', group = 'g'): Destination => ({ route: { plugin: 'shop', contribution: 'order', params: { connection, group, name, ...(tab === undefined ? {} : { tab }) } } });
-    const recent = (w: World) => rowsOf(w, 'recent').map((row) => [row.title.text, row.route?.params.connection, row.route?.params.tab]);
+    const part = (name: string, tab?: string, connection = 'north', group = 'g'): Destination => ({
+      route: {
+        plugin: 'shop',
+        contribution: 'order',
+        params: { connection, group, name, ...(tab === undefined ? {} : { tab }) },
+      },
+    });
+    const recent = (w: World) =>
+      rowsOf(w, 'recent').map((row) => [
+        row.title.text,
+        row.route?.params.connection,
+        row.route?.params.tab,
+      ]);
 
     it('is one row of Recent, which opens it where it was last, and none while it is on screen', () => {
       const w = build({ entries: [...ENTRIES, SHOP] });
       const stop = w.palette.attach();
-      for (const each of [part('a'), part('b', 'history'), part('a', 'links'), part('a', 'history')]) {
+      for (const each of [
+        part('a'),
+        part('b', 'history'),
+        part('a', 'links'),
+        part('a', 'history'),
+      ]) {
         w.open(each);
       }
 
@@ -2509,14 +3524,22 @@ describe('through the palette store', () => {
       w.store.close();
       w.open(at('beta', 'items'));
       w.store.open(w.palette.opening());
-      expect(recent(w)).toEqual([['a · Order', 'north', 'history'], ['b · Order', 'north', 'history']]);
+      expect(recent(w)).toEqual([
+        ['a · Order', 'north', 'history'],
+        ['b · Order', 'north', 'history'],
+      ]);
       stop();
     });
 
     it('is another row in another connection or group', () => {
       const w = build({ entries: [...ENTRIES, SHOP] });
       const stop = w.palette.attach();
-      for (const each of [part('a'), part('a', 'links', 'south'), part('a', 'links', 'south', 'other'), at('beta', 'items')]) {
+      for (const each of [
+        part('a'),
+        part('a', 'links', 'south'),
+        part('a', 'links', 'south', 'other'),
+        at('beta', 'items'),
+      ]) {
         w.open(each);
       }
 
@@ -2570,7 +3593,11 @@ describe('what the host keeps of the palette as the window changes', () => {
     const gadgets = rowTitled(w, 'Gadgets');
     expect(gadgets.route?.params).toEqual({});
     w.store.activate(gadgets.id, 'background');
-    expect(w.store.getSnapshot().recents.map((recent) => [recent.route.contribution, recent.route.params])).toEqual([
+    expect(
+      w.store
+        .getSnapshot()
+        .recents.map((recent) => [recent.route.contribution, recent.route.params]),
+    ).toEqual([
       ['gadgets', { connection: 'north' }],
       ['widgets', { connection: 'north' }],
     ]);
@@ -2583,7 +3610,11 @@ describe('what the host keeps of the palette as the window changes', () => {
     const first = w.open(at('acme', 'widgets'));
     w.open(at('acme', 'gadgets'));
     w.store.open(w.palette.opening());
-    const recent = () => w.store.getSnapshot().sections.find((section) => section.id === 'recent')?.rows.map((row) => row.route?.contribution);
+    const recent = () =>
+      w.store
+        .getSnapshot()
+        .sections.find((section) => section.id === 'recent')
+        ?.rows.map((row) => row.route?.contribution);
     expect(recent()).toEqual(['widgets']);
     w.tabs.activate(first);
     expect(recent()).toEqual(['gadgets']);
@@ -2594,41 +3625,82 @@ describe('what the host keeps of the palette as the window changes', () => {
 // What the plugins bring to the palette (C1c): the providers each declares, registered when the plugin is ready and taken away, with their pending requests and rows, when it is not. The provider's own behaviour is
 // tested in paletteProviders.test.ts; what is tested here is what the host does with the plugins: when it registers, when it removes, what is asked of whom, how a row opens and how a command runs.
 describe('the providers the plugins bring', () => {
-  const widgetsRow = (id: string, label = id, page = 'widgets'): PaletteRowV1 => ({ id, label, icon: 'box', route: { page, params: {} } });
-  const matching = (rows: readonly PaletteRowV1[], patch: Partial<Omit<PaletteMatchProviderV1, 'kind'>> = {}): PaletteMatchProviderV1 => ({ kind: 'match', section: 'Things', match: () => rows, ...patch });
-  const searching = (answer: (query: string, signal: AbortSignal) => Promise<readonly PaletteRowV1[]>, patch: Partial<Omit<PaletteSearchProviderV1, 'kind'>> = {}): PaletteSearchProviderV1 => ({
+  const widgetsRow = (id: string, label = id, page = 'widgets'): PaletteRowV1 => ({
+    id,
+    label,
+    icon: 'box',
+    route: { page, params: {} },
+  });
+  const matching = (
+    rows: readonly PaletteRowV1[],
+    patch: Partial<Omit<PaletteMatchProviderV1, 'kind'>> = {},
+  ): PaletteMatchProviderV1 => ({ kind: 'match', section: 'Things', match: () => rows, ...patch });
+  const searching = (
+    answer: (query: string, signal: AbortSignal) => Promise<readonly PaletteRowV1[]>,
+    patch: Partial<Omit<PaletteSearchProviderV1, 'kind'>> = {},
+  ): PaletteSearchProviderV1 => ({
     kind: 'search',
     section: 'Lookups',
     search: async (query, _scope, signal) => answer(query, signal),
     ...patch,
   });
   /** A plugin that is ready with `palette`. */
-  const bringing = (id: string, name: string, palette: PaletteV1 | undefined, patch: Parameters<typeof acme>[0] = {}): PluginEntry => ready(id, name, { plugin: { name }, palette, ...patch });
+  const bringing = (
+    id: string,
+    name: string,
+    palette: PaletteV1 | undefined,
+    patch: Parameters<typeof acme>[0] = {},
+  ): PluginEntry => ready(id, name, { plugin: { name }, palette, ...patch });
 
-  const sectionOf = (w: World, id: string) => w.store.getSnapshot().sections.find((candidate) => candidate.id === id);
+  const sectionOf = (w: World, id: string) =>
+    w.store.getSnapshot().sections.find((candidate) => candidate.id === id);
   /** The sections plugins bring: the model names each `<plugin>:<section>`, and its own sections have no colon. */
-  const idsOf = (w: World): string[] => w.store.getSnapshot().sections.map((candidate) => candidate.id).filter((id) => id.includes(':'));
+  const idsOf = (w: World): string[] =>
+    w.store
+      .getSnapshot()
+      .sections.map((candidate) => candidate.id)
+      .filter((id) => id.includes(':'));
 
   describe('when they are registered', () => {
-    it('are the providers of every plugin that is ready and has a palette, in a section of its own after the host\'s, headed by the plugin\'s name; a plugin that is loading, failed or brings none has none', () => {
-      const w = build({ entries: [GAMMA, DELTA, bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one')]) } }), BETA, bringing('east', 'East', { providers: { things: matching([widgetsRow('e1', 'east one')], { section: 'Items' }) } })] });
+    it("are the providers of every plugin that is ready and has a palette, in a section of its own after the host's, headed by the plugin's name; a plugin that is loading, failed or brings none has none", () => {
+      const w = build({
+        entries: [
+          GAMMA,
+          DELTA,
+          bringing('west', 'West', {
+            providers: { things: matching([widgetsRow('w1', 'west one')]) },
+          }),
+          BETA,
+          bringing('east', 'East', {
+            providers: { things: matching([widgetsRow('e1', 'east one')], { section: 'Items' }) },
+          }),
+        ],
+      });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
 
       // The sections of plugins that match equally keep the rail's order (East before West: the rail orders by name), whatever order the plugins were listed in.
       expect(idsOf(w)).toEqual(['east:things', 'west:things']);
-      expect(w.store.getSnapshot().sections.map((section) => [section.title, section.rows.map((row) => row.title.text)])).toEqual([
+      expect(
+        w.store
+          .getSnapshot()
+          .sections.map((section) => [section.title, section.rows.map((row) => row.title.text)]),
+      ).toEqual([
         ['East · Items', ['east one']],
         ['West · Things', ['west one']],
       ]);
       stop();
     });
 
-    it('keeps the sections of plugins that match equally in the rail\'s order, whichever of them turned ready first: what Enter opens does not depend on which plugin loaded first', () => {
+    it("keeps the sections of plugins that match equally in the rail's order, whichever of them turned ready first: what Enter opens does not depend on which plugin loaded first", () => {
       const loading = (id: string, name: string): PluginEntry => ({ id, name, phase: 'loading' });
-      const west = bringing('west', 'West', { providers: { things: matching([widgetsRow('same-w', 'same one')]) } });
-      const east = bringing('east', 'East', { providers: { things: matching([widgetsRow('same-e', 'same one')]) } });
+      const west = bringing('west', 'West', {
+        providers: { things: matching([widgetsRow('same-w', 'same one')]) },
+      });
+      const east = bringing('east', 'East', {
+        providers: { things: matching([widgetsRow('same-e', 'same one')]) },
+      });
       const w = build({ entries: [loading('west', 'West'), loading('east', 'East')] });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -2640,8 +3712,12 @@ describe('the providers the plugins bring', () => {
       expect(idsOf(w)).toEqual(['west:things']);
       w.set([west, east]);
       expect(idsOf(w)).toEqual(['east:things', 'west:things']);
-      expect(w.store.getSnapshot().rows[w.store.getSnapshot().activeIndex]?.title.text).toBe('same one');
-      expect(w.store.getSnapshot().rows[w.store.getSnapshot().activeIndex]?.id).toContain('east:things');
+      expect(w.store.getSnapshot().rows[w.store.getSnapshot().activeIndex]?.title.text).toBe(
+        'same one',
+      );
+      expect(w.store.getSnapshot().rows[w.store.getSnapshot().activeIndex]?.id).toContain(
+        'east:things',
+      );
 
       // The other way round, from the start.
       w.set([loading('west', 'West'), loading('east', 'East')]);
@@ -2653,8 +3729,15 @@ describe('the providers the plugins bring', () => {
     });
 
     it('leaves the order of the others as it was when a plugin leaves, and puts a plugin that reloads back where the rail has it', () => {
-      const make = (id: string, name: string): PluginEntry => bringing(id, name, { providers: { things: matching([widgetsRow(`same-${id}`, 'same one')]) } });
-      const [north, east, west] = [make('north', 'North'), make('east', 'East'), make('west', 'West')];
+      const make = (id: string, name: string): PluginEntry =>
+        bringing(id, name, {
+          providers: { things: matching([widgetsRow(`same-${id}`, 'same one')]) },
+        });
+      const [north, east, west] = [
+        make('north', 'North'),
+        make('east', 'East'),
+        make('west', 'West'),
+      ];
       const w = build({ entries: [west, north, east] });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -2668,8 +3751,14 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('registers nothing until the palette is attached: a palette nobody attached lists the host\'s sources and no plugin\'s', () => {
-      const w = build({ entries: [bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one')]) } })] });
+    it("registers nothing until the palette is attached: a palette nobody attached lists the host's sources and no plugin's", () => {
+      const w = build({
+        entries: [
+          bringing('west', 'West', {
+            providers: { things: matching([widgetsRow('w1', 'west one')]) },
+          }),
+        ],
+      });
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
 
@@ -2689,24 +3778,45 @@ describe('the providers the plugins bring', () => {
       await vi.advanceTimersByTimeAsync(10);
 
       expect(lookup).toHaveBeenCalledTimes(1);
-      expect(sectionOf(w, 'west:lookups')?.rows.map((row) => row.title.text)).toEqual(['lookup one']);
+      expect(sectionOf(w, 'west:lookups')?.rows.map((row) => row.title.text)).toEqual([
+        'lookup one',
+      ]);
       stop();
     });
 
-    it('refuses to register the providers of a plugin that is called host: that is the name of the palette\'s own sources, which are asked whatever the palette is narrowed to', () => {
+    it("refuses to register the providers of a plugin that is called host: that is the name of the palette's own sources, which are asked whatever the palette is narrowed to", () => {
       const problems: Array<{ provider: string; message: string }> = [];
-      const w = build({ entries: [bringing('host', 'Host', { providers: { things: matching([widgetsRow('h1', 'host one')]) } })], report: (problem) => problems.push(problem) });
+      const w = build({
+        entries: [
+          bringing('host', 'Host', {
+            providers: { things: matching([widgetsRow('h1', 'host one')]) },
+          }),
+        ],
+        report: (problem) => problems.push(problem),
+      });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
 
       expect(idsOf(w)).toEqual([]);
-      expect(problems).toEqual([{ provider: 'host:things', message: 'the plugin\'s id is "host", which names the palette\'s own sources: its providers are not registered' }]);
+      expect(problems).toEqual([
+        {
+          provider: 'host:things',
+          message:
+            'the plugin\'s id is "host", which names the palette\'s own sources: its providers are not registered',
+        },
+      ]);
       stop();
     });
 
     it('is attached twice at once and undone one at a time: the providers stay until the last is undone, and none outlives it', () => {
-      const w = build({ entries: [bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one')]) } })] });
+      const w = build({
+        entries: [
+          bringing('west', 'West', {
+            providers: { things: matching([widgetsRow('w1', 'west one')]) },
+          }),
+        ],
+      });
       const one = w.palette.attach();
       const two = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -2732,7 +3842,11 @@ describe('the providers the plugins bring', () => {
 
   describe('when they are removed', () => {
     const slow = () => {
-      const state = { asked: 0, signal: undefined as AbortSignal | undefined, release: (_rows: readonly PaletteRowV1[]): void => undefined };
+      const state = {
+        asked: 0,
+        signal: undefined as AbortSignal | undefined,
+        release: (_rows: readonly PaletteRowV1[]): void => undefined,
+      };
       const provider = searching(async (_query, signal) => {
         state.asked += 1;
         state.signal = signal;
@@ -2744,41 +3858,63 @@ describe('the providers the plugins bring', () => {
     };
 
     it.each([
-      ['turns into a plugin that is loading again (an upgrade, a retry)', (entry: PluginEntry): PluginEntry => ({ id: entry.id, name: entry.name, phase: 'loading' })],
-      ['fails', (entry: PluginEntry): PluginEntry => ({ id: entry.id, name: entry.name, phase: 'failed', failure: { kind: 'broken', message: 'The plugin\'s interface could not be loaded.' } })],
-    ])('takes a plugin\'s providers, its rows and its pending request away together, in the change in which it %s; the host\'s rows and the other plugins\' stay', async (_name, leave) => {
-      const { state, provider } = slow();
-      const west = bringing('west', 'West', { providers: { lookups: provider, things: matching([widgetsRow('w1', 'west one')]) } });
-      const east = bringing('east', 'East', { providers: { things: matching([widgetsRow('e1', 'east one')]) } });
-      const w = build({ entries: [west, east] });
-      const stop = w.palette.attach();
-      w.store.open({ kind: 'goto' });
-      w.store.setQuery('one');
-      await vi.advanceTimersByTimeAsync(200);
-      expect(state.asked).toBe(1);
-      expect(idsOf(w)).toEqual(['east:things', 'west:things']);
-      expect(w.store.getSnapshot().searching).toBe(true);
-      const changes: number[] = [];
-      w.store.subscribe(() => changes.push(w.store.getSnapshot().sections.length));
+      [
+        'turns into a plugin that is loading again (an upgrade, a retry)',
+        (entry: PluginEntry): PluginEntry => ({ id: entry.id, name: entry.name, phase: 'loading' }),
+      ],
+      [
+        'fails',
+        (entry: PluginEntry): PluginEntry => ({
+          id: entry.id,
+          name: entry.name,
+          phase: 'failed',
+          failure: { kind: 'broken', message: "The plugin's interface could not be loaded." },
+        }),
+      ],
+    ])(
+      "takes a plugin's providers, its rows and its pending request away together, in the change in which it %s; the host's rows and the other plugins' stay",
+      async (_name, leave) => {
+        const { state, provider } = slow();
+        const west = bringing('west', 'West', {
+          providers: { lookups: provider, things: matching([widgetsRow('w1', 'west one')]) },
+        });
+        const east = bringing('east', 'East', {
+          providers: { things: matching([widgetsRow('e1', 'east one')]) },
+        });
+        const w = build({ entries: [west, east] });
+        const stop = w.palette.attach();
+        w.store.open({ kind: 'goto' });
+        w.store.setQuery('one');
+        await vi.advanceTimersByTimeAsync(200);
+        expect(state.asked).toBe(1);
+        expect(idsOf(w)).toEqual(['east:things', 'west:things']);
+        expect(w.store.getSnapshot().searching).toBe(true);
+        const changes: number[] = [];
+        w.store.subscribe(() => changes.push(w.store.getSnapshot().sections.length));
 
-      w.set([leave(west), east]);
+        w.set([leave(west), east]);
 
-      expect(state.signal?.aborted).toBe(true);
-      expect(idsOf(w)).toEqual(['east:things']);
-      expect(w.store.getSnapshot().searching).toBe(false);
-      expect(w.store.getSnapshot().sources.map((source) => source.id)).not.toContain('west:lookups');
-      // One change, not one for each thing it took: the plugin is gone from the list in the very notification that said it left.
-      expect(changes).toEqual([1]);
-      // Its answer, if it comes, is not shown, and the plugin is asked nothing again.
-      state.release([widgetsRow('late')]);
-      await vi.advanceTimersByTimeAsync(400);
-      expect(idsOf(w)).toEqual(['east:things']);
-      expect(state.asked).toBe(1);
-      stop();
-    });
+        expect(state.signal?.aborted).toBe(true);
+        expect(idsOf(w)).toEqual(['east:things']);
+        expect(w.store.getSnapshot().searching).toBe(false);
+        expect(w.store.getSnapshot().sources.map((source) => source.id)).not.toContain(
+          'west:lookups',
+        );
+        // One change, not one for each thing it took: the plugin is gone from the list in the very notification that said it left.
+        expect(changes).toEqual([1]);
+        // Its answer, if it comes, is not shown, and the plugin is asked nothing again.
+        state.release([widgetsRow('late')]);
+        await vi.advanceTimersByTimeAsync(400);
+        expect(idsOf(w)).toEqual(['east:things']);
+        expect(state.asked).toBe(1);
+        stop();
+      },
+    );
 
     it('takes a plugin away that is no longer in the list of plugins at all', async () => {
-      const west = bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one')]) } });
+      const west = bringing('west', 'West', {
+        providers: { things: matching([widgetsRow('w1', 'west one')]) },
+      });
       const w = build({ entries: [west, BETA] });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -2792,7 +3928,9 @@ describe('the providers the plugins bring', () => {
     });
 
     it('takes the chips that narrowed the search to a plugin away with it: the palette goes back to searching everywhere', async () => {
-      const west = bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one')]) } });
+      const west = bringing('west', 'West', {
+        providers: { things: matching([widgetsRow('w1', 'west one')]) },
+      });
       const w = build({ entries: [west, BETA] });
       const stop = w.palette.attach();
       nameConnection(w, routeAt('west', 'widgets', 'north'), 'north');
@@ -2809,8 +3947,12 @@ describe('the providers the plugins bring', () => {
 
     it('asks a plugin whose contribution was replaced (a reload) for its new providers only: the old ones go with their rows and their request', async () => {
       const { state, provider } = slow();
-      const before = bringing('west', 'West', { providers: { lookups: provider, things: matching([widgetsRow('w1', 'west one')]) } });
-      const after = bringing('west', 'West', { providers: { things: matching([widgetsRow('w2', 'west two one')]) } });
+      const before = bringing('west', 'West', {
+        providers: { lookups: provider, things: matching([widgetsRow('w1', 'west one')]) },
+      });
+      const after = bringing('west', 'West', {
+        providers: { things: matching([widgetsRow('w2', 'west two one')]) },
+      });
       const w = build({ entries: [before] });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -2821,11 +3963,15 @@ describe('the providers the plugins bring', () => {
       await vi.advanceTimersByTimeAsync(400);
 
       expect(state.signal?.aborted).toBe(true);
-      expect(w.store.getSnapshot().sections.map((section) => [section.id, section.rows.map((row) => row.title.text)])).toEqual([['west:things', ['west two one']]]);
+      expect(
+        w.store
+          .getSnapshot()
+          .sections.map((section) => [section.id, section.rows.map((row) => row.title.text)]),
+      ).toEqual([['west:things', ['west two one']]]);
       stop();
     });
 
-    it('leaves a plugin\'s providers as they are when something else changes: the same registration, not asked again', async () => {
+    it("leaves a plugin's providers as they are when something else changes: the same registration, not asked again", async () => {
       const match = vi.fn(() => [widgetsRow('w1', 'west one')]);
       const west = bringing('west', 'West', { providers: { things: matching([], { match }) } });
       const w = build({ entries: [west, BETA] });
@@ -2840,9 +3986,15 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('takes every plugin\'s providers away when it is undone, with the pending requests and the rows: nothing of the plugins outlives the subscriptions', async () => {
+    it("takes every plugin's providers away when it is undone, with the pending requests and the rows: nothing of the plugins outlives the subscriptions", async () => {
       const { state, provider } = slow();
-      const w = build({ entries: [bringing('west', 'West', { providers: { lookups: provider, things: matching([widgetsRow('w1', 'west one')]) } })] });
+      const w = build({
+        entries: [
+          bringing('west', 'West', {
+            providers: { lookups: provider, things: matching([widgetsRow('w1', 'west one')]) },
+          }),
+        ],
+      });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
@@ -2861,11 +4013,14 @@ describe('the providers the plugins bring', () => {
   });
 
   describe('what is asked of whom', () => {
-    it('asks only the providers of the plugin the palette is narrowed to, and the host\'s: another plugin\'s providers are not called', () => {
+    it("asks only the providers of the plugin the palette is narrowed to, and the host's: another plugin's providers are not called", () => {
       const westMatch = vi.fn(() => [widgetsRow('w1', 'west one')]);
       const eastMatch = vi.fn(() => [widgetsRow('e1', 'east one')]);
       const w = build({
-        entries: [bringing('west', 'West', { providers: { things: matching([], { match: westMatch }) } }), bringing('east', 'East', { providers: { things: matching([], { match: eastMatch }) } })],
+        entries: [
+          bringing('west', 'West', { providers: { things: matching([], { match: westMatch }) } }),
+          bringing('east', 'East', { providers: { things: matching([], { match: eastMatch }) } }),
+        ],
       });
       const stop = w.palette.attach();
       w.open(at('west', 'widgets', 'north'));
@@ -2878,9 +4033,20 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('honours a provider\'s own scope test: a provider that has nothing to say in this scope is not asked', () => {
+    it("honours a provider's own scope test: a provider that has nothing to say in this scope is not asked", () => {
       const match = vi.fn(() => [widgetsRow('w1', 'west one')]);
-      const w = build({ entries: [bringing('west', 'West', { providers: { things: matching([], { match, supports: (scope: { readonly plugin: string | null }) => scope.plugin === 'west' }) } })] });
+      const w = build({
+        entries: [
+          bringing('west', 'West', {
+            providers: {
+              things: matching([], {
+                match,
+                supports: (scope: { readonly plugin: string | null }) => scope.plugin === 'west',
+              }),
+            },
+          }),
+        ],
+      });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
@@ -2902,15 +4068,20 @@ describe('the providers the plugins bring', () => {
     function setup() {
       const w = build({
         entries: [
-          bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one', 'gadgets')]) } }),
-          bringing('east', 'East', { providers: { things: matching([widgetsRow('e1', 'east one', 'gadgets')]) } }),
+          bringing('west', 'West', {
+            providers: { things: matching([widgetsRow('w1', 'west one', 'gadgets')]) },
+          }),
+          bringing('east', 'East', {
+            providers: { things: matching([widgetsRow('e1', 'east one', 'gadgets')]) },
+          }),
         ],
       });
       const stop = w.palette.attach();
       w.open(at('west', 'widgets', 'north'));
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
-      const row = (plugin: string) => w.store.getSnapshot().rows.find((candidate) => candidate.plugin === plugin);
+      const row = (plugin: string) =>
+        w.store.getSnapshot().rows.find((candidate) => candidate.plugin === plugin);
       return { w, row, stop };
     }
 
@@ -2922,7 +4093,9 @@ describe('the providers the plugins bring', () => {
 
       expect(w.tabs.getSnapshot().order).toEqual(before);
       expect(stripOf(w)).toEqual(['west/gadgets']);
-      expect(w.tabs.getSnapshot().tabs[before[0] ?? '']?.location.route).toEqual(routeAt('west', 'gadgets', 'north'));
+      expect(w.tabs.getSnapshot().tabs[before[0] ?? '']?.location.route).toEqual(
+        routeAt('west', 'gadgets', 'north'),
+      );
       expect(w.store.getSnapshot().open).toBe(false);
       stop();
     });
@@ -2972,16 +4145,43 @@ describe('the providers the plugins bring', () => {
 
       w.store.activate(row('east')?.id);
 
-      expect(w.store.getSnapshot().recents.map((recent) => [recent.route.plugin, recent.route.contribution])).toEqual([['east', 'gadgets'], ['west', 'widgets']]);
+      expect(
+        w.store
+          .getSnapshot()
+          .recents.map((recent) => [recent.route.plugin, recent.route.contribution]),
+      ).toEqual([
+        ['east', 'gadgets'],
+        ['west', 'widgets'],
+      ]);
       stop();
     });
   });
 
   describe('running a command a row names', () => {
-    const commandRow = (id: string, label: string, command: string, arg?: PaletteJsonV1): PaletteRowV1 => ({ id, label, icon: 'refresh', command: { id: command, ...(arg === undefined ? {} : { arg }) } });
+    const commandRow = (
+      id: string,
+      label: string,
+      command: string,
+      arg?: PaletteJsonV1,
+    ): PaletteRowV1 => ({
+      id,
+      label,
+      icon: 'refresh',
+      command: { id: command, ...(arg === undefined ? {} : { arg }) },
+    });
 
-    function setup(run: PaletteCommandV1['run'], over: { readonly panelHosts?: (plugin: string) => PanelHostV1 } = {}) {
-      const west = bringing('west', 'West', { providers: { things: matching([commandRow('c1', 'Reset west', 'reset', { all: true })], { filter: 'commands' }) }, commands: { reset: { run } } });
+    function setup(
+      run: PaletteCommandV1['run'],
+      over: { readonly panelHosts?: (plugin: string) => PanelHostV1 } = {},
+    ) {
+      const west = bringing('west', 'West', {
+        providers: {
+          things: matching([commandRow('c1', 'Reset west', 'reset', { all: true })], {
+            filter: 'commands',
+          }),
+        },
+        commands: { reset: { run } },
+      });
       const w = build({ entries: [west], ...over });
       const stop = w.palette.attach();
       w.open(at('west', 'widgets', 'north'));
@@ -2990,14 +4190,19 @@ describe('the providers the plugins bring', () => {
       return { w, west, stop };
     }
 
-    it('runs the plugin\'s own function with the argument the row carried, and what the plugin may use of the host, and closes the palette: a command ignores the modifiers', () => {
+    it("runs the plugin's own function with the argument the row carried, and what the plugin may use of the host, and closes the palette: a command ignores the modifiers", () => {
       const run = vi.fn<PaletteCommandV1['run']>(() => undefined);
       const panel: PanelHostV1 = { logs: { open: vi.fn() } };
-      const { w, stop } = setup(run, { panelHosts: (plugin) => (plugin === 'west' ? panel : { logs: { open: vi.fn() } }) });
+      const { w, stop } = setup(run, {
+        panelHosts: (plugin) => (plugin === 'west' ? panel : { logs: { open: vi.fn() } }),
+      });
       const row = w.store.getSnapshot().rows[0];
       expect(row).toMatchObject({ kind: 'command', title: { text: 'Reset west' } });
 
-      expect(w.store.activate(row?.id, { metaKey: true, shiftKey: true })).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.activate(row?.id, { metaKey: true, shiftKey: true })).toMatchObject({
+        status: 'ran',
+        outcome: 'done',
+      });
 
       expect(run).toHaveBeenCalledWith({ all: true }, { plugin: 'west', panel });
       expect(w.store.getSnapshot().open).toBe(false);
@@ -3005,7 +4210,7 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('keeps the palette open and says why when the command refuses, in the plugin\'s sentence', () => {
+    it("keeps the palette open and says why when the command refuses, in the plugin's sentence", () => {
       const { w, stop } = setup(() => ({ ok: false, reason: 'Nothing is selected.' }));
 
       expect(w.store.activate()).toMatchObject({ status: 'ran', outcome: 'refused' });
@@ -3014,7 +4219,7 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('says the command failed, in the host\'s words, when it throws, and keeps the plugin\'s own in the console', () => {
+    it("says the command failed, in the host's words, when it throws, and keeps the plugin's own in the console", () => {
       const boom = new Error('private detail');
       const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const { w, stop } = setup(() => {
@@ -3033,7 +4238,8 @@ describe('the providers the plugins bring', () => {
       const { w, west, stop } = setup(run);
       const row = w.store.getSnapshot().rows[0];
       // The plugin changes its own registry; the list on screen is the one it was before.
-      const commands = (west as Extract<PluginEntry, { phase: 'ready' }>).contribution.palette?.commands as Record<string, PaletteCommandV1>;
+      const commands = (west as Extract<PluginEntry, { phase: 'ready' }>).contribution.palette
+        ?.commands as Record<string, PaletteCommandV1>;
       Reflect.deleteProperty(commands, 'reset');
 
       expect(w.store.activate(row?.id)).toMatchObject({ status: 'ran', outcome: 'refused' });
@@ -3042,16 +4248,29 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('does not offer a row whose command the plugin does not have: it is left out at the plugin\'s answer, with a problem, and no other row is lost', () => {
+    it("does not offer a row whose command the plugin does not have: it is left out at the plugin's answer, with a problem, and no other row is lost", () => {
       const problems: Array<{ provider: string; message: string }> = [];
-      const west = bringing('west', 'West', { providers: { things: matching([commandRow('c1', 'Reset west', 'launch'), widgetsRow('w1', 'west one')], { filter: 'commands' }) }, commands: { reset: { run: () => undefined } } });
+      const west = bringing('west', 'West', {
+        providers: {
+          things: matching(
+            [commandRow('c1', 'Reset west', 'launch'), widgetsRow('w1', 'west one')],
+            { filter: 'commands' },
+          ),
+        },
+        commands: { reset: { run: () => undefined } },
+      });
       const w = build({ entries: [west], report: (problem) => problems.push(problem) });
       const stop = w.palette.attach();
       w.store.open({ kind: 'commands' });
       w.store.setQuery('west');
 
       expect(titlesOf(w, 'west:things')).toEqual(['west one']);
-      expect(problems).toEqual([{ provider: 'west:things', message: 'row "c1": command.id "launch" is not one of the plugin\'s commands' }]);
+      expect(problems).toEqual([
+        {
+          provider: 'west:things',
+          message: 'row "c1": command.id "launch" is not one of the plugin\'s commands',
+        },
+      ]);
       stop();
     });
   });
@@ -3061,12 +4280,18 @@ describe('the providers the plugins bring', () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const west = bringing('west', 'West', {
         providers: {
-          broken: matching([], { section: 'Broken', match: () => {
-            throw new Error('connect ECONNREFUSED'); 
-          } }),
-          rejected: searching(async () => {
-            throw new Error('403'); 
-          }, { section: 'Rejected' }),
+          broken: matching([], {
+            section: 'Broken',
+            match: () => {
+              throw new Error('connect ECONNREFUSED');
+            },
+          }),
+          rejected: searching(
+            async () => {
+              throw new Error('403');
+            },
+            { section: 'Rejected' },
+          ),
           fine: matching([widgetsRow('w1', 'west one')], { section: 'Fine' }),
         },
       });
@@ -3076,7 +4301,10 @@ describe('the providers the plugins bring', () => {
       w.store.setQuery('one');
       await vi.advanceTimersByTimeAsync(200);
 
-      expect(w.store.getSnapshot().runs.map((run) => [run.label, run.retry])).toEqual([['Broken: Unavailable', true], ['Rejected: Unavailable', true]]);
+      expect(w.store.getSnapshot().runs.map((run) => [run.label, run.retry])).toEqual([
+        ['Broken: Unavailable', true],
+        ['Rejected: Unavailable', true],
+      ]);
       expect(titlesOf(w, 'west:fine')).toEqual(['west one']);
       expect(JSON.stringify(w.store.getSnapshot())).not.toMatch(/ECONNREFUSED|403/);
       expect(error).toHaveBeenCalled();
@@ -3084,7 +4312,12 @@ describe('the providers the plugins bring', () => {
     });
 
     it('says a provider that never answers has failed five seconds after it was asked, and the other providers have answered meanwhile', async () => {
-      const west = bringing('west', 'West', { providers: { lookups: searching(async () => new Promise<never>(() => undefined)), fine: matching([widgetsRow('w1', 'west one')], { section: 'Fine' }) } });
+      const west = bringing('west', 'West', {
+        providers: {
+          lookups: searching(async () => new Promise<never>(() => undefined)),
+          fine: matching([widgetsRow('w1', 'west one')], { section: 'Fine' }),
+        },
+      });
       const w = build({ entries: [west] });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
@@ -3094,17 +4327,31 @@ describe('the providers the plugins bring', () => {
       expect(w.store.getSnapshot().runs).toEqual([]);
       await vi.advanceTimersByTimeAsync(2);
 
-      expect(w.store.getSnapshot().runs.map((run) => [run.label, run.message])).toEqual([['Lookups: Timed out', 'Lookups didn\'t answer in 5 seconds.']]);
+      expect(w.store.getSnapshot().runs.map((run) => [run.label, run.message])).toEqual([
+        ['Lookups: Timed out', "Lookups didn't answer in 5 seconds."],
+      ]);
       expect(titlesOf(w, 'west:fine')).toEqual(['west one']);
       stop();
     });
   });
 
   describe('what it tells of the rows it left out', () => {
-    it('tells the problem to the host\'s report once, with the provider\'s id, and shows the rows that are valid', () => {
+    it("tells the problem to the host's report once, with the provider's id, and shows the rows that are valid", () => {
       const problems: Array<{ provider: string; message: string }> = [];
-      const bad = { id: 'b', label: 'bad one', icon: 'no-such-glyph', route: { page: 'widgets', params: {} } } as unknown as PaletteRowV1;
-      const w = build({ entries: [bringing('west', 'West', { providers: { things: matching([widgetsRow('w1', 'west one'), bad]) } })], report: (problem) => problems.push(problem) });
+      const bad = {
+        id: 'b',
+        label: 'bad one',
+        icon: 'no-such-glyph',
+        route: { page: 'widgets', params: {} },
+      } as unknown as PaletteRowV1;
+      const w = build({
+        entries: [
+          bringing('west', 'West', {
+            providers: { things: matching([widgetsRow('w1', 'west one'), bad]) },
+          }),
+        ],
+        report: (problem) => problems.push(problem),
+      });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
       w.store.setQuery('one');
@@ -3112,20 +4359,29 @@ describe('the providers the plugins bring', () => {
       w.store.setQuery('one');
 
       expect(titlesOf(w, 'west:things')).toEqual(['west one']);
-      expect(problems).toEqual([{ provider: 'west:things', message: 'row "b": the glyph "no-such-glyph" is not one the kit has' }]);
+      expect(problems).toEqual([
+        {
+          provider: 'west:things',
+          message: 'row "b": the glyph "no-such-glyph" is not one the kit has',
+        },
+      ]);
       stop();
     });
 
     it('says it to the console when the host was given no report of its own', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const bad = { id: 'b', label: 'bad one', icon: 'box' } as unknown as PaletteRowV1;
-      const w = build({ entries: [bringing('west', 'West', { providers: { things: matching([bad]) } })] });
+      const w = build({
+        entries: [bringing('west', 'West', { providers: { things: matching([bad]) } })],
+      });
       const stop = w.palette.attach();
       w.store.open({ kind: 'goto' });
       w.store.setQuery('bad');
 
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toBe('[palette] west:things: row "b": it opens neither a route nor a command');
+      expect(String(warn.mock.calls[0]?.[0])).toBe(
+        '[palette] west:things: row "b": it opens neither a route nor a command',
+      );
       stop();
     });
   });
@@ -3134,7 +4390,9 @@ describe('the providers the plugins bring', () => {
     it('does no provider work at all: no provider is called, no request is made and no timer is held, however often the plugins change, a plugin leaves or one arrives', async () => {
       const match = vi.fn(() => [widgetsRow('w1', 'west one')]);
       const lookup = vi.fn(async () => [widgetsRow('l1', 'lookup one')]);
-      const west = bringing('west', 'West', { providers: { things: matching([], { match }), lookups: searching(lookup) } });
+      const west = bringing('west', 'West', {
+        providers: { things: matching([], { match }), lookups: searching(lookup) },
+      });
       const w = build({ entries: [west] });
       const stop = w.palette.attach();
       w.set([west, BETA]);
@@ -3166,7 +4424,7 @@ describe('the providers the plugins bring', () => {
 
 // The Terminal's pane commands (#697 step 6): a terminal takes Tab and every Control chord, F6 leaves it, and a Mac browser keeps Command Option and the arrows, so the palette (F6, then Command K) is the way to the next and the previous
 // pane, to a sash and to equal panes on every platform. They are offered with the Terminal tool, and unavailable while it shows one terminal.
-describe('the Terminal\'s pane commands', () => {
+describe("the Terminal's pane commands", () => {
   const FOCUS_NEXT = 'Terminal: Focus Next Pane';
   const FOCUS_PREVIOUS = 'Terminal: Focus Previous Pane';
   const RESIZE = 'Terminal: Resize Pane…';
@@ -3177,7 +4435,11 @@ describe('the Terminal\'s pane commands', () => {
     panel.registerTool(TERMINAL_TOOL);
     panel.openSession({ tool: TERMINAL_TOOL_ID, plugin: 'host', title: 'zsh', state: 'running' });
     for (let i = 2; i <= count; i += 1) {
-      panel.splitPane(TERMINAL_TOOL_ID, { plugin: 'host', title: `zsh ${String(i)}`, state: 'running' }, { extent: 1000 });
+      panel.splitPane(
+        TERMINAL_TOOL_ID,
+        { plugin: 'host', title: `zsh ${String(i)}`, state: 'running' },
+        { extent: 1000 },
+      );
     }
 
     const w = build({ platform: 'mac', panel, terminalPanes: true });
@@ -3210,11 +4472,17 @@ describe('the Terminal\'s pane commands', () => {
   it('move the keyboard to the next and the previous pane once the palette is gone: the pane is the active one', async () => {
     const { w, panel } = withPanes(3);
     expect(panel.getSnapshot().panes.terminal?.active).toBe('p3');
-    expect(w.store.activate(rowTitled(w, FOCUS_PREVIOUS).id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, FOCUS_PREVIOUS).id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(panel.getSnapshot().panes.terminal?.active).toBe('p2');
     w.store.open({ kind: 'commands' });
-    expect(w.store.activate(rowTitled(w, FOCUS_NEXT).id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(w.store.activate(rowTitled(w, FOCUS_NEXT).id)).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(panel.getSnapshot().panes.terminal?.active).toBe('p3');
   });
@@ -3224,7 +4492,19 @@ describe('the update commands', () => {
   const at = (state: string, main = true) => {
     const request = vi.fn();
     const snapshot: UpdatesSnapshot = {
-      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: { phase: 'none', work: [] }, error: '', open: false,
+      main,
+      status: parseStatus({ state }),
+      progress: undefined,
+      plugins: NO_PLUGIN_UPDATES,
+      checking: false,
+      updating: false,
+      step: undefined,
+      updated: 0,
+      refused: [],
+      unstarted: false,
+      restart: { phase: 'none', work: [] },
+      error: '',
+      open: false,
     };
     const w = build({ updates: { request, getSnapshot: () => snapshot } });
     w.store.open({ kind: 'commands' });
@@ -3248,7 +4528,8 @@ describe('the update commands', () => {
 });
 
 describe('the layouts of pages', () => {
-  const offered = (w: World) => w.palette.commands().filter(({ id }) => id.startsWith('host.layout.'));
+  const offered = (w: World) =>
+    w.palette.commands().filter(({ id }) => id.startsWith('host.layout.'));
 
   it('offers one command for each layout that is not on, and choosing it keeps the layout', () => {
     let stored: string | undefined;
@@ -3263,15 +4544,30 @@ describe('the layouts of pages', () => {
     };
     const w = build({ pageLayouts });
     // Data sources has its own: the stored word is none of its layouts, so it stays on its default.
-    const sources = { id: 'host.layout.host/data-sources.workbench', title: 'Data sources: show as Workbench' };
-    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }, sources]);
+    const sources = {
+      id: 'host.layout.host/data-sources.workbench',
+      title: 'Data sources: show as Workbench',
+    };
+    expect(offered(w)).toEqual([
+      { id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' },
+      sources,
+    ]);
     void w.palette.run({ id: 'host.layout.host/relationships.graph' });
     expect(stored).toBe('graph');
-    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }, sources]);
+    expect(offered(w)).toEqual([
+      { id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' },
+      sources,
+    ]);
   });
 
   it('offers none while the choice cannot be kept, and none in a window with no store', () => {
-    const pageLayouts: PageLayoutStore = { subscribe: () => () => undefined, waiting: () => true, unreadable: () => false, snapshot: () => ({ layout: undefined, writable: false }), write: () => undefined };
+    const pageLayouts: PageLayoutStore = {
+      subscribe: () => () => undefined,
+      waiting: () => true,
+      unreadable: () => false,
+      snapshot: () => ({ layout: undefined, writable: false }),
+      write: () => undefined,
+    };
     expect(offered(build({ pageLayouts }))).toEqual([]);
     expect(offered(build())).toEqual([]);
   });

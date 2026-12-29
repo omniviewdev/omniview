@@ -177,6 +177,16 @@ export const entries = {
       'While the body is scrolled a 1 px rule shows at the chrome’s bottom edge; the chrome never changes size.',
     ],
   },
+  Workbench: {
+    summary:
+      'Workbench is a place of work over many things of one sort: navigation, a list, the chosen thing and a panel, side by side.',
+    guidance: [
+      'Put a NavList in navigation, a table or a list in list, and what is chosen in detail. Each region fills its column and scrolls by itself; the workbench never scrolls.',
+      'Set grows to list when the list is a table, or to detail when the detail is a page beside a short list.',
+      'Say with chosen that a thing was picked, and pass back. On a narrow page the list and the detail then take turns, and back leads to the list.',
+      'Use panel for what must stay in view while the detail scrolls, such as live results of a draft. Pass header when the workbench is the whole page; inside a ViewFrame leave it out.',
+    ],
+  },
   SectionCard: {
     summary:
       'SectionCard gives a page section a heading lane and an optional inset body, without adding a filled container.',

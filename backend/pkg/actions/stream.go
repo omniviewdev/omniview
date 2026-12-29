@@ -495,17 +495,28 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 	if err := h.validateActionDispatch(producerCtx, pluginID, action, false); err != nil {
 		return err
 	}
-	if err := opening.beginDispatch(ctx, producerCtx, action, proof); err != nil {
+	pass, err := h.mayDispatch(producerCtx, pluginID, action)
+	if err != nil {
+		return err
+	}
+	if err = opening.beginDispatch(ctx, producerCtx, action, proof); err != nil {
 		return err
 	}
 	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
-	err := dispatch.StreamActionPrepared(producerCtx, handedRequest(action.Request), action.Type, events)
+	err = action.sendStream(producerCtx, pluginID, pass, dispatch, events)
 	// The proof is of a stream that the plugin did not begin, so it has sent no event.
 	if again, moved := h.toSendAgain(producerCtx, pluginID, action, err); moved && opening.stillOpen(ctx, producerCtx) {
 		action = again
 		sending := catalogContext(producerCtx, action.Request.Route, action.observation.key.stamp.Revision)
-		err = dispatch.StreamActionPrepared(sending, handedRequest(action.Request), action.Type, events)
+		next, refused := h.mayDispatch(sending, pluginID, action)
+		switch {
+		case refused != nil:
+			err = refused
+		case opening.stillOpen(ctx, producerCtx): // Else the plugin's proof that nothing was made stands.
+			pass = next
+			err = action.sendStream(sending, pluginID, pass, dispatch, events)
+		}
 	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
@@ -537,7 +548,8 @@ func (in *streamInbox) awaitReady(ctx, producerCtx context.Context, opening *str
 }
 
 func (in *streamInbox) endedBeforeReady(ctx context.Context, dispatched bool, verify func(context.Context) error) (bool, error) {
-	if dispatched {
+	// The host's own refusal of a second send is of no source that could have moved.
+	if dispatched && !apperror.IsNotSent(in.resultErr) {
 		if err := verify(ctx); err != nil {
 			return false, err
 		}

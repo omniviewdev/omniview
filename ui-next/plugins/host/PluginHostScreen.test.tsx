@@ -14,6 +14,7 @@ import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { category, setting } from '../../shell/settings/model/testing';
 import type { ExtensionAuthority, ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import type { SeenSlot } from '../../shell/whats-new/seen';
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from '../loader/pluginStore';
 import type { PortForwardNetwork } from './panel/portForward';
@@ -34,6 +35,7 @@ type Inventory = {
 /** What the host is given, as far as these tests read it. */
 type Given = {
   readonly earlierTabs?: (() => Promise<boolean>) | undefined;
+  readonly newsSlot?: SeenSlot | undefined;
   readonly agentAccess?: unknown;
   readonly terminals?: TerminalsOptions | undefined;
   readonly networker?: PortForwardNetwork | undefined;
@@ -291,6 +293,17 @@ it('reads one consistent set of window slots per mount and restores again after 
   });
   expect(world.reads).toEqual(['main', 'main']);
   expect(world.slots.get('supplied')).toBe('false');
+});
+
+it('asks the host for the record of what was told each time, not the slots it restored from', async () => {
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(drawn()).toBeDefined();
+  });
+  const slot = drawn()!.newsSlot!;
+  expect(await slot.read()).toBeUndefined();
+  await slot.write('{"version":"0.38.0","done":[]}');
+  expect(await slot.read()).toBe('{"version":"0.38.0","done":[]}');
 });
 
 it('attaches after a browser socket registers late', async () => {

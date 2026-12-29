@@ -9,8 +9,8 @@ import { Shell } from '../Shell';
 // The list of all tabs is a part of its own that is read when it is wanted. A window that is offline then cannot read it. What a browser does with the real chunk is not seen here.
 
 const window_ = vi.hoisted(() => ({ offline: true, reads: 0 }));
-vi.mock('./AllTabs', () => ({
-  get default() {
+vi.mock('../stripLists', () => ({
+  get AllTabs() {
     window_.reads += 1;
     if (window_.offline) {
       throw new TypeError('Failed to fetch dynamically imported module');

@@ -24,7 +24,10 @@ const NAME = 'north';
 /** A list page whose lane names the connection `north`, with the connection key the route carries or without one. */
 const named = (crumb: string) => (context: ContextV1) => {
   const view = answering([], crumb)(context);
-  return { ...view, frame: { ...view.frame, scope: [{ label: 'Connection', icon: 'server' as const, text: NAME }] } };
+  return {
+    ...view,
+    frame: { ...view.frame, scope: [{ label: 'Connection', icon: 'server' as const, text: NAME }] },
+  };
 };
 
 const widgets = (): PluginEntry => ({
@@ -32,8 +35,26 @@ const widgets = (): PluginEntry => ({
   name: 'Acme plugin',
   phase: 'ready',
   contribution: acme({
-    sidebar: { label: 'Acme navigation', title: 'Acme', nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }, { id: 'gadgets', label: 'Gadgets', icon: 'box' }] }] },
-    pages: { ...acme().pages, widgets: widgetPage('Widgets', named('Widgets')), gadgets: widgetPage('Gadgets', named('Gadgets')) },
+    sidebar: {
+      label: 'Acme navigation',
+      title: 'Acme',
+      nodes: [
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          children: [
+            { id: 'widgets', label: 'Widgets', icon: 'box' },
+            { id: 'gadgets', label: 'Gadgets', icon: 'box' },
+          ],
+        },
+      ],
+    },
+    pages: {
+      ...acme().pages,
+      widgets: widgetPage('Widgets', named('Widgets')),
+      gadgets: widgetPage('Gadgets', named('Gadgets')),
+    },
   }),
 });
 
@@ -41,7 +62,10 @@ const gizmos = (): PluginEntry => ({
   id: 'gizmo',
   name: 'Gizmo plugin',
   phase: 'ready',
-  contribution: acme({ plugin: { name: 'Gizmo', accent: 'blue' }, pages: { widgets: widgetPage('Gizmos', answering([], 'Gizmos')) } }),
+  contribution: acme({
+    plugin: { name: 'Gizmo', accent: 'blue' },
+    pages: { widgets: widgetPage('Gizmos', answering([], 'Gizmos')) },
+  }),
 });
 
 function open(entries: readonly PluginEntry[]) {
@@ -52,7 +76,16 @@ function open(entries: readonly PluginEntry[]) {
     return create(deps);
   });
   const source = { getSnapshot: () => entries, subscribe: () => () => undefined };
-  render(<PluginHost plugins={source} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} session={startedOn(entries)} />);
+  render(
+    <PluginHost
+      plugins={source}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      session={startedOn(entries)}
+    />,
+  );
   const deps = made[0];
   if (deps?.frames === undefined) {
     throw new Error('the window made no palette of frames');
@@ -61,7 +94,11 @@ function open(entries: readonly PluginEntry[]) {
   return { ...deps, frames: deps.frames };
 }
 
-const at = (contribution: string, connection?: string): Route => ({ plugin: 'acme', contribution, params: connection === undefined ? {} : { connection } });
+const at = (contribution: string, connection?: string): Route => ({
+  plugin: 'acme',
+  contribution,
+  params: connection === undefined ? {} : { connection },
+});
 
 /** The tab the call opened, in the tab model the shell draws. */
 function openTab(deps: Palette, route: Route, how: 'new' | 'background' = 'new'): TabId {
@@ -99,7 +136,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the frames of the window\'s pages', () => {
+describe("the frames of the window's pages", () => {
   it('drops the frame of a route when the only tab at it closes', async () => {
     const deps = open([widgets()]);
     const route = at('gadgets', KEY);
@@ -224,15 +261,19 @@ describe('what a person reads of a connection once its frame went', () => {
     expect(deps.contributions.describe(route)?.scope).toEqual({ id: KEY, label: NAME });
   });
 
-  /** The window with a tab of `gizmo` on screen and the palette open on `gadgets`, a page of `acme`, which is not on screen. */
+  /** The window with a tab of `gizmo` on screen, none of `acme`, and the palette open on `gadgets`, a page of `acme`. */
   async function searched(route: Route) {
     const user = userEvent.setup();
     const deps = open([widgets(), gizmos()]);
     const id = openTab(deps, route);
     await published(deps, route);
     act(() => {
-      deps.tabs.open({ route: { plugin: 'gizmo', contribution: 'widgets', params: {} } }, { how: 'new' });
+      deps.tabs.open(
+        { route: { plugin: 'gizmo', contribution: 'widgets', params: {} } },
+        { how: 'new' },
+      );
       deps.tabs.close(id);
+      deps.tabs.close('started');
     });
     expect(frameAt(deps, route)).toBeUndefined();
     await user.click(screen.getByRole('button', { name: /^Search/ }));
@@ -240,13 +281,13 @@ describe('what a person reads of a connection once its frame went', () => {
     return deps;
   }
 
-  it('says the connection\'s name in the palette\'s row for a page of a plugin that is not on screen, once the tab it was last used in is closed', async () => {
+  it("says no connection in the palette's row for a page of a plugin whose last tab is closed: where it was is not remembered", async () => {
     await searched(at('gadgets', KEY));
-    await screen.findByRole('option', { name: 'Page: Gadgets, north · Group' });
-    expect(screen.getByRole('dialog').textContent).not.toContain(KEY);
+    await screen.findByRole('option', { name: 'Page: Gadgets, Group' });
+    expect(screen.getByRole('dialog').textContent).not.toContain(NAME);
   });
 
-  it('says no connection for a route that carries no key: a row says where it goes, the plugin\'s connection then, and the lane of a page that left does not say which that is', async () => {
+  it("says no connection for a route that carries no key: a row says where it goes, the plugin's connection then, and the lane of a page that left does not say which that is", async () => {
     await searched(at('gadgets'));
 
     await screen.findByRole('option', { name: 'Page: Gadgets, Group' });

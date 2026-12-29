@@ -8,7 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ConnectionVerbResultV1, ContributionV1, CustomPageContextV1, InspectRecordV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ConnectionVerbResultV1,
+  ContributionV1,
+  CustomPageContextV1,
+  InspectRecordV1,
+  SidebarContextV1,
+  SidebarNodeV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import type * as folderPicker from './window/folderPicker';
@@ -17,25 +24,42 @@ import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // jsdom makes no press that is a person's: each look is at a new one.
-const { pickFolder } = vi.hoisted(() => ({ pickFolder: vi.fn<(plugin: string, setting: string) => Promise<string>>() }));
-vi.mock('./window/folderPicker', async (original) => ({ ...(await original<typeof folderPicker>()), pickFolder }));
+const { pickFolder } = vi.hoisted(() => ({
+  pickFolder: vi.fn<(plugin: string, setting: string) => Promise<string>>(),
+}));
+vi.mock('./window/folderPicker', async (original) => ({
+  ...(await original<typeof folderPicker>()),
+  pickFolder,
+}));
 vi.mock('./pages/presses', () => {
   let presses = 0;
-  return { countPresses: () => undefined, lastPress: () => {
-    presses += 1;
-    return presses;
-  } };
+  return {
+    countPresses: () => undefined,
+    lastPress: () => {
+      presses += 1;
+      return presses;
+    },
+  };
 });
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // jsdom has no modal dialog: stand-ins that open and close the element, as the attribute does (what a modal does in a real engine is the browser's to show).
-const modal = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+const modal = HTMLDialogElement.prototype as unknown as {
+  showModal?: () => void;
+  close?: () => void;
+};
 modal.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
@@ -53,10 +77,16 @@ const calls: { primary: string[]; closed: string[] } = { primary: [], closed: []
 /** The record of a widget: a title, two rows (the second with a Copy control) and the page's own callbacks. */
 const quick = (name: string): InspectRecordV1 => ({
   title: `Widget ${name}`,
-  rows: [{ label: 'Kind', value: 'Widget' }, { label: 'ID', value: `id-${name}`, copy: true }],
-  primary: { label: 'Open widget', onSelect: () => {
-    calls.primary.push(name);
-  } },
+  rows: [
+    { label: 'Kind', value: 'Widget' },
+    { label: 'ID', value: `id-${name}`, copy: true },
+  ],
+  primary: {
+    label: 'Open widget',
+    onSelect: () => {
+      calls.primary.push(name);
+    },
+  },
   onClose: () => {
     calls.closed.push(name);
   },
@@ -65,9 +95,12 @@ const quick = (name: string): InspectRecordV1 => ({
 /** A record whose own functions throw: what the host does with a page's bug. */
 const throwing: InspectRecordV1 = {
   title: 'Widget throwing',
-  primary: { label: 'Open widget', onSelect: () => {
-    throw new Error('select boom');
-  } },
+  primary: {
+    label: 'Open widget',
+    onSelect: () => {
+      throw new Error('select boom');
+    },
+  },
   onClose: () => {
     throw new Error('close boom');
   },
@@ -82,7 +115,10 @@ const SOUTH = 'south-2';
 function fakeHost() {
   const readiness: Record<string, string> = { [NORTH]: 'DISCONNECTED', [SOUTH]: 'CONNECTED' };
   let gate: PromiseWithResolvers<void> | undefined;
-  const record = (id: string, name: string): StateRecord => ({ connection: { id, name }, readiness: readiness[id] ?? 'DISCONNECTED' });
+  const record = (id: string, name: string): StateRecord => ({
+    connection: { id, name },
+    readiness: readiness[id] ?? 'DISCONNECTED',
+  });
   const api: ConnectionsApi = {
     check: vi.fn(async () => Promise.resolve({ status: 'CONNECTED' })),
     stop: vi.fn(async (_plugin: string, key: string) => {
@@ -227,9 +263,14 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       >
         Inspect nothing
       </button>
-      <button type="button" onClick={() => {
-        setAnswer(`room: ${String(context.inspector?.hasRoom?.())}`);
-      }}>Ask for room</button>
+      <button
+        type="button"
+        onClick={() => {
+          setAnswer(`room: ${String(context.inspector?.hasRoom?.())}`);
+        }}
+      >
+        Ask for room
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -251,16 +292,26 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
         type="button"
         onClick={() => {
           // A record whose primary command replaces it with one that has none: the control that was pressed goes with the record it was in.
-          context.inspector?.show({ ...quick('alpha'), primary: { label: 'Open widget', onSelect: () => {
-            context.inspector?.show({ title: 'Replacement' });
-          } } });
+          context.inspector?.show({
+            ...quick('alpha'),
+            primary: {
+              label: 'Open widget',
+              onSelect: () => {
+                context.inspector?.show({ title: 'Replacement' });
+              },
+            },
+          });
         }}
       >
         Inspect then replace
       </button>
       <Link to={{ page: 'landing', params: { filter: 'connected' } }}>Link to connected</Link>
       <Link to={{ page: 'all' }}>Link to all</Link>
-      <p role="status">{view.loaded ? `${String(view.connections.length)} connections` : 'Reading the connections…'}</p>
+      <p role="status">
+        {view.loaded
+          ? `${String(view.connections.length)} connections`
+          : 'Reading the connections…'}
+      </p>
       <p aria-label="Last answer">{answer}</p>
       {view.connections.map((connection) => (
         <div key={connection.key}>
@@ -314,7 +365,14 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector']; openExternal?: CustomPageContextV1['openExternal']; stopRun?: CustomPageContextV1['stopRun'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
+const given: {
+  setParams: CustomPageContextV1['setParams'] | undefined;
+  openPage: CustomPageContextV1['openPage'];
+  settings: CustomPageContextV1['settings'];
+  inspector: CustomPageContextV1['inspector'];
+  openExternal?: CustomPageContextV1['openExternal'];
+  stopRun?: CustomPageContextV1['stopRun'];
+} = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
@@ -371,10 +429,17 @@ function Mirror({ context }: { readonly context: CustomPageContextV1 }) {
   const { inspector, openPage } = context;
   const [open, setOpen] = useState<string>();
   useEffect(() => {
-    inspector?.show(open === undefined ? null : { ...quick(open), onClose: () => {
-      calls.closed.push(open);
-      setOpen(undefined);
-    } });
+    inspector?.show(
+      open === undefined
+        ? null
+        : {
+            ...quick(open),
+            onClose: () => {
+              calls.closed.push(open);
+              setOpen(undefined);
+            },
+          },
+    );
   }, [inspector, open]);
   return (
     <section aria-label="Acme mirror">
@@ -408,17 +473,59 @@ function Mirror({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** Acme, with a landing or without one: the same plugin otherwise. */
-const entry = (landing: boolean, sidebar: ContributionV1['sidebar'] = acme().sidebar): PluginEntry => ({
+const entry = (
+  landing: boolean,
+  sidebar: ContributionV1['sidebar'] = acme().sidebar,
+): PluginEntry => ({
   id: 'acme',
   name: 'Acme plugin',
   phase: 'ready',
-  contribution: landing ? acme({ pages: { ...acme().pages, landing: { kind: 'custom', scope: 'plugin', title: 'Acme home', icon: 'house', Body: Landing }, all: { kind: 'custom', scope: 'plugin', title: 'Acme all', icon: 'server', Body: All }, settings: { kind: 'custom', scope: 'connection', title: 'Acme settings', icon: 'settings-2', Body: Settings }, mirror: { kind: 'custom', scope: 'plugin', title: 'Acme mirror', icon: 'server', Body: Mirror } }, landing: 'landing', sidebar }) : acme(),
+  contribution: landing
+    ? acme({
+        pages: {
+          ...acme().pages,
+          landing: {
+            kind: 'custom',
+            scope: 'plugin',
+            title: 'Acme home',
+            icon: 'house',
+            Body: Landing,
+          },
+          all: { kind: 'custom', scope: 'plugin', title: 'Acme all', icon: 'server', Body: All },
+          settings: {
+            kind: 'custom',
+            scope: 'connection',
+            title: 'Acme settings',
+            icon: 'settings-2',
+            Body: Settings,
+          },
+          mirror: {
+            kind: 'custom',
+            scope: 'plugin',
+            title: 'Acme mirror',
+            icon: 'server',
+            Body: Mirror,
+          },
+        },
+        landing: 'landing',
+        sidebar,
+      })
+    : acme(),
 });
 
-const link = (page: string | undefined): HostRoute => ({ plugin: 'acme', page, connection: undefined, params: {} });
+const link = (page: string | undefined): HostRoute => ({
+  plugin: 'acme',
+  page,
+  connection: undefined,
+  params: {},
+});
 
 /** A saved window whose tabs are these, the last on screen: `[id, plugin, page, title, params?]`. */
-const saved = (...tabs: ReadonlyArray<readonly [string, string, string, string, Readonly<Record<string, string>>?]>) =>
+const saved = (
+  ...tabs: ReadonlyArray<
+    readonly [string, string, string, string, Readonly<Record<string, string>>?]
+  >
+) =>
   openSession(
     memoryStorage().storage,
     JSON.stringify({
@@ -429,8 +536,19 @@ const saved = (...tabs: ReadonlyArray<readonly [string, string, string, string, 
         tabs: tabs.map(([id, plugin, page, title, params = {}]) => ({
           id,
           route: { plugin, contribution: page, params },
-          key: Object.keys(params).length === 0 ? `${plugin}:${page}` : `${plugin}:${page}?${JSON.stringify(params)}`,
-          face: { title, icon: 'box', path: [], facets: [], pluginName: plugin === 'host' ? '' : 'Acme plugin', singleton: false, identity: 'key' },
+          key:
+            Object.keys(params).length === 0
+              ? `${plugin}:${page}`
+              : `${plugin}:${page}?${JSON.stringify(params)}`,
+          face: {
+            title,
+            icon: 'box',
+            path: [],
+            facets: [],
+            pluginName: plugin === 'host' ? '' : 'Acme plugin',
+            singleton: false,
+            identity: 'key',
+          },
           pinned: false,
           preview: false,
           history: { entries: [{ plugin, contribution: page, params }], index: 0 },
@@ -443,19 +561,30 @@ const saved = (...tabs: ReadonlyArray<readonly [string, string, string, string, 
 
 function mount(plugin: PluginEntry, over: Partial<PluginHostProps> = {}, host = fakeHost()) {
   const entries: readonly PluginEntry[] = [plugin];
-  const props: PluginHostProps = { plugins: { getSnapshot: () => entries, subscribe: () => () => undefined }, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), panel: createPanelStore(), connections: host.api, ...over };
+  const props: PluginHostProps = {
+    plugins: { getSnapshot: () => entries, subscribe: () => () => undefined },
+    inventory: 'ready',
+    link: NO_ROUTE,
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
+    panel: createPanelStore(),
+    connections: host.api,
+    ...over,
+  };
   render(<PluginHost {...props} />);
   return { host, user: userEvent.setup() };
 }
 
-const faces = (): Array<string | null> => screen.queryAllByRole('tab').map((tab) => tab.textContent);
+const faces = (): Array<string | null> =>
+  screen.queryAllByRole('tab').map((tab) => tab.textContent);
 const heading = async () => screen.findByRole('heading', { level: 1, name: 'Acme home' });
 const row = (container: HTMLElement) => within(container).getByRole('button', { name: /Acme/ });
 const rail = () => within(screen.getByRole('group', { name: 'Plugins' }));
 
 // The native window's least width: jsdom's own 1,024 draws no right region.
 const ownWidth = window.innerWidth;
-const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+const width = (value: number) =>
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
 beforeEach(() => {
   width(1280);
 });
@@ -465,7 +594,7 @@ afterEach(() => {
 });
 
 describe('a plugin that declares a landing', () => {
-  it('is what Home\'s row, the rail and + open, with no choosing of a connection and without waiting for the list of connections', async () => {
+  it("is what Home's row, the rail and + open, with no choosing of a connection and without waiting for the list of connections", async () => {
     const host = fakeHost();
     host.hold();
     const { user } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) }, host);
@@ -475,13 +604,18 @@ describe('a plugin that declares a landing', () => {
     expect(faces()).toEqual(['Home', 'Acme home']);
     expect(screen.queryByText(/Choose one of the connections/)).toBeNull();
     // The list has not come back, and the landing is open and says so.
-    expect(within(screen.getByRole('region', { name: 'Acme landing' })).getByRole('status')).toHaveTextContent('Reading the connections…');
+    expect(
+      within(screen.getByRole('region', { name: 'Acme landing' })).getByRole('status'),
+    ).toHaveTextContent('Reading the connections…');
     host.release();
 
     await user.click(screen.getByRole('tab', { name: 'Home' }));
     await user.click(rail().getByRole('button', { name: 'Acme' }));
     await waitFor(() => {
-      expect(screen.getByRole('tab', { name: 'Acme home' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Acme home' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
     });
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
@@ -495,7 +629,7 @@ describe('a plugin that declares a landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('follows a press as a browser follows a link: the host starts the connection first and the landing\'s tab becomes the connection\'s home', async () => {
+  it("follows a press as a browser follows a link: the host starts the connection first and the landing's tab becomes the connection's home", async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
 
     await user.click(await screen.findByRole('button', { name: 'Open north' }));
@@ -520,7 +654,7 @@ describe('a plugin that declares a landing', () => {
     expect(screen.getByRole('tab', { name: 'Acme home' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('has no scope lane and no sidebar while it is on screen, and the plugin\'s rail entry is current; a page of a connection has the sidebar back', async () => {
+  it("has no scope lane and no sidebar while it is on screen, and the plugin's rail entry is current; a page of a connection has the sidebar back", async () => {
     const { user } = mount(entry(true), { link: link(undefined) });
     await heading();
 
@@ -561,7 +695,7 @@ describe('a plugin that declares a landing', () => {
 });
 
 describe('the verbs of a landing', () => {
-  it('asks the person in the host\'s own dialog before it stops a connection, naming the connection and the tabs of it that are open: a no stops nothing and the plugin is told so, a yes stops it', async () => {
+  it("asks the person in the host's own dialog before it stops a connection, naming the connection and the tabs of it that are open: a no stops nothing and the plugin is told so, a yes stops it", async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
     // Opened behind the landing, which the person stays on.
     await user.keyboard('{Control>}');
@@ -575,14 +709,20 @@ describe('the verbs of a landing', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Disconnect' });
 
     expect(within(dialog).getByText('south')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 open tab of south will lose the connection.')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('1 open tab of south will lose the connection.'),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Last answer')).toHaveTextContent('cancelled');
     expect(host.api.stop).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Disconnect south' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Disconnect' })).getByRole('button', { name: 'Disconnect' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Disconnect' })).getByRole('button', {
+        name: 'Disconnect',
+      }),
+    );
     await waitFor(() => {
       expect(screen.getByLabelText('Last answer')).toHaveTextContent('done');
     });
@@ -592,7 +732,7 @@ describe('the verbs of a landing', () => {
 });
 
 describe('a plugin that declares none', () => {
-  it('is completed as it was: Home\'s row opens Home, where the window would choose', async () => {
+  it("is completed as it was: Home's row opens Home, where the window would choose", async () => {
     const { user } = mount(entry(false));
 
     await user.click(row(screen.getByRole('region', { name: 'Plugins you can open' })));
@@ -614,22 +754,32 @@ function useNavigator(context: SidebarContextV1): readonly SidebarNodeV1[] | und
     () =>
       route.page === 'landing'
         ? [
-          { id: 'landing', label: 'All', icon: 'layers', count: view.connections.length },
-          { id: 'attention', label: 'Needs attention', icon: 'bell', count: view.connections.filter((connection) => connection.role === 'attention').length, page: 'landing', params: { filter: 'attention' } },
-          {
-            id: 'connections',
-            label: 'Connections',
-            icon: 'server',
-            children: view.connections.map((connection): SidebarNodeV1 => ({
-              id: `connection-${connection.key}`,
-              label: connection.name,
+            { id: 'landing', label: 'All', icon: 'layers', count: view.connections.length },
+            {
+              id: 'attention',
+              label: 'Needs attention',
+              icon: 'bell',
+              count: view.connections.filter((connection) => connection.role === 'attention')
+                .length,
+              page: 'landing',
+              params: { filter: 'attention' },
+            },
+            {
+              id: 'connections',
+              label: 'Connections',
               icon: 'server',
-              tone: 'green',
-              connection: connection.key,
-              ...(connection.role === 'healthy' ? {} : { status: { role: connection.role, label: connection.word } }),
-            })),
-          },
-        ]
+              children: view.connections.map((connection): SidebarNodeV1 => ({
+                id: `connection-${connection.key}`,
+                label: connection.name,
+                icon: 'server',
+                tone: 'green',
+                connection: connection.key,
+                ...(connection.role === 'healthy'
+                  ? {}
+                  : { status: { role: connection.role, label: connection.word } }),
+              })),
+            },
+          ]
         : undefined,
     [route.page, view],
   );
@@ -637,9 +787,10 @@ function useNavigator(context: SidebarContextV1): readonly SidebarNodeV1[] | und
 
 describe('a plugin whose sidebar answers on its landing', () => {
   const navigated = () => entry(true, { ...acme().sidebar, useNodes: useNavigator });
-  const sidebar = async () => within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
+  const sidebar = async () =>
+    within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
 
-  it('draws what its hook answers for the landing and no skeleton under it, and the hook is given a route that names no connection and the plugin\'s connections; a badge is part of what its row says', async () => {
+  it("draws what its hook answers for the landing and no skeleton under it, and the hook is given a route that names no connection and the plugin's connections; a badge is part of what its row says", async () => {
     seen.length = 0;
     const { user } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
@@ -647,7 +798,13 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(await tree.findByRole('treeitem', { name: 'All, 2' })).toBeInTheDocument();
     expect(tree.queryByRole('treeitem', { name: 'Group' })).toBeNull();
     await user.click(tree.getByRole('treeitem', { name: 'Connections' }));
-    expect(tree.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['All 2', 'Needs attention 0', 'Connections', 'north', 'south']);
+    expect(tree.getAllByRole('treeitem').map((item) => item.textContent)).toEqual([
+      'All 2',
+      'Needs attention 0',
+      'Connections',
+      'north',
+      'south',
+    ]);
     expect(seen.at(-1)?.route).toEqual({ page: 'landing', connection: undefined, params: {} });
     expect(seen.at(-1)?.connections.open).toEqual(expect.any(Function));
   });
@@ -655,18 +812,27 @@ describe('a plugin whose sidebar answers on its landing', () => {
   it('opens the landing with the parameters of an entry, in the tab on screen, and selects that entry and no other: the page reads the parameters', async () => {
     const { user } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
-    expect(await tree.findByRole('treeitem', { name: 'All, 2' })).toHaveAttribute('aria-selected', 'true');
+    expect(await tree.findByRole('treeitem', { name: 'All, 2' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(screen.getByText('Filter: all')).toBeInTheDocument();
 
     await user.click(tree.getByRole('treeitem', { name: 'Needs attention, 0' }));
 
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
-    expect(tree.getByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
-    expect(tree.getByRole('treeitem', { name: 'All, 2' })).toHaveAttribute('aria-selected', 'false');
+    expect(tree.getByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(tree.getByRole('treeitem', { name: 'All, 2' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the landing\'s tab becomes the connection\'s home', async () => {
+  it("opens a connection from the entry that names it, as a press on one of Home's rows does: the host starts it first, and the landing's tab becomes the connection's home", async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
     await user.click(await tree.findByRole('treeitem', { name: 'Connections' }));
@@ -679,7 +845,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
   });
 
-  it('says why when the connection cannot be opened, as the host says it of a row of Problems: an error notice that names the connection, with the host\'s sentence, and no tab opens', async () => {
+  it("says why when the connection cannot be opened, as the host says it of a row of Problems: an error notice that names the connection, with the host's sentence, and no tab opens", async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     vi.mocked(host.api.start).mockResolvedValueOnce({ status: 'UNAUTHORIZED' });
     const tree = await sidebar();
@@ -687,16 +853,20 @@ describe('a plugin whose sidebar answers on its landing', () => {
 
     await user.click(tree.getByRole('treeitem', { name: /^north/ }));
 
-    const notice = await screen.findByRole('alert', { name: 'Error: Couldn\'t open north' });
+    const notice = await screen.findByRole('alert', { name: "Error: Couldn't open north" });
     expect(within(notice).getByText('The connection needs you to sign in.')).toBeInTheDocument();
     expect(faces()).toEqual(['Acme home']);
   });
 
   it('comes back from a saved window at the place it was saved at: the parameters of the landing are kept, the page reads them and the entry that opens them is selected', async () => {
-    mount(navigated(), { session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention' }]) });
+    mount(navigated(), {
+      session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention' }]),
+    });
 
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
-    expect(await (await sidebar()).findByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
+    expect(
+      await (await sidebar()).findByRole('treeitem', { name: 'Needs attention, 0' }),
+    ).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -706,40 +876,59 @@ describe('a plugin with no sidebar hook on a page that is read in no connection'
     ...acme().sidebar,
     nodes: [...acme().sidebar.nodes, { id: 'all', label: 'Everything', icon: 'server' }],
   };
-  const tree = async () => within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
+  const tree = async () =>
+    within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
 
   it('draws the declared entries that need no connection, and no other', async () => {
     const { user } = mount(entry(true, sidebar), { link: link(undefined) });
     await heading();
 
     const entries = await tree();
-    expect(entries.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['Everything']);
+    expect(entries.getAllByRole('treeitem').map((item) => item.textContent)).toEqual([
+      'Everything',
+    ]);
     await user.click(entries.getByRole('treeitem', { name: 'Everything' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Acme all' })).toBeInTheDocument();
-    expect(entries.getByRole('treeitem', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+    expect(entries.getByRole('treeitem', { name: 'Everything' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
-  it('shows them when its rail entry is pressed on another plugin\'s page', async () => {
-    const other: PluginEntry = { id: 'other', name: 'Other plugin', phase: 'ready', contribution: acme({ plugin: { name: 'Other' } }) };
+  it("shows them beside its landing when its rail entry is pressed on another plugin's page", async () => {
+    const other: PluginEntry = {
+      id: 'other',
+      name: 'Other plugin',
+      phase: 'ready',
+      contribution: acme({ plugin: { name: 'Other' } }),
+    };
     const entries: readonly PluginEntry[] = [other, entry(true, sidebar)];
-    const { user } = mount(entry(true, sidebar), { plugins: { getSnapshot: () => entries, subscribe: () => () => undefined }, session: saved(['o', 'other', 'widgets', 'Widgets']) });
+    const { user } = mount(entry(true, sidebar), {
+      plugins: { getSnapshot: () => entries, subscribe: () => () => undefined },
+      session: saved(['o', 'other', 'widgets', 'Widgets']),
+    });
 
-    await user.click(await within(await screen.findByRole('group', { name: 'Plugins' })).findByRole('button', { name: 'Acme' }));
+    await user.click(
+      await within(await screen.findByRole('group', { name: 'Plugins' })).findByRole('button', {
+        name: 'Acme',
+      }),
+    );
 
     expect(await (await tree()).findByRole('treeitem', { name: 'Everything' })).toBeInTheDocument();
-    expect(faces()).toEqual(['Widgets']);
+    expect(faces()).toEqual(['Widgets', 'Acme home']);
   });
 });
 
 // A custom page changes its own parameters in place (KL7): `context.setParams`, a link, an entry of the sidebar, and Back and Forward all move the tab to the same page with other parameters, and the Body, with what it keeps in state, is the same one before and after.
 describe('a custom page that changes its own parameters', () => {
   const navigated = () => entry(true, { ...acme().sidebar, useNodes: useNavigator });
-  const tree = async () => within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
+  const tree = async () =>
+    within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
   const search = () => screen.getByRole('textbox', { name: 'Search' });
   const back = () => screen.getByRole('button', { name: 'Back' });
   const forward = () => screen.getByRole('button', { name: 'Forward' });
 
-  it('is given the new parameters by setParams while its Body stays, with what it keeps in state: the sidebar\'s current entry follows, and nothing is added to the tab\'s history', async () => {
+  it("is given the new parameters by setParams while its Body stays, with what it keeps in state: the sidebar's current entry follows, and nothing is added to the tab's history", async () => {
     const { user } = mount(navigated(), { link: link(undefined) });
     await user.type(await screen.findByRole('textbox', { name: 'Search' }), 'abc');
     const field = search();
@@ -749,7 +938,10 @@ describe('a custom page that changes its own parameters', () => {
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
     expect(search()).toBe(field);
     expect(field).toHaveValue('abc');
-    expect((await tree()).getByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
+    expect((await tree()).getByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(back()).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -770,7 +962,7 @@ describe('a custom page that changes its own parameters', () => {
     expect(field).toHaveValue('abc');
   });
 
-  it('keeps the Body when a link or an entry of the sidebar opens the same page with other parameters, as setParams does: the place is one tab, and the tab\'s Body is not drawn again', async () => {
+  it("keeps the Body when a link or an entry of the sidebar opens the same page with other parameters, as setParams does: the place is one tab, and the tab's Body is not drawn again", async () => {
     const { user } = mount(navigated(), { link: link(undefined) });
     await user.type(await screen.findByRole('textbox', { name: 'Search' }), 'abc');
     const field = search();
@@ -820,17 +1012,25 @@ describe('a custom page that changes its own parameters', () => {
 
   it('ignores a call that holds anything but text, with one line in the console: the route stays as it was', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { user } = mount(navigated(), { session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention' }]) });
+    const { user } = mount(navigated(), {
+      session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention' }]),
+    });
     await user.click(await screen.findByRole('button', { name: 'Ask for a number' }));
 
     expect(screen.getByText('Filter: attention')).toBeInTheDocument();
     expect(back()).toHaveAttribute('aria-disabled', 'true');
-    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: setParams was ignored: the parameter "filter" is not text']]);
+    expect(
+      warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
+    ).toEqual([
+      ['[plugins] acme page landing: setParams was ignored: the parameter "filter" is not text'],
+    ]);
     warn.mockRestore();
   });
 
-  it('does nothing for a call that names the parameters the page has: no entry is added to the tab\'s history, even for a push', async () => {
-    const { user } = mount(navigated(), { session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'connected' }]) });
+  it("does nothing for a call that names the parameters the page has: no entry is added to the tab's history, even for a push", async () => {
+    const { user } = mount(navigated(), {
+      session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'connected' }]),
+    });
     await user.click(await screen.findByRole('button', { name: 'Push the filter' }));
 
     expect(screen.getByText('Filter: connected')).toBeInTheDocument();
@@ -838,7 +1038,9 @@ describe('a custom page that changes its own parameters', () => {
   });
 
   it('keeps the connection a page of a connection is read in when it sets its own parameters, and its Body with them: a call never changes the scope', async () => {
-    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    const { user } = mount(navigated(), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+    });
     await user.type(await screen.findByRole('textbox', { name: 'Note' }), 'abc');
     const field = screen.getByRole('textbox', { name: 'Note' });
 
@@ -852,7 +1054,10 @@ describe('a custom page that changes its own parameters', () => {
 
   it('holds a call to the page that made it: one a page of another connection left behind, and one from before the page was drawn again, change nothing; the page that is drawn can', async () => {
     const openSettingsWindow = vi.fn(async (_target?: string) => undefined);
-    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, openSettingsWindow });
+    const { user } = mount(navigated(), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+      openSettingsWindow,
+    });
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
     const left = { ...given };
     // What a callback a page left behind does, if the host did not hold it: change the parameters, go to another page, ask for Settings.
@@ -896,17 +1101,42 @@ describe('a custom page that changes its own parameters', () => {
       given.settings?.open();
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
-    expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+    expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith(
+      '/settings?section=plugins&plugin=acme',
+    );
   });
 
-  it('stops a run on an object of its own connection on the person\'s yes, whatever that connection is in, and not from a page that has left', async () => {
-    const reference = { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: 'web' } };
-    const run = (id: string, connection: string, cancellation: 'available' | 'requested' = 'available') =>
-      task(id, { cancellation, source: { pluginID: 'acme', connectionID: connection, resource: { route: { connection }, reference } } });
+  it("stops a run on an object of its own connection on the person's yes, whatever that connection is in, and not from a page that has left", async () => {
+    const reference = {
+      address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: 'web' },
+    };
+    const run = (
+      id: string,
+      connection: string,
+      cancellation: 'available' | 'requested' = 'available',
+    ) =>
+      task(id, {
+        cancellation,
+        source: {
+          pluginID: 'acme',
+          connectionID: connection,
+          resource: { route: { connection }, reference },
+        },
+      });
     const cancel = vi.fn(async (id: string) => run(id, NORTH, 'requested'));
-    const { feed, push } = createActivityFeed({ askStop: async () => ({ id: 'q-1' }), cancel, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined, readRun: undefined });
+    const { feed, push } = createActivityFeed({
+      askStop: async () => ({ id: 'q-1' }),
+      cancel,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+      readRun: undefined,
+    });
     push([run('r-north', NORTH), run('r-south', SOUTH)]);
-    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, activity: feed });
+    const { user } = mount(navigated(), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+      activity: feed,
+    });
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
     const left = given.stopRun;
     let heard: Promise<string> | undefined;
@@ -914,7 +1144,11 @@ describe('a custom page that changes its own parameters', () => {
     act(() => {
       heard = left?.({ reference });
     });
-    await user.click(within(await screen.findByRole('dialog', { name: /^Stop / })).getByRole('button', { name: 'Stop' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: /^Stop / })).getByRole('button', {
+        name: 'Stop',
+      }),
+    );
     expect(await heard).toBe('reached');
     expect(cancel).toHaveBeenCalledExactlyOnceWith('r-north', 'q-1');
 
@@ -927,7 +1161,10 @@ describe('a custom page that changes its own parameters', () => {
   it('asks for a folder for a setting of its own plugin, and not from a page that has left', async () => {
     pickFolder.mockResolvedValue('added');
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, userActivation: () => true });
+    const { user } = mount(navigated(), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+      userActivation: () => true,
+    });
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
     const left = given.settings?.pickFolder;
     expect(await left?.('folders')).toBe('added');
@@ -943,7 +1180,11 @@ describe('a custom page that changes its own parameters', () => {
     const openExternal = vi.fn(async () => undefined);
     const front = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     let acting = true;
-    mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, ports: { openExternal }, userActivation: () => acting });
+    mount(navigated(), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+      ports: { openExternal },
+      userActivation: () => acting,
+    });
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
     const left = given.openExternal!;
     await expect(left('https://example.com/')).resolves.toEqual({ ok: true });
@@ -951,11 +1192,17 @@ describe('a custom page that changes its own parameters', () => {
     await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'no-press' });
     acting = true;
     front.mockReturnValue(false);
-    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    await expect(left('https://example.com/')).resolves.toEqual({
+      ok: false,
+      reason: 'not-in-front',
+    });
     front.mockReturnValue(true);
     fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
     expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
-    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    await expect(left('https://example.com/')).resolves.toEqual({
+      ok: false,
+      reason: 'not-in-front',
+    });
     expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
     front.mockRestore();
   });
@@ -985,20 +1232,28 @@ describe('a custom page that opens another page of its plugin and its page of Se
     await user.click(await screen.findByRole('button', { name: 'Open nowhere' }));
 
     expect(faces()).toEqual(['Acme home']);
-    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: openPage was ignored: the plugin has no page "nowhere"']]);
+    expect(
+      warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
+    ).toEqual([
+      ['[plugins] acme page landing: openPage was ignored: the plugin has no page "nowhere"'],
+    ]);
     warn.mockRestore();
   });
 
-  it('shows the window\'s Settings on the page of the plugin whose page asks, which the host names: the page names none', async () => {
+  it("shows the window's Settings on the page of the plugin whose page asks, which the host names: the page names none", async () => {
     const openSettingsWindow = vi.fn(async (_target?: string) => undefined);
     const { user } = mount(entry(true), { link: link(undefined), openSettingsWindow });
     await user.click(await screen.findByRole('button', { name: 'Open settings' }));
 
-    expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+    expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith(
+      '/settings?section=plugins&plugin=acme',
+    );
   });
 
   it('opens a page of a connection in the connection the calling page is read in', async () => {
-    const { user } = mount(entry(true), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    const { user } = mount(entry(true), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+    });
     await user.click(await screen.findByRole('button', { name: 'Open this page in a new tab' }));
 
     expect(await screen.findByText('Tab: metrics')).toBeInTheDocument();
@@ -1022,10 +1277,14 @@ describe('a custom page that shows a quick view', () => {
     await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
 
     const view = await region('Widget alpha');
-    expect(within(view).getByRole('heading', { level: 2, name: 'Widget alpha' })).toBeInTheDocument();
+    expect(
+      within(view).getByRole('heading', { level: 2, name: 'Widget alpha' }),
+    ).toBeInTheDocument();
     expect(within(view).getByText('id-alpha')).toBeInTheDocument();
     expect(screen.getByRole('main')).not.toContainElement(view);
-    expect(screen.getByRole('main').compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByRole('main').compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await user.click(within(view).getByRole('button', { name: 'Open widget' }));
     expect(calls.primary).toEqual(['alpha']);
 
@@ -1081,7 +1340,9 @@ describe('a custom page that shows a quick view', () => {
   });
 
   it('drops it, with no call of onClose, when the connection the page is read in changes', async () => {
-    const { user } = mount(entry(true), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    const { user } = mount(entry(true), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+    });
     await user.click(await screen.findByRole('button', { name: 'Inspect here' }));
     await region('Widget north');
 
@@ -1106,7 +1367,7 @@ describe('a custom page that shows a quick view', () => {
     expect(calls.closed).toEqual(['alpha', 'beta']);
   });
 
-  it('contains a primary command and an onClose that throw: the page is told in the console, the person\'s Close and Escape still end the view, and the shell stands', async () => {
+  it("contains a primary command and an onClose that throw: the page is told in the console, the person's Close and Escape still end the view, and the shell stands", async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { user } = mount(entry(true), { link: link(undefined) });
     await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));
@@ -1121,7 +1382,9 @@ describe('a custom page that shows a quick view', () => {
 
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Acme home' })).toBeInTheDocument();
-    expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([
+    expect(
+      error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
+    ).toEqual([
       ['[plugins] acme page landing: primary.onSelect threw', new Error('select boom')],
       ['[plugins] acme page landing: onClose threw', new Error('close boom')],
       ['[plugins] acme page landing: onClose threw', new Error('close boom')],
@@ -1129,9 +1392,13 @@ describe('a custom page that shows a quick view', () => {
     error.mockRestore();
   });
 
-  it('draws nothing in a window too narrow for the region and calls onClose, as the person\'s close would', async () => {
+  it("draws nothing in a window too narrow for the region and calls onClose, as the person's close would", async () => {
     const wide = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1028 });
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 1028,
+    });
     try {
       const { user } = mount(entry(true), { link: link(undefined) });
       await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
@@ -1141,7 +1408,11 @@ describe('a custom page that shows a quick view', () => {
       });
       expect(screen.queryByRole('complementary')).toBeNull();
     } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: wide,
+      });
     }
   });
 
@@ -1157,25 +1428,41 @@ describe('a custom page that shows a quick view', () => {
     try {
       expect([await asking(1029), await asking(1028)]).toEqual(['room: true', 'room: false']);
     } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: wide,
+      });
     }
   });
 
   it('contains an onClose that throws in a window too narrow for the region: the effect that asks the page to close it does not take the shell down', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const wide = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1028 });
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 1028,
+    });
     try {
       const { user } = mount(entry(true), { link: link(undefined) });
       await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));
 
       await waitFor(() => {
-        expect(error.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: onClose threw', new Error('close boom')]]);
+        expect(
+          error.mock.calls.filter(
+            ([line]) => typeof line === 'string' && line.startsWith('[plugins]'),
+          ),
+        ).toEqual([['[plugins] acme page landing: onClose threw', new Error('close boom')]]);
       });
       expect(screen.getByRole('tab', { name: 'Acme home' })).toBeInTheDocument();
       expect(screen.queryByRole('complementary')).toBeNull();
     } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: wide,
+      });
       error.mockRestore();
     }
   });
@@ -1189,11 +1476,13 @@ describe('a custom page that shows a quick view', () => {
     await user.click(screen.getByRole('button', { name: 'Inspect badly' }));
 
     expect(screen.queryByRole('complementary')).toBeNull();
-    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: inspector.show was refused: the title is empty']]);
+    expect(
+      warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
+    ).toEqual([['[plugins] acme page landing: inspector.show was refused: the title is empty']]);
     warn.mockRestore();
   });
 
-  it('copies a row through the host\'s own clipboard function and says so, and says when it could not', async () => {
+  it("copies a row through the host's own clipboard function and says so, and says when it could not", async () => {
     const { user } = mount(entry(true), { link: link(undefined) });
     await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
     await user.click(within(await region('Widget alpha')).getByRole('button', { name: 'Copy ID' }));
@@ -1206,12 +1495,12 @@ describe('a custom page that shows a quick view', () => {
     clipboard.mockResolvedValueOnce(false);
     await user.click(screen.getByRole('button', { name: 'Copy ID' }));
     await waitFor(() => {
-      expect(told()).toBe('Couldn\'t copy. The clipboard isn\'t available here.');
+      expect(told()).toBe("Couldn't copy. The clipboard isn't available here.");
     });
   });
 
   // A page that keeps something open mirrors its own state in an effect (the contract says so): the host drops a quick view with the page, and the effect gives it back when the page is on screen again.
-  it('is brought back by a page that mirrors its open state: dropped with the page by another tab, it is there when the page is shown again, and the person\'s close ends it for good', async () => {
+  it("is brought back by a page that mirrors its open state: dropped with the page by another tab, it is there when the page is shown again, and the person's close ends it for good", async () => {
     const { user } = mount(entry(true), { link: link('mirror') });
     await user.click(await screen.findByRole('button', { name: 'Open alpha' }));
     await region('Widget alpha');
@@ -1273,7 +1562,10 @@ describe('a custom page that shows a quick view', () => {
       });
     };
 
-    const { user } = mount(entry(true), { plugins, link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} } });
+    const { user } = mount(entry(true), {
+      plugins,
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+    });
     await user.click(await screen.findByRole('button', { name: 'Inspect here' }));
     await region('Widget north');
     const left = { ...given };
@@ -1293,7 +1585,9 @@ describe('a custom page that shows a quick view', () => {
   it('keeps the keyboard in the region when a replacement has no primary command: the control that was pressed goes with the old record, and the focus goes to the region', async () => {
     const { user } = mount(entry(true), { link: link(undefined) });
     await user.click(await screen.findByRole('button', { name: 'Inspect then replace' }));
-    await user.click(within(await region('Widget alpha')).getByRole('button', { name: 'Open widget' }));
+    await user.click(
+      within(await region('Widget alpha')).getByRole('button', { name: 'Open widget' }),
+    );
 
     expect(await region('Replacement')).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Open widget' })).toBeNull();
@@ -1301,7 +1595,7 @@ describe('a custom page that shows a quick view', () => {
 });
 
 // The sidebar's hook is told the route's parameters (KL7): the navigator of a landing carries the ones the page keeps in its route (here `sort`) to the entries it opens, so the entry of the place on screen is the one that is selected. A group that says `expanded` starts open.
-describe('the sidebar hook of a plugin on its landing, told the route\'s parameters', () => {
+describe("the sidebar hook of a plugin on its landing, told the route's parameters", () => {
   const heard: SidebarContextV1[] = [];
 
   function useCarrying(context: SidebarContextV1): readonly SidebarNodeV1[] | undefined {
@@ -1313,10 +1607,27 @@ describe('the sidebar hook of a plugin on its landing, told the route\'s paramet
       () =>
         route.page === 'landing'
           ? [
-            { id: 'landing', label: 'All', icon: 'layers' },
-            { id: 'attention', label: 'Needs attention', icon: 'bell', page: 'landing', params: { filter: 'attention', ...(sort === undefined ? {} : { sort }) } },
-            { id: 'connections', label: 'Connections', icon: 'server', expanded: true, children: view.connections.map((connection): SidebarNodeV1 => ({ id: `connection-${connection.key}`, label: connection.name, icon: 'server', connection: connection.key })) },
-          ]
+              { id: 'landing', label: 'All', icon: 'layers' },
+              {
+                id: 'attention',
+                label: 'Needs attention',
+                icon: 'bell',
+                page: 'landing',
+                params: { filter: 'attention', ...(sort === undefined ? {} : { sort }) },
+              },
+              {
+                id: 'connections',
+                label: 'Connections',
+                icon: 'server',
+                expanded: true,
+                children: view.connections.map((connection): SidebarNodeV1 => ({
+                  id: `connection-${connection.key}`,
+                  label: connection.name,
+                  icon: 'server',
+                  connection: connection.key,
+                })),
+              },
+            ]
           : undefined,
       [route.page, sort, view],
     );
@@ -1324,12 +1635,21 @@ describe('the sidebar hook of a plugin on its landing, told the route\'s paramet
 
   it('is given them as text, so that the entry that carries them is the one selected, and the group that says it starts open is open, with the hook told so', async () => {
     heard.length = 0;
-    mount(entry(true, { ...acme().sidebar, useNodes: useCarrying }), { session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention', sort: 'state' }]) });
+    mount(entry(true, { ...acme().sidebar, useNodes: useCarrying }), {
+      session: saved(['l', 'acme', 'landing', 'Acme home', { filter: 'attention', sort: 'state' }]),
+    });
     const tree = within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
 
-    expect(await tree.findByRole('treeitem', { name: 'Needs attention' })).toHaveAttribute('aria-selected', 'true');
+    expect(await tree.findByRole('treeitem', { name: 'Needs attention' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(tree.getByRole('treeitem', { name: 'All' })).toHaveAttribute('aria-selected', 'false');
-    expect(heard.at(-1)?.route).toEqual({ page: 'landing', connection: undefined, params: { filter: 'attention', sort: 'state' } });
+    expect(heard.at(-1)?.route).toEqual({
+      page: 'landing',
+      connection: undefined,
+      params: { filter: 'attention', sort: 'state' },
+    });
     expect(await tree.findByRole('treeitem', { name: /^north/ })).toBeInTheDocument();
     expect(heard.at(-1)?.open).toEqual(['connections']);
   });
@@ -1337,10 +1657,13 @@ describe('the sidebar hook of a plugin on its landing, told the route\'s paramet
 
 // What the sidebar is called on a page that is read in no connection (KL7): the plugin may say, and a member it leaves out is the sidebar's own.
 describe('the words of a sidebar on a page read in no connection', () => {
-  const scoped = (pluginScope: NonNullable<ContributionV1['sidebar']['pluginScope']>) => entry(true, { ...acme().sidebar, pluginScope, useNodes: useNavigator });
+  const scoped = (pluginScope: NonNullable<ContributionV1['sidebar']['pluginScope']>) =>
+    entry(true, { ...acme().sidebar, pluginScope, useNodes: useNavigator });
 
-  it('are the plugin\'s own on the landing, for the heading and the landmark, and the sidebar\'s own on a page of a connection', async () => {
-    const { user } = mount(scoped({ title: 'Connections', label: 'Acme connections' }), { link: link(undefined) });
+  it("are the plugin's own on the landing, for the heading and the landmark, and the sidebar's own on a page of a connection", async () => {
+    const { user } = mount(scoped({ title: 'Connections', label: 'Acme connections' }), {
+      link: link(undefined),
+    });
     const landing = within(await screen.findByRole('navigation', { name: 'Acme connections' }));
     expect(landing.getByRole('heading', { level: 2, name: 'Connections' })).toBeInTheDocument();
 
@@ -1351,7 +1674,7 @@ describe('the words of a sidebar on a page read in no connection', () => {
     expect(own.getByRole('heading', { level: 2, name: 'Acme' })).toBeInTheDocument();
   });
 
-  it('fall back to the sidebar\'s own for a member the plugin leaves out', async () => {
+  it("fall back to the sidebar's own for a member the plugin leaves out", async () => {
     mount(scoped({ title: 'Connections' }), { link: link(undefined) });
 
     const landing = within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
@@ -1369,19 +1692,23 @@ describe('a custom page that opens new tabs in a loop', () => {
     await waitFor(() => {
       expect(faces()).toHaveLength(9);
     });
-    expect(warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]'))).toEqual([['[plugins] acme page landing: openPage was ignored: at most 8 new tabs a second']]);
+    expect(
+      warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
+    ).toEqual([['[plugins] acme page landing: openPage was ignored: at most 8 new tabs a second']]);
     warn.mockRestore();
   });
 });
 
 // Where the app has no window to open (a browser), a connection opened in a window is refused BEFORE it is started (LH1): the landing's open says the sentence, and Home's Shift click is the same call (`actions.go`).
 describe('a connection opened in a window where the app has none', () => {
-  it('is refused by the landing\'s open before the connection is started: the page says the sentence, nothing starts and no tab opens', async () => {
+  it("is refused by the landing's open before the connection is started: the page says the sentence, nothing starts and no tab opens", async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
     await user.click(await screen.findByRole('button', { name: 'Open north in a window' }));
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Last answer')).toHaveTextContent('A new window opens in the desktop app.');
+      expect(screen.getByLabelText('Last answer')).toHaveTextContent(
+        'A new window opens in the desktop app.',
+      );
     });
     const { promise, resolve } = Promise.withResolvers<void>();
     setTimeout(resolve, 20);
@@ -1390,9 +1717,14 @@ describe('a connection opened in a window where the app has none', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('is refused by Home\'s Shift click before the connection is started: nothing starts and no tab opens', async () => {
+  it("is refused by Home's Shift click before the connection is started: nothing starts and no tab opens", async () => {
     const { host } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) });
-    fireEvent.click(within(await screen.findByRole('region', { name: 'Connections' })).getByRole('button', { name: /^north/ }), { shiftKey: true });
+    fireEvent.click(
+      within(await screen.findByRole('region', { name: 'Connections' })).getByRole('button', {
+        name: /^north/,
+      }),
+      { shiftKey: true },
+    );
 
     const { promise, resolve } = Promise.withResolvers<void>();
     setTimeout(resolve, 20);

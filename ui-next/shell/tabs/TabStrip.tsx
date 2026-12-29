@@ -6,13 +6,17 @@ import type { TabId } from '../core/tabs';
 import { useMaybeNotices } from '../notices/context';
 import { copyToClipboard } from '../panel/logs/clipboard';
 import { stripReceiver } from '../stripDrag';
+import { StripListSeat } from '../StripListSeat';
 import { useTablist } from '../tablist';
-import { AllTabsSeat } from './AllTabsSeat';
 import { tabCommands, TAB_MENU_GROUPS, WINDOW_GROUP } from './commands';
 import { TabAddressContext, useTabs } from './context';
 import { useActiveId, useTabIds } from './hooks';
 import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
+
+// The list of all tabs and its button, read once there are tabs that could be out of view.
+const loadAllTabs = async () => (await import('../stripLists')).AllTabs;
+const NOTHING = {};
 
 type TabStripProps = {
   readonly prefix: string;
@@ -186,7 +190,16 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
           <Icon name="plus" />
         </button>
       )}
-      {ids.length > 1 ? <AllTabsSeat scroller={ref} say={say} /> : null}
+      {ids.length > 1 ? (
+        <StripListSeat
+          scroller={ref}
+          ids={ids}
+          what="the list of all tabs"
+          load={loadAllTabs}
+          given={NOTHING}
+          say={say}
+        />
+      ) : null}
     </div>
   );
 }

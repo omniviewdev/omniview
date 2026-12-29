@@ -2622,13 +2622,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 75,
+      "revision": 76,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ef2df1e5a147c766c3cd4bd7b317ad0b10dbf119357ee891b6935060a7c33272",
+      "digest": "sha256:81fe4e13c812c320bdbfdc22f67afdcd90ed5c4db77efc6928c34af49339bda2",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6189,6 +6189,14 @@
         {
           "key": "export:WizardStepsProps",
           "since": 0
+        },
+        {
+          "key": "export:Workbench",
+          "since": 76
+        },
+        {
+          "key": "export:WorkbenchProps",
+          "since": 76
         },
         {
           "key": "export:WorkspaceToolbar",

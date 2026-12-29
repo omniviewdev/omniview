@@ -15,9 +15,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as visualassets$0 from "../visualassets/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as visuals$0 from "../../../../plugin-sdk/pkg/visuals/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -42,9 +39,9 @@ export function LabelUse(asks: $models.LabelAsk[]): $CancellablePromise<$models.
 }
 
 /**
- * Preview reports what a user rule draft would match and restyle. It changes nothing.
+ * Preview reports what a draft matches and how each match would look. It changes nothing.
  */
-export function Preview(draft: visuals$0.Rule): $CancellablePromise<$models.PreviewResult> {
+export function Preview(draft: $models.PreviewDraft): $CancellablePromise<$models.PreviewResult> {
     return $Call.ByID(2253647403, draft).then(($result: any) => {
         return $$createType3($result);
     });
@@ -56,6 +53,16 @@ export function Preview(draft: visuals$0.Rule): $CancellablePromise<$models.Prev
  */
 export function PutAsset(name: string, data: string): $CancellablePromise<visualassets$0.Asset> {
     return $Call.ByID(3789169142, name, data).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
+ * PutPicture is PutAsset for a picture that no rule names, of a connection or a type: it is kept at 32, 64 and 128 pixels, and under a
+ * name that a release which does not know of it leaves alone.
+ */
+export function PutPicture(name: string, data: string): $CancellablePromise<visualassets$0.Asset> {
+    return $Call.ByID(1622781112, name, data).then(($result: any) => {
         return $$createType4($result);
     });
 }

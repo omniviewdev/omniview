@@ -1367,6 +1367,13 @@ metrics:
     owner: core
     expires: never
     attributes: [plugin]
+  omniview.plugin.sessions.unreferenced:
+    instrument: counter
+    unit: "{session}"
+    owner: core
+    expires: never
+    note: port forwards that were asked for without the reference of their resource
+    attributes: [omniview.plugin.id]
   omniview.plugin.stream.events:
     instrument: counter
     unit: "{event}"

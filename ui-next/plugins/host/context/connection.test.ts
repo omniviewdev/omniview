@@ -3,13 +3,13 @@ import type { TabRoute } from '../../../shell/core/tabs';
 import type { CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
 import type { ConnectionsState } from '../connections/store';
-import { connectionOf, panelConnectionOf } from './contributions';
+import { connectionOf } from './contributions';
 import { connection } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { connectionComing, sidebarScope } from '../pages/sidebarMount';
-import { choiceOfList, pageConnection } from './connection';
+import { choiceOfList, pageConnection, resolveConnection, sameResolved } from './connection';
 
-// The resolver answers what three rules answered in three places, once for the page on screen: `readIn` is `panelConnectionOf`, `verified` is `sidebarScope`, `named` is `connectionOf`, and `connected` is the test the search's ranking made.
+// The resolver answers what three rules answered in three places, once for the page on screen: `readIn` is `connectionOf`, `verified` is `sidebarScope`, and `connected` is the test the search's ranking made.
 // Each case below is compared with the rule it is named for, so a change to a rule that the resolver does not follow fails here.
 
 const Body: CustomPageV1['Body'] = () => null;
@@ -33,7 +33,17 @@ const south = connection('acme', 'south', 'South');
 const list = (
   connections: ConnectionsState['connections'],
   over: Partial<Pick<ConnectionsState, 'loaded' | 'failed' | 'reading'>> = {},
-): ConnectionsState => ({ loaded: true, failed: false, connections, ...over });
+): ConnectionsState => ({
+  loaded: true,
+  read: new Set(
+    over.loaded === false || (over.failed === true && connections.length === 0)
+      ? []
+      : ['acme', 'other', 'tools', 'host'].filter((id) => over.reading?.includes(id) !== true),
+  ),
+  failed: false,
+  connections,
+  ...over,
+});
 const page = (plugin: string, contribution: string, connection?: string): TabRoute => ({
   plugin,
   contribution,
@@ -68,7 +78,7 @@ const table: readonly Row[] = [
     entry: scoped,
     route: page('acme', 'widgets'),
     known: list([north]),
-    connected: true,
+    connected: false,
   },
   {
     name: 'a route that names none, with two',
@@ -219,8 +229,7 @@ describe('pageConnection', () => {
     'answers what the three rules answer, for $name',
     ({ entry, route, known, connected }) => {
       const answer = pageConnection(entry, route, known);
-      expect(answer.named).toBe(connectionOf(route));
-      expect(answer.readIn).toBe(panelConnectionOf(route, choiceOfList(known, route.plugin)));
+      expect(answer.readIn).toBe(connectionOf(route));
       expect(answer.verified).toBe(
         entry?.phase === 'ready' && entry.id === route.plugin
           ? sidebarScope(entry, route, known)
@@ -230,21 +239,8 @@ describe('pageConnection', () => {
     },
   );
 
-  it('reads the only connection of a plugin whose list is read, and no other, as the panel does', () => {
-    expect(pageConnection(scoped, page('acme', 'widgets'), list([north])).readIn).toBe('north');
-    expect(
-      pageConnection(scoped, page('acme', 'widgets'), list([north, south])).readIn,
-    ).toBeUndefined();
-    expect(
-      pageConnection(scoped, page('acme', 'widgets'), list([north], { loaded: false })).readIn,
-    ).toBeUndefined();
-    expect(
-      pageConnection(scoped, page('acme', 'widgets'), list([], { failed: true })).readIn,
-    ).toBeUndefined();
-    expect(
-      pageConnection(scoped, page('acme', 'widgets'), list([connection('other', 'main', 'Main')]))
-        .readIn,
-    ).toBeUndefined();
+  it('reads no connection that its route does not name, also with only one', () => {
+    expect(pageConnection(scoped, page('acme', 'widgets'), list([north])).readIn).toBeUndefined();
   });
 
   it('proves nothing for an unscoped workspace but that it names no connection, and nothing for one that names one', () => {
@@ -252,6 +248,147 @@ describe('pageConnection', () => {
     expect(
       pageConnection(unscoped, page('tools', 'board', 'main'), list([])).verified,
     ).toBeUndefined();
+  });
+});
+
+describe('resolveConnection', () => {
+  const board: CustomPageV1 = {
+    kind: 'custom',
+    scope: 'plugin',
+    title: 'Board',
+    icon: 'box',
+    Body,
+  };
+  const none = list([]);
+  const unsaid = { ...list([connection('other', 'main', 'Main')]), read: new Set(['other']) };
+
+  it.each([
+    [
+      'names a listed connection',
+      page('acme', 'widgets', 'north'),
+      list([north, south]),
+      { kind: 'listed', key: 'north' },
+    ],
+    [
+      'names one of a list that a later read could not renew',
+      page('acme', 'widgets', 'north'),
+      list([north], { failed: true }),
+      { kind: 'listed', key: 'north' },
+    ],
+    [
+      'names one that is not listed, beside others',
+      page('acme', 'widgets', 'west'),
+      list([north]),
+      { kind: 'gone', key: 'west', others: true },
+    ],
+    [
+      'names one that is not listed, and a later read failed',
+      page('acme', 'widgets', 'west'),
+      list([north], { failed: true }),
+      { kind: 'gone', key: 'west', others: true },
+    ],
+    [
+      'names one where none is listed',
+      page('acme', 'widgets', 'west'),
+      none,
+      { kind: 'gone', key: 'west', others: false },
+    ],
+    [
+      'names one before the list is read',
+      page('acme', 'widgets', 'west'),
+      list([], { loaded: false }),
+      { kind: 'reading', key: 'west' },
+    ],
+    [
+      'names one, and the first read failed',
+      page('acme', 'widgets', 'west'),
+      list([], { failed: true }),
+      { kind: 'reading', key: 'west' },
+    ],
+    [
+      'names one of a plugin that the host said nothing of',
+      page('acme', 'widgets', 'west'),
+      unsaid,
+      { kind: 'reading', key: 'west' },
+    ],
+    [
+      'names one in a window with no connection data',
+      page('acme', 'widgets', 'west'),
+      undefined,
+      { kind: 'reading', key: 'west' },
+    ],
+    [
+      'names none, with one',
+      page('acme', 'widgets'),
+      list([north, connection('other', 'main', 'Main')]),
+      { kind: 'unchosen' },
+    ],
+    [
+      'names none, with several',
+      page('acme', 'widgets'),
+      list([north, south]),
+      { kind: 'unchosen' },
+    ],
+    [
+      'names one of a plugin whose first list the host is at',
+      page('acme', 'widgets', 'west'),
+      list([], { reading: ['acme'] }),
+      { kind: 'reading', key: 'west', coming: true },
+    ],
+    ['names none, with none', page('acme', 'widgets'), none, { kind: 'none' }],
+    [
+      'is a view that names one that is not listed',
+      view('west'),
+      list([north]),
+      { kind: 'gone', key: 'west', others: true },
+    ],
+    ['is a view that names none, which takes no other', view(), list([north]), { kind: 'none' }],
+  ] as const)('answers for a route that %s', (_name, route, known, answer) => {
+    expect(resolveConnection(route, undefined, known)).toEqual(answer);
+  });
+
+  it('is none for a page that is read in none, whatever its route names', () => {
+    expect(resolveConnection(page('acme', 'board', 'west'), board, list([north]))).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('never answers with a connection that the route does not name, nor calls one gone that the host lists or said nothing of', () => {
+    const subsets = [[], [north], [south], [north, south]];
+    for (const known of [
+      undefined,
+      unsaid,
+      ...subsets.flatMap((rows) => [false, true].map((failed) => list(rows, { failed }))),
+    ]) {
+      for (const key of ['north', 'south', 'west']) {
+        const answer = resolveConnection(page('acme', 'widgets', key), undefined, known);
+        const said = known?.read.has('acme') === true;
+        expect(answer.key).toBe(key);
+        expect(answer.kind).toBe(
+          !said
+            ? 'reading'
+            : known.connections.some((row) => row.plugin === 'acme' && row.key === key)
+              ? 'listed'
+              : 'gone',
+        );
+      }
+    }
+  });
+
+  it('is the same answer while it says the same', () => {
+    const west = page('acme', 'widgets', 'west');
+    expect(
+      sameResolved(
+        resolveConnection(west, undefined, none),
+        resolveConnection(west, undefined, none),
+      ),
+    ).toBe(true);
+    expect(
+      sameResolved(
+        resolveConnection(west, undefined, none),
+        resolveConnection(west, undefined, list([north])),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -271,4 +408,6 @@ it('counts a connection of a plugin the host is still reading as coming, not as 
   } as const;
   expect(connectionComing(route, list([], { reading: ['acme'] }))).toBe(true);
   expect(connectionComing(route, list([]))).toBe(false);
+  // The host gave up on the first list: it has none, and is at none.
+  expect(connectionComing(route, { ...list([]), read: new Set(['other']) })).toBe(false);
 });

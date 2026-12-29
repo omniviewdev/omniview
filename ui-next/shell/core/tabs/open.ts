@@ -1,8 +1,57 @@
 import { lenientJson } from './json';
-import { normaliseExtensionView, normaliseRoute, routeSays, sameMount, sameRoute, sameView } from './route';
-import { losesDraft, movedFlags, pushed, replaced, resolveDestination, type Context, type Moved, type Resolved } from './resolve';
-import { activeTab, applyKeepAlive, changeTab, freshId, makeTab, patch, pinnedCount, refuse, show, staleOrigin, stayed, unchanged, withTab, type Step } from './state';
-import type { ExtensionViewRoute, Json, NavigateOptions, OpenChange, OpenHow, OpenOptions, OpenResult, Reveal, RouteInput, Scope, Tab, TabDestination, TabId, TabResult, TabRoute, TabsState } from './types';
+import {
+  normaliseExtensionView,
+  normaliseRoute,
+  routeSays,
+  sameMount,
+  sameRoute,
+  sameView,
+} from './route';
+import {
+  losesDraft,
+  movedFlags,
+  pushed,
+  replaced,
+  resolveDestination,
+  type Context,
+  type Moved,
+  type Resolved,
+} from './resolve';
+import {
+  activeTab,
+  applyKeepAlive,
+  changeTab,
+  freshId,
+  makeTab,
+  movedOn,
+  patch,
+  pinnedCount,
+  refuse,
+  show,
+  staleOrigin,
+  stayed,
+  unchanged,
+  withTab,
+  type Step,
+} from './state';
+import type {
+  ExtensionViewRoute,
+  Json,
+  NavigateOptions,
+  OpenChange,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Reveal,
+  RouteInput,
+  Scope,
+  Tab,
+  TabDestination,
+  TabId,
+  TabResult,
+  TabRoute,
+  TabsState,
+} from './types';
 
 // The open model (ch16 S26, S28, S63 to S65): where a destination lands. Smart open goes where the page already is, else stays in the plugin it is in, else opens a tab.
 
@@ -18,7 +67,8 @@ type Plan = {
   readonly after: TabId | undefined;
 };
 
-const sameScope = (a: Scope | undefined, b: Scope | undefined): boolean => (a?.id ?? null) === (b?.id ?? null);
+const sameScope = (a: Scope | undefined, b: Scope | undefined): boolean =>
+  (a?.id ?? null) === (b?.id ?? null);
 
 /** The tab that shows a key: the one on screen, else the first in the strip. */
 export function findByKey(state: TabsState, key: string, kind: TabRoute['kind']): Tab | undefined {
@@ -39,53 +89,110 @@ export function findByKey(state: TabsState, key: string, kind: TabRoute['kind'])
 
 /** Where a new tab goes: directly after `after`, else after the tab on screen, never into the pinned zone (ch16 S28, S38). */
 export function insertIndex(state: TabsState, after: TabId | undefined): number {
-  const anchor = after !== undefined && state.tabs[after] ? state.order.indexOf(after) : state.active === null ? state.order.length - 1 : state.order.indexOf(state.active);
+  const anchor =
+    after !== undefined && state.tabs[after]
+      ? state.order.indexOf(after)
+      : state.active === null
+        ? state.order.length - 1
+        : state.order.indexOf(state.active);
   return Math.max(anchor + 1, pinnedCount(state));
 }
 
 /** A request asks something of the page when it names more than the page, or carries a payload; a plain open of a page asks nothing. */
-const asked = (destination: TabDestination, resolved: Resolved, how: OpenHow, source: string): Ask | undefined =>
-  resolved.route.kind === undefined && (destination.reveal !== undefined || Object.keys(resolved.route.params).length > 0) ? { payload: lenientJson(destination.reveal), source, how } : undefined;
+const asked = (
+  destination: TabDestination,
+  resolved: Resolved,
+  how: OpenHow,
+  source: string,
+): Ask | undefined =>
+  resolved.route.kind === undefined &&
+  (destination.reveal !== undefined || Object.keys(resolved.route.params).length > 0)
+    ? { payload: lenientJson(destination.reveal), source, how }
+    : undefined;
 
 /** The state with a request left on a tab for its page to answer. */
-function request(state: TabsState, id: TabId, ask: Ask, resolved: Resolved, kind: { readonly fresh: boolean; readonly navigated: boolean }): TabsState {
+function request(
+  state: TabsState,
+  id: TabId,
+  ask: Ask,
+  resolved: Resolved,
+  kind: { readonly fresh: boolean; readonly navigated: boolean },
+): TabsState {
   const tab = state.tabs[id];
   if (!tab || resolved.route.kind !== undefined) {
     return state;
   }
 
   const seq = state.serial + 1;
-  const reveal: Reveal = Object.freeze({ seq, route: resolved.route, ...(ask.payload === undefined ? {} : { payload: ask.payload }), source: ask.source, how: ask.how, ...kind });
+  const reveal: Reveal = Object.freeze({
+    seq,
+    route: resolved.route,
+    ...(ask.payload === undefined ? {} : { payload: ask.payload }),
+    source: ask.source,
+    how: ask.how,
+    ...kind,
+  });
   return patch(withTab(state, changeTab(tab, { reveal })), { serial: seq });
 }
 
-const done = (state: TabsState, id: TabId, change: OpenChange, focused: boolean): Step<OpenResult> => ({ state, result: { status: 'done', id, change, focused } });
+const done = (
+  state: TabsState,
+  id: TabId,
+  change: OpenChange,
+  focused: boolean,
+): Step<OpenResult> => ({ state, result: { status: 'done', id, change, focused } });
 
 /**
  * The tab moved to the route of `plan`, and no preview. A push is a new entry in its history: the entry it leaves keeps what its page kept, and the page starts clean, but for a place the tab has been
  * at, which opens as it was left (`pushed`). A replace puts the route in the current entry (a change of scope): the page is another one, and starts clean (H7).
  */
-function moveTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'replace', byPage = false): TabsState {
+function moveTab(
+  state: TabsState,
+  plan: Plan,
+  tab: Tab,
+  mode: 'push' | 'replace',
+  byPage = false,
+): TabsState {
   const { route, face, key } = plan.resolved;
-  const arrived: Moved = mode === 'push' ? pushed(tab.history, route, tab.pageState, byPage) : { history: replaced(tab.history, route, byPage), pageState: null };
+  const arrived: Moved =
+    mode === 'push'
+      ? pushed(tab.history, route, tab.pageState, byPage)
+      : { history: replaced(tab.history, route, byPage), pageState: null };
   // What a view said of itself stands while only its parameters change: it is still drawn, and says nothing again of words that did not change.
-  const said = sameMount(tab.location.route, route) ? tab.said : undefined;
+  const inPlace = sameMount(tab.location.route, route);
+  const said = inPlace ? tab.said : undefined;
+  const here = Object.freeze({ route, key, generation: tab.location.generation });
+  if (byPage && inPlace) {
+    // The view pushed what it shows, as `replace` puts it: nobody moved.
+    stayed(tab.location, here);
+  }
+
   const moved = changeTab(tab, {
-    location: Object.freeze({ route, key, generation: tab.location.generation }),
+    location: here,
     face: said === undefined ? face : plan.ctx.plugins.look(route, said).face,
     history: arrived.history,
     pageState: arrived.pageState,
+    moves: byPage ? tab.moves : tab.moves + 1,
     flags: movedFlags(plan.ctx, tab, plan.resolved),
     reveal: undefined,
   });
   const next = applyKeepAlive(withTab(state, moved));
-  return plan.ask ? request(next, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: true }) : next;
+  return plan.ask
+    ? request(next, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: true })
+    : next;
 }
 
 /** Navigates a tab in place, after asking about unsaved changes (ch16 S27). A route the tab already shows pushes nothing. */
-function navigateTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'replace'): Step<OpenResult> {
+function navigateTab(
+  state: TabsState,
+  plan: Plan,
+  tab: Tab,
+  mode: 'push' | 'replace',
+): Step<OpenResult> {
   if (sameRoute(tab.location.route, plan.resolved.route)) {
-    const next = plan.ask ? request(state, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: false }) : state;
+    const next = plan.ask
+      ? request(state, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: false })
+      : state;
     return done(next, tab.id, 'activated', next.active === tab.id);
   }
 
@@ -100,7 +207,9 @@ function navigateTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'rep
 /** A tab that already shows the key: shown, and asked to reveal what the destination names. */
 function activateExisting(state: TabsState, plan: Plan, tab: Tab): Step<OpenResult> {
   const shown = show(state, tab.id);
-  const next = plan.ask ? request(shown, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: false }) : shown;
+  const next = plan.ask
+    ? request(shown, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: false })
+    : shown;
   return done(next, tab.id, 'activated', true);
 }
 
@@ -114,9 +223,17 @@ function openExisting(state: TabsState, plan: Plan, tab: Tab): Step<OpenResult> 
   }
 
   const background = plan.how === 'background';
-  const moves = plan.resolved.route.kind === undefined && tab.location.route.kind === undefined && routeSays(plan.resolved.route, tab.location.route);
+  const moves =
+    plan.resolved.route.kind === undefined &&
+    tab.location.route.kind === undefined &&
+    routeSays(plan.resolved.route, tab.location.route);
   if (moves && losesDraft(plan.ctx, tab, false) && !plan.confirmed) {
-    return background ? done(state, tab.id, 'activated', false) : { state: show(state, tab.id), result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
+    return background
+      ? done(state, tab.id, 'activated', false)
+      : {
+          state: show(state, tab.id),
+          result: { status: 'confirm', action: 'navigate', tabs: [tab.id] },
+        };
   }
 
   const shown = background ? state : show(state, tab.id);
@@ -124,30 +241,55 @@ function openExisting(state: TabsState, plan: Plan, tab: Tab): Step<OpenResult> 
     return done(moveTab(shown, plan, tab, 'push'), tab.id, 'navigated', !background);
   }
 
-  const next = plan.ask ? request(shown, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: false }) : shown;
+  const next = plan.ask
+    ? request(shown, tab.id, plan.ask, plan.resolved, { fresh: false, navigated: false })
+    : shown;
   return done(next, tab.id, 'activated', !background);
 }
 
 /** A new tab. A preview replaces the one preview there is, in its place, and leaves no closed tab behind (ch16 S24). */
-function createTab(state: TabsState, plan: Plan, kind: { readonly background?: boolean; readonly preview?: boolean }): Step<OpenResult> {
+function createTab(
+  state: TabsState,
+  plan: Plan,
+  kind: { readonly background?: boolean; readonly preview?: boolean },
+): Step<OpenResult> {
   const id = freshId(state, plan.ctx.newId);
   const { route, face, key } = plan.resolved;
-  const old = kind.preview === true ? state.order.find((other) => state.tabs[other]?.flags.preview) : undefined;
+  const old =
+    kind.preview === true
+      ? state.order.find((other) => state.tabs[other]?.flags.preview)
+      : undefined;
   const index = old === undefined ? insertIndex(state, plan.after) : state.order.indexOf(old);
   const tab = makeTab({ id, route, key, face, flags: { preview: kind.preview === true } });
-  const order = old === undefined ? [...state.order.slice(0, index), id, ...state.order.slice(index)] : [...state.order.slice(0, index), id, ...state.order.slice(index + 1)];
+  const order =
+    old === undefined
+      ? [...state.order.slice(0, index), id, ...state.order.slice(index)]
+      : [...state.order.slice(0, index), id, ...state.order.slice(index + 1)];
   const tabs: Record<TabId, Tab> = { ...state.tabs, [id]: tab };
   if (old !== undefined) {
     Reflect.deleteProperty(tabs, old);
   }
 
-  let next = patch(state, { tabs: Object.freeze(tabs), order: Object.freeze(order), mounted: Object.freeze(state.mounted.filter((other) => other !== old)), active: state.active === old ? null : state.active, started: true });
-  const background = kind.background === true && (next.active !== null || route.kind === 'extension-view');
+  let next = patch(state, {
+    tabs: Object.freeze(tabs),
+    order: Object.freeze(order),
+    mounted: Object.freeze(state.mounted.filter((other) => other !== old)),
+    recent: Object.freeze(state.recent.filter((other) => other !== old)),
+    active: state.active === old ? null : state.active,
+    started: true,
+  });
+  const background =
+    kind.background === true && (next.active !== null || route.kind === 'extension-view');
   if (!background) {
     next = show(next, id);
   }
 
-  return done(plan.ask ? request(next, id, plan.ask, plan.resolved, { fresh: true, navigated: false }) : next, id, 'created', !background);
+  return done(
+    plan.ask ? request(next, id, plan.ask, plan.resolved, { fresh: true, navigated: false }) : next,
+    id,
+    'created',
+    !background,
+  );
 }
 
 /**
@@ -155,7 +297,12 @@ function createTab(state: TabsState, plan: Plan, kind: { readonly background?: b
  * it is in the same plugin and scope, else opens a tab, a preview one when it came from search results. `here` replaces the page of the tab on screen, `new` opens a tab
  * that is not deduplicated, `background` opens it after the tab on screen and leaves the focus, and `window` is handed back: the model has no windows.
  */
-export function open(state: TabsState, ctx: Context, destination: TabDestination, options: OpenOptions = {}): Step<OpenResult> {
+export function open(
+  state: TabsState,
+  ctx: Context,
+  destination: TabDestination,
+  options: OpenOptions = {},
+): Step<OpenResult> {
   if (staleOrigin(state, options.origin)) {
     return refuse(state, 'stale', 'The tab or its location changed.');
   }
@@ -178,7 +325,22 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
     how = openResults === 'new-tab' ? 'new' : openResults === 'current-tab' ? 'here' : how;
   }
 
-  const plan: Plan = { ctx, resolved, how, ask: asked(destination, resolved, how, source), confirmed: options.confirmed === true, after: options.after };
+  const link = options.follow;
+  // The place it was asked for on is no longer on screen: what the person looks at stays, whatever opens.
+  const left = link !== undefined && how !== 'window' && movedOn(state, link);
+  const dedupes = how === 'smart';
+  if (left) {
+    how = 'background';
+  }
+
+  const plan: Plan = {
+    ctx,
+    resolved,
+    how,
+    ask: asked(destination, resolved, how, source),
+    confirmed: options.confirmed === true,
+    after: options.after,
+  };
   if (resolved.face.singleton) {
     const hit = findByKey(state, resolved.key, resolved.route.kind);
     if (hit) {
@@ -190,10 +352,8 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
     return { state, result: { status: 'window', route: resolved.route } };
   }
 
-  const link = how === 'smart' ? options.follow : undefined;
-  // The place a slow link was pressed on is no longer on screen: what the person looks at stays, and a place that is open is not opened twice.
-  const left = link !== undefined && (current?.id !== link.tab || current.location.key !== link.key);
-  if (left && resolved.face.identity !== 'none') {
+  // A place that is open is not opened twice.
+  if (left && dedupes && resolved.face.identity !== 'none') {
     const hit = findByKey(state, resolved.key, resolved.route.kind);
     if (hit) {
       return done(state, hit.id, 'activated', false);
@@ -204,8 +364,8 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
     return current ? navigateTab(state, plan, current, 'push') : createTab(state, plan, {});
   }
 
-  if (how === 'new' || how === 'background' || left) {
-    return createTab(state, plan, { background: how === 'background' || left });
+  if (how === 'new' || how === 'background') {
+    return createTab(state, plan, { background: how === 'background' });
   }
 
   if (resolved.face.identity !== 'none') {
@@ -215,7 +375,10 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
     }
 
     const followed = link !== undefined && current?.face.scope === undefined;
-    if (current?.location.route.plugin === resolved.route.plugin && (followed || sameScope(current.face.scope, resolved.face.scope))) {
+    if (
+      current?.location.route.plugin === resolved.route.plugin &&
+      (followed || sameScope(current.face.scope, resolved.face.scope))
+    ) {
       return navigateTab(state, plan, current, 'push');
     }
   }
@@ -225,9 +388,15 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
 
 /**
  * Navigates a tab: pushes a new entry in its history, or replaces the current one (a change of scope), after asking about unsaved changes. A place that another tab already shows is shown, and this tab stays where it is, when the page is a singleton (ch16 S26) and when the request
- * says `reuse` (`NavigateOptions`): a change of scope to a place that is open is not a second copy of it.
+ * says `reuse` (`NavigateOptions`): a change of scope to a place that is open is not a second copy of it. A tab that is not on screen shows no other one: the person is elsewhere, so nothing changes and the answer says why.
  */
-export function navigate(state: TabsState, ctx: Context, id: TabId, destination: TabDestination, options: NavigateOptions = {}): Step<TabResult> {
+export function navigate(
+  state: TabsState,
+  ctx: Context,
+  id: TabId,
+  destination: TabDestination,
+  options: NavigateOptions = {},
+): Step<TabResult> {
   if (staleOrigin(state, options.origin, id)) {
     return refuse(state, 'stale', 'The tab or its location changed.');
   }
@@ -237,7 +406,12 @@ export function navigate(state: TabsState, ctx: Context, id: TabId, destination:
     return refuse(state, 'missing', `There is no tab ${id}.`);
   }
 
-  const resolution = resolveDestination(ctx, destination.route, options.source ?? 'api', tab.location.route);
+  const resolution = resolveDestination(
+    ctx,
+    destination.route,
+    options.source ?? 'api',
+    tab.location.route,
+  );
   if (!resolution.ok) {
     return refuse(state, resolution.reason, resolution.message);
   }
@@ -248,24 +422,44 @@ export function navigate(state: TabsState, ctx: Context, id: TabId, destination:
 
   // A singleton page is one tab in the whole app (ch16 S26): going to it shows the tab that holds it, and this tab stays where it is. A request that says `reuse` asks the same of any place another tab already shows (N4 of the review of HM3b); with no other tab on it, the tab
   // moves, as it was told to.
-  const elsewhere = resolution.resolved.face.singleton || options.reuse === true ? findByKey(state, resolution.resolved.key, resolution.resolved.route.kind) : undefined;
+  const elsewhere =
+    resolution.resolved.face.singleton || options.reuse === true
+      ? findByKey(state, resolution.resolved.key, resolution.resolved.route.kind)
+      : undefined;
   if (elsewhere && elsewhere.id !== id) {
-    return { state: show(state, elsewhere.id), result: { status: 'done', id: elsewhere.id } };
+    return state.active === id
+      ? { state: show(state, elsewhere.id), result: { status: 'done', id: elsewhere.id } }
+      : refuse(state, 'stale', 'Another tab shows this page.');
   }
 
   if (losesDraft(ctx, tab, options.byPage === true) && options.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 
-  const plan: Plan = { ctx, resolved: resolution.resolved, how: 'here', ask: undefined, confirmed: true, after: undefined };
-  return { state: moveTab(state, plan, tab, options.history ?? 'push', options.byPage), result: { status: 'done', id } };
+  const plan: Plan = {
+    ctx,
+    resolved: resolution.resolved,
+    how: 'here',
+    ask: undefined,
+    confirmed: true,
+    after: undefined,
+  };
+  return {
+    state: moveTab(state, plan, tab, options.history ?? 'push', options.byPage),
+    result: { status: 'done', id },
+  };
 }
 
 /**
  * A change inside the page that is part of its route (a sub-tab, a filter): the current entry of the tab's history is replaced and nothing is pushed. The page state, the
  * unsaved flag and the preview are kept: the page is the same page. Of a mounted view it is its parameters alone that change: another view or another connection is a move (`navigate`).
  */
-export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteInput | ExtensionViewRoute): Step<TabResult> {
+export function replace(
+  state: TabsState,
+  ctx: Context,
+  id: TabId,
+  input: RouteInput | ExtensionViewRoute,
+): Step<TabResult> {
   const tab = state.tabs[id];
   if (!tab) {
     return refuse(state, 'missing', `There is no tab ${id}.`);
@@ -275,14 +469,22 @@ export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteI
   if (now.kind === 'extension-view') {
     const next = normaliseExtensionView(input);
     if (!next || !sameView(now, next)) {
-      return refuse(state, 'invalid', 'A mounted view takes other parameters, never another place.');
+      return refuse(
+        state,
+        'invalid',
+        'A mounted view takes other parameters, never another place.',
+      );
     }
 
     if (sameRoute(now, next)) {
       return unchanged(state);
     }
 
-    const same = Object.freeze({ route: next, key: tab.location.key, generation: tab.location.generation });
+    const same = Object.freeze({
+      route: next,
+      key: tab.location.key,
+      generation: tab.location.generation,
+    });
     // The view replaced what it shows and nobody moved: what a person started from here (a connection switch, a question about typed text) still holds.
     stayed(tab.location, same);
     const changed = changeTab(tab, { location: same, history: replaced(tab.history, next, true) });
@@ -305,7 +507,11 @@ export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteI
     return refuse(state, 'singleton', `Only one ${face.title} tab can exist`);
   }
 
-  const moved = changeTab(tab, { location: Object.freeze({ route, key, generation: tab.location.generation }), face, history: replaced(tab.history, route, true) });
+  const moved = changeTab(tab, {
+    location: Object.freeze({ route, key, generation: tab.location.generation }),
+    face,
+    history: replaced(tab.history, route, true),
+  });
   return { state: withTab(state, moved), result: { status: 'done', id } };
 }
 
@@ -326,5 +532,16 @@ export function ensureHome(state: TabsState, ctx: Context): TabsState {
     return state;
   }
 
-  return createTab(state, { ctx, resolved: resolution.resolved, how: 'new', ask: undefined, confirmed: true, after: undefined }, {}).state;
+  return createTab(
+    state,
+    {
+      ctx,
+      resolved: resolution.resolved,
+      how: 'new',
+      ask: undefined,
+      confirmed: true,
+      after: undefined,
+    },
+    {},
+  ).state;
 }

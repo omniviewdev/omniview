@@ -1,0 +1,16 @@
+@layer ov.plugin {
+  .wide,
+  .narrow {
+    display: flex;
+    height: 360px;
+    border: 1px solid var(--ov-border-subtle);
+  }
+
+  .wide {
+    width: 1040px;
+  }
+
+  .narrow {
+    width: 480px;
+  }
+}

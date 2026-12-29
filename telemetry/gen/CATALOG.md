@@ -468,6 +468,7 @@ Metrics never carry install or session IDs.
 | `omniview.plugin.process.cpu_time` | counter | `s` | - | `plugin` | core | never |
 | `omniview.plugin.process.memory_rss` | gauge | `By` | - | `plugin` | core | never |
 | `omniview.plugin.quarantines` | counter | `{quarantine}` | - | `plugin` | core | never |
+| `omniview.plugin.sessions.unreferenced` | counter | `{session}` | - | `omniview.plugin.id` | core | never |
 | `omniview.plugin.stream.events` | counter | `{event}` | - | - | core | never |
 | `omniview.process.cpu.utilization` | histogram | `%` | exponential | `omniview.process.type`, `omniview.app.state` | core | never |
 | `omniview.process.cpu_time` | counter | `s` | - | - | core | never |

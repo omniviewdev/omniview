@@ -25,19 +25,53 @@
 //
 // Every run opens its own window, from nothing saved (parity.mjs `openWindow`), the plugin's connection and the sidebar's groups opened, at 1440 x 900. The load of the machine is recorded in the file (rule 27): a number taken under load proves neither a budget held nor missed.
 import { execFile, spawn } from 'node:child_process';
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { aggregate, analyze, clusterRequests, cpuSeconds, idNames, signatures, symptoms, symptomTable, table } from './navigation.mjs';
+import {
+  aggregate,
+  analyze,
+  clusterRequests,
+  cpuSeconds,
+  idNames,
+  signatures,
+  symptoms,
+  symptomTable,
+  table,
+} from './navigation.mjs';
 import { kubectl, launchBrowser, openConnection, openFromLanding, openWindow } from './parity.mjs';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VIEWPORT = { width: 1440, height: 900 };
 const GROUPS = ['Workloads', 'Config', 'Network', 'Storage', 'Access control', 'Custom resources'];
-const SCENARIOS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15'];
+const SCENARIOS = [
+  'S1',
+  'S2',
+  'S3',
+  'S4',
+  'S5',
+  'S6',
+  'S7',
+  'S8',
+  'S9',
+  'S10',
+  'S11',
+  'S12',
+  'S13',
+  'S14',
+  'S15',
+];
 const SYMPTOMS = ['S12', 'S2', 'S10', 'S13', 'S14', 'S15'];
 const LANDING = 'Kubernetes';
 const SECOND = 'flk-second';
@@ -55,12 +89,21 @@ const { values: options } = parseArgs({
 const baseURL = process.env.OMNIVIEW_CHECK_BASE_URL;
 const kubeconfig = process.env.OMNIVIEW_CHECK_KUBECONFIG;
 if (options.out === undefined || (options.merge === undefined && (!baseURL || !kubeconfig))) {
-  console.error('usage: OMNIVIEW_CHECK_BASE_URL=... OMNIVIEW_CHECK_KUBECONFIG=... node navigation.check.mjs [--scenarios all|symptoms|S1,S2] [--runs 5] [--idle-scale 1] [--no-bodies] --out <file>.json');
-  console.error('       node navigation.check.mjs --merge a.json,b.json --out <file>.json   (the runs of several files, with their recordings beside them, analysed again as one baseline)');
+  console.error(
+    'usage: OMNIVIEW_CHECK_BASE_URL=... OMNIVIEW_CHECK_KUBECONFIG=... node navigation.check.mjs [--scenarios all|symptoms|S1,S2] [--runs 5] [--idle-scale 1] [--no-bodies] --out <file>.json',
+  );
+  console.error(
+    '       node navigation.check.mjs --merge a.json,b.json --out <file>.json   (the runs of several files, with their recordings beside them, analysed again as one baseline)',
+  );
   process.exit(2);
 }
 
-const wanted = options.scenarios === 'all' ? SCENARIOS : options.scenarios === 'symptoms' ? SYMPTOMS : options.scenarios.split(',').map((id) => id.trim());
+const wanted =
+  options.scenarios === 'all'
+    ? SCENARIOS
+    : options.scenarios === 'symptoms'
+      ? SYMPTOMS
+      : options.scenarios.split(',').map((id) => id.trim());
 const unknown = wanted.filter((id) => !SCENARIOS.includes(id));
 if (unknown.length > 0) {
   console.error(`unknown scenarios: ${unknown.join(', ')}`);
@@ -80,10 +123,15 @@ function bindingFiles(directory) {
     .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
     .map((entry) => {
       const file = path.join(entry.parentPath, entry.name);
-      return { path: path.relative(directory, file).split(path.sep).join('/'), text: readFileSync(file, 'utf8') };
+      return {
+        path: path.relative(directory, file).split(path.sep).join('/'),
+        text: readFileSync(file, 'utf8'),
+      };
     });
 }
-const names = idNames(bindingFiles(path.resolve(here, '../../packages/omniviewdev-runtime/src/bindings')));
+const names = idNames(
+  bindingFiles(path.resolve(here, '../../packages/omniviewdev-runtime/src/bindings')),
+);
 
 // ---- the host, its processes and the cluster ------------------------------------------------------------------------------------
 
@@ -96,10 +144,15 @@ let pidFile = process.env.OMNIVIEW_CHECK_PID_FILE;
 async function freshHost() {
   await run(hostScript, ['stop', HOST_NAME]);
   await run(hostScript, ['start', HOST_NAME, new URL(baseURL).port, kubeconfig, pluginDirectory]);
-  const work = path.join(process.env.OMNIVIEW_E2E_WORK ?? path.join(process.env.RUNNER_TEMP ?? '/tmp', 'ui-next-pods'), HOST_NAME);
+  const work = path.join(
+    process.env.OMNIVIEW_E2E_WORK ?? path.join(process.env.RUNNER_TEMP ?? '/tmp', 'ui-next-pods'),
+    HOST_NAME,
+  );
   pidFile = path.join(work, 'host.pid');
   if (!/graph history is open/.test(readFileSync(path.join(work, 'host.log'), 'utf8'))) {
-    log('the server has no graph store linked: the host holds no live lists, and the numbers are not those of the app');
+    log(
+      'the server has no graph store linked: the host holds no live lists, and the numbers are not those of the app',
+    );
   }
 }
 
@@ -128,8 +181,10 @@ function askedSince(from) {
 
 const tree = (page) => page.getByRole('navigation', { name: 'Kubernetes resources' });
 // A row is named by its kind and, once it is counted, its number: `Pods, 300`.
-const kind = (page, name) => tree(page).getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`) });
-const tab = (page, name) => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name });
+const kind = (page, name) =>
+  tree(page).getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`) });
+const tab = (page, name) =>
+  page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name });
 const NEW_TAB = { modifiers: ['Meta', 'Shift'] };
 
 /** A window from nothing saved, on the connection's Overview with every group of the sidebar open, the recorder installed and the page quiet. */
@@ -149,7 +204,9 @@ async function freshWindow() {
 
 /** Opens every group of the resource sidebar. */
 async function openGroups(page) {
-  await tree(page).getByRole('treeitem', { name: 'Workloads', exact: true }).waitFor({ timeout: 30_000 });
+  await tree(page)
+    .getByRole('treeitem', { name: 'Workloads', exact: true })
+    .waitFor({ timeout: 30_000 });
   for (const group of GROUPS) {
     const item = tree(page).getByRole('treeitem', { name: group, exact: true });
     if ((await item.getAttribute('aria-expanded')) !== 'true') {
@@ -159,7 +216,11 @@ async function openGroups(page) {
 }
 
 /** Puts off the consent sheet a first run draws over the window ten seconds in. The host remembers it, so no window after this one has it. */
-const answerConsent = (page) => page.getByRole('button', { name: 'Not now', exact: true }).click({ timeout: 12_000 }).catch(() => undefined);
+const answerConsent = (page) =>
+  page
+    .getByRole('button', { name: 'Not now', exact: true })
+    .click({ timeout: 12_000 })
+    .catch(() => undefined);
 
 async function install(page) {
   await page.evaluate(recorderSource);
@@ -170,12 +231,19 @@ async function install(page) {
 }
 
 async function quiet(page, ms = 800, maxMs = 20_000) {
-  await page.waitForFunction((wait) => window.__flk.idleMs() >= wait, ms, { timeout: maxMs, polling: 'raf' }).catch(() => undefined);
+  await page
+    .waitForFunction((wait) => window.__flk.idleMs() >= wait, ms, {
+      timeout: maxMs,
+      polling: 'raf',
+    })
+    .catch(() => undefined);
 }
 
 /** Waits until the page a step opened says `key` (`rows`: a first row, `complete`: all it is going to show), so that a list which takes seconds is timed and not taken for a page that is quiet. */
 async function shows(page, key, maxMs) {
-  await page.waitForFunction((name) => window.__flk.opened(name), key, { timeout: maxMs, polling: 'raf' }).catch(() => undefined);
+  await page
+    .waitForFunction((name) => window.__flk.opened(name), key, { timeout: maxMs, polling: 'raf' })
+    .catch(() => undefined);
 }
 
 /**
@@ -183,11 +251,19 @@ async function shows(page, key, maxMs) {
  * With `until` the step lasts until the page it opened has a first row (`rows`) or all it is going to show (`complete`), for at most `maxMs`, and no longer than that: the next step comes at once. `until: 'gap'` ends it after
  * `gapMs`, whatever the page shows, and `still` does not wait for a page that says when it is whole (no page opens, or another plugin's does). Returns the step's label.
  */
-async function step(page, label, act, { gapMs = 1500, on = 'click', expect, until = 'quiet', maxMs = 25_000 } = {}) {
+async function step(
+  page,
+  label,
+  act,
+  { gapMs = 1500, on = 'click', expect, until = 'quiet', maxMs = 25_000 } = {},
+) {
   const from = auditSize();
-  await page.evaluate(([name, how]) => {
-    window.__flk.step(name, how);
-  }, [label, { on, expect }]);
+  await page.evaluate(
+    ([name, how]) => {
+      window.__flk.step(name, how);
+    },
+    [label, { on, expect }],
+  );
   const started = Date.now();
   await act();
   if (until === 'rows' || until === 'complete') {
@@ -256,9 +332,15 @@ async function s3() {
   await tree(page).getByRole('treeitem', { name: 'Overview', exact: true }).click(NEW_TAB);
   await page.waitForTimeout(2500);
   await quiet(page);
-  const tabs = { A: tab(page, /^Pods, /), B: tab(page, /^Deployments, /), C: tab(page, /^Overview, /) };
+  const tabs = {
+    A: tab(page, /^Pods, /),
+    B: tab(page, /^Deployments, /),
+    C: tab(page, /^Overview, /),
+  };
   for (const [index, name] of ['A', 'B', 'C', 'A', 'B', 'C', 'A'].entries()) {
-    await step(page, `${String(index + 1)}: tab ${name}`, () => tabs[name].click(), { gapMs: 1000 });
+    await step(page, `${String(index + 1)}: tab ${name}`, () => tabs[name].click(), {
+      gapMs: 1000,
+    });
   }
 
   await step(page, '8: tab B', () => tabs.B.click(), { gapMs: 1000 });
@@ -286,9 +368,14 @@ async function twoConnections() {
 /** S4: tab A (connection 1) and tab B (connection 2), Pods in each, three cycles: RC3 (the generation). */
 async function s4() {
   const page = await twoConnections();
-  const tabs = { A: tab(page, new RegExp(`^Pods, (?!${SECOND})`)), B: tab(page, new RegExp(`^Pods, ${SECOND}`)) };
+  const tabs = {
+    A: tab(page, new RegExp(`^Pods, (?!${SECOND})`)),
+    B: tab(page, new RegExp(`^Pods, ${SECOND}`)),
+  };
   for (const [index, name] of ['A', 'B', 'A', 'B', 'A', 'B'].entries()) {
-    await step(page, `${String(index + 1)}: tab ${name}`, () => tabs[name].click(), { gapMs: 1500 });
+    await step(page, `${String(index + 1)}: tab ${name}`, () => tabs[name].click(), {
+      gapMs: 1500,
+    });
   }
 
   return [await snapshot(page)];
@@ -296,7 +383,7 @@ async function s4() {
 
 /**
  * S5: the Kubernetes tab (Pods) and a tab of a second plugin, back and forth: the rail changes with the tab, the sidebar of one plugin unmounts and the other's mounts: RC2 (reset), RC3, the sidebar's remount.
- * The second plugin's tab is opened from its sidebar (the first entry of its navigation) in a tab of its own.
+ * The second plugin's tab is the one its rail entry opens.
  */
 async function s5() {
   const rail = process.env.OMNIVIEW_CHECK_FIXTURE_RAIL;
@@ -308,24 +395,43 @@ async function s5() {
   await kind(page, 'Pods').click();
   await page.waitForTimeout(1500);
   await quiet(page);
-  const known = new Set(await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').evaluateAll((tabs) => tabs.map((element) => element.getAttribute('aria-label'))));
-  await page.locator('[data-shell-part=rail]').getByRole('button', { name: rail, exact: true }).click();
-  const sidebar = page.getByRole('navigation', { name: `${rail} navigation` });
-  for (const group of await sidebar.locator('[role=treeitem][aria-expanded=false]').all()) {
-    await group.click();
-  }
-
-  await sidebar.locator('[role=treeitem]:not([aria-expanded])').first().click(NEW_TAB);
+  const known = new Set(
+    await page
+      .getByRole('tablist', { name: 'Open tabs' })
+      .getByRole('tab')
+      .evaluateAll((tabs) => tabs.map((element) => element.getAttribute('aria-label'))),
+  );
+  await page
+    .locator('[data-shell-part=rail]')
+    .getByRole('button', { name: rail, exact: true })
+    .click();
   await page.waitForTimeout(2500);
-  const opened = (await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').evaluateAll((tabs) => tabs.map((element) => element.getAttribute('aria-label')))).find((label) => !known.has(label));
+  const opened = (
+    await page
+      .getByRole('tablist', { name: 'Open tabs' })
+      .getByRole('tab')
+      .evaluateAll((tabs) => tabs.map((element) => element.getAttribute('aria-label')))
+  ).find((label) => !known.has(label));
   if (opened === undefined) {
     throw new Error(`the second plugin's entry opened no tab (${rail})`);
   }
 
   const tabs = { Kubernetes: tab(page, /^Pods, /), [rail]: tab(page, opened) };
   await quiet(page);
-  for (const [index, name] of ['Kubernetes', rail, 'Kubernetes', rail, 'Kubernetes', rail].entries()) {
-    await step(page, `${String(index + 1)}: tab ${name === rail ? 'second plugin' : name}`, () => tabs[name].click(), { gapMs: 1500, until: 'still' });
+  for (const [index, name] of [
+    'Kubernetes',
+    rail,
+    'Kubernetes',
+    rail,
+    'Kubernetes',
+    rail,
+  ].entries()) {
+    await step(
+      page,
+      `${String(index + 1)}: tab ${name === rail ? 'second plugin' : name}`,
+      () => tabs[name].click(),
+      { gapMs: 1500, until: 'still' },
+    );
   }
 
   return [await snapshot(page)];
@@ -364,7 +470,10 @@ async function s6(index) {
 /** S7: the pointer sweeps 20 rows of the sidebar at 40 ms and then at 120 ms a row, with no click: what a prefetch would cost. */
 async function s7() {
   const page = await freshWindow();
-  const rows = await tree(page).getByRole('treeitem').filter({ has: page.locator('[data-ov-part=count]') }).all();
+  const rows = await tree(page)
+    .getByRole('treeitem')
+    .filter({ has: page.locator('[data-ov-part=count]') })
+    .all();
   const boxes = [];
   for (const row of rows) {
     const box = await row.boundingBox();
@@ -379,8 +488,16 @@ async function s7() {
       await page.waitForTimeout(ms);
     }
   };
-  await step(page, 'S7 sweep 40 ms a row', () => sweep(pick(boxes, 20), 40), { on: 'now', gapMs: 2000, until: 'still' });
-  await step(page, 'S7 sweep 120 ms a row', () => sweep(pick([...boxes].reverse(), 20), 120), { on: 'now', gapMs: 2000, until: 'still' });
+  await step(page, 'S7 sweep 40 ms a row', () => sweep(pick(boxes, 20), 40), {
+    on: 'now',
+    gapMs: 2000,
+    until: 'still',
+  });
+  await step(page, 'S7 sweep 120 ms a row', () => sweep(pick([...boxes].reverse(), 20), 120), {
+    on: 'now',
+    gapMs: 2000,
+    until: 'still',
+  });
   return [await snapshot(page)];
 }
 
@@ -397,7 +514,10 @@ async function s8() {
   }
 
   await page.waitForTimeout(300);
-  await step(page, 'S8 Enter on Deployments', () => page.keyboard.press('Enter'), { on: 'key', gapMs: 2000 });
+  await step(page, 'S8 Enter on Deployments', () => page.keyboard.press('Enter'), {
+    on: 'key',
+    gapMs: 2000,
+  });
   return [await snapshot(page)];
 }
 
@@ -418,16 +538,25 @@ async function s9() {
     },
     { gapMs: 2000 },
   );
-  await step(page, '2: Back', () => page.getByRole('button', { name: 'Back', exact: true }).click(), { gapMs: 2000 });
+  await step(
+    page,
+    '2: Back',
+    () => page.getByRole('button', { name: 'Back', exact: true }).click(),
+    { gapMs: 2000 },
+  );
   return [await snapshot(page)];
 }
 
 /** S10: a cold small kind (IngressClasses: no object), the largest one (Pods), and, the moment its first rows are there, two more cold kinds in a row, in a window that has opened none of them. */
 async function s10() {
   const page = await freshWindow();
-  await step(page, '1: cold small, IngressClasses', () => kind(page, 'IngressClasses').click(), { gapMs: 2000 });
+  await step(page, '1: cold small, IngressClasses', () => kind(page, 'IngressClasses').click(), {
+    gapMs: 2000,
+  });
   await step(page, '2: cold large, Pods', () => kind(page, 'Pods').click(), { until: 'rows' });
-  await step(page, '3: Services right after Pods', () => kind(page, 'Services').click(), { until: 'complete' });
+  await step(page, '3: Services right after Pods', () => kind(page, 'Services').click(), {
+    until: 'complete',
+  });
   await step(page, '4: cold, ConfigMaps', () => kind(page, 'ConfigMaps').click(), { gapMs: 2000 });
   return [await snapshot(page)];
 }
@@ -440,7 +569,12 @@ const ps = async () => {
     .trim()
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
-    .map(([pid, ppid, time, rss]) => ({ pid: Number(pid), ppid: Number(ppid), seconds: linuxCpuSeconds(pid) ?? cpuSeconds(time), rssKb: Number(rss) }));
+    .map(([pid, ppid, time, rss]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      seconds: linuxCpuSeconds(pid) ?? cpuSeconds(time),
+      rssKb: Number(rss),
+    }));
 };
 
 /** The CPU seconds of a process from /proc, in hundredths: `ps` on Linux prints whole seconds, too coarse for an interval of half a minute. Undefined where there is no /proc, or no such process any more. */
@@ -463,14 +597,25 @@ async function hostCpu() {
   const host = Number(readFileSync(pidFile, 'utf8').trim());
   const read = async () => {
     const all = await ps();
-    const seconds = (pids) => all.filter((process) => pids.has(process.pid)).reduce((total, process) => total + process.seconds, 0);
-    return { at: performance.now(), host: seconds(new Set([host])), plugin: seconds(descendants(all, host)) };
+    const seconds = (pids) =>
+      all
+        .filter((process) => pids.has(process.pid))
+        .reduce((total, process) => total + process.seconds, 0);
+    return {
+      at: performance.now(),
+      host: seconds(new Set([host])),
+      plugin: seconds(descendants(all, host)),
+    };
   };
   const first = await read();
   return async () => {
     const last = await read();
     const percent = (key) => ((last[key] - first[key]) / ((last.at - first.at) / 1000)) * 100;
-    return { hostCpuPercent: percent('host'), pluginCpuPercent: percent('plugin'), cpuPercent: percent('host') + percent('plugin') };
+    return {
+      hostCpuPercent: percent('host'),
+      pluginCpuPercent: percent('plugin'),
+      cpuPercent: percent('host') + percent('plugin'),
+    };
   };
 }
 
@@ -506,13 +651,24 @@ spec:
 
 /** A rollout restart every 10 s of a two-Pod Deployment in a namespace of its own: the churn the plan's S11 runs under. Returns what stops it and removes the namespace. */
 async function startChurn() {
-  const apply = spawn('kubectl', ['--kubeconfig', kubeconfig, 'apply', '-f', '-'], { stdio: ['pipe', 'ignore', 'inherit'] });
+  const apply = spawn('kubectl', ['--kubeconfig', kubeconfig, 'apply', '-f', '-'], {
+    stdio: ['pipe', 'ignore', 'inherit'],
+  });
   apply.stdin.end(churnManifest);
   await new Promise((resolve) => apply.on('close', resolve));
-  const loop = spawn('bash', ['-c', `while true; do kubectl --kubeconfig '${kubeconfig}' -n ${CHURN_NAMESPACE} rollout restart deployment/churn >/dev/null 2>&1; sleep 10; done`], { stdio: 'ignore' });
+  const loop = spawn(
+    'bash',
+    [
+      '-c',
+      `while true; do kubectl --kubeconfig '${kubeconfig}' -n ${CHURN_NAMESPACE} rollout restart deployment/churn >/dev/null 2>&1; sleep 10; done`,
+    ],
+    { stdio: 'ignore' },
+  );
   return async () => {
     loop.kill();
-    await kubectl(kubeconfig, ['delete', 'namespace', CHURN_NAMESPACE, '--wait=false']).catch(() => undefined);
+    await kubectl(kubeconfig, ['delete', 'namespace', CHURN_NAMESPACE, '--wait=false']).catch(
+      () => undefined,
+    );
   };
 }
 
@@ -522,7 +678,16 @@ async function s11() {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const browserCdp = await browser.newBrowserCDPSession();
-  const kinds = ['Pods', 'Deployments', 'ReplicaSets', 'Services', 'ConfigMaps', 'Secrets', 'DaemonSets', 'StatefulSets'];
+  const kinds = [
+    'Pods',
+    'Deployments',
+    'ReplicaSets',
+    'Services',
+    'ConfigMaps',
+    'Secrets',
+    'DaemonSets',
+    'StatefulSets',
+  ];
   for (const [index, name] of kinds.entries()) {
     await kind(page, name).click(index === 0 ? undefined : NEW_TAB);
     await page.waitForTimeout(1200);
@@ -534,9 +699,20 @@ async function s11() {
   const stop = await startChurn();
   const seconds = 300 * idleScale;
   const heap = [];
-  const rendererCpu = async () => ((await browserCdp.send('SystemInfo.getProcessInfo')).processInfo.filter((process) => process.type === 'renderer').reduce((total, process) => total + process.cpuTime, 0));
-  const heapMb = async () => (await cdp.send('Performance.getMetrics')).metrics.find((metric) => metric.name === 'JSHeapUsedSize').value / 1_048_576;
-  const first = { wall: Date.now(), renderer: await rendererCpu(), processes: await ps(), events: (await page.evaluate(() => window.__flk.events.length)) };
+  const rendererCpu = async () =>
+    (await browserCdp.send('SystemInfo.getProcessInfo')).processInfo
+      .filter((process) => process.type === 'renderer')
+      .reduce((total, process) => total + process.cpuTime, 0);
+  const heapMb = async () =>
+    (await cdp.send('Performance.getMetrics')).metrics.find(
+      (metric) => metric.name === 'JSHeapUsedSize',
+    ).value / 1_048_576;
+  const first = {
+    wall: Date.now(),
+    renderer: await rendererCpu(),
+    processes: await ps(),
+    events: await page.evaluate(() => window.__flk.events.length),
+  };
   try {
     while (Date.now() - first.wall < seconds * 1000) {
       await sleep(Math.min(5000, Math.max(0, first.wall + seconds * 1000 - Date.now())));
@@ -546,13 +722,29 @@ async function s11() {
     await stop();
   }
 
-  const last = { wall: Date.now(), renderer: await rendererCpu(), processes: await ps(), events: (await page.evaluate(() => window.__flk.events.length)) };
+  const last = {
+    wall: Date.now(),
+    renderer: await rendererCpu(),
+    processes: await ps(),
+    events: await page.evaluate(() => window.__flk.events.length),
+  };
   const wall = (last.wall - first.wall) / 1000;
   const cpuOf = (pids) => {
-    const delta = (end, begin) => [...pids].reduce((total, pid) => total + (end.find((process) => process.pid === pid)?.seconds ?? 0) - (begin.find((process) => process.pid === pid)?.seconds ?? 0), 0);
+    const delta = (end, begin) =>
+      [...pids].reduce(
+        (total, pid) =>
+          total +
+          (end.find((process) => process.pid === pid)?.seconds ?? 0) -
+          (begin.find((process) => process.pid === pid)?.seconds ?? 0),
+        0,
+      );
     return (delta(last.processes, first.processes) / wall) * 100;
   };
-  const rssOf = (pids) => [...pids].reduce((total, pid) => total + (last.processes.find((process) => process.pid === pid)?.rssKb ?? 0), 0);
+  const rssOf = (pids) =>
+    [...pids].reduce(
+      (total, pid) => total + (last.processes.find((process) => process.pid === pid)?.rssKb ?? 0),
+      0,
+    );
   const figures = {
     seconds: wall,
     webContentCpuPercent: ((last.renderer - first.renderer) / wall) * 100,
@@ -591,19 +783,40 @@ async function s12() {
   }
 
   const overviewMs = await page
-    .waitForFunction((row) => [...document.querySelectorAll('[data-page-slot] tr')].some((element) => new RegExp(row).test(element.textContent.trim())), PODS_ROW.source, { timeout: 60_000, polling: 'raf' })
-    .then(() => performance.now() - started, () => null);
+    .waitForFunction(
+      (row) =>
+        [...document.querySelectorAll('[data-page-slot] tr')].some((element) =>
+          new RegExp(row).test(element.textContent.trim()),
+        ),
+      PODS_ROW.source,
+      { timeout: 60_000, polling: 'raf' },
+    )
+    .then(
+      () => performance.now() - started,
+      () => null,
+    );
   await answerConsent(page);
   await openGroups(page);
   await page.waitForTimeout(Math.max(0, started + 30_000 * idleScale - performance.now()));
   await page.evaluate(recorderSource);
   const counts = await page.evaluate(() => window.__flk.read().counts);
-  const blank = Object.entries(counts ?? {}).filter(([, count]) => !/\d/.test(count)).map(([label]) => label);
+  const blank = Object.entries(counts ?? {})
+    .filter(([, count]) => !/\d/.test(count))
+    .map(([label]) => label);
   await page.waitForTimeout(Math.max(0, started + 60_000 * idleScale - performance.now()));
   const cluster = askedSince(from);
   return {
     recordings: [],
-    figures: { overviewMs, counts: Object.keys(counts ?? {}).length, blankCounts: counts === null ? null : blank.length, blank, ...(cluster === null ? {} : { requests: cluster.total, lists: cluster.list, watches: cluster.watch }), ...(await cpu()) },
+    figures: {
+      overviewMs,
+      counts: Object.keys(counts ?? {}).length,
+      blankCounts: counts === null ? null : blank.length,
+      blank,
+      ...(cluster === null
+        ? {}
+        : { requests: cluster.total, lists: cluster.list, watches: cluster.watch }),
+      ...(await cpu()),
+    },
   };
 }
 
@@ -611,9 +824,16 @@ async function s12() {
 async function s13() {
   const page = await freshWindow();
   for (const seconds of [3, 45]) {
-    await step(page, `${String(seconds)} s: IngressClasses`, () => kind(page, 'IngressClasses').click());
+    await step(page, `${String(seconds)} s: IngressClasses`, () =>
+      kind(page, 'IngressClasses').click(),
+    );
     await idle(seconds);
-    await step(page, `Overview after ${String(seconds)} s`, () => tree(page).getByRole('treeitem', { name: 'Overview', exact: true }).click(), { gapMs: 6000 });
+    await step(
+      page,
+      `Overview after ${String(seconds)} s`,
+      () => tree(page).getByRole('treeitem', { name: 'Overview', exact: true }).click(),
+      { gapMs: 6000 },
+    );
   }
 
   return [await snapshot(page)];
@@ -629,14 +849,21 @@ async function s14() {
     await closed.first().click();
   }
 
-  const labels = await tree(page).locator('[role=treeitem]:not([aria-expanded]) [data-ov-part=label]').allTextContents();
+  const labels = await tree(page)
+    .locator('[role=treeitem]:not([aria-expanded]) [data-ov-part=label]')
+    .allTextContents();
   const lists = [...new Set(labels.filter((label) => /^Widget/.test(label)))].slice(0, MANY);
   if (lists.length < MANY) {
-    throw new Error(`skipped: the cluster has ${String(lists.length)} of the ${String(MANY)} types of navigation.cluster.sh`);
+    throw new Error(
+      `skipped: the cluster has ${String(lists.length)} of the ${String(MANY)} types of navigation.cluster.sh`,
+    );
   }
 
   for (const name of lists) {
-    await step(page, 'one of 40 lists', () => kind(page, name).click(), { until: 'complete', maxMs: 12_000 });
+    await step(page, 'one of 40 lists', () => kind(page, name).click(), {
+      until: 'complete',
+      maxMs: 12_000,
+    });
   }
 
   const recording = await snapshot(page);
@@ -657,7 +884,23 @@ async function s15() {
   return { recordings: [await snapshot(page)], figures: await cpu() };
 }
 
-const DRIVERS = { S1: s1, S2: s2, S3: s3, S4: s4, S5: s5, S6: s6, S7: s7, S8: s8, S9: s9, S10: s10, S11: s11, S12: s12, S13: s13, S14: s14, S15: s15 };
+const DRIVERS = {
+  S1: s1,
+  S2: s2,
+  S3: s3,
+  S4: s4,
+  S5: s5,
+  S6: s6,
+  S7: s7,
+  S8: s8,
+  S9: s9,
+  S10: s10,
+  S11: s11,
+  S12: s12,
+  S13: s13,
+  S14: s14,
+  S15: s15,
+};
 
 // ---- running ---------------------------------------------------------------------------------------------------------------------
 
@@ -674,7 +917,11 @@ function stepsOf(list) {
     }
   }
 
-  return [...byLabel.entries()].map(([label, runsOfLabel]) => ({ label, runs: runsOfLabel, aggregate: aggregate(runsOfLabel) }));
+  return [...byLabel.entries()].map(([label, runsOfLabel]) => ({
+    label,
+    runs: runsOfLabel,
+    aggregate: aggregate(runsOfLabel),
+  }));
 }
 
 async function runScenario(id) {
@@ -725,8 +972,10 @@ if (options.merge === undefined) {
   };
   try {
     meta.cluster = {
-      version: JSON.parse(await kubectl(kubeconfig, ['version', '-o', 'json'])).serverVersion?.gitVersion,
-      pods: (await kubectl(kubeconfig, ['get', 'pods', '-A', '--no-headers'])).trim().split('\n').length,
+      version: JSON.parse(await kubectl(kubeconfig, ['version', '-o', 'json'])).serverVersion
+        ?.gitVersion,
+      pods: (await kubectl(kubeconfig, ['get', 'pods', '-A', '--no-headers'])).trim().split('\n')
+        .length,
     };
   } catch (error) {
     meta.cluster = { error: String(error) };
@@ -768,7 +1017,11 @@ if (options.merge === undefined) {
       const before = results[id];
       recordings[id] = [...(recordings[id] ?? []), ...(recorded[id] ?? [])];
       const figures = [...(before?.figures ?? []), ...(scenario.figures ?? [])];
-      results[id] = { runs: (before?.runs ?? 0) + scenario.runs, errors: [...(before?.errors ?? []), ...scenario.errors], ...(figures.length === 0 ? {} : { figures }) };
+      results[id] = {
+        runs: (before?.runs ?? 0) + scenario.runs,
+        errors: [...(before?.errors ?? []), ...scenario.errors],
+        ...(figures.length === 0 ? {} : { figures }),
+      };
     }
   }
 
@@ -776,21 +1029,49 @@ if (options.merge === undefined) {
     result.steps = stepsOf(recordings[id]);
   }
 
-  meta = { ...metas[0], date: new Date().toISOString(), uptime: metas.map((entry) => entry.uptime).join(' | '), merged: metas.map((entry) => ({ date: entry.date, runs: entry.runs, idleScale: entry.idleScale, scenarios: entry.scenarios, uptime: entry.uptime })), scenarios: Object.keys(results) };
+  meta = {
+    ...metas[0],
+    date: new Date().toISOString(),
+    uptime: metas.map((entry) => entry.uptime).join(' | '),
+    merged: metas.map((entry) => ({
+      date: entry.date,
+      runs: entry.runs,
+      idleScale: entry.idleScale,
+      scenarios: entry.scenarios,
+      uptime: entry.uptime,
+    })),
+    scenarios: Object.keys(results),
+  };
   writeFileSync(options.out.replace(/\.json$/, '.recordings.json'), JSON.stringify(recordings));
 }
 
 const shown = Object.fromEntries(Object.entries(results).map(([id, result]) => [id, result.steps]));
 const found = signatures(shown);
-const symptomRows = symptoms(shown, Object.fromEntries(Object.entries(results).map(([id, result]) => [id, result.figures ?? []])));
-writeFileSync(options.out, JSON.stringify({ meta, scenarios: results, symptoms: symptomRows, signatures: found }, null, 2));
+const symptomRows = symptoms(
+  shown,
+  Object.fromEntries(Object.entries(results).map(([id, result]) => [id, result.figures ?? []])),
+);
+writeFileSync(
+  options.out,
+  JSON.stringify({ meta, scenarios: results, symptoms: symptomRows, signatures: found }, null, 2),
+);
 
 console.log(`uptime: ${meta.uptime}\n`);
 for (const [id, result] of Object.entries(results)) {
-  console.log(`### ${id}${result.errors.length > 0 ? ` (${String(result.errors.length)} failed: ${[...new Set(result.errors)].join('; ')})` : ''}\n`);
+  console.log(
+    `### ${id}${result.errors.length > 0 ? ` (${String(result.errors.length)} failed: ${[...new Set(result.errors)].join('; ')})` : ''}\n`,
+  );
   if (result.steps.length > 0) {
     console.log(`${table(result.steps.map((entry) => entry.aggregate))}\n`);
-    const calls = result.steps.map((entry) => `${entry.label}: ${Object.entries(entry.aggregate.calls.byMethod).filter(([, count]) => count > 0).map(([name, count]) => `${name.replace(/^.*\//, '')} ${String(count)}`).join(', ') || 'none'}`);
+    const calls = result.steps.map(
+      (entry) =>
+        `${entry.label}: ${
+          Object.entries(entry.aggregate.calls.byMethod)
+            .filter(([, count]) => count > 0)
+            .map(([name, count]) => `${name.replace(/^.*\//, '')} ${String(count)}`)
+            .join(', ') || 'none'
+        }`,
+    );
     console.log(`calls (median) ${calls.join(' | ')}\n`);
   }
 
@@ -805,5 +1086,7 @@ if (symptomRows.length > 0) {
 
 console.log('### Root causes the numbers show\n');
 for (const entry of found) {
-  console.log(`- ${entry.cause}: ${entry.shows ? 'SHOWS' : 'does not show'}: ${entry.description}${entry.evidence.length > 0 ? ` (${entry.evidence.join('; ')})` : ''}`);
+  console.log(
+    `- ${entry.cause}: ${entry.shows ? 'SHOWS' : 'does not show'}: ${entry.description}${entry.evidence.length > 0 ? ` (${entry.evidence.join('; ')})` : ''}`,
+  );
 }

@@ -1,0 +1,346 @@
+@layer ov.shell {
+  .list,
+  .table {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .notice {
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
+  }
+
+  .bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .search {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 120px;
+    max-width: 360px;
+  }
+
+  .name {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .name[data-heading] > .clip {
+    font-weight: 600;
+  }
+
+  .name[data-off] > .clip {
+    color: var(--ov-fg-muted);
+  }
+
+  .clip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dot {
+    flex: none;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+  }
+
+  .name > .dot {
+    background-color: var(--ov-fg);
+  }
+
+  .what {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .what > :last-child:not(.path) {
+    flex: none;
+  }
+
+  [aria-current] .what,
+  [aria-current] .number {
+    color: inherit;
+  }
+
+  /* The line runs from its end, so the engine cuts the start of a path and draws a whole ellipsis there. */
+  .path {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--ov-font-code);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+  }
+
+  .number[data-none] {
+    color: var(--ov-fg-muted);
+  }
+
+  /* A block: an inline box would stand on the line and grow the row. */
+  .replaces {
+    display: flex;
+  }
+
+  .form {
+    display: contents;
+  }
+
+  .commands {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .space {
+    flex: 1 1 0;
+  }
+
+  .detail {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--ov-spacing-12) var(--ov-spacing-16);
+    overflow: hidden auto;
+  }
+
+  .head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-height: 48px;
+    margin-block-end: var(--ov-spacing-12);
+  }
+
+  .big {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 48px;
+    block-size: 48px;
+    margin-inline-end: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .titles {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .titles > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A field: 104 px for its name, its value, and 24 px held for the way back. */
+  .line {
+    display: grid;
+    flex: none;
+    grid-template-columns: 104px minmax(0, 1fr) 24px;
+    align-items: start;
+    column-gap: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-2);
+  }
+
+  .label {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-height: var(--ov-control-height);
+    color: var(--ov-fg-muted);
+    white-space: nowrap;
+  }
+
+  .value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-12);
+    min-width: 0;
+    min-height: var(--ov-control-height);
+    overflow-wrap: anywhere;
+  }
+
+  .value > input {
+    flex: 1 1 100%;
+  }
+
+  .picker,
+  .values {
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .valueRow {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .code {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+  }
+
+  .fact {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .swatch {
+    inline-size: 12px;
+    block-size: 12px;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-icon);
+  }
+
+  .swatch[data-tone='orange'] {
+    background-color: var(--ov-brand-orange);
+  }
+
+  .swatch[data-tone='green'] {
+    background-color: var(--ov-brand-green);
+  }
+
+  .swatch[data-tone='blue'] {
+    background-color: var(--ov-brand-blue);
+  }
+
+  .swatch[data-tone='purple'] {
+    background-color: var(--ov-brand-purple);
+  }
+
+  .swatch[data-tone='pink'] {
+    background-color: var(--ov-brand-pink);
+  }
+
+  .swatch[data-tone='red'] {
+    background-color: var(--ov-brand-red);
+  }
+
+  .swatch[data-tone='teal'] {
+    background-color: var(--ov-brand-teal);
+  }
+
+  .precedence {
+    flex: none;
+    padding-block-start: var(--ov-spacing-12);
+  }
+
+  .standings {
+    margin: var(--ov-spacing-4) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .standing {
+    display: grid;
+    grid-template-columns: 20px 128px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--ov-spacing-8);
+    min-height: var(--ov-control-height);
+    padding-inline: var(--ov-spacing-8);
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg-muted);
+  }
+
+  .standing[aria-current] {
+    background-color: var(--ov-bg-inline);
+    color: var(--ov-fg);
+  }
+
+  .standingGlyph {
+    display: grid;
+    place-items: center;
+  }
+
+  .standing > [data-ov-clip],
+  .standingWhat {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .losses {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .matches {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .matchesHead {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-height: 36px;
+    padding-inline: var(--ov-spacing-16) var(--ov-spacing-8);
+  }
+
+  .matchesBody {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 0 var(--ov-spacing-16) var(--ov-spacing-8);
+    overflow: hidden auto;
+  }
+
+  .where {
+    display: flex;
+    gap: var(--ov-spacing-8);
+    min-height: 24px;
+    align-items: center;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .looks {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+}

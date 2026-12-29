@@ -51,7 +51,10 @@ const changed = (): void => {
 };
 
 /** A form of `key` is drawn. Answers how many are, and what says that this one is gone. */
-export function mountForm(key: string, writer: string): { readonly count: number; readonly leave: () => void } {
+export function mountForm(
+  key: string,
+  writer: string,
+): { readonly count: number; readonly leave: () => void } {
   const own = forms.get(key) ?? new Set();
   forms.set(key, own.add(writer));
   return {
@@ -65,7 +68,8 @@ export function mountForm(key: string, writer: string): { readonly count: number
   };
 }
 
-export const formDrawn = (key: string, writer: string): boolean => forms.get(key)?.has(writer) === true;
+export const formDrawn = (key: string, writer: string): boolean =>
+  forms.get(key)?.has(writer) === true;
 
 export const keptDraft = (key: string): Kept | undefined => kept.get(key);
 
@@ -87,10 +91,15 @@ export function dropWithLoad(by: AbortSignal): boolean {
 }
 
 /** The characters of JSON that are kept beside those of `key`. */
-export const keptBeside = (key: string): number => [...kept].reduce((sum, [each, { text }]) => (each === key ? sum : sum + (text?.length ?? 0)), 0);
+export const keptBeside = (key: string): number =>
+  [...kept].reduce((sum, [each, { text }]) => (each === key ? sum : sum + (text?.length ?? 0)), 0);
 
 /** The draft of `key` with the value as the load `by` reads it: `parse` is asked once for each load, and not at all for the load that wrote it. */
-export function readKept(key: string, by: AbortSignal, parse: (json: unknown) => unknown): Kept | undefined {
+export function readKept(
+  key: string,
+  by: AbortSignal,
+  parse: (json: unknown) => unknown,
+): Kept | undefined {
   const draft = kept.get(key);
   if (draft === undefined || draft.by === by) {
     return draft;
@@ -174,5 +183,20 @@ export const dropConnectionDrafts = (plugin: string, connection: string): void =
   dropDrafts((draft) => draft.owner === plugin && draft.connection === connection);
 };
 
+/** What was typed on a page of a tab before the window knew its connection is of that connection. */
+export function ownDrafts(tab: string, owner: string, page: string, connection: string): void {
+  for (const [key, draft] of kept) {
+    if (
+      draft.tab === tab &&
+      draft.owner === owner &&
+      draft.connection === undefined &&
+      draft.page === page
+    ) {
+      kept.set(key, { ...draft, connection });
+    }
+  }
+}
+
 /** What a question about closing a tab calls the texts that are kept for it. */
-export const keptNames = (tab: string): readonly string[] => [...kept.values()].flatMap((draft) => (draft.tab === tab ? [draft.name] : []));
+export const keptNames = (tab: string): readonly string[] =>
+  [...kept.values()].flatMap((draft) => (draft.tab === tab ? [draft.name] : []));

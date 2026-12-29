@@ -90,7 +90,7 @@ func visualFixtureWith(t *testing.T, catalog func(context.Context, resourcev2.Ca
 		engine.Stop()
 	})
 	rule := `{"id":"user/gold","target":{"provider":%q,"type":%q},"when":[{"field":"tier","op":"eq","value":"gold"}],"style":{"tone":"red","identity":"gold"}}`
-	engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+fmt.Sprintf(rule, target.Target.Provider, visualPodType)+`]}`, false)
+	engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+fmt.Sprintf(rule, target.Target.Provider, visualPodType)+`]}`, "", false)
 	return ctrl, events, provider, target, engine, log
 }
 
@@ -381,7 +381,7 @@ func TestVisualDemandScopesLikeItsViewAndBindsLinkAuthorities(t *testing.T) {
 		Type: visualPodType, Scope: resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &team}}})
 	require.NoError(t, err)
 	rule := `{"id":"user/owner","target":{"provider":%q,"type":%q},"propagate":true,"style":{"identity":"web"}}`
-	engine.ApplySettings(`{"version":2,"revision":2,"rules":[`+fmt.Sprintf(rule, resolved.Target.Provider, visualOwnerType)+`]}`, false)
+	engine.ApplySettings(`{"version":2,"revision":2,"rules":[`+fmt.Sprintf(rule, resolved.Target.Provider, visualOwnerType)+`]}`, "", false)
 	view := sourceTestOpen(t, ctrl, resolved)
 	pods := nextOpenOf(t, provider, visualPodType)
 	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "d1", Target: resourcev2.ResourceReference{

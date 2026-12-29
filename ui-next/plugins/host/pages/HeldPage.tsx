@@ -1,4 +1,14 @@
-import { Activity, use, useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Activity,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { ConnectedContext, SignInContext } from '../../../page';
 import { PageSurfaceContext, useSuspendedModals } from '../../../shell/tabs/modals';
 import type { HostConnections } from '../connections';
@@ -15,7 +25,26 @@ let Held: typeof HeldView | undefined;
 
 const NEVER = (): (() => void) => () => undefined;
 
-export function HeldPage({ connections, plugin, connection, header, unstarted = false, children }: {
+const NEVER_RESOLVED = new Promise<never>(() => undefined);
+
+/** Holds what is in it as it was last drawn: while it is `off` nothing in it runs, also not where React draws what is hidden. Only for the inside of a hidden `Activity`, which takes the suspension. */
+function Unrun({ off, children }: { readonly off: boolean; readonly children: ReactNode }) {
+  if (off) {
+    use(NEVER_RESOLVED);
+  }
+
+  return <>{children}</>;
+}
+
+export function HeldPage({
+  connections,
+  plugin,
+  connection,
+  header,
+  unstarted = false,
+  instead,
+  children,
+}: {
   readonly connections: HostConnections | undefined;
   readonly plugin: string;
   /** The connection the page is read in; `undefined`: none. */
@@ -24,10 +53,16 @@ export function HeldPage({ connections, plugin, connection, header, unstarted = 
   readonly header?: HeldHeader | undefined;
   /** What is in the page's place does not start the connection itself, and waits for it: a connection that is not connected is then offered as a held one is. */
   readonly unstarted?: boolean | undefined;
+  /** What the host draws in the page's place where there is no connection to read it in. The page is hidden and nothing of it runs, so that no plugin is asked for a connection that is gone; it is back as it was when `instead` goes. */
+  readonly instead?: ReactNode;
   readonly children: ReactNode;
 }) {
   'use no memo'; // One read and one comparison: the compiler's cache is more of the entry bundle than it saves.
-  const entry = useSyncExternalStore(connections?.store.subscribe ?? NEVER, () => connections?.store.getSnapshot().connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection));
+  const entry = useSyncExternalStore(connections?.store.subscribe ?? NEVER, () =>
+    connections?.store
+      .getSnapshot()
+      .connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection),
+  );
   const held = entry?.held === true || unstarted ? entry : undefined;
   const store = connections?.store;
   // It stays needed while a start runs: the host can ask first, and a login takes its time.
@@ -50,21 +85,39 @@ export function HeldPage({ connections, plugin, connection, header, unstarted = 
     }
   }, [store, plugin, connection]);
   const long = useLongStart(entry?.state === 'connecting' && label === undefined);
-  const signIn = useMemo(() => long ? { label: 'Cancel', onSelect: cancel, title: CONNECTING.word, hint: entry?.reason } : label && { label, onSelect: start, title: waits ? LOGGING_IN.word : undefined }, [long, label, waits, start, cancel, entry?.reason]);
-  useSuspendedModals(use(PageSurfaceContext), held === undefined);
+  const signIn = useMemo(
+    () =>
+      long
+        ? { label: 'Cancel', onSelect: cancel, title: CONNECTING.word, hint: entry?.reason }
+        : label && { label, onSelect: start, title: waits ? LOGGING_IN.word : undefined },
+    [long, label, waits, start, cancel, entry?.reason],
+  );
+  const away = instead !== undefined;
+  useSuspendedModals(use(PageSurfaceContext), held === undefined && !away);
   const [, fetched] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (Held === undefined) {
-      import('./Held').then((module) => {
-        Held = module.default;
-        fetched();
-      }).catch(() => undefined);
+      import('./Held')
+        .then((module) => {
+          Held = module.default;
+          fetched();
+        })
+        .catch(() => undefined);
     }
   }, []);
   return (
     <>
-      <Activity mode={held === undefined ? 'visible' : 'hidden'}><ConnectedContext value={entry?.state === 'connected'}><SignInContext value={signIn}>{children}</SignInContext></ConnectedContext></Activity>
-      {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} signIn={signIn} />}
+      <Activity mode={held === undefined && !away ? 'visible' : 'hidden'}>
+        <Unrun off={away}>
+          <ConnectedContext value={entry?.state === 'connected'}>
+            <SignInContext value={signIn}>{children}</SignInContext>
+          </ConnectedContext>
+        </Unrun>
+      </Activity>
+      {instead}
+      {held === undefined || Held === undefined ? null : (
+        <Held entry={held} store={connections?.store} header={header} signIn={signIn} />
+      )}
     </>
   );
 }

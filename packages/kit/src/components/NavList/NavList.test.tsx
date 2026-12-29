@@ -51,6 +51,63 @@ const list = (props: Partial<NavListProps> = {}) => (
 const tabs = () => screen.getAllByRole('tab');
 const tab = (name: RegExp | string) => screen.getByRole('tab', { name });
 
+describe('an entry with a count and a switch', () => {
+  const GIVEN: readonly NavListGroup[] = [
+    { id: 'lead', items: [{ id: 'all', label: 'All', count: 1200 }] },
+    {
+      id: 'sets',
+      label: 'Sets',
+      items: [
+        {
+          id: 'one',
+          label: 'One',
+          count: 0,
+          toggle: { checked: false, label: 'Use One', onCheckedChange: noop },
+        },
+      ],
+    },
+  ];
+
+  it('says the count with the name, and the tablist owns the tabs and not the switch', async () => {
+    const { container } = render(list({ groups: GIVEN }));
+    expect(tabs().map((item) => item.getAttribute('aria-label'))).toEqual([
+      'All, 1,200',
+      'Sets: One, 0',
+    ]);
+    const tablist = screen.getByRole('tablist', { name: 'Parts' });
+    expect(tablist.getAttribute('aria-owns')).toBe('parts-tab-all parts-tab-one');
+    expect(tablist.contains(screen.getByRole('switch', { name: 'Use One' }))).toBe(false);
+    const { violations } = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(
+      violations.filter((found) => found.id.startsWith('aria-required')).map((found) => found.id),
+    ).toEqual([]);
+  });
+
+  it('turns the switch without choosing the entry, and the arrows still go from tab to tab', () => {
+    const onSelect = vi.fn();
+    const onCheckedChange = vi.fn();
+    const [lead, sets] = GIVEN;
+    const item = sets!.items[0]!;
+    render(
+      list({
+        groups: [
+          lead!,
+          { ...sets!, items: [{ ...item, toggle: { ...item.toggle!, onCheckedChange } }] },
+        ],
+        onSelect,
+      }),
+    );
+    fireEvent.click(screen.getByRole('switch', { name: 'Use One' }));
+    expect(onCheckedChange).toHaveBeenCalledWith(true);
+    expect(onSelect).not.toHaveBeenCalled();
+    tab('All, 1,200').focus();
+    fireEvent.keyDown(tab('All, 1,200'), { key: 'ArrowDown' });
+    expect(onSelect).toHaveBeenCalledWith('one');
+  });
+});
+
 describe('NavList structure', () => {
   it('is one vertical tablist that names the panel each tab switches', () => {
     render(list());

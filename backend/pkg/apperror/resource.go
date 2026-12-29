@@ -314,7 +314,7 @@ const MaxDetail = 512
 // PublicText has cleaned it, and the class's stays when there is none or it is
 // refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CONFIRMATION_UNAVAILABLE, ENDING, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
 // CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_UNUSABLE, CREDENTIAL_TARGET_MISMATCH and
-// CREDENTIAL_AUDIENCE_MISMATCH always use the class's text.
+// CREDENTIAL_AUDIENCE_MISMATCH always use the class's text, but for the host's own refusal to send ([NotSent]).
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
 		return nil
@@ -379,6 +379,11 @@ func ForResource(err error, requestID string) *AppError {
 	// These explicitly structured classifications may carry provider-declared
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses
 	// leaves the class's own. Denial/internal/raw paths always use fixed text.
+	if IsNotSent(err) {
+		if text, ok := PublicText(detail, MaxDetail); ok {
+			out.Detail = text
+		}
+	}
 	if !classTextOnly(code) { //nolint:nestif // the nesting is the block's own, as it was before its condition grew.
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text

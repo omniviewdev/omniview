@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -18,7 +19,7 @@ import (
 // argument. It gets the file and gives back a PNG; it is ended when it takes too long or too much.
 
 const (
-	drawingArgument = "--omniview-draw-svg"
+	drawingArgument = "--omniview-draw-svg" // the side of the PNG follows
 	drawingTime     = 3 * time.Second
 	// What a bitmap costs is bounded by its pixels, so a busy computer may take longer over it.
 	drawingTimeOfBitmap = 15 * time.Second
@@ -26,8 +27,8 @@ const (
 	drawingWatch        = 2 * time.Millisecond
 	// Two at once at most, whoever asks.
 	drawingPlaces = 2
-	// A picture of Side by Side pixels is far smaller.
-	drawingOutput = 64 << 10
+	// A picture of PictureSide by PictureSide pixels is smaller, also one of noise.
+	drawingOutput = 96 << 10
 
 	exitDrawn   = 0
 	exitRefused = 1
@@ -44,8 +45,15 @@ var (
 // DrawChild draws the image on in when the program was started for that, and answers with which code it ends. The program
 // asks it before it starts anything else.
 func DrawChild(args []string, in io.Reader, out io.Writer) (bool, int) {
-	if len(args) != 1 || args[0] != drawingArgument {
+	if len(args) == 0 || args[0] != drawingArgument {
 		return false, 0
+	}
+	side := PictureSide
+	if !slices.Equal(args[1:], []string{strconv.Itoa(PictureSide)}) {
+		if !slices.Equal(args[1:], []string{strconv.Itoa(Side)}) {
+			return true, exitRefused
+		}
+		side = Side
 	}
 	const processors = 2 // one draws, one watches
 	runtime.GOMAXPROCS(processors)
@@ -54,7 +62,7 @@ func DrawChild(args []string, in io.Reader, out io.Writer) (bool, int) {
 		return true, exitRefused
 	}
 	go watchDrawing(time.Now().Add(drawingTimeOf(data)))
-	drawn, err := drawHere(data)
+	drawn, err := drawHere(data, side)
 	if err != nil {
 		return true, exitRefused
 	}
@@ -71,13 +79,13 @@ func drawingTimeOf(data []byte) time.Duration {
 	return drawingTime
 }
 
-func drawHere(data []byte) ([]byte, error) {
+func drawHere(data []byte, side int) ([]byte, error) {
 	for _, kind := range bitmaps {
 		if kind.begins(data) {
-			return normalizeBitmap(kind, data, maxApartSide)
+			return normalizeBitmap(kind, data, maxApartSide, side)
 		}
 	}
-	return rasterizeSVG(data)
+	return rasterizeSVG(data, side)
 }
 
 // watchDrawing ends the process at its limits, also when the one that started it is gone.
@@ -93,7 +101,7 @@ func watchDrawing(until time.Time) {
 }
 
 // drawApart is drawHere in a process of its own.
-func drawApart(ctx context.Context, data []byte) ([]byte, error) {
+func drawApart(ctx context.Context, data []byte, side int) ([]byte, error) {
 	select {
 	case drawings <- struct{}{}:
 		defer func() { <-drawings }()
@@ -106,7 +114,7 @@ func drawApart(ctx context.Context, data []byte) ([]byte, error) {
 	}
 	ctx, stop := context.WithTimeout(ctx, drawingTimeOf(data))
 	defer stop()
-	child := exec.CommandContext(ctx, program, drawingArgument)
+	child := exec.CommandContext(ctx, program, drawingArgument, strconv.Itoa(side))
 	child.Env = drawingEnvironment
 	child.WaitDelay = time.Second
 	child.Stdin = bytes.NewReader(data)
@@ -115,7 +123,7 @@ func drawApart(ctx context.Context, data []byte) ([]byte, error) {
 	if err = child.Run(); err != nil {
 		return nil, fmt.Errorf("%w: image could not be drawn: %w", ErrInvalidImage, err)
 	}
-	return normalizeBitmap(bitmaps[0], out.Bytes(), Side)
+	return normalizeBitmap(bitmaps[0], out.Bytes(), side, side)
 }
 
 type limitedBuffer struct{ bytes.Buffer }

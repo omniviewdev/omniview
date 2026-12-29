@@ -82,6 +82,7 @@ async function headerGlyph(name: string): Promise<string | undefined> {
 beforeAll(async () => {
   await Promise.all([
     import('../../shell/data-sources-page/windowPage'),
+    import('./resource-visuals-page/windowPage'),
     import('../../shell/activity/page/OperationsPage'),
   ]);
 }, 30_000);
@@ -529,9 +530,11 @@ const HOST_GLYPHS: Readonly<
   credentials: { name: 'Credentials', glyph: 'key-round' },
   'data-sources': { name: 'Data sources', glyph: 'cable' },
   'dev-plugins': { name: 'Dev plugins', glyph: 'wrench' },
+  'resource-visuals': { name: 'Resource Visuals', glyph: 'paintbrush' },
   plugins: undefined,
   graph: undefined,
   operations: undefined,
+  'whats-new': undefined,
 };
 
 describe("the glyph of a header of the host's own pages", () => {

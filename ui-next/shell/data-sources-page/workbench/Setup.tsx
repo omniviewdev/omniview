@@ -7,7 +7,7 @@ import { takeFocus } from '../parts/focus';
 import { Scroller } from '../parts/Scroller';
 import { SourceMark } from '../parts/SourceMark';
 import type { Datasource } from '../types';
-import styles from './Workbench.module.css';
+import styles from './SourceWorkbench.module.css';
 
 /** The same four steps in place: one page, whose parts close as they are done, each with a way to change it. */
 export function Setup({
