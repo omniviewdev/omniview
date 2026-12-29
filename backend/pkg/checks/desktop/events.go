@@ -98,3 +98,11 @@ func findingAnswer(of resource.CheckWatched, f *checks.Finding) Finding {
 	}
 	return answer
 }
+
+// Wake is what a change of the findings of a connection wakes: what shows its badges, and the windows.
+func Wake(badges func(pluginID, connection string), windows *Events) func(pluginID, connection string) {
+	return func(pluginID, connection string) {
+		badges(pluginID, connection)
+		windows.Changed()
+	}
+}

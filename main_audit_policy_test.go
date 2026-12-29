@@ -273,6 +273,23 @@ func uses(expression ast.Expr, method string) bool {
 	return found
 }
 
+// What the report window hides, shows and saves with is main's to hand it: without the literals a bundle names what the plugins have seen,
+// and without the rest the window has no settings summary, no save dialog or no way to send.
+func TestMainHandsTheReportWindowWhatItNeeds(t *testing.T) {
+	for field, want := range map[string]string{
+		"Literals": "pluginManager.SensitiveLiterals",
+		"Settings": "coreSettings.CategoryValues",
+		"Gateway":  "reportGateway",
+	} {
+		values := handedOver(t, "reportwindow.Host", field)
+		require.Len(t, values, 1, field)
+		require.Equal(t, want, types.ExprString(values[0]), field)
+	}
+	dialog := handedOver(t, "reportwindow.Host", "SaveDialog")
+	require.Len(t, dialog, 1)
+	require.True(t, uses(dialog[0], "SaveFileDialog"), types.ExprString(dialog[0]))
+}
+
 // Without it a rebuild from the Plugins page ends the shells of the running plugin and asks nobody.
 func TestMainHasADevelopmentRebuildAskBeforeItEndsThePlugin(t *testing.T) {
 	values := handedOver(t, "devserver.ServiceWrapper", "PrepareEnd")

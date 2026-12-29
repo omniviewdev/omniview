@@ -1,4 +1,4 @@
-package main
+package desktop_test
 
 import (
 	"testing"
@@ -15,7 +15,7 @@ func TestAChangeOfFindingsWakesTheBadgesAndTellsTheWindows(t *testing.T) {
 		var badges, told []string
 		events := checksdesktop.NewEvents(func(topic, _ string) { told = append(told, topic) })
 
-		checkWake(func(pluginID, connection string) { badges = append(badges, pluginID+"/"+connection) }, events)("p", "c")
+		checksdesktop.Wake(func(pluginID, connection string) { badges = append(badges, pluginID+"/"+connection) }, events)("p", "c")
 		time.Sleep(time.Second)
 		synctest.Wait()
 
