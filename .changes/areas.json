@@ -1,0 +1,165 @@
+{
+  "shell": {
+    "label": "Window",
+    "icon": "panel-left",
+    "paths": [
+      "ui-next/shell/",
+      "ui-next/page/",
+      "ui-next/plugins/host/window/",
+      "ui-next/plugins/host/home/",
+      "ui-next/plugins/host/panel/",
+      "backend/window/",
+      "backend/pkg/quit/",
+      "internal/osnotice/"
+    ]
+  },
+  "palette": {
+    "label": "Command palette",
+    "icon": "search",
+    "paths": [
+      "ui-next/shell/palette/",
+      "ui-next/plugins/host/palette/",
+      "ui-next/shell/chords/",
+      "internal/keymap/"
+    ]
+  },
+  "topology": {
+    "label": "Topology and history",
+    "icon": "waypoints",
+    "paths": [
+      "ui-next/graph/",
+      "backend/pkg/graphhistory/",
+      "backend/pkg/graphquery/",
+      "backend/pkg/hostgraph/",
+      "backend/pkg/graphextract/"
+    ]
+  },
+  "metrics": {
+    "label": "Data sources",
+    "icon": "chart-column",
+    "paths": [
+      "ui-next/shell/data-sources-page/",
+      "ui-next/shell/live-metrics/",
+      "backend/pkg/signals/",
+      "backend/pkg/signalshost/"
+    ]
+  },
+  "themes": {
+    "label": "Themes",
+    "icon": "paintbrush",
+    "paths": [
+      "internal/themepack/",
+      "ui-next/themeCatalog",
+      "ui-next/appearance",
+      "packages/kit/tokens/"
+    ]
+  },
+  "activity": {
+    "label": "Activity",
+    "icon": "activity",
+    "paths": [
+      "ui-next/shell/activity/",
+      "ui-next/plugins/host/actions/",
+      "backend/pkg/activity/",
+      "backend/pkg/actions/"
+    ]
+  },
+  "agents": {
+    "label": "Agents",
+    "icon": "message-square",
+    "paths": [
+      "internal/mcprelay/",
+      "backend/pkg/agentcontext/",
+      "backend/pkg/agentout/",
+      "backend/pkg/access/",
+      "backend/pkg/toolcatalog/"
+    ]
+  },
+  "credentials": {
+    "label": "Credentials",
+    "icon": "key-round",
+    "paths": [
+      "ui-next/shell/credentials-page/",
+      "internal/credentialstore/",
+      "internal/keycustody/"
+    ]
+  },
+  "privacy": {
+    "label": "Privacy",
+    "icon": "shield",
+    "paths": ["ui-next/telemetry/", "internal/telemetry/", "backend/diagnostics/", "telemetry/"]
+  },
+  "tables": {
+    "label": "Tables",
+    "icon": "table",
+    "paths": [
+      "packages/kit/src/components/DataTable/",
+      "packages/kit/src/components/DataView/",
+      "packages/kit/src/components/ListFilterBar/"
+    ]
+  },
+  "updates": {
+    "label": "Updates",
+    "icon": "download",
+    "paths": [
+      "ui-next/shell/updates/",
+      "internal/updater/",
+      "internal/releasechannel/",
+      "build/updater/"
+    ]
+  },
+  "connections": {
+    "label": "Connections",
+    "icon": "server",
+    "paths": [
+      "ui-next/plugins/host/connections/",
+      "ui-next/plugins/host/scopes/",
+      "backend/pkg/plugin/"
+    ]
+  },
+  "problems": {
+    "label": "Problems",
+    "icon": "triangle-alert",
+    "paths": [
+      "ui-next/plugins/host/problems/",
+      "ui-next/plugins/host/checks/",
+      "ui-next/shell/checks-settings/",
+      "backend/pkg/problems/",
+      "backend/pkg/checks/"
+    ]
+  },
+  "terminal": {
+    "label": "Terminal",
+    "icon": "square-terminal",
+    "paths": ["backend/pkg/terminal/", "ui-next/shell/panel/"]
+  },
+  "plugins": {
+    "label": "Plugins",
+    "icon": "puzzle",
+    "paths": [
+      "ui-next/shell/plugins-page/",
+      "ui-next/shell/dev-plugins-page/",
+      "ui-next/plugins/host/extensions/",
+      "ui-next/plugins/host/extensions-page/",
+      "ui-next/plugins/loader/",
+      "internal/builtinplugins/",
+      "backend/extensiondiagnostics/"
+    ]
+  },
+  "sdk": {
+    "label": "Plugin development",
+    "icon": "code",
+    "paths": [
+      "packages/",
+      "cmd/omniview-dev/",
+      "internal/dev",
+      "internal/devworkspace/",
+      "backend/internal/contractindex/"
+    ]
+  },
+  "settings": {
+    "label": "Settings",
+    "icon": "settings",
+    "paths": ["ui-next/shell/settings/", "backend/pkg/settings/", "internal/settings/"]
+  }
+}
