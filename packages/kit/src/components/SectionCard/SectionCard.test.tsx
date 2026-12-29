@@ -515,10 +515,11 @@ describe('the SectionCard stylesheet', () => {
     });
   });
 
-  it('lays the commands out in a row, 8 px apart, at the end of the lane, that gives way before the lane wraps and takes the row padding of its buttons back', () => {
+  it('lays the commands out 8 px apart at the end of the lane, on further lines where one does not hold them, and takes the row padding of its buttons back', () => {
     expect(rule('.actions')).toMatchObject({
       display: 'flex',
       flex: '0 1 auto',
+      'flex-wrap': 'wrap',
       'align-items': 'center',
       gap: 'var(--ov-spacing-8)',
       'min-width': '0',
