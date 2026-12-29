@@ -264,3 +264,21 @@ func TestNothingIsCollectedUntilTheUserRootIsRetained(t *testing.T) {
 	_, ok = d.Lookup(upload.ID)
 	require.False(t, ok, "collection runs once the rules in effect are known")
 }
+
+// A document that could not be read for long, and is then replaced: what it named has its grace from there.
+func TestWhatNothingUsesHasItsGraceFromTheFirstCollection(t *testing.T) {
+	c := &clock{now: time.Unix(1_700_000_000, 0)}
+	d, err := open(t.TempDir(), time.Minute, c.Now, UserRoot)
+	require.NoError(t, err)
+	defer d.Close()
+	old, err := d.Put(t.Context(), "a.png", solidPNG(t, 1, 1), Side)
+	require.NoError(t, err)
+	c.Advance(time.Hour)
+	d.Retain(UserRoot, nil)
+	_, ok := d.Lookup(old.ID)
+	require.True(t, ok)
+	c.Advance(2 * time.Minute)
+	d.Retain("remote", nil)
+	_, ok = d.Lookup(old.ID)
+	require.False(t, ok)
+}
