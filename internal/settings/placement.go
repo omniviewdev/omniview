@@ -265,6 +265,7 @@ func generalRows() []row {
 		newRow(settingLiveMetrics, groupMetrics).asDisplay(settings.DisplayRadio),
 		newRow(settingUpdateMode, groupUpdates).asDisplay(settings.DisplayRadio),
 		newRow(settingCheckInterval, groupUpdates).withUnit("h").withRange(1.0, float64(MaxCheckIntervalHours)).enabledIf(&settings.Condition{Setting: settingUpdateMode, NotEquals: UpdateModeManual}).disabledBecause("Choose Automatic or Check only to check in the background."),
+		newRow(settingWhatsNew, groupUpdates).asDisplay(settings.DisplayRadio),
 	}
 }
 

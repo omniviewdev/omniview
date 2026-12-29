@@ -33,6 +33,7 @@ import {
   load,
   parse,
   readAreas,
+  readPages,
   VERSION,
 } from './changes/notes.mjs';
 import {
@@ -166,7 +167,7 @@ function add(root, given, fields) {
   const names = new Set(releases.flatMap(({ changes }) => changes.map(({ id }) => id)));
   const all = [
     ...problems,
-    ...(entry ? lint(entry, readAreas(dir)) : []),
+    ...(entry ? lint(entry, readAreas(dir), readPages(dir)) : []),
     ...(entry ? notOut(root, releases, entry) : []),
     ...(told ? [`"${name}" is already the name of a change in ${told}: take another`] : []),
     ...['fixes', 'replaces', 'removes']

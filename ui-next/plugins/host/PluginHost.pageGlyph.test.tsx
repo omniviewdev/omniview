@@ -532,6 +532,7 @@ const HOST_GLYPHS: Readonly<
   plugins: undefined,
   graph: undefined,
   operations: undefined,
+  'whats-new': undefined,
 };
 
 describe("the glyph of a header of the host's own pages", () => {

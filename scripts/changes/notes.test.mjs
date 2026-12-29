@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { answer, isQuietPath, lint, parse } from './notes.mjs';
 
 const AREAS = { connections: {}, sdk: {} };
+const PAGES = { Plugins: 'plugins' };
 const file = (front, body = 'It started again.') =>
   `---\n${Object.entries({
     kind: 'improved',
@@ -17,7 +18,7 @@ const file = (front, body = 'It started again.') =>
     .join('\n')}\n---\n\n${body}\n`;
 const wrong = (text, name = 'slow-login') => {
   const { entry, problems } = parse(text, name);
-  return entry ? [...problems, ...lint(entry, AREAS)] : problems;
+  return entry ? [...problems, ...lint(entry, AREAS, PAGES)] : problems;
 };
 
 test('a right file has no problem, and its text has no length', () => {
@@ -30,6 +31,7 @@ test('each mistake is one line that says what to write', () => {
     ['kind: new', /front matter/],
     [file({ kind: 'feature' }), /not one of new, improved/],
     [file({ area: 'login' }), /areas\.json\. Known: connections, sdk/],
+    [file({ open: 'Problems' }), /pages\.json\. Known: Plugins/],
     [file({ colour: 'red' }), /unknown field "colour"/],
     [file({ constructor: 'x' }), /unknown field "constructor"/],
     [file({ title: undefined }), /title is missing/],

@@ -260,6 +260,7 @@ function sessionOf(places: readonly Place[]): LoadedSession {
 function watched(session: LoadedSession) {
   const held: { options?: AttachOptions } = {};
   const through: LoadedSession = {
+    saved: session.saved,
     restore: session.restore,
     attach: (options) => {
       held.options = options;

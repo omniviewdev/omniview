@@ -191,6 +191,9 @@ import { UpdatesContext } from '../../shell/updates/context';
 import { createUpdates, type Updates } from '../../shell/updates/store';
 import type { UpdateClient } from '../../shell/updates/types';
 import { UpdatesHost } from '../../shell/updates/UpdatesHost';
+import { WhatsNewHost } from '../../shell/whats-new/WhatsNewHost';
+import type { SeenSlot } from '../../shell/whats-new/seen';
+import { whatsNewPage } from './whatsNew/page';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
@@ -563,6 +566,7 @@ registerHostPage(credentialsPage);
 registerHostPage(dataSourcesPage);
 registerHostPage(devPluginsPage);
 registerHostPage(operationsPage);
+registerHostPage(whatsNewPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -665,6 +669,10 @@ export type PluginHostProps = {
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** Whether an earlier Omniview left open tabs that this window does not open, answered one time (`takeEarlierTabs`): the same notice says so. */
   readonly earlierTabs?: (() => Promise<boolean>) | undefined;
+  /** Whether this window ran the interface before 0.37.0 (`ranOldInterface`): what is new is told against that. */
+  readonly ranOldInterface?: (() => Promise<boolean>) | undefined;
+  /** Where the host keeps what was told of updates (`newsSlot`). */
+  readonly newsSlot?: SeenSlot | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
   /** The host's services of page context (`context/PageSharing.tsx`): the window sends the record of the page on screen while the host wants it, and says so on the status bar. Absent in a browser tab, whose word the host refuses: nothing is computed or sent. */
@@ -5493,6 +5501,8 @@ export function PluginHost({
   sourceChanges,
   unreadSetups,
   earlierTabs,
+  ranOldInterface,
+  newsSlot,
   agentAccess,
   pageSharing,
   rail: arrangement,
@@ -6836,6 +6846,10 @@ export function PluginHost({
     },
     [userTabs],
   );
+  const openWhatsNew = useCallback(
+    () => openHostPage(userTabs, whatsNewPage, 'notification', 'new').status === 'done',
+    [userTabs],
+  );
   const draftPlaceOf = (tab: PageTab): DraftPlaceValue => ({
     tab: tab.id,
     page: draftPageOf(entries, tab),
@@ -7087,6 +7101,16 @@ export function PluginHost({
               isMain={isMainWindow}
               notices={host.notices.store}
               onReview={reviewPlugin}
+            />
+          )}
+          {updates === undefined ? null : (
+            <WhatsNewHost
+              updates={updates}
+              notices={host.notices.store}
+              hasRunBefore={session === undefined ? false : session.saved}
+              slot={newsSlot}
+              ranOldInterface={ranOldInterface}
+              open={openWhatsNew}
             />
           )}
         </WindowProviders>
