@@ -384,6 +384,7 @@ export function boot(
     readonly keepAlive?: TabsStoreOptions['keepAlive'];
     readonly initial?: TabsState;
     readonly world?: World;
+    readonly samePage?: TabsStoreOptions['samePage'];
   } = {},
 ): Harness {
   const world = options.world ?? makeWorld();
@@ -398,6 +399,7 @@ export function boot(
     onError: (error, where) => errors.push({ error, where }),
     ...(options.keepAlive ? { keepAlive: options.keepAlive } : {}),
     ...(options.initial ? { initial: options.initial } : {}),
+    ...(options.samePage ? { samePage: options.samePage } : {}),
   });
   const state = () => store.getSnapshot();
   return {
