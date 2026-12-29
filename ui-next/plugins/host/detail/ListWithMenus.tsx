@@ -398,6 +398,7 @@ export function ListWithMenus<TRow>({
         route: of.route,
         reference: of.record.reference,
         record: of.record,
+        covered: of.covered,
       });
       let version = { record: evidence.record, sourceRevision: evidence.record.sourceRevision };
       let target = actionTarget(evidence);
@@ -701,6 +702,7 @@ export function ListWithMenus<TRow>({
               route: found.route,
               reference: found.record.reference,
               record: found.record,
+              covered: found.covered,
             })
             .some((one) => sameAction(one, item))
         );

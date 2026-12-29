@@ -1,6 +1,7 @@
 import type {
   AccessRoute,
   ActionDescriptor,
+  HostRecord,
   ResourceRecord,
   ResourceReference,
   TypeActionTarget,
@@ -60,6 +61,8 @@ export type ActionTargetV1 = {
   readonly typeTarget?: TypeActionTarget;
   /** Evidence for this reference only. Never carried by a projected action. */
   readonly record?: ResourceRecord;
+  /** The record's values that the host left out because they may be secret (`HostRecord.covered`): the body holds `null` there, which says nothing of the object. */
+  readonly covered?: HostRecord['covered'];
 };
 
 export type ActionRefV1 = { readonly action: string; readonly target: ActionTargetV1 };
