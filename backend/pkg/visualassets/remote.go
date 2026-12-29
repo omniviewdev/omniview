@@ -510,7 +510,7 @@ func (r *Remote) fetch(ctx context.Context, raw string) {
 		data, err = logoOf(ctx, data) // the bytes say what they are, never the name
 	}
 	if err == nil {
-		asset, err = r.store.Put(ctx, "", data)
+		asset, err = r.store.Put(ctx, "", data, Side)
 		away = err != nil
 	}
 	if ctx.Err() != nil {

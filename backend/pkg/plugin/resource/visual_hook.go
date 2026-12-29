@@ -24,11 +24,11 @@ func (c *controller) SetDerived(engine *derived.Engine) {
 	}
 }
 
-func (c *controller) newVisualHolder() *derived.Holder {
+func (c *controller) newVisualHolder(pluginID, connectionID string) *derived.Holder {
 	if c.visuals == nil {
 		return nil
 	}
-	return c.visuals.NewHolder()
+	return c.visuals.NewHolder().On(pluginID, connectionID)
 }
 
 // linkAuthorities binds a source session's derived links to the authorities
@@ -160,6 +160,9 @@ func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, e
 		}
 	}
 	batch.commit()
+	if exhausted && s.object == nil {
+		s.visuals.Read(s.target.Provider, s.target.Type)
+	}
 	s.coordinator.ctrl.visualDemand.observe(s)
 }
 
@@ -245,6 +248,7 @@ func (s *sourceSession) visualDetachLocked() {
 		batch.tx().Detach(key)
 	}
 	batch.commit()
+	s.visuals.Unread()
 	s.coordinator.ctrl.visualDemand.forget(s)
 }
 

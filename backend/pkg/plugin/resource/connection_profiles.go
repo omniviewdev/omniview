@@ -842,17 +842,18 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	// Told under the lock: a connection that is made under the id from here on is another one.
 	if operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective) {
-		var share func() error
-		if c.connectionRemovedHook != nil {
-			share = c.connectionRemovedHook(pluginID, id)
+		writes := make([]func() error, len(c.connectionRemovedHooks))
+		for i, removed := range c.connectionRemovedHooks {
+			writes[i] = removed(pluginID, id)
 		}
 		eraseChecks := c.checkHost.Load().connectionRemoved(pluginID, id)
 		writeRemoval = func() error {
 			eraseChecks()
-			if share == nil {
-				return nil
+			var failed error
+			for _, write := range writes {
+				failed = errors.Join(failed, write())
 			}
-			return share()
+			return failed
 		}
 	}
 	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {

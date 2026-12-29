@@ -148,6 +148,7 @@ import * as valueChangeModule from '../components/ValueChange/ValueChange.exampl
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
 import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
+import * as workbenchModule from '../components/Workbench/Workbench.examples';
 import * as workspaceToolbarModule from '../components/WorkspaceToolbar/WorkspaceToolbar.examples';
 
 /** The examples of every part, keyed by the part's public name and sorted by it. */
@@ -299,5 +300,6 @@ export const partExamples = {
   ValuePicker: valuePickerModule,
   ViewFrame: viewFrameModule,
   WizardSteps: wizardStepsModule,
+  Workbench: workbenchModule,
   WorkspaceToolbar: workspaceToolbarModule,
 };

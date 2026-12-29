@@ -1,7 +1,11 @@
 import type { PageHeaderCommands } from '@omniviewdev/kit';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
-import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
+import {
+  HOST_PLUGIN,
+  type HostPageDefinition,
+  type HostPageProps,
+} from '../../plugins/host/hostPages';
 import { pageMemoryOf, usePageMemory } from '../pageMemory';
 import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
@@ -22,7 +26,12 @@ import { ResetDialog } from './ResetDialog';
 import { RevocationBanner, RevocationsSheet } from './Revocations';
 import { createRailBadge } from './railBadge';
 import { StatePanel } from './StatePanel';
-import { createCredentialsStore, type ConnectionSource, type CredentialsStore, type Schedule } from './store';
+import {
+  createCredentialsStore,
+  type ConnectionSource,
+  type CredentialsStore,
+  type Schedule,
+} from './store';
 
 // The Credentials page of the host: every credential of every credential-capable plugin, the ones that were entered and the ones a plugin issues, what state each is in, and which connections use it. The list is the host's list page, with the filter bar the
 // plugins' resource lists have, and the detail is the quick-view panel of the window's other pages; when there is no list to draw (the store cannot be used, nothing is there yet) the main area is one centred panel and the detail goes. This page READS, RESETS the store behind a typed confirmation where only a reset ends its state, and changes one credential at a time behind a form or a
@@ -41,19 +50,31 @@ export type CredentialsPageDeps = {
 };
 
 /** What a window with no connection API reads: nothing, ever. */
-const NONE: ConnectionsState = { loaded: true, failed: false, connections: [] };
-const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NONE, refresh: async () => undefined };
+const NONE: ConnectionsState = { loaded: true, read: new Set(), failed: false, connections: [] };
+const NO_CONNECTIONS: ConnectionSource = {
+  subscribe: () => () => undefined,
+  getSnapshot: () => NONE,
+  refresh: async () => undefined,
+};
 
 /** The two sides of the same facts: the credentials, and the slots of each connection. */
 type View = 'credentials' | 'connections';
 
 /** The side a tab's memory says the page is on: the credentials, unless the person went to the connections. */
-const viewOf = (kept: unknown): View => (isPlainObject(kept) && kept.view === 'connections' ? 'connections' : 'credentials');
+const viewOf = (kept: unknown): View =>
+  isPlainObject(kept) && kept.view === 'connections' ? 'connections' : 'credentials';
 
 /** The tab's memory with the side set; every other member of it (the list's own: its search, its filters, its scroll) is kept. */
-const withView = (kept: unknown, view: View): Record<string, unknown> => ({ ...(isPlainObject(kept) ? kept : {}), view });
+const withView = (kept: unknown, view: View): Record<string, unknown> => ({
+  ...(isPlainObject(kept) ? kept : {}),
+  view,
+});
 
-function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' | 'tabId'> & { readonly store: CredentialsStore }) {
+function CredentialsPageBody({
+  tabs,
+  tabId,
+  store,
+}: Pick<HostPageProps, 'tabs' | 'tabId'> & { readonly store: CredentialsStore }) {
   const snapshot = useCredentials(store);
   const memory = usePageMemory(tabs, tabId);
   const [asking, setAsking] = useState(false);
@@ -85,7 +106,12 @@ function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' 
     setIssuing('');
   }, [store]);
   // A new credential needs a store that can be used and a running plugin that keeps credentials, and so does a new issued one.
-  const newReason = snapshot.status?.usable === false ? ENTRY.unusable : snapshot.offering.length === 0 ? ENTRY.noPlugin : undefined;
+  const newReason =
+    snapshot.status?.usable === false
+      ? ENTRY.unusable
+      : snapshot.offering.length === 0
+        ? ENTRY.noPlugin
+        : undefined;
 
   const showCredentials = useCallback((): void => {
     memory.write(withView(memory.read(), 'credentials'));
@@ -96,24 +122,48 @@ function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' 
   // The header's commands, with the list and beside a panel that keeps them: a new credential (filled), a new issued one (both say why where they cannot be made), and the connections' side.
   const commands = useMemo<Pick<PageHeaderCommands, 'primary' | 'secondary'>>(
     () => ({
-      primary: { id: 'new-credential', label: ENTRY.create.title, icon: 'plus', onSelect: openNew, disabledReason: newReason },
+      primary: {
+        id: 'new-credential',
+        label: ENTRY.create.title,
+        icon: 'plus',
+        onSelect: openNew,
+        disabledReason: newReason,
+      },
       secondary: [
-        { id: 'new-issued', label: ISSUED.open, icon: 'plus', onSelect: openIssued, disabledReason: newReason },
+        {
+          id: 'new-issued',
+          label: ISSUED.open,
+          icon: 'plus',
+          onSelect: openIssued,
+          disabledReason: newReason,
+        },
         { id: 'connections', label: SLOTS.open, icon: 'plug', onSelect: showConnections },
       ],
     }),
     [openNew, newReason, openIssued, showConnections],
   );
   // A panel keeps them where the store can be used and there is something to do: the panel of a store with nothing in it is where the first credential is made. A store that is locked, damaged or has no keychain keeps its Refresh only.
-  const withCommands = snapshot.status?.usable === true && body.kind === 'panel' && body.panel.commands;
+  const withCommands =
+    snapshot.status?.usable === true && body.kind === 'panel' && body.panel.commands;
 
   return (
     <div className={styles.page} data-cu-page="" data-cu-body={body.kind}>
       {side === 'connections' && (body.kind === 'list' || withCommands) ? (
-        <ConnectionsView snapshot={snapshot} store={store} memory={memory} onBind={setBinding} onCredentials={showCredentials} />
+        <ConnectionsView
+          snapshot={snapshot}
+          store={store}
+          memory={memory}
+          onBind={setBinding}
+          onCredentials={showCredentials}
+        />
       ) : (
         <>
-          <div className={styles.list} data-cu-part="list" data-cu-body={body.kind} data-cu-notice={notice === undefined ? undefined : ''}>
+          <div
+            className={styles.list}
+            data-cu-part="list"
+            data-cu-body={body.kind}
+            data-cu-notice={notice === undefined ? undefined : ''}
+          >
             {notice === undefined ? null : (
               <RevocationBanner
                 notice={notice}
@@ -122,9 +172,34 @@ function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' 
                 }}
               />
             )}
-            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} onNew={newReason === undefined ? openNew : undefined} commands={withCommands ? commands : undefined} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} commands={commands} />}
+            {body.kind === 'panel' ? (
+              <StatePanel
+                panel={body.panel}
+                store={store}
+                reading={snapshot.reading}
+                onReset={ask}
+                onNew={newReason === undefined ? openNew : undefined}
+                commands={withCommands ? commands : undefined}
+              />
+            ) : (
+              <CredentialsList
+                snapshot={snapshot}
+                store={store}
+                memory={memory}
+                commands={commands}
+              />
+            )}
           </div>
-          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} revocations={snapshot.revocations} onEntry={setEntry} onBind={setBinding} onIssued={openIssued} />}
+          {body.kind === 'panel' ? null : (
+            <Detail
+              row={snapshot.selected}
+              store={store}
+              revocations={snapshot.revocations}
+              onEntry={setEntry}
+              onBind={setBinding}
+              onIssued={openIssued}
+            />
+          )}
         </>
       )}
       {dialog ? (
@@ -212,7 +287,12 @@ function CredentialsPageView(props: HostPageProps & { readonly deps: Credentials
       connections: connections?.store ?? NO_CONNECTIONS,
       schedule: deps.schedule,
       announce: (outcome) => {
-        notices?.store.notify({ severity: outcome.severity, title: outcome.title, detail: outcome.line, initiator: 'user' });
+        notices?.store.notify({
+          severity: outcome.severity,
+          title: outcome.title,
+          detail: outcome.line,
+          initiator: 'user',
+        });
       },
     }),
   );
@@ -236,7 +316,15 @@ export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefini
     layout: 'split',
     // The rail's bottom group (CU7): the page is one click from every window.
     // The count of what needs a person, made for the window and not from the page's store: the rail is on screen when the page is not (`railBadge.ts`).
-    rail: { order: 0, badge: ({ connections }) => createRailBadge({ client: deps.client, connections: connections?.store ?? NO_CONNECTIONS, schedule: deps.schedule }) },
+    rail: {
+      order: 0,
+      badge: ({ connections }) =>
+        createRailBadge({
+          client: deps.client,
+          connections: connections?.store ?? NO_CONNECTIONS,
+          schedule: deps.schedule,
+        }),
+    },
     // The key that names the page, pressed while the page is on its Connections side, is the page's front again.
     opened: (tabs, tab) => {
       // The page is being opened in this tab now, so its memory is the current one.

@@ -1,4 +1,13 @@
-import { Icon, PluginIcon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
+import {
+  Icon,
+  PluginIcon,
+  Text,
+  hoverCard,
+  hoverCardAnchor,
+  isIconName,
+  menuTrigger,
+  tip,
+} from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
 import { splitName, splitTitle } from '../core/title';
 import type { TabId, TabMark, VisualSubject } from '../core/tabs';
@@ -26,17 +35,45 @@ type TabProps = {
 const FALLBACK_GLYPH = 'box';
 
 /** The glyph of a tab's face, its card and its row in the list of all tabs: the mark of the plugin that added the view, else what the tab is about, else its page's. */
-export function TabGlyph({ item }: { readonly item: { readonly icon: string; readonly subject?: VisualSubject | undefined; readonly mark?: TabMark | undefined } }) {
+export function TabGlyph({
+  item,
+}: {
+  readonly item: {
+    readonly icon: string;
+    readonly subject?: VisualSubject | undefined;
+    readonly mark?: TabMark | undefined;
+  };
+}) {
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
   if (item.mark !== undefined) {
-    return <PluginIcon src={item.mark.image} brand={item.mark.brand} fallback={glyph} tone="inherit" size={16} />;
+    return (
+      <PluginIcon
+        src={item.mark.image}
+        brand={item.mark.brand}
+        fallback={glyph}
+        tone="inherit"
+        size={16}
+      />
+    );
   }
 
-  return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
+  return item.subject === undefined ? (
+    <Icon name={glyph} />
+  ) : (
+    <SubjectGlyph icon={glyph} subject={item.subject} />
+  );
 }
 
 /** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. The tail of a resource's name (`named`) is its last few characters and is never cut. */
-function TitleParts({ head, tail, named }: { readonly head: string; readonly tail: string; readonly named: boolean }) {
+function TitleParts({
+  head,
+  tail,
+  named,
+}: {
+  readonly head: string;
+  readonly tail: string;
+  readonly named: boolean;
+}) {
   return (
     <>
       <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
@@ -51,6 +88,36 @@ function TitleParts({ head, tail, named }: { readonly head: string; readonly tai
       )}
     </>
   );
+}
+
+/** Where a tab is, in the parts of `Identity.cut`: every other one is drawn at any width, and the ones between as far as there is room, an ellipsis standing for what is not. One of a letter or two takes no more room than that. */
+function PlaceParts({ parts }: { readonly parts: readonly string[] }) {
+  return parts.map((part, i) => {
+    if (part === '') {
+      return null;
+    }
+
+    const text = (
+      <Text variant="caption" tone="muted">
+        {part}
+      </Text>
+    );
+    if (i % 2 === 0 || part.length < 3) {
+      return (
+        <span key={i} className={styles.kept} data-tab-place="">
+          {text}
+        </span>
+      );
+    }
+
+    // The beginning of a name, which others share too, and which says nothing in a letter or two.
+    const shared = part.length > 5 && /(?:^| · )$/u.test(parts[i - 1]);
+    return (
+      <span key={i} className={styles.gone} data-tab-rest="" data-shared={shared ? '' : undefined}>
+        <span className={styles.rest}>{text}</span>
+      </span>
+    );
+  });
 }
 
 /**
@@ -76,8 +143,9 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   // which the glyph says too, is drawn whole beside a whole name or not at all.
   const at = title.lastIndexOf(' · ');
   const [name, kind] = at > 0 ? [title.slice(0, at), title.slice(at)] : [title, ''];
-  // A twin's short name is one part and comes whole, before its qualifier: its kind, the same on every twin, is left to the glyph.
-  const whole = identity.qualifier !== '' && splitTitle(name)[1] === '';
+  // A tab with a qualifier leaves its kind to the glyph, and a short name is then one part.
+  const qualified = identity.qualifier !== '';
+  const whole = qualified && splitTitle(name)[1] === '';
   // A resource's own name, which the short label is, keeps the same end.
   const named = !whole && (kind !== '' || title !== identity.title);
   const [head, tail] = whole ? [name, ''] : named ? splitName(name) : splitTitle(name);
@@ -111,7 +179,11 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {...hoverCard(tabCardKey(id))}
         onPointerDown={(event) => {
           // A mouse or a pen selects on the press, as a browser's tabs do; a touch selects on the click, so a swipe still scrolls the strip. Control click on a Mac is a right click: it opens the menu and selects nothing.
-          if (event.button === 0 && event.pointerType !== 'touch' && !(event.ctrlKey && platformOf(navigator) === 'mac')) {
+          if (
+            event.button === 0 &&
+            event.pointerType !== 'touch' &&
+            !(event.ctrlKey && platformOf(navigator) === 'mac')
+          ) {
             if (!active) {
               event.currentTarget.focus({ preventScroll: true });
             }
@@ -128,7 +200,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         onMouseDown={(event) => {
           // Pointerdown already activated the page. Do not let the subsequent mouse
           // default take its keyboard back. Middle clicks must not start autoscroll.
-          if (event.button === 1 || (event.button === 0 && document.activeElement?.closest('[data-page-layer="shown"]'))) {
+          if (
+            event.button === 1 ||
+            (event.button === 0 && document.activeElement?.closest('[data-page-layer="shown"]'))
+          ) {
             event.preventDefault();
           }
         }}
@@ -150,7 +225,9 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {labels === 'icon' ? null : (
           <span className={styles.content}>
             <span className={styles.title} data-whole={whole ? '' : undefined} dir="auto">
-              {whole || kind === '' ? <TitleParts head={head} tail={tail} named={named} /> : (
+              {qualified || kind === '' ? (
+                <TitleParts head={head} tail={tail} named={named} />
+              ) : (
                 <>
                   <span className={styles.name}>
                     <TitleParts head={head} tail={tail} named={named} />
@@ -161,9 +238,13 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
                 </>
               )}
             </span>
-            {identity.qualifier === '' ? null : (
-              <span className={styles.qualifier} dir="auto">
-                <Text variant="caption" tone="muted">{identity.qualifier}</Text>
+            {!qualified ? null : (
+              <span
+                className={styles.qualifier}
+                data-parts={identity.qualifier.split(' · ').length}
+                dir="auto"
+              >
+                <PlaceParts parts={identity.cut ?? [identity.qualifier]} />
               </span>
             )}
           </span>
@@ -180,7 +261,11 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
           store.close(id);
         }}
       >
-        {item.unsaved ? <span className={styles.dot}><Icon name="dot" /></span> : null}
+        {item.unsaved ? (
+          <span className={styles.dot}>
+            <Icon name="dot" />
+          </span>
+        ) : null}
         <Icon name="close" />
       </button>
     </div>

@@ -86,10 +86,17 @@ export function connectionStore(
   connections: readonly HostConnection[],
   over: Partial<Pick<ConnectionsState, 'loaded' | 'failed' | 'reading'>> = {},
 ): FakeStore {
-  let state: ConnectionsState = { loaded: true, failed: false, connections, ...over };
+  let state: ConnectionsState = {
+    loaded: true,
+    read: new Set(connections.map(({ plugin }) => plugin)),
+    failed: false,
+    connections,
+    ...over,
+  };
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => state,
+    relabel: () => undefined,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -134,6 +141,7 @@ export function hostConnections(store: FakeStore): FakeHost {
     recents: createRecents(),
     actions: {
       switchTab: vi.fn<ConnectionActions['switchTab']>(worked),
+      pending: { of: () => undefined, subscribe: () => () => undefined },
       go,
       goOrSwitch: vi.fn<ConnectionActions['goOrSwitch']>(worked),
     },

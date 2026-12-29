@@ -22,6 +22,11 @@ import (
 const (
 	// ResourceVisualsConfiguration is the commit id of the rules document.
 	ResourceVisualsConfiguration = "resourceVisuals.configuration"
+	// ResourceVisualsOverrides is the commit id of the document of what the
+	// person changes of the packs beside their rules. It is a setting of its own
+	// because a release before it drops what it does not know of the rules
+	// document, and leaves a setting it does not know as it is.
+	ResourceVisualsOverrides = "resourceVisuals.overrides"
 	// ResourceVisualsRemoteArtwork is the commit id of the chart-icon download switch.
 	ResourceVisualsRemoteArtwork = "resourceVisuals.remoteArtwork"
 
@@ -30,6 +35,7 @@ const (
 	visualLabelLimit       = 128
 	visualRevisionLimit    = 1<<53 - 1
 	visualDefaultDocument  = `{"version":2,"revision":0,"rules":[]}`
+	visualDefaultOverrides = `{"version":1}`
 	visualV1AssetPrefix    = "data:image/png;base64,"
 	visualDocumentVersion2 = 2
 )
@@ -43,6 +49,7 @@ var ResourceVisuals = settings.Category{
 	Label:       "Resource Visuals",
 	Description: "Your rules for the icons, tones and identities resources show, and whether chart icons may be downloaded.",
 	Icon:        "paintbrush",
+	Keywords:    []string{"visual rules", "rule packs", "glyphs", "colors"},
 	Parent:      pageAppearance,
 	Order:       orderVisuals,
 	Groups:      resourceVisualsGroups(),
@@ -53,6 +60,13 @@ var ResourceVisuals = settings.Category{
 			Type:      settings.Text,
 			Default:   visualDefaultDocument,
 			Validator: validateVisualDocument,
+		},
+		settingOverrides: {
+			ID:        settingOverrides,
+			Label:     "Changed packs",
+			Type:      settings.Text,
+			Default:   visualDefaultOverrides,
+			Validator: validateVisualOverrides,
 		},
 		"remoteArtwork": {
 			ID:    "remoteArtwork",
@@ -76,6 +90,17 @@ func validateVisualDocument(value any) settings.ValidationResult {
 	_, issues := derived.ParseUserRules([]byte(text))
 	if issue, broken := envelopeIssue(issues); broken {
 		return invalidVisualDocument(issue.Message)
+	}
+	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
+}
+
+// validateVisualOverrides accepts any text. One that cannot be read stays as it
+// is stored and the engine reports it: a value refused here would be the default
+// without a word. The guard refuses to write such a one.
+func validateVisualOverrides(value any) settings.ValidationResult {
+	text, ok := value.(string)
+	if !ok || len(text) > visualDocumentLimit {
+		return invalidVisualDocument("The changes of the packs are too large.")
 	}
 	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }
@@ -120,7 +145,30 @@ func GuardResourceVisuals(assets visualassets.Store) func(current, proposed any)
 		if err := guardRuleIssues(previous, next, afterIssues); err != nil {
 			return err
 		}
-		return guardRuleAssets(assets, before, after)
+		return guardRuleAssets(assets, before.AssetIDs(), after.AssetIDs())
+	}
+}
+
+// GuardVisualOverrides returns the commit guard of ResourceVisualsOverrides: it
+// refuses an entry the commit makes invalid and an image the store does not
+// hold, as GuardResourceVisuals does. The document has no revision: the page
+// writes it with the rules, whose revision orders the two.
+func GuardVisualOverrides(assets visualassets.Store) func(current, proposed any) error {
+	return func(current, proposed any) error {
+		next, ok := proposed.(string)
+		if result := validateVisualOverrides(proposed); !ok || !result.Valid {
+			return status.Error(codes.InvalidArgument, result.Message)
+		}
+		previous, _ := current.(string)
+		before, _ := derived.ParseOverrides([]byte(previous))
+		after, issues := derived.ParseOverrides([]byte(next))
+		if issue, broken := envelopeIssue(issues); broken {
+			return status.Error(codes.InvalidArgument, issue.Message)
+		}
+		if err := guardRuleIssues(previous, next, issues); err != nil {
+			return err
+		}
+		return guardRuleAssets(assets, before.AssetIDs(), after.AssetIDs())
 	}
 }
 
@@ -141,9 +189,8 @@ func guardRuleIssues(previous, next string, issues []derived.Issue) error {
 }
 
 // guardRuleAssets refuses a newly referenced image the asset store does not hold.
-func guardRuleAssets(assets visualassets.Store, before, after derived.Rules) error {
-	held := before.AssetIDs()
-	for _, id := range after.AssetIDs() {
+func guardRuleAssets(assets visualassets.Store, held, wanted []string) error {
+	for _, id := range wanted {
 		if _, found := slices.BinarySearch(held, id); found {
 			continue
 		}
@@ -161,17 +208,23 @@ func ruleIssueMessage(issue derived.Issue) string {
 	return fmt.Sprintf("Rule %s: %s", issue.ID, issue.Message)
 }
 
-// rawRules returns each rule of a document compacted, so formatting does not
-// distinguish an unchanged rule.
+// rawRules returns each entry of a document compacted, as its issues are
+// numbered: the rules, or the type styles and then the changes of packs. So
+// formatting does not distinguish an unchanged one.
 func rawRules(document string) [][]byte {
 	var envelope struct {
 		Rules []json.RawMessage `json:"rules"`
+		Types []json.RawMessage `json:"types"`
+		Packs json.RawMessage   `json:"packs"`
 	}
 	if json.Unmarshal([]byte(document), &envelope) != nil {
 		return nil
 	}
-	rules := make([][]byte, len(envelope.Rules))
-	for i, rule := range envelope.Rules {
+	var changes []json.RawMessage
+	_ = json.Unmarshal(envelope.Packs, &changes) // the rules document has an object there
+	entries := slices.Concat(envelope.Rules, envelope.Types, changes)
+	rules := make([][]byte, len(entries))
+	for i, rule := range entries {
 		var compact bytes.Buffer
 		if json.Compact(&compact, rule) == nil {
 			rules[i] = compact.Bytes()
@@ -288,7 +341,7 @@ func migrateVisualV1(assets visualassets.Store, envelope map[string]json.RawMess
 		if err != nil {
 			continue
 		}
-		if asset, putErr := assets.Put(context.Background(), "asset.png", raster); putErr == nil {
+		if asset, putErr := assets.Put(context.Background(), "asset.png", raster, visualassets.Side); putErr == nil {
 			moved[id] = asset.ID
 		}
 	}

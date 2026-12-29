@@ -13,6 +13,7 @@ import {
   type FakePlugins,
 } from './homeTesting';
 import { NoTabs } from '../pages/NoTabs';
+import { labelled } from '../connections/labels';
 
 // Home as the window makes it (homePage.tsx): what it reads of the plugins and the connections, what a choice does, the menu of a row, the Retry, and what it tells a person who cannot see it. The tab's page and the empty window are one
 // component (decision A17), so each thing here is held in both. What a page draws of the rows it is given is `Home.test.tsx`; what the rows are made of is `homeModel.test.ts`.
@@ -476,6 +477,24 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       });
       expect(announced()).toBe('Copied staging');
       expect(live?.firstElementChild).not.toBe(first);
+    });
+
+    it('Copy name copies the name alone where the row says more to tell two of it apart', async () => {
+      const writeText = vi.fn(async (_text: string) => Promise.resolve());
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+      mount(surface, {
+        connections: labelled([
+          connection('acme', 'a1', 'prod', 'connected', { detail: 'eu' }),
+          connection('acme', 'a2', 'prod'),
+        ]),
+      });
+      rightClick(row('prod (eu)'));
+      await act(async () => {
+        fireEvent.click(item('Copy name'));
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('prod');
+      expect(announced()).toBe('Copied prod');
     });
 
     it('does not say Copied when the clipboard refused: it says it could not copy', async () => {

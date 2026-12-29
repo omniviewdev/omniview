@@ -1,0 +1,243 @@
+import { Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { useTabLabels } from './labels';
+// Its rules are in the strip's stylesheet: a chunk with one of its own cannot be read again by a window that was offline (WebKit never asks again; Chromium takes the list without its style).
+import styles from './tabs/TabStrip.module.css';
+import { useOverflow } from './useOverflow';
+
+// The list of all the tabs of a strip, the top row's and the panel's sessions alike. Each brings its rows.
+
+type StripListProps = {
+  readonly scroller: RefObject<HTMLElement | null>;
+  /** The tabs of the strip, in order. */
+  readonly ids: readonly string[];
+  /** What the button and its list are called: `All tabs`. */
+  readonly label: string;
+  /** The list, drawn while it is open: `StripRows`, which calls `done` when it is to close. */
+  readonly children: (done: () => void) => ReactNode;
+};
+
+/** The list of all the tabs of a strip (ch16 S49), behind a button at the end of the strip while some face is out of view. The faces are at their narrowest by then, so its coming takes room from the scroller and none from a face. */
+export function StripList({ scroller, ids, label, children }: StripListProps) {
+  const overflows = useOverflow(scroller, ids, useTabLabels());
+  const [open, setOpen] = useState(false);
+  return overflows || open ? (
+    <Button label={label} open={open} onOpenChange={setOpen}>
+      {children(() => {
+        setOpen(false);
+      })}
+    </Button>
+  ) : null;
+}
+
+/** The button and the popover it opens. */
+function Button({
+  label,
+  open,
+  onOpenChange,
+  children,
+}: {
+  readonly label: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly children: ReactNode;
+}) {
+  const seat = useRef<HTMLSpanElement>(null);
+  // The button goes when every face is in view again. Where the keyboard was on it (a list closed by Escape), it goes to the tab on screen and not to the page.
+  useLayoutEffect(() => {
+    const element = seat.current;
+    return () => {
+      if (element?.contains(document.activeElement)) {
+        element.parentElement
+          ?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')
+          ?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  return (
+    <span ref={seat} className={styles.allSeat} data-all-tabs="">
+      <Popover
+        label={label}
+        face={<Icon name="chevron-down" />}
+        iconOnly
+        width="wide"
+        align="end"
+        open={open}
+        onOpenChange={onOpenChange}
+      >
+        {children}
+      </Popover>
+    </span>
+  );
+}
+
+/** A row: a tab of the strip. `name` is what it is called whole, `words` what the search looks in. */
+export type StripRow = {
+  readonly id: string;
+  readonly name: string;
+  readonly note?: string | undefined;
+  readonly glyph: ReactNode;
+  readonly title: string;
+  readonly where: string;
+  readonly words: ReadonlyArray<string | undefined>;
+  readonly unsaved: boolean;
+};
+
+type StripRowsProps = {
+  readonly label: string;
+  readonly search: string;
+  /** What is said where no row matches. */
+  readonly none: string;
+  readonly rows: readonly StripRow[];
+  readonly current: string | null;
+  readonly onGo: (id: string) => void;
+  /** Closes a tab. It answers whether that is done: one that asks first is not. */
+  readonly onClose: (id: string) => boolean;
+  readonly onDone: () => void;
+};
+
+/** The list, with a search over it: the rows whose words hold each word typed. */
+export function StripRows({
+  label,
+  search,
+  none,
+  rows: all,
+  current,
+  onGo,
+  onClose,
+  onDone,
+}: StripRowsProps) {
+  const [query, setQuery] = useState('');
+  const root = useRef<HTMLDivElement>(null);
+  // Where the keyboard goes once the row it was on is gone: the one that took its place.
+  const refocus = useRef<number | null>(null);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = all.filter(({ words: held }) => {
+    const text = held.join(' ').toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  // The keyboard starts in the search: a frame after the list is there, when the popover has been shown and has taken the focus itself. A person who is already on a row is left there.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (root.current !== null && !root.current.contains(document.activeElement)) {
+        root.current.querySelector('input')?.focus();
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  const buttons = () =>
+    Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[data-tab-row]') ?? []);
+
+  useLayoutEffect(() => {
+    if (refocus.current !== null) {
+      const found = buttons();
+      (
+        found[Math.min(refocus.current, found.length - 1)] ?? root.current?.querySelector('input')
+      )?.focus();
+      refocus.current = null;
+    }
+  });
+
+  const go = (id: string) => {
+    onGo(id);
+    onDone();
+  };
+
+  // The row at `at` is closed: the keyboard stays in the list.
+  const close = (id: string, at: number) => {
+    refocus.current = at;
+    // A tab that asks first does so over the page: the list gets out of the way of the question.
+    if (!onClose(id)) {
+      onDone();
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const found = buttons();
+    const at = found.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'ArrowDown' || (event.key === 'ArrowUp' && at >= 0)) {
+      event.preventDefault();
+      const next = at + (event.key === 'ArrowDown' ? 1 : -1);
+      (next < 0
+        ? root.current?.querySelector('input')
+        : found[Math.min(next, found.length - 1)]
+      )?.focus();
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && at >= 0) {
+      event.preventDefault();
+      const row = rows[at];
+      if (row) {
+        close(row.id, at);
+      }
+    }
+  };
+
+  return (
+    <div ref={root} className={styles.allRoot} onKeyDown={onKeyDown}>
+      <SearchField
+        label={search}
+        placeholder={search}
+        value={query}
+        onValueChange={setQuery}
+        onSubmit={() => {
+          if (rows[0]) {
+            go(rows[0].id);
+          }
+        }}
+      />
+      {rows.length === 0 ? <Text tone="muted">{none}</Text> : null}
+      <ul className={styles.allList} aria-label={label}>
+        {rows.map(({ id, name, note, glyph, title, where, unsaved }, at) => (
+          <li key={id} className={styles.allRow}>
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.allGo}
+              data-tab-row=""
+              aria-label={name}
+              aria-description={note}
+              {...tip(note)}
+              aria-current={id === current ? 'page' : undefined}
+              onClick={() => {
+                go(id);
+              }}
+            >
+              {glyph}
+              <span className={styles.allTitle} dir="auto">
+                <Text>{title}</Text>
+              </span>
+              {where === '' ? null : (
+                <span className={styles.allWhere} dir="auto">
+                  <Text variant="caption" tone="muted">
+                    {where}
+                  </Text>
+                </span>
+              )}
+              {unsaved ? <Icon name="dot" /> : null}
+            </button>
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.allClose}
+              aria-label={`Close ${title}`}
+              onClick={() => {
+                close(id, at);
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -64,16 +64,28 @@ const SOURCES = [
 function SearchableSettings() {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('all');
+  const shown = SETTINGS.filter((setting) =>
+    setting.name.toLowerCase().includes(query.toLowerCase()),
+  );
   return (
     <SectionCard
       title="Settings"
       count={9}
       actions={
         <>
-          <SearchField label="Search settings" size="row" value={query} onValueChange={setQuery} />
+          <SearchField
+            label="Search settings"
+            size="row"
+            value={query}
+            onValueChange={setQuery}
+            count={
+              query === '' ? undefined : `${String(shown.length)} of ${String(SETTINGS.length)}`
+            }
+          />
           <Select
             label="Source"
             width="normal"
+            size="row"
             value={source}
             options={SOURCES}
             onValueChange={setSource}
@@ -90,9 +102,7 @@ function SearchableSettings() {
           </tr>
         </thead>
         <tbody>
-          {SETTINGS.filter((setting) =>
-            setting.name.toLowerCase().includes(query.toLowerCase()),
-          ).map((setting) => (
+          {shown.map((setting) => (
             <tr key={setting.name}>
               <td>{setting.name}</td>
               <td>{setting.value}</td>
@@ -263,13 +273,33 @@ export const CollapsibleControlled = () => {
   );
 };
 
-/** A card with a part under what it always shows: the part has a heading of its own and opens below, and nothing above it moves. */
-export const WithPart = () => (
-  <SectionCard title="Node pool">
-    <KeyValue rows={[{ label: 'Nodes', value: '12 of 20' }]} />
-    <SectionPart title="Would a node be taken?" rows={3} collapse={{ defaultOpen: true }} />
-  </SectionCard>
-);
+/** A card with a part under what it always shows: the part has a heading of its own, with a choice of the row size, and opens below, and nothing above it moves. */
+export const WithPart = () => {
+  const [size, setSize] = useState('small');
+  return (
+    <SectionCard title="Node pool">
+      <KeyValue rows={[{ label: 'Nodes', value: '12 of 20' }]} />
+      <SectionPart
+        title="Would a node be taken?"
+        rows={3}
+        collapse={{ defaultOpen: true }}
+        actions={
+          <Select
+            label="Node size"
+            width="normal"
+            size="row"
+            value={size}
+            options={[
+              { value: 'small', label: 'Small' },
+              { value: 'large', label: 'Large' },
+            ]}
+            onValueChange={setSize}
+          />
+        }
+      />
+    </SectionCard>
+  );
+};
 
 /** The state of what the section holds, after the title. */
 export const WithStatus = () => (

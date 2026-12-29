@@ -165,3 +165,32 @@ export const Compact = () => (
     <Frame initial="api" groups={[WORKERS]} />
   </div>
 );
+
+/** Entries that say how many they hold, some with a switch beside them. */
+export const WithSwitches = () => {
+  const [on, setOn] = useState(true);
+  return (
+    <Frame
+      initial="all"
+      groups={[
+        {
+          id: 'lead',
+          items: [{ id: 'all', label: 'All', count: 128, visual: { fallback: 'layers' } }],
+        },
+        {
+          id: 'sets',
+          label: 'Sets',
+          items: [
+            {
+              id: 'one',
+              label: 'First set',
+              count: 96,
+              visual: { fallback: 'package' },
+              toggle: { checked: on, label: 'Use First set', onCheckedChange: setOn },
+            },
+          ],
+        },
+      ]}
+    />
+  );
+};

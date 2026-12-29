@@ -243,7 +243,7 @@ func TestTheWindowThatOpenedASessionClosesFirstAndTheOtherKeepsRowsVisualsSearch
 			engine.Stop()
 		})
 		rule := `{"id":"user/gold","target":{"provider":%q,"type":%q},"when":[{"field":"tier","op":"eq","value":"gold"}],"style":{"tone":"red","identity":"gold"}}`
-		engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+fmt.Sprintf(rule, rig.target.Target.Provider, "native::Pod")+`]}`, false)
+		engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+fmt.Sprintf(rule, rig.target.Target.Provider, "native::Pod")+`]}`, "", false)
 
 		a, actx := rig.window(t)
 		b, bctx := rig.window(t)

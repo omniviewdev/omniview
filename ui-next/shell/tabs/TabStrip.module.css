@@ -74,7 +74,9 @@
 
   .item[data-shell-part='tabGhost'] {
     background-color: var(--ov-surface-sheet-raised-cover);
-    box-shadow: inset 0 0 0 1px var(--ov-border-popup), var(--ov-shadow-popup);
+    box-shadow:
+      inset 0 0 0 1px var(--ov-border-popup),
+      var(--ov-shadow-popup);
   }
 
   .item[data-shell-part='tabGhost'] .close {
@@ -82,7 +84,8 @@
   }
 
   /* A faint divider in the gap between two resting neighbours, never beside the tab on screen, a hovered face or the tab dragged. It is paint: no target, no stop. */
-  .item:not([data-active], [data-dragging], :hover) + .item:not([data-active], [data-dragging], :hover)::before {
+  .item:not([data-active], [data-dragging], :hover)
+    + .item:not([data-active], [data-dragging], :hover)::before {
     content: '';
     position: absolute;
     inset-block-start: 8px;
@@ -232,46 +235,106 @@
     flex-shrink: 0;
   }
 
-
   .kind {
     flex: 0 0 auto;
   }
 
-
-  /* The qualifier that tells twin tabs apart: it gives way first, and from a content width of 64 px keeps room for about five characters. Those five are characters of ITS type, 12 px as the mock's `.tab__scope` has it
-     (`font-size: 12px`): measured in the face's 13 px they were 36.1 px against the mock's 33.4, which took 2.8 px from the title of a tab that has a twin (S3, the strip probe's `twins` section). */
-  .qualifier {
-    flex: 0 100000 auto;
-    min-inline-size: 0;
-    overflow: hidden;
-    font-size: var(--ov-fs-12);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  @container (min-width: 64px) {
-    .qualifier {
-      min-inline-size: min(100%, 5ch);
-    }
-  }
-
-  /* A twin's short name comes first and whole: the qualifier has what is left, and where that is under two letters and an ellipsis it wraps to a second line, which the one line of height clips. */
-  .content:has(> .title[data-whole]) {
+  /* A tab that says where it is, since another reads like it. In the order they are drawn as the tab widens: the parts that tell its place from the others' (`Identity.cut`), at every width; the title, from three characters of it; the middle
+     of the place; the beginning it shares with the others. Each part starts at its least and grows to its text. Where the title does not fit even so, the place stands alone after the glyph: it goes to a second line, and the one line of
+     height shows the last. */
+  .content:has(> .qualifier) {
     flex-wrap: wrap;
-    align-content: flex-start;
+    align-content: flex-end;
     block-size: 1lh;
     overflow: hidden;
   }
 
-  .title[data-whole] {
-    flex-shrink: 0;
-    max-inline-size: 100%;
+  .title:has(+ .qualifier) {
+    flex: 10000000000 0 auto;
+    inline-size: 3ch;
+    max-inline-size: max-content;
   }
 
-  .title[data-whole] ~ .qualifier {
-    flex: 1 1 0;
-    min-inline-size: 3ch;
+  /* Its end is there from seven characters of it, and not in part before that. */
+  .title:has(+ .qualifier) > .tail {
+    max-inline-size: clamp(0px, calc((100% - 7ch) * 1000), calc(100cqi - 3ch));
+  }
+
+  /* 12 px, as the mock's `.tab__scope`, and room for five characters of ITS type at least, from a content width of 64 px: measured in the face's 13 px they took 2.8 px from the title of a tab that has a twin (S3, the strip probe's `twins`). */
+  .qualifier {
+    display: flex;
+    flex: 1 0 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    font-size: var(--ov-fs-12);
+    white-space: pre;
+  }
+
+  @container (min-width: 64px) {
+    .qualifier:not(:has(.gone)) {
+      min-inline-size: min(100%, 5ch);
+    }
+  }
+
+  /* Room for a title of eight letters beside a short word that tells the place apart, and for one of four beside a part of a long name; the pin or the eye takes none of it. */
+  .item:has(.qualifier) {
+    min-inline-size: 160px;
+  }
+
+  .item:has(.mark):has(.qualifier) {
+    min-inline-size: 178px;
+  }
+
+  /* A place of two parts, a group beside a connection, has the most a tab has. Of three, what each needs to be told. */
+  .item:has(.qualifier[data-parts='2']) {
+    min-inline-size: 208px;
+  }
+
+  .item:has(.qualifier:not([data-parts='1'], [data-parts='2'])) {
+    min-inline-size: 240px;
+  }
+
+  .kept {
+    flex: 0 0 auto;
+  }
+
+  /* At its least an ellipsis alone, and from the room of a letter and an ellipsis as much of the text as fits: the two widths are switches, all or nothing on either side of that room. */
+  .gone {
+    position: relative;
+    flex: 100000 0 auto;
+    inline-size: 0.85em;
     max-inline-size: max-content;
+    overflow: hidden;
+  }
+
+  .gone::before {
+    position: absolute;
+    inset-inline-start: 0;
+    inline-size: clamp(0px, calc((1.6em - 100%) * 1000), 0.85em);
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    content: '…';
+  }
+
+  .rest {
+    display: block;
+    max-inline-size: clamp(0px, calc((100% - 1.6em) * 1000), 100%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The beginning of a name, which others share too, says nothing in a letter or two: from the room of four. Its ellipsis stands at what follows. */
+  .gone[data-shared] {
+    flex-grow: 1;
+  }
+
+  .gone[data-shared]::before {
+    inset-inline: auto 0;
+    inline-size: clamp(0px, calc((3.6em - 100%) * 1000), 0.85em);
+  }
+
+  .gone[data-shared] > .rest {
+    max-inline-size: clamp(0px, calc((100% - 3.6em) * 1000), 100%);
   }
 
   .close {
@@ -363,5 +426,98 @@
   .new:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+}
+
+/* The button of the list of all tabs, at the end of the strip, and the rows of the list. */
+@layer ov.shell {
+  .allSeat {
+    display: grid;
+    flex: 0 0 28px;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+  }
+
+  .allRoot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .allList {
+    max-block-size: min(60dvh, 28rem);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .allRow {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .allGo,
+  .allClose {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-block-size: var(--ov-row-target);
+    margin: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    cursor: default;
+  }
+
+  .allGo {
+    flex: 1 1 auto;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-8);
+    text-align: start;
+  }
+
+  .allClose {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: var(--ov-row-target);
+    padding: 0;
+    color: var(--ov-icon);
+  }
+
+  .allGo:hover,
+  .allClose:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .allGo[aria-current] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .allGo:focus-visible,
+  .allClose:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* A long name wraps here. Where it is in gives way first, however long it is, and the name keeps a least width. */
+  .allTitle {
+    min-inline-size: min(60%, 24ch);
+    overflow-wrap: anywhere;
+  }
+
+  .allWhere {
+    flex: 0 1000 auto;
+    min-inline-size: 3ch;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

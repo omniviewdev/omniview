@@ -1,11 +1,12 @@
 import { Icon, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { lazy, Suspense, useContext, useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { platformOf } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { TabId } from '../core/tabs';
 import { useMaybeNotices } from '../notices/context';
 import { copyToClipboard } from '../panel/logs/clipboard';
 import { stripReceiver } from '../stripDrag';
+import { StripListSeat } from '../StripListSeat';
 import { useTablist } from '../tablist';
 import { tabCommands, TAB_MENU_GROUPS, WINDOW_GROUP } from './commands';
 import { TabAddressContext, useTabs } from './context';
@@ -13,8 +14,9 @@ import { useActiveId, useTabIds } from './hooks';
 import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
 
-// The list of all tabs and its button, loaded once there are tabs that could be out of view.
-const AllTabs = lazy(async () => import('./AllTabs'));
+// The list of all tabs and its button, read once there are tabs that could be out of view.
+const loadAllTabs = async () => (await import('../stripLists')).AllTabs;
+const NOTHING = {};
 
 type TabStripProps = {
   readonly prefix: string;
@@ -189,9 +191,14 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
         </button>
       )}
       {ids.length > 1 ? (
-        <Suspense fallback={null}>
-          <AllTabs scroller={ref} />
-        </Suspense>
+        <StripListSeat
+          scroller={ref}
+          ids={ids}
+          what="the list of all tabs"
+          load={loadAllTabs}
+          given={NOTHING}
+          say={say}
+        />
       ) : null}
     </div>
   );

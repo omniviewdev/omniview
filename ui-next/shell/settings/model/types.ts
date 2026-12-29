@@ -198,7 +198,8 @@ export type SettingsWindowClient = {
    * window waits for it: a browser.
    */
   readonly rendered?: ((requestId: number) => Promise<void>) | undefined;
-  readonly findMoreThemes?: (() => void) | undefined;
+  /** Asks the main window to open a page of the workspace. */
+  readonly openPage?: ((page: 'themes' | 'resource-visuals') => void) | undefined;
   /** Tells the host what the window holds unsaved (`SetUnsaved`): it asks before a quit loses it. Absent: a browser, where nothing asks. */
   readonly unsaved?:
     | ((

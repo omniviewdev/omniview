@@ -988,20 +988,24 @@ func (s *ServiceWrapper) personWindow(ctx context.Context) bool {
 	return err == nil
 }
 
-// ownConnectionName is what a question calls a plugin's own connection: its name, or its id when none is listed. It is read
-// from what the host holds of every plugin, so that no plugin is asked for it.
-func (r *Relay) ownConnectionName(ctx context.Context, scope Scope) string {
+// questionName is what a question calls a connection of a plugin: its name, with its id beside it where the name does not say which one
+// it is ([actions.ConnectionLabel]), or its id when none is listed. It is read from what the host holds of every plugin, so that no plugin
+// is asked for it.
+func (r *Relay) questionName(ctx context.Context, owner, id string) string {
+	names := map[string]string{}
 	if r.connections != nil {
 		all, err := r.connections.ListAllConnections(invocation.HostContext(ctx))
 		if err == nil {
-			for _, connection := range all[scope.PluginID] {
-				if connection.ID == scope.ConnectionID && connection.Name != "" {
-					return connection.Name
-				}
+			for _, connection := range all[owner] {
+				names[connection.ID] = connection.Name
 			}
 		}
 	}
-	return scope.ConnectionID
+	name, needsID := actions.ConnectionLabel(id, names)
+	if !needsID || name == id {
+		return name
+	}
+	return fmt.Sprintf("%s (%s)", shortName(name), id)
 }
 
 // borrowedScopeLabel answers the label of a scope as a question names it, and refuses a borrowed scope that the host does
@@ -1012,25 +1016,17 @@ func (s *ServiceWrapper) borrowedScopeLabel(ctx context.Context, scope Scope) (s
 		return scope.String(), nil
 	}
 	if scope.OwnerID == "" {
-		return r.shownPluginName(scope.PluginID) + " · " + r.ownConnectionName(ctx, scope), nil
+		return r.shownPluginName(scope.PluginID) + " · " + r.questionName(ctx, scope.PluginID, scope.ConnectionID), nil
 	}
 	if r.borrowedConnections == nil {
 		return "", errNotLent
 	}
 	host := invocation.HostContext(ctx)
 	loans := r.lentBy(host, scope.PluginID, scope.OwnerID)
-	index := slices.IndexFunc(loans, func(loan lentConnection) bool { return loan.connection.ID == scope.ConnectionID })
-	if index < 0 {
+	if !slices.ContainsFunc(loans, func(loan lentConnection) bool { return loan.connection.ID == scope.ConnectionID }) {
 		return "", errNotLent
 	}
-	connection := loans[index].connection.Name
-	if name, named := r.shownNames(host, scope.OwnerID)[scope.ConnectionID]; named {
-		connection = name
-	}
-	if connection == "" {
-		connection = scope.ConnectionID
-	}
-	return fmt.Sprintf("%s · %s (lent by %s)", r.shownPluginName(scope.PluginID), connection, r.shownPluginName(scope.OwnerID)), nil
+	return fmt.Sprintf("%s · %s (lent by %s)", r.shownPluginName(scope.PluginID), r.questionName(host, scope.OwnerID, scope.ConnectionID), r.shownPluginName(scope.OwnerID)), nil
 }
 
 // errDefaultKeepsBlock refuses the default on a connection that stays blocked under it, and errDefaultKeepsNone the default

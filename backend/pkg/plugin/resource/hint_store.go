@@ -123,6 +123,7 @@ func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, ro
 	windows := record.windows()
 	c.presentationMu.Unlock()
 	emitWithdrawn(windows, at, gone)
+	c.tellSystemSeen(ctx, pluginID, route.Connection, admission, &catalog, order)
 	if moved {
 		c.heldChanged()
 		c.tellAwaited(pluginID, route.Connection)

@@ -3306,19 +3306,19 @@ async function containerPartsV3(page, where) {
     if (!read.boxes.some((entry) => entry.example.startsWith(example)))
       fail(where, `${example}: no count box on the parts page`);
 
-  // The heading lane: the search is the row target high and the choice a control high, both on the line of the title, and the lane is no higher than the choice makes it; in a narrow lane they go under the title, at its end.
+  // The heading lane: the search and the choice are the row target high, both on the line of the title, and the lane keeps its height; in a narrow lane they go under the title, at its end.
   const [wide, narrow] = read.lanes;
   if (wide.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilter: no card');
   else {
     const middle = (wide.heading.top + wide.heading.bottom) / 2;
-    if (wide.lane.height > 34)
+    if (wide.lane.height > 29.5)
       fail(
         where,
-        `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high, more than the 34 that a Select in it allows`,
+        `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high, more than 29 with a search and a choice of the row size`,
       );
     for (const [name, box, height] of [
       ['search', wide.input, 24],
-      ['filter', wide.face, 28],
+      ['filter', wide.face, 24],
     ]) {
       if (!near(box.height, height, 0.5))
         fail(
@@ -3361,6 +3361,35 @@ async function containerPartsV3(page, where) {
           `SectionCard/WithSearchAndFilterNarrow: the ${name} (${box.left} to ${box.right}) runs out of the lane's inset (${narrow.lane.left + 12} to ${narrow.lane.right - 12})`,
         );
   }
+
+  // A letter in the search of a heading brings its count and moves nothing: the commands ask of the lane what they asked before.
+  const search = page.locator('[data-example="SectionCard/WithSearchAndFilter"]');
+  const commandsWidth = () =>
+    search
+      .locator('[data-ov-part="actions"]')
+      .evaluate((actions) => actions.getBoundingClientRect().width);
+  const resting = await commandsWidth();
+  await search.locator('input[type="search"]').fill('r');
+  const typed = await commandsWidth();
+  await search.locator('input[type="search"]').fill('');
+  if (!near(typed, resting, 0.5))
+    fail(
+      where,
+      `SectionCard/WithSearchAndFilter: the commands are ${typed} wide with a letter typed, ${resting} without`,
+    );
+
+  // A part's heading keeps its height with a choice of the row size, which is as wide as its words.
+  const part = await page
+    .locator('[data-example="SectionCard/WithPart"] [data-ov-part="section-part"]')
+    .evaluate((section) => ({
+      lane: section.querySelector('[data-ov-part="lane"]').getBoundingClientRect().height,
+      choice: section.querySelector('select').getBoundingClientRect().width,
+    }));
+  if (part.lane > 29.5 || part.choice >= 200)
+    fail(
+      where,
+      `SectionCard/WithPart: the part's lane is ${part.lane} px high and its choice ${part.choice} wide, expected 29 at the most and the width of its words`,
+    );
 
   // The grid of sections: equal columns for the sections of a run, a section of a whole row as wide as the grid, and a stack where it is narrow.
   const [wideGrid, middleGrid, narrowGrid] = read.grids;

@@ -4,7 +4,13 @@ import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetTabs } from '../../shell/core/keptDrafts';
-import { STATE_VERSION, type ExtensionViewRoute, type PersistedTab, type TabRoute, type TabsStore } from '../../shell/core/tabs';
+import {
+  STATE_VERSION,
+  type ExtensionViewRoute,
+  type PersistedTab,
+  type TabRoute,
+  type TabsStore,
+} from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
@@ -26,11 +32,19 @@ vi.mock('@omniviewdev/runtime/api', async (load) => {
 });
 const press = vi.hoisted(() => ({ count: 0, active: true }));
 vi.mock('./pages/presses', () => ({ countPresses: () => undefined, lastPress: () => press.count }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
+vi.mock(
+  '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness',
+  () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }),
+);
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({
+  useConnectionGeneration: () => 1,
+}));
 
 /** What the last view drawn was handed, as a promise of its own would keep it. */
-type Held = { set: (next: unknown, options?: { history?: 'push' | 'replace' }) => void; open: (target: unknown, options?: { newTab?: boolean }) => void };
+type Held = {
+  set: (next: unknown, options?: { history?: 'push' | 'replace' }) => void;
+  open: (target: unknown, options?: { newTab?: boolean }) => void;
+};
 const held = () => (globalThis as unknown as { heldView: Held }).heldView;
 
 const moduleText = `System.register(['react/jsx-runtime','@omniviewdev/kit','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,jsxs,kit,runtime;return {setters:[function(m){jsx=m.jsx;jsxs=m.jsxs;},function(m){kit=m;},function(m){runtime=m;}],execute:function(){
@@ -58,33 +72,107 @@ const owner = 'inventory';
 const peer = 'peer-tools';
 const point = 'sidebar-pages';
 const protocol = { protocol: 'inventory/sidebar-view@1', kind: 'view', fields: {} };
-const pointRow = { ...protocol, id: point, placement: 'sidebar', label: 'Extensions', contract: { package: '@unit/points', version: '1.0.0', export: 'sidebarPages' } };
-const offers = [{ id: 'manager', label: 'Tool Manager' }, { id: 'audit', label: 'Audit' }];
-const ownerSource: ExtensionSource = { id: owner, generation: 'owner-generation', ordinaryReady: true,
-  manifest: JSON.stringify({ schemaVersion: 2, id: owner, points: [pointRow], offers: [], bindings: [] }) };
-const peerSource: ExtensionSource = { id: peer, generation: 'peer-generation', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [], offers: offers.map(o => ({ ...protocol, ...o, requests: [] })), bindings: offers.map(o => ({ offer: o.id, target: `${owner}/${point}` })) }) };
+const pointRow = {
+  ...protocol,
+  id: point,
+  placement: 'sidebar',
+  label: 'Extensions',
+  contract: { package: '@unit/points', version: '1.0.0', export: 'sidebarPages' },
+};
+const offers = [
+  { id: 'manager', label: 'Tool Manager' },
+  { id: 'audit', label: 'Audit' },
+];
+const ownerSource: ExtensionSource = {
+  id: owner,
+  generation: 'owner-generation',
+  ordinaryReady: true,
+  manifest: JSON.stringify({
+    schemaVersion: 2,
+    id: owner,
+    points: [pointRow],
+    offers: [],
+    bindings: [],
+  }),
+};
+const peerSource: ExtensionSource = {
+  id: peer,
+  generation: 'peer-generation',
+  ordinaryReady: false,
+  manifest: JSON.stringify({
+    schemaVersion: 2,
+    id: peer,
+    points: [],
+    offers: offers.map((o) => ({ ...protocol, ...o, requests: [] })),
+    bindings: offers.map((o) => ({ offer: o.id, target: `${owner}/${point}` })),
+  }),
+};
 
-const view = (params?: Record<string, string>, id = 'manager'): ExtensionViewRoute => ({ kind: 'extension-view', plugin: owner, point, offer: `${peer}/${id}`, connection: 'west', ...(params ? { params } : {}) });
+const view = (params?: Record<string, string>, id = 'manager'): ExtensionViewRoute => ({
+  kind: 'extension-view',
+  plugin: owner,
+  point,
+  offer: `${peer}/${id}`,
+  connection: 'west',
+  ...(params ? { params } : {}),
+});
 const nodes = [{ id: 'widgets', label: 'Widgets', icon: 'box' }] as const;
-const entry: PluginEntry = { id: owner, name: 'Inventory', generation: ownerSource.generation, phase: 'ready',
-  contribution: acme({ plugin: { name: 'Inventory' }, home: 'widgets', pages: { widgets: acme().pages.widgets },
-    sidebar: { label: 'Inventory navigation', title: 'Resources', outlet: point, nodes, useNodes: () => nodes } }) };
-/** A second plugin of the rail, which a person may look at while the view stays in the tab. */
-const beside: PluginEntry = { id: 'beside', name: 'Beside', generation: 'beside-generation', phase: 'ready',
-  contribution: acme({ plugin: { name: 'Beside' }, home: 'widgets', pages: { widgets: acme().pages.widgets },
-    sidebar: { label: 'Beside navigation', title: 'Beside', nodes, useNodes: () => nodes } }) };
-const west = { connection: { id: 'west', name: 'West cluster', labels: { server: 'one' } }, readiness: 'CONNECTED' };
-const east = { connection: { id: 'east', name: 'East cluster', labels: { server: 'two' } }, readiness: 'CONNECTED' };
-const saved = (id: string, entries: TabRoute[]): PersistedTab => ({ id, route: entries.at(-1)!, pinned: false, preview: false, history: { entries, index: entries.length - 1 } });
-const navigation = (name: 'Back' | 'Forward') => within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name });
+const entry: PluginEntry = {
+  id: owner,
+  name: 'Inventory',
+  generation: ownerSource.generation,
+  phase: 'ready',
+  contribution: acme({
+    plugin: { name: 'Inventory' },
+    home: 'widgets',
+    pages: { widgets: acme().pages.widgets },
+    sidebar: {
+      label: 'Inventory navigation',
+      title: 'Resources',
+      outlet: point,
+      nodes,
+      useNodes: () => nodes,
+    },
+  }),
+};
+/** A second plugin of the rail, which a person may go to while the view stays in its tab. */
+const beside: PluginEntry = {
+  id: 'beside',
+  name: 'Beside',
+  generation: 'beside-generation',
+  phase: 'ready',
+  contribution: acme({
+    plugin: { name: 'Beside' },
+    home: 'widgets',
+    pages: { widgets: acme().pages.widgets },
+    sidebar: { label: 'Beside navigation', title: 'Beside', nodes, useNodes: () => nodes },
+  }),
+};
+const west = {
+  connection: { id: 'west', name: 'West cluster', labels: { server: 'one' } },
+  readiness: 'CONNECTED',
+};
+const east = {
+  connection: { id: 'east', name: 'East cluster', labels: { server: 'two' } },
+  readiness: 'CONNECTED',
+};
+const saved = (id: string, entries: TabRoute[]): PersistedTab => ({
+  id,
+  route: entries.at(-1)!,
+  pinned: false,
+  preview: false,
+  history: { entries, index: entries.length - 1 },
+});
+const navigation = (name: 'Back' | 'Forward') =>
+  within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name });
 const kept = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Kept' });
 const count = () => {
   press.count++;
 };
 
 beforeAll(() => {
-  installDialog(); installPopover();
+  installDialog();
+  installPopover();
   window.addEventListener('click', count, true);
 });
 afterAll(() => {
@@ -93,7 +181,9 @@ afterAll(() => {
 });
 beforeEach(() => {
   press.active = true;
-  readRole.mockReset().mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
+  readRole
+    .mockReset()
+    .mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
 });
 // What is typed is kept by the window for its tabs, and every test's tab is `T`.
 afterEach(() => {
@@ -106,45 +196,94 @@ const shells: readonly never[] = [];
 async function workspace(route: TabRoute = view(), entries: TabRoute[] = [route]) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([ownerSource, peerSource]);
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T',
-    tabs: [saved('T', entries), saved('other', [{ plugin: owner, contribution: 'widgets', params: { connection: 'west' } }])] } });
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: {
+      version: STATE_VERSION,
+      active: 'T',
+      tabs: [
+        saved('T', entries),
+        saved('other', [
+          { plugin: owner, contribution: 'widgets', params: { connection: 'west' } },
+        ]),
+      ],
+    },
+  });
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
-  const capture: LoadedSession = { ...session, attach: (parts) => {
-    tabs = parts.tabs as TabsStore; return session.attach(parts);
-  } };
+  const capture: LoadedSession = {
+    ...session,
+    attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    },
+  };
   let uninstall!: (id: string) => void;
   let record: StateRecord = west;
   const heard = new Set<() => void>();
-  const plugins = { ...pluginSource([entry, beside]), onUninstalled: (listener: (id: string) => void) => {
-    uninstall = listener;
-    return () => undefined;
-  } };
-  const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: NO_ROUTE, userActivation: () => press.active, onRetry: vi.fn(), onRetryInventory: vi.fn(),
+  const plugins = {
+    ...pluginSource([entry, beside]),
+    onUninstalled: (listener: (id: string) => void) => {
+      uninstall = listener;
+      return () => undefined;
+    },
+  };
+  const props: PluginHostProps = {
+    plugins,
+    session: capture,
+    inventory: 'ready',
+    link: NO_ROUTE,
+    userActivation: () => press.active,
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
     terminals: { shells: { getSnapshot: () => shells, subscribe: () => () => undefined } },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: [record, east] }),
-      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (listener) => {
+    connections: {
+      ...unusedVerbs,
+      states: async () => ({ [owner]: [record, east] }),
+      start: async () => ({ status: 'CONNECTED' }),
+      onSync: () => () => undefined,
+      onStatus: (listener) => {
         heard.add(listener);
         return () => {
           heard.delete(listener);
         };
-      } } };
-  render(<QueryClientProvider client={new QueryClient()}><ExtensionAuthorityContext.Provider value={authority}><PluginHost {...props} /></ExtensionAuthorityContext.Provider></QueryClientProvider>, { wrapper: MenuHost });
+      },
+    },
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ExtensionAuthorityContext.Provider value={authority}>
+        <PluginHost {...props} />
+      </ExtensionAuthorityContext.Provider>
+    </QueryClientProvider>,
+    { wrapper: MenuHost },
+  );
   await act(async () => Promise.resolve());
   const of = (id = 'T') => tabs.getSnapshot().tabs[id];
   /** The connection `west` turns out to be another target than the one the window knew. */
   const move = () => {
     act(() => {
-      record = { connection: { ...west.connection, labels: { server: 'elsewhere' } }, readiness: 'DISCONNECTED', moved: true, moveID: 'move-1' };
+      record = {
+        connection: { ...west.connection, labels: { server: 'elsewhere' } },
+        readiness: 'DISCONNECTED',
+        moved: true,
+        moveID: 'move-1',
+      };
       for (const listener of heard) {
         listener();
       }
     });
   };
 
-  return { authority, tabs, of, move, uninstall: (id: string) => {
-    uninstall(id);
-  } };
+  return {
+    authority,
+    tabs,
+    of,
+    move,
+    uninstall: (id: string) => {
+      uninstall(id);
+    },
+  };
 }
 
 describe('the parameters of a contributed view of the sidebar', () => {
@@ -196,7 +335,9 @@ describe('the parameters of a contributed view of the sidebar', () => {
     const { of } = await workspace();
     await screen.findByText('Manager at nothing');
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'draft' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Reply' }), { target: { value: 'unsent' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply' }), {
+      target: { value: 'unsent' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Step to two' }));
     await screen.findByText('Manager at two');
     fireEvent.click(navigation('Back'));
@@ -277,7 +418,9 @@ describe('the parameters of a contributed view of the sidebar', () => {
     await screen.findByText('Manager at nothing');
     const left = held();
     // Another build of the contributor: the visit that was lent these ends.
-    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'next' }]));
+    await act(async () =>
+      authority.replaceSources([ownerSource, { ...peerSource, generation: 'next' }]),
+    );
     await screen.findByText('Manager at nothing');
     press.count++;
     act(() => {
@@ -339,7 +482,9 @@ describe('the parameters of a contributed view of the sidebar', () => {
   it('says that a view it cannot open now is not available, and stays', async () => {
     const { of } = await workspace();
     fireEvent.click(await screen.findByRole('link', { name: 'Show what is gone' }));
-    expect(await screen.findAllByText('That view is not available in this connection now.')).not.toHaveLength(0);
+    expect(
+      await screen.findAllByText('That view is not available in this connection now.'),
+    ).not.toHaveLength(0);
     expect(of().location.route).toEqual(view());
   });
 
@@ -347,32 +492,64 @@ describe('the parameters of a contributed view of the sidebar', () => {
     const { authority, of } = await workspace();
     await screen.findByRole('link', { name: 'Show in audit' });
     // The next build binds `audit` nowhere: the entry is gone from the sidebar.
-    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'next', manifest: JSON.stringify({ ...JSON.parse(peerSource.manifest) as Record<string, unknown>,
-      bindings: [{ offer: 'manager', target: `${owner}/${point}` }] }) }]));
+    await act(async () =>
+      authority.replaceSources([
+        ownerSource,
+        {
+          ...peerSource,
+          generation: 'next',
+          manifest: JSON.stringify({
+            ...(JSON.parse(peerSource.manifest) as Record<string, unknown>),
+            bindings: [{ offer: 'manager', target: `${owner}/${point}` }],
+          }),
+        },
+      ]),
+    );
     fireEvent.click(await screen.findByRole('link', { name: 'Show in audit' }));
-    expect(await screen.findAllByText('That view is not available in this connection now.')).not.toHaveLength(0);
+    expect(
+      await screen.findAllByText('That view is not available in this connection now.'),
+    ).not.toHaveLength(0);
     expect(of().location.route).toEqual(view());
   });
 
-  it.each(['other-plugin/audit', 'inventory', `${peer}/audit`])('refuses %s: a page is named by the offer alone', async (page) => {
-    const { of } = await workspace();
-    await screen.findByText('Manager at nothing');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    press.count++;
-    act(() => {
-      held().open({ page });
-    });
-    expect(of().location.route).toEqual(view());
-    warn.mockRestore();
-  });
+  it.each(['other-plugin/audit', 'inventory', `${peer}/audit`])(
+    'refuses %s: a page is named by the offer alone',
+    async (page) => {
+      const { of } = await workspace();
+      await screen.findByText('Manager at nothing');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      press.count++;
+      act(() => {
+        held().open({ page });
+      });
+      expect(of().location.route).toEqual(view());
+      warn.mockRestore();
+    },
+  );
 
-  it('opens its plugin’s view while the person looks at another plugin in the rail', async () => {
-    const { of } = await workspace();
+  it('moves neither tab after the person chose another plugin in the rail, and opens its plugin’s view when they are back', async () => {
+    const { tabs, of } = await workspace();
     await screen.findByText('Manager at nothing');
+    const left = held();
     fireEvent.click(screen.getByRole('button', { name: 'Beside' }));
     await screen.findByRole('navigation', { name: 'Beside navigation' });
-    fireEvent.click(screen.getByRole('link', { name: 'Show in audit' }));
+    const { active, order } = tabs.getSnapshot();
+    expect(active).not.toBe('T');
+    press.count++;
+    act(() => {
+      left.open({ page: 'audit' });
+    });
+    expect(tabs.getSnapshot().order).toEqual(order);
+    expect(of(active ?? '').location.route).toMatchObject({
+      plugin: 'beside',
+      contribution: 'widgets',
+    });
+    expect(of().location.route).toEqual(view());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inventory' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Show in audit' }));
     await screen.findByText('Audit at web');
+    expect(tabs.getSnapshot().active).toBe('T');
     expect(of().location.route).toEqual(view({ at: 'web' }, 'audit'));
   });
 
@@ -381,21 +558,30 @@ describe('the parameters of a contributed view of the sidebar', () => {
     sheet.textContent = '[popover] { display: block !important; }';
     document.head.append(sheet);
     try {
-      const { of } = await workspace(view({ at: 'web' }), [view({ at: 'old' }), view({ at: 'web' })]);
+      const { of } = await workspace(view({ at: 'web' }), [
+        view({ at: 'old' }),
+        view({ at: 'web' }),
+      ]);
       await screen.findByText('Manager at web');
       fireEvent.click(screen.getByRole('button', { name: 'Connection: West cluster' }));
       fireEvent.click(await screen.findByRole('option', { name: /East cluster/ }));
       await waitFor(() => {
         expect(of().location.route).toEqual({ ...view(), connection: 'east' });
       });
-      expect(of().history.entries).toEqual([view({ at: 'old' }), { ...view(), connection: 'east' }]);
+      expect(of().history.entries).toEqual([
+        view({ at: 'old' }),
+        { ...view(), connection: 'east' },
+      ]);
     } finally {
       sheet.remove();
     }
   });
 
   it('drops the parameters everywhere when their connection is now another target', async () => {
-    const { of, move } = await workspace(view({ at: 'web' }), [view({ at: 'old' }), view({ at: 'web' })]);
+    const { of, move } = await workspace(view({ at: 'web' }), [
+      view({ at: 'old' }),
+      view({ at: 'web' }),
+    ]);
     await screen.findByText('Manager at web');
     move();
     await waitFor(() => {
@@ -407,7 +593,10 @@ describe('the parameters of a contributed view of the sidebar', () => {
   it('offers no Copy link in the app’s own window, which nothing can open one in', async () => {
     await workspace(view({ at: 'saved' }));
     await screen.findByText('Manager at saved');
-    Object.defineProperty(window, 'webkit', { configurable: true, value: { messageHandlers: { external: { postMessage: () => undefined } } } });
+    Object.defineProperty(window, 'webkit', {
+      configurable: true,
+      value: { messageHandlers: { external: { postMessage: () => undefined } } },
+    });
     try {
       fireEvent.contextMenu(screen.getAllByRole('tab')[0], { button: 2 });
       await screen.findByRole('menuitem', { name: 'Duplicate tab' });
@@ -418,23 +607,36 @@ describe('the parameters of a contributed view of the sidebar', () => {
   });
 
   it('tells the person, in a notice, of a link that could not be copied', async () => {
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) } });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) },
+    });
     await workspace(view({ at: 'saved' }));
     await screen.findByText('Manager at saved');
     fireEvent.contextMenu(screen.getAllByRole('tab')[0], { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
-    expect(await screen.findAllByText('Couldn’t copy. The clipboard isn’t available here.')).not.toHaveLength(0);
+    expect(
+      await screen.findAllByText('Couldn’t copy. The clipboard isn’t available here.'),
+    ).not.toHaveLength(0);
   });
 
   it('copies the tab’s real address from the tab menu', async () => {
     const write = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: write },
+    });
     await workspace(view({ at: 'saved' }));
     await screen.findByText('Manager at saved');
     fireEvent.contextMenu(screen.getAllByRole('tab')[0], { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
     await waitFor(() => {
-      expect(write).toHaveBeenCalledWith(new URL('#~view/1/inventory/sidebar-pages/peer-tools/manager?connection=west&at=saved', window.location.href).href);
+      expect(write).toHaveBeenCalledWith(
+        new URL(
+          '#~view/1/inventory/sidebar-pages/peer-tools/manager?connection=west&at=saved',
+          window.location.href,
+        ).href,
+      );
     });
   });
 });

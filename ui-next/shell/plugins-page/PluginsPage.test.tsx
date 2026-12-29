@@ -211,7 +211,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
       ? createSettingsControl({
           load: async () => settingsSurface,
           client: fakeSettingsHost().client,
-          findMoreThemes: () => openThemeRegistry(tabs).status === 'done',
+          openPage: () => openThemeRegistry(tabs).status === 'done',
         })
       : undefined;
   const onRetry = vi.fn<(id: string) => void>();

@@ -90,10 +90,17 @@ func keptMode(info os.FileInfo) os.FileMode {
 	return info.Mode() & keptModeBits
 }
 
+// seedOrganization is the file of what a person said of their connections. Its own package stages it (StageFile).
+const seedOrganization = "organization.json"
+
+// StageFile puts one file of the source profile into staging, under the name that it has there, and reports whether there is one. It is
+// for a file that only the package that owns it can read.
+type StageFile func(source, staging string) (bool, error)
+
 // isSeedTopLevel reports whether name is an entry of the state root that
 // stageSwitchProfile can make.
 func isSeedTopLevel(name string) bool {
-	if name == seedSettingsDatabase || name == seedPluginsDirectory {
+	if name == seedSettingsDatabase || name == seedPluginsDirectory || name == seedOrganization {
 		return true
 	}
 	if slices.Contains(seedFiles(), name) {
@@ -110,7 +117,7 @@ func isSeedTopLevel(name string) bool {
 // stageSwitchProfile copies what a new profile needs from source into staging and
 // returns the names of the entries it made at the top of staging. It writes
 // nothing to source.
-func stageSwitchProfile(source, staging string) ([]string, error) {
+func stageSwitchProfile(source, staging string, organization StageFile) ([]string, error) {
 	names := []string{}
 	add := func(name string, staged bool) {
 		if staged && !slices.Contains(names, name) {
@@ -123,6 +130,14 @@ func stageSwitchProfile(source, staging string) ([]string, error) {
 		return nil, fmt.Errorf("stage settings database: %w", err)
 	}
 	add(seedSettingsDatabase, staged)
+
+	if organization != nil {
+		staged, err = organization(source, staging)
+		if err != nil {
+			return nil, fmt.Errorf("stage the organization file: %w", err)
+		}
+		add(seedOrganization, staged)
+	}
 
 	for _, name := range seedFiles() {
 		staged, err = stageEntry(filepath.Join(source, name), filepath.Join(staging, name), nil)

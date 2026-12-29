@@ -3837,6 +3837,13 @@ export type NavListItem = {
         readonly refinement?: StatusRefinement | undefined;
     } | undefined;
     readonly marks?: readonly IdentityMark[] | undefined;
+    readonly count?: number | undefined;
+    readonly toggle?: {
+        readonly checked: boolean;
+        readonly label: string;
+        readonly onCheckedChange: (checked: boolean) => void;
+        readonly disabledReason?: string | undefined;
+    } | undefined;
 };
 
 // @public (undocumented)
@@ -5280,6 +5287,7 @@ export type SelectProps = {
     readonly placeholder?: string | undefined;
     readonly label?: string | undefined;
     readonly width?: SelectWidth | undefined;
+    readonly size?: 'standard' | 'row' | undefined;
     readonly mono?: boolean | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -6880,6 +6888,24 @@ export type WizardStepsProps = {
     readonly current: string;
     readonly onSelect?: ((id: string) => void) | undefined;
     readonly reach?: 'done' | 'all' | undefined;
+} & DataAttributes;
+
+// @public
+export function Workbench(input: WorkbenchProps): JSX.Element;
+
+// @public (undocumented)
+export type WorkbenchProps = {
+    readonly header?: ReactNode;
+    readonly navigation?: ReactNode;
+    readonly list: ReactNode;
+    readonly detail: ReactNode | ((alone: boolean) => ReactNode);
+    readonly panel?: ReactNode;
+    readonly grows: 'list' | 'detail';
+    readonly chosen: boolean;
+    readonly back?: {
+        readonly label: string;
+        readonly onBack: () => void;
+    } | undefined;
 } & DataAttributes;
 
 // @public

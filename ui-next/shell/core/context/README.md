@@ -8,14 +8,15 @@ A page writes part of it (its focus), and plugin code runs in the same JavaScrip
 
 ## The parts
 
-| File | What it is |
-| --- | --- |
-| `active.ts` | `activePageOf(state, before?)`: the tab on screen, its visit, its location and the tab. The same object while those are the same objects, so a reader is told nothing by a change of another tab. |
-| `activeIn.ts` | `activePageIn(tabs, state?)` is the same answer for a reader that has the window's tab store: worked out once for a state of the store, however many readers ask (the key is the store's `getSnapshot`, which the window's wrapper of the store shares). `activePlaceIn(tabs)` is the tab, visit and location alone, the same object until one of them changes, for the window's frame. Every reader of the page on screen in the host (the palette, the notices, the warm-up, the window's frame, the filter button, the chrome facts, the right region and the page context's own facts) asks one of these. |
-| `store.ts` | `createTabContextStore()`: `TabParts` (`focus`, `selection`) for each open tab, bound to the page instance (below). Never saved: a restored tab has none. An equal `set` notifies nobody. A tab that leaves the strip, or the place its page was drawn for, loses its parts; a tab that is not open, or a store that is not attached, holds none. Views V8 adds hover, time and variables here. |
-| `derive.ts` | `derivePageContext(input, before)`: bounds the input, chooses what the page's kind may hold, measures the record, and answers `before` for an input that changes no member. |
-| `admit.ts` | Where data enters: own data members read once, no getter, no inherited member, no iterator; lists looked at only up to their bound. Used by the store and the deriver. |
-| `types.ts`, `limits.ts` | The record and its bounds (`PAGE_CONTEXT_LIMITS`). |
+| File                    | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `active.ts`             | `activePageOf(state, before?)`: the tab on screen, its visit, its location and the tab. The same object while those are the same objects, so a reader is told nothing by a change of another tab.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `activeIn.ts`           | `activePageIn(tabs, state?)` is the same answer for a reader that has the window's tab store: worked out once for a state of the store, however many readers ask (the key is the store's `getSnapshot`, which the window's wrapper of the store shares). `activePlaceIn(tabs)` is the tab, visit and location alone, the same object until one of them changes, for the window's frame. Every reader of the page on screen in the host (the palette, the notices, the warm-up, the window's frame, the filter button, the chrome facts, the right region and the page context's own facts) asks one of these. |
+| `railTarget.ts`         | `recentTabOf(state, app)`: the app's tab that was shown last. `railTarget(state, app)`: what an entry of the rail does (nothing for the app of the page on screen, else that tab, else the only tab the app has when it was never shown, else the app's landing). Where the window is needs no function of its own: it is the route of `activePageOf`, and the connection is `PageFacts.connection`.                                                                                                                                                                                                          |
+| `store.ts`              | `createTabContextStore()`: `TabParts` (`focus`, `selection`) for each open tab, bound to the page instance (below). Never saved: a restored tab has none. An equal `set` notifies nobody. A tab that leaves the strip, or the place its page was drawn for, loses its parts; a tab that is not open, or a store that is not attached, holds none. Views V8 adds hover, time and variables here.                                                                                                                                                                                                               |
+| `derive.ts`             | `derivePageContext(input, before)`: bounds the input, chooses what the page's kind may hold, measures the record, and answers `before` for an input that changes no member.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `admit.ts`              | Where data enters: own data members read once, no getter, no inherited member, no iterator; lists looked at only up to their bound. Used by the store and the deriver.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `types.ts`, `limits.ts` | The record and its bounds (`PAGE_CONTEXT_LIMITS`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Parts belong to a page instance
 
@@ -36,15 +37,26 @@ A tab keeps its id through a navigation, a reload, and a close and reopen, and a
 - the window's scope controls and the values they follow (`PluginHost.tsx`): `connection.readIn`, none for an extension view.
 - the window's own reads of the route of the page on screen (`PluginHost.tsx`): the connection the plugin was last used in (`recents.touch`), the name the lane says for the connection, and the key the lane's connection picker names, all `connection.named`. Read in the render that the change of the tab on screen already causes: no subscription and no commit is added.
 
+### A connection that is gone
+
+`resolveConnection(route, page, known)`, in the same file, is the one answer to which connection a route is read in: `reading`, `listed`, `gone`, `unchosen` or `none`. The page of a tab, whatever its kind, a view, the sidebar and the warm-up take it, and their hooks are told its key in `route.connection`. It never answers with a connection the route does not name.
+
+A route that names none is given the plugin's only connection, once, when the window knows it: an open and a tab that comes back by `complete` and `restore`, and the tabs that were open before the list came, with their histories, by `nameTabs` (`connections/naming.ts`, `restate`). From then on the tab names it, and is `gone` when that connection goes, whatever else the plugin has. It is no move: no visit, no order of use, no page drawn again, nothing typed is lost. A page that is read in no connection names none, and with two connections or more nobody chose (`unchosen`).
+
+- `gone` and `unchosen` are the host's to draw (`NothingChosen.tsx`), and no hook of the plugin is called: not the page's, the sidebar's or the warm-up's. So no plugin can fall back on another connection. A page that was on screen is hidden and not run (`HeldPage`, `instead`), and is back with what was typed in it when the connection is listed again. A text that the window keeps for it (`useDraft`) stays until its tab closes.
+- `gone` needs an answer of the host that says the plugin's connections. `ConnectionsState.read` holds the plugins the last good read said; the host leaves out a plugin that has not listed its connections yet (`knownConnectionLists`). After a load that failed it says the connections it knows, each marked `listUnread`, and `read` leaves that plugin out. Both are `reading`, never `gone`: the plugin's page stays, and a tab that names none is not given the only connection that is known. A read that fails takes nothing back.
+- A rename keeps the key, and so the page. Another key is another connection.
+
 A page of the host is a page the host has registered (`hostPageOf`), as the window draws it: a route of a plugin whose id is `host` at a page the host has not registered is that plugin's page, with its connection.
 
-These places work a connection out from the helpers (`connectionOf`, `panelConnectionOf`, `sidebarScope`) because the route they read is not the page on screen:
+These places work a connection out from the helpers (`connectionOf`, `sidebarScope`) because the route they read is not the page on screen:
 
 - `plugins/host/PluginHost.tsx`:
-  - `usePanelConnection` for a page drawn for its own tab (`HostPage`, which a tab kept alive in the background and the page a tab left, held on screen while the next loads, draw too: each drawn page holds one subscription to the connections store, as before), for the page a view's tab came from (`MountedLocation`) and for the route the sidebar of the plugin on the rail is called for.
-  - `sidebarScope` of the sidebar's route (`sidebarLocation`: the page on screen's route only while the rail shows the plugin on screen, else the route that plugin was last shown at): the verified tree, the check before a sidebar entry opens a view, and the check before a bar's item opens one (`useSidebarMenuNavigation`). `MountedLocation` checks the scope of its own tab's view, which stays drawn while its tab is kept alive; the binding of a view tab (`makeConnections`) is asked for any tab's route.
-  - the warm-up's reach (`reachable`, `resolve`) for the route a click would open; the list, detail, overview and custom contributions, and `HostPage`'s links, for the route they are drawn for.
-- `plugins/host/palette/palette.ts`: the route a page opens from (the page on screen, or the route its plugin was last shown at) and the name of a route's connection.
+  - `useResolvedConnection` for a page drawn for its own tab (`HostPage`, which a tab kept alive in the background and the page a tab left, held on screen while the next loads, draw too: each drawn page holds one subscription to the connections store) and for a view (`MountedLocation`).
+  - `connectionOf` for the page a view's tab came from (`MountedLocation`) and for the route the sidebar is called for.
+  - `sidebarScope` of the sidebar's route (`sidebarLocation`: the page on screen's route while its plugin is ready, else none): the verified tree, the check before a sidebar entry opens a view, and the check before a bar's item opens one (`useSidebarMenuNavigation`). `MountedLocation` checks the scope of its own tab's view, which stays drawn while its tab is kept alive; the binding of a view tab (`makeConnections`) is asked for any tab's route.
+  - `resolveConnection` in the warm-up's reach (`reachable`, `resolve`) for the route a click would open; the list, detail, overview and custom contributions, and `HostPage`'s links, for the route they are drawn for.
+- `plugins/host/palette/palette.ts`: the route a page opens from (the page on screen, or the one of its plugin's tab that was used last) and the name of a route's connection.
 - `plugins/host/detail/detailScope.ts` (a detail route's own), `plugins/host/pages/sidebarMount.ts` and `plugins/host/context/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel/panel.ts` (the routes of the panel's sessions).
 - `plugins/host/connections/actions.ts`, `connections/reach.ts` and `connections/recents.ts`: they read the routes of the tabs, not the page on screen.
 
@@ -52,15 +64,15 @@ These places work a connection out from the helpers (`connectionOf`, `panelConne
 
 ## What a page kind may hold
 
-| Page kind | `subject` | `focus` | `selection` |
-| --- | --- | --- | --- |
-| `list`, `filter-list` | type | yes | yes |
-| `detail` | resource | yes | no |
-| `overview` | connection | yes | no |
-| `custom` | none | yes | no |
-| `graph` | resource | yes | no |
-| `extension-view` | connection | no | no |
-| `host` | none | no | no |
+| Page kind             | `subject`  | `focus` | `selection` |
+| --------------------- | ---------- | ------- | ----------- |
+| `list`, `filter-list` | type       | yes     | yes         |
+| `detail`              | resource   | yes     | no          |
+| `overview`            | connection | yes     | no          |
+| `custom`              | none       | yes     | no          |
+| `graph`               | resource   | yes     | no          |
+| `extension-view`      | connection | no      | no          |
+| `host`                | none       | no      | no          |
 
 A member the kind does not hold is dropped; so is a subject of another arm. The panel (`tool`, and its subject when the shown session names a resource or a connection) is held for every kind. The deriver chooses by the page's kind, a fact the host knows. It never chooses by a plugin, a resource type or a resource key.
 

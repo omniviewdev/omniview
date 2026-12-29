@@ -264,7 +264,10 @@ export function useBulkActions<TRow>({
         addresses.add(addressKey);
         // An armed command's provider arm is the hub's to check, for the whole batch, before its confirmation: a menu never asked here.
         const item = store
-          .items({ pluginID: entry.id, route: access, reference, record }, true)
+          .items(
+            { pluginID: entry.id, route: access, reference, record, covered: observed.covered },
+            true,
+          )
           .find((candidate) => candidate.descriptor === descriptor);
         if (item === undefined || item.disabledReason !== undefined) {
           unavailable(item?.disabledReason ?? UNAVAILABLE);
@@ -350,6 +353,7 @@ export function useBulkActions<TRow>({
                   route: access,
                   reference: items[index].ref.target.reference,
                   record,
+                  covered: observed.covered,
                 },
                 DEFERRED_TO_BATCH_CHECK,
               ) === undefined)

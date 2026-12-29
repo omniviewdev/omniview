@@ -2,7 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkInvariants, createPanelStore, RESTORED_CAUSE, type PanelStore } from '../core/panel';
 import { createTabsStore, STATE_VERSION as TABS_VERSION, type TabsStore } from '../core/tabs';
 import { cloudPage, FIXTURE_PLUGINS, makeWorld, stackPage, type World } from '../core/tabs/testing';
-import { createRailChoice, loadSession, QUARANTINE_PREFIX, SESSION_VERSION, withoutTabs, type Lifecycle, type LoadedSession, type RailChoice, type Restored, type SessionOptions, type SessionStorage } from './index';
+import {
+  loadSession,
+  MIGRATIONS,
+  QUARANTINE_PREFIX,
+  SESSION_VERSION,
+  withoutTabs,
+  type Lifecycle,
+  type LoadedSession,
+  type Restored,
+  type SessionOptions,
+  type SessionStorage,
+} from './index';
 import { flag, memoryStorage, type Flag, type Memory } from './testing';
 
 // The session: loaded before the window draws, restored into the two models, saved one burst at a time, and never the reason the window does not start. The cases are the ones the assignment of
@@ -25,13 +36,15 @@ function notes() {
   return { log, messages: () => log.mock.calls.map(([message]) => message) };
 }
 
-const optionsOf = (log: SessionOptions['log'], extra: Partial<SessionOptions> = {}): SessionOptions => ({ now: () => NOW, log, ...extra });
+const optionsOf = (
+  log: SessionOptions['log'],
+  extra: Partial<SessionOptions> = {},
+): SessionOptions => ({ now: () => NOW, log, ...extra });
 
 type Life = {
   readonly world: World;
   readonly tabs: TabsStore;
   readonly panel: PanelStore;
-  readonly rail: RailChoice;
   readonly screenReader: Flag;
   readonly stop: () => void;
   readonly restored: Restored;
@@ -61,7 +74,10 @@ function pageLifecycle() {
 }
 
 /** One life of the window: the session restored into a tab model and a panel model over a world of plugins, and attached. `plugins` leaves out the ones that have not loaded yet. */
-function live(loaded: LoadedSession, { world = makeWorld(), without = [] as readonly string[] } = {}): Life {
+function live(
+  loaded: LoadedSession,
+  { world = makeWorld(), without = [] as readonly string[] } = {},
+): Life {
   world.setHome(false);
   for (const id of without) {
     world.uninstall(id);
@@ -69,16 +85,28 @@ function live(loaded: LoadedSession, { world = makeWorld(), without = [] as read
 
   const restored = loaded.restore({ contributions: world.contributions });
   let counter = 0;
-  const tabs = createTabsStore({ contributions: world.contributions, newId: () => `t${String((counter += 1))}`, ...(restored.tabs === undefined ? {} : { initial: restored.tabs }) });
-  const panel = createPanelStore({ ...(restored.panel === undefined ? {} : { initial: restored.panel }), newId: () => `s${String((counter += 1))}` });
-  const rail = createRailChoice(restored.rail ?? null);
+  const tabs = createTabsStore({
+    contributions: world.contributions,
+    newId: () => `t${String((counter += 1))}`,
+    ...(restored.tabs === undefined ? {} : { initial: restored.tabs }),
+  });
+  const panel = createPanelStore({
+    ...(restored.panel === undefined ? {} : { initial: restored.panel }),
+    newId: () => `s${String((counter += 1))}`,
+  });
   const screenReader = flag(restored.terminalScreenReader);
   const page = pageLifecycle();
-  const stop = loaded.attach({ tabs, panel, rail, terminalScreenReader: screenReader, lifecycle: page.lifecycle });
-  return { world, tabs, panel, rail, screenReader, stop, restored, hide: page.hide };
+  const stop = loaded.attach({
+    tabs,
+    panel,
+    terminalScreenReader: screenReader,
+    lifecycle: page.lifecycle,
+  });
+  return { world, tabs, panel, screenReader, stop, restored, hide: page.hide };
 }
 
-const titles = (tabs: TabsStore) => tabs.getSnapshot().order.map((id) => tabs.getSnapshot().tabs[id]?.face.title);
+const titles = (tabs: TabsStore) =>
+  tabs.getSnapshot().order.map((id) => tabs.getSnapshot().tabs[id]?.face.title);
 const settle = async (ms = 400) => {
   await vi.advanceTimersByTimeAsync(ms);
 };
@@ -86,7 +114,12 @@ const settle = async (ms = 400) => {
 /** The tools of the window the way the host registers them: the host's `logs`, and what each live plugin brings. */
 function equip(panel: PanelStore, plugins: readonly string[] = ['cloud', 'stack']) {
   panel.registerTool({ id: 'logs', label: 'Logs', icon: 'box', order: 20 });
-  panel.syncPlugins(plugins.map((id) => ({ id, tools: id === 'cloud' ? [{ id: 'streams', label: 'Streams', icon: 'box' }] : [] })));
+  panel.syncPlugins(
+    plugins.map((id) => ({
+      id,
+      tools: id === 'cloud' ? [{ id: 'streams', label: 'Streams', icon: 'box' }] : [],
+    })),
+  );
 }
 
 /** A session as a plugin's command opens one, in a tool: the panel opens on it. Its id. */
@@ -100,28 +133,39 @@ function startIn(panel: PanelStore, tool: string, title: string, scope = ''): st
 }
 
 describe('a window that is saved and comes back', () => {
-  it('has its tabs, the one on screen, the rail and the panel as the user left them, written in one document', async () => {
+  it('has its tabs, the one on screen and the panel as the user left them, written in one document', async () => {
     const memory = memoryStorage();
     const first = live(await loadSession(memory.storage, optionsOf(notes().log)));
-    expect(first.restored).toEqual({ tabs: undefined, panel: undefined, rail: undefined, terminalScreenReader: false });
+    expect(first.restored).toEqual({
+      tabs: undefined,
+      panel: undefined,
+      terminalScreenReader: false,
+    });
     first.tabs.open(cloudPage('instances'));
     first.tabs.open(stackPage('services', { connection: 'north' }), { how: 'new' });
     equip(first.panel);
     first.panel.show({ tool: 'cloud:streams' });
     first.panel.resize({ size: 333 });
-    first.rail.set('cloud');
+    first.screenReader.set(true);
     await settle();
 
     expect(memory.writes).toHaveLength(1);
     const document: unknown = JSON.parse(memory.writes[0] ?? '');
-    expect(document).toMatchObject({ version: SESSION_VERSION, rail: 'cloud', tabs: { version: TABS_VERSION }, panel: { version: 1, open: true, height: 333, tool: 'cloud:streams' } });
+    expect(document).toMatchObject({
+      version: SESSION_VERSION,
+      tabs: { version: TABS_VERSION },
+      panel: { version: 1, open: true, height: 333, tool: 'cloud:streams' },
+    });
 
     const second = live(await loadSession(memory.storage, optionsOf(notes().log)));
     expect(titles(second.tabs)).toEqual(['Instances', 'Services']);
     expect(second.tabs.getSnapshot().active).toBe(first.tabs.getSnapshot().active);
     expect(second.tabs.getSnapshot().order).toEqual(first.tabs.getSnapshot().order);
-    expect(second.rail.getSnapshot()).toBe('cloud');
-    expect(second.panel.getSnapshot()).toMatchObject({ open: true, height: 333, tool: 'cloud:streams' });
+    expect(second.panel.getSnapshot()).toMatchObject({
+      open: true,
+      height: 333,
+      tool: 'cloud:streams',
+    });
     // Only the tab on screen has a page: a restored tab is mounted when it is shown.
     expect(second.tabs.getSnapshot().mounted).toEqual([second.tabs.getSnapshot().active]);
     // What was saved is what is held now: restoring wrote nothing.
@@ -129,7 +173,7 @@ describe('a window that is saved and comes back', () => {
     expect(memory.writes).toHaveLength(1);
   });
 
-  it('brings the Terminal\'s screen reader mode back as the person left it: off in a window that never chose, saved with the burst when it is chosen, on in the next run', async () => {
+  it("brings the Terminal's screen reader mode back as the person left it: off in a window that never chose, saved with the burst when it is chosen, on in the next run", async () => {
     const memory = memoryStorage();
     const first = live(await loadSession(memory.storage, optionsOf(notes().log)));
     expect(first.screenReader.getSnapshot()).toBe(false);
@@ -138,7 +182,10 @@ describe('a window that is saved and comes back', () => {
     expect(memory.writes).toEqual([]);
     await settle(1);
     expect(memory.writes).toHaveLength(1);
-    expect(JSON.parse(memory.writes[0] ?? '')).toMatchObject({ version: SESSION_VERSION, terminalScreenReader: true });
+    expect(JSON.parse(memory.writes[0] ?? '')).toMatchObject({
+      version: SESSION_VERSION,
+      terminalScreenReader: true,
+    });
 
     const second = live(await loadSession(memory.storage, optionsOf(notes().log)));
     expect(second.restored.terminalScreenReader).toBe(true);
@@ -152,25 +199,95 @@ describe('a window that is saved and comes back', () => {
     expect(JSON.parse(memory.writes[1] ?? '')).toMatchObject({ terminalScreenReader: false });
   });
 
+  it('brings the tabs, the panel and the screen reader choice of a session that 0.37 wrote back, drops its rail, and writes the current version from the next change on', async () => {
+    const world = makeWorld();
+    const route = { plugin: 'cloud', contribution: 'instances', params: {} };
+    const view = { kind: 'extension-view', plugin: 'cloud', point: 'tools', offer: 'peer/manager' };
+    const memory = memoryStorage(
+      JSON.stringify({
+        version: 2,
+        tabs: {
+          version: 2,
+          active: 'b',
+          tabs: [
+            {
+              id: 'a',
+              route,
+              pinned: true,
+              preview: false,
+              history: { entries: [route], index: 0 },
+            },
+            {
+              id: 'b',
+              route: { ...route, contribution: 'buckets' },
+              pinned: false,
+              preview: false,
+            },
+            {
+              id: 'v',
+              route: view,
+              params: { at: 'web' },
+              said: { name: 'web', kind: 'Worker' },
+              pinned: false,
+              preview: false,
+              history: { entries: [view, view], index: 1, params: [null, { at: 'web' }] },
+            },
+          ],
+        },
+        rail: 'stack',
+        panel: { version: 1, open: true, height: 301, tool: 'logs', active: {}, sessions: [] },
+        terminalScreenReader: true,
+      }),
+    );
+    const { log, messages } = notes();
+    const life = live(await loadSession(memory.storage, optionsOf(log)), { world });
+    const state = life.tabs.getSnapshot();
+    expect([state.order, state.active, state.recent, state.tabs.a.flags.pinned]).toEqual([
+      ['a', 'b', 'v'],
+      'b',
+      ['b'],
+      true,
+    ]);
+    expect(state.tabs.v).toMatchObject({
+      location: { route: { ...view, params: { at: 'web' } } },
+      said: { name: 'web', kind: 'Worker' },
+      history: { entries: [view, { ...view, params: { at: 'web' } }], index: 1 },
+    });
+    expect(life.panel.getSnapshot()).toMatchObject({ open: true, height: 301 });
+    expect(life.screenReader.getSnapshot()).toBe(true);
+    expect(messages()).toEqual([]);
+    expect(memory.kept.size).toBe(0);
+    await settle(1000);
+    expect(memory.writes).toEqual([]);
+
+    life.screenReader.set(false);
+    await settle();
+    expect(JSON.parse(memory.writes[0] ?? '')).toMatchObject({
+      version: SESSION_VERSION,
+      terminalScreenReader: false,
+    });
+    expect(memory.writes[0]).not.toContain('"rail"');
+  });
+
   it('writes one document for a burst of changes of the tabs, the panel and the rail, 400 ms after the last, and nothing for a change that comes back', async () => {
     const memory = memoryStorage();
     const life = live(await loadSession(memory.storage, optionsOf(notes().log)));
     life.tabs.open(cloudPage('instances'));
     await settle(300);
     equip(life.panel);
-    life.rail.set('stack');
+    life.screenReader.set(false);
     await settle(399);
     expect(memory.writes).toEqual([]);
     await settle(1);
     expect(memory.writes).toHaveLength(1);
 
-    life.rail.set('cloud');
-    life.rail.set('stack');
+    life.screenReader.set(true);
+    life.screenReader.set(false);
     await settle(400);
     expect(memory.writes).toHaveLength(1);
   });
 
-  it('does not write for what is not saved: a page\'s state and a tab being shown again', async () => {
+  it("does not write for what is not saved: a page's state and a tab being shown again", async () => {
     const memory = memoryStorage();
     const life = live(await loadSession(memory.storage, optionsOf(notes().log)));
     const id = life.tabs.open(cloudPage('instances'));
@@ -189,14 +306,13 @@ describe('a window that is saved and comes back', () => {
     const first = live(await loadSession(memory.storage, optionsOf(notes().log)));
     first.tabs.open(cloudPage('instances'));
     first.tabs.close();
-    first.rail.set('cloud');
+    first.screenReader.set(true);
     await settle();
 
     const quiet = notes();
     const second = live(await loadSession(memory.storage, optionsOf(quiet.log)));
     expect(second.tabs.getSnapshot().order).toEqual([]);
     expect(second.restored.tabs).toBeUndefined();
-    expect(second.rail.getSnapshot()).toBe('cloud');
     expect(quiet.messages()).toEqual([]);
     expect(memory.kept.size).toBe(0);
   });
@@ -226,11 +342,23 @@ describe('a window that is saved and comes back', () => {
     await settle();
 
     const second = live(await loadSession(memory.storage, optionsOf(notes().log)));
-    expect(second.panel.getSnapshot()).toMatchObject({ open: true, height: 301, tool: 'logs', active: { logs: sidecar }, order: [worker, sidecar, tail], mounted: [] });
+    expect(second.panel.getSnapshot()).toMatchObject({
+      open: true,
+      height: 301,
+      tool: 'logs',
+      active: { logs: sidecar },
+      order: [worker, sidecar, tail],
+      mounted: [],
+    });
     equip(second.panel);
     const state = second.panel.getSnapshot();
     for (const id of [worker, sidecar, tail]) {
-      expect(state.sessions[id], id).toMatchObject({ plugin: 'cloud', scope: 'north', state: 'ended', cause: RESTORED_CAUSE });
+      expect(state.sessions[id], id).toMatchObject({
+        plugin: 'cloud',
+        scope: 'north',
+        state: 'ended',
+        cause: RESTORED_CAUSE,
+      });
     }
 
     expect(state.sessions[worker]?.title).toBe('worker');
@@ -253,7 +381,13 @@ describe('a window that is saved and comes back', () => {
     const second = live(await loadSession(memory.storage, optionsOf(notes().log)));
     equip(second.panel);
     const state = second.panel.getSnapshot();
-    expect(state).toMatchObject({ open: false, height: 301, tool: 'logs', active: { logs: worker }, mounted: [] });
+    expect(state).toMatchObject({
+      open: false,
+      height: 301,
+      tool: 'logs',
+      active: { logs: worker },
+      mounted: [],
+    });
     expect(state.sessions[worker]).toMatchObject({ state: 'ended', cause: RESTORED_CAUSE });
     expect(second.panel.selectors.sessionIds(state, 'logs')).toEqual([worker]);
     expect(second.panel.selectors.shown(state)).toBeNull();
@@ -275,7 +409,10 @@ describe('a window that is saved and comes back', () => {
     expect(checkInvariants(waiting)).toEqual([]);
 
     // The plugin loads: its tool and its session come back together, and the panel is on them.
-    second.panel.syncPlugins([{ id: 'cloud', tools: [{ id: 'streams', label: 'Streams', icon: 'box' }] }, { id: 'stack', tools: [] }]);
+    second.panel.syncPlugins([
+      { id: 'cloud', tools: [{ id: 'streams', label: 'Streams', icon: 'box' }] },
+      { id: 'stack', tools: [] },
+    ]);
     const loaded = second.panel.getSnapshot();
     expect(second.panel.selectors.shown(loaded)).toEqual({ tool: 'cloud:streams', session: id });
     expect(loaded.mounted).toEqual([id]);
@@ -297,10 +434,13 @@ describe('a window that is saved and comes back', () => {
     await settle(1000);
     expect(memory.writes).toHaveLength(written);
 
-    second.rail.set('cloud');
+    second.screenReader.set(true);
     await settle();
     expect(memory.writes).toHaveLength(written + 1);
-    expect(JSON.parse(memory.writes.at(-1) ?? '')).toMatchObject({ rail: 'cloud', panel: { open: true, height: 301, tool: 'logs', active: { logs: worker } } });
+    expect(JSON.parse(memory.writes.at(-1) ?? '')).toMatchObject({
+      terminalScreenReader: true,
+      panel: { open: true, height: 301, tool: 'logs', active: { logs: worker } },
+    });
   });
 
   it('keeps the tab of a plugin that has not loaded yet, as it was drawn, and describes it when the plugin registers', async () => {
@@ -311,11 +451,17 @@ describe('a window that is saved and comes back', () => {
     await settle();
 
     // The second run: the plugin of the second tab has not registered yet, and the window is drawn without it.
-    const second = live(await loadSession(memory.storage, optionsOf(notes().log)), { without: ['stack'] });
+    const second = live(await loadSession(memory.storage, optionsOf(notes().log)), {
+      without: ['stack'],
+    });
     expect(titles(second.tabs)).toEqual(['Instances', 'Services']);
     expect(second.tabs.getSnapshot().active).toBe(first.tabs.getSnapshot().active);
     const [, pending] = second.tabs.getSnapshot().order;
-    expect(second.tabs.getSnapshot().tabs[pending ?? '']?.location.route).toMatchObject({ plugin: 'stack', contribution: 'services', params: { connection: 'north' } });
+    expect(second.tabs.getSnapshot().tabs[pending ?? '']?.location.route).toMatchObject({
+      plugin: 'stack',
+      contribution: 'services',
+      params: { connection: 'north' },
+    });
 
     // It registers, and says something else: the tab is described again and is the same tab.
     const stack = FIXTURE_PLUGINS.find((plugin) => plugin.id === 'stack');
@@ -337,13 +483,19 @@ describe('a window that is saved and comes back', () => {
     await settle();
     const saved = memory.text();
 
-    const second = live(await loadSession(memory.storage, optionsOf(notes().log)), { without: ['stack'] });
-    second.rail.set('cloud');
+    const second = live(await loadSession(memory.storage, optionsOf(notes().log)), {
+      without: ['stack'],
+    });
+    second.screenReader.set(true);
     await settle();
     expect(second.tabs.getSnapshot().order).toHaveLength(1);
-    expect(second.tabs.getSnapshot().tabs[second.tabs.getSnapshot().order[0] ?? '']?.location.route).toMatchObject({ plugin: 'stack', contribution: 'services' });
+    expect(
+      second.tabs.getSnapshot().tabs[second.tabs.getSnapshot().order[0] ?? '']?.location.route,
+    ).toMatchObject({ plugin: 'stack', contribution: 'services' });
     // What the next run reads still names the tab: losing a plugin for one run does not lose its tabs.
-    const third = live(await loadSession(memory.storage, optionsOf(notes().log)), { without: ['stack'] });
+    const third = live(await loadSession(memory.storage, optionsOf(notes().log)), {
+      without: ['stack'],
+    });
     expect(titles(third.tabs)).toEqual(['Services']);
     expect(saved).toContain('services');
   });
@@ -362,14 +514,20 @@ describe('the panes of a tool come back with the window (#697 step 6)', () => {
     await settle();
     const saved = first.panel.getSnapshot().panes.logs;
     expect(saved?.panes).toHaveLength(3);
-    expect(JSON.parse(memory.writes.at(-1) ?? '')).toMatchObject({ panel: { layout: { version: 1, tools: { logs: { axis: 'row', ratios: saved?.ratios } } } } });
+    expect(JSON.parse(memory.writes.at(-1) ?? '')).toMatchObject({
+      panel: { layout: { version: 1, tools: { logs: { axis: 'row', ratios: saved?.ratios } } } },
+    });
 
     const second = live(await loadSession(memory.storage, optionsOf(notes().log)));
     equip(second.panel);
     const back = second.panel.getSnapshot().panes.logs;
-    expect(back?.panes.map((pane) => pane.session)).toEqual(saved?.panes.map((pane) => pane.session));
+    expect(back?.panes.map((pane) => pane.session)).toEqual(
+      saved?.panes.map((pane) => pane.session),
+    );
     expect(back?.ratios).toEqual(saved?.ratios);
-    expect(back?.panes.find((pane) => pane.id === back.active)?.session).toBe(saved?.panes.find((pane) => pane.id === saved.active)?.session);
+    expect(back?.panes.find((pane) => pane.id === back.active)?.session).toBe(
+      saved?.panes.find((pane) => pane.id === saved.active)?.session,
+    );
     expect(second.panel.getSnapshot().panes.logs?.panes[0].session).toBe(a);
     expect(checkInvariants(second.panel.getSnapshot())).toEqual([]);
     // What was saved is what is held now: restoring wrote nothing; a drag of a sash is a change and is written.
@@ -382,18 +540,17 @@ describe('the panes of a tool come back with the window (#697 step 6)', () => {
 });
 
 describe('a window that is told not to reopen its tabs', () => {
-  it('starts with no tab and still has the rail and the panel it left, and saves what it does from then on', async () => {
+  it('starts with no tab and still has the panel it left, and saves what it does from then on', async () => {
     const memory = memoryStorage();
     const first = live(await loadSession(memory.storage, optionsOf(notes().log)));
     first.tabs.open(cloudPage('instances'));
     equip(first.panel);
     first.panel.show({ tool: 'cloud:streams' });
-    first.rail.set('cloud');
+    first.screenReader.set(true);
     await settle();
 
     const second = live(withoutTabs(await loadSession(memory.storage, optionsOf(notes().log))));
     expect(second.tabs.getSnapshot().order).toEqual([]);
-    expect(second.rail.getSnapshot()).toBe('cloud');
     expect(second.panel.getSnapshot()).toMatchObject({ open: true, tool: 'cloud:streams' });
 
     second.tabs.open(stackPage('services', { connection: 'north' }));
@@ -408,14 +565,26 @@ describe('a session that cannot be used is kept aside and the window starts empt
     ['is not JSON', '{"version":1,"tabs":', 'unreadable'],
     ['is not a document', '"just words"', 'unreadable'],
     ['has no version', JSON.stringify({ tabs: { version: TABS_VERSION, tabs: [] } }), 'unreadable'],
-    ['was saved by a newer version', JSON.stringify({ version: SESSION_VERSION + 1, tabs: { version: TABS_VERSION, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 } }), 'foreign-version'],
+    [
+      'was saved by a newer version',
+      JSON.stringify({
+        version: SESSION_VERSION + 1,
+        tabs: { version: TABS_VERSION, active: null, tabs: [] },
+        panel: { version: 1 },
+      }),
+      'foreign-version',
+    ],
   ];
 
   it.each(unusable)('a session that %s', async (_name, text, reason) => {
     const memory = memoryStorage(text);
     const { log, messages } = notes();
     const life = live(await loadSession(memory.storage, optionsOf(log)));
-    expect(life.restored).toEqual({ tabs: undefined, panel: undefined, rail: undefined, terminalScreenReader: false });
+    expect(life.restored).toEqual({
+      tabs: undefined,
+      panel: undefined,
+      terminalScreenReader: false,
+    });
     expect(life.tabs.getSnapshot().order).toEqual([]);
     await settle(0);
 
@@ -428,7 +597,10 @@ describe('a session that cannot be used is kept aside and the window starts empt
     expect(messages()[0]).toContain('starts empty');
 
     // The place that held it holds a session of this version from now on, not the text that was kept.
-    expect(JSON.parse(memory.text() ?? '')).toMatchObject({ version: SESSION_VERSION, tabs: { tabs: [] }, rail: null });
+    expect(JSON.parse(memory.text() ?? '')).toMatchObject({
+      version: SESSION_VERSION,
+      tabs: { tabs: [] },
+    });
   });
 
   it('does not keep a second copy of the same text for each run that starts and stops before anything changes', async () => {
@@ -450,15 +622,19 @@ describe('a session that cannot be used is kept aside and the window starts empt
     memory.set('second bad text');
     live(await loadSession(memory.storage, optionsOf(notes().log, { now: () => NOW + 5 })));
     await settle(0);
-    expect([...memory.kept.keys()]).toEqual([`${QUARANTINE_PREFIX}${String(NOW)}`, `${QUARANTINE_PREFIX}${String(NOW + 5)}`]);
-    expect([...memory.kept.values()].map((record) => (JSON.parse(record) as { text: string }).text)).toEqual(['first bad text', 'second bad text']);
+    expect([...memory.kept.keys()]).toEqual([
+      `${QUARANTINE_PREFIX}${String(NOW)}`,
+      `${QUARANTINE_PREFIX}${String(NOW + 5)}`,
+    ]);
+    expect(
+      [...memory.kept.values()].map((record) => (JSON.parse(record) as { text: string }).text),
+    ).toEqual(['first bad text', 'second bad text']);
   });
 
   it('uses the part that can be read and keeps the whole text aside when the other cannot: a tab model of a newer version does not cost the panel', async () => {
     const text = JSON.stringify({
       version: SESSION_VERSION,
       tabs: { version: 99, active: null, tabs: [] },
-      rail: 'cloud',
       panel: { version: 1, open: true, height: 300, tool: 'logs', active: {}, sessions: [] },
     });
     const memory = memoryStorage(text);
@@ -466,15 +642,21 @@ describe('a session that cannot be used is kept aside and the window starts empt
     const life = live(await loadSession(memory.storage, optionsOf(log)));
     expect(life.restored.tabs).toBeUndefined();
     expect(life.restored.panel).toMatchObject({ open: true, height: 300, tool: 'logs' });
-    expect(life.restored.rail).toBe('cloud');
     await settle(0);
     expect([...memory.kept.keys()]).toEqual([`${QUARANTINE_PREFIX}${String(NOW)}`]);
-    expect(JSON.parse(memory.kept.get(`${QUARANTINE_PREFIX}${String(NOW)}`) ?? '')).toMatchObject({ reason: 'foreign-version', text });
+    expect(JSON.parse(memory.kept.get(`${QUARANTINE_PREFIX}${String(NOW)}`) ?? '')).toMatchObject({
+      reason: 'foreign-version',
+      text,
+    });
     expect(messages()).toEqual([expect.stringContaining('tabs') as string]);
   });
 
   it('keeps the text aside when tabs were listed and none can be read, and not when the list is empty', async () => {
-    const damaged = JSON.stringify({ version: SESSION_VERSION, tabs: { version: TABS_VERSION, active: 'a', tabs: [{ id: 'a', route: 5 }, 'junk'] }, rail: null, panel: { version: 1 } });
+    const damaged = JSON.stringify({
+      version: SESSION_VERSION,
+      tabs: { version: TABS_VERSION, active: 'a', tabs: [{ id: 'a', route: 5 }, 'junk'] },
+      panel: { version: 1 },
+    });
     const memory = memoryStorage(damaged);
     live(await loadSession(memory.storage, optionsOf(notes().log)));
     await settle(0);
@@ -486,8 +668,15 @@ describe('a session that cannot be used is kept aside and the window starts empt
     const route = { plugin: 'cloud', contribution: 'instances', params: {} };
     const text = JSON.stringify({
       version: SESSION_VERSION,
-      tabs: { version: TABS_VERSION, active: 'b', tabs: [{ id: 'a', route }, { id: 'broken', route: 5 }, { id: 'b', route: { ...route, contribution: 'buckets' } }] },
-      rail: null,
+      tabs: {
+        version: TABS_VERSION,
+        active: 'b',
+        tabs: [
+          { id: 'a', route },
+          { id: 'broken', route: 5 },
+          { id: 'b', route: { ...route, contribution: 'buckets' } },
+        ],
+      },
       panel: { version: 1 },
     });
     const memory = memoryStorage(text);
@@ -505,7 +694,7 @@ describe('a session that cannot be used is kept aside and the window starts empt
     const { log, messages } = notes();
     const life = live(await loadSession(memory.storage, optionsOf(log)));
     life.tabs.open(cloudPage('instances'));
-    life.rail.set('cloud');
+    life.screenReader.set(true);
     await settle(2000);
     expect(memory.writes).toEqual([]);
     expect(memory.text()).toBe('bad text');
@@ -531,7 +720,11 @@ describe('a place that cannot be read', () => {
     const life = live(await loadSession(memory.storage, optionsOf(log)));
     life.tabs.open(cloudPage('instances'));
     await settle(2000);
-    expect(life.restored).toEqual({ tabs: undefined, panel: undefined, rail: undefined, terminalScreenReader: false });
+    expect(life.restored).toEqual({
+      tabs: undefined,
+      panel: undefined,
+      terminalScreenReader: false,
+    });
     expect(memory.writes).toEqual([]);
     expect(messages()).toEqual([expect.stringContaining('could not be read') as string]);
     expect(messages()[0]).toContain('the window is not registered');
@@ -552,10 +745,20 @@ describe('a place that cannot be read', () => {
     await settle(1);
     const loaded = await loading;
     const life = live(loaded);
-    slow.release(JSON.stringify({ version: SESSION_VERSION, tabs: { version: TABS_VERSION, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 } }));
+    slow.release(
+      JSON.stringify({
+        version: SESSION_VERSION,
+        tabs: { version: TABS_VERSION, active: null, tabs: [] },
+        panel: { version: 1 },
+      }),
+    );
     life.tabs.open(cloudPage('instances'));
     await settle(2000);
-    expect(life.restored).toEqual({ tabs: undefined, panel: undefined, rail: undefined, terminalScreenReader: false });
+    expect(life.restored).toEqual({
+      tabs: undefined,
+      panel: undefined,
+      terminalScreenReader: false,
+    });
     expect(memory.writes).toEqual([]);
     expect(messages()).toEqual([expect.stringContaining('did not answer') as string]);
   });
@@ -563,24 +766,33 @@ describe('a place that cannot be read', () => {
 
 describe('a session of an older version', () => {
   it('is migrated before it is read, and is saved at the version this build writes', async () => {
-    // An invented history: version 1 of the wrapper held the rail's choice under `railPlugin`.
-    const old = JSON.stringify({ version: 1, tabs: { version: TABS_VERSION, active: null, tabs: [] }, railPlugin: 'stack', panel: { version: 1 } });
+    // An invented history: version 1 of the wrapper held the panel's part under `drawer`; the step from version 2 on is the real one.
+    const old = JSON.stringify({
+      version: 1,
+      tabs: { version: TABS_VERSION, active: null, tabs: [] },
+      rail: 'stack',
+      drawer: { version: 1, open: true, height: 301 },
+    });
     const memory = memoryStorage(old);
     const steps = {
       1: (value: Record<string, unknown>) => {
-        const { railPlugin, ...rest } = value;
-        return { ...rest, version: SESSION_VERSION, rail: railPlugin };
+        const { drawer, ...rest } = value;
+        return { ...rest, version: 2, panel: drawer };
       },
+      ...MIGRATIONS,
     };
     const { log, messages } = notes();
     const life = live(await loadSession(memory.storage, optionsOf(log, { steps })));
-    expect(life.rail.getSnapshot()).toBe('stack');
+    expect(life.panel.getSnapshot()).toMatchObject({ open: true, height: 301 });
     expect(life.screenReader.getSnapshot()).toBe(false);
     expect(messages()).toEqual([]);
     expect(memory.kept.size).toBe(0);
     life.tabs.open(cloudPage('instances'));
     await settle();
-    expect(JSON.parse(memory.text() ?? '')).toMatchObject({ version: SESSION_VERSION, rail: 'stack' });
+    expect(JSON.parse(memory.text() ?? '')).toMatchObject({
+      version: SESSION_VERSION,
+      panel: { open: true, height: 301 },
+    });
   });
 });
 
@@ -599,15 +811,15 @@ describe('the writing', () => {
       keep: async () => undefined,
     };
     const life = live(await loadSession(storage, optionsOf(notes().log)));
-    life.rail.set('cloud');
+    life.screenReader.set(true);
     await settle();
-    life.rail.set('stack');
+    life.screenReader.set(false);
     await settle();
     expect(started).toHaveLength(1);
     gates[0]?.();
     await settle(0);
     expect(started).toHaveLength(2);
-    expect(JSON.parse(started[1] ?? '')).toMatchObject({ rail: 'stack' });
+    expect(JSON.parse(started[1] ?? '')).toMatchObject({ terminalScreenReader: false });
   });
 
   it('says when a write failed, goes on, and writes the next change', async () => {
@@ -615,59 +827,32 @@ describe('the writing', () => {
     const { log, messages } = notes();
     const life = live(await loadSession(memory.storage, optionsOf(log)));
     memory.fail('write', new Error('refused'));
-    life.rail.set('cloud');
+    life.screenReader.set(true);
     await settle();
     expect(memory.writes).toEqual([]);
     expect(messages()).toEqual([expect.stringContaining('could not be saved') as string]);
     memory.fail('write', undefined);
-    life.rail.set('stack');
+    life.screenReader.set(false);
     await settle();
     expect(memory.writes).toHaveLength(1);
-    expect(JSON.parse(memory.writes[0] ?? '')).toMatchObject({ rail: 'stack' });
+    expect(JSON.parse(memory.writes[0] ?? '')).toMatchObject({ terminalScreenReader: false });
   });
 
   it('writes at once when the window is going away, and stops listening when it is stopped', async () => {
     const memory = memoryStorage();
     const life = live(await loadSession(memory.storage, optionsOf(notes().log)));
-    life.rail.set('cloud');
+    life.screenReader.set(true);
     life.hide();
     await settle(0);
     expect(memory.writes).toHaveLength(1);
 
-    life.rail.set('stack');
+    life.screenReader.set(false);
     life.stop();
     await settle(0);
     expect(memory.writes).toHaveLength(2);
-    life.rail.set('cloud');
+    life.screenReader.set(true);
     life.hide();
     await settle(1000);
     expect(memory.writes).toHaveLength(2);
-  });
-});
-
-describe('the rail\'s choice', () => {
-  it('is a value that tells its subscribers when it changes, and only then', () => {
-    const rail = createRailChoice();
-    expect(rail.getSnapshot()).toBeNull();
-    const heard = vi.fn();
-    const stop = rail.subscribe(heard);
-    rail.set('cloud');
-    rail.set('cloud');
-    rail.set(null);
-    expect(heard).toHaveBeenCalledTimes(2);
-    stop();
-    rail.set('stack');
-    expect(heard).toHaveBeenCalledTimes(2);
-    expect(rail.getSnapshot()).toBe('stack');
-  });
-});
-
-describe('what the session logs by default', () => {
-  it('goes to the console as a warning, under the session\'s name', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const memory: Memory = memoryStorage('not json');
-    live(await loadSession(memory.storage, { now: () => NOW }));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[session]'), expect.anything());
-    warn.mockRestore();
   });
 });
