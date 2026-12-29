@@ -24,10 +24,11 @@ func typedErrors(err error) []*devcontract.Error {
 		if current == nil {
 			return
 		}
-		if typed, ok := current.(*devcontract.Error); ok && typed != nil {
+		// Each error of the tree is read as itself: errors.As would stop at the first of a branch.
+		if typed, ok := current.(*devcontract.Error); ok && typed != nil { //nolint:errorlint // this walk is the unwrapping
 			found = append(found, typed)
 		}
-		switch wrapped := current.(type) {
+		switch wrapped := current.(type) { //nolint:errorlint // this walk is the unwrapping
 		case interface{ Unwrap() error }:
 			walk(wrapped.Unwrap())
 		case interface{ Unwrap() []error }:

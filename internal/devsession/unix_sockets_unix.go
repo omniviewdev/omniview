@@ -60,7 +60,7 @@ func validateSocketOwner(owner devcontract.ProcessIdentity) error {
 func exclusiveSocketRecord(path string, record unixSocketRecord) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return fmt.Errorf("%w: Unix socket record cannot be adopted: %v", ErrOwnership, err)
+		return fmt.Errorf("%w: Unix socket record cannot be adopted: %w", ErrOwnership, err)
 	}
 	defer file.Close()
 	if err := json.NewEncoder(file).Encode(record); err != nil {
@@ -121,7 +121,7 @@ func CreateUnixSocketDirectory(runtimeRoot string, owner devcontract.ProcessIden
 	}
 	directory := &UnixSocketDirectory{record: record, recordPath: path}
 	if err := os.Mkdir(root, 0700); err != nil {
-		return directory, fmt.Errorf("%w: refusing existing or unavailable Unix socket namespace: %v", ErrOwnership, err)
+		return directory, fmt.Errorf("%w: refusing existing or unavailable Unix socket namespace: %w", ErrOwnership, err)
 	}
 	info, err := os.Lstat(root)
 	if err != nil {

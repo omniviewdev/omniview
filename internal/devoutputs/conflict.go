@@ -168,7 +168,8 @@ func entryConflict(entry *outputEntry, phase string, actual snapshot, cause erro
 	return c
 }
 func decorateConflict(s scope, err error) error {
-	if c, ok := err.(*Conflict); ok {
+	var c *Conflict
+	if errors.As(err, &c) {
 		c.MetadataPath = s.path
 	}
 	return err

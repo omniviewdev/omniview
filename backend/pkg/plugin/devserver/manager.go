@@ -467,7 +467,10 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 	m.retired[pluginID] = inst
 	m.mu.Unlock()
 	m.ports.ReleaseByPlugin(pluginID)
-	m.ports.SavePIDs()
+	if err := m.ports.SavePIDs(); err != nil {
+		m.logger.Warnw(context.Background(), "cannot save dev server ownership records", "error.type", telemetryutil.ErrorClass(err))
+		m.logger.Debugw(context.Background(), "cannot save dev server ownership records", "error", err)
+	}
 
 	state := DevServerState{
 		PluginID:          pluginID,

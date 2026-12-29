@@ -310,7 +310,7 @@ func schemaFields(ctx context.Context, entry *resourcecatalog.Entry, resolution 
 		out.SchemaRevision = *resolution.Binding.Revision
 	}
 	if resolveErr != nil {
-		return out, nil
+		return out, nil //nolint:nilerr // the answer says it, in its overlay and schema state
 	}
 	navigation, err := resourcecatalog.Navigate(ctx, resolution.Schema, path, resourcecatalog.DefaultPolicy())
 	if err != nil {

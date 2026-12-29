@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [],
+  "plugins": ["import"],
   "jsPlugins": [
     "./scripts/ui-audit/webkit.mjs",
     "./scripts/ui-audit/layout.mjs",
@@ -21,6 +21,7 @@
     "bench/**/.cache/**",
     "packages/omniviewdev-runtime/src/bindings/**"
   ],
+  "rules": { "import/no-cycle": "error" },
   "overrides": [
     {
       "files": ["**/*"],

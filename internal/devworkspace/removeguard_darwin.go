@@ -4,6 +4,7 @@ package devworkspace
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -140,7 +141,7 @@ func acquireRemovalFile(ctx context.Context, path, role string) (GuardFile, erro
 		return closeFailure(devcontract.Fail(4, "foreign_profile_lock", "removal guard file identity changed during acquisition"))
 	}
 	if err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		if err == unix.EWOULDBLOCK || err == unix.EAGAIN {
+		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
 			return closeFailure(devcontract.Fail(4, "workspace_busy", "workspace or profile is in use by another process"))
 		}
 		return closeFailure(err)

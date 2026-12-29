@@ -243,7 +243,7 @@ func (c *controller) write(pluginID, key string, value any) error {
 	}
 
 	temporary := filepath.Join(filepath.Dir(key), ".data-write.tmp")
-	defer root.Remove(temporary)
+	defer func() { _ = root.Remove(temporary) }()
 	if err = root.WriteFile(temporary, data, dataFilePerm); err != nil {
 		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to write temporary data file", err)
 		return err

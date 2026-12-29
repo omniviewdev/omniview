@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 
 	"cel.dev/cel-go/cel"
 
@@ -80,7 +81,7 @@ func Parse(ctx context.Context, q QuerySpec) (ParsedPredicate, error) {
 	}
 }
 func contextError(err error) error {
-	if err == context.DeadlineExceeded {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return resourcev2.NewError("TIMEOUT", "query deadline exceeded")
 	}
 	return resourcev2.NewError("CANCELLED", "query cancelled")

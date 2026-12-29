@@ -20,7 +20,7 @@ func ReconcileGeneratedRoot(w Workspace) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 	collection, err := generatedCollection(w)
 	if err != nil {
 		return err

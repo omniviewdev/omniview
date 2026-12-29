@@ -882,7 +882,7 @@ func (s *UpdateService) DeleteChannelData(channel, stateIdentity string) error {
 	if err != nil {
 		return fmt.Errorf("acquire channel profile guard: %w", err)
 	}
-	defer release()
+	defer func() { _ = release() }()
 	return deleteInactiveProfile(path, info)
 }
 

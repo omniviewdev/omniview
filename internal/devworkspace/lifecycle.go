@@ -69,7 +69,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (Workspace, er
 	if err != nil {
 		return Workspace{}, err
 	}
-	defer profileRelease()
+	defer func() { _ = profileRelease() }()
 	if err = m.PreflightCreateProfile(&opts); err != nil {
 		return Workspace{}, err
 	}
@@ -1533,7 +1533,7 @@ func cleanupRetired(root string, j *journal) error {
 	if canonical != root {
 		return devcontract.Fail(4, "foreign_retirement", "retired directory cannot be redirected through a symlink")
 	}
-	entries, err := os.ReadDir(root)
+	_, err = os.ReadDir(root)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -1543,7 +1543,7 @@ func cleanupRetired(root string, j *journal) error {
 	if err = recoverOwnedStaging(root, j); err != nil {
 		return err
 	}
-	entries, err = os.ReadDir(root)
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return err
 	}
