@@ -1,4 +1,4 @@
-import { MOST_PIECES } from '../engine/limits';
+import { MOST_IN_LINE, MOST_PIECES } from '../engine/limits';
 import { rulesOf, type Role, type Rule } from './languages';
 
 export type Token = { readonly role: Role | undefined; readonly text: string };
@@ -36,6 +36,21 @@ function roleOf(rules: readonly Rule[], match: RegExpExecArray, text: string): R
   }
 
   return undefined;
+}
+
+/** How many coloured pieces the last line of some runs has so far. */
+function colouredAtEnd(runs: readonly Run[]): number {
+  let coloured = 0;
+  for (const { tokens } of runs.toReversed()) {
+    for (const { role, text } of tokens.toReversed()) {
+      coloured += role === undefined ? 0 : 1;
+      if (text.includes('\n') || coloured >= MOST_IN_LINE) {
+        return coloured;
+      }
+    }
+  }
+
+  return coloured;
 }
 
 /** The colouring of one piece of code, or undefined for a language that is not known. */
@@ -76,6 +91,7 @@ export function scanOf(language: string): Scan | undefined {
         }
       };
 
+      let inLine = colouredAtEnd(next);
       const isFull = () => next.length * RUN >= MOST_PIECES;
       let at = start;
       pattern.lastIndex = at;
@@ -87,9 +103,14 @@ export function scanOf(language: string): Scan | undefined {
 
         const role = roleOf(rules, match, text);
         at = pattern.lastIndex;
-        if (role === undefined) {
+        if (match[0].includes('\n')) {
+          inLine = 0;
+        }
+
+        if (role === undefined || inLine >= MOST_IN_LINE) {
           plain += match[0];
         } else {
+          inLine += 1;
           flush();
           tokens.push({ role, text: match[0] });
           if (tokens.length >= RUN) {

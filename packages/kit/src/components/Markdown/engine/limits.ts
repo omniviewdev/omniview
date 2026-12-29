@@ -25,6 +25,8 @@ export const MOST_TAGS = 6000;
 export const LONGEST_ADDRESS = 8 * 1024;
 /** The coloured pieces of one code. Each is an element of the page, and what follows them is plain. */
 export const MOST_PIECES = 10_000;
+/** Those of one line. It does not wrap, so many such lines can stand in one view, with most of each out of sight. */
+export const MOST_IN_LINE = 200;
 /**
  * A document within these is mounted whole, so that selecting, copying, finding and the Tab key reach all of it. Of a longer one only what is
  * near the view is mounted. The characters are those a person can count; the elements are a guess that keeps a short text of nothing but

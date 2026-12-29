@@ -1,5 +1,5 @@
 import { markEnd, type BlockKind } from './blocks';
-import { MOST_PIECES } from './limits';
+import { MOST_IN_LINE, MOST_PIECES } from './limits';
 
 /** The box of a code: its scroller, its language, its button and the glyph on it. */
 const CODE_BOX = 12;
@@ -16,12 +16,16 @@ const isWord = (code: number) =>
 /** At most how many pieces code is coloured in: a colour never begins within a word. */
 function piecesIn(source: string, start: number, end: number): number {
   let pieces = 0;
+  let inLine = 0;
   let inWord = false;
   for (let at = start; at < end && pieces < MOST_PIECES; at += 1) {
     const code = source.charCodeAt(at);
     const word = isWord(code);
-    if (code > 32 && !(word && inWord)) {
+    if (code === 10) {
+      inLine = 0;
+    } else if (code > 32 && !(word && inWord) && inLine < MOST_IN_LINE) {
       pieces += 1;
+      inLine += 1;
     }
 
     inWord = word;

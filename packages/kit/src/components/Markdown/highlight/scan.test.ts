@@ -41,8 +41,23 @@ it.each(['json', 'ts', 'go', 'python', 'sql', 'hcl'])(
   },
 );
 
+it('colours only the beginning of a line that is very long', () => {
+  const line = '1 '.repeat(500);
+  const code = `${line}\n"a"\n${line}`;
+  const runs = scanOf('json')?.read(code) ?? [];
+  const tokens = runs.flatMap((run) => run.tokens);
+  expect(tokens.map(({ text }) => text).join('')).toBe(code);
+  expect(tokens.filter(({ role }) => role !== undefined)).toHaveLength(401);
+  const grown = scanOf('json');
+  for (let end = 50; end < code.length; end += 50) {
+    grown?.read(code.slice(0, end));
+  }
+
+  expect(show(grown?.read(code) ?? [])).toBe(show(runs));
+});
+
 it('stops to colour after so many pieces, and loses nothing', () => {
-  const code = '1 '.repeat(12_000);
+  const code = '1 1 1 1\n'.repeat(3000);
   const runs = scanOf('json')?.read(code) ?? [];
   const grown = scanOf('json');
   for (let end = 1000; end < code.length; end += 1000) {
