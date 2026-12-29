@@ -12,6 +12,7 @@ import type { PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { appArea, areaConnectionOf, HOME_AREA } from '../context/contributions';
 import { connectionMark, SHELL, UNSAVED } from './marks';
+import { switcherOf } from './switcher';
 import type { PlaceOfMenu } from './menu';
 import { placesOf, type AppFace, type OpenPlace } from './model';
 
@@ -23,7 +24,7 @@ export type PlacesDeps = {
   /** The sessions of the bottom panel: which place has a terminal. */
   readonly panel: Pick<PanelStore, 'getSnapshot' | 'subscribe'>;
   /** Opens a connection that has no tab, as Home does. */
-  readonly open: (plugin: string, key: string) => void;
+  readonly open: (plugin: string, key: string, apart: boolean) => void;
   readonly home: () => void;
   readonly itemsOf: (place: PlaceOfMenu) => readonly MenuItem[];
 };
@@ -212,18 +213,30 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     },
     of,
     here,
-    choose: (id) => {
+    choose: (id, apart = false) => {
       const { recent, order } = tabs.getSnapshot();
       const last = recent.find((tab) => of(tab) === id) ?? order.find((tab) => of(tab) === id);
-      if (last !== undefined) {
+      if (last !== undefined && !apart) {
         tabs.activate(last);
         return;
       }
 
-      const target = placeOf(id) && keys.get(id);
+      const target = keys.get(id);
       if (target !== undefined) {
-        open(target.plugin, target.key);
+        open(target.plugin, target.key, apart);
       }
+    },
+    switcher: () => {
+      const { recent, order } = tabs.getSnapshot();
+      const now = here();
+      return switcherOf({
+        home: organization?.getSnapshot().home,
+        connections: connections?.getSnapshot().connections ?? [],
+        here: now,
+        before: recent.map(of).find((area) => area !== now && keys.has(area)),
+        open: new Set(order.map(of)),
+        appName: (plugin) => app(plugin).name,
+      });
     },
     home,
     itemsOf: (id) =>

@@ -1,0 +1,196 @@
+/* The list under the header cell. It stands in the top layer, where the cell is: 500 px wide, under the tab row. */
+@layer ov.shell {
+  /* stylelint-disable property-disallowed-list */
+  .seat {
+    /* What opens from the cell inherits it too: a press in the list moves nothing. */
+    --wails-draggable: no-drag;
+    flex: 0 0 238px;
+    min-inline-size: 0;
+  }
+  /* stylelint-enable property-disallowed-list */
+
+  .cell {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    inline-size: 238px;
+    block-size: 32px;
+    margin: 0;
+    padding-block: 0;
+    padding-inline: var(--ov-spacing-8);
+    border: 0;
+    border-radius: var(--ov-radius-popup);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .cell > :last-child {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  .cell:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .cell[aria-expanded='true'],
+  .cell[aria-expanded='true']:hover {
+    background-color: var(--ov-pressed);
+  }
+
+  .cell:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .popup {
+    position: fixed;
+    inset: 74px auto auto var(--ov-spacing-6);
+    box-sizing: border-box;
+    inline-size: min(500px, calc(100vw - 2 * var(--ov-spacing-6)));
+    max-block-size: min(560px, calc(100vh - 110px));
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-menu);
+    box-shadow: var(--ov-shadow-popup);
+    color: var(--ov-fg);
+    overflow: hidden;
+  }
+
+  .popup:popover-open {
+    display: flex;
+  }
+
+  /* A press outside closes the list and does nothing else. */
+  .popup::backdrop {
+    background-color: transparent;
+    pointer-events: auto;
+  }
+
+  .body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .field {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    block-size: 40px;
+    padding-inline: var(--ov-spacing-12);
+    border-block-end: 1px solid var(--ov-border-popup);
+    color: var(--ov-icon);
+  }
+
+  .field > input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+  }
+
+  .field > input::placeholder {
+    color: var(--ov-fg-muted);
+  }
+
+  .list {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    padding: var(--ov-spacing-6);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .label {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-block-size: 24px;
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  .label > :first-child {
+    flex: 1 1 auto;
+  }
+
+  .act {
+    box-sizing: border-box;
+    min-block-size: 24px;
+    margin: 0;
+    padding-block: 0;
+    padding-inline: var(--ov-spacing-8);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    font-size: var(--ov-fs-12);
+    cursor: default;
+  }
+
+  .act:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .act:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-block-size: 40px;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-8);
+    border-radius: var(--ov-radius-tab);
+  }
+
+  .row[data-active] {
+    background-color: var(--ov-selection-active);
+  }
+
+  .names {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .names > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .state {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-4);
+    max-inline-size: 45%;
+  }
+
+  .none {
+    margin: 0;
+    padding: var(--ov-spacing-12);
+  }
+}

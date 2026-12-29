@@ -38,6 +38,30 @@ export type PlaceUnit = {
   readonly places: readonly Place[];
 };
 
+/** A connection that the switcher can go to. */
+export type SwitcherRow = {
+  readonly id: AreaKey;
+  /** Its app's own id for it. */
+  readonly key: string;
+  readonly name: string;
+  readonly identity: IdentityRef;
+  readonly app: string;
+  readonly folder?: string | undefined;
+  /** The word of its environment. */
+  readonly word?: string | undefined;
+  /** What its app says beside its name: an account, a region. */
+  readonly detail?: string | undefined;
+  readonly state: { readonly role: StatusRole; readonly word: string };
+  /** It has a tab, which is where a press goes. */
+  readonly open: boolean;
+};
+
+export type SwitcherSection = {
+  readonly id: string;
+  readonly label: string;
+  readonly rows: readonly SwitcherRow[];
+};
+
 export type ShellPlaces = {
   readonly units: readonly PlaceUnit[];
   /** The place on screen. Absent: a page of the window itself, or none. */
@@ -52,8 +76,10 @@ export type PlacesSource = {
   readonly of: (tab: TabId) => AreaKey;
   /** The place on screen, by its id: `HOME_AREA` where it is no place of `units`. */
   readonly here: () => AreaKey;
-  /** Goes to a place: its tab that was used last, else what the place opens with. */
-  readonly choose: (place: AreaKey) => void;
+  /** Goes to a place: its tab that was used last, else what the place opens with. `apart`: the latter, in a tab of its own. */
+  readonly choose: (place: AreaKey, apart?: boolean) => void;
+  /** Every connection there is to go to, the nearest first. */
+  readonly switcher: () => readonly SwitcherSection[];
   readonly home: () => void;
   /** What can be done with a place, as it is when its menu opens. */
   readonly itemsOf: (place: AreaKey) => readonly MenuItem[];

@@ -54,6 +54,7 @@ function mount(said: ShellPlaces, width = 1440) {
             here: () => 'home',
             choose,
             home,
+            switcher: () => [],
             itemsOf: (id) => [{ kind: 'action', id: 'x', label: `Close ${id}`, onSelect: app }],
           }}
           homeMenu={() => [{ kind: 'action', id: 'app', label: 'Cloud', onSelect: app }]}

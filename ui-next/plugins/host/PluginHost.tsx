@@ -6735,8 +6735,12 @@ export function PluginHost({
           connections: hostConnections?.store,
           organization: hostConnections?.organization,
           panel: host.panel,
-          open: (plugin, connection) => {
-            host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
+          open: (plugin, connection, apart) => {
+            if (apart) {
+              void hostConnections?.actions.go(plugin, connection, { how: 'new', source: 'places' });
+            } else {
+              host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
+            }
           },
           home: () => {
             userTabs.open({ route: HOME_ROUTE }, { how: 'smart', source: 'home' });

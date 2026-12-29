@@ -23,55 +23,7 @@
     block-size: 32px;
     padding-inline: var(--ov-spacing-6);
   }
-
-  /* What opens from the cell inherits it too: a press in the list moves nothing. */
-  .seat {
-    --wails-draggable: no-drag;
-    flex: 0 0 238px;
-    min-inline-size: 0;
-  }
-
-  .cell {
-    display: flex;
-    flex: 0 0 238px;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    box-sizing: border-box;
-    inline-size: 238px;
-    min-inline-size: 0;
-    block-size: 32px;
-    margin: 0;
-    padding-block: 0;
-    padding-inline: var(--ov-spacing-8);
-    border: 0;
-    border-radius: var(--ov-radius-popup);
-    background-color: transparent;
-    color: var(--ov-fg);
-    font: inherit;
-    text-align: start;
-    cursor: default;
-  }
-
   /* stylelint-enable property-disallowed-list */
-
-  .cell:not([data-still]):hover {
-    background-color: var(--ov-hover-toolbar);
-  }
-
-  .cell[aria-expanded='true'],
-  .cell[aria-expanded='true']:hover {
-    background-color: var(--ov-pressed);
-  }
-
-  .cell:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
-  .cell > :last-child:not(.words) {
-    flex: none;
-    color: var(--ov-icon);
-  }
 
   .tile {
     display: grid;
@@ -172,40 +124,40 @@
     inset-block-start: calc(50% - 12px);
   }
 
-  .row:has(.cell [data-ov-tone='blue'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='blue'][data-ov-size]) {
     --_line: var(--ov-identity-blue);
   }
 
-  .row:has(.cell [data-ov-tone='purple'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='purple'][data-ov-size]) {
     --_line: var(--ov-identity-purple);
   }
 
-  .row:has(.cell [data-ov-tone='teal'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='teal'][data-ov-size]) {
     --_line: var(--ov-identity-teal);
   }
 
-  .row:has(.cell [data-ov-tone='pink'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='pink'][data-ov-size]) {
     --_line: var(--ov-identity-pink);
   }
 
-  .row:has(.cell [data-ov-tone='orange'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='orange'][data-ov-size]) {
     --_line: var(--ov-identity-orange);
   }
 
-  .row:has(.cell [data-ov-tone='green'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='green'][data-ov-size]) {
     --_line: var(--ov-identity-green);
   }
 
-  .row:has(.cell [data-ov-tone='red'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='red'][data-ov-size]) {
     --_line: var(--ov-identity-red);
   }
 
-  .row:has(.cell [data-ov-tone='neutral'][data-ov-size]) {
+  .row:has(.tile [data-ov-tone='neutral'][data-ov-size]) {
     --_line: var(--ov-identity-neutral);
   }
 
   /* Behind another app the row steps back. */
-  [data-window-inactive] .cell [data-ov-tone='default'],
+  [data-window-inactive] .title [data-ov-tone='default'],
   [data-window-inactive] .strip [data-shell-part='tab'] [data-ov-tone='default'] {
     color: var(--ov-fg-muted);
   }

@@ -9,7 +9,14 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { createRoot } from 'react-dom/client';
 import { Shell, type ShellRegistration } from '..';
 import { addListener, tellAll } from '../../listen';
-import type { Place, PlaceMark, PlacesSource, PlaceUnit, ShellPlaces } from '../frame/types';
+import type {
+  Place,
+  PlaceMark,
+  PlacesSource,
+  PlaceUnit,
+  ShellPlaces,
+  SwitcherRow,
+} from '../frame/types';
 import { createAnnouncer } from '../palette/host';
 import { makePalette } from '../core/palette/testing';
 import { createSettingsControl } from '../settings/host';
@@ -68,6 +75,20 @@ const units: readonly PlaceUnit[] =
         { id: 'one', places: [place('platform-us-cluster-01')] },
       ];
 const all = units.flatMap(({ places }) => places);
+const rowOf = ({ id, name, app, identity }: Place): SwitcherRow => ({
+  id,
+  key: name,
+  name,
+  app,
+  identity: identity ?? connectionIdentity({ plugin: 'kubernetes', key: name, name }),
+  folder: units.find((unit) => unit.places.some((one) => one.id === id))?.folder?.name,
+  word: name.startsWith('prod') ? 'Production' : undefined,
+  state:
+    name === 'talos-lab'
+      ? { role: 'error', word: 'Not responding' }
+      : { role: 'healthy', word: 'Connected' },
+  open: name === 'prod-us',
+});
 let said: ShellPlaces = { units, chosen: all.find(({ name }) => name === HERE) };
 const listeners = new Set<() => void>();
 const tell = (next: ShellPlaces): void => {
@@ -82,6 +103,11 @@ const places: PlacesSource = {
   choose: (id) => {
     tell({ units, chosen: all.find((one) => one.id === id) });
   },
+  switcher: () => [
+    { id: 'here', label: 'This one', rows: all.slice(0, 1).map(rowOf) },
+    { id: 'back', label: 'Back to', rows: all.slice(1, 2).map(rowOf) },
+    { id: 'app', label: 'More of Kubernetes', rows: all.slice(2).map(rowOf) },
+  ],
   home: () => {
     tell({ units });
   },
