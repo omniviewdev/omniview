@@ -914,37 +914,48 @@ describe('connect', () => {
     expect(outcome.value()).toMatchObject({ status: 'failed' });
   });
 
-  it('is connected for all that wait, where a login is started over during a start and that answer was lost', async () => {
-    const overs: Array<(error: Error) => void> = [];
-    const world = build(
-      {},
-      {
-        startOver: async () =>
-          new Promise((_resolve, reject) => {
-            overs.push(reject);
-          }),
-      },
-    );
-    const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
-    await loadedWith(world, { acme: [open] });
-    const first = watch(world.store.connect('acme', 'main'));
-    const second = watch(world.store.startOver('acme', 'main'));
-    expect(overs).toHaveLength(1);
+  it.each([
+    ['during a start', false],
+    ['during a start that was taken back', true],
+  ])(
+    'is connected for all that wait, where a login is started over %s and that answer was lost',
+    async (_, takesBack) => {
+      const overs: Array<(error: Error) => void> = [];
+      const world = build(
+        {},
+        {
+          cancel: async () => undefined,
+          startOver: async () =>
+            new Promise((_resolve, reject) => {
+              overs.push(reject);
+            }),
+        },
+      );
+      const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
+      await loadedWith(world, { acme: [open] });
+      const first = watch(world.store.connect('acme', 'main'));
+      if (takesBack) {
+        void world.store.cancel('acme', 'main');
+      }
 
-    world.starts[0].reject(new Error('ended for the other'));
-    overs[0](new TypeError('Failed to fetch'));
-    for (let read = 1; read < 6; read += 1) {
+      const second = watch(world.store.startOver('acme', 'main'));
+      expect(overs).toHaveLength(1);
+
+      world.starts[0].reject(new Error('ended for the other'));
+      overs[0](new TypeError('Failed to fetch'));
+      for (let read = 1; read < 6; read += 1) {
+        await flush();
+        world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+      }
+
       await flush();
-      world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
-    }
 
-    await flush();
-
-    expect([first.value(), second.value()]).toEqual([
-      { status: 'connected' },
-      { status: 'connected' },
-    ]);
-  });
+      expect([first.value(), second.value()]).toEqual([
+        { status: 'connected' },
+        { status: 'connected' },
+      ]);
+    },
+  );
 
   /** A start whose answer was lost, and the reads that follow it: each answer is one read's, `undefined` one that fails. The window reads again when the test runs its timer. */
   async function lost(
@@ -1057,6 +1068,28 @@ describe('connect', () => {
     world.reads[world.reads.length - 1].resolve(connected);
     await flush();
     expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('reads nothing more once the window that waits for the list has gone', async () => {
+    const world = build();
+    const detach = world.store.attach();
+    await flush();
+    world.reads[0].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[1].resolve(pending);
+    await flush();
+    expect(outcome.isDone()).toBe(false);
+
+    detach();
+    await flush();
+
+    expect(outcome.isDone()).toBe(true);
+    expect(world.timers.filter((timer) => !timer.isCancelled)).toEqual([]);
+    expect(world.reads).toHaveLength(2);
   });
 
   it('stays cancelled where a person took back a start whose answer was lost', async () => {

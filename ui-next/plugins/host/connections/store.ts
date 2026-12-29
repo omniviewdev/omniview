@@ -373,7 +373,7 @@ export function createConnectionsStore(
     publish();
   };
 
-  /** Waits `ms` before the read whose last ask is `number` asks again. False where the wait was ended: a later ask's list has landed, or the window left. */
+  /** Waits `ms` before asking again after the ask `number`. False where the wait was ended: a later ask's list has landed, or the window left. */
   const pause = async (ms: number, number: number): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
       let cancel: (() => void) | undefined;
@@ -702,13 +702,13 @@ export function createConnectionsStore(
         return;
       }
 
-      await new Promise<void>((resolve) => {
-        schedule(resolve, wait);
-      });
-      const landed = lists;
-      version += 1;
-      await refresh();
-      unsaid = lists > landed && !atItStill() ? 0 : unsaid + 1;
+      // A list asked for later ends the wait, and so does the window that goes: then there is nothing to ask.
+      if (await pause(wait, started)) {
+        const landed = lists;
+        version += 1;
+        await refresh();
+        unsaid = lists > landed && !atItStill() ? 0 : unsaid + 1;
+      }
     }
   };
 
@@ -806,6 +806,8 @@ export function createConnectionsStore(
           return outcome;
         });
         takeovers.set(id, next);
+        // What a person took back is the start this one takes the place of, not this one.
+        takenBack.delete(id);
         // A press began it, and is nobody's to wait out.
         unasked.delete(id);
         quiet.delete(id);

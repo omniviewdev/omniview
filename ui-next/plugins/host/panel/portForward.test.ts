@@ -719,6 +719,32 @@ describe('a request the host refuses before it asks anything', () => {
 });
 
 describe('a forward whose answer was lost', () => {
+  it('is of the resource at its address: another one of the same id and key is started', async () => {
+    const { ports, start } = setup({
+      start: async () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    await refused(ports.forward(request({ reference })));
+    await refused(
+      ports.forward(request({ reference: { address: { ...reference.address, type: 'gadgets' } } })),
+    );
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a text that is half a character', { resourceData: { kind: 'string', value: '\ud800' } }],
+    ['a key that is a big integer', { resourceKey: 1n }],
+  ])('is not what a request with %s is, which was never sent', async (_, patch) => {
+    const { ports, start } = setup();
+    const error = await refused(ports.forward(request(patch as Partial<PortForwardRequestV1>)));
+    expect(error).toMatchObject({ name: 'PortForwardError' });
+    expect(start).not.toHaveBeenCalled();
+
+    // The corrected request starts: nothing is remembered of one that was never sent.
+    await expect(ports.forward(request())).resolves.toMatchObject({
+      sessionId: expect.any(String),
+    });
+  });
+
   it('does not say that the forward failed, so that nobody starts a second one', async () => {
     const { ports } = setup({
       start: async () => Promise.reject(new TypeError('Failed to fetch')),

@@ -10,6 +10,7 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isLost, plainLine } from '../connections/words';
 import type { PageLife } from '../pages/pageLife';
+import { encodeRequestJSON } from '../../../../packages/omniviewdev-runtime/src/resource/v2/requestJSON';
 import { madeAt, reasonWords, type EndFeed } from '../../../shell/panel/ports/ends';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
 import { MAX_DEPTH, weigh, type Overrun } from './portSize';
@@ -401,14 +402,25 @@ export function portsOf(
       }
 
       const options = optionsOf(plugin, connection, request);
+      // What the runtime cannot write is refused here: its `TypeError` in `start` would pass for an answer that was lost.
+      try {
+        encodeRequestJSON(options, [plugin, connection]);
+      } catch (error) {
+        throw refusalOf(error);
+      }
+
       // The same resource and port of it, whichever local port is asked for now.
-      const { resource_id: resource, resource_key: key } =
-        options.connection as NetworkerClient.ResourcePortForwardTarget;
+      const {
+        resource_id: resource,
+        resource_key: key,
+        reference,
+      } = options.connection as NetworkerClient.ResourcePortForwardTarget;
       const target = JSON.stringify([
         plugin,
         connection,
         resource,
         key,
+        reference?.address,
         options.remote_port,
         options.protocol,
       ]);
