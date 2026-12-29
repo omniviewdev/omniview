@@ -280,7 +280,7 @@ func constructorsNamed(name string, source []byte) ([]string, error) {
 	}
 	ast.Inspect(file, func(node ast.Node) bool {
 		if selector, ok := node.(*ast.SelectorExpr); ok {
-			if pkg, isIdent := selector.X.(*ast.Ident); isIdent {
+			if pkg, isIdent := ast.Unparen(selector.X).(*ast.Ident); isIdent {
 				imported := local[pkg.Name]
 				if slices.Contains(credentialConstructors()[imported], selector.Sel.Name) {
 					named = append(named, path.Base(imported)+"."+selector.Sel.Name)
@@ -327,13 +327,14 @@ func TestTheAuditOfWhatIsNamedFindsEveryWayToNameAConstructor(t *testing.T) {
 		source string
 		want   []string
 	}{
-		"a call":                  {header + "func f() { credentialstore.Open(nil, nil, nil, nil) }", []string{"credentialstore.Open"}},
-		"a value":                 {header + "var f = credentialstore.Open", []string{"credentialstore.Open"}},
-		"under another name":      {header + "func f() { kc.NewDevelopmentFile(nil, kc.DevelopmentMarker{}); kc.ForProduction(kc.ProductionMarker{}) }", []string{"keycustody.NewDevelopmentFile", "keycustody.ForProduction"}},
-		"a dot import":            {"package p\nimport . \"" + keyImportPath + "\"\n", []string{"keycustody.*"}},
-		"what a reader may use":   {header + "var k kc.Kind\nvar r credentialstore.Record", nil},
-		"another package's Open":  {header + "func f() { os.Open(\"\") }", nil},
-		"a comment that names it": {header + "// credentialstore.Open opens the store.\n", nil},
+		"a call":                   {header + "func f() { credentialstore.Open(nil, nil, nil, nil) }", []string{"credentialstore.Open"}},
+		"a value":                  {header + "var f = credentialstore.Open", []string{"credentialstore.Open"}},
+		"a package in parentheses": {header + "func f() { (credentialstore).Open(nil, nil, nil, nil) }", []string{"credentialstore.Open"}},
+		"under another name":       {header + "func f() { kc.NewDevelopmentFile(nil, kc.DevelopmentMarker{}); kc.ForProduction(kc.ProductionMarker{}) }", []string{"keycustody.NewDevelopmentFile", "keycustody.ForProduction"}},
+		"a dot import":             {"package p\nimport . \"" + keyImportPath + "\"\n", []string{"keycustody.*"}},
+		"what a reader may use":    {header + "var k kc.Kind\nvar r credentialstore.Record", nil},
+		"another package's Open":   {header + "func f() { os.Open(\"\") }", nil},
+		"a comment that names it":  {header + "// credentialstore.Open opens the store.\n", nil},
 	} {
 		named, err := constructorsNamed("x.go", []byte(c.source))
 		require.NoError(t, err, name)

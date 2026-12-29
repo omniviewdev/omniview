@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -194,7 +195,8 @@ func TestNothingThePackageExportsHandsOnTheCredentialStoreOrACustody(t *testing.
 	}
 }
 
-// exportedNames lists what a Go file exports: functions, types, variables, constants, and the methods of exported types.
+// exportedNames lists what a Go file exports: functions, each with the types it returns, types, variables, constants, and the
+// methods of exported types.
 func exportedNames(name string, source []byte) ([]string, error) {
 	file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution)
 	if err != nil {
@@ -211,10 +213,13 @@ func exportedNames(name string, source []byte) ([]string, error) {
 	for _, declaration := range file.Decls {
 		switch d := declaration.(type) {
 		case *ast.FuncDecl:
-			if d.Recv == nil {
-				add(d.Name)
-			} else if receiver := typeName(d.Recv.List[0].Type); ast.IsExported(receiver) && d.Name.IsExported() {
-				exported = append(exported, receiver+"."+d.Name.Name)
+			if d.Recv == nil && d.Name.IsExported() {
+				exported = append(exported, d.Name.Name+resultTypes(d.Type))
+			} else if d.Recv != nil {
+				receiver := typeName(d.Recv.List[0].Type)
+				if ast.IsExported(receiver) && d.Name.IsExported() {
+					exported = append(exported, receiver+"."+d.Name.Name)
+				}
 			}
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
@@ -223,6 +228,19 @@ func exportedNames(name string, source []byte) ([]string, error) {
 		}
 	}
 	return exported, nil
+}
+
+// resultTypes is a space and the source of each type a function returns.
+func resultTypes(function *ast.FuncType) string {
+	var results strings.Builder
+	if function.Results != nil {
+		for _, field := range function.Results.List {
+			for range max(1, len(field.Names)) {
+				results.WriteString(" " + types.ExprString(field.Type))
+			}
+		}
+	}
+	return results.String()
 }
 
 // specNames are the names that a type, variable or constant declaration gives.
@@ -252,8 +270,10 @@ func TestTheWiringExportsOnlyItsThreeFunctions(t *testing.T) {
 		require.NoError(t, parseErr)
 		exported = append(exported, found...)
 	}
-	assert.ElementsMatch(t, []string{"DevelopmentInstance", "GraphKeys", "Wire"}, exported,
-		"%s exports these three and no more: what else it holds can open the store or choose a custody", wiringDirectory)
+	assert.ElementsMatch(t, []string{
+		"DevelopmentInstance bool", "GraphKeys *keyhash.Hasher", "Wire *plugin.CredentialRecords",
+	}, exported,
+		"%s exports these three, with these results, and no more: what else it holds can open the store or choose a custody", wiringDirectory)
 }
 
 // The audit itself: it finds each way that an exported declaration can hand the store on, and nothing that a view hands out.
