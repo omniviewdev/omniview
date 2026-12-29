@@ -31,7 +31,7 @@ type Overrides struct {
 	unread []error
 	// unreadable: the document says nothing of what the person has, and is kept.
 	unreadable bool
-	// left are the images that type styles name which are left out: those stay in
+	// left are the images, or "", of the entries that are left out: those stay in
 	// the document too.
 	left []string
 }
@@ -173,9 +173,7 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 		rule, err := out.typeRule(entry)
 		if err != nil {
 			report(i, "", err)
-			if id := namedAsset(entry); id != "" {
-				out.left = append(out.left, id)
-			}
+			out.left = append(out.left, namedAsset(entry))
 			continue
 		}
 		out.types = append(out.types, rule)
@@ -192,7 +190,8 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 	return out, issues
 }
 
-// namedAsset is the image that a type style names, also one that is no style.
+// namedAsset is the image that an entry of a document names, also one that is
+// left out, or "".
 func namedAsset(entry json.RawMessage) string {
 	var probe struct {
 		Style struct {

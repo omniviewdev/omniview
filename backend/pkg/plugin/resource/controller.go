@@ -1842,8 +1842,9 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 		return nil, failure
 	}
 	for pluginID := range result {
-		if read.generation(pluginID) == nil {
-			delete(result, pluginID) // It was stopped while it was read.
+		// A stop ends the process long before it lets go of the plugin.
+		if generation := read.generation(pluginID); generation == nil || generation.ctx.Err() != nil {
+			delete(result, pluginID) // It was stopped, or is being stopped, since it was read.
 		}
 	}
 	return result, nil

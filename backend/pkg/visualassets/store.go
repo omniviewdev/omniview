@@ -239,7 +239,12 @@ func (d *Disk) Retain(root string, ids []string) {
 			}
 		}
 	}
-	delete(d.await, root)
+	if d.await[root] {
+		delete(d.await, root)
+		for id := range d.used { // the wait can have been longer than the grace
+			d.used[id] = now
+		}
+	}
 	if len(held) == 0 {
 		delete(d.roots, root)
 	} else {
