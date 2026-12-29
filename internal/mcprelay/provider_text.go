@@ -2,7 +2,6 @@ package mcprelay
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
@@ -19,17 +18,6 @@ const (
 	// that starts inside the part ends inside what is read.
 	redactReach = 4
 )
-
-// cut returns the first n bytes of text, fewer when n is inside a character, so that it never ends in the middle of one.
-func cut(text string, n int) string {
-	if len(text) <= n {
-		return text
-	}
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
-	}
-	return text[:n]
-}
 
 // plainShown is the text of a value on its own (a name, a title, a line of a log, a label) as an agent is given it: the text redacted as
 // [agentout.RedactText] says, then the tags of the envelope defused as [agentout.Plain] says. RedactText reads a text that is a JSON document as one

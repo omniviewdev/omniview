@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/devdiag"
+	"github.com/omniviewdev/omniview/internal/textcut"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -118,7 +119,7 @@ func encodedSize(v any) (int, error) {
 const idBytes = 128
 
 // boundedID is id, cut to [idBytes].
-func boundedID(id string) string { return cut(id, idBytes) }
+func boundedID(id string) string { return textcut.Bytes(id, idBytes) }
 
 // replyFrame is what every reply of one call shares: where it came from and the room it has.
 type replyFrame struct {
@@ -1112,7 +1113,7 @@ func fitText(size int, text string, build func(string) *mcp.CallToolResult) *mcp
 			over += len(errorCut) // the first cut adds the marker
 		}
 		room = max(room-over, 0)
-		result = build(cut(text, room) + errorCut)
+		result = build(textcut.Bytes(text, room) + errorCut)
 	}
 }
 
@@ -1143,7 +1144,7 @@ const echoBytes = 256
 func echoed(plugin, value string) string {
 	value = agentout.RedactShown(value)
 	if len(value) > echoBytes {
-		value = cut(value, echoBytes-len(errorCut)) + errorCut
+		value = textcut.Bytes(value, echoBytes-len(errorCut)) + errorCut
 	}
 	return agentout.Quote(agentout.Source{Plugin: plugin, Kind: kindEcho, Connection: ""}, value)
 }
@@ -1155,7 +1156,7 @@ func echoed(plugin, value string) string {
 func echoedName(value string) string {
 	value = agentout.RedactText(value)
 	if len(value) > echoBytes {
-		value = cut(value, echoBytes-len(errorCut)) + errorCut
+		value = textcut.Bytes(value, echoBytes-len(errorCut)) + errorCut
 	}
 	return strconv.Quote(value)
 }
@@ -1302,7 +1303,7 @@ func boundText(body []byte) []byte {
 	text, ended := strings.CutSuffix(string(body), "\n")
 	text = boundedMessage(text)
 	if len(text) > wireMessageBytes {
-		text = cut(text, wireMessageBytes-len(errorCut)) + errorCut
+		text = textcut.Bytes(text, wireMessageBytes-len(errorCut)) + errorCut
 	}
 	if ended {
 		text += "\n"
@@ -1381,7 +1382,7 @@ func boundedMessage(message string) string {
 		out.WriteString(message[i:start])
 		inner := message[start:end]
 		if len(inner) > echoBytes {
-			inner = cut(inner, echoBytes-len(errorCut)) + errorCut
+			inner = textcut.Bytes(inner, echoBytes-len(errorCut)) + errorCut
 		}
 		out.WriteString(inner)
 		if end == len(message) {
@@ -1412,7 +1413,7 @@ func quoteEnd(message string, start int) int {
 func boundedWireError(err jsonrpc.Error) jsonrpc.Error {
 	bounded := jsonrpc.Error{Code: err.Code, Message: boundedMessage(err.Message), Data: err.Data}
 	if len(bounded.Message) > wireMessageBytes {
-		bounded.Message = cut(bounded.Message, wireMessageBytes-len(errorCut)) + errorCut
+		bounded.Message = textcut.Bytes(bounded.Message, wireMessageBytes-len(errorCut)) + errorCut
 	}
 	if len(bounded.Data) <= wireDataBytes {
 		return bounded
@@ -1424,7 +1425,7 @@ func boundedWireError(err jsonrpc.Error) jsonrpc.Error {
 	}
 	for key, value := range data {
 		if text, ok := value.(string); ok && len(text) > wireDataString {
-			data[key] = cut(text, wireDataString-len(errorCut)) + errorCut
+			data[key] = textcut.Bytes(text, wireDataString-len(errorCut)) + errorCut
 		}
 	}
 	if encoded, marshalErr := json.Marshal(data); marshalErr == nil && len(encoded) <= wireDataBytes {

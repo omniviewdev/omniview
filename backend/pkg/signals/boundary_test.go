@@ -33,6 +33,7 @@ func hubAllowed() []string {
 		backend + "access",
 		backend + "invocation",
 		backend + "telemetryutil",
+		"github.com/omniviewdev/omniview/internal/textcut",
 		"go.opentelemetry.io/otel",
 		"go.opentelemetry.io/otel/attribute",
 		"go.opentelemetry.io/otel/trace",

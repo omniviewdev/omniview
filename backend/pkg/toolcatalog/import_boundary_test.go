@@ -38,7 +38,8 @@ func TestToolCatalogImportBoundary(t *testing.T) {
 			if strings.Contains(first, ".") && !strings.HasPrefix(path, "github.com/omniviewdev/plugin-sdk/pkg/") &&
 				path != "github.com/omniviewdev/omniview/backend/pkg/agentout" &&
 				path != "github.com/omniviewdev/omniview/backend/pkg/textfold" &&
-				path != "github.com/omniviewdev/omniview/backend/pkg/querylex" {
+				path != "github.com/omniviewdev/omniview/backend/pkg/querylex" &&
+				path != "github.com/omniviewdev/omniview/internal/textcut" {
 				t.Errorf("%s imports %q, which is outside the tool catalog boundary", file, path)
 			}
 		}
