@@ -1,5 +1,5 @@
 import type { FlagSource, SessionStorage } from './types';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // Test support only: nothing in the session module imports this file. A place to keep the session that is a string in memory, with the calls it was asked for written down, so a test can
 // say what was read, written and kept aside, and make any of the three fail.
@@ -98,9 +98,7 @@ export function flag(initial = false): Flag {
     set: (on) => {
       if (on !== current) {
         current = on;
-        for (const listener of [...listeners]) {
-          listener();
-        }
+        tellAll(listeners);
       }
     },
   };

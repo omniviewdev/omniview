@@ -9,7 +9,8 @@ import {
 import type { Route } from '../../../shell';
 import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PlacementBoundary } from '../../../page';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
+import { compareText } from '../../../shell/core/values';
 
 // Prefetch on intent. A person who rests the pointer on a sidebar entry or a link, focuses one with the keyboard, or highlights a palette row is about to open a page. The page's own optional hook
 // (`usePrefetch`, contract v1) reads what `usePage` will read, so that the click finds it: the host mounts the hook in a slot that draws nothing, for as long as the intent lasts (at most `INTENT_LIFETIME_MS`) and a moment after.
@@ -68,7 +69,7 @@ export function routeKeyOf({ plugin, contribution, params }: Route): string {
   return JSON.stringify([
     plugin,
     contribution,
-    Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    Object.entries(params).sort(([a], [b]) => compareText(a, b)),
   ]);
 }
 
@@ -97,9 +98,7 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
 
   const publish = (): void => {
     snapshot = slots.size === 0 ? NONE : [...slots.values()].map((slot) => slot.request);
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const drop = (slot: Slot): void => {

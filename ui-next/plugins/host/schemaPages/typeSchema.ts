@@ -11,6 +11,7 @@ import { pointerOf } from '../../../shell/core/actions/pointer';
 import { own } from './cells';
 import { at, member, readingOf, same } from './editDraft';
 import { nameWords } from './words';
+import { isRecord } from '../../../shell/core/values';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
@@ -60,8 +61,6 @@ type Place = {
   readonly partial: boolean;
 };
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 const textOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
@@ -118,7 +117,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
     }
 
     const members = own(node, 'properties');
-    if (isObject(members)) {
+    if (isRecord(members)) {
       for (const [name, child] of Object.entries(members)) {
         const declared = properties.get(name);
         if (declared === undefined) {
@@ -130,12 +129,12 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
     }
 
     const open = own(node, 'additionalProperties');
-    if (isObject(open)) {
+    if (isRecord(open)) {
       additional.push({ node: open, branch });
     }
 
     const element = own(node, 'items');
-    if (isObject(element)) {
+    if (isRecord(element)) {
       items.push({ node: element, branch });
     }
 

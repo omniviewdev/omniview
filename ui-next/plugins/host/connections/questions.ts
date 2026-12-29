@@ -1,5 +1,5 @@
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 import type { Questions, OpenQuestion } from '../../../shell/connections/contracts';
 
 /** What a person who answered no is told, to a plugin that shows what it is told: nothing ran, and `cancelled` says so. */
@@ -23,9 +23,7 @@ export function createQuestions(): Questions {
 
   const show = (next: Open | null): void => {
     open = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const ask: Questions['ask'] = async (question, run) => {

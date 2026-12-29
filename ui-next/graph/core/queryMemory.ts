@@ -8,7 +8,8 @@ import {
 import { LIMITS } from '../../shell/core/tabs/types';
 import { normalised } from './diagnostic';
 import { keptDrafts, type Drafts } from './parameters';
-import { isRecord, isStrings } from './wire';
+import { isStrings } from './wire';
+import { isRecord } from '../../shell/core/values';
 
 export const STATEMENT_BYTES = 16 * 1024;
 

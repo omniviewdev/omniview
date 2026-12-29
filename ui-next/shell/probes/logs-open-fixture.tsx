@@ -27,7 +27,7 @@ import {
 } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { LogSession } from '../panel/logs/LogSession';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const RATE = Number(params.get('rate') ?? 5);
@@ -72,9 +72,7 @@ function makeFeed(): LogFeed & {
   let marked = CONTROL === 'no-wait';
   let status: LogFeedSnapshot = { state: 'streaming', paused: false, cause: undefined };
   const wake = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const accept = (lines: LogFeedLine[], replay: boolean): void => {

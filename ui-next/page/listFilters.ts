@@ -9,6 +9,7 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { SEARCH_KEPT_MAX } from './kept';
 import { normalizeSearch } from './view';
+import { compareText } from '../shell/core/values';
 
 const FILTER_MEMBER = 'listFilters';
 const MEMBER_MAX_BYTES = 8 * 1024;
@@ -1118,9 +1119,7 @@ export function startListFilterOptions<TRow>({
 
         const offered =
           keyed !== undefined && hints.size > 1
-            ? [...hints].sort(
-                (a, b) => metadataHintCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0),
-              )
+            ? [...hints].sort((a, b) => metadataHintCollator.compare(a, b) || compareText(a, b))
             : hints;
         for (const value of offered) {
           options.push({ value, label: listFilterValueLabel(field, value) });

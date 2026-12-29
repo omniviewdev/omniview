@@ -16,7 +16,7 @@ import type {
   WireSlotSuggestions,
 } from './core/types';
 import type { ConnectionSource, Schedule } from './store';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
 // refuses a list with the host's envelope for its reason (a build with no keychain answers every list empty, as the service does); an issued credential carries its lease; a list of the bindings of every connection names a damaged record without a
@@ -601,9 +601,7 @@ export function createTwin(initial: World): Twin {
   }
 
   const notify = (event: CredentialEvent): void => {
-    for (const listener of [...events]) {
-      listener(event);
-    }
+    tellAll(events, event);
   };
 
   /** Whether the store can be read now: usable, or a build with no keychain, whose lists are empty. */
@@ -1166,14 +1164,10 @@ export function createTwin(initial: World): Twin {
     calls,
     emit: notify,
     emitInventory: () => {
-      for (const listener of [...inventory]) {
-        listener();
-      }
+      tellAll(inventory);
     },
     emitReconnect: () => {
-      for (const listener of [...reconnect]) {
-        listener();
-      }
+      tellAll(reconnect);
     },
     set: (patch) => {
       world = { ...world, ...patch };
@@ -1300,9 +1294,7 @@ export function fakeConnections(
         failed: false,
         connections: list,
       };
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
     listeners: () => listeners.size,
     reads: () => asked,

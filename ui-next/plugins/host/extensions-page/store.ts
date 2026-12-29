@@ -18,6 +18,7 @@ import {
   type LabelAsk,
   type ServedTypes,
 } from './model';
+import { tellAll } from '../../../listen';
 
 // What the Extensions page holds (EX5b): the view it draws, what the person chose to see, and what came of their last switch. A framework-free store over the authority, its diagnostics, the window's switches and its plugins, so that the page costs nothing while it is not on screen:
 // it listens to those four only while somebody listens to it (a page that is hidden holds no subscription: React releases its effects), builds nothing until it is read, and builds again, once, when one of them changes or the person chooses.
@@ -127,9 +128,7 @@ export function createExtensionsStore({
 
   const changed = (): void => {
     revision += 1;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const build = (): ExtensionsSnapshot => {

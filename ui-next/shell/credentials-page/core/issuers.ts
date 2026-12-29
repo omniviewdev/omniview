@@ -3,6 +3,7 @@ import { choicesOf, SAY, type EntryChoice, type SlotDeclaration } from './entry'
 import { BOUNDS, countOf, exactly, plain } from './text';
 import type { ChangeOutcome, Row, WireCandidate, WireIssuedRequest, WireIssuer } from './types';
 import { ISSUED } from './words';
+import { compareText } from '../../core/values';
 
 // What the page makes of the issuers the plugins declare and the candidates an issuer offers, and what it checks of a recipe before it asks the host to keep one. Every text here is a plugin's own (the issuer's id, its parameters and inputs, a candidate's label, provenance,
 // tier and claims): it is bounded and cleaned before it enters the page, and is drawn as text and nothing else. The host checks the same again and has the last word.
@@ -154,8 +155,6 @@ export function issuersOf(wire: readonly WireIssuer[] | null | undefined): reado
   });
 }
 
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /**
  * The candidates an issuer offered, in the order a person reads them: by the scale of the privilege tier and, within a scale, the lower level first (a tier orders the candidates of one issuer, for display: it is never a grant), a candidate with no tier after
  * those that have one, then by what it is called. A candidate with no key cannot be asked for and is left out, and a key that appears twice is one candidate.
@@ -200,17 +199,17 @@ export function candidatesOf(
     .sort((a, b) => {
       if (a.tier === undefined || b.tier === undefined) {
         return a.tier === b.tier
-          ? raw(a.label.toLowerCase(), b.label.toLowerCase())
+          ? compareText(a.label.toLowerCase(), b.label.toLowerCase())
           : a.tier === undefined
             ? 1
             : -1;
       }
 
       return (
-        raw(a.tier.scale, b.tier.scale) ||
+        compareText(a.tier.scale, b.tier.scale) ||
         a.tier.ordinal - b.tier.ordinal ||
-        raw(a.label.toLowerCase(), b.label.toLowerCase()) ||
-        raw(a.key, b.key)
+        compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+        compareText(a.key, b.key)
       );
     });
 }
@@ -257,9 +256,9 @@ export function inputChoices(
     )
     .sort(
       (a, b) =>
-        raw(a.label.toLowerCase(), b.label.toLowerCase()) ||
-        raw(a.label, b.label) ||
-        raw(a.id, b.id),
+        compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+        compareText(a.label, b.label) ||
+        compareText(a.id, b.id),
     );
 }
 

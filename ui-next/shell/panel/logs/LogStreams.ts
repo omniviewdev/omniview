@@ -22,7 +22,7 @@ import {
 } from './reads';
 import { sessionStateOf } from './state';
 import { followedAgain, LOGS_RELOADED, LOGS_TOOL_ID } from './tool';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The registry of the feeds of the Logs tool, beside the panel model (framework-free: no React, no DOM). A plugin hands the host a TARGET (`open(target)`, the one entry point: a plugin's page or command
 // today, a registry and a picker one day, decision A20) and the registry makes the session in the panel and owns the feed from then on, until the session goes:
@@ -421,9 +421,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
   /** The views that read a session's status are told that it may have changed: the registry's own listener on the feed is the only one the feed has. */
   const tell = (entry: Entry): void => {
-    for (const watcher of [...entry.watchers]) {
-      watcher();
-    }
+    tellAll(entry.watchers);
   };
 
   const feedListeners = new Set<() => void>();

@@ -1,7 +1,7 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { inventoryEvents } from './extensionWindow';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The order of the window's rail is the HOST's (`backend/pkg/plugin/rail`): one order for every window, kept across restarts, in which a plugin that is new takes the place after the others and one that is
 // updated or reinstalled keeps its own. This is the window's side of it, and it decides none of it: the window reads the order, says what the person did (a plugin dropped before another, taken off the rail
@@ -128,9 +128,7 @@ export function createRailLayout(
     }
 
     state = { status, places };
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const read = async (): Promise<void> => {

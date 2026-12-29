@@ -9,6 +9,7 @@ import type {
 import type { NodeHint } from './hints';
 import type { FlowPolicy, GraphGroupBy } from './lenses';
 import type { GraphProjectionEdge, SceneNode } from './scene';
+import { compareText } from '../values';
 
 type Grouping = {
   readonly groups: readonly GraphGroup[];
@@ -32,7 +33,7 @@ type Target = Part & { readonly id: string };
 type RelationIndex = ReadonlyMap<Relation, ReadonlyMap<string, readonly Target[]>>;
 
 const byId = (a: { readonly id: string }, b: { readonly id: string }): number =>
-  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  compareText(a.id, b.id);
 
 // The same relation can supply an exclusive frame in one direction and overlapping sets in the other.
 // Index the descriptors once, then visit each edge in read order, regardless of how its arrow is drawn.

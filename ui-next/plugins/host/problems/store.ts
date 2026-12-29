@@ -2,7 +2,7 @@ import { badgeOf, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Fixes } from '../../../shell/panel/problems/types';
 import type { ProblemsApi } from '../../../shell/panel/problems/hostProblems';
 import { reading, withLimit } from '../../../shell/core/reading';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 import type {
   HostProblems,
   WindowSource,
@@ -119,9 +119,7 @@ export function createHostProblems(
     }
 
     snapshot = after;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   }
 
   const isCounted = (): boolean => [...followers].some((follower) => follower.counts?.() === true);

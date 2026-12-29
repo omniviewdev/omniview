@@ -14,7 +14,7 @@ import type {
   Target,
 } from './types';
 import { sentenceOf } from './words';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // What the page read of the host, kept while it is drawn: the plugins that serve signals, the sources of each of their connections, the connections that read them, and what the host heard of each. Nothing here reads a source.
 
@@ -164,9 +164,7 @@ export function createReader(client: DatasourcesClient): Reader {
   const listeners = new Set<() => void>();
   const set = (next: Partial<Snapshot>): void => {
     snapshot = { ...snapshot, ...next };
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const put = (kept: Kept): void => {

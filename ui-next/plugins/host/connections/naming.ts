@@ -9,7 +9,7 @@ import {
   routeKey,
   type PluginChoice,
 } from '../context/contributions';
-import { type PluginSource } from '../../loader/pluginSource';
+import { type PluginSource, entryOf } from '../../loader/pluginSource';
 
 // A tab may be at a page before the window knows the connections of its plugin, and then its route names none. The window writes the only connection into the route as soon as it knows it, once: from then on the tab says where it is, and is `gone` when that connection is, and
 // never read in another. The page that was drawn meanwhile is the same page, and what was typed on it is on it still, so what tells pages and drafts apart in that tab goes on without the name.
@@ -47,11 +47,7 @@ export function nameTabs(
   const named = (route: TabRoute): TabRoute =>
     route.kind === 'extension-view'
       ? route
-      : inOnlyConnection(
-          route,
-          plugins.getSnapshot().find((entry) => entry.id === route.plugin),
-          choice(route.plugin),
-        );
+      : inOnlyConnection(route, entryOf(plugins, route.plugin), choice(route.plugin));
   const name = (): void => {
     const open = tabs.getSnapshot().tabs;
     for (const id of drawnBefore.keys()) {

@@ -8,6 +8,7 @@ import type {
 } from '@omniviewdev/kit';
 import type { LogSourceCatalog } from './catalog';
 import type { LogFeedHandle, LogFeedStatus, LogSourceListing } from './feed';
+import { tellAll } from '../../../listen';
 
 // A feed for the tests of the Logs tool: it has the contract of a real one (consumer-paced `read`, a wake-up between two reads, a status that is the same object until it changes, a pause that is
 // the reader's) and the counters a test asks for: how many listeners it has, how many times it was closed and read. Invented lines; nothing here is a plugin's.
@@ -83,9 +84,7 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
   const marked = options.marked ?? true;
 
   const tell = () => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {

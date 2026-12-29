@@ -1,6 +1,6 @@
 import type { FindOptions, Finder, FindState } from '../engine';
 import type { FindScreen } from './findSession';
-import { addListener } from '../../../../listen';
+import { addListener, tellAll } from '../../../../listen';
 
 // A finder and a screen for the tests of the find bar and its session: they have the contract of the real ones (`engine.ts`: a finder that is told where the find stands, a screen that answers once for its finder) and
 // the counters a test asks for. A screen can HOLD its answer (`held`), so that a test decides when the finder arrives, and in which order, with no timer. Invented text; nothing here is an emulator.
@@ -28,9 +28,7 @@ export function fakeFinder(): FakeFinder {
   const listeners = new Set<(state: FindState) => void>();
   let clears = 0;
   const tell = (state: FindState) => {
-    for (const listener of [...listeners]) {
-      listener(state);
-    }
+    tellAll(listeners, state);
   };
 
   return {

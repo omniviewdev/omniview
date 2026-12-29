@@ -11,14 +11,12 @@ import {
 } from './types';
 import styles from './UpdatesDialog.module.css';
 import { channelName } from './words';
+import { errorMessage } from '../core/values';
 
 /** The setting that offers the channels built from feature branches. */
 export const FEATURE_CHANNELS_FIELD = 'developer.show_feature_channels';
 
 const isFeature = (channel: string): boolean => channel.startsWith('feature-');
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** The channel of the Homebrew cask that installed this app, or "". It stays that one through a switch. */
 const caskChannel = ({ manager, package: cask }: UpdateStatus['installation']): string =>
   manager !== 'homebrew' || cask === ''
@@ -129,7 +127,7 @@ export function ChannelSwitch({
       },
       (error: unknown) => {
         if (live) {
-          setUnread(messageOf(error));
+          setUnread(errorMessage(error));
         }
       },
     );
@@ -160,7 +158,7 @@ export function ChannelSwitch({
     try {
       await client.switchChannel(to.channel, copy && !to.stateExists);
     } catch (error) {
-      const message = messageOf(error);
+      const message = errorMessage(error);
       // The person canceled the download, which the status says.
       if (!message.includes('context canceled')) {
         setFailure(message);

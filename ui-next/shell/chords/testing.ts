@@ -18,7 +18,7 @@ import {
   KEYMAP_DOCUMENT,
   type KeymapBindings,
 } from './bindings';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // Test support only: nothing in the product imports this file. A host that keeps the `keymap` category in memory and decides a commit as `internal/settings/keymap.go` does: a JSON object of version 2 with the active scheme and the schemes a person made, whose
 // revision is the stored one plus one. A refusal reaches the window as a rejected commit with no code, as it does there, and a commit is told to every window's `onChanged` with the category it wrote to, as the host's `settings/changed` is.
@@ -95,9 +95,7 @@ export function memoryHost(initial: KeymapDocument = EMPTY_DOCUMENT): MemoryHost
   const held = (): KeymapDocument => decodeDocument(JSON.parse(text)) ?? EMPTY_DOCUMENT;
   const tell = (categories: readonly string[]): void => {
     queueMicrotask(() => {
-      for (const listener of [...listeners]) {
-        listener(categories);
-      }
+      tellAll(listeners, categories);
     });
   };
 

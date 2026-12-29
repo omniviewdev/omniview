@@ -1,4 +1,5 @@
 import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from './types';
+import { tellAll } from '../../../listen';
 
 // Which connections the host records (`internal/settings/graph_history.go`). Every connection is recorded while it is connected (`all`, the default), except the ones a person left out; or only the ones a person chose (`chosen`, what recording was before it
 // had a mode). Each mode has a list of its own, a JSON list of `{plugin, connection}`, and a mode keeps the list of the other. The page never shows the text; it draws one switch for each connection, which means "record this one" in both modes, and
@@ -200,9 +201,7 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
       state.weakLinks !== next.weakLinks
     ) {
       state = next;
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     }
   };
 

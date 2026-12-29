@@ -32,7 +32,8 @@ import type {
   TerminalRestart,
   TerminalShellAttempt,
 } from './feed';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
+import { errorMessage } from '../../core/values';
 
 // A feed for the tests of the Terminal tool: it has the contract of a real one (a reader that reads what is held, a wake-up once between two reads, a status that is the same object until it changes) and the
 // counters a test asks for: how many listeners it has, how many times it was closed and read, what was typed, which sizes were asked for. Invented bytes; nothing here is a backend.
@@ -130,9 +131,7 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
   let redraws = 0;
 
   const tell = () => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** The reader takes the replay that waits, once: the second call finds none. */
@@ -518,9 +517,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     }
 
     record.gone = true;
-    for (const listener of [...record.listeners]) {
-      listener();
-    }
+    tellAll(record.listeners);
 
     record.listeners.clear();
   };
@@ -568,9 +565,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
 
   const emit = (data: string, user: boolean) => {
     emitted.push(data);
-    for (const listener of [...dataListeners]) {
-      listener(data, user);
-    }
+    tellAll(dataListeners, data, user);
   };
 
   const answer = (data: Uint8Array | string) => {
@@ -788,9 +783,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
         .slice(Math.max(0, from), Math.max(0, to))
         .map((line) => line.trimEnd())
         .join('\n');
-      for (const listener of [...selectionListeners]) {
-        listener();
-      }
+      tellAll(selectionListeners);
     },
     scrollTo: (line) => {
       scrolls.push(line);
@@ -805,23 +798,17 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
       emit(data, true);
     },
     binary: (bytes) => {
-      for (const listener of [...binaryListeners]) {
-        listener(bytes);
-      }
+      tellAll(binaryListeners, bytes);
     },
     say: (data) => {
       emit(data, false);
     },
     select: (text) => {
       selected = text;
-      for (const listener of [...selectionListeners]) {
-        listener();
-      }
+      tellAll(selectionListeners);
     },
     ring: () => {
-      for (const listener of [...bellListeners]) {
-        listener();
-      }
+      tellAll(bellListeners);
     },
     key: (init) => {
       let defaultPrevented = false;
@@ -870,9 +857,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
       bracketed = on;
     },
     endSelection: (text) => {
-      for (const listener of [...selectionEndListeners]) {
-        listener(text);
-      }
+      tellAll(selectionEndListeners, text);
     },
     decorateInput: (next) => {
       attributes = { ...next };
@@ -893,9 +878,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     findClears: () => findClears,
     findAsks: () => findAsks,
     found: (state) => {
-      for (const listener of [...findListeners]) {
-        listener(state);
-      }
+      tellAll(findListeners, state);
     },
     findListeners: () => findListeners.size,
     mouseReports: (on) => {
@@ -1452,7 +1435,7 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
       calls.push({ kind: 'listed', id });
       return options.listed?.(id);
     },
-    describe: (error) => (error instanceof Error ? error.message : String(error)),
+    describe: errorMessage,
     isGone: (error) =>
       typeof error === 'object' && error !== null && Reflect.get(error, 'gone') === true,
     codeOf: (error) => {

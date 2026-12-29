@@ -21,7 +21,7 @@ import type {
   SaidRow,
 } from '../../../shell/organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // Test support only: nothing in the host imports this file. The window's stores as the tests of Home (`homePage.test.tsx`, `NoTabs.test.tsx`) need them: the plugins and the connections it reads, and the actions it calls, with no runtime and no host.
 
@@ -56,9 +56,7 @@ export function pluginSource(initial: readonly PluginEntry[]): FakePlugins {
     subscribe: (listener) => addListener(listeners, listener),
     set: (next) => {
       entries = next;
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
   };
 }
@@ -102,9 +100,7 @@ export function connectionStore(
     subscribe: (listener) => addListener(listeners, listener),
     set: (next) => {
       state = { ...state, ...next };
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
     refresh: vi.fn<ConnectionsStore['refresh']>(async () => Promise.resolve()),
     changed: vi.fn<ConnectionsStore['changed']>(async () => Promise.resolve()),
@@ -191,9 +187,7 @@ export function organizationStore(
     retry: vi.fn<OrganizationStore['retry']>(),
     say: (next, how = 'ready') => {
       state = { phase: how, home: next };
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
   };
 }

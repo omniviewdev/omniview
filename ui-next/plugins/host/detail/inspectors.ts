@@ -1,5 +1,5 @@
 import type { AdmittedRecord } from './inspectRecord';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The quick view each tab's custom page shows (LH4c, `CustomPageContextV1.inspector`): at most one for a tab, held for the page instance that showed it. The window reads the one of the tab on screen and draws it in the shell's right region (`QuickView`, `PluginHost`); nothing here
 // knows what a record says. Framework-free, like `published.ts`: React reads it through `useSyncExternalStore`. A record holds the page's own callbacks, so it is never compared by content: a record shown again is a new one, and a held reference that is not the one on screen is a callback a
@@ -49,8 +49,6 @@ export class Inspectors {
   }
 
   #tell(): void {
-    for (const listener of [...this.#listeners]) {
-      listener();
-    }
+    tellAll(this.#listeners);
   }
 }

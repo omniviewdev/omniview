@@ -18,6 +18,7 @@ import type {
   StoreStatus,
 } from './types';
 import { BOUNDS, countOf, instantOf, plain } from './text';
+import { compareText } from '../../core/values';
 
 // What the page keeps of what the service answers. Each reader takes the members it names and no others, and builds a new object from them: whatever else an answer carries (a member of a newer host, one that a defect put there) is not
 // copied, so it cannot reach a screen, a snapshot or a log. Text is bounded and cleaned here (`text.ts`), before it enters the store; a word of the host's is one of the words it promised, or `unknown`; a list Go sent as `null` is empty.
@@ -145,7 +146,7 @@ function inputsOf(wire: unknown): readonly InputFacts[] {
     }
   }
 
-  return inputs.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return inputs.sort((a, b) => compareText(a.name, b.name));
 }
 
 function issuedOf(wire: unknown): IssuedFacts | undefined {

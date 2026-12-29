@@ -4,7 +4,7 @@
 //
 // The narrowing outlives a close, as the mock's does (`centerClosed` keeps `source`): a person who looked at one source's notices finds the list as they left it, with the note that says so and the button that clears it.
 
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 export type CentreState = {
   readonly open: boolean;
@@ -37,9 +37,7 @@ export function createCentre(): Centre {
     }
 
     state = Object.freeze({ open, source });
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const open = (): void => {

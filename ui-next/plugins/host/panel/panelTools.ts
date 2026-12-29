@@ -31,7 +31,7 @@ import type { HostConnection } from '../../../shell/connections/types';
 import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE } from '../../../shell/hostPages';
-import { type PluginSource } from '../../loader/pluginSource';
+import { type PluginSource, entryOf } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { resourceRoute } from '../pages/resources';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
@@ -51,7 +51,7 @@ import { addListener } from '../../../listen';
 
 /** The name of a plugin the window shows: its contribution's name once it is ready, else the name its manifest gives it, else its id (an installed plugin the window has not been told of). */
 function nameOf(plugins: PluginSource, id: string): string {
-  const entry = plugins.getSnapshot().find((candidate) => candidate.id === id);
+  const entry = entryOf(plugins, id);
   return entry === undefined
     ? (plugins.nameOf?.(id) ?? id)
     : entry.phase === 'ready'
@@ -197,7 +197,7 @@ function problemActions(
   const parsed = new WeakMap<ActivityRecordLike, ProblemProposal | null>();
   const running = new Set<() => void>();
 
-  const ownerOf = (id: string) => plugins.getSnapshot().find((entry) => entry.id === id);
+  const ownerOf = (id: string) => entryOf(plugins, id);
 
   function sync(records: readonly ActivityRecordLike[]): void {
     let next: Map<string, LiveProposal> | undefined;

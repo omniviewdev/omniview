@@ -17,6 +17,7 @@ import { kindHintsOf, quoted, tokensOf, withToken } from './names';
 import type { Problem } from './problem';
 import { STATEMENT_PAGE } from './statement';
 import type { QueryState } from './types';
+import { compareText } from '../../shell/core/values';
 
 // The examples and the lists of what is recorded, the notes about an answer (cut, partial, a kind named by its label), what the toolbar says of a statement edited since it ran and the facts of a failure.
 // The marks that need to read clauses of the statement belong to the editor (`language/display.ts`).
@@ -99,7 +100,7 @@ function carrierOf(
   };
 
   const keys = [...catalog.labelKeys].sort(
-    (a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+    (a, b) => b.count - a.count || compareText(a.name, b.name),
   );
   for (const { name } of keys) {
     const best = carriers

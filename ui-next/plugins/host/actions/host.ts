@@ -29,6 +29,7 @@ import { sameObject, sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 import { addListener } from '../../../listen';
+import { entryOf } from '../../loader/pluginSource';
 
 /**
  * What the page on screen published as action targets: the one projection of the foreground that a reader outside the action code may take. It carries the tab and the visit it is for, and no lease, runner, callback or target: `type` is a type subject and
@@ -262,9 +263,7 @@ export function createActionHost({
     (async (pluginID, route, type) => {
       // An explicit non-resource owner must never reach the native catalog endpoint, and nothing is read
       // of it: its catalog stays unread. No page entry is normal for a backend-only contributor.
-      if (
-        plugins.getSnapshot().find((entry) => entry.id === pluginID)?.resourceProvider === false
-      ) {
+      if (entryOf(plugins, pluginID)?.resourceProvider === false) {
         return undefined;
       }
 
@@ -445,13 +444,7 @@ export function createActionHost({
 
     const { tabId, visit, location } = page.active;
     const plugin = pluginLeases.get(location.route.plugin);
-    if (
-      !plugin ||
-      !sameCatalogOwner(
-        plugins.getSnapshot().find((entry) => entry.id === plugin.owner.id),
-        plugin.owner,
-      )
-    ) {
+    if (!plugin || !sameCatalogOwner(entryOf(plugins, plugin.owner.id), plugin.owner)) {
       return undefined;
     }
 
@@ -934,10 +927,7 @@ export function createActionHost({
       return (
         lease !== undefined &&
         !blocked.has(key) &&
-        sameCatalogOwner(
-          plugins.getSnapshot().find((entry) => entry.id === pluginID),
-          lease.owner,
-        )
+        sameCatalogOwner(entryOf(plugins, pluginID), lease.owner)
       );
     },
     visit: livePage,

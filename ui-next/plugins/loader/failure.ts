@@ -12,6 +12,8 @@
 //
 // The messages are sentences for the page; the detail is for the log and the details view. A failure is a value, never a throw, past the loader.
 
+import { errorMessage } from '../../shell/core/values';
+
 export type LoadFailureKind =
   | 'missing'
   | 'incompatible'
@@ -443,7 +445,7 @@ export function classify(error: unknown): LoadFailure {
     return { kind: 'development', message, detail: error.words };
   }
 
-  const text = error instanceof Error ? error.message : String(error);
+  const text = errorMessage(error);
   const unresolved = text.indexOf(UNRESOLVED);
   if (unresolved >= 0) {
     const start = unresolved + UNRESOLVED.length;

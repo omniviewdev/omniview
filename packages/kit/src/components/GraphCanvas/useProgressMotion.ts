@@ -9,6 +9,7 @@ import {
 import type { GraphScene, GraphSceneNode } from './engine';
 import { MAX_MOVING } from './motion';
 import type { CanvasNode } from './types';
+import { compareText } from '../../shared/values';
 
 const WINDOW_MS = 30_000;
 const TURN_MS = 1_200; // Same cadence as Icon's progress glyph, but never an infinite animation.
@@ -216,7 +217,7 @@ function progressController() {
     let remaining = playing ? 0 : MAX_MOVING;
     // Only a contested budget needs a tie-break. Never choose by observer delivery order.
     if (targets.size > MAX_MOVING && order === undefined) {
-      order = [...targets.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      order = [...targets.values()].sort((a, b) => compareText(a.id, b.id));
     }
 
     for (const target of order ?? targets.values()) {

@@ -328,7 +328,7 @@ import {
   type PluginChoice,
 } from './context/contributions';
 import { HOME_PAGE } from '../../shell/hostPages';
-import { type PluginSource } from '../loader/pluginSource';
+import { type PluginSource, entryOf } from '../loader/pluginSource';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
@@ -1113,7 +1113,7 @@ function createWarmup({
 
   // The page a route opens, found as `HostPage` finds it, when its plugin is ready and the page has a warm-up.
   const warmPage = (route: Route) => {
-    const entry = plugins.getSnapshot().find((candidate) => candidate.id === route.plugin);
+    const entry = entryOf(plugins, route.plugin);
     if (entry?.phase !== 'ready') {
       return undefined;
     }
@@ -1295,7 +1295,7 @@ function createHost(
   const names = new ConnectionNames();
   // The connections are made after the tab model, whose open they drive, and the contributions the model asks read them: a reference closes the circle.
   const known: { current: HostConnections | undefined } = { current: undefined };
-  const ownerOf = (id: string) => plugins.getSnapshot().find((entry) => entry.id === id);
+  const ownerOf = (id: string) => entryOf(plugins, id);
   const mountNodes = (route: ExtensionViewRoute) =>
     (route.connection === undefined ? pluginScopeNodes : nodes).get(route.plugin);
   const contributions = createContributions({
@@ -5250,7 +5250,7 @@ function useSidebarMenuNavigation(
         (connection ?? null) !== mountedScopeKey ||
         shown?.phase !== 'ready' ||
         !sidebarLocation ||
-        plugins.getSnapshot().find((entry) => entry.id === shown.id) !== shown ||
+        entryOf(plugins, shown.id) !== shown ||
         sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) !==
           mountedScopeKey
       ) {
@@ -5343,7 +5343,7 @@ function useSidebarMenuNavigation(
         }
 
         // The sidebar on screen is not the owner's in this connection: its own is not mounted, and its conditions are not judged here.
-        const entry = plugins.getSnapshot().find((candidate) => candidate.id === owner);
+        const entry = entryOf(plugins, owner);
         if (
           !authority ||
           entry?.phase !== 'ready' ||
@@ -5449,7 +5449,7 @@ function useSidebarMenuNavigation(
       },
       tells: host.runs.tells,
       openPage(contributor, page, params, connection) {
-        const entry = plugins.getSnapshot().find((candidate) => candidate.id === contributor);
+        const entry = entryOf(plugins, contributor);
         if (entry?.phase !== 'ready' || !Object.hasOwn(entry.contribution.pages, page)) {
           return false;
         }
@@ -5664,11 +5664,7 @@ export function PluginHost({
         host.notices.store.notify({
           severity: 'warning',
           title: 'Typed text was lost',
-          detail:
-            name ??
-            plugins.getSnapshot().find((entry) => entry.id === id)?.name ??
-            authority?.sourceName(id) ??
-            id,
+          detail: name ?? entryOf(plugins, id)?.name ?? authority?.sourceName(id) ?? id,
           initiator: 'user',
         });
       }),
@@ -6414,7 +6410,7 @@ export function PluginHost({
         'sidebar',
         () => {
           if (
-            plugins.getSnapshot().find((entry) => entry.id === shown.id) !== shown ||
+            entryOf(plugins, shown.id) !== shown ||
             sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) !== scope
           ) {
             return false;

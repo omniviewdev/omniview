@@ -73,7 +73,6 @@ import type {
 import {
   dropsOf,
   endOf,
-  isRecord,
   labelsOf,
   LEVELS,
   NO_LABELS,
@@ -90,6 +89,7 @@ import {
   timestampOf,
   type ParsedSource,
 } from './logSessionWire';
+import { isRecord } from './values';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 import { observeFrontendOperation } from './telemetry/frontendSpans';
 import { addListener } from './listen';

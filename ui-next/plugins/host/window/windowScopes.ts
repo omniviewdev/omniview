@@ -12,6 +12,7 @@ import {
   type ScopeSelectionStore,
   type ScopeValuesStore,
 } from '../scopes';
+import { atMost } from '../../../shell/within';
 
 // What a window is given to know the scope a person chose in each connection of its plugins (SC1), and where it keeps the choice. The window's choices are saved in the host's window service in a slot of their own, as the session's and the notifications' are
 // (`shell/session/window.ts`, `shell/notices/storage.ts`), so they come back with the window after a reload and a restart. They are read before the window draws, and the read is bounded as the session's is: a host that has hung must not hold the first frame back.
@@ -69,17 +70,9 @@ export async function loadScopesWithin(
   storage: ScopesStorage,
   { deadline = READ_DEADLINE_MS, log = defaultLog }: LoadWithinOptions = {},
 ): Promise<LoadedScopes> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(resolve, deadline, undefined);
-  });
-  try {
-    const loaded = await Promise.race([loadScopes(storage, { log }), late]);
-    if (loaded !== undefined) {
-      return loaded;
-    }
-  } finally {
-    clearTimeout(timer);
+  const loaded = await atMost(loadScopes(storage, { log }), deadline);
+  if (loaded !== undefined) {
+    return loaded;
   }
 
   log(

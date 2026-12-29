@@ -1,5 +1,6 @@
 import type { ResourceAddress, ScopeEntry } from '../resource/v2/domain';
 import type { GraphPopulation, GraphUnit } from '../resource/v2/graph-history';
+import { compareText } from '../values';
 
 // The names a resource has in the history: its address in the host's terms, and its population, which is what the history observes (one type in one scope). The host writes a scope as a canonical key
 // (`graphhistory.ScopeKey`: the entries in order of dimension, `dimension=value` with both parts escaped as in a URL query, joined by `&`), and a read says which populations it could not observe by that key, so a view
@@ -30,9 +31,7 @@ function escapePart(text: string): string {
 
 /** The entries in order of dimension (by bytes, as Go sorts). The entries given are not reordered. */
 export function sortedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] {
-  return [...scope].sort((a, b) =>
-    a.dimension < b.dimension ? -1 : a.dimension > b.dimension ? 1 : 0,
-  );
+  return [...scope].sort((a, b) => compareText(a.dimension, b.dimension));
 }
 
 /** The scope key of a resource's identity dimensions, as the host writes it: empty for none. */

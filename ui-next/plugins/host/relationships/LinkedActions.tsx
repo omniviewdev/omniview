@@ -25,6 +25,7 @@ import { pointerOf } from '../../../shell/core/actions/pointer';
 import type { Group, Row } from './model';
 import type { LinkedKind, RelationshipsPort } from './port';
 import { ACTIONS } from './words';
+import { tellAll } from '../../../listen';
 
 // The actions of a resource the section names (`Row.acts`): the resource's own row menu, made only when the menu opens, on the row's plugin and connection (never the page's). Opening one asks what the kind is, discovers the actions of the kind, and then
 // reads the one record WITHOUT its body: only the fields the actions' conditions name, and none of a sensitive kind, whose conditions are not judged here. A kind that cannot be read by ID is not read at all, for that read would list its collection, and a
@@ -97,9 +98,7 @@ const headed = (row: Row, items: readonly MenuItem[]): readonly MenuItem[] => [
 ];
 
 function tell(listeners: ReadonlySet<() => void>): void {
-  for (const listener of [...listeners]) {
-    listener();
-  }
+  tellAll(listeners);
 }
 
 export function useLinkedActions(port: RelationshipsPort, groups: readonly Group[]): LinkedActions {

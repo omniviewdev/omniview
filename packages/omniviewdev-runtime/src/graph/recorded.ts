@@ -1,6 +1,7 @@
 import type { TagItem } from '@omniviewdev/kit';
 import type { GraphKit } from './kit';
 import type { ReadEndReason, ReadVersion } from './read';
+import { compareText } from '../values';
 
 // What the history recorded of a resource in one version, as data: its labels, its details, and when the version began and ended. The versions of a list are newest first, as the host gives them. Pure.
 
@@ -132,7 +133,7 @@ export function attributeFacts(
 /** The labels of a version, in order of key. A label with no value is a key alone. */
 export const labelItemsOf = (labels: ReadVersion['labels']): readonly TagItem[] =>
   Object.entries(labels)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => compareText(a, b))
     .map(([key, value]) => ({ key, value }));
 
 /** What the history recorded in one version of a resource: its labels (the ones it holds, and the keys of the ones it holds by name only), its details, and when the version began and ended. */

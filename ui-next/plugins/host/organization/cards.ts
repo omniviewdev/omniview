@@ -5,7 +5,7 @@ import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelOf } from '../../../shell/connections/labels';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 import type { Cards, CardTarget, SavedCard } from '../../../shell/organization/contracts';
 
 // The cards of the window's connections: whether one can be edited here, which one is open (`CardSheet.tsx`), the notice after a change with its Undo, and the favourites that a row's menu changes. Home, the menu of the connection and the palette ask this one part.
@@ -25,9 +25,7 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
   const listeners = new Set<() => void>();
   const show = (next: CardTarget | undefined): void => {
     open = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const listed = (plugin: string, key: string) =>

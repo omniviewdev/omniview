@@ -31,10 +31,10 @@ import {
   clipText,
   COLUMN_ROOM,
   HIDDEN_CELL,
-  isRecord,
   ONE_LINE_ROWS,
   PENDING_CELL,
 } from './sectionClip';
+import { isRecord } from '../shell/core/values';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 

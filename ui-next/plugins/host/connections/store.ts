@@ -34,6 +34,7 @@ import { labelled, labelOf, type Labelled } from '../../../shell/connections/lab
 import type { ConnectionsState } from '../../../shell/connections/types';
 import { addListener } from '../../../listen';
 import type { ConnectionsStore, Hold } from '../../../shell/connections/contracts';
+import { compareText } from '../../../shell/core/values';
 
 export type ConnectionsStoreOptions = {
   /** The connections that something open names (a tab, a session of the panel), by the name it says: one that the list has no more still counts in the labels, so that a new one of its name is not taken for it. */
@@ -71,17 +72,15 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 /** The id of a connection in the maps here: a tuple, so that a plugin's id and a key that contain slashes or each other never run together. */
 const idOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
 
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** Plugin, then name, then key: numbers by value and case ignored ("ctx2" before "ctx10", "alpha" before "Beta"). Texts that differ only in case still have one order, so the list never depends on the order the host gave them in. */
 function compare(a: HostConnection, b: HostConnection): number {
   return (
     collator.compare(a.plugin, b.plugin) ||
     collator.compare(a.name, b.name) ||
     collator.compare(a.key, b.key) ||
-    raw(a.plugin, b.plugin) ||
-    raw(a.name, b.name) ||
-    raw(a.key, b.key)
+    compareText(a.plugin, b.plugin) ||
+    compareText(a.name, b.name) ||
+    compareText(a.key, b.key)
   );
 }
 

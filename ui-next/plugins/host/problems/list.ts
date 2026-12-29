@@ -15,6 +15,7 @@ import type {
 import { conditionOfRow, sourceNameOf } from './condition';
 import { reading } from '../../../shell/core/reading';
 import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
+import { tellPresent } from '../../../listen';
 
 // The window's view of the host's list of problems. The host keeps, orders, counts and searches the list; the window reads one page of it again when the host says it may be another, one read at a time, while the
 // tool is on screen, and keeps each row's object while the row says the same.
@@ -284,11 +285,7 @@ export function createProblemsList(host: HostProblems): Problems {
     }
 
     snapshot = after;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   }
 
   const read = reading(

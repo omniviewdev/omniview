@@ -35,6 +35,7 @@ import {
   UNREAD_CAUSE,
 } from './tool';
 import styles from './TerminalBody.module.css';
+import { atMost } from '../../within';
 
 // The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): the toolbar, the screen over its fixed status lane, and the words a person who cannot see them is told. The panel keeps
 // every body mounted from the first time it is shown until its session closes, so what a body does while it is NOT on screen is decided here and in `screen.ts`: it draws nothing, and it does not stop reading. The
@@ -86,18 +87,10 @@ const fontsReady = async (font: string): Promise<void> => {
     return;
   }
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
-      fonts.load(font),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, 1_500);
-      }),
-    ]);
+    await atMost(fonts.load(font), 1_500);
   } catch {
     // A font that cannot load is the fallback's.
-  } finally {
-    clearTimeout(timer);
   }
 };
 

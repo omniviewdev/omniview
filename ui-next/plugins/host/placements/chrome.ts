@@ -25,7 +25,7 @@ import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { createItemController, type ChromeNavigation, type ItemController } from './items';
 import { hasItems, pointOf } from './points';
 import type { ChromeSources } from './useChromeBindings';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The bars as the shell reads them (the status bar and the top row), made from the item controller and what a person can do with a bar: the controller says which items stand in a bar, and this adds Hide, the list of Customize layout and the report of an item that
 // did not draw. The shell knows none of it: it is given `ChromeBindings` (`shell/chrome/types.ts`) and draws what they say, with the components that are here, in the same chunk as the controller. This module is what `useChromeBindings` reads after the window's first
@@ -103,9 +103,7 @@ function customizeOf(): ChromeBar['customize'] {
   const listeners = new Set<() => void>();
   const set = (next: ChromeCustomizing | undefined) => {
     state = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {

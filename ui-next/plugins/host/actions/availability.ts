@@ -7,6 +7,7 @@ import {
 } from '@omniviewdev/runtime/ui/v2';
 import { isWithin, pointerOf } from '../../../shell/core/actions/pointer';
 import type { ActionTargetV1 } from './types';
+import { isRecord } from '../../../shell/core/values';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
 export const ACCESS_NOT_CHECKED = 'Access to this action is unavailable until it has been checked.';
@@ -123,9 +124,6 @@ export function sameObject(a: ResourceReference, b: ResourceReference): boolean 
   );
 }
 
-const isMap = (body: unknown): boolean =>
-  typeof body === 'object' && body !== null && !Array.isArray(body);
-
 function equals(value: Value | undefined, expected: ActionScalar): boolean {
   if (value?.kind !== expected.kind) {
     return false;
@@ -192,7 +190,7 @@ function conditionReason(
     !reference ||
     !record ||
     record.representation.id !== availability.representation ||
-    !isMap(record.body) ||
+    !isRecord(record.body) ||
     !sameReference(reference, record.reference)
   ) {
     return EVIDENCE_UNAVAILABLE;

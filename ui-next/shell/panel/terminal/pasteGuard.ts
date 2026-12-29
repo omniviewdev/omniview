@@ -1,5 +1,5 @@
 import { oneLineOf, previewOf, type PastePreview } from './pastePolicy';
-import { addListener } from '../../../listen';
+import { addListener, tellPresent } from '../../../listen';
 
 // The question a paste asks (#697 step 5, the setting `multiLinePasteWarning`). The emulator's ONE paste path asks the screen before it sends a text; the screen, when the setting says so, hands the text to this guard and the
 // paste waits. The dialog (`PastePrompt.tsx`) reads the question from here, and the person's answer sends the text back through the callback the terminal gave: the emulator's own paste path, which sanitises it as it always
@@ -44,11 +44,7 @@ export function createPasteGuard(): PasteGuard {
   let current: { readonly request: PasteRequest; readonly prompt: PastePrompt } | undefined;
 
   const tell = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   /** The next question that waits is on screen. */

@@ -5,7 +5,7 @@ import { addressOf, keyOf, nameOf, type Product, type Source } from './model';
 import { DELAYS, patient } from './patient';
 import { readUsed, writeUsed } from './used';
 import type { DatasourcesClient, FoundAnswer, FoundSource, Target } from './types';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 /** Something a connection holds that looks like a source a person can add: `about` is that connection, `called` what it is told from others by, `product` what it would be added as, `keys` what a source that is made of it is kept by. */
 export type Found = FoundSource & {
@@ -108,9 +108,7 @@ export function createKept() {
     get: (): Said => said,
     set: (next: (held: Said) => Said): void => {
       said = next(said);
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
     subscribe: (listener: () => void) => addListener(listeners, listener),
   };

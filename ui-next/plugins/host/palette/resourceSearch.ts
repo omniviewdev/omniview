@@ -27,7 +27,7 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 import { askedPage, askedParams, objectOf } from '../context/contributions';
-import { type PluginSource } from '../../loader/pluginSource';
+import { type PluginSource, entryOf } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { claimsDetail } from '../../../shell/plugins-page/claims';
@@ -450,13 +450,7 @@ export function detailRoute(
   owner: PluginEntry | undefined,
   { connection, address }: Pick<ObservedTarget, 'connection' | 'address'>,
 ): Route | undefined {
-  if (
-    owner?.phase !== 'ready' ||
-    !sameLoad(
-      plugins.getSnapshot().find((entry) => entry.id === owner.id),
-      owner,
-    )
-  ) {
+  if (owner?.phase !== 'ready' || !sameLoad(entryOf(plugins, owner.id), owner)) {
     return undefined;
   }
 
@@ -465,10 +459,7 @@ export function detailRoute(
     // Plugin data, read as such: the mapping answers a page of this plugin, and anything else (a target that names a resource, a page and more) is refused below.
     const target: unknown = palette?.resourceTarget?.(address);
     if (target === undefined) {
-      return sameLoad(
-        plugins.getSnapshot().find((entry) => entry.id === owner.id),
-        owner,
-      )
+      return sameLoad(entryOf(plugins, owner.id), owner)
         ? schemaRoute(owner, connection, address)
         : undefined;
     }
@@ -490,13 +481,7 @@ export function detailRoute(
     const detail =
       page?.kind === 'detail' || (page?.kind === 'custom' && page.scope === 'connection');
     // A contributed mapper may synchronously cause a lifecycle change.
-    return detail &&
-      sameLoad(
-        plugins.getSnapshot().find((entry) => entry.id === owner.id),
-        owner,
-      )
-      ? asked.route
-      : undefined;
+    return detail && sameLoad(entryOf(plugins, owner.id), owner) ? asked.route : undefined;
   } catch {
     return undefined;
   }

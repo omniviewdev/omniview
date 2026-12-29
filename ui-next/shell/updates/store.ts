@@ -14,7 +14,8 @@ import {
   type UpdateStatus,
 } from './types';
 import { toldByNotes } from './types';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
+import { errorMessage } from '../core/values';
 
 // The window's one model of updates: the app's status, the plugins' updates, the restart question and whether the dialog is open. Framework-free, over an injected client. Nothing polls: the host's events say what changed.
 
@@ -90,8 +91,6 @@ export type Updates = {
   readonly notesHere: (version: string) => readonly Release[] | undefined;
 };
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 const NO_RESTART: Restart = Object.freeze({ phase: 'none', work: [] });
 
 export function createUpdates(
@@ -117,9 +116,7 @@ export function createUpdates(
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<UpdatesSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   let pending: Intent | undefined;
@@ -236,14 +233,14 @@ export function createUpdates(
     } catch (error) {
       console.warn('[updates] the update status could not be read', error);
       if (snapshot.status === undefined) {
-        publish({ error: messageOf(error) });
+        publish({ error: errorMessage(error) });
       }
     }
   };
 
   /** What of a failed call the host's status does not say already: the host's text inside the call's (which Go prefixes) is shown once, as the host words it. */
   const unsaid = (error: unknown): string => {
-    const message = messageOf(error);
+    const message = errorMessage(error);
     const said = snapshot.status?.error ?? '';
     return said !== '' && (message.includes(said) || said.includes(message)) ? '' : message;
   };
@@ -391,7 +388,7 @@ export function createUpdates(
     try {
       await client.cancel();
     } catch (error) {
-      publish({ error: messageOf(error) });
+      publish({ error: errorMessage(error) });
     }
   };
 
@@ -406,7 +403,7 @@ export function createUpdates(
         }, RESTART_WAIT_MS);
       }
     } catch (error) {
-      if (!messageOf(error).includes(WORK_REFUSAL)) {
+      if (!errorMessage(error).includes(WORK_REFUSAL)) {
         const { code, detail } = parseAppError(error);
         await readStatus();
         // A person who kept what runs took the restart back: there is nothing to say.
@@ -424,7 +421,7 @@ export function createUpdates(
           restart: { phase: 'confirm', work: parseActiveWork(await client.activeWork()) },
         });
       } catch (readError) {
-        publish({ restart: NO_RESTART, error: messageOf(readError) });
+        publish({ restart: NO_RESTART, error: errorMessage(readError) });
       }
     }
   };
@@ -447,7 +444,7 @@ export function createUpdates(
         return;
       }
     } catch (error) {
-      publish({ restart: NO_RESTART, error: messageOf(error) });
+      publish({ restart: NO_RESTART, error: errorMessage(error) });
       return;
     }
 
@@ -614,7 +611,7 @@ export function createUpdates(
     },
     openURL: (url) => {
       client.openURL(url).catch((error: unknown) => {
-        publish({ error: `Couldn’t open the link. ${messageOf(error)}` });
+        publish({ error: `Couldn’t open the link. ${errorMessage(error)}` });
       });
     },
     notesOf,

@@ -39,6 +39,7 @@ import { hostPageOf } from '../../../shell/hostPages';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { ScopeSelectionStore } from '../scopes';
+import { tellPresent } from '../../../listen';
 
 // The window's page context: what the person is looking at, worked out once for the window. Two values stand on the pure parts (`shell/core/context`, README.md there):
 //
@@ -545,11 +546,7 @@ export function createPageContext({
     }
 
     announced = next;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   return {

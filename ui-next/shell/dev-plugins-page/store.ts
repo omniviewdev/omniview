@@ -4,6 +4,7 @@ import { linesOfBatch, pluginsOfBatch, snapshotOf } from './core/read';
 import { BOUNDS, plain } from './core/text';
 import type { Action, DevPluginsClient, Phase, Plugin, Snapshot } from './core/types';
 import { ACTION_FAILED } from './core/words';
+import { tellAll } from '../../listen';
 
 // What the window holds of the plugins a developer links from a checkout: what the host says of each (`devtools/`, the descriptor), what the person asked of one and the host has not answered, and why the last thing asked of one failed. A framework-free store over the
 // development service's seam (`DevPluginsClient`), shared by the page and by the Problems tool, so the window has ONE listener for `plugin/devtools/changed` however many of them read it.
@@ -133,9 +134,7 @@ export function createDevPluginsStore({
 
   const publish = (next: DevPluginsSnapshot): void => {
     snapshot = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** Tells each output what its plugin is now, and lets go of the output of a plugin that is gone while nobody reads it. */

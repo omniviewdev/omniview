@@ -1,3 +1,5 @@
+import { errorMessage } from '../../shared/values';
+
 /** How a query is read. */
 export type MatchMode = {
   /** Letters must match in case. */
@@ -50,7 +52,7 @@ export function createMatcher(query: string, mode?: Partial<MatchMode>): Matcher
     once = new RegExp(body, flags);
     each = new RegExp(body, `${flags}g`);
   } catch (failure) {
-    return { error: failure instanceof Error ? failure.message : String(failure) };
+    return { error: errorMessage(failure) };
   }
 
   return {

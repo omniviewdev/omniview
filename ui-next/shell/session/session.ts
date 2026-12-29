@@ -11,6 +11,8 @@ import {
 import { readSession, serialiseSession, type ReadOptions } from './document';
 import { browserLifecycle, type Lifecycle } from './lifecycle';
 import type { FlagSource, SessionStorage } from './types';
+import { readWithin } from '../within';
+import { errorMessage } from '../core/values';
 
 // Loading, restoring and saving the session. Three promises, in the order they matter: the window always starts (a session that cannot be read, or used, is a window that starts empty, with a note on
 // the console; the old app exits on a bad `activities.json`, and this does not repeat it); what cannot be used is kept aside and never deleted; and nothing is written over a text that is neither
@@ -71,40 +73,11 @@ const defaultLog: Log = (message, detail) => {
   console.warn(`[session] ${message}`, detail);
 };
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 const NOTHING: Restored = Object.freeze({
   tabs: undefined,
   panel: undefined,
   terminalScreenReader: false,
 });
-
-type Read =
-  | { readonly ok: true; readonly text: string | undefined }
-  | { readonly ok: false; readonly why: string };
-
-/** The place's answer, or why there is none within the deadline. A place that throws, rejects or never answers is the same to the window: it starts without a session. */
-async function readWithin(storage: SessionStorage, deadline: number): Promise<Read> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Read>((resolve) => {
-    timer = setTimeout(() => {
-      resolve({ ok: false, why: `it did not answer in ${String(deadline)} ms` });
-    }, deadline);
-  });
-  try {
-    return await Promise.race([
-      Promise.resolve()
-        .then(storage.read)
-        .then((text): Read => ({ ok: true, text })),
-      late,
-    ]);
-  } catch (error) {
-    return { ok: false, why: messageOf(error) };
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * The text of a session that cannot be used, put aside once. `keep` answers whether it is safe now: a window whose text could not be kept saves nothing, because a save would replace the only
@@ -130,7 +103,7 @@ function createKeeper(storage: SessionStorage, text: string, now: () => number, 
           return true;
         } catch (error) {
           log(
-            `The saved session could not be used (${what}: ${detail}) and could not be kept aside (${messageOf(error)}), so this window does not save one: a write would replace it.`,
+            `The saved session could not be used (${what}: ${detail}) and could not be kept aside (${errorMessage(error)}), so this window does not save one: a write would replace it.`,
             error,
           );
           return false;
@@ -156,7 +129,7 @@ function createWriter(storage: SessionStorage, log: Log, ready: Promise<boolean>
         try {
           await storage.write(text);
         } catch (error) {
-          log(`The session could not be saved (${messageOf(error)}).`, error);
+          log(`The session could not be saved (${errorMessage(error)}).`, error);
         }
       });
     },

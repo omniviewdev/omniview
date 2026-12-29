@@ -7,6 +7,8 @@ import {
 } from '../../../shell/settings/model/types';
 import { onHostCategories } from '../../../shell/settings/changes';
 import { sameSwitches, type ExtensionSwitches } from './extensionAuthority';
+import { tellPresent } from '../../../listen';
+import { atMost } from '../../../shell/within';
 
 // The switches of UI extension points as the window reads them (EX5a, decision A28): two settings of the host's own settings service, category `extensions` (`internal/settings/extensions.go`, declared by the next shell's host only), kept in its store like every other setting.
 // Settings draws the first one (`enabled`: every extension); the Extensions page writes the second (`disabled`: a JSON list of qualified offer IDs, `<plugin>/<offer>`). They are a recovery control: nothing is off until a person turns it off, nothing asks them anything, and a
@@ -115,11 +117,7 @@ export function createExtensionSettings(client: ExtensionSettingsClient): Extens
     }
 
     current = next;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   /** What a read of the host said: live, unless it is exactly what the host saved and did not take into effect. A host that declares no such category says nothing. */
@@ -232,15 +230,7 @@ export function createExtensionSettings(client: ExtensionSettingsClient): Extens
           await inflight;
         }
       })();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, SETTLE_MS);
-      });
-      try {
-        await Promise.race([answer, late]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await atMost(answer, SETTLE_MS);
     },
     setEnabled: async (on) => queue(async () => wrote(await client.commit({ [ENABLED]: on }))),
     setOfferOff: async (offer, off) =>

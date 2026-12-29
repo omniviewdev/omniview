@@ -23,7 +23,7 @@ import { Page, type HeadingLevel, type PageView } from './Page';
 import { sectionsOfPage } from './sectionTree';
 import { focusSetting } from './SettingRow';
 import styles from './Body.module.css';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 type ReadyProps = {
   readonly headingLevel: HeadingLevel;
@@ -48,9 +48,7 @@ function createDraftingPages() {
     }
 
     queueMicrotask(() => {
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     });
   };
 

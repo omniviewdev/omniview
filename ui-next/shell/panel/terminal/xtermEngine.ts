@@ -30,7 +30,7 @@ import {
   type FileLinkProvider,
 } from './links/fileProvider';
 import { isListedTarget, MAX_LINE, MAX_TARGET, webAddressesIn } from './links/scan';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The emulator: xterm.js behind the host's `Engine` (docs/ui-next/status/T1.md, "The renderer"). This is the ONLY file that imports `@xterm/*`, and it is reached only through `loadEngine.ts`'s dynamic import, so
 // a window that never opens a terminal never fetches it. The GPU renderer is a second chunk inside it, fetched the first time a terminal is shown with the GPU on screen.
@@ -198,9 +198,7 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     const text = terminal.getSelection();
     if (text !== '') {
-      for (const listener of [...selectionEnds]) {
-        listener(text);
-      }
+      tellAll(selectionEnds, text);
     }
   };
 
@@ -566,9 +564,7 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     const listeners = new Set<(state: FindState) => void>();
     const tell = (state: FindState): void => {
-      for (const listener of [...listeners]) {
-        listener(state);
-      }
+      tellAll(listeners, state);
     };
 
     let Search: typeof SearchAddon;

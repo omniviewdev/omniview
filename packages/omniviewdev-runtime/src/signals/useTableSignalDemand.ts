@@ -36,6 +36,7 @@ import {
   type SignalRange,
   type SignalResult,
 } from './useSignalQuery';
+import { compareText } from '../values';
 
 /** How often a table's signals are read again where the caller says nothing: a drawer says 15 seconds. */
 const TABLE_INTERVAL_MS = 30_000;
@@ -390,12 +391,7 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   );
 
   const requestKey = useMemo(
-    () =>
-      JSON.stringify([
-        scope,
-        selectedKey,
-        [...sent].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-      ]),
+    () => JSON.stringify([scope, selectedKey, [...sent].sort(([a], [b]) => compareText(a, b))]),
     [scope, selectedKey, sent],
   );
   const fresh = enabled && phase === 'ready';

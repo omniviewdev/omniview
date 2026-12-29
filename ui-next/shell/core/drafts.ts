@@ -1,7 +1,7 @@
 // What a person has typed that no tab holds: a dialog, a sheet, a form of a window or of a page's own store. The window tells the host of it with its tabs' drafts, and the host asks before a
 // close or a quit loses it. Only input that is worth a question is held: not an empty form, nor one as it opened.
 
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 /**
  * A draft as the host is told of it (`window.UnsavedTab`). `plugin`: the plugin whose end drops it, empty for one that outlives its plugin's. `owner`: the plugin of the page that a form of another plugin is on, whose end drops it too.
@@ -37,9 +37,7 @@ export function watchDrafts(listener: () => void): () => void {
 }
 
 const changed = (): void => {
-  for (const listener of [...listeners]) {
-    listener();
-  }
+  tellAll(listeners);
 };
 
 /** How the host is told the id of a held draft. */
@@ -187,9 +185,7 @@ export function draftLost(plugin: string, name?: string): void {
     losing.add(plugin);
     queueMicrotask(() => {
       losing.delete(plugin);
-      for (const listener of [...lostListeners]) {
-        listener(plugin, name);
-      }
+      tellAll(lostListeners, plugin, name);
     });
   }
 }

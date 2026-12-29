@@ -57,7 +57,7 @@ import type {
   ToolId,
   ToolInput,
 } from './types';
-import { addListener } from '../../../listen';
+import { addListener, tellPresent } from '../../../listen';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. A selector
 // from `selectors` applied to the snapshot gives each consumer its own slice. The tab model's store (../tabs/store.ts) is the pattern.
@@ -205,11 +205,7 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     }
 
     state = next;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const run = <R>(step: Step<R>): R => {

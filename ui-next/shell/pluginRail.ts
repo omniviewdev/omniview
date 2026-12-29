@@ -3,6 +3,7 @@ import type { RailV1, ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { TabRoute } from './core/tabs';
 import { failureWords } from '../plugins/loader/failure';
 import type { PluginEntry } from '../plugins/loader/pluginStore';
+import { compareText } from './core/values';
 
 // The window's rail, as the host decides it: which plugins have an entry, in what order, and which entry is current. Framework-free, like `pluginStore.ts`; `PluginHost` hands the shell what
 // this says and the shell draws it (`ui-next/shell/Rail.tsx`). The rail is the way to every plugin that contributes. The order it holds them in is the HOST's (`railLayout.ts`: kept by the Go side, one for every
@@ -89,8 +90,6 @@ const entryOf = (entry: PluginEntry & { readonly phase: 'ready' }): RailEntry =>
   };
 };
 
-const text = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /**
  * The order of the rail: the entries the host has placed, in their places; then those it has not, by the order they declare (those that gave an `order` first, lowest first), and entries that tie are told apart by
  * their name and then their id, compared as plain text so a machine's locale cannot move one. A total order over the entries: the same plugins give the same rail whatever order they are listed or loaded in.
@@ -113,7 +112,9 @@ export function compareRail(a: RailEntry, b: RailEntry): number {
   }
 
   return (
-    text(a.label.toLowerCase(), b.label.toLowerCase()) || text(a.label, b.label) || text(a.id, b.id)
+    compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+    compareText(a.label, b.label) ||
+    compareText(a.id, b.id)
   );
 }
 

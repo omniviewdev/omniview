@@ -11,7 +11,7 @@ import {
   type VisualStyle,
 } from '@omniviewdev/runtime/ui/v2';
 import type { QueryProjection, StructureProjection } from './types';
-import { isRecord } from './wire';
+import { isRecord } from '../../shell/core/values';
 
 /** What the page draws the neighbourhood through now: rings or a flow, the lens of a flow (none: the types' own defaults), the person's frames and direction (none: the lens's), and whether the status of the resources is shown. */
 export type GraphProjection = StructureProjection & { readonly status: boolean };

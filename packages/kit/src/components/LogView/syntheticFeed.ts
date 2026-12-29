@@ -14,7 +14,7 @@ import type {
   LogFeedState,
   LogFeedStats,
 } from '../../log/types';
-import { addListener } from '../../shared/listen';
+import { addListener, tellAll } from '../../shared/listen';
 
 export type SyntheticFeedOptions = {
   /** Lines a second while `start()` has been called. Default 20. */
@@ -420,9 +420,7 @@ export class SyntheticFeed implements LogFeed {
   }
 
   private notify(): void {
-    for (const listener of [...this.listeners]) {
-      listener();
-    }
+    tellAll(this.listeners);
   }
 
   // ---- the lines ----

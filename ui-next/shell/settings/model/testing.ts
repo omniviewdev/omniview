@@ -2,7 +2,7 @@ import type { AgentAccessRow } from './agentAccess';
 import type { RecordedConnection, RecordedState } from './recordedConnections';
 import type { SettingsSession } from './session';
 import type { HostCategory, HostCommit, HostOption, HostSetting, HostSettingType, HostSnapshot, HostValidation, SettingsChange, SettingsClient, SettingsPlugin, SettingsRequest, SettingsWindowClient } from './types';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // Test support only: nothing in the model imports this file. A host snapshot built as plain data, with the host's own categories as the Go side declares them today (`internal/settings/{general,appearance,terminal,
 // editor,developer,telemetry,keymap}.go` and `placement.go`: ids, types, labels, descriptions, groups, order, display, units, options and defaults; `internal/settings/fixture_categories_next_test.go` keeps the copy true), and a client that answers from memory, the way the host's settings service does (`backend/pkg/settings/service.go`).
@@ -388,9 +388,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
     },
     listeners: () => listeners.size,
     reconnect: () => {
-      for (const listener of [...reconnects]) {
-        listener();
-      }
+      tellAll(reconnects);
     },
     reconnectListeners: () => reconnects.size,
     next,
@@ -441,9 +439,7 @@ export function fakeWindows(initial: SettingsRequest = { requestId: 1, target: '
     failRendered: false,
     emit: (request) => {
       windows.state = request;
-      for (const listener of [...listeners]) {
-        listener(request);
-      }
+      tellAll(listeners, request);
     },
     client: {
       state: async () => {

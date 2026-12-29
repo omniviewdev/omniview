@@ -2,6 +2,8 @@
 // statement gets nothing matched, and nothing says why. This reads the labels of the node patterns of a statement, as the language reads them (words, names in backticks, strings and comments), and finds the ones that are such a name, so that the
 // page can say what the token is and offer it. All pure.
 
+import { compareText } from '../../shell/core/values';
+
 /** A name in a statement: in backticks, so that a kind or a relationship with a character the language reads as its own (a slash, a dot, a dash) is read as the name it is. A backtick in the name is written twice. */
 export const quoted = (name: string): string => `\`${name.replaceAll('`', '``')}\``;
 
@@ -203,7 +205,7 @@ export function kindHintsOf(text: string, kinds: readonly KindName[]): readonly 
     if (sharing !== undefined) {
       hints.set(place.label, {
         label: place.label,
-        kinds: [...sharing].sort((a, b) => (a.token < b.token ? -1 : a.token > b.token ? 1 : 0)),
+        kinds: [...sharing].sort((a, b) => compareText(a.token, b.token)),
         at: [place],
       });
     }

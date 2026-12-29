@@ -2,6 +2,7 @@ import { readIncompatibility } from '../../../plugins/loader/failure';
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
 import { readsSentence, sharesNames, sharesSentence, type TypePair } from './words';
+import { compareText } from '../../core/values';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
@@ -199,12 +200,12 @@ export function installedOf(
   };
 }
 
-const text = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** The list's order: by name, compared as plain text so that a machine's locale moves no plugin, and by id when two share a name. The same order as the rail's (`compareRail`). */
 export function compareInstalled(a: Installed, b: Installed): number {
   return (
-    text(a.name.toLowerCase(), b.name.toLowerCase()) || text(a.name, b.name) || text(a.id, b.id)
+    compareText(a.name.toLowerCase(), b.name.toLowerCase()) ||
+    compareText(a.name, b.name) ||
+    compareText(a.id, b.id)
   );
 }
 

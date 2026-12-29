@@ -1,6 +1,6 @@
 import type { HostCommit, HostSnapshot } from '../../../shell/settings/model/types';
 import type { HostDocumentClient } from '../../../shell/settings/hostDocument';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The host's settings service as far as the layout document goes, kept in memory, for the tests of the window's layout and for the probes that draw the host's own tables with the person's choices. It decides a commit as the host's guard does
 // (`internal/settings/layout.go`): a JSON object of version 1 whose revision is the stored one plus one and that is at most 256 KiB, and a refusal reaches the window as a rejected commit with no code, as it does there. Every window is a
@@ -60,9 +60,7 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
 
   const say = (categories: readonly string[]): void => {
     queueMicrotask(() => {
-      for (const listener of [...listeners]) {
-        listener(categories);
-      }
+      tellAll(listeners, categories);
     });
   };
 

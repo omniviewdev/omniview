@@ -1,5 +1,5 @@
 import type { OrganizationState, SaidHome, SaidPage } from '../../../shell/organization/types';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 import type { OrganizationStore, OrganizationApi } from '../../../shell/organization/contracts';
 
 const ASKED: OrganizationState = { phase: 'asked' };
@@ -37,9 +37,7 @@ export function createOrganization(api: OrganizationApi): OrganizationStore {
 
   const publish = (next: OrganizationState): void => {
     state = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const drop = (from: number): void => {

@@ -31,7 +31,7 @@ import type {
 import { marksOf } from './marks';
 import { titleOf } from './title';
 import { createHeldOutput } from './heldOutput';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // A terminal of the host as a feed, over the terminal channel (docs/ui-next/terminal-channel-protocol.md; `channel.ts` is the contract with the one place that holds the capabilities and the streams). It is the one place the
 // rules of a terminal's wire live, framework-free and without xterm:
@@ -864,9 +864,7 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   const finished = (): boolean => status.state === 'ended' || status.state === 'failed';
 
   const tell = () => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** Wakes the listeners once, until the reader has read. */

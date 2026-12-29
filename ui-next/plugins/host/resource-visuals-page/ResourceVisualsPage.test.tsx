@@ -1,4 +1,4 @@
-import { PATIENCE_MS } from '../within';
+import { PATIENCE_MS } from '../../../shell/within';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

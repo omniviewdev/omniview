@@ -2,6 +2,7 @@ import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { isPlainObject } from '../core/tabs/json';
 import { HOST_SCOPE, type HostCommit, type HostSnapshot, type SettingsClient } from './model/types';
 import { runtimeClient } from './runtime';
+import { tellPresent } from '../../listen';
 
 // The window's client of ONE document that a host settings category keeps as a text setting (`internal/settings/layout.go` is the model: a JSON object with a `version` and a `revision`, and a commit guard that accepts only the next revision).
 // It knows no member of the document but its `revision`: what the document holds is the caller's. The read is the host's snapshot (`SettingsService.GetSnapshot`), the write a commit of the whole text (`Commit`), and the window follows
@@ -119,11 +120,7 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
     }
 
     current = next;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   /**

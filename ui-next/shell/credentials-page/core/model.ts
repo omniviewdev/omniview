@@ -38,6 +38,7 @@ import {
   UNREADABLE_LABEL,
   USED_LEASE,
 } from './words';
+import { compareText } from '../../core/values';
 
 // What the page draws, from what it holds: the store's state as a panel, and every credential of every credential-capable plugin as a row, with the connections that use it. Pure: the rows are a function of the facts and the window's connection
 // names, so a test builds each of them as plain data. Filtering and sorting are the list's (the host's list page), not this file's.
@@ -71,8 +72,6 @@ export function panelOf(status: StoreStatus): StorePanel | undefined {
     resettable: offersReset(status),
   };
 }
-
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A connection that uses a credential by a slot: the window's name and state for it, or a word that says the window does not list it (never the key). */
 function bindingUse(
@@ -112,10 +111,10 @@ function bindingUse(
 
 /** By name as plain text (a machine's locale moves no row), then slot, then key. */
 const byUse = (a: UsedBy, b: UsedBy): number =>
-  raw(a.name.toLowerCase(), b.name.toLowerCase()) ||
-  raw(a.name, b.name) ||
-  raw(a.slot, b.slot) ||
-  raw(a.connection, b.connection);
+  compareText(a.name.toLowerCase(), b.name.toLowerCase()) ||
+  compareText(a.name, b.name) ||
+  compareText(a.slot, b.slot) ||
+  compareText(a.connection, b.connection);
 
 function usesOf(
   plugin: PluginFacts,
@@ -178,10 +177,10 @@ const NO_CHAIN: Chain = { find: () => 'unread', readers: () => NONE };
 
 /** By label as plain text, then the input it reads through, then key. */
 const byReader = (a: ReadBy, b: ReadBy): number =>
-  raw(a.label.toLowerCase(), b.label.toLowerCase()) ||
-  raw(a.label, b.label) ||
-  raw(a.input, b.input) ||
-  raw(a.key, b.key);
+  compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+  compareText(a.label, b.label) ||
+  compareText(a.input, b.input) ||
+  compareText(a.key, b.key);
 
 /** The chain of every plugin's credentials: who reads whom. */
 export function chainOf(plugins: readonly PluginFacts[], words: Presentation = NO_WORDS): Chain {
@@ -553,11 +552,11 @@ function problemRow(plugin: PluginFacts, text: string): Row {
 
 /** By label as plain text (a machine's locale moves no row), then plugin, then id: the order the list opens in. */
 const byLabel = (a: Row, b: Row): number =>
-  raw(a.label.toLowerCase(), b.label.toLowerCase()) ||
-  raw(a.label, b.label) ||
-  raw(a.pluginName, b.pluginName) ||
-  raw(a.id, b.id) ||
-  raw(a.key, b.key);
+  compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+  compareText(a.label, b.label) ||
+  compareText(a.pluginName, b.pluginName) ||
+  compareText(a.id, b.id) ||
+  compareText(a.key, b.key);
 
 /** No credential is known to be deleted. */
 const NOT_GONE: ReadonlySet<string> = new Set<string>();

@@ -1,5 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import type { NamedResource, ReadResource } from '../../graph';
+import { compareText } from '../../values';
 
 /** A node of the canvas that is in view, and the resource the graph hub named for it. */
 export type GraphSignalSubject = {
@@ -62,7 +63,7 @@ function selection(
     return EMPTY;
   }
 
-  members.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  members.sort((a, b) => compareText(a.id, b.id));
   return { subjects: members, measures: selected };
 }
 

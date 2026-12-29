@@ -1,4 +1,5 @@
 import type { Json } from './types';
+import { compareText } from '../values';
 
 // Plain data: what a route, a reveal request and a page's saved state are made of. The model stores JSON-shaped data only, copies what it is given,
 // and freezes what it keeps, so a caller that holds on to a value can neither change a tab nor be surprised by one.
@@ -112,7 +113,7 @@ export function lenientJson(
           ])
         : Object.entries(value);
     const copy: Record<string, Json> = {};
-    for (const [key, item] of entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    for (const [key, item] of entries.sort(([a], [b]) => compareText(a, b))) {
       const made = FORBIDDEN.has(key) ? undefined : lenientJson(item, depth + 1, seen);
       if (made !== undefined) {
         copy[key] = made;

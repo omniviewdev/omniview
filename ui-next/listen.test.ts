@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { addListener as kit } from '../packages/kit/src/shared/listen';
-import { addListener as runtime } from '../packages/omniviewdev-runtime/src/listen';
-import { addListener as host } from './listen';
+import * as kit from '../packages/kit/src/shared/listen';
+import * as runtime from '../packages/omniviewdev-runtime/src/listen';
+import * as host from './listen';
 
-type Add = typeof host;
+type Add = typeof host.addListener;
 
 // The body every store wrote before, which each copy must behave like.
 const byHand: Add = (listeners, listener) => {
@@ -73,12 +73,42 @@ const scenarios = {
   },
 } satisfies Record<string, Parameters<typeof heard>[1]>;
 
-describe.each([
+const copies = [
   ['ui-next', host],
   ['kit', kit],
   ['runtime', runtime],
-])('addListener of %s', (_name, add) => {
-  it.each(Object.entries(scenarios))('%s', (_case, scenario) => {
-    expect(heard(add, scenario)).toEqual(heard(byHand, scenario));
+] as const;
+
+describe.each(copies.map(([name, copy]) => [name, copy.addListener] as const))(
+  'addListener of %s',
+  (_name, add) => {
+    it.each(Object.entries(scenarios))('%s', (_case, scenario) => {
+      expect(heard(add, scenario)).toEqual(heard(byHand, scenario));
+    });
+  },
+);
+
+describe.each(copies)('telling the listeners of %s', (_name, { tellAll, tellPresent }) => {
+  // The first listener removes the second and adds a third while they are told.
+  function told(tell: typeof tellAll): string[] {
+    const heard: string[] = [];
+    const listeners = new Set<(word: string) => void>();
+    const second = (word: string) => heard.push(`second ${word}`);
+    listeners.add((word) => {
+      heard.push(`first ${word}`);
+      listeners.delete(second);
+      listeners.add((late) => heard.push(`late ${late}`));
+    });
+    listeners.add(second);
+    tell(listeners, 'now');
+    return heard;
+  }
+
+  it('calls those held when it began, one that was removed meanwhile too', () => {
+    expect(told(tellAll)).toEqual(['first now', 'second now']);
+  });
+
+  it('leaves out one that was removed meanwhile where only the present are told', () => {
+    expect(told(tellPresent)).toEqual(['first now']);
   });
 });

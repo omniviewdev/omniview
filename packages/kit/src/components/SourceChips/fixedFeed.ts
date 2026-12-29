@@ -9,7 +9,7 @@ import type {
   LogFeedSource,
   LogFeedStats,
 } from '@omniviewdev/kit';
-import { addListener } from '../../shared/listen';
+import { addListener, tellAll } from '../../shared/listen';
 
 const WORDS = [
   'request handled',
@@ -45,9 +45,7 @@ export function fixedFeed(
   const listeners = new Set<() => void>();
   const set = (paused: boolean) => {
     status = { ...status, paused, state: paused ? 'paused' : 'streaming' };
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {

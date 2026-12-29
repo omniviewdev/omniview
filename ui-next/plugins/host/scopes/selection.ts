@@ -1,5 +1,6 @@
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
+import { compareText } from '../../../shell/core/values';
 
 // What a person chose of each scope dimension of each connection (SC1): one, several or every value. Framework-free, like the connection store: React reads it through `useSyncExternalStore`, and `get` answers the same
 // array, holding the same entries, until the choice it describes changes, so a hook that reads it neither draws again nor opens a source again for a change that was none.
@@ -45,18 +46,13 @@ export function valuesOf(ids: readonly unknown[], one: boolean): readonly string
     return Object.freeze(last === undefined ? [] : [last]);
   }
 
-  return Object.freeze([...new Set(valid)].sort(rawOrder).slice(0, MAX_VALUES));
+  return Object.freeze([...new Set(valid)].sort(compareText).slice(0, MAX_VALUES));
 }
 
 function validIn(ids: readonly unknown[]): string[] {
   return ids.filter(
     (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_VALUE_LENGTH,
   );
-}
-
-// Code units, not the locale: the order of what is stored must be the same in every window, for every person.
-function rawOrder(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export type ScopeSelectionStore = {
@@ -215,9 +211,7 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
         });
       }
 
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
 
       return true;
     },
@@ -225,7 +219,7 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
     serialise: () => ({
       version: SCOPES_VERSION,
       choices: [...held.entries()]
-        .sort(([a], [b]) => rawOrder(a, b))
+        .sort(([a], [b]) => compareText(a, b))
         .map(([, { plugin, connection, dimension, values }]) => ({
           plugin,
           connection,

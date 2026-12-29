@@ -11,6 +11,7 @@ import {
   type ChannelLink,
   type TerminalChannels,
 } from './channel';
+import { isRecord, errorMessage } from '../../core/values';
 
 // The one place that holds the capabilities of the terminals of this page and their streams (docs/ui-next/terminal-channel-protocol.md; the contract with the feed is `channel.ts`). A capability is what reaches a
 // terminal, so it never leaves this file: it is not exported, not handed to the feed, and not in any note, error or address. It is kept in memory and in the sessionStorage of this tab (id to capability), which a reload keeps and no other window
@@ -142,12 +143,6 @@ const consoleWarn = (message: string): void => {
   console.warn(message);
 };
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** What the host answers for a call that names a terminal this page holds no capability for: what a capability that opens nothing gets, in the same words, so that `isGone` knows it and the feed treats it alike. */
 class TerminalGone extends Error {
   readonly type: string;
@@ -230,7 +225,7 @@ function createCore(deps: ChannelDeps): Core {
       storage.write(JSON.stringify(Object.fromEntries(caps)));
     } catch (error) {
       warn(
-        `The terminal capabilities could not be saved (${scrub(messageOf(error))}), so the terminals of this tab cannot be found again after a reload.`,
+        `The terminal capabilities could not be saved (${scrub(errorMessage(error))}), so the terminals of this tab cannot be found again after a reload.`,
       );
     }
   };
@@ -258,7 +253,7 @@ function createCore(deps: ChannelDeps): Core {
   const clean = (error: unknown): Error => {
     const read = parseAppError(error);
     const safe = JSON.parse(scrub(JSON.stringify(read))) as Record<string, unknown>;
-    return Object.assign(new Error(scrub(messageOf(error))), safe);
+    return Object.assign(new Error(scrub(errorMessage(error))), safe);
   };
 
   const isGone = (error: unknown): boolean => parseAppError(error).type === SESSION_NOT_FOUND;

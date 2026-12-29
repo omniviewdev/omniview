@@ -6,7 +6,7 @@ import type {
   WirePlugin,
   WireSnapshot,
 } from './core/types';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // The development service in memory, for tests and probes: a host that holds plugins and their output, tells what changed in its events as the real one does, and answers the calls of the seam (`DevPluginsClient`) from what it holds. It keeps the behaviours the page
 // depends on: the output of a plugin is numbered from 1 and kept up to a capacity (the oldest lines roll off, and a read after a number the host no longer holds starts at the oldest it has), `Logs` returns at most `limit` lines after the one numbered `after` and says whether
@@ -171,9 +171,7 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
       }
     },
     say: (told) => {
-      for (const listener of [...changed]) {
-        listener(told);
-      }
+      tellAll(changed, told);
     },
     restart: (next) => {
       plugins = next;
@@ -206,18 +204,14 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
       return written;
     },
     emit: (entries) => {
-      for (const listener of [...log]) {
-        listener(entries);
-      }
+      tellAll(log, entries);
     },
     newSession: (id) => {
       outputs.set(id, []);
       counters.set(id, 0);
     },
     reconnect: () => {
-      for (const listener of [...reconnects]) {
-        listener();
-      }
+      tellAll(reconnects);
     },
     listening: () => ({ changed: changed.size, log: log.size, reconnect: reconnects.size }),
     hold: (name) => {

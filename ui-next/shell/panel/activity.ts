@@ -8,7 +8,7 @@ import type {
 } from '@omniviewdev/runtime/ui/v2';
 import type { RunAnswer } from '../activity/run/types';
 import type { Subject } from './subject';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // What the Problems and Operations tools read of the host's activity service (`backend/pkg/activity`, observed in the window by the runtime's `ActivityProvider`): its records, the two calls the tools make (cancel a task, mark a
 // record read) and how a record's source names the thing a row is about. The records are the runtime's `ActivityRecord`, read structurally (only the members the tools use), without a runtime client in the shell.
@@ -340,9 +340,7 @@ export function createActivityFeed(
 
       records = next;
       failure = unavailable;
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
   };
 }

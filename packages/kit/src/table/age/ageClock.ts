@@ -8,6 +8,8 @@
  * store leaves.
  */
 
+import { tellAll } from '../../shared/listen';
+
 /** What a formatter says about a date at one instant. */
 export type AgeLabel = {
   readonly text: string;
@@ -202,9 +204,7 @@ export function createAgeClock(options: AgeClockOptions = {}): AgeClock {
         }
 
         text = label.text;
-        for (const listener of [...listeners]) {
-          listener();
-        }
+        tellAll(listeners);
       },
       subscribe(listener) {
         listeners.add(listener);

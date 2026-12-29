@@ -73,7 +73,7 @@ import { createShellList, type ShellList } from '../panel/terminal/profiles';
 import type { HostSnapshot } from '../settings/model/types';
 import { loadSession, windowStorage, type WindowState } from '../session';
 import { createHost, FRAME, fromBase64, KNOWN, toBase64, URLS } from './terminal-host.mjs';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
@@ -474,9 +474,7 @@ class FixtureSocket implements ChannelSocket {
   }
 
   private emit(type: 'open' | 'message' | 'close' | 'error', event: Event): void {
-    for (const listener of [...this.handlers[type]]) {
-      listener(event);
-    }
+    tellAll(this.handlers[type], event);
   }
 
   private drain(): void {
@@ -1492,9 +1490,7 @@ function probePreferences(): PreferencesSource {
     set: (next) => {
       prefs.values = { ...prefs.values, ...next };
       prefs.events += 1;
-      for (const listener of [...heard]) {
-        listener();
-      }
+      tellAll(heard);
     },
   };
   (window as unknown as { __prefs: ProbePrefs }).__prefs = prefs;

@@ -2,7 +2,7 @@ import { draftHold } from '../core/drafts';
 import type { SignIn, TestResult } from './types';
 import { holdsUser, type Asked } from './model';
 import type { Refused } from './parts/refusal';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 // What a person has open and has typed, above the layout: it stays while the page is not drawn (another tab is on screen), for as long as the window lives. A typed secret is held here and nowhere else, and is dropped with its draft.
 
@@ -178,9 +178,7 @@ export function createPageStore(): PageStore {
   const set: PageStore['set'] = (next) => {
     state = { ...state, ...next(state) };
     hold();
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {

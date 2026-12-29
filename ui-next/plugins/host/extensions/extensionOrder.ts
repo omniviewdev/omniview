@@ -1,4 +1,5 @@
 import { OFFER_ORDER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
+import { compareText } from '../../../shell/core/values';
 
 // The order of what contributors offer at one place, and what a person did to it. The authority counts every cap in this order (`extensionAuthority.ts`: what a placement lists, what a demand may begin, what the catalogue says of a crowd), so that none of them can disagree about
 // which offer comes first.
@@ -20,7 +21,7 @@ export const hintOf = (offer: ExtensionOffer): number => offer.order ?? OFFER_OR
 
 /** The host's order of offers: ascending by their hint, and by qualified ID in UTF-16 units where hints are equal, as the default `sort()` does. Never by label, locale, install order or completion time. */
 export const hostOrder = (a: Ranked, b: Ranked): number =>
-  a.hint - b.hint || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  a.hint - b.hint || compareText(a.id, b.id);
 
 /** What a person arranged, as the authority holds it. An arrangement that orders and hides nothing is none. */
 export function arranged(next: Arrangement | undefined): Arranged | undefined {

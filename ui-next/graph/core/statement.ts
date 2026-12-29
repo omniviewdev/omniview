@@ -3,7 +3,7 @@ import type { GraphDiagnostic, GraphStatementResult } from '@omniviewdev/runtime
 import { inWhole, markersOf, type Within } from './diagnostic';
 import { ENVELOPE_VERSION, readEnvelope, type Envelope } from '@omniviewdev/runtime/api';
 import type { Problem } from './problem';
-import { isRecord } from './wire';
+import { isRecord } from '../../shell/core/values';
 
 // What the Query view knows of a statement it ran: what it sent, and what came of it. The states are told apart so that none is drawn as another: a statement that was refused with a place in it, one the host would not run here (denied), one that
 // failed, one that was cancelled, a time before the history starts, an answer the page cannot read (an envelope of a version it does not know, or one that is not what the seam says), and an answer that was read, which may be cut, partial or empty.

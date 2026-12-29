@@ -19,7 +19,7 @@ import {
   type SettingsClient,
   type SettingsScope,
 } from './types';
-import { addListener } from '../../../listen';
+import { addListener, tellPresent } from '../../../listen';
 
 export type { PluginPage, PluginInventory } from './pluginPages';
 
@@ -140,11 +140,7 @@ function createScopeSession(
   const sayListeners = new Set<() => void>();
 
   const emit = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const setState = (next: SessionState): void => {
@@ -161,11 +157,7 @@ function createScopeSession(
     }
 
     notes = Object.keys(next).length === 0 ? NONE : Object.freeze({ ...next });
-    for (const listener of [...noteListeners]) {
-      if (noteListeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(noteListeners);
   };
 
   const announce = (text: string): void => {
@@ -174,11 +166,7 @@ function createScopeSession(
     }
 
     said = Object.freeze({ text, serial: said.serial + 1 });
-    for (const listener of [...sayListeners]) {
-      if (sayListeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(sayListeners);
   };
 
   const waiting = (): readonly string[] => [...new Set([...hostWaiting, ...unapplied])];

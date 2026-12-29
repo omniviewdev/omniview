@@ -5,6 +5,7 @@ import type { RevocationFacts } from './core/revocations';
 import type { BindingFacts, CredentialFacts, CredentialsClient, StoreStatus } from './core/types';
 import { TARGET_MISMATCH } from './core/words';
 import { COALESCE_MS, type ConnectionSource, type Schedule } from './store';
+import { tellAll } from '../../listen';
 
 // The count on the page's entry of the rail, made for the WINDOW and not for the page: the rail is on screen when the page is not, and the page's own store keeps to its rule of reading nothing while it is off the screen. So the badge keeps no page store alive. It
 // listens to the host's credential events and, a moment after the last of a burst (and at the latest `MAX_WAIT_MS` after its first, so that events that keep coming never starve it), reads the status (never a prompt) and, when the store is usable, the host's credentials in ONE call, the journal of the leases that are revoked and the bindings of the plugins (the page lists a binding whose credential is gone and a damaged record of bindings as rows that need a person, so the count does). A store
@@ -47,9 +48,7 @@ export function createRailBadge({
   let again = false;
 
   const tell = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const recount = (): void => {

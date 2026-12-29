@@ -18,6 +18,7 @@ import {
   type TabsState,
   type ViewWords,
 } from './types';
+import { errorMessage } from '../values';
 
 // The saved session (ch16 S32, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than
 // discarded: a damaged tab is dropped alone and the rest of the session is kept. The old app has 36 stores that were never versioned; this is not the 37th.
@@ -88,7 +89,7 @@ export function migrate(raw: unknown, options: MigrateOptions = {}): MigrateResu
       return {
         ok: false,
         reason: 'unreadable',
-        detail: `the migration from version ${version} failed: ${error instanceof Error ? error.message : String(error)}`,
+        detail: `the migration from version ${version} failed: ${errorMessage(error)}`,
       };
     }
 

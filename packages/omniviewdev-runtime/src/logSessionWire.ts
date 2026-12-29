@@ -13,6 +13,7 @@ import type {
   LogSourceFilter,
   LogSourceSelection,
 } from './logSessionTypes';
+import { isRecord } from './values';
 
 /** The labels of a source that has none: one frozen object, so that a change attempted anywhere fails at once and cannot hand the next source labels. */
 export const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
@@ -29,11 +30,6 @@ export const LEVELS: ReadonlyArray<LogLineLevel | undefined> = [
 ];
 /** Where a line's number says it comes from: unspecified and the source's current instance are `current`; a number a newer plugin sends is read as `current` too. */
 export const ORIGINS: readonly LogLineOrigin[] = ['current', 'current', 'previous', 'system'];
-
-/** A JSON object: what is neither null nor an array. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** A string that says something: what is empty, or no string, is none. */
 const text = (value: unknown): string | undefined =>

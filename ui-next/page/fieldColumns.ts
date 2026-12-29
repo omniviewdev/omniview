@@ -8,6 +8,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
 import { MAX_ID } from './columnLayout';
 import { allowedKeyMode } from './FilterListToolbar';
+import { compareText } from '../shell/core/values';
 
 // The columns a list's keyed fields offer (a `ListFilterField` of kind `keyed`: the keys a row holds, a reader for the value of one key, and the owner's policy for a
 // key). One column for each key the person chooses, named `<field>:<key>` in their layout and drawn from the field's own reader: the owner has said which keys exist
@@ -197,7 +198,7 @@ export function namedFieldColumns<TRow>(
 
 /** Natural order, so that `zone-2` comes before `zone-10`, with the code units to settle what the collator calls equal. */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const naturally = (a: string, b: string) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+const naturally = (a: string, b: string) => collator.compare(a, b) || compareText(a, b);
 
 /**
  * The columns the rows could offer: the keys they hold in each keyed field, minus the keys the owner hides, the columns `taken` (the ones the table has) and the keys too long

@@ -1,5 +1,6 @@
 import type { Cell } from '@omniviewdev/kit';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { isRecord } from '../shell/core/values';
 
 // How a detail page treats the LENGTH of what a plugin sends. Real data is longer than any limit (a scheduler's message, an image reference, a list of peers), and a plugin that is refused for it draws a dash for a value that was fine. The page does not refuse
 // a length: it cuts the text to the limit of its member and ends it with a mark that says it was cut. The cell contract's limits are unchanged and `admitCell` still refuses a cell that is longer (for a surface that does not clip); this step runs before it,
@@ -60,9 +61,6 @@ export function clipText(text: string, limit: number, tail = 0): string {
 }
 
 type Members = Readonly<Record<string, unknown>>;
-
-export const isRecord = (value: unknown): value is Members =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The texts of each kind that have a limit, with the limit. Every other member of a kind is a shape, not a length. */
 const TEXTS: Readonly<Record<string, ReadonlyArray<readonly [member: string, limit: number]>>> =

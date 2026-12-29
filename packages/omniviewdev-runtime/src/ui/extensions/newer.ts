@@ -17,11 +17,10 @@ import {
   type ReadExtensionManifest,
   type Unit,
 } from './wire.js';
+import { isRecord } from '../../values';
 
 type Obj = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Obj =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const join = (before: string, after: string): string =>
   after === '' || after.startsWith('[') ? `${before}${after}` : `${before}.${after}`;
 /** A member's name is the plugin's own text: a place shows one that is a plain id, and else the member's position. */
@@ -32,7 +31,7 @@ const nameAt = (name: string, position: number): string =>
 function misfit(value: unknown, shape: Shape): string | undefined {
   switch (shape.kind) {
     case 'object': {
-      if (!isObject(value)) return '';
+      if (!isRecord(value)) return '';
       for (const [position, [key, held]] of Object.entries(value).entries()) {
         const inner = Object.hasOwn(shape.members, key) ? misfit(held, shape.members[key]!) : '';
         if (inner !== undefined) return join(nameAt(key, position), inner);
@@ -40,7 +39,7 @@ function misfit(value: unknown, shape: Shape): string | undefined {
       return undefined;
     }
     case 'map':
-      return isObject(value) &&
+      return isRecord(value) &&
         Object.keys(value).length <= shape.max &&
         Object.entries(value).every(
           ([key, held]) => key.length <= shape.key && misfit(held, shape.of) === undefined,
@@ -99,9 +98,9 @@ function disguisedName(value: unknown): boolean {
 function disguisedTest(bindings: unknown): boolean {
   if (!Array.isArray(bindings)) return false;
   const objects = (list: unknown): readonly Obj[] =>
-    Array.isArray(list) ? list.filter(isObject) : [];
+    Array.isArray(list) ? list.filter(isRecord) : [];
   return bindings
-    .filter(isObject)
+    .filter(isRecord)
     .flatMap((binding) => objects(binding.when))
     .flatMap((test) => [
       test.label,
@@ -232,7 +231,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   }
 
   const value = parseManifestJson(json);
-  if (!isObject(value) || disguisedName(value) || disguisedTest(value.bindings)) throw refusal;
+  if (!isRecord(value) || disguisedName(value) || disguisedTest(value.bindings)) throw refusal;
   const tell = (place: string, reason: string): void => {
     unread.push(place);
     reasons.push(reason);
@@ -256,12 +255,12 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   } as Record<Member, readonly unknown[]>;
   const listed = (member: Member): readonly unknown[] =>
     Array.isArray(lists[member]) ? lists[member] : [];
-  const offerOf = (binding: unknown): unknown => (isObject(binding) ? binding.offer : undefined);
+  const offerOf = (binding: unknown): unknown => (isRecord(binding) ? binding.offer : undefined);
   // One id twice refuses the manifest, whether this version reads both or not.
   const written = (member: 'points' | 'offers'): ReadonlySet<unknown> => {
     const ids = new Set<unknown>();
     for (const item of listed(member)) {
-      const id = isObject(item) ? item.id : undefined;
+      const id = isRecord(item) ? item.id : undefined;
       if (isExtensionIdSegment(id) && ids.has(id)) throw refusal;
       ids.add(id);
     }
@@ -272,9 +271,9 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   const offerIds = written('offers');
   for (const item of listed('offers')) {
     if (
-      isObject(item) &&
+      isRecord(item) &&
       item.kind === 'item' &&
-      isObject(item.action) &&
+      isRecord(item.action) &&
       item.action.kind === 'command' &&
       offerIds.has(`${String(item.id)}Command`)
     )
@@ -289,7 +288,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
     positions.set(binding, position);
   }
   const placeOf = (member: Member, item: unknown): string => {
-    const id = isObject(item) ? item[member === 'bindings' ? 'offer' : 'id'] : undefined;
+    const id = isRecord(item) ? item[member === 'bindings' ? 'offer' : 'id'] : undefined;
     if (!isExtensionIdSegment(id)) return `${member}[${lists[member].indexOf(item)}]`;
     return member === 'bindings'
       ? `offers.${id}.targets[${positions.get(item)!}]`
@@ -304,7 +303,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
     out.add(item);
     const place = placeOf(member, item);
     if (member === 'offers') {
-      lost.add(isObject(item) ? item.id : undefined);
+      lost.add(isRecord(item) ? item.id : undefined);
       // An offer whose every binding was left out is told of by them.
       if (path === '' && told.has(place)) return;
     } else if (member === 'bindings') {
@@ -367,7 +366,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   const kept = new Set(manifest.points.map((point) => point.id));
   const points = new Set<string>();
   for (const point of listed('points')) {
-    if (isObject(point) && isExtensionIdSegment(point.id) && !kept.has(point.id))
+    if (isRecord(point) && isExtensionIdSegment(point.id) && !kept.has(point.id))
       points.add(`${installedId}/${point.id}`);
   }
   return { manifest: value as unknown as ExtensionManifest, unread, left, points, rules };
