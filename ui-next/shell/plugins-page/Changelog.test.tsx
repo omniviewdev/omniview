@@ -63,11 +63,13 @@ describe('Changelog', () => {
     show(
       sent([
         change('x', { area: 'lists' }),
+        change('y', { area: undefined }),
         ...Array.from({ length: 6 }, (_, index) => change(`h${index}`)),
       ]),
     );
     expect(card(/^Helm/).getAllByRole('listitem')).toHaveLength(6);
     expect(card(/^Lists/).getAllByRole('listitem')).toHaveLength(1);
+    expect(card(/^Other/).getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('says so where nothing can be noticed, and why there is a release', () => {

@@ -185,6 +185,7 @@ describe('pluginRelease', () => {
       sent({ schema: 'omniview.release/v2' }),
       sent({ changes: [{ id: 'a' }] }),
       sent({ changes: {} }),
+      sent({ handwritten: true, changes: [] }),
       ...[
         { platforms: ['Linux'] },
         { platforms: [] },
@@ -198,6 +199,8 @@ describe('pluginRelease', () => {
         { breaking: 'true' },
         { severity: 'terrible' },
         { when: 'soon' },
+        { action: ['Rebuild'] },
+        { text: 7 },
       ].map((odd) => sent({ changes: [{ id: 'a', kind: 'new', title: 'A', ...odd }] })),
       sent({ maintenance: { changes: 1, dependencies: [{ name: 'a', to: '2' }] } }),
       sent({

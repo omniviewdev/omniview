@@ -164,9 +164,12 @@ export function releasesOf(answer: string): readonly Release[] {
 /** Above these a release is more than a page can draw at once, or than anybody means: its Markdown is lighter. */
 const MOST = { changes: 300, libraries: 300, amount: 1e12 };
 
+const WORDS = ['area', 'text', 'action', 'instead', 'since', 'fixes', 'replaces', 'removes'];
+
 /** Whether nothing of a change is lost on the way: a word that this Omniview does not know would hide it, or say something else of it. */
 const isKnown = (wire: Wire): boolean =>
   oneOf(KINDS, wire.kind) !== undefined &&
+  WORDS.every((key) => wire[key] === undefined || typeof wire[key] === 'string') &&
   (wire.breaking === undefined || typeof wire.breaking === 'boolean') &&
   (wire.when === undefined || oneOf(WHEN, wire.when) !== undefined) &&
   (wire.severity === undefined || oneOf(SEVERITIES, wire.severity) !== undefined) &&
@@ -192,6 +195,8 @@ export function pluginRelease(answer: string | undefined, version: string): Rele
     // A candidate carries the document of its release.
     return release !== undefined &&
       release.partial !== true &&
+      // A person wrote its notes, and an older command sent it without them.
+      wire.handwritten !== true &&
       [version, version.split('-')[0]].includes(release.version) &&
       list(wire.changes).every(isKnown) &&
       release.changes.length <= MOST.changes &&

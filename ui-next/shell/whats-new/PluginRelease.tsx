@@ -57,7 +57,7 @@ export function PluginRelease({
             groups.map(([id, inside]) => (
               <SectionCard
                 key={id}
-                title={areas[id]?.label ?? id}
+                title={(areas[id]?.label ?? id) || 'Other'}
                 level={4}
                 count={inside.length}
                 mark={{ icon: iconOf(areas[id]?.icon) }}
