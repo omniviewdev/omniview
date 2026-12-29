@@ -77,10 +77,12 @@ describe('the overlap of contexts', () => {
 
 describe('the defaults', () => {
   it('are canonical chords of known contexts, and every one is inside the list the SDK reserves for the host', () => {
+    // Those two are left to an editor and a terminal, and so the SDK leaves them free too.
+    const free = new Set(['host.tab.back', 'host.tab.forward']);
     for (const row of DEFAULT_ROWS) {
       expect(parseChord(row.chord), `${row.command} ${row.chord}`).toBeDefined();
       expect(CONTEXTS, row.command).toContain(row.context);
-      expect(isHostChord(row.chord), `${row.command} ${row.chord}`).toBe(true);
+      expect(isHostChord(row.chord), `${row.command} ${row.chord}`).toBe(!free.has(row.command));
     }
   });
 

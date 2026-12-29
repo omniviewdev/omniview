@@ -219,6 +219,8 @@ export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
       'host.tab.next',
       'host.tab.previous',
       'host.tab.last',
+      'host.tab.back',
+      'host.tab.forward',
       ...JUMPS,
     ],
     () => TABS,
@@ -309,9 +311,13 @@ const PLATFORMS: readonly Platform[] = ['mac', 'other'];
 const EVERYWHERE: readonly Context[] = ['global', 'tabs', 'palette'];
 /**
  * Whether a chord bound to the application is the application's in a code editor too. It is one that types nothing and edits nothing there: Command (Control where that is the platform's), Control with Alt, or a chord the host
- * reserves with a modifier. A Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
+ * reserves with a modifier. Command with a bracket indents, a Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
  */
 function leavesEditors(chord: string, platform: Platform): boolean {
+  if (chord === 'Mod+[' || chord === 'Mod+]') {
+    return false;
+  }
+
   const parts = new Set(chord.split('+').slice(0, -1));
   if (
     parts.has('Mod') ||

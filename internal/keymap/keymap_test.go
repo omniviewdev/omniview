@@ -308,7 +308,7 @@ func TestACheckRefusesAMenuAcceleratorThatAnotherCommandHas(t *testing.T) {
 // pendingSDKReservation lists the chords of the schemes that the SDK's reserved list (plugin-sdk/pkg/action/chord.go, reservedHostChord) does not hold yet: a plugin could suggest
 // them and take a scheme's key. They are for the SDK to add; the test makes a new unreserved chord a decision, not an accident.
 func pendingSDKReservation() []string {
-	return []string{"Alt+ArrowLeft", "Alt+ArrowRight", "Control+Alt+S", "Control+ArrowLeft", "Control+ArrowRight", "Control+PageDown", "Control+PageUp", "Mod+Shift+A", "Mod+Shift+F12", "Mod+Shift+P", "Mod+T"}
+	return []string{"Alt+ArrowLeft", "Alt+ArrowRight", "Control+Alt+S", "Control+ArrowLeft", "Control+ArrowRight", "Control+PageDown", "Control+PageUp", "Mod+Shift+A", "Mod+Shift+F12", "Mod+Shift+P", "Mod+T", "Mod+[", "Mod+]"}
 }
 
 func TestEverySchemeChordIsReservedBySDK(t *testing.T) {

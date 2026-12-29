@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { areaWorld, boot, stackPage, type Harness } from '../core/tabs/testing';
+import { areaWorld, boot, cloudPage, stackPage, type Harness } from '../core/tabs/testing';
 import { askBodyFocus, pendingBodyFocus } from '../panel/bodyFocus';
 import { staticPanel } from '../panel/testing';
 import { Shell } from '../Shell';
@@ -346,5 +346,47 @@ describe('the keyboard, when it is in a shell of the bottom panel', () => {
     await act(async () => Promise.resolve());
     expect(h.active()).toBe(ids[1]);
     expect(shell).toHaveFocus();
+  });
+});
+
+describe('Back and Forward', () => {
+  const walked = (platform: string) => {
+    const world = mount(platform);
+    act(() => {
+      world.h.store.navigate(world.ids[0], cloudPage('six'));
+    });
+    return { ...world, at: () => world.h.state().tabs[world.ids[0]]?.history.index };
+  };
+
+  it('are Command [ and Command ] on a Mac, and nothing with nowhere to go', () => {
+    const { at } = walked('MacIntel');
+
+    expect(press({ code: 'BracketLeft', key: '[', metaKey: true })).toBe(false);
+    expect(at()).toBe(0);
+    press({ code: 'BracketLeft', key: '[', metaKey: true });
+    expect(at()).toBe(0);
+    press({ code: 'BracketRight', key: ']', metaKey: true });
+    expect(at()).toBe(1);
+  });
+
+  it.each(['monaco-editor', 'xterm'])(
+    'leave the keys to an editor and a terminal that has the focus (%s)',
+    (name) => {
+      const { at } = walked('MacIntel');
+      const widget = document.createElement('div');
+      widget.className = name;
+      document.body.append(widget);
+
+      expect(press({ code: 'BracketLeft', key: '[', metaKey: true }, widget)).toBe(true);
+      expect(at()).toBe(1);
+      widget.remove();
+    },
+  );
+
+  it('are no keys elsewhere: Control [ is Escape in a terminal', () => {
+    const { at } = walked('Win32');
+
+    press({ code: 'BracketLeft', key: '[', ctrlKey: true });
+    expect(at()).toBe(1);
   });
 });

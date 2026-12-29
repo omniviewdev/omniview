@@ -1564,6 +1564,9 @@ func Run(cfg Config) {
 	if !serverMode { //nolint:nestif // the desktop-only wiring stands in one block
 		visibility.Watch(mainWindow)
 		app.Window.OnCreate(visibility.Watch)
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			application.InvokeAsync(window.WatchSwipes)
+		})
 		// WKWebView and WebView2 report the end of their webview process (window event, Wails log), and WebKitGTK's own signal does
 		// (WatchWindow). On Linux a page that misses three heartbeats in a row is told besides, for one that hangs (plans/05 section 2.4).
 		crashFlow.SetNotifier(func(n crashsend.Notice) {

@@ -32,6 +32,8 @@ describe('why a command cannot run', () => {
       reopen: 'There are no recently closed tabs',
       next: 'There is no other tab.',
       previous: 'There is no other tab.',
+      back: 'There is no earlier page in this tab',
+      forward: 'There is no later page in this tab',
     });
   });
 

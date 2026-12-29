@@ -21,6 +21,8 @@
     "host.tab.next": "Next tab",
     "host.tab.previous": "Previous tab",
     "host.tab.last": "Go to last tab",
+    "host.tab.back": "Back",
+    "host.tab.forward": "Forward",
     "host.tab.jump.1": "Go to tab 1",
     "host.tab.jump.2": "Go to tab 2",
     "host.tab.jump.3": "Go to tab 3",
@@ -87,6 +89,8 @@
     { "command": "host.tab.previous", "context": "tabs", "chord": "Control+Shift+Tab", "menu": { "windows": "text" } },
     { "command": "host.tab.previous", "context": "tabs", "chord": "Mod+Shift+[", "platform": "mac", "menu": { "mac": "accelerator" } },
     { "command": "host.tab.previous", "context": "tabs", "chord": "Control+Alt+ArrowLeft", "alternate": true },
+    { "command": "host.tab.back", "context": "tabs", "chord": "Mod+[", "platform": "mac" },
+    { "command": "host.tab.forward", "context": "tabs", "chord": "Mod+]", "platform": "mac" },
 
     { "command": "host.panel.toggle", "context": "global", "chord": "Mod+J", "menu": { "mac": "accelerator", "windows": "text" } },
     { "command": "host.panel.toggle", "context": "global", "chord": "Control+Alt+J", "alternate": true },

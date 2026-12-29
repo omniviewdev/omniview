@@ -28,6 +28,7 @@ const (
 
 func init() {
 	application.RegisterEvent[string](EventCommand)
+	application.RegisterEvent[History](EventHistory)
 	application.RegisterEvent[application.Void](EventTerminalCreate)
 	application.RegisterEvent[application.Void](EventBottomDrawerMinimize)
 	application.RegisterEvent[application.Void](EventZoomIn)
@@ -421,6 +422,12 @@ func SetupAppMenu(
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		application.InvokeAsync(followFullScreen)
 	})
+	history := newHistories()
+	showHistory := func() { history.show(follow, frontName(app)) }
+	if runtime.GOOS == darwin {
+		showHistory()
+		followHistory(app, mainWindow, history, showHistory)
+	}
 	keepPageFocus(mainWindow)
 	app.Window.OnCreate(keepPageFocus)
 	own := newOwnMenus(build, keymap.NewSelection(selection))
@@ -437,6 +444,9 @@ func SetupAppMenu(
 				menu, follow = build(keys)
 				app.Menu.Set(menu)
 				followFullScreen()
+				if runtime.GOOS == darwin {
+					showHistory()
+				}
 			case result.changed:
 				refreshWindows(app, menu, result.dropped)
 			}
@@ -512,6 +522,7 @@ func buildAppMenu(
 	}
 
 	addViewMenu(menu, bus, focusedWindow, options.Reload, follow)
+	addCommands(menu.AddSubmenu("Go"), goCommands(), bus, runtime.GOOS, follow)
 	if options.ReportProblem != nil {
 		addHelpMenu(menu, options.ReportProblem)
 	}

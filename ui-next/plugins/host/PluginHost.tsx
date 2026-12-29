@@ -570,6 +570,8 @@ import { createSlotSwitch } from './extensions/slotSwitch';
 import { type SlotSwitch } from '../../shell/slotSwitch';
 import { useSlotsChord } from './extensions/useSlotsChord';
 
+/** What a window tells the app of where the tab on screen can go: `backend/menus/history.go`. */
+const HISTORY_EVENT = 'window/history';
 const FirstStart = lazy(async () =>
   import('./pages/FirstStart').catch(() => ({
     default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback,
@@ -6713,6 +6715,27 @@ export function PluginHost({
       });
     }
   }, [unsavedTextSize, host]);
+  // The menu bar dims Back and Forward by what the window in front says of itself (`backend/menus/history.go`).
+  useEffect(() => {
+    if (windows === undefined) {
+      return undefined;
+    }
+
+    let told: string | undefined;
+    const tell = () => {
+      const history = { back: tabs.canBack(), forward: tabs.canForward() };
+      const now = JSON.stringify(history);
+      if (now !== told) {
+        told = now;
+        windows.emit(HISTORY_EVENT, history).catch((error: unknown) => {
+          console.warn('[window] the menu was not told where this window can go', error);
+        });
+      }
+    };
+
+    tell();
+    return tabs.subscribe(tell);
+  }, [windows, tabs]);
   // A native menu's command bypasses keyboard routing. The host sends it to the window it was chosen in alone, which may not say it has the focus: the menu bar can hold it. Nothing runs behind a workspace modal. The zoom items are `TextZoom`'s.
   useEffect(
     () =>

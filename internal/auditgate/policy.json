@@ -663,6 +663,7 @@
     {"match": "exact", "name": "appearance/changed", "decision": "allow", "reason": "appearance invalidation; carries only a revision number"},
     {"match": "exact", "name": "settings/state", "decision": "allow", "reason": "settings window visibility"},
     {"match": "exact", "name": "report/launch", "decision": "deny", "reason": "the launch request of the native Report a problem window: its category, plugin and crash report id"},
+    {"match": "exact", "name": "window/history", "decision": "deny", "reason": "a window tells its own app whether Back and Forward of the menu bar can go"},
     {"match": "exact", "name": "windows/changed", "decision": "allow", "reason": "window list refresh"},
     {"match": "exact", "name": "windows/closed", "decision": "allow", "reason": "window list refresh"},
     {"match": "exact", "name": "metric/observation", "decision": "allow", "reason": "metric observation snapshots; delivered to every connected client, with the opener's client_token and error text"},
