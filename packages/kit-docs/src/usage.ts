@@ -4,7 +4,10 @@
  * the names of parts, of props and of attributes become links and code. Pure: no DOM.
  */
 
-export type Related = { part: string; /** Why to go there, from the sentence that named it. */ note?: string };
+export type Related = {
+  part: string;
+  /** Why to go there, from the sentence that named it. */ note?: string;
+};
 
 export type Segment =
   | { kind: 'text'; text: string }
@@ -19,7 +22,17 @@ const MAX_RELATED = 6;
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Words that look like an identifier and are not one.
-const NOT_CODE = ['WebKit', 'vCPU', 'macOS', 'iOS', 'iPhone', 'JavaScript', 'TypeScript', 'GitHub', 'OpenAPI'];
+const NOT_CODE = [
+  'WebKit',
+  'vCPU',
+  'macOS',
+  'iOS',
+  'iPhone',
+  'JavaScript',
+  'TypeScript',
+  'GitHub',
+  'OpenAPI',
+];
 
 /** A name written in camel case twice or more (`DataTable`) is a part's; a single word (`Button`, `Link`) is also an English one. */
 const isCompound = (name: string) => /[a-z0-9][A-Z]/.test(name);
@@ -31,33 +44,50 @@ const splitSentences = (text: string) => text.split(/(?<=[.!?])\s+(?=[A-Z“"`])
 
 function alternation(parts: ReadonlySet<string>) {
   // The longest first, so that `DataTableColumn` is not read as `DataTable`.
-  return [...parts].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  return [...parts]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|');
 }
 
 /** The names a sentence sends the reader to: "Use X for…", and "…, or Y when…" after it. Nothing if it does not, or if it is about the part itself. */
-function referrals(sentence: string, parts: ReadonlySet<string>, self: string): Related[] | undefined {
+function referrals(
+  sentence: string,
+  parts: ReadonlySet<string>,
+  self: string,
+): Related[] | undefined {
   if (parts.size === 0) return;
-  const lead = new RegExp(`(?:^Use |,? (?:or|and) )(${alternation(parts)})\\b\\s+(?=(?:(?:instead|directly) )*(?:for|when|to|if)\\b)`, 'g');
+  const lead = new RegExp(
+    `(?:^Use |,? (?:or|and) )(${alternation(parts)})\\b\\s+(?=(?:(?:instead|directly) )*(?:for|when|to|if)\\b)`,
+    'g',
+  );
   const found = [...sentence.matchAll(lead)];
-  if (found.length === 0 || found[0]!.index !== 0 || found.some((match) => match[1] === self)) return;
+  if (found.length === 0 || found[0]!.index !== 0 || found.some((match) => match[1] === self))
+    return;
   return found.map((match, index): Related => {
     const start = match.index + match[0].length;
     const end = found[index + 1]?.index ?? sentence.length;
-    const note = sentence.slice(start, end).replace(/^(?:(?:instead|directly) )+/, '').replace(/[\s,;.]+$/, '');
+    const note = sentence
+      .slice(start, end)
+      .replace(/^(?:(?:instead|directly) )+/, '')
+      .replace(/[\s,;.]+$/, '');
     return { part: match[1]!, ...(note ? { note } : {}) };
   });
 }
 
 /** Cut a text into text, code and links to parts. `self` is the part the text is about: it is never a link. */
 export function tokenize(text: string, parts: ReadonlySet<string>, self: string): Segment[] {
-  const pattern = new RegExp([
-    '`([^`]+)`',
-    '(\\b[a-z][A-Za-z0-9]*=(?:"[^"]*"|\\{[^}]*\\}))',
-    ...(parts.size ? [`\\b(${alternation(parts)})\\b`] : []),
-    '(\\b[a-z]+(?:[A-Z][a-z0-9]*)+\\b)',
-    '(\\b(?:aria|data)(?:-[a-z0-9]+)+\\b)',
-    '(\\b(?:[A-Z][a-z0-9]+){2,}\\b)',
-  ].join('|'), 'g');
+  const pattern = new RegExp(
+    [
+      '`([^`]+)`',
+      '(\\b[a-z][A-Za-z0-9]*=(?:"[^"]*"|\\{[^}]*\\}))',
+      ...(parts.size ? [`\\b(${alternation(parts)})\\b`] : []),
+      '(\\b[a-z]+(?:[A-Z][a-z0-9]*)+\\b)',
+      '(\\b(?:aria|data)(?:-[a-z0-9]+)+\\b)',
+      '(\\b(?:[A-Z][a-z0-9]+){2,}\\b)',
+    ].join('|'),
+    'g',
+  );
   const segments: Segment[] = [];
   let last = 0;
   const push = (segment: Segment) => {
@@ -72,12 +102,19 @@ export function tokenize(text: string, parts: ReadonlySet<string>, self: string)
     push({ kind: 'text', text: before });
     last = match.index + whole.length;
     if (ticked !== undefined) {
-      push(parts.has(ticked) && ticked !== self ? { kind: 'part', text: ticked, part: ticked } : { kind: 'code', text: ticked });
+      push(
+        parts.has(ticked) && ticked !== self
+          ? { kind: 'part', text: ticked, part: ticked }
+          : { kind: 'code', text: ticked },
+      );
     } else if (name !== undefined) {
-      const linked = name !== self && (isCompound(name) || !startsSentence(text.slice(0, match.index)));
+      const linked =
+        name !== self && (isCompound(name) || !startsSentence(text.slice(0, match.index)));
       push(linked ? { kind: 'part', text: name, part: name } : { kind: 'text', text: whole });
     } else {
-      push(NOT_CODE.includes(whole) ? { kind: 'text', text: whole } : { kind: 'code', text: whole });
+      push(
+        NOT_CODE.includes(whole) ? { kind: 'text', text: whole } : { kind: 'code', text: whole },
+      );
     }
   }
   push({ kind: 'text', text: text.slice(last) });
@@ -94,7 +131,11 @@ export type UsageReading = {
  * Split the advice into what stays a bullet and what is a related part: a sentence that sends the reader to another part moves out
  * of its bullet (a bullet it empties goes), and the parts the bullets that stay name follow it.
  */
-export function readUsage(usage: readonly string[], parts: ReadonlySet<string>, self: string): UsageReading {
+export function readUsage(
+  usage: readonly string[],
+  parts: ReadonlySet<string>,
+  self: string,
+): UsageReading {
   const related: Related[] = [];
   const bullets: string[] = [];
   for (const bullet of usage) {
@@ -106,7 +147,8 @@ export function readUsage(usage: readonly string[], parts: ReadonlySet<string>, 
     if (kept.length) bullets.push(kept.join(' '));
   }
   for (const bullet of bullets) {
-    for (const segment of tokenize(bullet, parts, self)) if (segment.kind === 'part') related.push({ part: segment.part });
+    for (const segment of tokenize(bullet, parts, self))
+      if (segment.kind === 'part') related.push({ part: segment.part });
   }
   // A part named twice keeps its first mention, which is the one with the reason.
   const first = new Map<string, Related>();

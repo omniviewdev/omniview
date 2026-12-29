@@ -12,7 +12,15 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
 ];
 
 const headers = (width: number): string[] => {
-  render(<DataTable<Row> label="Problems" columns={COLUMNS} rows={[{ name: 'Not ready' }]} getRowKey={(row) => row.name} initialFit={{ width, fontSize: 13, fontFamily: 'sans-serif' }} />);
+  render(
+    <DataTable<Row>
+      label="Problems"
+      columns={COLUMNS}
+      rows={[{ name: 'Not ready' }]}
+      getRowKey={(row) => row.name}
+      initialFit={{ width, fontSize: 13, fontFamily: 'sans-serif' }}
+    />,
+  );
   return screen.getAllByRole('columnheader').map((header) => header.textContent);
 };
 

@@ -11,7 +11,12 @@ import { staticTabs } from './testing';
 // The right region (LH4b): the shell draws what a registration says is beside the page, and is plugin-agnostic, so the tests are too: an invented plugin and an invented page with one control that opens the region.
 const frame: ShellRegistration = {
   plugin: { name: 'Acme' },
-  sidebar: { label: 'Acme items', title: 'Items', nodes: [{ id: 'widgets', label: 'Widgets', icon: 'box' }], current: 'widgets' },
+  sidebar: {
+    label: 'Acme items',
+    title: 'Items',
+    nodes: [{ id: 'widgets', label: 'Widgets', icon: 'box' }],
+    current: 'widgets',
+  },
 };
 const widgets = { title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] } as const;
 
@@ -23,7 +28,10 @@ type Scene = {
   readonly extra?: boolean;
 };
 
-const detailsOf = (content: ReactNode = <button type="button">Details control</button>, onClose = vi.fn()): ShellInspector => ({ label: 'Acme details', content, onClose });
+const detailsOf = (
+  content: ReactNode = <button type="button">Details control</button>,
+  onClose = vi.fn(),
+): ShellInspector => ({ label: 'Acme details', content, onClose });
 
 /** The shell over the real tab model; `show` hands it another scene, keeping the tabs and everything drawn under them. */
 function renderShell(first: Scene = {}, options: { readonly strict?: boolean } = {}) {
@@ -35,7 +43,14 @@ function renderShell(first: Scene = {}, options: { readonly strict?: boolean } =
         {extra ? <button type="button">Remove me</button> : null}
       </>
     );
-    const shell = <Shell registration={{ ...frame, inspector }} tabs={tabs} renderPage={() => page} empty={null} />;
+    const shell = (
+      <Shell
+        registration={{ ...frame, inspector }}
+        tabs={tabs}
+        renderPage={() => page}
+        empty={null}
+      />
+    );
     return options.strict === true ? <StrictMode>{shell}</StrictMode> : shell;
   };
 
@@ -64,7 +79,11 @@ const inspect = () => screen.getByRole('button', { name: 'Inspect' });
 const NATIVE_WIDTH = 1280;
 function resizeTo(width: number) {
   act(() => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: width,
+    });
     window.dispatchEvent(new Event('resize'));
   });
 }
@@ -83,12 +102,16 @@ describe('the right region', () => {
     const view = renderShell({ inspector: detailsOf() });
 
     expect(screen.getByRole('button', { name: 'Details control' }).closest('aside')).toBe(region());
-    expect(screen.getByRole('main').compareDocumentPosition(region()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByRole('main').compareDocumentPosition(region()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(region().closest('[data-shell-part="frame"]')).toHaveAttribute('data-inspector');
 
     await view.show({});
     expect(screen.queryByRole('complementary')).toBeNull();
-    expect(document.querySelector('[data-shell-part="frame"]')).not.toHaveAttribute('data-inspector');
+    expect(document.querySelector('[data-shell-part="frame"]')).not.toHaveAttribute(
+      'data-inspector',
+    );
   });
 
   it('takes the focus on its own element when it opens, and not when its content is replaced', async () => {
@@ -123,7 +146,9 @@ describe('the right region', () => {
       screen.getByRole('button', { name: 'Details control' }).focus();
     });
     // The key is taken: it goes no further (the window's other listeners see it prevented).
-    expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Details control' }), { key: 'Escape' })).toBe(false);
+    expect(
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Details control' }), { key: 'Escape' }),
+    ).toBe(false);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(region()).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Details control' })).toHaveFocus();
@@ -175,21 +200,24 @@ describe('the right region', () => {
     expect(screen.getByRole('tab', { name: 'Widgets' })).toHaveFocus();
   });
 
-  it.each([false, true])('gives the focus back to the element that had it when it opened, when it goes away with the focus inside it (strict mode: %s)', async (strict) => {
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-    const view = renderShell({}, { strict });
-    act(() => {
-      inspect().focus();
-    });
-    await view.show({ inspector: detailsOf(undefined, onClose) });
-    expect(region()).toHaveFocus();
+  it.each([false, true])(
+    'gives the focus back to the element that had it when it opened, when it goes away with the focus inside it (strict mode: %s)',
+    async (strict) => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      const view = renderShell({}, { strict });
+      act(() => {
+        inspect().focus();
+      });
+      await view.show({ inspector: detailsOf(undefined, onClose) });
+      expect(region()).toHaveFocus();
 
-    await user.keyboard('{Escape}');
-    expect(onClose).toHaveBeenCalled();
-    await view.show({});
-    expect(inspect()).toHaveFocus();
-  });
+      await user.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalled();
+      await view.show({});
+      expect(inspect()).toHaveFocus();
+    },
+  );
 
   it('gives the focus to the page when the element that had it is gone, and leaves a focus that the person moved elsewhere', async () => {
     const view = renderShell({});
@@ -335,7 +363,9 @@ describe('the right region in a narrow window', () => {
     // The same registration again, the window still narrow: the owner is not asked again.
     await view.show({ inspector });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[data-shell-part="frame"]')).not.toHaveAttribute('data-inspector');
+    expect(document.querySelector('[data-shell-part="frame"]')).not.toHaveAttribute(
+      'data-inspector',
+    );
 
     resizeTo(1280);
     expect(region()).toBeInTheDocument();
@@ -361,7 +391,8 @@ describe('the right region in a narrow window', () => {
   it('listens to the window only while the registration has a region', async () => {
     const added = vi.spyOn(window, 'addEventListener');
     const removed = vi.spyOn(window, 'removeEventListener');
-    const resizes = (spy: typeof added) => spy.mock.calls.filter(([type]) => type === 'resize').length;
+    const resizes = (spy: typeof added) =>
+      spy.mock.calls.filter(([type]) => type === 'resize').length;
     const view = renderShell();
     const [before, after] = [resizes(added), resizes(removed)];
 
@@ -381,7 +412,14 @@ function renderTabs(inspectors: ReadonlyArray<ShellInspector | undefined>) {
     const order = useTabIds(tabs);
     const active = useActiveId(tabs);
     const inspector = inspectors[active === null ? -1 : order.indexOf(active)];
-    return <Shell registration={{ ...frame, inspector }} tabs={tabs} renderPage={() => <button type="button">Inspect</button>} empty={null} />;
+    return (
+      <Shell
+        registration={{ ...frame, inspector }}
+        tabs={tabs}
+        renderPage={() => <button type="button">Inspect</button>}
+        empty={null}
+      />
+    );
   }
 
   return { ...render(<Host />), tabs };
@@ -389,9 +427,14 @@ function renderTabs(inspectors: ReadonlyArray<ShellInspector | undefined>) {
 
 describe('the right region among tabs, windows and input methods', () => {
   it('is another region in another tab, drawn from scratch: its content does not carry its state over', () => {
-    const view = renderTabs([detailsOf(<input aria-label="Note" />), detailsOf(<input aria-label="Note" />)]);
+    const view = renderTabs([
+      detailsOf(<input aria-label="Note" />),
+      detailsOf(<input aria-label="Note" />),
+    ]);
     const first = region();
-    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'typed in the first tab' } });
+    fireEvent.change(screen.getByLabelText('Note'), {
+      target: { value: 'typed in the first tab' },
+    });
     act(() => {
       view.tabs.goto(2);
     });

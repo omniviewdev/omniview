@@ -1,4 +1,9 @@
-import { createNoticesSaver, restoreNotices, type NoticesStore, type Restored } from '../core/notices';
+import {
+  createNoticesSaver,
+  restoreNotices,
+  type NoticesStore,
+  type Restored,
+} from '../core/notices';
 import { browserLifecycle, type Lifecycle, type WindowState } from '../session';
 
 // Where the history is kept, how it is read before the window draws, and how it is saved (ch16 S74: records persist and the model's `serialise` and `restoreNotices` are the document and its reading,
@@ -61,7 +66,8 @@ const defaultLog: Log = (message, detail) => {
   console.warn(`[notices] ${message}`, detail);
 };
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 export type LoadOptions = {
   /** The time in milliseconds. Default: the clock. */
@@ -89,7 +95,9 @@ export type LoadedNotices = {
   readonly attach: (store: SavedStore, options?: AttachOptions) => () => void;
 };
 
-type Read = { readonly ok: true; readonly text: string | undefined } | { readonly ok: false; readonly why: string };
+type Read =
+  | { readonly ok: true; readonly text: string | undefined }
+  | { readonly ok: false; readonly why: string };
 
 /** The place's answer, or why there is none within the deadline. A place that throws, rejects or never answers is the same to the window: it starts with no history. */
 async function readWithin(storage: NoticesStorage, deadline: number): Promise<Read> {
@@ -100,7 +108,12 @@ async function readWithin(storage: NoticesStorage, deadline: number): Promise<Re
     }, deadline);
   });
   try {
-    return await Promise.race([Promise.resolve().then(storage.read).then((text): Read => ({ ok: true, text })), late]);
+    return await Promise.race([
+      Promise.resolve()
+        .then(storage.read)
+        .then((text): Read => ({ ok: true, text })),
+      late,
+    ]);
   } catch (error) {
     return { ok: false, why: messageOf(error) };
   } finally {
@@ -109,7 +122,11 @@ async function readWithin(storage: NoticesStorage, deadline: number): Promise<Re
 }
 
 /** The writes, one at a time and in order: a write starts after the one before it has answered, and a failed one is said and left behind (the next change writes the then-current history). */
-function createWriter(storage: NoticesStorage, log: Log, ready: Promise<boolean>): { readonly write: (text: string) => void } {
+function createWriter(
+  storage: NoticesStorage,
+  log: Log,
+  ready: Promise<boolean>,
+): { readonly write: (text: string) => void } {
   let chain: Promise<void> = Promise.resolve();
   return {
     write: (text) => {
@@ -134,11 +151,17 @@ const unsaved: LoadedNotices = { initial: undefined, attach: () => () => undefin
 /**
  * Reads the history before the window draws. It never rejects: whatever the place does, the answer is a window to start. See `LoadedNotices`.
  */
-export async function loadNotices(storage: NoticesStorage, options: LoadOptions = {}): Promise<LoadedNotices> {
+export async function loadNotices(
+  storage: NoticesStorage,
+  options: LoadOptions = {},
+): Promise<LoadedNotices> {
   const log = options.log ?? defaultLog;
   const read = await readWithin(storage, options.deadline ?? READ_DEADLINE_MS);
   if (!read.ok) {
-    log(`The saved notifications could not be read (${read.why}), so this window starts with none and does not save any: a write would replace what is there.`, read.why);
+    log(
+      `The saved notifications could not be read (${read.why}), so this window starts with none and does not save any: a write would replace what is there.`,
+      read.why,
+    );
     return unsaved;
   }
 
@@ -148,21 +171,37 @@ export async function loadNotices(storage: NoticesStorage, options: LoadOptions 
 type Open = { readonly now: () => number; readonly log: Log };
 
 /** The text of a history that cannot be used, put aside once: the record holds it exactly as it was, with when it was kept and why. `true` when it is safe to write now. */
-async function putAside(storage: NoticesStorage, text: string, reason: 'unreadable' | 'foreign-version', detail: string, { now, log }: Open): Promise<boolean> {
+async function putAside(
+  storage: NoticesStorage,
+  text: string,
+  reason: 'unreadable' | 'foreign-version',
+  detail: string,
+  { now, log }: Open,
+): Promise<boolean> {
   const at = now();
   const name = `${QUARANTINE_PREFIX}${String(at)}`;
   try {
     await storage.keep(name, JSON.stringify({ version: 1, at, reason, detail, text }));
-    log(`The saved notifications could not be used (${detail}). They were kept aside as "${name}" and this window starts with none.`, { name, reason });
+    log(
+      `The saved notifications could not be used (${detail}). They were kept aside as "${name}" and this window starts with none.`,
+      { name, reason },
+    );
     return true;
   } catch (error) {
-    log(`The saved notifications could not be used (${detail}) and could not be kept aside (${messageOf(error)}), so this window does not save any: a write would replace them.`, error);
+    log(
+      `The saved notifications could not be used (${detail}) and could not be kept aside (${messageOf(error)}), so this window does not save any: a write would replace them.`,
+      error,
+    );
     return false;
   }
 }
 
 /** The history a place held, as the text it answered (`undefined`: nothing was saved). `loadNotices` is this after the read. */
-function openNotices(storage: NoticesStorage, text: string | undefined, context: Open): LoadedNotices {
+function openNotices(
+  storage: NoticesStorage,
+  text: string | undefined,
+  context: Open,
+): LoadedNotices {
   const { now, log } = context;
   let initial: Restored | undefined;
   /** A text was put aside, or tried to be: nothing is written until that is known, and none if it could not be kept. */
@@ -176,11 +215,17 @@ function openNotices(storage: NoticesStorage, text: string | undefined, context:
       broken = messageOf(error);
     }
 
-    const result = broken === undefined ? restoreNotices(parsed, { now: now() }) : ({ ok: false, reason: 'unreadable', detail: broken } as const);
+    const result =
+      broken === undefined
+        ? restoreNotices(parsed, { now: now() })
+        : ({ ok: false, reason: 'unreadable', detail: broken } as const);
     if (result.ok) {
       initial = { records: result.records, muted: result.muted };
       if (result.problems.length > 0) {
-        log(`The saved notifications were repaired: ${result.problems.join('; ')}.`, result.problems);
+        log(
+          `The saved notifications were repaired: ${result.problems.join('; ')}.`,
+          result.problems,
+        );
       }
     } else if (result.reason !== 'missing') {
       kept = putAside(storage, text, result.reason, result.detail, context);

@@ -12,16 +12,20 @@ export type PluginTelemetryValue = string | number | boolean;
 export type PluginTelemetryAttrs = Readonly<Record<string, PluginTelemetryValue>>;
 
 /** A span that has begun: `end` records it once, and a later call does nothing. */
-export type PluginTelemetrySpan = {
-  end(failed?: boolean, attrs?: PluginTelemetryAttrs): void;
-};
+export type PluginTelemetrySpan = { end(failed?: boolean, attrs?: PluginTelemetryAttrs): void };
 
 /** The whole telemetry surface of a plugin's page. */
 export type PluginTelemetry = {
   /** The plugin this handle records for, as the host loaded it. */
   readonly pluginId: string;
   startSpan(name: string, attrs?: PluginTelemetryAttrs): PluginTelemetrySpan;
-  recordSpan(name: string, attrs: PluginTelemetryAttrs, startMs: number, endMs: number, failed: boolean): void;
+  recordSpan(
+    name: string,
+    attrs: PluginTelemetryAttrs,
+    startMs: number,
+    endMs: number,
+    failed: boolean,
+  ): void;
   count(name: string, inc?: number, attrs?: PluginTelemetryAttrs): void;
   observe(name: string, value: number, attrs?: PluginTelemetryAttrs): void;
   event(name: string, attrs?: PluginTelemetryAttrs): void;

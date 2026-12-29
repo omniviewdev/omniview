@@ -22,12 +22,31 @@ export type Wants = {
   readonly bindings: ReadonlySet<string>;
 };
 
-export const NOTHING: Wants = Object.freeze({ inventory: false, status: false, all: false, revocations: false, reset: false, credentials: new Set<string>(), bindings: new Set<string>() });
+export const NOTHING: Wants = Object.freeze({
+  inventory: false,
+  status: false,
+  all: false,
+  revocations: false,
+  reset: false,
+  credentials: new Set<string>(),
+  bindings: new Set<string>(),
+});
 
-export const isNothing = (wants: Wants): boolean => !wants.inventory && !wants.status && !wants.all && !wants.revocations && !wants.reset && wants.credentials.size === 0 && wants.bindings.size === 0;
+export const isNothing = (wants: Wants): boolean =>
+  !wants.inventory &&
+  !wants.status &&
+  !wants.all &&
+  !wants.revocations &&
+  !wants.reset &&
+  wants.credentials.size === 0 &&
+  wants.bindings.size === 0;
 
 /** What the page is told: the host's events, the inventory of plugins changing, the events connection coming back, and the window being shown again. */
-export type Occurrence = CredentialEvent | { readonly kind: 'inventory' } | { readonly kind: 'reconnect' } | { readonly kind: 'shown' };
+export type Occurrence =
+  | CredentialEvent
+  | { readonly kind: 'inventory' }
+  | { readonly kind: 'reconnect' }
+  | { readonly kind: 'shown' };
 
 const added = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => new Set([...set, id]);
 
@@ -61,16 +80,21 @@ export function wantsAfter(wants: Wants, event: Occurrence): Wants {
 }
 
 /** The credentials a plugin holds that a plugin issues. */
-const issuedOf = (plugin: PluginFacts): readonly CredentialFacts[] => (plugin.credentials ?? []).filter((credential) => credential.kind === 'issued');
+const issuedOf = (plugin: PluginFacts): readonly CredentialFacts[] =>
+  (plugin.credentials ?? []).filter((credential) => credential.kind === 'issued');
 
 /**
  * The plugins that hold a credential a plugin issues. Where one stands is the host's word, and it depends on whether the plugin that issues it runs (`issuer-unavailable`), which the credential events do not say: the host tells a window that the inventory of
  * plugins moved (a plugin began to run, stopped, crashed, was turned off) and nothing of the recipes that this changes, which have no lease the host could tell of. So the credentials of these plugins are read again when the inventory moves.
  */
-export const holdingIssued = (plugins: readonly PluginFacts[]): readonly string[] => plugins.filter((plugin) => issuedOf(plugin).length > 0).map(({ id }) => id);
+export const holdingIssued = (plugins: readonly PluginFacts[]): readonly string[] =>
+  plugins.filter((plugin) => issuedOf(plugin).length > 0).map(({ id }) => id);
 
 /** The ends of the leases the page holds, by plugin: a lease the host says is served has the instant it ends. */
-const endsOf = (plugin: PluginFacts): readonly number[] => issuedOf(plugin).flatMap((credential) => (credential.issued?.lease.expires === undefined ? [] : [credential.issued.lease.expires]));
+const endsOf = (plugin: PluginFacts): readonly number[] =>
+  issuedOf(plugin).flatMap((credential) =>
+    credential.issued?.lease.expires === undefined ? [] : [credential.issued.lease.expires],
+  );
 
 /**
  * The instant the nearest lease the page holds ends, after `now` (milliseconds since the epoch), or none: the one moment the page itself knows that what it holds stops being true, because the host said the lease is served until then. An end that is now or has passed
@@ -82,14 +106,28 @@ export function nextLeaseEnd(plugins: readonly PluginFacts[], now: number): numb
 }
 
 /** The plugins that hold a lease that ended after `since` (by default, ever) and by `now`, once each, in the order the page holds them. */
-export const endedLeases = (plugins: readonly PluginFacts[], now: number, since = Number.NEGATIVE_INFINITY): readonly string[] => plugins.filter((plugin) => endsOf(plugin).some((end) => end > since && end <= now)).map(({ id }) => id);
+export const endedLeases = (
+  plugins: readonly PluginFacts[],
+  now: number,
+  since = Number.NEGATIVE_INFINITY,
+): readonly string[] =>
+  plugins
+    .filter((plugin) => endsOf(plugin).some((end) => end > since && end <= now))
+    .map(({ id }) => id);
 
 /**
  * The credentials that recipes read as inputs, and the plugin of their issuer, whose list was read and does not hold them: `keyOf(plugin, id)`, with that plugin. One snapshot cannot say what became of them: the list may have been read before they were made and the recipe
  * after.
  */
 function unlistedInputs(plugins: readonly PluginFacts[]): ReadonlyMap<string, string> {
-  const listed = new Map(plugins.map((plugin) => [plugin.id, plugin.credentials === undefined ? undefined : new Set(plugin.credentials.map(({ id }) => id))]));
+  const listed = new Map(
+    plugins.map((plugin) => [
+      plugin.id,
+      plugin.credentials === undefined
+        ? undefined
+        : new Set(plugin.credentials.map(({ id }) => id)),
+    ]),
+  );
   const unlisted = new Map<string, string>();
   for (const plugin of plugins) {
     for (const credential of plugin.credentials ?? []) {
@@ -113,8 +151,14 @@ function unlistedInputs(plugins: readonly PluginFacts[]): ReadonlyMap<string, st
  * `gone`, and what the list of `plugin`, which was just read, adds to it. A recipe is made over credentials that exist, and an id is never made again, so a credential that a recipe the page held already reads, and that a list read after it does not hold, was deleted
  * for good: it stays deleted whatever is read next. Nothing else says so: a list that was read before the recipe, a read that is pending and one that failed prove nothing, because the credential may not have been made when that list was read.
  */
-export function deletedAfterRead(plugins: readonly PluginFacts[], plugin: string, gone: ReadonlySet<string>): ReadonlySet<string> {
-  const found = [...unlistedInputs(plugins)].filter(([key, issuer]) => issuer === plugin && !gone.has(key)).map(([key]) => key);
+export function deletedAfterRead(
+  plugins: readonly PluginFacts[],
+  plugin: string,
+  gone: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const found = [...unlistedInputs(plugins)]
+    .filter(([key, issuer]) => issuer === plugin && !gone.has(key))
+    .map(([key]) => key);
   return found.length === 0 ? gone : new Set([...gone, ...found]);
 }
 
@@ -123,7 +167,16 @@ export function deletedAfterRead(plugins: readonly PluginFacts[], plugin: string
  * credential, which the list cannot say is deleted. The read that follows is after the recipe, and either finds the credential or puts it in `gone`. A plugin whose last read failed is not asked again for this, or a read that keeps failing would repeat without end: a person's
  * Retry and the next event read it.
  */
-export function undecidedIssuers(plugins: readonly PluginFacts[], gone: ReadonlySet<string>): ReadonlySet<string> {
-  const refusing = new Set(plugins.filter(({ problem }) => problem !== undefined).map(({ id }) => id));
-  return new Set([...unlistedInputs(plugins)].filter(([key, issuer]) => !gone.has(key) && !refusing.has(issuer)).map(([, issuer]) => issuer));
+export function undecidedIssuers(
+  plugins: readonly PluginFacts[],
+  gone: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const refusing = new Set(
+    plugins.filter(({ problem }) => problem !== undefined).map(({ id }) => id),
+  );
+  return new Set(
+    [...unlistedInputs(plugins)]
+      .filter(([key, issuer]) => !gone.has(key) && !refusing.has(issuer))
+      .map(([, issuer]) => issuer),
+  );
 }

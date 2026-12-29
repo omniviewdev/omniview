@@ -8,7 +8,16 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
 
-const TONES: readonly KindTileTone[] = ['neutral', 'orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'];
+const TONES: readonly KindTileTone[] = [
+  'neutral',
+  'orange',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'red',
+  'teal',
+];
 
 describe('isKindTileTone', () => {
   it('knows the eight tones of the tile and no other word, however it is spelled or inherited', () => {
@@ -22,7 +31,13 @@ describe('isKindTileTone', () => {
 describe('KindTile', () => {
   it('is drawn once when it mounts with its theme provider', () => {
     const commits = vi.fn();
-    render(<ThemeProvider><Profiler id="tile" onRender={commits}><KindTile icon="box" /></Profiler></ThemeProvider>);
+    render(
+      <ThemeProvider>
+        <Profiler id="tile" onRender={commits}>
+          <KindTile icon="box" />
+        </Profiler>
+      </ThemeProvider>,
+    );
     expect(commits).toHaveBeenCalledTimes(1);
   });
 
@@ -57,12 +72,16 @@ describe('KindTile', () => {
   });
 
   it('replaces the glyph and tone independently, and retains the kind glyph for an unknown glyph', () => {
-    const { container, rerender } = render(<KindTile icon="box" tone="blue" visual={{ icon: 'layers' }} />);
+    const { container, rerender } = render(
+      <KindTile icon="box" tone="blue" visual={{ icon: 'layers' }} />,
+    );
     const tile = container.firstElementChild;
     expect(tile?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('layers');
     expect(tile?.getAttribute('data-ov-tone')).toBe('blue');
 
-    rerender(<KindTile icon="box" tone="blue" visual={{ icon: 'not-in-registry', tone: 'teal' }} />);
+    rerender(
+      <KindTile icon="box" tone="blue" visual={{ icon: 'not-in-registry', tone: 'teal' }} />,
+    );
     expect(tile?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
     expect(tile?.getAttribute('data-ov-tone')).toBe('teal');
   });
@@ -70,7 +89,9 @@ describe('KindTile', () => {
   it('draws artwork in a fixed box, decoded as it paints, with no commit on load, and falls back to the glyph when it fails', () => {
     const commits = vi.fn();
     const draw = (visual: KindTileProps['visual'], size?: KindTileProps['size']) => (
-      <Profiler id="tile" onRender={commits}><KindTile icon="box" size={size ?? 16} visual={visual} /></Profiler>
+      <Profiler id="tile" onRender={commits}>
+        <KindTile icon="box" size={size ?? 16} visual={visual} />
+      </Profiler>
     );
     const { container, rerender } = render(draw({ src: '/_visuals/a.png', icon: 'layers' }));
     const tile = container.firstElementChild!;
@@ -105,8 +126,10 @@ describe('KindTile', () => {
     expect(tile.querySelector('svg')).toBeNull();
   });
 
-  it('draws a mask image as the tone through the image\'s alpha, and the glyph when the image cannot be loaded', () => {
-    const { container } = render(<KindTile icon="box" tone="blue" visual={{ src: '/_visuals/glyph.png', mode: 'mask' }} />);
+  it("draws a mask image as the tone through the image's alpha, and the glyph when the image cannot be loaded", () => {
+    const { container } = render(
+      <KindTile icon="box" tone="blue" visual={{ src: '/_visuals/glyph.png', mode: 'mask' }} />,
+    );
     const tile = container.firstElementChild!;
     const mask = tile.firstElementChild as HTMLElement;
     expect(mask.tagName).toBe('SPAN');
@@ -125,11 +148,18 @@ describe('KindTile', () => {
   });
 
   it.each([
-    'https://assets.example.test/icon.png', '//assets.example.test/icon.png', 'data:image/png;base64,iVBORw0KGgo=', 'javascript:alert(1)',
-    '/_visuals/a.png")', '/_visuals/a b.png', 'relative.png',
+    'https://assets.example.test/icon.png',
+    '//assets.example.test/icon.png',
+    'data:image/png;base64,iVBORw0KGgo=',
+    'javascript:alert(1)',
+    '/_visuals/a.png")',
+    '/_visuals/a b.png',
+    'relative.png',
   ])('never loads an image that is not a path of its own origin (%s)', (src) => {
     for (const mode of ['image', 'mask'] as const) {
-      const { container, unmount } = render(<KindTile icon="box" visual={{ src, mode, icon: 'layers' }} />);
+      const { container, unmount } = render(
+        <KindTile icon="box" visual={{ src, mode, icon: 'layers' }} />,
+      );
       expect(container.querySelector('img')).toBeNull();
       expect(container.querySelector('[style]')).toBeNull();
       expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('layers');
@@ -140,20 +170,40 @@ describe('KindTile', () => {
   it('puts a badge in the corner: its own art over its fallback, its own tone, and nothing else of the tile changes', () => {
     const { container, rerender } = render(<KindTile icon="square-terminal" size={16} />);
     const tile = container.firstElementChild as HTMLElement;
-    const before = [tile.getAttribute('data-ov-size'), tile.getAttribute('data-ov-tone'), tile.querySelector('svg')?.getAttribute('data-ov-glyph')];
+    const before = [
+      tile.getAttribute('data-ov-size'),
+      tile.getAttribute('data-ov-tone'),
+      tile.querySelector('svg')?.getAttribute('data-ov-glyph'),
+    ];
 
     rerender(<KindTile icon="square-terminal" size={16} badge={{ fallback: 'box' }} />);
     expect(container.firstElementChild).toBe(tile);
-    expect([tile.getAttribute('data-ov-size'), tile.getAttribute('data-ov-tone'), tile.querySelector('svg')?.getAttribute('data-ov-glyph')]).toEqual(before);
+    expect([
+      tile.getAttribute('data-ov-size'),
+      tile.getAttribute('data-ov-tone'),
+      tile.querySelector('svg')?.getAttribute('data-ov-glyph'),
+    ]).toEqual(before);
     const badge = tile.lastElementChild as HTMLElement;
     expect(badge.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
     expect(badge.getAttribute('data-ov-tone')).toBe('neutral');
 
-    rerender(<KindTile icon="square-terminal" size={16} badge={{ fallback: 'box', icon: 'database', tone: 'teal' }} />);
+    rerender(
+      <KindTile
+        icon="square-terminal"
+        size={16}
+        badge={{ fallback: 'box', icon: 'database', tone: 'teal' }}
+      />,
+    );
     expect(badge.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('database');
     expect(badge.getAttribute('data-ov-tone')).toBe('teal');
 
-    rerender(<KindTile icon="square-terminal" size={16} badge={{ fallback: 'box', src: '/_visuals/b.png' }} />);
+    rerender(
+      <KindTile
+        icon="square-terminal"
+        size={16}
+        badge={{ fallback: 'box', src: '/_visuals/b.png' }}
+      />,
+    );
     expect(badge.querySelector('img')?.getAttribute('src')).toBe('/_visuals/b.png');
     expect(tile.getAttribute('aria-hidden')).toBe('true');
   });
@@ -168,7 +218,12 @@ describe('KindTile', () => {
   });
 
   it('keeps the glyph at 16 px in a 16 px tile as in a 20 px one, at 20 px in a 24 px one and at 24 px in a 32 px one: the tile gives the box, the scale the glyph', () => {
-    for (const [size, glyph] of [[16, '16'], [20, '16'], [24, '20'], [32, '24']] as const) {
+    for (const [size, glyph] of [
+      [16, '16'],
+      [20, '16'],
+      [24, '20'],
+      [32, '24'],
+    ] as const) {
       const { container, unmount } = render(<KindTile icon="box" size={size} />);
       expect(container.querySelector('svg')?.getAttribute('data-ov-size')).toBe(glyph);
       unmount();
@@ -182,9 +237,13 @@ describe('KindTile', () => {
     expect(container.querySelectorAll('path')).toHaveLength(1);
   });
 
-  it('knows no kind: the mapping from a kind to a glyph and a tone is the caller\'s data', () => {
+  it("knows no kind: the mapping from a kind to a glyph and a tone is the caller's data", () => {
     // a tile takes a glyph name, never a kind: nothing here can resolve one
-    const accepted: KindTileProps[] = [{ icon: 'box' }, { icon: 'layers', tone: 'teal', size: 20 }, { icon: 'server', tone: undefined, size: undefined }];
+    const accepted: KindTileProps[] = [
+      { icon: 'box' },
+      { icon: 'layers', tone: 'teal', size: 20 },
+      { icon: 'server', tone: undefined, size: undefined },
+    ];
     // @ts-expect-error a tile has a glyph
     const iconless: KindTileProps = {};
     // @ts-expect-error a glyph outside the registry
@@ -201,12 +260,31 @@ describe('KindTile', () => {
     const withStyle: KindTileProps = { icon: 'box', style: { color: 'red' } };
     // @ts-expect-error a title is not a prop: a tooltip is the shared host's
     const withTitle: KindTileProps = { icon: 'box', title: 'hint' };
-    expect([accepted, iconless, unknownIcon, unknownTone, unknownSize, withKind, withClass, withStyle, withTitle]).toHaveLength(9);
+    expect([
+      accepted,
+      iconless,
+      unknownIcon,
+      unknownTone,
+      unknownSize,
+      withKind,
+      withClass,
+      withStyle,
+      withTitle,
+    ]).toHaveLength(9);
   });
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = KindTile as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { icon: 'box', 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', role: 'img', 'aria-label': 'Item' };
+    const loose: Record<string, unknown> = {
+      icon: 'box',
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      role: 'img',
+      'aria-label': 'Item',
+    };
     const { getByTestId } = render(<Loose {...loose} />);
     const tile = getByTestId('probe');
     expect(tile.getAttribute('class')).not.toContain('restyled');
@@ -259,44 +337,86 @@ describe('the KindTile stylesheet', () => {
   });
 
   it('is 32, 24, 20 or 16 px square, and in a line of text centred on the capitals by its artwork (24 px in the tile of 32, 20 px in the tile of 24, 16 px in the others)', () => {
-    expect(rule('.root[data-ov-size=\'32\']')).toEqual({ width: '32px', height: '32px', 'vertical-align': 'calc((1cap - 24px) / 2)' });
-    expect(rule('.root[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px', 'vertical-align': 'calc((1cap - 20px) / 2)' });
-    expect(rule('.root[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px', 'vertical-align': 'calc((1cap - 16px) / 2)' });
-    expect(rule('.root[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px', 'vertical-align': 'calc((1cap - 16px) / 2)' });
+    expect(rule(".root[data-ov-size='32']")).toEqual({
+      width: '32px',
+      height: '32px',
+      'vertical-align': 'calc((1cap - 24px) / 2)',
+    });
+    expect(rule(".root[data-ov-size='24']")).toEqual({
+      width: '24px',
+      height: '24px',
+      'vertical-align': 'calc((1cap - 20px) / 2)',
+    });
+    expect(rule(".root[data-ov-size='20']")).toEqual({
+      width: '20px',
+      height: '20px',
+      'vertical-align': 'calc((1cap - 16px) / 2)',
+    });
+    expect(rule(".root[data-ov-size='16']")).toEqual({
+      width: '16px',
+      height: '16px',
+      'vertical-align': 'calc((1cap - 16px) / 2)',
+    });
   });
 
   it('lays nothing out that its art or its badge could change: a placed root, a positioned badge, fixed boxes for art', () => {
     expect(rule('.root').position).toBe('relative');
     expect(rule('.badge')).toMatchObject({
-      position: 'absolute', 'inset-block-end': '-2px', 'inset-inline-end': '-2px', width: '8px', height: '8px', 'box-sizing': 'content-box',
-      border: '1px solid var(--ov-surface-content-cover)', 'pointer-events': 'none',
+      position: 'absolute',
+      'inset-block-end': '-2px',
+      'inset-inline-end': '-2px',
+      width: '8px',
+      height: '8px',
+      'box-sizing': 'content-box',
+      border: '1px solid var(--ov-surface-content-cover)',
+      'pointer-events': 'none',
     });
     expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });
-    expect(rule('.mask[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px' });
-    expect(rule('.mask[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px' });
-    expect(rule('.mask[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px' });
-    expect(rule('.mask')).toMatchObject({ 'background-color': 'var(--_tone)', 'mask-image': 'var(--_mask, none)', 'mask-size': 'contain' });
+    expect(rule(".mask[data-ov-size='16']")).toEqual({ width: '16px', height: '16px' });
+    expect(rule(".mask[data-ov-size='20']")).toEqual({ width: '20px', height: '20px' });
+    expect(rule(".mask[data-ov-size='24']")).toEqual({ width: '24px', height: '24px' });
+    expect(rule('.mask')).toMatchObject({
+      'background-color': 'var(--_tone)',
+      'mask-image': 'var(--_mask, none)',
+      'mask-size': 'contain',
+    });
   });
 
   it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
     expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');
     for (const tone of TONES.filter((entry) => entry !== 'neutral')) {
-      expect(rule(`.root[data-ov-tone='${tone}']`), tone).toEqual({ '--_tone': `var(--ov-brand-${tone})` });
-      expect(rule(`.badge[data-ov-tone='${tone}']`), tone).toEqual({ '--_tone': `var(--ov-brand-${tone})` });
+      expect(rule(`.root[data-ov-tone='${tone}']`), tone).toEqual({
+        '--_tone': `var(--ov-brand-${tone})`,
+      });
+      expect(rule(`.badge[data-ov-tone='${tone}']`), tone).toEqual({
+        '--_tone': `var(--ov-brand-${tone})`,
+      });
     }
   });
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a KindTile is shown in.
-type Row = { readonly glyphs: readonly string[]; readonly tones: readonly string[]; readonly sizes: readonly string[] };
+type Row = {
+  readonly glyphs: readonly string[];
+  readonly tones: readonly string[];
+  readonly sizes: readonly string[];
+};
 const MATRIX: Readonly<Record<string, Row>> = {
   Neutral: { glyphs: ['box'], tones: ['neutral'], sizes: ['20'] },
   Blue: { glyphs: ['box'], tones: ['blue'], sizes: ['20'] },
   Small: { glyphs: ['box'], tones: ['blue'], sizes: ['16'] },
   Large: { glyphs: ['box'], tones: ['blue'], sizes: ['32'] },
-  AllTones: { glyphs: Array.from({ length: 8 }, () => 'box'), tones: [...TONES], sizes: Array.from({ length: 8 }, () => '20') },
-  DistinctKinds: { glyphs: ['box', 'server', 'folder-tree', 'layers'], tones: ['blue', 'blue', 'blue', 'blue'], sizes: ['20', '20', '20', '20'] },
+  AllTones: {
+    glyphs: Array.from({ length: 8 }, () => 'box'),
+    tones: [...TONES],
+    sizes: Array.from({ length: 8 }, () => '20'),
+  },
+  DistinctKinds: {
+    glyphs: ['box', 'server', 'folder-tree', 'layers'],
+    tones: ['blue', 'blue', 'blue', 'blue'],
+    sizes: ['20', '20', '20', '20'],
+  },
 };
 
 describe('KindTile examples: the a11y matrix', () => {
@@ -314,7 +434,9 @@ describe('KindTile examples: the a11y matrix', () => {
 
       const { container } = render(<Example />);
       const tiles = [...container.querySelectorAll<HTMLElement>('[data-ov-tone]')];
-      expect(tiles.map((tile) => tile.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual([...row.glyphs]);
+      expect(tiles.map((tile) => tile.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(
+        [...row.glyphs],
+      );
       expect(tiles.map((tile) => tile.getAttribute('data-ov-tone'))).toEqual([...row.tones]);
       expect(tiles.map((tile) => tile.getAttribute('data-ov-size'))).toEqual([...row.sizes]);
       // a tile is decoration: hidden from assistive technology, never a control, never named by a title
@@ -330,7 +452,9 @@ describe('KindTile examples: the a11y matrix', () => {
 
   it('shows different kinds with different glyphs, so two tiles of different kinds never look alike (13 GL1)', () => {
     const { container } = render(<examples.DistinctKinds />);
-    const glyphs = [...container.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+    const glyphs = [...container.querySelectorAll('svg')].map((svg) =>
+      svg.getAttribute('data-ov-glyph'),
+    );
     expect(new Set(glyphs).size).toBe(glyphs.length);
   });
 });

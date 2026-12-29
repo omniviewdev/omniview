@@ -13,8 +13,13 @@ import { archiveUI } from './archive-ui.mjs';
 import { requirePluginBundle } from './plugin-bundle.mjs';
 
 // Use a completed production artifact: extracted release assets or an owned source build.
-const { values } = parseArgs({ options: { directory: { type: 'string' }, screenshot: { type: 'string' } } });
-assert(values.directory, 'Usage: node bench/app/archive-smoke.mjs --directory PLUGIN_ARTIFACT [--screenshot FILE.png]');
+const { values } = parseArgs({
+  options: { directory: { type: 'string' }, screenshot: { type: 'string' } },
+});
+assert(
+  values.directory,
+  'Usage: node bench/app/archive-smoke.mjs --directory PLUGIN_ARTIFACT [--screenshot FILE.png]',
+);
 const directory = path.resolve(values.directory);
 const assets = path.join(directory, 'assets');
 requirePluginBundle(assets);
@@ -22,7 +27,11 @@ const metadata = parse(await readFile(path.join(directory, 'plugin.yaml'), 'utf8
 assert.equal(metadata.id, 'kubernetes');
 assert.equal(typeof metadata.version, 'string');
 const ui = archiveUI(directory, process.env.GITHUB_REF);
-assert.equal(ui, 'next', 'A package built for the old UI is tried on v0.36.0, the last host with the old shell');
+assert.equal(
+  ui,
+  'next',
+  'A package built for the old UI is tried on v0.36.0, the last host with the old shell',
+);
 console.log(`Kubernetes ${metadata.version}: testing the production shell`);
 
 // Rollup externalizes shared imports, so tsc cannot verify the host ABI.
@@ -33,22 +42,40 @@ for (const file of await readdir(assets, { recursive: true })) {
   if (!file.endsWith('.js')) continue;
   const filename = path.join(assets, file);
   const source = await readFile(filename, 'utf8');
-  const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const context = vm.createContext({ System: { register(dependencies, declare) {
-    registrations++;
-    const registration = declare(() => {}, { meta: { url: `file://${filename}` } });
-    dependencies.forEach((dependency, index) => {
-      if (dependency.startsWith('.') || dependency.startsWith('/')) return;
-      const names = new Set();
-      registration.setters?.[index]?.(new Proxy({}, { get(_target, name) {
-        if (typeof name === 'string') names.add(name);
-        return undefined;
-      } }));
-      imports.push({ file, dependency, names: [...names] });
-    });
-  } } });
+  const parsed = ts.createSourceFile(
+    filename,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const context = vm.createContext({
+    System: {
+      register(dependencies, declare) {
+        registrations++;
+        const registration = declare(() => {}, { meta: { url: `file://${filename}` } });
+        dependencies.forEach((dependency, index) => {
+          if (dependency.startsWith('.') || dependency.startsWith('/')) return;
+          const names = new Set();
+          registration.setters?.[index]?.(
+            new Proxy(
+              {},
+              {
+                get(_target, name) {
+                  if (typeof name === 'string') names.add(name);
+                  return undefined;
+                },
+              },
+            ),
+          );
+          imports.push({ file, dependency, names: [...names] });
+        });
+      },
+    },
+  });
   for (const statement of parsed.statements) {
-    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression))
+      continue;
     if (statement.expression.expression.getText(parsed) !== 'System.register') continue;
     vm.runInContext(statement.expression.getText(parsed), context, { filename, timeout: 5000 });
   }
@@ -67,31 +94,39 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') errors.push(`${message.text()} (${message.location().url})`); });
-  await page.addInitScript(() => { window.__OV_BENCH__ = { plugins: ['kubernetes'], emptyConnections: true }; });
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`${message.text()} (${message.location().url})`);
+  });
+  await page.addInitScript(() => {
+    window.__OV_BENCH__ = { plugins: ['kubernetes'], emptyConnections: true };
+  });
   await page.goto(server.resolvedUrls.local[0]);
   const home = page.getByRole('main', { name: 'Omniview workspace', exact: true });
   await home.getByRole('heading', { name: 'Home', exact: true }).waitFor();
   await home.getByRole('button', { name: 'Kubernetes', exact: true }).click();
   const landing = page.getByRole('tabpanel', { name: 'Kubernetes', exact: true });
   await landing.getByText('No connections found', { exact: true }).waitFor();
-  const missing = await page.evaluate(async ({ records, plugin }) => {
-    const failures = [];
-    for (const record of records) {
-      let module;
-      try {
-        module = await window.__ovBench.importShared(plugin, record.dependency);
-      } catch (error) {
-        failures.push(`${record.file}: ${record.dependency}: ${error.message}`);
-        continue;
+  const missing = await page.evaluate(
+    async ({ records, plugin }) => {
+      const failures = [];
+      for (const record of records) {
+        let module;
+        try {
+          module = await window.__ovBench.importShared(plugin, record.dependency);
+        } catch (error) {
+          failures.push(`${record.file}: ${record.dependency}: ${error.message}`);
+          continue;
+        }
+        for (const name of record.names) {
+          if (!(name in module) || module[name] === undefined)
+            failures.push(`${record.file}: missing ${record.dependency}.${name}`);
+        }
       }
-      for (const name of record.names) {
-        if (!(name in module) || module[name] === undefined) failures.push(`${record.file}: missing ${record.dependency}.${name}`);
-      }
-    }
-    return failures;
-  }, { records: imports, plugin: metadata.id });
+      return failures;
+    },
+    { records: imports, plugin: metadata.id },
+  );
   assert.deepEqual(missing, [], 'Production plugin imports unavailable host exports');
   await page.getByRole('treeitem', { name: 'All connections, 0', exact: true }).click();
   const connections = page.getByRole('tabpanel', { name: 'Connections', exact: true });
@@ -104,11 +139,22 @@ try {
   await remove.click();
   assert.equal(await search.inputValue(), '');
   assert.deepEqual(errors, [], 'Production plugin emitted browser errors');
-  console.log(`PASS Kubernetes ${metadata.version}: production home, empty route, search, ${registrations} module registrations, all shared import exports`);
+  console.log(
+    `PASS Kubernetes ${metadata.version}: production home, empty route, search, ${registrations} module registrations, all shared import exports`,
+  );
 } finally {
-  try { await browser?.close(); }
-  finally {
-    try { await server?.httpServer.closeAllConnections(); await new Promise((resolve, reject) => server ? server.httpServer.close(error => error ? reject(error) : resolve()) : resolve()); }
-    finally { await rm(scratch, { recursive: true, force: true }); }
+  try {
+    await browser?.close();
+  } finally {
+    try {
+      await server?.httpServer.closeAllConnections();
+      await new Promise((resolve, reject) =>
+        server
+          ? server.httpServer.close((error) => (error ? reject(error) : resolve()))
+          : resolve(),
+      );
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
   }
 }

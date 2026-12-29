@@ -30,12 +30,25 @@ describe('SegmentedControl', () => {
   it('is a named radiogroup of radios that say which one is chosen, with one Tab stop', () => {
     render(<Harness />);
     expect(screen.getByRole('radiogroup', { name: 'View as' })).toBeTruthy();
-    expect(screen.getAllByRole('radio').map((radio) => radio.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    expect(screen.getAllByRole('radio').map((radio) => radio.getAttribute('aria-checked'))).toEqual(
+      ['true', 'false', 'false'],
+    );
     expect(screen.getAllByRole('radio').map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
   });
 
   it('counts what an option stands for, in its name too, and keeps the room of a count that is zero', () => {
-    render(<SegmentedControl label="State" value="a" onValueChange={vi.fn()} options={[{ value: 'a', label: 'All' }, { value: 'b', label: 'Failed', count: 0 }, { value: 'c', label: 'Running', count: 1200 }]} />);
+    render(
+      <SegmentedControl
+        label="State"
+        value="a"
+        onValueChange={vi.fn()}
+        options={[
+          { value: 'a', label: 'All' },
+          { value: 'b', label: 'Failed', count: 0 },
+          { value: 'c', label: 'Running', count: 1200 },
+        ]}
+      />,
+    );
     const [all, failed, running] = screen.getAllByRole('radio');
     expect(all?.querySelector('span')).toBeNull();
     expect(failed?.querySelector('span')?.textContent).toBe('');
@@ -47,13 +60,22 @@ describe('SegmentedControl', () => {
   it('inherits a Field’s name, description, error and lock without replacing the radio names', () => {
     const change = vi.fn();
     render(
-      <Field label="Density" help="Row spacing." message={{ kind: 'error', text: 'Save failed.' }} disabledReason="Locked.">
+      <Field
+        label="Density"
+        help="Row spacing."
+        message={{ kind: 'error', text: 'Save failed.' }}
+        disabledReason="Locked."
+      >
         <Harness onChange={change} />
       </Field>,
     );
     const group = screen.getByRole('radiogroup', { name: 'Density' });
     expect(group.getAttribute('aria-invalid')).toBe('true');
-    const description = group.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent).join(' ');
+    const description = group
+      .getAttribute('aria-describedby')!
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' ');
     expect(description).toMatch(/Row spacing\..*Save failed\..*Locked\./);
     const selected = screen.getByRole('radio', { name: 'Table' });
     expect(selected.tabIndex).toBe(0);
@@ -97,7 +119,17 @@ describe('SegmentedControl', () => {
   });
 
   it('names an icon-only option by its tip', () => {
-    render(<SegmentedControl label="View as" options={[{ value: 'table', icon: 'table', tip: 'Table' }, { value: 'cards', icon: 'layout-grid', tip: 'Cards' }]} value="table" onValueChange={() => undefined} />);
+    render(
+      <SegmentedControl
+        label="View as"
+        options={[
+          { value: 'table', icon: 'table', tip: 'Table' },
+          { value: 'cards', icon: 'layout-grid', tip: 'Cards' },
+        ]}
+        value="table"
+        onValueChange={() => undefined}
+      />,
+    );
     expect(screen.getByRole('radio', { name: 'Cards' })).toBeTruthy();
   });
 });

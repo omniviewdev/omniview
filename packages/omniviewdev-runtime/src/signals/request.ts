@@ -34,13 +34,20 @@ export class SignalRequestError extends Error {
   readonly appError: AppError;
   constructor(detail = 'The window cannot ask for these signals.') {
     super(detail);
-    this.appError = errors.get(detail) ?? { type: 'omniview:signals/invalid-request', title: 'Signals not read', status: 400, detail, code: 'INVALID_REQUEST' };
+    this.appError = errors.get(detail) ?? {
+      type: 'omniview:signals/invalid-request',
+      title: 'Signals not read',
+      status: 400,
+      detail,
+      code: 'INVALID_REQUEST',
+    };
     errors.set(detail, this.appError);
   }
 }
 
 /** What a failure of admission is said as. */
-export const refusalOf = (error: unknown): AppError => (error instanceof SignalRequestError ? error : new SignalRequestError()).appError;
+export const refusalOf = (error: unknown): AppError =>
+  (error instanceof SignalRequestError ? error : new SignalRequestError()).appError;
 
 const refuse = (detail?: string): never => {
   throw new SignalRequestError(detail);
@@ -66,13 +73,16 @@ function list(value: unknown, most: number, tooMany?: string): readonly unknown[
   }
 
   const { length } = value;
-  return length <= most ? Array.from({ length }, (_, at) => own(value, String(at))) : refuse(tooMany);
+  return length <= most
+    ? Array.from({ length }, (_, at) => own(value, String(at)))
+    : refuse(tooMany);
 }
 
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The one order of a scope, whatever order it was written in. */
-const byDimension = (a: ScopeEntry, b: ScopeEntry): number => order(a.dimension, b.dimension) || order(a.value, b.value);
+const byDimension = (a: ScopeEntry, b: ScopeEntry): number =>
+  order(a.dimension, b.dimension) || order(a.value, b.value);
 
 export function admitSubject(value: unknown, owner: string | undefined): AdmittedSubject {
   let left = maxSubjectText;
@@ -100,7 +110,12 @@ export function admitSubject(value: unknown, owner: string | undefined): Admitte
           provider: text(own(address, 'provider')),
           authority: text(own(address, 'authority')),
           type: text(own(address, 'type')),
-          scope: list(own(address, 'scope'), maxScope).map((entry) => ({ dimension: text(own(entry, 'dimension')), value: text(own(entry, 'value')) })).sort(byDimension),
+          scope: list(own(address, 'scope'), maxScope)
+            .map((entry) => ({
+              dimension: text(own(entry, 'dimension')),
+              value: text(own(entry, 'value')),
+            }))
+            .sort(byDimension),
           id: text(own(address, 'id')),
         },
         ...(incarnation === undefined ? {} : { incarnation: text(incarnation) }),
@@ -109,28 +124,53 @@ export function admitSubject(value: unknown, owner: string | undefined): Admitte
   }
 
   if (part !== undefined) {
-    admitted = { ...admitted, part: { kind: text(own(part, 'kind')), name: text(own(part, 'name')) } };
+    admitted = {
+      ...admitted,
+      part: { kind: text(own(part, 'kind')), name: text(own(part, 'name')) },
+    };
   }
 
   return admitted;
 }
 
-export function admitSubjects(value: unknown, owner: string | undefined): readonly AdmittedSubject[] {
-  return list(value, maxSubjects, `A signal request takes at most ${String(maxSubjects)} subjects.`).map((subject) => admitSubject(subject, owner));
+export function admitSubjects(
+  value: unknown,
+  owner: string | undefined,
+): readonly AdmittedSubject[] {
+  return list(
+    value,
+    maxSubjects,
+    `A signal request takes at most ${String(maxSubjects)} subjects.`,
+  ).map((subject) => admitSubject(subject, owner));
 }
 
 export function admitSignals(value: unknown): readonly string[] {
-  return list(value, maxSignals, `A signal request takes at most ${String(maxSignals)} signals.`).map((id) => (typeof id === 'string' && id.length <= maxSubjectText ? id : refuse()));
+  return list(
+    value,
+    maxSignals,
+    `A signal request takes at most ${String(maxSignals)} signals.`,
+  ).map((id) => (typeof id === 'string' && id.length <= maxSubjectText ? id : refuse()));
 }
 
 /** What tells a subject from another: its plugin, its connection, its address and part, and its incarnation where `incarnation` is kept. */
-export function subjectKey({ pluginId, route, reference, part }: AdmittedSubject, incarnation = true): string {
+export function subjectKey(
+  { pluginId, route, reference, part }: AdmittedSubject,
+  incarnation = true,
+): string {
   const address = reference?.address;
   return JSON.stringify([
     pluginId,
     route.connection,
     // A frame's subject says its scope in the order the host wrote it.
-    address === undefined ? null : [address.provider, address.authority, address.type, [...address.scope].sort(byDimension).map(({ dimension, value }) => [dimension, value]), address.id],
+    address === undefined
+      ? null
+      : [
+          address.provider,
+          address.authority,
+          address.type,
+          [...address.scope].sort(byDimension).map(({ dimension, value }) => [dimension, value]),
+          address.id,
+        ],
     incarnation ? (reference?.incarnation ?? null) : null,
     part === undefined ? null : [part.kind, part.name],
   ]);

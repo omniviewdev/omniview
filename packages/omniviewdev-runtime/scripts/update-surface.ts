@@ -10,7 +10,12 @@ mkdirSync(path.join(root, indexFolder, 'snapshots'), { recursive: true });
 /** `undefined` where main has no such file, or the checkout has no `origin/main`. */
 function main(file: string): string | undefined {
   try {
-    return execFileSync('git', ['show', `origin/main:${file}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 8 << 20 });
+    return execFileSync('git', ['show', `origin/main:${file}`], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 8 << 20,
+    });
   } catch {
     return undefined;
   }

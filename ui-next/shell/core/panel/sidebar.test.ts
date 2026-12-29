@@ -6,7 +6,7 @@ import { boot } from './testing';
 // The sidebar's width and collapse: 244 px by default, 180 at least, min(480, 40% of the window) at most, collapsed to its column below two thirds of the minimum; one layout
 // for the window, saved with the panel and read back as it was left.
 
-describe('the sidebar\'s limits', () => {
+describe("the sidebar's limits", () => {
   it('are 180 at least and min(480, 40% of the window) at most, never below the minimum', () => {
     expect(sidebarLimits(1440)).toEqual({ min: 180, max: 480 });
     expect(sidebarLimits(1000)).toEqual({ min: 180, max: 400 });

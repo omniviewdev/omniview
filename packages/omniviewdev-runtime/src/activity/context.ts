@@ -42,6 +42,9 @@ export function useNotifications() {
   if (!value) throw new Error('Activity hooks must be used within ActivityProvider');
   const { notify: tell } = value;
   const plugin = useOwnerPluginId();
-  const notify = useMemo(() => async (options: NotificationOptions) => tell(options, plugin), [tell, plugin]);
+  const notify = useMemo(
+    () => async (options: NotificationOptions) => tell(options, plugin),
+    [tell, plugin],
+  );
   return { notify };
 }

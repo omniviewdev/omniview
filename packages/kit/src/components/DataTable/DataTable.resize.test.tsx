@@ -12,12 +12,18 @@ import type { DataTableColumn, DataTableLayout, DataTableProps } from './types';
 let regionWidth = 1117;
 const isRegion = (element: Element) => element.getAttribute('role') === 'region';
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isRegion(this) ? 600 : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-    return isRegion(this) ? regionWidth : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isRegion(this) ? 600 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isRegion(this) ? regionWidth : 0;
+    },
+  });
   HTMLCanvasElement.prototype.getContext = () => null;
 });
 
@@ -37,10 +43,23 @@ const runFrames = () => {
 // A fit measures the text of the rendered cells of its column with a range: jsdom lays nothing out, so a range of text is 7 px a character from the start edge of its cell, as the estimate the table measures with.
 const rangeRect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
 beforeEach(() => {
-  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value(this: Range) {
-    const width = (this.startContainer.nodeValue ?? '').length * 7;
-    return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: 16, width, height: 16, toJSON: () => ({}) };
-  } });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value(this: Range) {
+      const width = (this.startContainer.nodeValue ?? '').length * 7;
+      return {
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: 16,
+        width,
+        height: 16,
+        toJSON: () => ({}),
+      };
+    },
+  });
 });
 afterEach(() => {
   if (rangeRect === undefined) {
@@ -84,15 +103,27 @@ beforeEach(() => {
     }),
   );
   Object.defineProperties(Element.prototype, {
-    setPointerCapture: { configurable: true, value(this: Element, id: number) {
-      captured.push([this, id]);
-    } },
-    hasPointerCapture: { configurable: true, value(this: Element, id: number) {
-      return captured.some(([element, pointer]) => element === this && pointer === id) && !released.some(([element, pointer]) => element === this && pointer === id);
-    } },
-    releasePointerCapture: { configurable: true, value(this: Element, id: number) {
-      released.push([this, id]);
-    } },
+    setPointerCapture: {
+      configurable: true,
+      value(this: Element, id: number) {
+        captured.push([this, id]);
+      },
+    },
+    hasPointerCapture: {
+      configurable: true,
+      value(this: Element, id: number) {
+        return (
+          captured.some(([element, pointer]) => element === this && pointer === id) &&
+          !released.some(([element, pointer]) => element === this && pointer === id)
+        );
+      },
+    },
+    releasePointerCapture: {
+      configurable: true,
+      value(this: Element, id: number) {
+        released.push([this, id]);
+      },
+    },
   });
 });
 
@@ -123,8 +154,21 @@ const resizeRegion = (width: number) => {
 
 // ---- the table -------------------------------------------------------------------------------------------------------------------------------
 
-type Item = { readonly key: string; readonly name: string; readonly group: string; readonly owner: string; readonly count: number };
-const items = (count: number): Item[] => Array.from({ length: count }, (_, index) => ({ key: `k${index}`, name: `item-${index}`, group: `group-${index % 7}`, owner: `owner-${index % 5}`, count: index % 11 }));
+type Item = {
+  readonly key: string;
+  readonly name: string;
+  readonly group: string;
+  readonly owner: string;
+  readonly count: number;
+};
+const items = (count: number): Item[] =>
+  Array.from({ length: count }, (_, index) => ({
+    key: `k${index}`,
+    name: `item-${index}`,
+    group: `group-${index % 7}`,
+    owner: `owner-${index % 5}`,
+    count: index % 11,
+  }));
 const getRowKey = (row: Item) => row.key;
 
 // The cell of the identity column is what is counted: a row that renders calls it once.
@@ -140,11 +184,45 @@ const name: DataTableColumn<Item> = {
     return row.name;
   },
 };
-const group: DataTableColumn<Item> = { id: 'group', header: 'Group', fit: 'flex', sortKey: (row) => row.group, text: (row) => row.group, cell: (row) => row.group };
-const owner: DataTableColumn<Item> = { id: 'owner', header: 'Owner of the work', fit: 'flex', sortKey: (row) => row.owner, text: (row) => row.owner, cell: (row) => row.owner };
-const count: DataTableColumn<Item> = { id: 'count', header: 'Count', fit: 'fixed', width: 72, align: 'end', cell: (row) => String(row.count) };
-const note: DataTableColumn<Item> = { id: 'note', header: 'Note', fit: 'fixed', width: 80, cell: () => 'ok' };
-const actions: DataTableColumn<Item> = { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: (row) => <button type="button">{`Open ${row.name}`}</button> };
+const group: DataTableColumn<Item> = {
+  id: 'group',
+  header: 'Group',
+  fit: 'flex',
+  sortKey: (row) => row.group,
+  text: (row) => row.group,
+  cell: (row) => row.group,
+};
+const owner: DataTableColumn<Item> = {
+  id: 'owner',
+  header: 'Owner of the work',
+  fit: 'flex',
+  sortKey: (row) => row.owner,
+  text: (row) => row.owner,
+  cell: (row) => row.owner,
+};
+const count: DataTableColumn<Item> = {
+  id: 'count',
+  header: 'Count',
+  fit: 'fixed',
+  width: 72,
+  align: 'end',
+  cell: (row) => String(row.count),
+};
+const note: DataTableColumn<Item> = {
+  id: 'note',
+  header: 'Note',
+  fit: 'fixed',
+  width: 80,
+  cell: () => 'ok',
+};
+const actions: DataTableColumn<Item> = {
+  id: 'actions',
+  header: 'Actions',
+  hideHeader: true,
+  fit: 'fixed',
+  width: 40,
+  cell: (row) => <button type="button">{`Open ${row.name}`}</button>,
+};
 const columns: ReadonlyArray<DataTableColumn<Item>> = [name, group, owner, count, note, actions];
 
 type Setup = {
@@ -161,9 +239,21 @@ type Setup = {
   readonly remote?: DataTableLayout | undefined;
 };
 
-const selection: DataTableProps<Item>['selection'] = { selected: new Set(), onToggle: () => undefined, label: (row) => `Select ${row.name}` };
+const selection: DataTableProps<Item>['selection'] = {
+  selected: new Set(),
+  onToggle: () => undefined,
+  label: (row) => `Select ${row.name}`,
+};
 
-function Harness({ setup, changes, onCommit }: { readonly setup: Setup; readonly changes: DataTableLayout[]; readonly onCommit: () => void }): ReactElement {
+function Harness({
+  setup,
+  changes,
+  onCommit,
+}: {
+  readonly setup: Setup;
+  readonly changes: DataTableLayout[];
+  readonly onCommit: () => void;
+}): ReactElement {
   const [layout, setLayout] = useState(setup.layout);
   return (
     <Profiler id="table" onRender={onCommit}>
@@ -176,15 +266,20 @@ function Harness({ setup, changes, onCommit }: { readonly setup: Setup; readonly
         {...(setup.readOnly === true
           ? {}
           : {
-            onLayoutChange: (next: DataTableLayout) => {
-              changes.push(next);
-              if (setup.ignore !== true) {
-                setLayout(next);
-              }
-            },
-          })}
+              onLayoutChange: (next: DataTableLayout) => {
+                changes.push(next);
+                if (setup.ignore !== true) {
+                  setLayout(next);
+                }
+              },
+            })}
         {...(setup.selection === true ? { selection } : {})}
-        {...(setup.sorting === true ? { sort: { column: 'name', direction: 'ascending' as const }, onSortChange: () => undefined } : {})}
+        {...(setup.sorting === true
+          ? {
+              sort: { column: 'name', direction: 'ascending' as const },
+              onSortChange: () => undefined,
+            }
+          : {})}
         rowsAreImmutable
       />
     </Profiler>
@@ -244,25 +339,49 @@ const defined = <T,>(value: T | null | undefined, what: string): T => {
 };
 
 const cols = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('col')];
-const tableOf = (container: HTMLElement) => defined(container.querySelector<HTMLElement>('table'), 'table');
-const committed = (col: Element) => Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]);
+const tableOf = (container: HTMLElement) =>
+  defined(container.querySelector<HTMLElement>('table'), 'table');
+const committed = (col: Element) =>
+  Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]);
 /** What the screen shows of each column: the width a drag wrote by hand, else the one the last commit gave. */
-const shown = (container: HTMLElement) => cols(container).map((col) => (col.style.width === '' ? committed(col) : Number.parseFloat(col.style.width)));
+const shown = (container: HTMLElement) =>
+  cols(container).map((col) =>
+    col.style.width === '' ? committed(col) : Number.parseFloat(col.style.width),
+  );
 const drawn = (container: HTMLElement) => cols(container).map(committed);
 const written = (container: HTMLElement) => cols(container).map((col) => col.style.width);
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const headerIds = ['name', 'group', 'owner', 'count', 'note', 'actions'] as const;
 /** The slot of a column among the `<col>`s: the selection column, when there is one, is slot 0. */
-const slotOf = (id: (typeof headerIds)[number], withSelection = false) => headerIds.indexOf(id) + (withSelection ? 1 : 0);
-const handleOf = (container: HTMLElement, id: string) => defined(container.querySelector<HTMLElement>(`[data-ov-resize="${id}"]`), `handle of ${id}`);
-const handles = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-ov-resize]')].map((handle) => handle.getAttribute('data-ov-resize'));
+const slotOf = (id: (typeof headerIds)[number], withSelection = false) =>
+  headerIds.indexOf(id) + (withSelection ? 1 : 0);
+const handleOf = (container: HTMLElement, id: string) =>
+  defined(container.querySelector<HTMLElement>(`[data-ov-resize="${id}"]`), `handle of ${id}`);
+const handles = (container: HTMLElement) =>
+  [...container.querySelectorAll<HTMLElement>('[data-ov-resize]')].map((handle) =>
+    handle.getAttribute('data-ov-resize'),
+  );
 const status = (container: HTMLElement) => container.querySelector('[aria-live]')?.textContent;
-const pinsOf = (container: HTMLElement) => [...container.querySelectorAll('thead th')].map((header) => header.getAttribute('data-ov-pin'));
+const pinsOf = (container: HTMLElement) =>
+  [...container.querySelectorAll('thead th')].map((header) => header.getAttribute('data-ov-pin'));
 
 // ---- what the person does --------------------------------------------------------------------------------------------------------------------
 
-const pointer = (type: string, target: Element, init: PointerEventInit = {}, { run = true }: { run?: boolean } = {}) => {
-  const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...init });
+const pointer = (
+  type: string,
+  target: Element,
+  init: PointerEventInit = {},
+  { run = true }: { run?: boolean } = {},
+) => {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    pointerType: 'mouse',
+    isPrimary: true,
+    button: 0,
+    ...init,
+  });
   act(() => {
     target.dispatchEvent(event);
     if (run) {
@@ -273,11 +392,18 @@ const pointer = (type: string, target: Element, init: PointerEventInit = {}, { r
 };
 
 const press = (handle: Element, x: number) => pointer('pointerdown', handle, { clientX: x });
-const moveTo = (handle: Element, x: number, options?: { run?: boolean }) => pointer('pointermove', handle, { clientX: x }, options);
+const moveTo = (handle: Element, x: number, options?: { run?: boolean }) =>
+  pointer('pointermove', handle, { clientX: x }, options);
 /** The release: React commits at the end of the event; the frame that follows it is the next the page draws. */
-const release = (handle: Element, x: number) => pointer('pointerup', handle, { clientX: x }, { run: false });
+const release = (handle: Element, x: number) =>
+  pointer('pointerup', handle, { clientX: x }, { run: false });
 const key = (target: Element, name: string, init: KeyboardEventInit = {}) => {
-  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init });
+  const event = new KeyboardEvent('keydown', {
+    key: name,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
   act(() => {
     target.dispatchEvent(event);
   });
@@ -286,7 +412,12 @@ const key = (target: Element, name: string, init: KeyboardEventInit = {}) => {
 
 const widthsOf = (change: DataTableLayout | undefined) => change?.widths;
 /** A `style` attribute as React wrote it: with the `width` a drag writes by hand left out (`--_width` is a custom property, a different name). */
-const unwritten = (style: string | null) => (style ?? '').split(';').map((entry) => entry.trim()).filter((entry) => entry !== '' && !entry.startsWith('width:')).join('; ');
+const unwritten = (style: string | null) =>
+  (style ?? '')
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '' && !entry.startsWith('width:'))
+    .join('; ');
 
 describe('the handles', () => {
   it('are drawn only for a table that can keep what they change: with `onLayoutChange`; `layout` alone is read-only', () => {
@@ -300,7 +431,12 @@ describe('the handles', () => {
   });
 
   it('are on the columns the person may size: not the selection column, not the commands that end the row, not a column that says it cannot be resized', () => {
-    const locked: DataTableColumn<Item> = { ...group, id: 'locked', header: 'Locked', resizable: false };
+    const locked: DataTableColumn<Item> = {
+      ...group,
+      id: 'locked',
+      header: 'Locked',
+      resizable: false,
+    };
     const list = [name, group, locked, owner, count, note, actions];
     const table = mount({ columns: list, selection: true });
     expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count', 'note']);
@@ -320,38 +456,58 @@ describe('the handles', () => {
       expect(handle.getAttribute('type')).toBe('button');
       expect(handle.tabIndex).toBe(0);
       expect(handle.hasAttribute('disabled')).toBe(false);
-      expect(handle.getAttribute('aria-description')).toBe('Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content. Delete or Backspace returns it to its automatic width.');
+      expect(handle.getAttribute('aria-description')).toBe(
+        'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content. Delete or Backspace returns it to its automatic width.',
+      );
     }
 
-    expect(handleOf(table.container, 'group').getAttribute('aria-label')).toBe('Resize Group column');
-    expect(handleOf(table.container, 'owner').getAttribute('aria-label')).toBe('Resize Owner of the work column');
+    expect(handleOf(table.container, 'group').getAttribute('aria-label')).toBe(
+      'Resize Group column',
+    );
+    expect(handleOf(table.container, 'owner').getAttribute('aria-label')).toBe(
+      'Resize Owner of the work column',
+    );
   });
 
   it('follow the control that sorts, in the header cell, so that Tab reaches the sort and then the edge', () => {
     const table = mount({ sorting: true });
     const cell = defined(handleOf(table.container, 'group').closest('th'), 'header cell');
-    const order = [...cell.querySelectorAll('button')].map((button) => button.getAttribute('data-ov-resize') ?? 'sort');
+    const order = [...cell.querySelectorAll('button')].map(
+      (button) => button.getAttribute('data-ov-resize') ?? 'sort',
+    );
     expect(order).toEqual(['sort', 'group']);
   });
 
   it('keep the name of the header cell they are in: a cell is named from what is in it, and the handle is not part of the name of its column', () => {
     const table = mount({ sorting: true });
-    expect(table.container.querySelector('th[aria-label="Group"]')?.getAttribute('aria-sort')).toBe('none');
+    expect(table.container.querySelector('th[aria-label="Group"]')?.getAttribute('aria-sort')).toBe(
+      'none',
+    );
     const read = mount({ readOnly: true, sorting: true });
     expect(read.container.querySelector('th[aria-label]')).toBeNull();
   });
 
   it('leave a table with no accessibility violation', async () => {
     const table = mount({ sorting: true, layout: { widths: { group: 200 } } });
-    const result = await axe.run(table.container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-    expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+    const result = await axe.run(table.container, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(
+      result.violations.map(
+        (violation) =>
+          `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 
   it('have one live region for the table that tells what a key did, and one set of listeners however many columns there are', () => {
     const listeners = (list: ReadonlyArray<DataTableColumn<Item>>) => {
       const original = EventTarget.prototype.addEventListener;
       let added = 0;
-      EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof original>) {
+      EventTarget.prototype.addEventListener = function (
+        this: EventTarget,
+        ...args: Parameters<typeof original>
+      ) {
         added += 1;
         original.apply(this, args);
       };
@@ -393,14 +549,19 @@ describe('a drag with the pointer', () => {
     expect(during[slotOf('owner')]).toBeLessThan(start[slotOf('owner')] ?? 0);
     expect(sum(during)).toBe(1117);
     // The columns that are fixed did not move; what the last commit drew is what React still holds.
-    expect([during[slotOf('count')], during[slotOf('note')], during[slotOf('actions')]]).toEqual([72, 80, 40]);
+    expect([during[slotOf('count')], during[slotOf('note')], during[slotOf('actions')]]).toEqual([
+      72, 80, 40,
+    ]);
     expect(drawn(table.container)).toEqual(start);
     release(handle, 620);
   });
 
   it('writes widths and nothing else: no custom property, no pin offset, nothing on the page or the body (B7)', () => {
     const table = mount({ selection: true });
-    const styles = () => [unwritten(tableOf(table.container).getAttribute('style')), ...cols(table.container).map((col) => unwritten(col.getAttribute('style')))];
+    const styles = () => [
+      unwritten(tableOf(table.container).getAttribute('style')),
+      ...cols(table.container).map((col) => unwritten(col.getAttribute('style'))),
+    ];
     const before = styles();
     const setProperty = vi.spyOn(CSSStyleDeclaration.prototype, 'setProperty');
     const records: MutationRecord[] = [];
@@ -450,7 +611,11 @@ describe('a drag with the pointer', () => {
   });
 
   it('commits once at the release, tells the owner the new width with the rest of its layout, and still renders no row', () => {
-    const layout: DataTableLayout = { order: ['name', 'group', 'owner', 'count', 'note', 'actions'], hidden: ['note'], widths: { owner: 260 } };
+    const layout: DataTableLayout = {
+      order: ['name', 'group', 'owner', 'count', 'note', 'actions'],
+      hidden: ['note'],
+      widths: { owner: 260 },
+    };
     const table = mount({ layout });
     const start = drawn(table.container);
     const handle = handleOf(table.container, 'group');
@@ -462,13 +627,21 @@ describe('a drag with the pointer', () => {
     release(handle, 620);
 
     // The order is told as the chooser writes it: the commands column that ends the row is not one of the ids.
-    expect(table.changes).toEqual([{ ...layout, order: ['name', 'group', 'owner', 'count', 'note'], widths: { owner: 260, group: (start[slotOf('group')] ?? 0) + 120 } }]);
+    expect(table.changes).toEqual([
+      {
+        ...layout,
+        order: ['name', 'group', 'owner', 'count', 'note'],
+        widths: { owner: 260, group: (start[slotOf('group')] ?? 0) + 120 },
+      },
+    ]);
     expect(table.commits()).toBe(1);
     expect(nameCells).toBe(0);
     // What the commit drew is what the drag showed: nothing jumps when the hand-written widths go.
     expect(written(table.container).every((width) => width === '')).toBe(true);
     expect(tableOf(table.container).style.width).toBe('');
-    expect(drawn(table.container).filter((_, slot) => slot !== slotOf('note') - 1)).toEqual(during.filter((_, slot) => slot !== slotOf('note') - 1));
+    expect(drawn(table.container).filter((_, slot) => slot !== slotOf('note') - 1)).toEqual(
+      during.filter((_, slot) => slot !== slotOf('note') - 1),
+    );
   });
 
   it('shows at the release the width the pointer is at, though no frame has run since it moved', () => {
@@ -516,7 +689,9 @@ describe('a drag with the pointer', () => {
     expect(unwritten(tableOf(table.container).getAttribute('style'))).toBe(props);
     release(handle, 800);
     expect(tableOf(table.container).style.width).toBe('');
-    expect(tableOf(table.container).getAttribute('style')).toContain(`--_table-width: ${sum(during)}px`);
+    expect(tableOf(table.container).getAttribute('style')).toContain(
+      `--_table-width: ${sum(during)}px`,
+    );
     expect(drawn(table.container)).toEqual(during);
   });
 
@@ -591,7 +766,10 @@ describe('a drag with the pointer', () => {
     press(handle, 560);
     moveTo(handle, 600);
     release(handle, 600);
-    expect(table.changes.map(widthsOf)).toEqual([{ group: (start[slotOf('group')] ?? 0) + 60 }, { group: (start[slotOf('group')] ?? 0) + 100 }]);
+    expect(table.changes.map(widthsOf)).toEqual([
+      { group: (start[slotOf('group')] ?? 0) + 60 },
+      { group: (start[slotOf('group')] ?? 0) + 100 },
+    ]);
   });
 
   it('has the width of the column given a layout with no `layout` of its own: the table tells the owner what it knows', () => {
@@ -602,14 +780,25 @@ describe('a drag with the pointer', () => {
     moveTo(handle, 530);
     release(handle, 530);
     // What the table knows of the choice is the order it draws and what is hidden by default: a width goes with them, never alone (see "a width is not a place").
-    expect(table.changes).toEqual([{ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [], widths: { owner: (start[slotOf('owner')] ?? 0) + 30 } }]);
+    expect(table.changes).toEqual([
+      {
+        order: ['name', 'group', 'owner', 'count', 'note'],
+        hidden: [],
+        widths: { owner: (start[slotOf('owner')] ?? 0) + 30 },
+      },
+    ]);
   });
 
   it('is only for the primary button: a press with another is not a drag, and is left to the browser (a menu)', () => {
     const table = mount();
     const handle = handleOf(table.container, 'group');
-    expect(pointer('pointerdown', handle, { clientX: 500, button: 2 }).defaultPrevented).toBe(false);
-    expect(pointer('pointerdown', handle, { clientX: 500, isPrimary: false, pointerId: 2 }).defaultPrevented).toBe(false);
+    expect(pointer('pointerdown', handle, { clientX: 500, button: 2 }).defaultPrevented).toBe(
+      false,
+    );
+    expect(
+      pointer('pointerdown', handle, { clientX: 500, isPrimary: false, pointerId: 2 })
+        .defaultPrevented,
+    ).toBe(false);
     expect(captured).toEqual([]);
     moveTo(handle, 560);
     expect(written(table.container).every((width) => width === '')).toBe(true);
@@ -626,7 +815,9 @@ describe('a drag whose column or pointer goes', () => {
     const seen = vi.fn();
     document.body.addEventListener('keydown', seen);
     act(() => {
-      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
     });
     document.body.removeEventListener('keydown', seen);
     return seen;
@@ -640,7 +831,9 @@ describe('a drag whose column or pointer goes', () => {
     moveTo(handle, 600);
     expect(written(table.container).some((width) => width !== '')).toBe(true);
 
-    table.set({ remote: { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['group'] } });
+    table.set({
+      remote: { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['group'] },
+    });
     expect(handle.isConnected).toBe(false);
     expect(handles(table.container)).toEqual(['name', 'owner', 'count', 'note']);
     expect(written(table.container).every((width) => width === '')).toBe(true);
@@ -710,7 +903,9 @@ describe('a commit in the middle of a drag', () => {
     expect(during[slotOf('group')]).toBe(dragged);
     // The table still fits its container: the columns that were not dragged took what is left, from the plan the commit drew.
     expect(sum(during)).toBe(900);
-    expect([during[slotOf('count')], during[slotOf('note')], during[slotOf('actions')]]).toEqual([72, 80, 40]);
+    expect([during[slotOf('count')], during[slotOf('note')], during[slotOf('actions')]]).toEqual([
+      72, 80, 40,
+    ]);
 
     release(handle, 600);
     expect(widthsOf(table.changes[0])).toEqual({ group: dragged });
@@ -727,7 +922,9 @@ describe('a commit in the middle of a drag', () => {
     const dragged = (start[slotOf('owner')] ?? 0) + 100;
 
     // Another window hides Group, which is before the column that is dragged: every slot after it is one earlier.
-    table.set({ remote: { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['group'] } });
+    table.set({
+      remote: { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['group'] },
+    });
     frame();
     const during = shown(table.container);
     expect(during).toHaveLength(5);
@@ -742,7 +939,7 @@ describe('a commit in the middle of a drag', () => {
     expect(sum(drawn(table.container))).toBe(1117);
   });
 
-  it('is drawn again when the pointer moves after the commit, and the widths it draws are those of the commit\'s plan', () => {
+  it("is drawn again when the pointer moves after the commit, and the widths it draws are those of the commit's plan", () => {
     const table = mount();
     const start = drawn(table.container);
     const handle = handleOf(table.container, 'group');
@@ -787,7 +984,9 @@ describe('a drag that ends where it began', () => {
 describe('Escape and a cancelled pointer', () => {
   const escape = () => {
     act(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
     });
   };
 
@@ -993,7 +1192,13 @@ describe('a table whose identity is its only text column', () => {
 });
 
 describe('the identity column, with a column before it that narrowing it would pin', () => {
-  const kind: DataTableColumn<Item> = { id: 'kind', header: 'Kind', fit: 'fixed', width: 60, cell: () => 'k' };
+  const kind: DataTableColumn<Item> = {
+    id: 'kind',
+    header: 'Kind',
+    fit: 'fixed',
+    width: 60,
+    cell: () => 'k',
+  };
   const lead = [kind, name, group, owner, count, actions];
   // The selection column, then the column before the identity, then the identity.
   const NAME = 2;
@@ -1044,7 +1249,10 @@ describe('a width is not a place', () => {
     const table = mount({ columns: [name, group, owner, count, hiddenByDefault, actions] });
     sizeBy(table, 'owner', 30);
     expect(table.changes).toHaveLength(1);
-    expect(table.changes[0]).toMatchObject({ order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['note'] });
+    expect(table.changes[0]).toMatchObject({
+      order: ['name', 'group', 'owner', 'count', 'note'],
+      hidden: ['note'],
+    });
     expect(Object.keys(table.changes[0]?.widths ?? {})).toEqual(['owner']);
     expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count']);
   });
@@ -1053,7 +1261,10 @@ describe('a width is not a place', () => {
     const table = mount();
     sizeBy(table, 'owner', 30);
     sizeBy(table, 'group', 40);
-    expect(table.changes.map((change) => change.order)).toEqual([['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note']]);
+    expect(table.changes.map((change) => change.order)).toEqual([
+      ['name', 'group', 'owner', 'count', 'note'],
+      ['name', 'group', 'owner', 'count', 'note'],
+    ]);
     expect(table.changes.map((change) => change.hidden)).toEqual([[], []]);
     expect(Object.keys(table.changes[1]?.widths ?? {}).sort()).toEqual(['group', 'owner']);
     expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count', 'note']);
@@ -1066,14 +1277,21 @@ describe('a width is not a place', () => {
     key(count, 'ArrowRight');
     key(group, 'ArrowRight', { shiftKey: true });
     key(count, 'Enter');
-    expect(table.changes.map((change) => change.order)).toEqual([['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note']]);
+    expect(table.changes.map((change) => change.order)).toEqual([
+      ['name', 'group', 'owner', 'count', 'note'],
+      ['name', 'group', 'owner', 'count', 'note'],
+      ['name', 'group', 'owner', 'count', 'note'],
+    ]);
     // The fit gives the commands of the row the width their content needs, held to the width they declare: a fixed column only grows.
     expect(table.changes.at(-1)?.widths).toEqual({ group: expect.any(Number), count: 72 });
     expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count', 'note']);
   });
 
   it('keeps the order and the hidden columns the person chose, ids the table does not declare among them', () => {
-    const layout: DataTableLayout = { order: ['name', 'owner', 'gone', 'group', 'note', 'count'], hidden: ['gone', 'count'] };
+    const layout: DataTableLayout = {
+      order: ['name', 'owner', 'gone', 'group', 'note', 'count'],
+      hidden: ['gone', 'count'],
+    };
     const table = mount({ layout });
     sizeBy(table, 'group', 40);
     expect(table.changes).toHaveLength(1);
@@ -1096,7 +1314,12 @@ describe('the keys of a handle', () => {
     key(handle, 'ArrowRight', { shiftKey: true });
     key(handle, 'ArrowLeft');
     key(handle, 'ArrowLeft', { shiftKey: true });
-    expect(table.changes.map(widthsOf)).toEqual([{ group: start + 8 }, { group: start + 40 }, { group: start + 32 }, { group: start }]);
+    expect(table.changes.map(widthsOf)).toEqual([
+      { group: start + 8 },
+      { group: start + 40 },
+      { group: start + 32 },
+      { group: start },
+    ]);
     expect(table.commits()).toBe(4);
     // A width the person gave by key is a width of the table's drawing like any: no row renders for it.
     expect(nameCells).toBe(0);
@@ -1126,12 +1349,22 @@ describe('the keys of a handle', () => {
 
   it('fit the column to its widest rendered cell with Enter, with Home and with a double click: the width the person gave becomes it, the others are kept', () => {
     const layout: DataTableLayout = { widths: { group: 300, owner: 260 } };
-    for (const act of [(handle: Element) => key(handle, 'Enter'), (handle: Element) => key(handle, 'Home'), (handle: Element) => fireEvent.doubleClick(handle)]) {
+    for (const act of [
+      (handle: Element) => key(handle, 'Enter'),
+      (handle: Element) => key(handle, 'Home'),
+      (handle: Element) => fireEvent.doubleClick(handle),
+    ]) {
       const table = mount({ layout, rows: LONG_ROWS });
       const handle = handleOf(table.container, 'group');
       table.settle();
       act(handle);
-      expect(table.changes).toEqual([{ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [], widths: { owner: 260, group: LONG_FIT } }]);
+      expect(table.changes).toEqual([
+        {
+          order: ['name', 'group', 'owner', 'count', 'note'],
+          hidden: [],
+          widths: { owner: 260, group: LONG_FIT },
+        },
+      ]);
       expect(table.commits()).toBe(1);
       table.view.unmount();
     }
@@ -1192,23 +1425,42 @@ describe('the keys of a handle', () => {
 describe('what a fit measures', () => {
   const own = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect');
   const rect = (spec: string | null | undefined, height = 16) => {
-    const [left = 0, width = 0, tall = width > 0 ? height : 0] = (spec ?? '').split(' ').filter(Boolean).map(Number);
-    return { x: left, y: 0, left, top: 0, right: left + width, bottom: tall, width, height: tall, toJSON: () => ({}) };
+    const [left = 0, width = 0, tall = width > 0 ? height : 0] = (spec ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map(Number);
+    return {
+      x: left,
+      y: 0,
+      left,
+      top: 0,
+      right: left + width,
+      bottom: tall,
+      width,
+      height: tall,
+      toJSON: () => ({}),
+    };
   };
 
   beforeEach(() => {
-    Object.defineProperty(Element.prototype, 'getBoundingClientRect', { configurable: true, value(this: Element) {
-      if (this.tagName === 'TD') {
-        const at = [...(this.parentElement?.children ?? [])].indexOf(this);
-        const col = this.closest('table')?.querySelectorAll('col')[at];
-        return rect(`0 ${col === undefined ? 0 : committed(col)}`);
-      }
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: Element) {
+        if (this.tagName === 'TD') {
+          const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+          const col = this.closest('table')?.querySelectorAll('col')[at];
+          return rect(`0 ${col === undefined ? 0 : committed(col)}`);
+        }
 
-      return rect(this.getAttribute('data-box'));
-    } });
-    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value(this: Range) {
-      return rect(this.startContainer.parentElement?.getAttribute('data-text'));
-    } });
+        return rect(this.getAttribute('data-box'));
+      },
+    });
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: Range) {
+        return rect(this.startContainer.parentElement?.getAttribute('data-text'));
+      },
+    });
   });
   afterEach(() => {
     if (own === undefined) {
@@ -1227,7 +1479,9 @@ describe('what a fit measures', () => {
   it('adds what a clipped text hides to what stands after it: a mark keeps its width and its gap', () => {
     const cell = () => (
       <span data-box="10 80">
-        <span data-box="10 60" data-text="10 200">a long name</span>
+        <span data-box="10 60" data-text="10 200">
+          a long name
+        </span>
         <svg data-box="74 12" />
       </span>
     );
@@ -1238,8 +1492,12 @@ describe('what a fit measures', () => {
   it('takes no room for a word that is visually hidden', () => {
     const cell = () => (
       <>
-        <span data-box="10 100" data-text="10 100">a name</span>
-        <span data-box="500 1 1" data-text="500 600">said aloud</span>
+        <span data-box="10 100" data-text="10 100">
+          a name
+        </span>
+        <span data-box="500 1 1" data-text="500 600">
+          said aloud
+        </span>
       </>
     );
     expect(fitted({ ...group, cell })).toEqual([{ group: 120 }]);
@@ -1268,11 +1526,17 @@ describe('what a fit measures', () => {
   it('counts the hidden part of a name drawn by the stylesheet', () => {
     const cell = () => (
       <span data-box="10 90">
-        <span ref={(element) => {
-          if (element !== null) {
-            Object.defineProperties(element, { scrollWidth: { configurable: true, value: 150 }, clientWidth: { configurable: true, value: 50 } });
-          }
-        }} data-box="10 50" />
+        <span
+          ref={(element) => {
+            if (element !== null) {
+              Object.defineProperties(element, {
+                scrollWidth: { configurable: true, value: 150 },
+                clientWidth: { configurable: true, value: 50 },
+              });
+            }
+          }}
+          data-box="10 50"
+        />
         <span data-box="60 40" />
       </span>
     );
@@ -1305,13 +1569,17 @@ describe('back to an automatic width', () => {
   });
 
   it('is named in the hint of the handle', () => {
-    expect(handleOf(mount().container, 'group').getAttribute('aria-description')).toContain('Delete or Backspace returns it to its automatic width.');
+    expect(handleOf(mount().container, 'group').getAttribute('aria-description')).toContain(
+      'Delete or Backspace returns it to its automatic width.',
+    );
   });
 });
 
 describe('a column that fills the table', () => {
   // Every column is sized, so the last of them takes the rest: 1117 - 300 - 150 - 150 - 72 - 40 = 405 for Note, stored as 150.
-  const layout: DataTableLayout = { widths: { name: 300, group: 150, owner: 150, count: 72, note: 150 } };
+  const layout: DataTableLayout = {
+    widths: { name: 300, group: 150, owner: 150, count: 72, note: 150 },
+  };
 
   it('keeps the stored width for a key, a fit or a drag that would change nothing drawn, and says what is drawn', () => {
     const table = mount({ layout });
@@ -1340,7 +1608,10 @@ describe('a column that fills the table', () => {
 describe('a column that cannot be resized', () => {
   it('is not the one that takes the rest of the table', () => {
     const locked: DataTableColumn<Item> = { ...note, resizable: false };
-    const table = mount({ columns: [name, count, locked, actions], layout: { widths: { name: 300 } } });
+    const table = mount({
+      columns: [name, count, locked, actions],
+      layout: { widths: { name: 300 } },
+    });
     // Count takes it: 1117 - 300 - 80 - 40.
     expect(drawn(table.container)).toEqual([300, 697, 80, 40]);
   });

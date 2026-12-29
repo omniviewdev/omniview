@@ -8,7 +8,16 @@ describe('tokenVar', () => {
   });
 
   it('names the indentation scale and the settings page measures', () => {
-    for (const token of ['indent-step', 'disclosure-size', 'indent-gap', 'row-inset', 'glyph-size', 'settings-label-col', 'settings-control-max', 'page-pad'] as const) {
+    for (const token of [
+      'indent-step',
+      'disclosure-size',
+      'indent-gap',
+      'row-inset',
+      'glyph-size',
+      'settings-label-col',
+      'settings-control-max',
+      'page-pad',
+    ] as const) {
       expect(tokenVar(`--ov-${token}`)).toBe(`var(--ov-${token})`);
     }
   });

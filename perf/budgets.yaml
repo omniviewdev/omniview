@@ -34,63 +34,63 @@ version: 1
 defaults:
   window: 7d
   min_samples: 200
-  alert_for: 1h       # Prometheus rule `for:`
-  alert_range: 1d     # range used inside increase() for the alert expression
+  alert_for: 1h # Prometheus rule `for:`
+  alert_range: 1d # range used inside increase() for the alert expression
 
 budgets:
   - id: startup-ui-interactive-p95
     sli: startup.phase
     metric: omniview.startup.phase.duration
-    match: {omniview.startup.phase: ui_interactive}
+    match: { omniview.startup.phase: ui_interactive }
     quantile: 0.95
     unit: ms
-    tiers: {low: 6000, mid: 3500, high: 2500}
+    tiers: { low: 6000, mid: 3500, high: 2500 }
     gate: true
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Cold start to first interactive frame (plans/06 section 2.3).
-    wkperf: {key: startup.ui_interactive_ms, unit: ms}
+    wkperf: { key: startup.ui_interactive_ms, unit: ms }
 
   - id: startup-plugins-ready-p95
     sli: startup.phase
     metric: omniview.startup.phase.duration
-    match: {omniview.startup.phase: plugins_ready}
+    match: { omniview.startup.phase: plugins_ready }
     quantile: 0.95
     unit: ms
-    tiers: {low: 12000, mid: 8000, high: 5000}
+    tiers: { low: 12000, mid: 8000, high: 5000 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
 
   - id: binding-p95
     sli: binding.latency
     metric: omniview.binding.duration
     quantile: 0.95
     unit: ms
-    tiers: {low: 250, mid: 100, high: 50}   # explicit buckets: thresholds are bucket bounds
+    tiers: { low: 250, mid: 100, high: 50 } # explicit buckets: thresholds are bucket bounds
     gate: true
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Every binding call, page side. Per-op budgets use span-metrics (viewdata-open-p95).
-    wkperf: {key: bridge.binding_p95_ms, unit: ms}
+    wkperf: { key: bridge.binding_p95_ms, unit: ms }
 
   - id: viewdata-open-p95
     sli: binding.latency
     metric: omniview.span.duration
-    match: {omniview.span.operation: viewdata.open}
+    match: { omniview.span.operation: viewdata.open }
     quantile: 0.95
     unit: ms
-    tiers: {low: 200, mid: 120, high: 80}
+    tiers: { low: 200, mid: 120, high: 80 }
     gate: true
-    owner: "@omniviewdev/resources"
+    owner: '@omniviewdev/resources'
     note: Opening a resource list view, from the host span.
-    wkperf: {key: bridge.resource_list_p95_ms, unit: ms}
+    wkperf: { key: bridge.resource_list_p95_ms, unit: ms }
 
   - id: binding-any-p99
     sli: binding.latency
     metric: omniview.binding.duration
     quantile: 0.99
     unit: ms
-    tiers: {low: 1000, mid: 500, high: 250}
+    tiers: { low: 1000, mid: 500, high: 250 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Catch-all tail budget; tighten per op as data accumulates.
 
   - id: frame-time-p95
@@ -98,31 +98,31 @@ budgets:
     metric: omniview.ui.frame.duration
     quantile: 0.95
     unit: refresh_interval
-    tiers: {low: 2, mid: 1.5, high: 1}      # 2 intervals is 33.4 ms at 60 Hz
+    tiers: { low: 2, mid: 1.5, high: 1 } # 2 intervals is 33.4 ms at 60 Hz
     gate: true
     min_samples: 2000
-    owner: "@omniviewdev/core"
-    wkperf: {key: ui.frame_p95_ms, unit: ms}
+    owner: '@omniviewdev/core'
+    wkperf: { key: ui.frame_p95_ms, unit: ms }
 
   - id: long-frames-per-1k
     sli: ui.long_frames
     metric: omniview.ui.long_frame.count
     per: omniview.ui.frame.duration
     unit: per1000
-    tiers: {low: 5, mid: 3, high: 1.5}
+    tiers: { low: 5, mid: 3, high: 1.5 }
     gate: true
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Frames over 50 ms per 1000 sampled frames.
-    wkperf: {key: ui.long_frames_per_1k, unit: count}
+    wkperf: { key: ui.long_frames_per_1k, unit: count }
 
   - id: interaction-p75
     sli: ui.interaction_latency
     metric: omniview.ui.interaction.latency
     quantile: 0.75
     unit: ms
-    tiers: {low: 200, mid: 150, high: 100}
+    tiers: { low: 200, mid: 150, high: 100 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: INP-style budget (input to next paint).
 
   - id: ipc-rtt-p95
@@ -130,18 +130,18 @@ budgets:
     metric: omniview.ipc.heartbeat.rtt
     quantile: 0.95
     unit: ms
-    tiers: {low: 100, mid: 50, high: 25}
+    tiers: { low: 100, mid: 50, high: 25 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
 
   - id: stall-rate-per-1k
     sli: stall.rate
     metric: omniview.stall.count
     per: omniview.session.count
     unit: per1000
-    tiers: {low: 20, mid: 10, high: 5}
+    tiers: { low: 20, mid: 10, high: 5 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Stalls over 250 ms per 1000 sessions.
 
   - id: plugin-load-p95
@@ -149,42 +149,42 @@ budgets:
     metric: omniview.plugin.load_duration
     quantile: 0.95
     unit: ms
-    tiers: {low: 5000, mid: 2500, high: 1000}
+    tiers: { low: 5000, mid: 2500, high: 1000 }
     gate: false
     min_samples: 50
-    owner: "@omniviewdev/plugins"
+    owner: '@omniviewdev/plugins'
 
   - id: host-rss-p95
     sli: memory.rss
     metric: omniview.process.memory.rss
-    match: {omniview.process.type: host}
+    match: { omniview.process.type: host }
     quantile: 0.95
     unit: By
-    tiers: {low: 1000000000, mid: 1500000000, high: 2000000000}
+    tiers: { low: 1000000000, mid: 1500000000, high: 2000000000 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Host process RSS. The low tier has the smallest budget because it has the least memory.
 
   - id: webview-rss-p95
     sli: memory.rss
     metric: omniview.process.memory.rss
-    match: {omniview.process.type: webview}
+    match: { omniview.process.type: webview }
     quantile: 0.95
     unit: By
-    tiers: {low: 1000000000, mid: 1500000000, high: 2000000000}
+    tiers: { low: 1000000000, mid: 1500000000, high: 2000000000 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Windows and Linux only. macOS does not say which web view processes are this app's without a private API.
 
   - id: active-cpu-p95
     sli: cpu.active
     metric: omniview.process.cpu.utilization
-    match: {omniview.process.type: host, omniview.app.state: idle}
+    match: { omniview.process.type: host, omniview.app.state: idle }
     quantile: 0.95
-    unit: "%"
-    tiers: {low: 5, mid: 3, high: 2}
+    unit: '%'
+    tiers: { low: 5, mid: 3, high: 2 }
     gate: false
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: >-
       Idle host CPU; idle drain is the usual cause of "laggy on a laptop". A minute counts as idle when the window was
       on screen without the focus for most of it, and no connection opened in it or in the two minutes before.
@@ -194,7 +194,7 @@ budgets:
     event: crash.collected
     per: omniview.session.count
     unit: per1000
-    tiers: {low: 10, mid: 5, high: 5}
+    tiers: { low: 10, mid: 5, high: 5 }
     gate: true
-    owner: "@omniviewdev/core"
+    owner: '@omniviewdev/core'
     note: Crashes per 1000 sessions (log-derived; alert in the Loki ruler, not as a Prometheus rule).

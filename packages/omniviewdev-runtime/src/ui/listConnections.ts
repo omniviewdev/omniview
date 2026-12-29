@@ -9,7 +9,9 @@ export interface ListConnectionsOptions {
 /**
  * The connections of a plugin as its backend lists them, asked once: what `useConnections` reads, for code that is not a component (an extension command). A failure is the caller's to handle: it rejects with what the call rejected with, where the hook turns it into an empty list.
  */
-export async function listConnections({ plugin }: ListConnectionsOptions = {}): Promise<Connection[]> {
+export async function listConnections({ plugin }: ListConnectionsOptions = {}): Promise<
+  Connection[]
+> {
   if (plugin === undefined || plugin === '') {
     throw new Error('listConnections needs the plugin whose connections it lists.');
   }

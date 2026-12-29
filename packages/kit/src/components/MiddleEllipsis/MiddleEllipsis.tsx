@@ -59,7 +59,9 @@ let observed = 0;
 
 /** Is the name cut, along the axis its text runs in: its width, or its height where it stands upright (a Matrix column). The hidden copy of the whole name gives the root that size whichever way it is drawn. */
 function overflows(target: Element): boolean {
-  return getComputedStyle(target).writingMode.startsWith('vertical') ? target.scrollHeight > target.clientHeight : target.scrollWidth > target.clientWidth;
+  return getComputedStyle(target).writingMode.startsWith('vertical')
+    ? target.scrollHeight > target.clientHeight
+    : target.scrollWidth > target.clientWidth;
 }
 
 /** Every name is measured by one observer, all of them read before any is written.
@@ -98,11 +100,21 @@ export type MiddleEllipsisProps = {
  * @icon scaling
  */
 export function MiddleEllipsis({ children, tail, path, ...rest }: MiddleEllipsisProps) {
-  return <EllipsisName tail={tail} path={path} {...dataAttributes(rest)}>{children}</EllipsisName>;
+  return (
+    <EllipsisName tail={tail} path={path} {...dataAttributes(rest)}>
+      {children}
+    </EllipsisName>
+  );
 }
 
 /** `MiddleEllipsis` for a part of the Kit that says the whole name by other means: without `clipTip` the shared tip host has nothing of it. */
-export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: MiddleEllipsisProps & { readonly clipTip?: boolean | undefined }) {
+export function EllipsisName({
+  children,
+  tail,
+  path,
+  clipTip = true,
+  ...rest
+}: MiddleEllipsisProps & { readonly clipTip?: boolean | undefined }) {
   const clip = clipTip ? '' : undefined;
   // Characters, not code units: a pair is never split.
   const characters = Array.from(children);
@@ -129,22 +141,50 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
   }, [children]);
   if (characters.length < SPLIT_FROM) {
     return (
-      <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="plain" data-ov-clip={clip}>
+      <span
+        {...dataAttributes(rest)}
+        className={styles.root}
+        data-ov-shape="plain"
+        data-ov-clip={clip}
+      >
         {children}
       </span>
     );
   }
 
   const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
-  const wanted = given ?? (path === true ? pathTail(characters) : undefined) ?? Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
+  const wanted =
+    given ??
+    (path === true ? pathTail(characters) : undefined) ??
+    Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
   // A tail that was asked for stays, and a path is cut by its own rule, at a slash.
-  const keep = Math.min(characters.length - 1, (given === undefined && path !== true ? wordTail(characters, wanted) : undefined) ?? wanted);
+  const keep = Math.min(
+    characters.length - 1,
+    (given === undefined && path !== true ? wordTail(characters, wanted) : undefined) ?? wanted,
+  );
 
   return (
-    <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
-      <span aria-hidden="true" className={styles.head} data-ov-text={characters.slice(0, -keep).join('')} />
-      <span aria-hidden="true" className={styles.tail} data-ov-text={characters.slice(-keep).join('')} />
-      <span className={styles.name} data-ov-whole="">{children}</span>
+    <span
+      {...dataAttributes(rest)}
+      ref={root}
+      className={styles.root}
+      data-ov-shape="split"
+      data-ov-clip={clip}
+      data-ov-full={children}
+    >
+      <span
+        aria-hidden="true"
+        className={styles.head}
+        data-ov-text={characters.slice(0, -keep).join('')}
+      />
+      <span
+        aria-hidden="true"
+        className={styles.tail}
+        data-ov-text={characters.slice(-keep).join('')}
+      />
+      <span className={styles.name} data-ov-whole="">
+        {children}
+      </span>
     </span>
   );
 }

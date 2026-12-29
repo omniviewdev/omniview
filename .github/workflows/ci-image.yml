@@ -49,11 +49,11 @@ on:
       - go.mod
       - .tool-versions
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: '17 5 * * 1'
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish an immutable tag of the image built from this ref. From a branch it gives the digest its lock needs; from main it also opens the lock pull request."
+        description: 'Publish an immutable tag of the image built from this ref. From a branch it gives the digest its lock needs; from main it also opens the lock pull request.'
         type: boolean
         default: false
 

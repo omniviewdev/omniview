@@ -14,5 +14,16 @@ type TileProps = {
 } & DataAttributes;
 
 export function Tile({ tile, size, ...rest }: TileProps) {
-  return <PluginIcon {...rest} src={tile.image} fallback={tile.icon} brand={tile.brand} tone={tile.accent ?? 'neutral'} size={size} tint status={tile.status} />;
+  return (
+    <PluginIcon
+      {...rest}
+      src={tile.image}
+      fallback={tile.icon}
+      brand={tile.brand}
+      tone={tile.accent ?? 'neutral'}
+      size={size}
+      tint
+      status={tile.status}
+    />
+  );
 }

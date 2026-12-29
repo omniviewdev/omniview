@@ -2,7 +2,33 @@ import { describe, expect, it } from 'vitest';
 import { createMatcher } from './index';
 
 // The settings and keymap search budget (plan, 2.3): about 1,500 commands, at most 4 ms for a keystroke. A keystroke compiles the matcher, tests every row and finds the ranges of every hit.
-const WORDS = ['open', 'close', 'toggle', 'focus', 'next', 'previous', 'editor', 'terminal', 'panel', 'tab', 'split', 'sidebar', 'search', 'replace', 'find', 'go', 'to', 'line', 'file', 'symbol', 'debug', 'run', 'step', 'view', 'zoom'];
+const WORDS = [
+  'open',
+  'close',
+  'toggle',
+  'focus',
+  'next',
+  'previous',
+  'editor',
+  'terminal',
+  'panel',
+  'tab',
+  'split',
+  'sidebar',
+  'search',
+  'replace',
+  'find',
+  'go',
+  'to',
+  'line',
+  'file',
+  'symbol',
+  'debug',
+  'run',
+  'step',
+  'view',
+  'zoom',
+];
 const rows: string[] = [];
 for (let index = 0; rows.length < 1500; index += 1) {
   const a = WORDS[index % WORDS.length] ?? '';
@@ -27,7 +53,8 @@ const keystroke = (query: string, mode: Parameters<typeof createMatcher>[1]) => 
   return hits;
 };
 
-const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+const median = (values: number[]) =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
 describe('the matcher over 1,500 rows', () => {
   for (const [name, mode] of [

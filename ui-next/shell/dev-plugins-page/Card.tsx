@@ -1,4 +1,19 @@
-import { Button, Disclosure, KeyValue, Line, MiddleEllipsis, Notice, ProblemList, SectionCard, Stack, Status, Text, compactAge, useAge, type KeyValueRow } from '@omniviewdev/kit';
+import {
+  Button,
+  Disclosure,
+  KeyValue,
+  Line,
+  MiddleEllipsis,
+  Notice,
+  ProblemList,
+  SectionCard,
+  Stack,
+  Status,
+  Text,
+  compactAge,
+  useAge,
+  type KeyValueRow,
+} from '@omniviewdev/kit';
 import { memo } from 'react';
 import { cardOf, type CardAction, type StageFact } from './core/model';
 import type { Action, Build, Face, Plugin } from './core/types';
@@ -49,13 +64,25 @@ function Stages({ stages }: { readonly stages: readonly StageFact[] }) {
 
 /** The facts the source says a card has: where it is linked from, the dev server of an interface and the last build of a backend, and the stages of a plugin that runs. */
 function factsOf(plugin: Plugin, stages: readonly StageFact[]): readonly KeyValueRow[] {
-  const rows: KeyValueRow[] = [{ id: 'source', label: FACTS.source, value: plugin.source === '' ? undefined : <MiddleEllipsis path>{plugin.source}</MiddleEllipsis>, mono: true }];
+  const rows: KeyValueRow[] = [
+    {
+      id: 'source',
+      label: FACTS.source,
+      value:
+        plugin.source === '' ? undefined : <MiddleEllipsis path>{plugin.source}</MiddleEllipsis>,
+      mono: true,
+    },
+  ];
   if (plugin.ui) {
     rows.push({ id: 'dev-server', label: FACTS.devServer, value: plugin.devServer, mono: true });
   }
 
   if (plugin.backend) {
-    rows.push({ id: 'last-build', label: FACTS.lastBuild, value: plugin.lastBuild === undefined ? NO_BUILD : <LastBuild build={plugin.lastBuild} /> });
+    rows.push({
+      id: 'last-build',
+      label: FACTS.lastBuild,
+      value: plugin.lastBuild === undefined ? NO_BUILD : <LastBuild build={plugin.lastBuild} />,
+    });
   }
 
   if (stages.length > 0) {
@@ -65,7 +92,13 @@ function factsOf(plugin: Plugin, stages: readonly StageFact[]): readonly KeyValu
   return rows;
 }
 
-function ActionButton({ action, onRun }: { readonly action: CardAction; readonly onRun: (action: Action) => void }) {
+function ActionButton({
+  action,
+  onRun,
+}: {
+  readonly action: CardAction;
+  readonly onRun: (action: Action) => void;
+}) {
   return (
     <Button
       size="row"
@@ -136,7 +169,12 @@ function CardView({ plugin, asked, failure, store }: CardProps) {
           </Notice>
         )}
         {card.problems.length === 0 ? null : (
-          <Disclosure title={SECTIONS.problems} meta={card.summary} defaultOpen={plugin.errors > 0} data-dp-part="problems">
+          <Disclosure
+            title={SECTIONS.problems}
+            meta={card.summary}
+            defaultOpen={plugin.errors > 0}
+            data-dp-part="problems"
+          >
             <ProblemList label={PROBLEMS_LABEL(plugin.name)} problems={card.problems} />
             {card.omitted === 0 ? null : (
               <Text variant="caption" tone="muted">

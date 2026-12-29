@@ -59,12 +59,13 @@ function keep(rows: readonly RecentActivity[]): readonly RecentActivity[] {
     return rows;
   }
 
-  const spare = rows.findLastIndex(row => row.outcome !== 'failed' || row.dealt);
+  const spare = rows.findLastIndex((row) => row.outcome !== 'failed' || row.dealt);
   return rows.toSpliced(spare === -1 ? rows.length - 1 : spare, 1);
 }
 
 // A second gate against accidentally reporting credentials, URLs or raw diagnostics. Do not keep even a prefix of such a line.
-const PRIVATE = /:\/\/|\b(?:bearer|basic)\s+\S|(?:authorization|cookie|password|passwd|secret|token|api[-_ ]?key)["']?\s*[:=]|-----BEGIN |[\r\n]/iu;
+const PRIVATE =
+  /:\/\/|\b(?:bearer|basic)\s+\S|(?:authorization|cookie|password|passwd|secret|token|api[-_ ]?key)["']?\s*[:=]|-----BEGIN |[\r\n]/iu;
 function summary(value: string, limit: number): string {
   if (PRIVATE.test(value)) {
     return 'Details withheld';
@@ -87,15 +88,29 @@ export function createActivity() {
   }
 
   function deal(which: (row: RecentActivity) => boolean): readonly RecentActivity[] {
-    return snapshot.recent.some(row => row.outcome === 'failed' && !row.dealt && which(row))
-      ? snapshot.recent.map(row => (row.outcome === 'failed' && which(row) ? { ...row, dealt: true } : row))
+    return snapshot.recent.some((row) => row.outcome === 'failed' && !row.dealt && which(row))
+      ? snapshot.recent.map((row) =>
+          row.outcome === 'failed' && which(row) ? { ...row, dealt: true } : row,
+        )
       : snapshot.recent;
   }
 
   /** `key` names what the work is on, with its connection: it is compared and never shown. `reads`: it only reads, and no person started it by a press on it. */
-  function start(title: string, key: string, { reads = false }: { readonly reads?: boolean } = {}): ActivityHandle {
+  function start(
+    title: string,
+    key: string,
+    { reads = false }: { readonly reads?: boolean } = {},
+  ): ActivityHandle {
     const id = ++sequence;
-    let row: RunningActivity = { id, key, title: summary(title, 80) || 'Background task', reads, startedAt: Date.now(), started: performance.now(), stage: '' };
+    let row: RunningActivity = {
+      id,
+      key,
+      title: summary(title, 80) || 'Background task',
+      reads,
+      startedAt: Date.now(),
+      started: performance.now(),
+      stage: '',
+    };
     let finished = false;
     publish({ ...snapshot, count: snapshot.count + 1, running: prepend(row, snapshot.running) });
     return {
@@ -105,15 +120,26 @@ export function createActivity() {
         }
 
         const label = summary(stage, 120);
-        const done = completed !== undefined && Number.isSafeInteger(completed) && completed >= 0 ? completed : undefined;
-        const size = done !== undefined && total !== undefined && Number.isSafeInteger(total) && total > 0 && total >= done ? total : undefined;
+        const done =
+          completed !== undefined && Number.isSafeInteger(completed) && completed >= 0
+            ? completed
+            : undefined;
+        const size =
+          done !== undefined &&
+          total !== undefined &&
+          Number.isSafeInteger(total) &&
+          total > 0 &&
+          total >= done
+            ? total
+            : undefined;
         if (row.stage === label && row.completed === done && row.total === size) {
           return;
         }
 
         const index = snapshot.running.indexOf(row);
         row = { ...row, stage: label, completed: done, total: size };
-        const running = index === -1 ? prepend(row, snapshot.running) : snapshot.running.with(index, row);
+        const running =
+          index === -1 ? prepend(row, snapshot.running) : snapshot.running.with(index, row);
         publish({ ...snapshot, running });
       },
       finish(outcome, detail) {
@@ -122,12 +148,31 @@ export function createActivity() {
         }
 
         finished = true;
-        const result: RecentActivity = { ...row, outcome, detail: detail === undefined ? '' : summary(detail, 240), elapsed: performance.now() - row.started, dealt: false, seen: false };
+        const result: RecentActivity = {
+          ...row,
+          outcome,
+          detail: detail === undefined ? '' : summary(detail, 240),
+          elapsed: performance.now() - row.started,
+          dealt: false,
+          seen: false,
+        };
         // A run that began before the failure proves nothing of it.
-        const earlier = (old: RecentActivity) => old.title === row.title && old.key === row.key && old.id < row.id;
+        const earlier = (old: RecentActivity) =>
+          old.title === row.title && old.key === row.key && old.id < row.id;
         // A failure takes the place of the last one of the same work.
-        const recent = outcome === 'done' ? deal(earlier) : outcome === 'failed' ? snapshot.recent.filter(old => old.outcome !== 'failed' || old.dealt || !earlier(old)) : snapshot.recent;
-        publish({ count: snapshot.count - 1, running: snapshot.running.filter(item => item !== row), recent: keep([result, ...recent]) });
+        const recent =
+          outcome === 'done'
+            ? deal(earlier)
+            : outcome === 'failed'
+              ? snapshot.recent.filter(
+                  (old) => old.outcome !== 'failed' || old.dealt || !earlier(old),
+                )
+              : snapshot.recent;
+        publish({
+          count: snapshot.count - 1,
+          running: snapshot.running.filter((item) => item !== row),
+          recent: keep([result, ...recent]),
+        });
       },
     };
   }
@@ -136,17 +181,23 @@ export function createActivity() {
     start,
     /** A person has dealt with this failure. */
     clear(id: number) {
-      publish({ ...snapshot, recent: deal(row => row.id === id) });
+      publish({ ...snapshot, recent: deal((row) => row.id === id) });
     },
     /** Takes `clear` back. */
     restore(id: number) {
-      publish({ ...snapshot, recent: snapshot.recent.map(row => (row.id === id ? { ...row, dealt: false } : row)) });
+      publish({
+        ...snapshot,
+        recent: snapshot.recent.map((row) => (row.id === id ? { ...row, dealt: false } : row)),
+      });
     },
     /** A person has had these in sight. */
     see(ids: ReadonlySet<number>) {
       const isNew = (row: RecentActivity) => !row.seen && ids.has(row.id);
       if (snapshot.recent.some(isNew)) {
-        publish({ ...snapshot, recent: snapshot.recent.map(row => (isNew(row) ? { ...row, seen: true } : row)) });
+        publish({
+          ...snapshot,
+          recent: snapshot.recent.map((row) => (isNew(row) ? { ...row, seen: true } : row)),
+        });
       }
     },
     getSnapshot: () => snapshot,

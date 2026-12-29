@@ -1,5 +1,12 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from 'react';
-import type { GraphEngine, GraphEngineFrame, GraphEngineHost, GraphEngineInstance, GraphEngineReport, GraphPalette } from './engine';
+import type {
+  GraphEngine,
+  GraphEngineFrame,
+  GraphEngineHost,
+  GraphEngineInstance,
+  GraphEngineReport,
+  GraphPalette,
+} from './engine';
 import styles from './GraphCanvas.module.css';
 import { readPalette } from './palette';
 import type { GraphViewport } from './types';
@@ -28,7 +35,8 @@ type EngineSurfaceProps = {
 const THEME = 'data-ov-theme';
 const REVISION = 'data-ov-theme-revision';
 
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown failure');
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown failure';
 
 /** What starting an engine gave: the running engine, or why it could not start. */
 type Started = { readonly instance: GraphEngineInstance } | { readonly failure: string };
@@ -52,7 +60,12 @@ function release(instance: GraphEngineInstance | undefined): void {
 }
 
 /** Add the palette and current pose. Pass the scene and paths through by identity so engines can reuse unchanged geometry. */
-function draw(instance: GraphEngineInstance, frame: EngineSurfaceProps['frame'], palette: GraphPalette, viewport: GraphViewport): string | undefined {
+function draw(
+  instance: GraphEngineInstance,
+  frame: EngineSurfaceProps['frame'],
+  palette: GraphPalette,
+  viewport: GraphViewport,
+): string | undefined {
   try {
     instance.render({ ...frame, viewport, palette });
     return undefined;
@@ -65,13 +78,24 @@ function draw(instance: GraphEngineInstance, frame: EngineSurfaceProps['frame'],
  * The box a drawing engine draws into: it mounts the engine when it appears, gives it every frame with the theme's colours resolved, and tears it down (and empties the box) when it goes. An engine that throws on mount or
  * on a frame, or says `fail`, is reported once to `onFail`, and the canvas draws the baseline from the same state.
  */
-export function EngineSurface({ engine, frame, handlers, onFail, preview, ref }: EngineSurfaceProps) {
+export function EngineSurface({
+  engine,
+  frame,
+  handlers,
+  onFail,
+  preview,
+  ref,
+}: EngineSurfaceProps) {
   const box = useRef<HTMLDivElement>(null);
   const paint = useRef<(() => void) | undefined>(undefined);
   const latest = useRef({ frame, handlers, onFail });
-  useImperativeHandle(ref, () => () => {
-    paint.current?.();
-  }, []);
+  useImperativeHandle(
+    ref,
+    () => () => {
+      paint.current?.();
+    },
+    [],
+  );
   useLayoutEffect(() => {
     latest.current = { frame, handlers, onFail };
   });
@@ -123,7 +147,12 @@ export function EngineSurface({ engine, frame, handlers, onFail, preview, ref }:
       const theme = root.getAttribute(THEME);
       const revision = root.getAttribute(REVISION);
       // A frame can arrive before the observer reports a theme change in the same commit.
-      if (palette === undefined || previousFrame?.time !== frame.time || previousTheme !== theme || previousRevision !== revision) {
+      if (
+        palette === undefined ||
+        previousFrame?.time !== frame.time ||
+        previousTheme !== theme ||
+        previousRevision !== revision
+      ) {
         palette = readPalette(element, frame.time);
         previousTheme = theme;
         previousRevision = revision;

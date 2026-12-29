@@ -55,7 +55,10 @@
 
     display: grid;
     flex: 1 1 auto;
-    grid-template-columns: var(--ov-row-inset) var(--_mark) var(--_icon) minmax(var(--_label-floor), 1fr) fit-content(200px) minmax(0, max-content) var(--_arrow) var(--ov-row-inset);
+    grid-template-columns: var(--ov-row-inset) var(--_mark) var(--_icon) minmax(
+        var(--_label-floor),
+        1fr
+      ) fit-content(200px) minmax(0, max-content) var(--_arrow) var(--ov-row-inset);
     align-content: start;
     min-height: 0;
     padding: var(--ov-spacing-4);

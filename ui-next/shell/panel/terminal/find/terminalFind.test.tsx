@@ -4,7 +4,13 @@ import { createPanelStore, HOST } from '../../../core/panel';
 import type { FindState } from '../engine';
 import type { TerminalFeedSnapshot, TerminalTarget } from '../feed';
 import { createScreenReaderChoice } from '../screenReader';
-import { fakeEngineLoader, fakeTerminalFeed, type FakeEngine, type FakeEngineLoader, type FakeTerminalFeed } from '../testing';
+import {
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeEngine,
+  type FakeEngineLoader,
+  type FakeTerminalFeed,
+} from '../testing';
 import { TerminalBody } from '../TerminalBody';
 import { createTerminalSessions } from '../TerminalSessions';
 import { TERMINAL_TOOL } from '../tool';
@@ -13,15 +19,14 @@ import { TERMINAL_TOOL } from '../tool';
 // Find button and the screen's find chord open the bar, what is typed reaches the emulator's finder, the screen's step keys step it, Escape gives the keyboard back to the emulator, and a bar that is only an overlay asks the
 // emulator for no other size. The clock is fake and the events are made by hand (the keyboard library waits on a real timer, which a fake clock never gives it).
 
-type Rig = {
-  readonly engine: FakeEngine;
-  readonly feed: FakeTerminalFeed;
-};
+type Rig = { readonly engine: FakeEngine; readonly feed: FakeTerminalFeed };
 
 let counter = 0;
 
 /** The body of a session, drawn over a fake emulator: the toolbar, the screen and the lane. The loader that makes the emulator is the test's: with `deferred` it makes none until `release`. */
-async function start(options: { readonly state?: TerminalFeedSnapshot['state']; readonly deferred?: boolean } = {}): Promise<{ readonly loader: FakeEngineLoader; readonly feed: FakeTerminalFeed }> {
+async function start(
+  options: { readonly state?: TerminalFeedSnapshot['state']; readonly deferred?: boolean } = {},
+): Promise<{ readonly loader: FakeEngineLoader; readonly feed: FakeTerminalFeed }> {
   counter = 0;
   const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
   store.registerTool(TERMINAL_TOOL);
@@ -37,12 +42,22 @@ async function start(options: { readonly state?: TerminalFeedSnapshot['state']; 
     throw new Error('the session was not opened');
   }
 
-  render(<TerminalBody sessions={sessions} session={session} visible load={loader.load} screenReader={createScreenReaderChoice()} />);
+  render(
+    <TerminalBody
+      sessions={sessions}
+      session={session}
+      visible
+      load={loader.load}
+      screenReader={createScreenReaderChoice()}
+    />,
+  );
   await flush();
   return { loader, feed };
 }
 
-async function mount(options: { readonly state?: TerminalFeedSnapshot['state'] } = {}): Promise<Rig> {
+async function mount(
+  options: { readonly state?: TerminalFeedSnapshot['state'] } = {},
+): Promise<Rig> {
   const { loader, feed } = await start(options);
   const engine = loader.engines[0];
   if (engine === undefined) {
@@ -53,7 +68,9 @@ async function mount(options: { readonly state?: TerminalFeedSnapshot['state'] }
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+  });
   document.documentElement.removeAttribute('data-ov-theme');
 });
 
@@ -73,7 +90,11 @@ const toolbarFind = () => page.getByRole('button', { name: 'Find' });
 const bar = () => page.queryByRole('search', { name: 'Find in terminal' });
 const field = () => page.getByRole('searchbox', { name: 'Find in terminal' });
 const lane = () => document.querySelector('[data-ov-lane]');
-const state = (index: number, count: number, capped = false): FindState => ({ index, count, capped });
+const state = (index: number, count: number, capped = false): FindState => ({
+  index,
+  count,
+  capped,
+});
 
 /** Types the text a key at a time, as a person does: the field holds one more character at each change. */
 function type(text: string) {
@@ -95,7 +116,7 @@ function press(engine: FakeEngine, init: Parameters<FakeEngine['key']>[0]) {
   return answer;
 }
 
-describe('the toolbar\'s Find button', () => {
+describe("the toolbar's Find button", () => {
   it('is the first button of the toolbar, a toggle that says so, and its tip is its name and the chord of the platform', async () => {
     await mount();
     const toolbar = page.getByRole('toolbar', { name: 'Terminal tools' });
@@ -134,7 +155,11 @@ describe('the toolbar\'s Find button', () => {
     const screenElement = document.querySelector('[data-shell-part="terminalScreen"]');
     const laneElement = document.querySelector('[data-shell-part="terminalLane"]');
     expect(screenElement?.contains(bar())).toBe(false);
-    expect([...(screenElement?.parentElement?.children ?? [])]).toEqual([screenElement, bar()?.parentElement, laneElement]);
+    expect([...(screenElement?.parentElement?.children ?? [])]).toEqual([
+      screenElement,
+      bar()?.parentElement,
+      laneElement,
+    ]);
   });
 });
 
@@ -161,12 +186,15 @@ describe('the find chord in the terminal', () => {
     expect(document.activeElement).toBe(field());
   });
 
-  it('puts the keyboard in the field again, with its text selected, when the chord is pressed in the TERMINAL with the bar open: the emulator\'s own key rules take it', async () => {
+  it("puts the keyboard in the field again, with its text selected, when the chord is pressed in the TERMINAL with the bar open: the emulator's own key rules take it", async () => {
     const { engine } = await mount();
     press(engine, { key: 'f', code: 'KeyF', ctrlKey: true });
     await flush();
     type('hello');
-    expect(press(engine, { key: 'f', code: 'KeyF', ctrlKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(press(engine, { key: 'f', code: 'KeyF', ctrlKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     await flush();
     expect(document.activeElement).toBe(field());
     expect((field() as HTMLInputElement).selectionStart).toBe(0);
@@ -177,7 +205,10 @@ describe('the find chord in the terminal', () => {
 // The bar is beside the screen and not in it: the emulator's key rules never see a key pressed in the bar, so the chord there is the bar's. These are real key events at the control that has the keyboard, as a person makes them.
 describe('the find chord pressed in the bar', () => {
   const CTRL_F = { key: 'f', code: 'KeyF', ctrlKey: true } as const;
-  const selected = (): [number | null, number | null] => [(field() as HTMLInputElement).selectionStart, (field() as HTMLInputElement).selectionEnd];
+  const selected = (): [number | null, number | null] => [
+    (field() as HTMLInputElement).selectionStart,
+    (field() as HTMLInputElement).selectionEnd,
+  ];
 
   async function opened(text: string): Promise<Rig> {
     const rig = await mount();
@@ -187,7 +218,7 @@ describe('the find chord pressed in the bar', () => {
     return rig;
   }
 
-  it('puts the keyboard in the field and selects its text when it is pressed in the field itself, and takes the key: the window, the shell and the browser\'s own find never see it', async () => {
+  it("puts the keyboard in the field and selects its text when it is pressed in the field itself, and takes the key: the window, the shell and the browser's own find never see it", async () => {
     const { engine, feed } = await opened('hello');
     (field() as HTMLInputElement).setSelectionRange(5, 5);
     const target = document.activeElement;
@@ -206,33 +237,56 @@ describe('the find chord pressed in the bar', () => {
     expect(feed.typed()).toEqual([]);
   });
 
-  it.each(['Match case', 'Use regular expression', 'Match whole word', 'Previous match', 'Next match', 'Close find'])('puts the keyboard in the field and selects its text when it is pressed on the %s button, and takes the key', async (name) => {
-    await opened('hello');
-    page.getByRole('button', { name }).focus();
-    const target = document.activeElement;
-    expect(target).toBe(page.getByRole('button', { name }));
-    const reached = vi.fn();
-    document.addEventListener('keydown', reached);
-    const goesOn = fireEvent.keyDown(target ?? document.body, CTRL_F);
-    document.removeEventListener('keydown', reached);
-    await flush();
-    expect(goesOn).toBe(false);
-    expect(reached).not.toHaveBeenCalled();
-    expect(bar()).toBeInTheDocument();
-    expect(document.activeElement).toBe(field());
-    expect(selected()).toEqual([0, 5]);
-  });
+  it.each([
+    'Match case',
+    'Use regular expression',
+    'Match whole word',
+    'Previous match',
+    'Next match',
+    'Close find',
+  ])(
+    'puts the keyboard in the field and selects its text when it is pressed on the %s button, and takes the key',
+    async (name) => {
+      await opened('hello');
+      page.getByRole('button', { name }).focus();
+      const target = document.activeElement;
+      expect(target).toBe(page.getByRole('button', { name }));
+      const reached = vi.fn();
+      document.addEventListener('keydown', reached);
+      const goesOn = fireEvent.keyDown(target ?? document.body, CTRL_F);
+      document.removeEventListener('keydown', reached);
+      await flush();
+      expect(goesOn).toBe(false);
+      expect(reached).not.toHaveBeenCalled();
+      expect(bar()).toBeInTheDocument();
+      expect(document.activeElement).toBe(field());
+      expect(selected()).toEqual([0, 5]);
+    },
+  );
 
   it('is Control Shift F on Windows and Linux too, and Command F on a Mac', async () => {
     await opened('hello');
     page.getByRole('button', { name: 'Next match' }).focus();
-    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: 'F',
+        code: 'KeyF',
+        ctrlKey: true,
+        shiftKey: true,
+      }),
+    ).toBe(false);
     expect(document.activeElement).toBe(field());
     cleanup();
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
     await opened('hello');
     page.getByRole('button', { name: 'Next match' }).focus();
-    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: 'f', code: 'KeyF', metaKey: true })).toBe(false);
+    expect(
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: 'f',
+        code: 'KeyF',
+        metaKey: true,
+      }),
+    ).toBe(false);
     expect(document.activeElement).toBe(field());
     expect(selected()).toEqual([0, 5]);
   });
@@ -288,7 +342,7 @@ describe('a bar opened before the emulator is there', () => {
     expect(engine.findListeners()).toBe(0);
   });
 
-  it('loads none of the emulator\'s search for a bar nobody opened: the emulator being made is not a reason', async () => {
+  it("loads none of the emulator's search for a bar nobody opened: the emulator being made is not a reason", async () => {
     const { loader } = await start({ deferred: true });
     const engine = await release(loader);
     expect(engine.findAsks()).toBe(0);
@@ -297,13 +351,15 @@ describe('a bar opened before the emulator is there', () => {
 });
 
 describe('looking for something', () => {
-  it('reaches the emulator\'s finder as it is typed, with the switches as they are pressed, and the count in the lane is the finder\'s', async () => {
+  it("reaches the emulator's finder as it is typed, with the switches as they are pressed, and the count in the lane is the finder's", async () => {
     const { engine } = await mount();
     fireEvent.click(toolbarFind());
     await flush();
     type('err');
     fireEvent.click(page.getByRole('button', { name: 'Match case' }));
-    expect(engine.finds.map((find) => [find.direction, find.query, find.options.caseSensitive])).toEqual([
+    expect(
+      engine.finds.map((find) => [find.direction, find.query, find.options.caseSensitive]),
+    ).toEqual([
       ['next', 'e', false],
       ['next', 'er', false],
       ['next', 'err', false],
@@ -319,7 +375,7 @@ describe('looking for something', () => {
     expect(lane()?.textContent).toBe('1 of 20,000+');
   });
 
-  it('is stepped by the screen\'s own keys while the bar is open: F3 forward, Shift F3 back, and the keys are taken', async () => {
+  it("is stepped by the screen's own keys while the bar is open: F3 forward, Shift F3 back, and the keys are taken", async () => {
     const { engine } = await mount();
     fireEvent.click(toolbarFind());
     await flush();
@@ -329,7 +385,10 @@ describe('looking for something', () => {
     const back = press(engine, { key: 'F3', code: 'F3', shiftKey: true });
     expect(forward).toEqual({ handled: false, defaultPrevented: true });
     expect(back).toEqual({ handled: false, defaultPrevented: true });
-    expect(engine.finds.slice(heard).map((find) => [find.direction, find.query])).toEqual([['next', 'err'], ['previous', 'err']]);
+    expect(engine.finds.slice(heard).map((find) => [find.direction, find.query])).toEqual([
+      ['next', 'err'],
+      ['previous', 'err'],
+    ]);
   });
 
   it('steps on Enter and Shift Enter in the field, as it does from the screen', async () => {
@@ -340,10 +399,13 @@ describe('looking for something', () => {
     const heard = engine.finds.length;
     fireEvent.keyDown(field(), { key: 'Enter', code: 'Enter' });
     fireEvent.keyDown(field(), { key: 'Enter', code: 'Enter', shiftKey: true });
-    expect(engine.finds.slice(heard).map((find) => [find.direction, find.query])).toEqual([['next', 'err'], ['previous', 'err']]);
+    expect(engine.finds.slice(heard).map((find) => [find.direction, find.query])).toEqual([
+      ['next', 'err'],
+      ['previous', 'err'],
+    ]);
   });
 
-  it('leaves F3 to the shell while the bar is closed: the terminal\'s own key, as it was, and the finder is not asked', async () => {
+  it("leaves F3 to the shell while the bar is closed: the terminal's own key, as it was, and the finder is not asked", async () => {
     const { engine } = await mount();
     const answer = press(engine, { key: 'F3', code: 'F3' });
     expect(answer).toEqual({ handled: true, defaultPrevented: false });
@@ -373,7 +435,7 @@ describe('looking for something', () => {
 });
 
 describe('closing the bar', () => {
-  it('closes on Escape: the highlights are cleared, the keyboard is the emulator\'s again, and nothing of the bar stays in the document', async () => {
+  it("closes on Escape: the highlights are cleared, the keyboard is the emulator's again, and nothing of the bar stays in the document", async () => {
     const { engine } = await mount();
     fireEvent.click(toolbarFind());
     await flush();
@@ -405,7 +467,7 @@ describe('closing the bar', () => {
 });
 
 describe('what the bar costs', () => {
-  it('asks the emulator for its finder on the first opening only, and not before: a terminal nobody searches loads none of the emulator\'s search', async () => {
+  it("asks the emulator for its finder on the first opening only, and not before: a terminal nobody searches loads none of the emulator's search", async () => {
     const { engine } = await mount();
     expect(engine.findAsks()).toBe(0);
     expect(engine.findListeners()).toBe(0);
@@ -443,7 +505,7 @@ describe('what the bar costs', () => {
 });
 
 describe('Escape pressed in the terminal', () => {
-  it('closes the bar while it is open: the key is the bar\'s and not the shell\'s, so nothing is written to the feed, the highlights are cleared and the keyboard is the emulator\'s', async () => {
+  it("closes the bar while it is open: the key is the bar's and not the shell's, so nothing is written to the feed, the highlights are cleared and the keyboard is the emulator's", async () => {
     const { engine, feed } = await mount();
     fireEvent.click(toolbarFind());
     await flush();
@@ -460,7 +522,7 @@ describe('Escape pressed in the terminal', () => {
     expect(feed.typed()).toEqual([]);
   });
 
-  it('is the shell\'s while the bar is closed: the emulator takes the key and sends the escape to the program, and nothing is cleared', async () => {
+  it("is the shell's while the bar is closed: the emulator takes the key and sends the escape to the program, and nothing is cleared", async () => {
     const { engine, feed } = await mount();
     const answer = press(engine, { key: 'Escape', code: 'Escape' });
     expect(answer).toEqual({ handled: true, defaultPrevented: false });
@@ -468,17 +530,23 @@ describe('Escape pressed in the terminal', () => {
     expect(feed.typed()).toEqual([]);
   });
 
-  it('is the shell\'s again once the bar is closed: the first Escape closes it, the second goes to the program', async () => {
+  it("is the shell's again once the bar is closed: the first Escape closes it, the second goes to the program", async () => {
     const { engine } = await mount();
     fireEvent.click(toolbarFind());
     await flush();
-    expect(press(engine, { key: 'Escape', code: 'Escape' })).toEqual({ handled: false, defaultPrevented: true });
+    expect(press(engine, { key: 'Escape', code: 'Escape' })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     await flush();
-    expect(press(engine, { key: 'Escape', code: 'Escape' })).toEqual({ handled: true, defaultPrevented: false });
+    expect(press(engine, { key: 'Escape', code: 'Escape' })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
     expect(engine.findClears()).toBe(1);
   });
 
-  it('does not close the bar for an Escape with a modifier: that is not the Escape of the find (Shift, Control, Option and Command Escape are the terminal\'s or the window\'s)', async () => {
+  it("does not close the bar for an Escape with a modifier: that is not the Escape of the find (Shift, Control, Option and Command Escape are the terminal's or the window's)", async () => {
     const { engine } = await mount();
     fireEvent.click(toolbarFind());
     await flush();

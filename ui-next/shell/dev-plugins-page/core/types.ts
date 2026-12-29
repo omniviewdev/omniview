@@ -42,11 +42,26 @@ export type WirePlugin = {
   readonly warnings: number;
   readonly actions: readonly WireActionState[] | null;
 };
-export type WireSnapshot = { readonly revision: number; readonly plugins: readonly WirePlugin[] | null; readonly worst?: string | undefined };
+export type WireSnapshot = {
+  readonly revision: number;
+  readonly plugins: readonly WirePlugin[] | null;
+  readonly worst?: string | undefined;
+};
 
 /** One line of a plugin's development output, as `plugin/devserver/log` carries it and `Logs` and `Tail` return it. */
-export type WireLogEntry = { readonly seq: number; readonly timestamp: string; readonly source: string; readonly level: string; readonly message: string; readonly pluginID: string };
-export type WireLogPage = { readonly entries: readonly WireLogEntry[] | null; readonly next: number; readonly more: boolean };
+export type WireLogEntry = {
+  readonly seq: number;
+  readonly timestamp: string;
+  readonly source: string;
+  readonly level: string;
+  readonly message: string;
+  readonly pluginID: string;
+};
+export type WireLogPage = {
+  readonly entries: readonly WireLogEntry[] | null;
+  readonly next: number;
+  readonly more: boolean;
+};
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the page keeps.
@@ -122,7 +137,11 @@ export type LogLine = {
 };
 
 /** A page of output: the lines, the cursor to continue after them, and whether the host holds more already. */
-export type LogPage = { readonly lines: readonly LogLine[]; readonly next: number; readonly more: boolean };
+export type LogPage = {
+  readonly lines: readonly LogLine[];
+  readonly next: number;
+  readonly more: boolean;
+};
 
 /**
  * The development service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
@@ -135,7 +154,12 @@ export type DevPluginsClient = {
   /** `Tail`: the last `limit` lines of a plugin's output. */
   readonly tail: (id: string, limit: number, signal: AbortSignal) => Promise<WireLogPage>;
   /** `Logs`: at most `limit` lines after the line numbered `after`; 0 reads from the oldest the host keeps. */
-  readonly logs: (id: string, after: number, limit: number, signal: AbortSignal) => Promise<WireLogPage>;
+  readonly logs: (
+    id: string,
+    after: number,
+    limit: number,
+    signal: AbortSignal,
+  ) => Promise<WireLogPage>;
   /** The host says its snapshot changed: `plugin/devtools/changed`. Answers what stops listening. */
   readonly onChanged: (listener: (snapshot: WireSnapshot) => void) => () => void;
   /** Output the host sent, batched, for every plugin: `plugin/devserver/log`. Answers what stops listening. */

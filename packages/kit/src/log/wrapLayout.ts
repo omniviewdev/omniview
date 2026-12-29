@@ -10,13 +10,24 @@
 // is a build of the index again in one pass, and an offset is never in it.
 import { HeightIndex, slotsFor } from './heightIndex';
 import type { LineEntry, LogEntry } from './types';
-import { columnsOf, everyCharacterIsOneCell, visualRows, WRAP_MAX_HEIGHT, WRAP_MAX_ROWS, wrappedHeight } from './wrapRows';
+import {
+  columnsOf,
+  everyCharacterIsOneCell,
+  visualRows,
+  WRAP_MAX_HEIGHT,
+  WRAP_MAX_ROWS,
+  wrappedHeight,
+} from './wrapRows';
 
 /** A sum of heights is the bound by this much of a px at most: the heights are doubles, and a row of a density that is not a whole px sums in another order than the count of the cap does. */
 const HEIGHT_EPSILON = 1e-6;
 
 /** What the list measures: a line of the message and a character cell, in px, and the width of the message cell. */
-export type WrapMetrics = { readonly lineHeight: number; readonly cellWidth: number; readonly width: number };
+export type WrapMetrics = {
+  readonly lineHeight: number;
+  readonly cellWidth: number;
+  readonly width: number;
+};
 
 /** The control of a line that is cut: "Show more" while it is cut, "Show less" while it is drawn whole. */
 export type RowControl = 'more' | 'less';
@@ -152,7 +163,10 @@ export class WrapLayout {
 
     const columns = columnsOf(width, cellWidth);
     const line = lineHeight > 0 ? lineHeight : this.metrics.lineHeight;
-    const changed = columns !== this.columnCount || line !== this.metrics.lineHeight || cellWidth !== this.cellWidth;
+    const changed =
+      columns !== this.columnCount ||
+      line !== this.metrics.lineHeight ||
+      cellWidth !== this.cellWidth;
     this.columnCount = columns;
     this.cellWidth = cellWidth;
     this.metrics.lineHeight = line;
@@ -339,7 +353,10 @@ export class WrapLayout {
       return false;
     }
 
-    this.measured[entry.n & this.mask] = Math.max(1, Math.round(textHeight / this.metrics.lineHeight));
+    this.measured[entry.n & this.mask] = Math.max(
+      1,
+      Math.round(textHeight / this.metrics.lineHeight),
+    );
     return this.heighten(position, entry);
   }
 
@@ -395,7 +412,9 @@ export class WrapLayout {
 
   /** How many characters of the line its row draws now: all of them, or the first of them while the line is cut. */
   drawn(entry: LineEntry): number {
-    return this.isCut(entry, this.textRows(entry)) && !this.isOpen(entry) ? Math.min(entry.text.length, this.cutAt(this.wide[entry.n & this.mask] === 1)) : entry.text.length;
+    return this.isCut(entry, this.textRows(entry)) && !this.isOpen(entry)
+      ? Math.min(entry.text.length, this.cutAt(this.wide[entry.n & this.mask] === 1))
+      : entry.text.length;
   }
 
   /**
@@ -411,7 +430,9 @@ export class WrapLayout {
     const cut = this.isCut(entry, rows) && !this.isOpen(entry);
     const shown = cut ? Math.min(rows, this.rowCap) : rows;
     const said = (this.measured[entry.n & this.mask] ?? 0) > 0;
-    const row = said ? Math.floor((offset * rows) / Math.max(1, this.drawn(entry))) : Math.floor(offset / this.columnCount);
+    const row = said
+      ? Math.floor((offset * rows) / Math.max(1, this.drawn(entry)))
+      : Math.floor(offset / this.columnCount);
     return Math.max(0, Math.min(row, shown - 1));
   }
 
@@ -430,7 +451,10 @@ export class WrapLayout {
       return;
     }
 
-    const stops = entry.text.length > this.cutAt(this.wide[entry.n & this.mask] === 1) ? WRAP_MAX_ROWS + 1 : Math.min(rows, WRAP_MAX_ROWS + 1);
+    const stops =
+      entry.text.length > this.cutAt(this.wide[entry.n & this.mask] === 1)
+        ? WRAP_MAX_ROWS + 1
+        : Math.min(rows, WRAP_MAX_ROWS + 1);
     if (this.isOpen(entry)) {
       this.countCaps(1, stops - 1, rows, 0);
     } else {
@@ -462,7 +486,10 @@ export class WrapLayout {
     for (let cap = 1; cap <= WRAP_MAX_ROWS; cap += 1) {
       constant += this.capConstant[cap] ?? 0;
       slope += this.capSlope[cap] ?? 0;
-      if (rows + (constant + slope * cap) * this.metrics.lineHeight <= this.maxHeight + HEIGHT_EPSILON) {
+      if (
+        rows + (constant + slope * cap) * this.metrics.lineHeight <=
+        this.maxHeight + HEIGHT_EPSILON
+      ) {
         fits = cap;
       }
     }
@@ -483,7 +510,10 @@ export class WrapLayout {
 
   /** Whether the line is cut while it is not expanded: it takes more rows than the cap, or it is longer than what is drawn of it. No column, no cut. */
   private isCut(entry: LineEntry, rows: number): boolean {
-    return this.columnCount > 0 && (rows > this.rowCap || entry.text.length > this.cutAt(this.wide[entry.n & this.mask] === 1));
+    return (
+      this.columnCount > 0 &&
+      (rows > this.rowCap || entry.text.length > this.cutAt(this.wide[entry.n & this.mask] === 1))
+    );
   }
 
   private isOpen(entry: LineEntry): boolean {
@@ -494,7 +524,11 @@ export class WrapLayout {
   private heightOfLine(entry: LineEntry): number {
     const rows = this.textRows(entry);
     const cut = this.isCut(entry, rows);
-    return wrappedHeight(cut && !this.isOpen(entry) ? Math.min(rows, this.rowCap) : rows, cut, this.metrics);
+    return wrappedHeight(
+      cut && !this.isOpen(entry) ? Math.min(rows, this.rowCap) : rows,
+      cut,
+      this.metrics,
+    );
   }
 
   /** Gives the row at `position` the height its line has now; true when it changed. A row the filter hides is left as it is. */

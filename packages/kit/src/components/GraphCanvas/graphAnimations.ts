@@ -65,7 +65,8 @@ function targets(world: HTMLElement): Art {
 // has world coordinates in its style. No descendant's inline style is copied. The size
 // and the name of a glyph stay: its stylesheet sizes and inks it by them.
 const SHAPE = /^(?:span|svg|g|rect|circle|ellipse|path|line|polygon|polyline)$/u;
-const PAINT = /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|status-glyph|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|quiet|spine|nested|has-dock|size|glyph))$/u;
+const PAINT =
+  /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|status-glyph|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|quiet|spine|nested|has-dock|size|glyph))$/u;
 
 /**
  * A line that can have a hover card is a `use` of the route that the pointer hits (`GraphEdgeShape`), and its copy cannot point into the live scene: the route is gone with the line. It is drawn as a path of its own, with the
@@ -101,7 +102,12 @@ function copyPaint(source: Element, root: boolean): Element {
       if (line !== undefined) {
         copy.append(line);
       }
-    } else if (SHAPE.test(child.localName) && !child.hasAttribute('mask') && !child.hasAttribute('data-ov-outgoing') && !child.hasAttribute('data-ov-pulse')) {
+    } else if (
+      SHAPE.test(child.localName) &&
+      !child.hasAttribute('mask') &&
+      !child.hasAttribute('data-ov-outgoing') &&
+      !child.hasAttribute('data-ov-pulse')
+    ) {
       copy.append(copyPaint(child, false));
     }
   }
@@ -135,7 +141,13 @@ export function captureArt(world: HTMLElement, plan: MotionPlan, prior?: Art): A
 
   for (const effect of plan.effects) {
     const { kind } = effect;
-    if (kind !== 'exit' && kind !== 'join' && kind !== 'ghost' && kind !== 'status' && kind !== 'fade-out') {
+    if (
+      kind !== 'exit' &&
+      kind !== 'join' &&
+      kind !== 'ghost' &&
+      kind !== 'status' &&
+      kind !== 'fade-out'
+    ) {
       continue;
     }
 
@@ -170,7 +182,7 @@ function placement(target: Element): string {
 }
 
 function placed(base: string, local: string): string {
-  return local === 'none' ? base === '' ? 'none' : base.trimEnd() : `${base}${local}`;
+  return local === 'none' ? (base === '' ? 'none' : base.trimEnd()) : `${base}${local}`;
 }
 
 const STATUS_PARTS = `[data-ov-part="status"], [data-ov-part="status-rollup"], [data-ov-part="status-failures"], .${cards.count}, .${cards.sample}`;
@@ -306,8 +318,20 @@ export class GraphAnimations {
     this.overlays.length = 0;
   }
 
-  private animate(target: Element, frames: Keyframe[], { delay, duration }: MotionEffect, fill: FillMode = 'backwards', composite: CompositeOperation = 'replace'): Animation {
-    const animation = target.animate(frames, { delay: delay + this.hold, duration, fill, composite, easing: EASINGS.standard });
+  private animate(
+    target: Element,
+    frames: Keyframe[],
+    { delay, duration }: MotionEffect,
+    fill: FillMode = 'backwards',
+    composite: CompositeOperation = 'replace',
+  ): Animation {
+    const animation = target.animate(frames, {
+      delay: delay + this.hold,
+      duration,
+      fill,
+      composite,
+      easing: EASINGS.standard,
+    });
     this.animations.set(animation, target);
     return animation;
   }
@@ -322,9 +346,19 @@ export class GraphAnimations {
     const displaced = pose(dx, dy, scaleX, scaleY);
     const start = kind === 'ghost' ? pose(fromX, fromY, 1, 1) : outgoing ? 'none' : displaced;
     const end = outgoing ? displaced : 'none';
-    const frames: Keyframe[] = kind === 'ghost'
-      ? [{ opacity: 0 }, { opacity: 0.7, offset: 0.15 }, { opacity: 0.7, offset: 0.8 }, { opacity: 0 }]
-      : kind === 'move' ? [{}, {}] : outgoing ? [{}, { opacity: 0 }] : [{ opacity: 0 }, {}];
+    const frames: Keyframe[] =
+      kind === 'ghost'
+        ? [
+            { opacity: 0 },
+            { opacity: 0.7, offset: 0.15 },
+            { opacity: 0.7, offset: 0.8 },
+            { opacity: 0 },
+          ]
+        : kind === 'move'
+          ? [{}, {}]
+          : outgoing
+            ? [{}, { opacity: 0 }]
+            : [{ opacity: 0 }, {}];
     frames.at(0)!.transform = placed(base, start);
     frames.at(-1)!.transform = placed(base, end);
     this.animate(target, frames, effect, outgoing ? 'both' : 'backwards');
@@ -345,14 +379,21 @@ export class GraphAnimations {
   private draw(target: Element, effect: MotionEffect) {
     const line = target.querySelector('[data-ov-part="line"]')!;
     // A line that can have a hover card is a `use` of its route (`GraphEdgeShape`): the dash is measured on the route, which takes the normalised length too.
-    const route = line.localName === 'use' ? line.ownerDocument.getElementById(line.getAttribute('href')?.slice(1) ?? '') : null;
+    const route =
+      line.localName === 'use'
+        ? line.ownerDocument.getElementById(line.getAttribute('href')?.slice(1) ?? '')
+        : null;
     const measured = route === null ? [line] : [line, route];
     this.reveals.push(...measured);
     for (const each of measured) {
       each.setAttribute('pathLength', '1');
     }
 
-    const reveal = this.animate(line, [{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }], effect);
+    const reveal = this.animate(
+      line,
+      [{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }],
+      effect,
+    );
     reveal.onfinish = () => {
       for (const each of measured) {
         each.removeAttribute('pathLength');
@@ -370,16 +411,22 @@ export class GraphAnimations {
   }
 
   private pulse(target: Element, effect: MotionEffect) {
-    const ring = target instanceof SVGElement
-      ? target.getElementsByClassName(bodyClass).item(0)!.cloneNode(false) as Element
-      : target.ownerDocument.createElement('span');
+    const ring =
+      target instanceof SVGElement
+        ? (target.getElementsByClassName(bodyClass).item(0)!.cloneNode(false) as Element)
+        : target.ownerDocument.createElement('span');
     ring.setAttribute('class', classes.pulse);
     ring.setAttribute('data-ov-pulse', '');
     this.overlay(target, ring);
     this.animate(ring, [{ opacity: 0 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], effect);
   }
 
-  private outgoing(world: HTMLElement, source: Element, live: Element | undefined, effect: MotionEffect) {
+  private outgoing(
+    world: HTMLElement,
+    source: Element,
+    live: Element | undefined,
+    effect: MotionEffect,
+  ) {
     // The art is a template: a placement transfer draws a travelling copy and a fading one from it, and a run that replaces this one draws its own.
     const copy = source.cloneNode(true) as Element;
     copy.classList.remove(classes.wash);

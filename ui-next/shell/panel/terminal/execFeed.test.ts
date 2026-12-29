@@ -2,9 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { MAX_INPUT_BYTES, MAX_KEPT_INPUT_BYTES, MAX_MARKS } from './channel';
 import { offersTakeBack } from './feed';
 import { laneOf } from './state';
-import { RECONNECT_DELAYS_MS, createExecFeed, listedOf, type ExecAttach, type ExecFeed } from './execFeed';
-import type { TerminalFeedHandle, TerminalModes, TerminalReplay, TerminalShellAttempt } from './feed';
-import { fakeChannels, goneError, type FakeChannels, type FakeChannelsOptions, type FakeStream, type ReadyInit } from './testing';
+import {
+  RECONNECT_DELAYS_MS,
+  createExecFeed,
+  listedOf,
+  type ExecAttach,
+  type ExecFeed,
+} from './execFeed';
+import type {
+  TerminalFeedHandle,
+  TerminalModes,
+  TerminalReplay,
+  TerminalShellAttempt,
+} from './feed';
+import {
+  fakeChannels,
+  goneError,
+  type FakeChannels,
+  type FakeChannelsOptions,
+  type FakeStream,
+  type ReadyInit,
+} from './testing';
 
 // The feed of a terminal over the terminal channel (docs/ui-next/terminal-channel-protocol.md), against a fake host the test speaks for frame by frame (`fakeChannels`, testing.ts). The feed is where the rules of a
 // terminal's wire live: it makes the terminal at the first size the view measured, treats every byte of a terminal it made as live (nothing replayed, nothing muted) and gives a terminal it attaches to the replay the
@@ -17,7 +35,16 @@ const turns = async (count = 8): Promise<void> => {
   }
 };
 
-const PLAIN: TerminalModes = { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
+const PLAIN: TerminalModes = {
+  altScreen: false,
+  bracketedPaste: false,
+  applicationCursor: false,
+  focusEvents: false,
+  cursorHidden: false,
+  mouseTracking: 0,
+  mouseEncoding: 0,
+  kittyKeyboard: [],
+};
 const bytes = (value: string): number[] => [...new TextEncoder().encode(value)];
 
 type RigOptions = {
@@ -25,7 +52,11 @@ type RigOptions = {
   readonly attach?: ExecAttach;
   readonly settleMs?: number;
   readonly leaseMs?: number;
-  readonly launch?: { readonly command: readonly string[]; readonly cwd?: string; readonly env?: Readonly<Record<string, string>> };
+  readonly launch?: {
+    readonly command: readonly string[];
+    readonly cwd?: string;
+    readonly env?: Readonly<Record<string, string>>;
+  };
   readonly startNote?: 'home-for-unknown-directory';
   readonly homeIfMissing?: boolean;
   readonly tab?: string;
@@ -82,7 +113,10 @@ async function running(init: ReadyInit = {}, options: RigOptions = {}): Promise<
 /** A feed that made its terminal and was closed before it opened a stream: it holds nothing but the capability, which nobody else can hold. */
 async function madeWithNoStream(options: RigOptions = {}): Promise<Rig> {
   const created = Promise.withResolvers<unknown>();
-  const r = rig({ ...options, channels: { ...options.channels, create: async () => created.promise } });
+  const r = rig({
+    ...options,
+    channels: { ...options.channels, create: async () => created.promise },
+  });
   r.feed.resize(80, 24);
   await turns();
   const closing = r.feed.close();
@@ -107,7 +141,11 @@ async function closeLive(r: Rig): Promise<void> {
 }
 
 /** What a reader gets of the feed's output, as text. */
-const readText = (feed: TerminalFeedHandle, max?: number): string => feed.read(max).chunks.map((chunk) => new TextDecoder().decode(chunk)).join('');
+const readText = (feed: TerminalFeedHandle, max?: number): string =>
+  feed
+    .read(max)
+    .chunks.map((chunk) => new TextDecoder().decode(chunk))
+    .join('');
 
 function replayOf(feed: TerminalFeedHandle): TerminalReplay {
   const replay = feed.takeReplay?.();
@@ -143,14 +181,28 @@ describe('making a terminal', () => {
     r.feed.resize(100, 30);
     r.feed.resize(120, 40);
     await turns();
-    expect(r.channels.of('create')).toEqual([{ kind: 'create', id: 'term-1', cols: 100, rows: 30, leaseMs: 60_000 }]);
+    expect(r.channels.of('create')).toEqual([
+      { kind: 'create', id: 'term-1', cols: 100, rows: 30, leaseMs: 60_000 },
+    ]);
   });
 
   it('asks for the shell, directory and environment of its launch, and for none when it has none', async () => {
     const r = rig({ launch: { command: ['/usr/bin/zsh'], cwd: '/work', env: { A: '1' } } });
     r.feed.resize(100, 30);
     await turns();
-    expect(r.channels.of('create')).toEqual([{ kind: 'create', id: 'term-1', cols: 100, rows: 30, leaseMs: undefined, command: ['/usr/bin/zsh'], cwd: '/work', env: { A: '1' }, params: { launch: JSON.stringify({ command: ['/usr/bin/zsh'], env: { A: '1' } }) } }]);
+    expect(r.channels.of('create')).toEqual([
+      {
+        kind: 'create',
+        id: 'term-1',
+        cols: 100,
+        rows: 30,
+        leaseMs: undefined,
+        command: ['/usr/bin/zsh'],
+        cwd: '/work',
+        env: { A: '1' },
+        params: { launch: JSON.stringify({ command: ['/usr/bin/zsh'], env: { A: '1' } }) },
+      },
+    ]);
     const plain = rig();
     plain.feed.resize(100, 30);
     await turns();
@@ -168,7 +220,14 @@ describe('making a terminal', () => {
 
   it('takes no size that is not a size: whole cells, 1 to 1,000 on each side', async () => {
     const r = rig();
-    for (const [cols, rows] of [[0, 24], [80, 0], [1001, 24], [80, 1001], [Number.NaN, 24], [-3, 24]] as const) {
+    for (const [cols, rows] of [
+      [0, 24],
+      [80, 0],
+      [1001, 24],
+      [80, 1001],
+      [Number.NaN, 24],
+      [-3, 24],
+    ] as const) {
       r.feed.resize(cols, rows);
     }
 
@@ -212,10 +271,20 @@ describe('making a terminal', () => {
   });
 
   it('fails when the host refused to make the terminal, in its words and its code, and opens no stream and takes no later size', async () => {
-    const r = rig({ channels: { create: async () => Promise.reject(Object.assign(new Error('no pty for you'), { code: 'RESOURCE_EXHAUSTED' })) } });
+    const r = rig({
+      channels: {
+        create: async () =>
+          Promise.reject(
+            Object.assign(new Error('no pty for you'), { code: 'RESOURCE_EXHAUSTED' }),
+          ),
+      },
+    });
     r.feed.resize(80, 24);
     await turns();
-    expect(r.feed.getSnapshot()).toEqual({ state: 'failed', cause: { stage: 'start', message: 'no pty for you', code: 'RESOURCE_EXHAUSTED' } });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'failed',
+      cause: { stage: 'start', message: 'no pty for you', code: 'RESOURCE_EXHAUSTED' },
+    });
     expect(r.channels.streams()).toHaveLength(0);
     r.feed.resize(100, 30);
     await turns();
@@ -228,7 +297,12 @@ describe('making a terminal', () => {
       { source: 'account', path: '/bin/zsh', reason: 'not-executable' },
       { source: 'fallback', path: '/bin/sh', reason: 'other', detail: 'permission denied' },
     ];
-    const refusal = (extra: Record<string, unknown>): Error => Object.assign(new Error('shell executable unavailable: tried /opt/bin/fish: not found'), { code: 'SHELL_UNAVAILABLE' }, extra);
+    const refusal = (extra: Record<string, unknown>): Error =>
+      Object.assign(
+        new Error('shell executable unavailable: tried /opt/bin/fish: not found'),
+        { code: 'SHELL_UNAVAILABLE' },
+        extra,
+      );
     const failure = async (extra: Record<string, unknown>) => {
       const r = rig({ channels: { create: async () => Promise.reject(refusal(extra)) } });
       r.feed.resize(80, 24);
@@ -237,18 +311,32 @@ describe('making a terminal', () => {
     };
 
     it('carries the list the host read from the refusal, in the order it gave it, beside the words and the code', async () => {
-      expect(await failure({ tried })).toEqual({ state: 'failed', cause: { stage: 'start', message: 'shell executable unavailable: tried /opt/bin/fish: not found', code: 'SHELL_UNAVAILABLE', tried } });
+      expect(await failure({ tried })).toEqual({
+        state: 'failed',
+        cause: {
+          stage: 'start',
+          message: 'shell executable unavailable: tried /opt/bin/fish: not found',
+          code: 'SHELL_UNAVAILABLE',
+          tried,
+        },
+      });
     });
 
     it('keeps a token it does not know as it was given', async () => {
-      const odd = [{ source: 'a-source-from-the-future', path: '/x/sh', reason: 'a-reason-from-the-future' }];
+      const odd = [
+        { source: 'a-source-from-the-future', path: '/x/sh', reason: 'a-reason-from-the-future' },
+      ];
       expect((await failure({ tried: odd })).cause?.tried).toEqual(odd);
     });
 
     it('has no list when the refusal carries none, or an empty one: no member at all', async () => {
       for (const extra of [{}, { tried: [] }]) {
         const cause = (await failure(extra)).cause;
-        expect(cause).toEqual({ stage: 'start', message: 'shell executable unavailable: tried /opt/bin/fish: not found', code: 'SHELL_UNAVAILABLE' });
+        expect(cause).toEqual({
+          stage: 'start',
+          message: 'shell executable unavailable: tried /opt/bin/fish: not found',
+          code: 'SHELL_UNAVAILABLE',
+        });
         expect(cause).not.toHaveProperty('tried');
       }
     });
@@ -256,7 +344,7 @@ describe('making a terminal', () => {
 });
 
 describe('the first frame of the host (`ready`)', () => {
-  it('turns the host\'s window on at once with an acknowledgement of nothing, before anything else the feed sends', async () => {
+  it("turns the host's window on at once with an acknowledgement of nothing, before anything else the feed sends", async () => {
     const r = await connecting();
     r.feed.write('ls\r');
     r.feed.resize(100, 30);
@@ -266,11 +354,22 @@ describe('the first frame of the host (`ready`)', () => {
     expect(r.stream().sent()[0]).toEqual({ kind: 'ack', bytes: 0 });
   });
 
-  it('fails in words when the host\'s ready cannot be read, and closes the stream: no size, a size that is not one, not an object', async () => {
-    for (const raw of [{ size: undefined }, { size: { cols: 0, rows: 24 } }, { size: 'big' }, { start: 'zero' }, { end: -1 }, { start: 5, end: 3 }, { lost: 'many' }]) {
+  it("fails in words when the host's ready cannot be read, and closes the stream: no size, a size that is not one, not an object", async () => {
+    for (const raw of [
+      { size: undefined },
+      { size: { cols: 0, rows: 24 } },
+      { size: 'big' },
+      { start: 'zero' },
+      { end: -1 },
+      { start: 5, end: 3 },
+      { lost: 'many' },
+    ]) {
       const r = await connecting();
       r.stream().ready({ raw });
-      expect(r.feed.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'start', message: expect.stringContaining('not understood') as string } });
+      expect(r.feed.getSnapshot()).toMatchObject({
+        state: 'failed',
+        cause: { stage: 'start', message: expect.stringContaining('not understood') as string },
+      });
       expect(r.stream().closedByFeed()).toBe(true);
     }
   });
@@ -305,18 +404,25 @@ describe('what the shell writes, in a terminal the feed made', () => {
 
   it('gives whole chunks up to a count, at least one, and keeps the rest for the next read, with no wake-up of its own', async () => {
     const r = await running();
-    for (const [offset, text] of [[0, 'aaaa'], [4, 'bbbb'], [8, 'cccc']] as const) {
+    for (const [offset, text] of [
+      [0, 'aaaa'],
+      [4, 'bbbb'],
+      [8, 'cccc'],
+    ] as const) {
       r.stream().output(offset, text);
     }
 
     const wakes = r.wakes();
     expect(r.feed.read(1).chunks.map((chunk) => [...chunk])).toEqual([bytes('aaaa')]);
-    expect(r.feed.read(5).chunks.map((chunk) => [...chunk])).toEqual([bytes('bbbb'), bytes('cccc')]);
+    expect(r.feed.read(5).chunks.map((chunk) => [...chunk])).toEqual([
+      bytes('bbbb'),
+      bytes('cccc'),
+    ]);
     expect(r.feed.read().chunks).toEqual([]);
     expect(r.wakes()).toBe(wakes);
   });
 
-  it('keeps the bytes of a frame as they came: a character cut between two frames is the emulator\'s to join', async () => {
+  it("keeps the bytes of a frame as they came: a character cut between two frames is the emulator's to join", async () => {
     const r = await running();
     r.stream().output(0, new Uint8Array([0xe2, 0x82]));
     r.stream().output(2, new Uint8Array([0xac]));
@@ -327,7 +433,10 @@ describe('what the shell writes, in a terminal the feed made', () => {
     const r = await running();
     r.stream().output(0, 'abc');
     r.stream().output(7, 'xyz');
-    expect(r.feed.getSnapshot()).toEqual({ state: 'failed', cause: { stage: 'session', message: 'Some of the terminal\'s output did not arrive.' } });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'failed',
+      cause: { stage: 'session', message: "Some of the terminal's output did not arrive." },
+    });
     expect(r.stream().closedByFeed()).toBe(true);
     expect(r.warn).toHaveBeenCalledTimes(1);
     expect(readText(r.feed)).toBe('abc');
@@ -357,7 +466,7 @@ describe('acknowledging what the reader parsed', () => {
     expect(r.stream().acks()).toEqual([0, 4, 2, 2]);
   });
 
-  it('acknowledges the bytes of a replay as they arrive (the host counts every output frame against its window) and none of a gap, and the reader\'s own acknowledgements only for live bytes', async () => {
+  it("acknowledges the bytes of a replay as they arrive (the host counts every output frame against its window) and none of a gap, and the reader's own acknowledgements only for live bytes", async () => {
     const r = attaching();
     r.stream().ready({ start: 0, end: 6 });
     r.stream().output(0, 'abc');
@@ -530,13 +639,27 @@ describe('a reader that stops acknowledging (a hidden tab whose emulator does no
   it('holds no more than the window and a frame, in bytes and in chunks, across the stall releases of a host that follows its rule: the shell wrote 144 MiB past a ring of 2 MiB', async () => {
     const { model, maxHeld, maxChunks, taken } = await run({ flowControl: true });
     const stats = model.stats();
-    expect(stats.end, 'the shell was let go and wrote far past the ring').toBe(CYCLES * RELEASES_PER_CYCLE * 3 * 1_048_576);
-    expect(stats.gaps, 'and the ring overwrote, so that the page was sent gaps').toBeGreaterThan(CYCLES);
-    expect(stats.worstInFlight, 'the host never had more than the window in flight').toBeLessThanOrEqual(WINDOW);
-    expect(taken, 'the reader was given output: the bound does not come from a feed that starved').toBeGreaterThan(WINDOW);
-    expect(maxHeld, 'what the feed held, in bytes, never passed the window').toBeLessThanOrEqual(WINDOW);
+    expect(stats.end, 'the shell was let go and wrote far past the ring').toBe(
+      CYCLES * RELEASES_PER_CYCLE * 3 * 1_048_576,
+    );
+    expect(stats.gaps, 'and the ring overwrote, so that the page was sent gaps').toBeGreaterThan(
+      CYCLES,
+    );
+    expect(
+      stats.worstInFlight,
+      'the host never had more than the window in flight',
+    ).toBeLessThanOrEqual(WINDOW);
+    expect(
+      taken,
+      'the reader was given output: the bound does not come from a feed that starved',
+    ).toBeGreaterThan(WINDOW);
+    expect(maxHeld, 'what the feed held, in bytes, never passed the window').toBeLessThanOrEqual(
+      WINDOW,
+    );
     // A chunk is a frame, and the host cuts a frame to the credit that is left: the window is at most window / frame whole frames, and each acknowledgement of the reader's share can add one short one.
-    expect(maxChunks, 'and in chunks').toBeLessThanOrEqual(WINDOW / FRAME + CYCLES * RELEASES_PER_CYCLE);
+    expect(maxChunks, 'and in chunks').toBeLessThanOrEqual(
+      WINDOW / FRAME + CYCLES * RELEASES_PER_CYCLE,
+    );
   });
 
   // The control: a host with NO flow control (what the item feared) is sent through the same measurement, and the feed's backlog passes the window. The measurement can see a backlog that grows, so that the test above is a proof and not a blind spot.
@@ -553,7 +676,12 @@ describe('what the user types', () => {
     r.feed.write('s');
     r.feed.write('\r');
     expect(r.stream().typed()).toBe('ls\r');
-    expect(r.stream().sent().filter((frame) => frame.kind === 'input')).toHaveLength(3);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'input'),
+    ).toHaveLength(3);
   });
 
   it('waits for the stream to be ready when it is typed before: while the terminal is being made, and before `ready`, and goes after the acknowledgement of nothing, in order', async () => {
@@ -567,7 +695,12 @@ describe('what the user types', () => {
     r.feed.write('ho');
     expect(r.stream().sent()).toEqual([]);
     r.stream().ready();
-    expect(r.stream().sent().map((frame) => frame.kind)).toEqual(['ack', 'input']);
+    expect(
+      r
+        .stream()
+        .sent()
+        .map((frame) => frame.kind),
+    ).toEqual(['ack', 'input']);
     expect(r.stream().typed()).toBe('echo');
   });
 
@@ -584,7 +717,10 @@ describe('what the user types', () => {
     const r = await running();
     const paste = `${'€'.repeat(30_000)}x${'é'.repeat(40_000)}`;
     r.feed.write(paste);
-    const frames = r.stream().sent().flatMap((frame) => (frame.kind === 'input' ? [frame] : []));
+    const frames = r
+      .stream()
+      .sent()
+      .flatMap((frame) => (frame.kind === 'input' ? [frame] : []));
     expect(frames.length).toBeGreaterThan(2);
     for (const frame of frames) {
       expect(frame.bytes.length).toBeLessThanOrEqual(MAX_INPUT_BYTES);
@@ -597,7 +733,12 @@ describe('what the user types', () => {
   it('sends a paste of exactly MAX_INPUT_BYTES as one frame', async () => {
     const r = await running();
     r.feed.write('a'.repeat(MAX_INPUT_BYTES));
-    expect(r.stream().sent().filter((frame) => frame.kind === 'input')).toHaveLength(1);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'input'),
+    ).toHaveLength(1);
   });
 
   it('arrives after `ready`, in order, on the stream that was connected again, when it was typed while the feed was reconnecting', async () => {
@@ -648,7 +789,12 @@ describe('what the user types', () => {
     again.ready({ inputApplied: MAX_INPUT_BYTES });
     expect(again.typed()).toBe(piece('b') + piece('c'));
     expect(first.typed() + again.typed()).toBe(paste);
-    expect(again.sent().filter((frame) => frame.kind === 'input').map((frame) => (frame.kind === 'input' ? frame.bytes.length : 0))).toEqual([MAX_INPUT_BYTES, MAX_INPUT_BYTES]);
+    expect(
+      again
+        .sent()
+        .filter((frame) => frame.kind === 'input')
+        .map((frame) => (frame.kind === 'input' ? frame.bytes.length : 0)),
+    ).toEqual([MAX_INPUT_BYTES, MAX_INPUT_BYTES]);
   });
 
   it('keeps the refused frame and the suffix of ONE paste whose first frame went: the next stream gets exactly those, once and in order', async () => {
@@ -672,7 +818,10 @@ describe('what the user types', () => {
     vi.advanceTimersByTime(100);
     const again = reconnect(r);
     again.ready({ size: { cols: 80, rows: 24 } });
-    expect(again.sent()).toEqual([{ kind: 'ack', bytes: 0 }, { kind: 'resize', cols: 120, rows: 40 }]);
+    expect(again.sent()).toEqual([
+      { kind: 'ack', bytes: 0 },
+      { kind: 'resize', cols: 120, rows: 40 },
+    ]);
   });
 
   it('is ignored once the session is over, closed, or left: not counted, not sent', async () => {
@@ -728,12 +877,22 @@ describe('the size of the screen', () => {
     r.feed.resize(95, 31);
     vi.advanceTimersByTime(60);
     r.feed.resize(100, 32);
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([]);
     vi.advanceTimersByTime(100);
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([{ kind: 'resize', cols: 100, rows: 32 }]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([{ kind: 'resize', cols: 100, rows: 32 }]);
   });
 
-  it('is not sent again when it is the size the host has, the ready\'s or the last sent', async () => {
+  it("is not sent again when it is the size the host has, the ready's or the last sent", async () => {
     const r = await running();
     r.feed.resize(80, 24);
     vi.advanceTimersByTime(100);
@@ -741,7 +900,12 @@ describe('the size of the screen', () => {
     vi.advanceTimersByTime(100);
     r.feed.resize(90, 20);
     vi.advanceTimersByTime(100);
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([{ kind: 'resize', cols: 90, rows: 20 }]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([{ kind: 'resize', cols: 90, rows: 20 }]);
   });
 
   it('is sent once the stream is ready when the screen measured another size than the terminal has: the one the terminal was made at is not sent again', async () => {
@@ -750,7 +914,10 @@ describe('the size of the screen', () => {
     vi.advanceTimersByTime(100);
     expect(r.stream().sent()).toEqual([]);
     r.stream().ready({ size: { cols: 80, rows: 24 } });
-    expect(r.stream().sent()).toEqual([{ kind: 'ack', bytes: 0 }, { kind: 'resize', cols: 100, rows: 30 }]);
+    expect(r.stream().sent()).toEqual([
+      { kind: 'ack', bytes: 0 },
+      { kind: 'resize', cols: 100, rows: 30 },
+    ]);
   });
 
   it('goes after `ready` of the stream that was connected again, when the screen changed while the feed was reconnecting', async () => {
@@ -762,18 +929,31 @@ describe('the size of the screen', () => {
     vi.advanceTimersByTime(100);
     expect(again.sent()).toEqual([]);
     again.ready({ size: { cols: 80, rows: 24 } });
-    expect(again.sent()).toEqual([{ kind: 'ack', bytes: 0 }, { kind: 'resize', cols: 120, rows: 40 }]);
+    expect(again.sent()).toEqual([
+      { kind: 'ack', bytes: 0 },
+      { kind: 'resize', cols: 120, rows: 40 },
+    ]);
   });
 
-  it('is brought back to the size the screen has when the host says another at `ready`: whoever held the terminal meanwhile may have changed it, and the host\'s own is what is in force until then', async () => {
+  it("is brought back to the size the screen has when the host says another at `ready`: whoever held the terminal meanwhile may have changed it, and the host's own is what is in force until then", async () => {
     const r = await running();
     r.stream().drop();
     reconnect(r);
     r.stream().ready({ size: { cols: 132, rows: 50 } });
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([{ kind: 'resize', cols: 80, rows: 24 }]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([{ kind: 'resize', cols: 80, rows: 24 }]);
     r.feed.resize(80, 24);
     vi.advanceTimersByTime(100);
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toHaveLength(1);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toHaveLength(1);
   });
 
   it('is ignored once the session is over', async () => {
@@ -782,13 +962,26 @@ describe('the size of the screen', () => {
     r.feed.resize(90, 30);
     vi.advanceTimersByTime(100);
     expect(r.stream().dropped()).toBe(0);
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([]);
   });
 
   it('draws a full-screen program again by two sizes, one cell off and then the size, at once', async () => {
     const r = await running({ size: { cols: 80, rows: 24 } });
     r.feed.redraw?.();
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([{ kind: 'resize', cols: 79, rows: 24 }, { kind: 'resize', cols: 80, rows: 24 }]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([
+      { kind: 'resize', cols: 79, rows: 24 },
+      { kind: 'resize', cols: 80, rows: 24 },
+    ]);
   });
 
   it('draws again at the size the screen measured when it is not the one the host has, and off by a row for a terminal of one column', async () => {
@@ -796,7 +989,16 @@ describe('the size of the screen', () => {
     r.feed.resize(1, 10);
     vi.advanceTimersByTime(100);
     r.feed.redraw?.();
-    expect(r.stream().sent().filter((frame) => frame.kind === 'resize').slice(1)).toEqual([{ kind: 'resize', cols: 1, rows: 9 }, { kind: 'resize', cols: 1, rows: 10 }]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize')
+        .slice(1),
+    ).toEqual([
+      { kind: 'resize', cols: 1, rows: 9 },
+      { kind: 'resize', cols: 1, rows: 10 },
+    ]);
   });
 
   it('sends nothing for a redraw of a terminal of one cell, of one that is not running, or before the stream is ready', async () => {
@@ -805,17 +1007,32 @@ describe('the size of the screen', () => {
     await turns();
     tiny.stream().ready({ size: { cols: 1, rows: 1 } });
     tiny.feed.redraw?.();
-    expect(tiny.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([]);
+    expect(
+      tiny
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([]);
 
     const early = await connecting();
     early.feed.redraw?.();
     early.stream().ready();
-    expect(early.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([]);
+    expect(
+      early
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([]);
 
     const over = await running();
     over.stream().ended();
     over.feed.redraw?.();
-    expect(over.stream().sent().filter((frame) => frame.kind === 'resize')).toEqual([]);
+    expect(
+      over
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'resize'),
+    ).toEqual([]);
   });
 });
 
@@ -859,7 +1076,11 @@ describe('a terminal the feed attaches to (a page after a reload, a take-back)',
   it('has the replay at once when the host kept nothing, with the sizes and modes: the terminal is only brought to where it is', async () => {
     const r = attaching();
     r.stream().ready({ start: 7, end: 7, modes: { alt_screen: true } });
-    expect(replayOf(r.feed)).toMatchObject({ data: new Uint8Array(0), end: 7, modes: { ...PLAIN, altScreen: true } });
+    expect(replayOf(r.feed)).toMatchObject({
+      data: new Uint8Array(0),
+      end: 7,
+      modes: { ...PLAIN, altScreen: true },
+    });
   });
 
   it('wakes the reader when the replay is complete, and gives no live output before it is taken: it is read first, muted', async () => {
@@ -888,7 +1109,10 @@ describe('a terminal the feed attaches to (a page after a reload, a take-back)',
     r.feed.resize(100, 30);
     vi.advanceTimersByTime(100);
     r.stream().ready({ size: { cols: 80, rows: 24 } });
-    expect(r.stream().sent()).toEqual([{ kind: 'ack', bytes: 0 }, { kind: 'resize', cols: 100, rows: 30 }]);
+    expect(r.stream().sent()).toEqual([
+      { kind: 'ack', bytes: 0 },
+      { kind: 'resize', cols: 100, rows: 30 },
+    ]);
   });
 
   it('asks again with nothing applied when its stream drops before the replay is complete: a part of a replay is not the terminal', async () => {
@@ -938,7 +1162,10 @@ describe('a stream that is ready and drops before the replay is complete, again 
 
     r.stream().ready({ start: 0, end: 6 });
     r.stream().drop();
-    expect(r.feed.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The connection to the terminal was lost.' } });
+    expect(r.feed.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { message: 'The connection to the terminal was lost.' },
+    });
   });
 });
 
@@ -1074,7 +1301,12 @@ describe('the first acknowledgement and the first running notification', () => {
       }
     });
     r.stream().ready();
-    expect(r.stream().sent().map((frame) => frame.kind)).toEqual(['ack', 'input']);
+    expect(
+      r
+        .stream()
+        .sent()
+        .map((frame) => frame.kind),
+    ).toEqual(['ack', 'input']);
   });
 
   it('stops processing the ready when that acknowledgement finds the socket dead: the feed is not running on a stream that is over, and connects again', async () => {
@@ -1167,7 +1399,10 @@ describe('a stream that dropped', () => {
     expect(r.channels.streams()).toHaveLength(4);
     expect(r.feed.getSnapshot().state).toBe('running');
     r.stream().drop();
-    expect(r.feed.getSnapshot()).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The connection to the terminal was lost.' } });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'failed',
+      cause: { stage: 'session', message: 'The connection to the terminal was lost.' },
+    });
     vi.advanceTimersByTime(60_000);
     expect(r.channels.streams()).toHaveLength(4);
     expect(vi.getTimerCount()).toBe(0);
@@ -1198,7 +1433,7 @@ describe('a stream that dropped', () => {
     expect(r.feed.getSnapshot().state).toBe('failed');
   });
 
-  it('turns the host\'s window on again with an acknowledgement of nothing, first', async () => {
+  it("turns the host's window on again with an acknowledgement of nothing, first", async () => {
     const r = await running();
     r.stream().drop();
     reconnect(r);
@@ -1284,10 +1519,21 @@ describe('a stream that dropped', () => {
       r.stream().output(3, 'unread');
       r.stream().drop();
       expect(reconnect(r).fromOffset).toBe(9);
-      r.stream().ready({ start: 50, end: 54, lost: 41, size: { cols: 100, rows: 30 }, modes: { alt_screen: true } });
+      r.stream().ready({
+        start: 50,
+        end: 54,
+        lost: 41,
+        size: { cols: 100, rows: 30 },
+        modes: { alt_screen: true },
+      });
       r.stream().output(50, 'ring');
       r.stream().output(54, 'live');
-      expect(replayOf(r.feed)).toMatchObject({ data: new Uint8Array(bytes('ring')), end: 54, size: { cols: 100, rows: 30 }, modes: { ...PLAIN, altScreen: true } });
+      expect(replayOf(r.feed)).toMatchObject({
+        data: new Uint8Array(bytes('ring')),
+        end: 54,
+        size: { cols: 100, rows: 30 },
+        modes: { ...PLAIN, altScreen: true },
+      });
       expect(readText(r.feed)).toBe('live');
     });
 
@@ -1392,7 +1638,6 @@ describe('a gap (`gap{from, to}`: the host overwrote bytes before it sent them)'
     expect(empty.feed.getSnapshot().state).toBe('running');
   });
 
-
   it('is a replay of nothing at `to` for the reader, which resets the screen, with the size and modes the feed last knew', async () => {
     const r = await running({ size: { cols: 100, rows: 30 }, modes: { bracketed_paste: true } });
     r.stream().output(0, 'abc');
@@ -1452,7 +1697,11 @@ describe('a gap (`gap{from, to}`: the host overwrote bytes before it sent them)'
     r.stream().ready({ start: 0, end: 100, size: { cols: 90, rows: 20 } });
     r.stream().output(0, 'abc');
     r.stream().gap(3, 120);
-    expect(replayOf(r.feed)).toMatchObject({ data: new Uint8Array(0), end: 120, size: { cols: 90, rows: 20 } });
+    expect(replayOf(r.feed)).toMatchObject({
+      data: new Uint8Array(0),
+      end: 120,
+      size: { cols: 90, rows: 20 },
+    });
     r.stream().output(120, 'live');
     expect(readText(r.feed)).toBe('live');
   });
@@ -1461,7 +1710,10 @@ describe('a gap (`gap{from, to}`: the host overwrote bytes before it sent them)'
     const r = await running();
     r.stream().gap(0, 10);
     r.stream().output(11, 'x');
-    expect(r.feed.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'session', message: 'Some of the terminal\'s output did not arrive.' } });
+    expect(r.feed.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { stage: 'session', message: "Some of the terminal's output did not arrive." },
+    });
   });
 
   it('is connected again from `to`: what the feed applied up to includes it', async () => {
@@ -1482,37 +1734,90 @@ describe('how the terminal ended (`ended`, typed)', () => {
   };
 
   it('says the exit code of a shell that exited, zero included', async () => {
-    expect((await endedWith({ reason: 'exited', exit_code: 3 })).feed.getSnapshot()).toEqual({ state: 'ended', exit: { code: 3 }, program: 'zsh' });
-    expect((await endedWith({ reason: 'exited', exit_code: 0 })).feed.getSnapshot()).toEqual({ state: 'ended', exit: { code: 0 }, program: 'zsh' });
+    expect((await endedWith({ reason: 'exited', exit_code: 3 })).feed.getSnapshot()).toEqual({
+      state: 'ended',
+      exit: { code: 3 },
+      program: 'zsh',
+    });
+    expect((await endedWith({ reason: 'exited', exit_code: 0 })).feed.getSnapshot()).toEqual({
+      state: 'ended',
+      exit: { code: 0 },
+      program: 'zsh',
+    });
   });
 
   it('says the signal that killed it, with its number and a core dump', async () => {
-    expect((await endedWith({ reason: 'signaled', signal: 'SIGTERM', signal_number: 15 })).feed.getSnapshot().exit).toEqual({ signal: 'SIGTERM', signalNumber: 15 });
-    expect((await endedWith({ reason: 'signaled', signal: 'SIGSEGV', signal_number: 11, core_dumped: true })).feed.getSnapshot().exit).toEqual({ signal: 'SIGSEGV', signalNumber: 11, coreDumped: true });
+    expect(
+      (
+        await endedWith({ reason: 'signaled', signal: 'SIGTERM', signal_number: 15 })
+      ).feed.getSnapshot().exit,
+    ).toEqual({ signal: 'SIGTERM', signalNumber: 15 });
+    expect(
+      (
+        await endedWith({
+          reason: 'signaled',
+          signal: 'SIGSEGV',
+          signal_number: 11,
+          core_dumped: true,
+        })
+      ).feed.getSnapshot().exit,
+    ).toEqual({ signal: 'SIGSEGV', signalNumber: 11, coreDumped: true });
   });
 
   it('says who closed what the host ended: a close that was asked for, the host quitting, the lease running out', async () => {
     for (const closedBy of ['request', 'shutdown', 'detach-timeout'] as const) {
-      expect((await endedWith({ reason: 'closed', closed_by: closedBy })).feed.getSnapshot().exit).toEqual({ closedBy });
+      expect(
+        (await endedWith({ reason: 'closed', closed_by: closedBy })).feed.getSnapshot().exit,
+      ).toEqual({ closedBy });
     }
   });
 
   it('says what the host did when a program kept the terminal open after the shell exited', async () => {
-    expect((await endedWith({ reason: 'exited', exit_code: 0, drain_capped: true, dropped_bytes: 4_096 })).feed.getSnapshot().exit).toEqual({ code: 0, drainCapped: true, droppedBytes: 4_096 });
-    expect((await endedWith({ reason: 'exited', exit_code: 1, drain_capped: true })).feed.getSnapshot().exit).toEqual({ code: 1, drainCapped: true });
+    expect(
+      (
+        await endedWith({
+          reason: 'exited',
+          exit_code: 0,
+          drain_capped: true,
+          dropped_bytes: 4_096,
+        })
+      ).feed.getSnapshot().exit,
+    ).toEqual({ code: 0, drainCapped: true, droppedBytes: 4_096 });
+    expect(
+      (await endedWith({ reason: 'exited', exit_code: 1, drain_capped: true })).feed.getSnapshot()
+        .exit,
+    ).toEqual({ code: 1, drainCapped: true });
   });
 
   it('says nothing of how it ended when the reason is not one the page knows, a capped drain included', async () => {
-    for (const payload of [{ reason: 'vanished', drain_capped: true, dropped_bytes: 4_096 }, { drain_capped: true }, { reason: 7, drain_capped: true }, {}, null, 'Session terminated', { reason: 'exited', exit_code: 'three' }]) {
+    for (const payload of [
+      { reason: 'vanished', drain_capped: true, dropped_bytes: 4_096 },
+      { drain_capped: true },
+      { reason: 7, drain_capped: true },
+      {},
+      null,
+      'Session terminated',
+      { reason: 'exited', exit_code: 'three' },
+    ]) {
       const status = (await endedWith(payload)).feed.getSnapshot();
       expect(status.state).toBe('ended');
       expect(status.exit).toBeUndefined();
     }
   });
 
-  it('is a failed session when the pty or the wait failed, in the system\'s words, with no words when it carries none', async () => {
-    expect((await endedWith({ reason: 'failed', failure: { stage: 'pty', message: 'input/output error' } })).feed.getSnapshot()).toEqual({ state: 'failed', cause: { stage: 'session', message: 'input/output error' } });
-    expect((await endedWith({ reason: 'failed' })).feed.getSnapshot()).toEqual({ state: 'failed', cause: { stage: 'session', message: '' } });
+  it("is a failed session when the pty or the wait failed, in the system's words, with no words when it carries none", async () => {
+    expect(
+      (
+        await endedWith({
+          reason: 'failed',
+          failure: { stage: 'pty', message: 'input/output error' },
+        })
+      ).feed.getSnapshot(),
+    ).toEqual({ state: 'failed', cause: { stage: 'session', message: 'input/output error' } });
+    expect((await endedWith({ reason: 'failed' })).feed.getSnapshot()).toEqual({
+      state: 'failed',
+      cause: { stage: 'session', message: '' },
+    });
   });
 
   it('keeps what the shell wrote before it ended readable, and turns every timer and the stream off', async () => {
@@ -1539,7 +1844,11 @@ describe('how the terminal ended (`ended`, typed)', () => {
     r.stream().ready({ start: 0, end: 4, ended: { reason: 'exited', exit_code: 7 } });
     r.stream().output(0, 'done');
     r.stream().ended({ reason: 'exited', exit_code: 7 });
-    expect(r.feed.getSnapshot()).toMatchObject({ state: 'ended', exit: { code: 7 }, program: 'zsh' });
+    expect(r.feed.getSnapshot()).toMatchObject({
+      state: 'ended',
+      exit: { code: 7 },
+      program: 'zsh',
+    });
     expect(replayOf(r.feed).data).toEqual(new Uint8Array(bytes('done')));
   });
 });
@@ -1549,7 +1858,11 @@ describe('a terminal another page took (`taken-over`)', () => {
     const r = await running();
     r.feed.write('a');
     r.stream().takenOver();
-    expect(r.feed.getSnapshot()).toEqual({ state: 'ended', program: 'zsh', detached: { by: 'taken-over' } });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'ended',
+      program: 'zsh',
+      detached: { by: 'taken-over' },
+    });
     r.feed.write('b');
     expect(r.feed.inputs?.()).toBe(1);
     vi.advanceTimersByTime(60_000);
@@ -1584,19 +1897,30 @@ describe('a terminal another page took (`taken-over`)', () => {
     const wakes = r.wakes();
     expect(r.feed.getSnapshot().detached).toEqual({ by: 'taken-over' });
     r.stream().released();
-    expect(r.feed.getSnapshot()).toEqual({ state: 'ended', program: 'zsh', detached: { by: 'taken-over', free: true } });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'ended',
+      program: 'zsh',
+      detached: { by: 'taken-over', free: true },
+    });
     expect(r.wakes()).toBe(wakes + 1);
     vi.advanceTimersByTime(60_000);
-    expect(r.channels.calls().filter((call) => call.kind === 'listed' || call.kind === 'list')).toEqual([]);
+    expect(
+      r.channels.calls().filter((call) => call.kind === 'listed' || call.kind === 'list'),
+    ).toEqual([]);
     expect(r.channels.streams()).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('says how the terminal ended when the host tells the watcher `ended`: not free, and not this page\'s to end or dismiss', async () => {
+  it("says how the terminal ended when the host tells the watcher `ended`: not free, and not this page's to end or dismiss", async () => {
     const r = await running();
     r.stream().takenOver();
     r.stream().ended({ reason: 'exited', exit_code: 7, last_offset: 0 });
-    expect(r.feed.getSnapshot()).toMatchObject({ state: 'ended', program: 'zsh', exit: { code: 7 }, detached: { by: 'taken-over' } });
+    expect(r.feed.getSnapshot()).toMatchObject({
+      state: 'ended',
+      program: 'zsh',
+      exit: { code: 7 },
+      detached: { by: 'taken-over' },
+    });
     expect(r.feed.getSnapshot().detached?.free).toBeUndefined();
     await r.feed.close();
     expect(r.channels.of('close')).toEqual([]);
@@ -1614,23 +1938,37 @@ describe('a terminal another page took (`taken-over`)', () => {
     answer.resolve({ id: 'term-1', attached: false });
     await turns();
     expect(r.channels.of('listed')).toEqual([{ kind: 'listed', id: 'term-1' }]);
-    expect(r.feed.getSnapshot().detached).toEqual({ by: 'taken-over', unwatched: true, free: true });
+    expect(r.feed.getSnapshot().detached).toEqual({
+      by: 'taken-over',
+      unwatched: true,
+      free: true,
+    });
     vi.advanceTimersByTime(60_000);
     expect(r.channels.streams()).toHaveLength(1);
     expect(r.channels.of('listed')).toHaveLength(1);
   });
 
   it('keeps offering it when the host cannot say, and when the host says another tab holds the terminal (the press asks again and attaches only when nobody does)', async () => {
-    const down = await running({}, { channels: { listed: async () => Promise.reject(new Error('offline')) } });
+    const down = await running(
+      {},
+      { channels: { listed: async () => Promise.reject(new Error('offline')) } },
+    );
     down.stream().takenOver();
     down.stream().drop();
     await turns();
     expect(offersTakeBack(down.feed.getSnapshot().detached)).toBe(true);
-    const held = await running({}, { channels: { listed: async () => ({ id: 'term-1', attached: true }) } });
+    const held = await running(
+      {},
+      { channels: { listed: async () => ({ id: 'term-1', attached: true }) } },
+    );
     held.stream().takenOver();
     held.stream().drop();
     await turns();
-    expect(held.feed.getSnapshot().detached).toEqual({ by: 'taken-over', unwatched: true, free: false });
+    expect(held.feed.getSnapshot().detached).toEqual({
+      by: 'taken-over',
+      unwatched: true,
+      free: false,
+    });
     expect(offersTakeBack(held.feed.getSnapshot().detached)).toBe(true);
     expect(held.channels.streams()).toHaveLength(1);
   });
@@ -1657,7 +1995,15 @@ describe('a terminal another page took (`taken-over`)', () => {
 
   it('asks again, on the schedule of a reconnect, while the host cannot be reached for the question, and stops when it answers', async () => {
     let reachable = false;
-    const r = await running({}, { channels: { listed: async () => (reachable ? { id: 'term-1', attached: false } : Promise.reject(new Error('offline'))) } });
+    const r = await running(
+      {},
+      {
+        channels: {
+          listed: async () =>
+            reachable ? { id: 'term-1', attached: false } : Promise.reject(new Error('offline')),
+        },
+      },
+    );
     r.stream().takenOver();
     r.stream().drop();
     await turns();
@@ -1666,20 +2012,30 @@ describe('a terminal another page took (`taken-over`)', () => {
     reachable = true;
     await vi.advanceTimersByTimeAsync(250);
     expect(r.channels.of('listed')).toHaveLength(2);
-    expect(r.feed.getSnapshot().detached).toEqual({ by: 'taken-over', unwatched: true, free: true });
+    expect(r.feed.getSnapshot().detached).toEqual({
+      by: 'taken-over',
+      unwatched: true,
+      free: true,
+    });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(r.channels.of('listed')).toHaveLength(2);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('gives up asking after the last delay of the schedule when the host is never reached, and a feed that is closed asks no more', async () => {
-    const r = await running({}, { channels: { listed: async () => Promise.reject(new Error('offline')) } });
+    const r = await running(
+      {},
+      { channels: { listed: async () => Promise.reject(new Error('offline')) } },
+    );
     r.stream().takenOver();
     r.stream().drop();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(r.channels.of('listed')).toHaveLength(1 + RECONNECT_DELAYS_MS.length);
     expect(r.feed.getSnapshot().detached).toEqual({ by: 'taken-over', unwatched: true });
-    const closed = await running({}, { channels: { listed: async () => Promise.reject(new Error('offline')) } });
+    const closed = await running(
+      {},
+      { channels: { listed: async () => Promise.reject(new Error('offline')) } },
+    );
     closed.stream().takenOver();
     closed.stream().drop();
     await turns();
@@ -1703,7 +2059,10 @@ describe('a terminal another page took (`taken-over`)', () => {
       answer = { id: 'term-1', attached: true };
       await r.feed.refresh?.();
       expect(r.feed.getSnapshot().detached).toEqual({ by: 'taken-over' });
-      expect(r.channels.of('listed')).toEqual([{ kind: 'listed', id: 'term-1' }, { kind: 'listed', id: 'term-1' }]);
+      expect(r.channels.of('listed')).toEqual([
+        { kind: 'listed', id: 'term-1' },
+        { kind: 'listed', id: 'term-1' },
+      ]);
     });
 
     it('leaves it as it is when the host has no entry for it, or says nothing of who holds it', async () => {
@@ -1765,7 +2124,14 @@ describe('a terminal the host does not know (`not-found`)', () => {
   it('ends the feed in words that say it is not there any more, and connects no more', async () => {
     const r = await running();
     r.stream().notFound();
-    expect(r.feed.getSnapshot()).toEqual({ state: 'failed', cause: { stage: 'session', message: 'The terminal is not there any more: the host ended it while this window was away.' } });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'failed',
+      cause: {
+        stage: 'session',
+        message:
+          'The terminal is not there any more: the host ended it while this window was away.',
+      },
+    });
     vi.advanceTimersByTime(60_000);
     expect(r.channels.streams()).toHaveLength(1);
   });
@@ -1785,7 +2151,12 @@ describe('closing the feed', () => {
     const first = r.feed.close();
     const second = r.feed.close();
     await turns();
-    expect(r.stream().sent().filter((frame) => frame.kind === 'close')).toHaveLength(1);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'close'),
+    ).toHaveLength(1);
     expect(r.stream().sent().at(-1)).toEqual({ kind: 'close' });
     expect(r.stream().closedByFeed()).toBe(false);
     let done = false;
@@ -1801,7 +2172,12 @@ describe('closing the feed', () => {
     expect(vi.getTimerCount()).toBe(0);
     r.feed.resize(100, 40);
     r.feed.write('late');
-    expect(r.stream().sent().filter((frame) => frame.kind === 'input' || frame.kind === 'resize')).toEqual([]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'input' || frame.kind === 'resize'),
+    ).toEqual([]);
   });
 
   it('takes the rest of the output the host sends before the end, and nothing of it reaches the reader', async () => {
@@ -1830,7 +2206,7 @@ describe('closing the feed', () => {
     expect(r.stream().closedByFeed()).toBe(true);
   });
 
-  it('ends nothing through the capability when the stream drops before the end: another tab may hold the terminal, and the host\'s lease ends it if nobody does', async () => {
+  it("ends nothing through the capability when the stream drops before the end: another tab may hold the terminal, and the host's lease ends it if nobody does", async () => {
     const r = await running();
     const closing = r.feed.close();
     await turns();
@@ -1883,7 +2259,7 @@ describe('closing the feed', () => {
     expect(r.channels.of('close')).toEqual([]);
   });
 
-  it('leaves a terminal alone when the feed holds no live stream to it: another tab may hold it now, and the host\'s lease ends it if nobody does', async () => {
+  it("leaves a terminal alone when the feed holds no live stream to it: another tab may hold it now, and the host's lease ends it if nobody does", async () => {
     const gave = await running({}, { delays: [] });
     gave.stream().drop();
     expect(gave.feed.getSnapshot().state).toBe('failed');
@@ -1902,7 +2278,7 @@ describe('closing the feed', () => {
     }
   });
 
-  it('does not end a terminal this page lost to another, nor one the host does not know: what it shows is not this page\'s to end', async () => {
+  it("does not end a terminal this page lost to another, nor one the host does not know: what it shows is not this page's to end", async () => {
     const taken = await running();
     taken.stream().takenOver();
     await taken.feed.close();
@@ -1949,15 +2325,22 @@ describe('closing the feed', () => {
   });
 
   it('is no error when the host says the terminal is not there: it ended meanwhile', async () => {
-    const r = await madeWithNoStream({ channels: { close: async () => Promise.reject(goneError()) } });
+    const r = await madeWithNoStream({
+      channels: { close: async () => Promise.reject(goneError()) },
+    });
     await expect(r.feed.close()).resolves.toBeUndefined();
-    const dismissed = await running({}, { channels: { dismiss: async () => Promise.reject(goneError()) } });
+    const dismissed = await running(
+      {},
+      { channels: { dismiss: async () => Promise.reject(goneError()) } },
+    );
     dismissed.stream().ended();
     await expect(dismissed.feed.close()).resolves.toBeUndefined();
   });
 
   it('rejects with any other refusal of the host, and asks it once: the registry logs it', async () => {
-    const r = await madeWithNoStream({ channels: { close: async () => Promise.reject(new Error('host on fire')) } });
+    const r = await madeWithNoStream({
+      channels: { close: async () => Promise.reject(new Error('host on fire')) },
+    });
     await expect(r.feed.close()).rejects.toThrow('host on fire');
     await expect(r.feed.close()).rejects.toThrow('host on fire');
     expect(r.channels.of('close')).toHaveLength(1);
@@ -2006,7 +2389,7 @@ describe('leaving (the page is going away)', () => {
 });
 
 describe('what runs in the terminal', () => {
-  it('asks the host and reads its answer: idle, busy with the program\'s name, and unknown for what it cannot read', async () => {
+  it("asks the host and reads its answer: idle, busy with the program's name, and unknown for what it cannot read", async () => {
     const answers: unknown[] = [
       { state: 'idle', cause: 'idle' },
       { state: 'busy', cause: 'foreground', name: 'vim', pgid: 9 },
@@ -2052,7 +2435,10 @@ describe('what runs in the terminal', () => {
   it('is idle for a terminal the host says is not there, and unknown for a question that failed', async () => {
     const gone = await running({}, { channels: { busy: async () => Promise.reject(goneError()) } });
     expect(await gone.feed.busy?.()).toEqual({ state: 'idle' });
-    const failed = await running({}, { channels: { busy: async () => Promise.reject(new Error('x')) } });
+    const failed = await running(
+      {},
+      { channels: { busy: async () => Promise.reject(new Error('x')) } },
+    );
     expect(await failed.feed.busy?.()).toEqual({ state: 'unknown' });
   });
 
@@ -2074,7 +2460,11 @@ describe('what runs in the terminal', () => {
 });
 
 describe('the terminals the host lists (`ListChannelTerminals`)', () => {
-  const listed = (id: string, name: string | undefined, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  const listed = (
+    id: string,
+    name: string | undefined,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
     id,
     created_at: '2026-11-23T10:00:00Z',
     pid: 4242,
@@ -2090,29 +2480,61 @@ describe('the terminals the host lists (`ListChannelTerminals`)', () => {
     ...extra,
   });
 
-  it('reads the id and the shell\'s name of each, in the order the host gave them (by creation)', () => {
-    expect(listedOf([listed('a', 'zsh'), listed('b', 'bash'), listed('c', 'zsh')])).toEqual([{ id: 'a', program: 'zsh', attached: false }, { id: 'b', program: 'bash', attached: false }, { id: 'c', program: 'zsh', attached: false }]);
+  it("reads the id and the shell's name of each, in the order the host gave them (by creation)", () => {
+    expect(listedOf([listed('a', 'zsh'), listed('b', 'bash'), listed('c', 'zsh')])).toEqual([
+      { id: 'a', program: 'zsh', attached: false },
+      { id: 'b', program: 'bash', attached: false },
+      { id: 'c', program: 'zsh', attached: false },
+    ]);
   });
 
   it('says no program for a terminal whose shell has no usable name, and trims one that has', () => {
-    expect(listedOf([listed('a', undefined), listed('b', '  bash '), listed('c', '   ')])).toEqual([{ id: 'a', attached: false }, { id: 'b', program: 'bash', attached: false }, { id: 'c', attached: false }]);
+    expect(listedOf([listed('a', undefined), listed('b', '  bash '), listed('c', '   ')])).toEqual([
+      { id: 'a', attached: false },
+      { id: 'b', program: 'bash', attached: false },
+      { id: 'c', attached: false },
+    ]);
   });
 
   it('skips what is not a terminal: no id, an id that is not text or is empty, not an object', () => {
-    expect(listedOf([null, 7, 'x', {}, { id: 7 }, { id: '' }, { id: '  ' }, listed('ok', 'zsh')])).toEqual([{ id: 'ok', program: 'zsh', attached: false }]);
+    expect(
+      listedOf([null, 7, 'x', {}, { id: 7 }, { id: '' }, { id: '  ' }, listed('ok', 'zsh')]),
+    ).toEqual([{ id: 'ok', program: 'zsh', attached: false }]);
   });
 
   it('says a terminal ended when the host lists how it ended, and says nothing of it for one that runs: a terminal whose shell ended while no page held it is listed with its end', () => {
     const ended = { reason: 'exited', exit_code: 7, last_offset: 208 };
-    const answer = listedOf([listed('a', 'zsh'), listed('b', 'bash', { ended }), listed('c', 'zsh', { ended: null }), listed('d', undefined, { ended })]);
-    expect(answer).toEqual([{ id: 'a', program: 'zsh', attached: false }, { id: 'b', program: 'bash', attached: false, ended: true }, { id: 'c', program: 'zsh', attached: false }, { id: 'd', attached: false, ended: true }]);
+    const answer = listedOf([
+      listed('a', 'zsh'),
+      listed('b', 'bash', { ended }),
+      listed('c', 'zsh', { ended: null }),
+      listed('d', undefined, { ended }),
+    ]);
+    expect(answer).toEqual([
+      { id: 'a', program: 'zsh', attached: false },
+      { id: 'b', program: 'bash', attached: false, ended: true },
+      { id: 'c', program: 'zsh', attached: false },
+      { id: 'd', attached: false, ended: true },
+    ]);
     expect(answer[0]).not.toHaveProperty('ended');
     expect(answer[2]).not.toHaveProperty('ended');
   });
 
   it('says whether a window holds each terminal, as the host says it: `attached` is carried when it is a boolean, and left out when the host says anything else', () => {
-    const answer = listedOf([listed('a', 'zsh', { attached: true }), listed('b', 'zsh', { attached: false }), listed('c', 'zsh', { attached: 'yes' }), listed('d', 'zsh', { attached: undefined }), listed('e', 'zsh', { attached: 1 })]);
-    expect(answer).toEqual([{ id: 'a', program: 'zsh', attached: true }, { id: 'b', program: 'zsh', attached: false }, { id: 'c', program: 'zsh' }, { id: 'd', program: 'zsh' }, { id: 'e', program: 'zsh' }]);
+    const answer = listedOf([
+      listed('a', 'zsh', { attached: true }),
+      listed('b', 'zsh', { attached: false }),
+      listed('c', 'zsh', { attached: 'yes' }),
+      listed('d', 'zsh', { attached: undefined }),
+      listed('e', 'zsh', { attached: 1 }),
+    ]);
+    expect(answer).toEqual([
+      { id: 'a', program: 'zsh', attached: true },
+      { id: 'b', program: 'zsh', attached: false },
+      { id: 'c', program: 'zsh' },
+      { id: 'd', program: 'zsh' },
+      { id: 'e', program: 'zsh' },
+    ]);
     expect(answer[2]).not.toHaveProperty('attached');
   });
 
@@ -2305,7 +2727,11 @@ describe('the kept input stays bounded and exact', () => {
   });
 
   it('fails the stream of a `ready` that does not say how much input was applied, and one that says it wrongly', async () => {
-    for (const raw of [{ input_applied: undefined }, { input_applied: -1 }, { input_applied: 0.5 }]) {
+    for (const raw of [
+      { input_applied: undefined },
+      { input_applied: -1 },
+      { input_applied: 0.5 },
+    ]) {
       const r = await connecting();
       r.stream().ready({ raw });
       expect(r.feed.getSnapshot().state).toBe('failed');
@@ -2349,11 +2775,16 @@ describe('review of #763: the kept input, the settled input and the close', () =
     expect(r.feed.inputsSettled?.()).toBe(true);
   });
 
-  it('leaves a terminal to the host\'s lease when it is closed after its stream opened and before `ready`: another stream may have taken it, and the capability close would end what that stream shows', async () => {
+  it("leaves a terminal to the host's lease when it is closed after its stream opened and before `ready`: another stream may have taken it, and the capability close would end what that stream shows", async () => {
     const r = await connecting();
     await r.feed.close();
     expect(r.channels.of('close')).toEqual([]);
-    expect(r.stream().sent().filter((frame) => frame.kind === 'close')).toEqual([]);
+    expect(
+      r
+        .stream()
+        .sent()
+        .filter((frame) => frame.kind === 'close'),
+    ).toEqual([]);
     expect(r.stream().closedByFeed()).toBe(true);
   });
 
@@ -2362,18 +2793,28 @@ describe('review of #763: the kept input, the settled input and the close', () =
     r.stream().output(0, 'abc');
     const closing = r.feed.close();
     await turns();
-    expect(r.stream().acks().reduce((sum, bytes) => sum + bytes, 0)).toBe(3);
+    expect(
+      r
+        .stream()
+        .acks()
+        .reduce((sum, bytes) => sum + bytes, 0),
+    ).toBe(3);
     r.stream().output(3, 'defgh');
     r.stream().gap(8, 20);
     r.stream().output(20, 'ij');
-    expect(r.stream().acks().reduce((sum, bytes) => sum + bytes, 0)).toBe(10);
+    expect(
+      r
+        .stream()
+        .acks()
+        .reduce((sum, bytes) => sum + bytes, 0),
+    ).toBe(10);
     r.stream().ended({ reason: 'closed', closed_by: 'request', last_offset: 22 });
     await closing;
   });
 });
 
-describe('the count of input applied is the writer\'s own (a host that counts for each writer)', () => {
-  it('resends what it typed when the host\'s count for this writer does not include it, whatever another writer wrote meanwhile', async () => {
+describe("the count of input applied is the writer's own (a host that counts for each writer)", () => {
+  it("resends what it typed when the host's count for this writer does not include it, whatever another writer wrote meanwhile", async () => {
     const r = await running();
     r.feed.write('abc');
     r.stream().drop();
@@ -2407,7 +2848,12 @@ describe('review of #763, round 2', () => {
     acked.feed.ack(5);
     acked.stream().output(5, 'fgh');
     const closing = acked.feed.close();
-    expect(acked.stream().acks().reduce((sum, bytes) => sum + bytes, 0)).toBe(5 + 3);
+    expect(
+      acked
+        .stream()
+        .acks()
+        .reduce((sum, bytes) => sum + bytes, 0),
+    ).toBe(5 + 3);
     acked.stream().ended({ reason: 'closed', closed_by: 'request', last_offset: 8 });
     await closing;
 
@@ -2452,7 +2898,15 @@ describe('review of #763, round 2', () => {
 
   it('says in its status when the fresh question of a take-back could not be asked, and not when it was answered', async () => {
     let reachable = false;
-    const r = await running({}, { channels: { listed: async () => (reachable ? { id: 'term-1', attached: true } : Promise.reject(new Error('offline'))) } });
+    const r = await running(
+      {},
+      {
+        channels: {
+          listed: async () =>
+            reachable ? { id: 'term-1', attached: true } : Promise.reject(new Error('offline')),
+        },
+      },
+    );
     r.stream().takenOver();
     r.stream().drop();
     await turns();
@@ -2460,11 +2914,15 @@ describe('review of #763, round 2', () => {
     expect(r.feed.getSnapshot().detached).toMatchObject({ unwatched: true, askFailed: true });
     reachable = true;
     await r.feed.refresh?.({ fresh: true });
-    expect(r.feed.getSnapshot().detached).toEqual({ by: 'taken-over', unwatched: true, free: false });
+    expect(r.feed.getSnapshot().detached).toEqual({
+      by: 'taken-over',
+      unwatched: true,
+      free: false,
+    });
   });
 });
 
-describe('a host that does not know the feed\'s writer (`ready.writer_known: false`)', () => {
+describe("a host that does not know the feed's writer (`ready.writer_known: false`)", () => {
   it('drops what it typed and the host did not confirm when the feed had attached before, sends none of it, and tells the user that input typed while away may be lost', async () => {
     const r = await running();
     r.feed.write('abc');
@@ -2643,63 +3101,81 @@ describe('where a new terminal opened from this one starts (`directory`)', () =>
     expect(r.channels.of('cwd')).toHaveLength(2);
   });
 
-  it('says unknown, with the host\'s reason, when the host cannot say where the shell is, and does not put the directory it started in in its place', async () => {
+  it("says unknown, with the host's reason, when the host cannot say where the shell is, and does not put the directory it started in in its place", async () => {
     const r = await running({}, { ...made, channels: { cwd: () => ({ reason: 'query-failed' }) } });
     expect(await r.feed.directory?.()).toEqual({ state: 'unknown', reason: 'query-failed' });
   });
 
-  it('says unknown when the host\'s answer is neither a path nor a reason: an answer that cannot be read is no directory', async () => {
+  it("says unknown when the host's answer is neither a path nor a reason: an answer that cannot be read is no directory", async () => {
     for (const answer of [undefined, null, 'home', {}, { path: '' }, { path: 7 }]) {
       const r = await running({}, { ...made, channels: { cwd: () => answer } });
-      expect(await r.feed.directory?.(), JSON.stringify(answer)).toEqual({ state: 'unknown', reason: 'unreadable' });
+      expect(await r.feed.directory?.(), JSON.stringify(answer)).toEqual({
+        state: 'unknown',
+        reason: 'unreadable',
+      });
     }
   });
 
   it('says unknown, and never throws, when the question fails: a question that was not answered is not a directory', async () => {
-    const r = await running({}, {
-      ...made,
-      channels: {
-        cwd: () => {
-          throw new Error('the host is not there');
+    const r = await running(
+      {},
+      {
+        ...made,
+        channels: {
+          cwd: () => {
+            throw new Error('the host is not there');
+          },
         },
       },
-    });
+    );
     expect(await r.feed.directory?.()).toEqual({ state: 'unknown', reason: 'unanswered' });
   });
 
   it('is the directory the answer to the call that made the terminal said, when its `ready` does not say: the page keeps the first thing the host said of where it started', async () => {
-    const r = await running({ raw: { session: { id: 'term-1', shell: { path: '/bin/zsh', name: 'zsh' } } } }, { ...made });
+    const r = await running(
+      { raw: { session: { id: 'term-1', shell: { path: '/bin/zsh', name: 'zsh' } } } },
+      { ...made },
+    );
     r.stream().ended({ reason: 'exited', exit_code: 0 });
     expect(await r.feed.directory?.()).toEqual({ state: 'known', path: '/work', source: 'start' });
   });
 
   it('is the directory the terminal started in once the host says it is not there any more: the shell ended between the last news and the question', async () => {
-    const r = await running({ startedIn: '/work' }, {
-      ...made,
-      channels: {
-        cwd: () => {
-          throw goneError();
+    const r = await running(
+      { startedIn: '/work' },
+      {
+        ...made,
+        channels: {
+          cwd: () => {
+            throw goneError();
+          },
         },
       },
-    });
+    );
     expect(await r.feed.directory?.()).toEqual({ state: 'known', path: '/work', source: 'start' });
   });
 
   it('is the directory the terminal started in once it ended, and the host is not asked: there is no shell to ask', async () => {
-    const r = await running({ startedIn: '/work' }, { ...made, channels: { cwd: () => ({ path: '/usr' }) } });
+    const r = await running(
+      { startedIn: '/work' },
+      { ...made, channels: { cwd: () => ({ path: '/usr' }) } },
+    );
     r.stream().ended({ reason: 'exited', exit_code: 0 });
     expect(await r.feed.directory?.()).toEqual({ state: 'known', path: '/work', source: 'start' });
     expect(r.channels.of('cwd')).toEqual([]);
   });
 
   it('is the directory it started in for a terminal this page lost to another tab, whose shell runs on: the page does not ask a terminal it no longer holds', async () => {
-    const r = await running({ startedIn: '/work' }, { ...made, channels: { cwd: () => ({ path: '/usr' }) } });
+    const r = await running(
+      { startedIn: '/work' },
+      { ...made, channels: { cwd: () => ({ path: '/usr' }) } },
+    );
     r.stream().takenOver();
     expect(await r.feed.directory?.()).toEqual({ state: 'known', path: '/work', source: 'start' });
     expect(r.channels.of('cwd')).toEqual([]);
   });
 
-  it('is the directory the host\'s `ready` says the terminal started in, for a terminal a page found again after a reload that had ended: the page never saw it start', async () => {
+  it("is the directory the host's `ready` says the terminal started in, for a terminal a page found again after a reload that had ended: the page never saw it start", async () => {
     const r = attaching({ ended: true });
     r.stream().ready({ startedIn: '/srv', ended: { reason: 'exited', exit_code: 0 } });
     r.stream().ended({ reason: 'exited', exit_code: 0 });
@@ -2714,7 +3190,10 @@ describe('where a new terminal opened from this one starts (`directory`)', () =>
   });
 
   it('says unknown when the terminal ended and the host never said where it started: nothing is made up', async () => {
-    const r = await running({ raw: { session: { id: 'term-1', shell: { path: '/bin/zsh', name: 'zsh' } } } }, { channels: { create: (id) => ({ id, shell: { name: 'zsh' } }) } });
+    const r = await running(
+      { raw: { session: { id: 'term-1', shell: { path: '/bin/zsh', name: 'zsh' } } } },
+      { channels: { create: (id) => ({ id, shell: { name: 'zsh' } }) } },
+    );
     r.stream().ended({ reason: 'exited', exit_code: 0 });
     expect(await r.feed.directory?.()).toEqual({ state: 'unknown', reason: 'ended' });
   });
@@ -2763,7 +3242,8 @@ describe('a terminal that started in the home directory because the directory it
 });
 
 describe('a terminal opened in the directory an ended terminal started in, which was removed since (`homeIfMissing`)', () => {
-  const refused = () => Object.assign(new Error('cwd must be a directory that exists'), { code: 'INVALID_REQUEST' });
+  const refused = () =>
+    Object.assign(new Error('cwd must be a directory that exists'), { code: 'INVALID_REQUEST' });
   const note = 'home-for-removed-directory';
 
   it('is made again with no directory when the host refuses the directory, with the note that says it was removed, and fails nothing', async () => {
@@ -2787,18 +3267,29 @@ describe('a terminal opened in the directory an ended terminal started in, which
     expect(r.feed.getSnapshot()).toEqual({ state: 'running', program: 'zsh', startNote: note });
   });
 
-  it('fails as before for a feed that did not ask for it: a profile\'s directory that is missing is the person\'s to read', async () => {
-    const r = await connecting({ launch: { command: [], cwd: '/gone' }, channels: { create: () => {
-      throw refused(); 
-    } } });
+  it("fails as before for a feed that did not ask for it: a profile's directory that is missing is the person's to read", async () => {
+    const r = await connecting({
+      launch: { command: [], cwd: '/gone' },
+      channels: {
+        create: () => {
+          throw refused();
+        },
+      },
+    });
     expect(r.feed.getSnapshot().state).toBe('failed');
     expect(r.channels.of('create')).toHaveLength(1);
   });
 
   it('does not make it again for another refusal', async () => {
-    const r = await connecting({ homeIfMissing: true, launch: { command: [], cwd: '/gone' }, channels: { create: () => {
-      throw Object.assign(new Error('x'), { code: 'SHELL_UNAVAILABLE' }); 
-    } } });
+    const r = await connecting({
+      homeIfMissing: true,
+      launch: { command: [], cwd: '/gone' },
+      channels: {
+        create: () => {
+          throw Object.assign(new Error('x'), { code: 'SHELL_UNAVAILABLE' });
+        },
+      },
+    });
     expect(r.feed.getSnapshot().state).toBe('failed');
     expect(r.channels.of('create')).toHaveLength(1);
   });
@@ -2816,13 +3307,16 @@ describe('what clears the note of a terminal that started in the home directory 
 });
 
 describe('the two notes of a running terminal are cleared on their own (`inputLost` and `startNote`)', () => {
-  it('keeps where the terminal started when the emulator\'s reply clears the loss of input, and drops it for what the person types', async () => {
+  it("keeps where the terminal started when the emulator's reply clears the loss of input, and drops it for what the person types", async () => {
     const r = await running({}, { startNote: 'home-for-unknown-directory' });
     r.feed.write('abc', { reply: true });
     r.stream().drop();
     r.feed.write('def', { reply: true });
     reconnect(r).ready({ inputApplied: 0, writerKnown: false });
-    expect(r.feed.getSnapshot()).toMatchObject({ inputLost: true, startNote: 'home-for-unknown-directory' });
+    expect(r.feed.getSnapshot()).toMatchObject({
+      inputLost: true,
+      startNote: 'home-for-unknown-directory',
+    });
     r.feed.write('\u001b[1;1R', { reply: true });
     expect(r.feed.getSnapshot().inputLost).toBeUndefined();
     expect(r.feed.getSnapshot().startNote).toBe('home-for-unknown-directory');
@@ -2833,7 +3327,8 @@ describe('the two notes of a running terminal are cleared on their own (`inputLo
 
 describe('raw bytes the emulator sends for the person (`writeBinary`: a legacy X10 mouse report)', () => {
   const report = Uint8Array.from([0x1b, 0x5b, 0x4d, 0x20, 0xb6, 0x23]);
-  const inputBytes = (stream: ReturnType<typeof reconnect>): number[] => stream.sent().flatMap((frame) => (frame.kind === 'input' ? [...frame.bytes] : []));
+  const inputBytes = (stream: ReturnType<typeof reconnect>): number[] =>
+    stream.sent().flatMap((frame) => (frame.kind === 'input' ? [...frame.bytes] : []));
 
   it('reaches the shell byte for byte: a byte above 127 is one byte, and not the two of UTF-8', async () => {
     const r = await running();
@@ -2863,7 +3358,7 @@ describe('raw bytes the emulator sends for the person (`writeBinary`: a legacy X
     expect(r.feed.keptPieces()).toBeGreaterThan(0);
   });
 
-  it('is dropped, with what was typed, when the host does not know the feed\'s writer, and the user is told', async () => {
+  it("is dropped, with what was typed, when the host does not know the feed's writer, and the user is told", async () => {
     const r = await running();
     r.feed.writeBinary(report);
     r.stream().drop();
@@ -2878,7 +3373,10 @@ describe('raw bytes the emulator sends for the person (`writeBinary`: a legacy X
     const r = await running();
     const big = Uint8Array.from({ length: 1024 * 1024 }, (_, at) => at % 251);
     r.feed.writeBinary(big);
-    const frames = r.stream().sent().flatMap((frame) => (frame.kind === 'input' ? [frame.bytes] : []));
+    const frames = r
+      .stream()
+      .sent()
+      .flatMap((frame) => (frame.kind === 'input' ? [frame.bytes] : []));
     expect(frames.length).toBeGreaterThan(1);
     expect(Math.max(...frames.map((frame) => frame.length))).toBeLessThanOrEqual(MAX_INPUT_BYTES);
     expect(frames.flatMap((frame) => [...frame])).toEqual([...big]);
@@ -2921,22 +3419,67 @@ describe('raw bytes the emulator sends for the person (`writeBinary`: a legacy X
 // THE MARKS OF THE SHELL (issue #694 step 4; protocol section 4a). The host types them and addresses them by offset; the feed takes them and knows from them that a command is running (B-106): the producer says it, the page
 // does not infer it from the process that holds the foreground. No gutter yet (step 5): the feed keeps them, bounded, for the page that draws one.
 
-const start = (end: number, extra: Readonly<Record<string, unknown>> = {}): Readonly<Record<string, unknown>> => ({ kind: 'command-start', at: end - 8, end, id: 'c1', trust: 'nonce', command: 'sleep 30', time_ms: 1000, ...extra });
-const finish = (end: number, extra: Readonly<Record<string, unknown>> = {}): Readonly<Record<string, unknown>> => ({ kind: 'command-end', at: end - 11, end, id: 'c1', trust: 'unverified', exit: 0, duration_ms: 30_000, time_ms: 31_000, ...extra });
-const prompt = (end: number): Readonly<Record<string, unknown>> => ({ kind: 'prompt-start', at: end - 8, end, id: 'c2', trust: 'unverified' });
+const start = (
+  end: number,
+  extra: Readonly<Record<string, unknown>> = {},
+): Readonly<Record<string, unknown>> => ({
+  kind: 'command-start',
+  at: end - 8,
+  end,
+  id: 'c1',
+  trust: 'nonce',
+  command: 'sleep 30',
+  time_ms: 1000,
+  ...extra,
+});
+const finish = (
+  end: number,
+  extra: Readonly<Record<string, unknown>> = {},
+): Readonly<Record<string, unknown>> => ({
+  kind: 'command-end',
+  at: end - 11,
+  end,
+  id: 'c1',
+  trust: 'unverified',
+  exit: 0,
+  duration_ms: 30_000,
+  time_ms: 31_000,
+  ...extra,
+});
+const prompt = (end: number): Readonly<Record<string, unknown>> => ({
+  kind: 'prompt-start',
+  at: end - 8,
+  end,
+  id: 'c2',
+  trust: 'unverified',
+});
 
 describe('the marks of the shell', () => {
-  it('infers nothing from a start mark: what runs is the host\'s word (its answer carries the command the shell said), and the page asks the host', async () => {
-    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'idle', cause: 'idle' }) } });
+  it("infers nothing from a start mark: what runs is the host's word (its answer carries the command the shell said), and the page asks the host", async () => {
+    const r = await running(
+      { end: 0 },
+      { channels: { busy: () => ({ state: 'idle', cause: 'idle' }) } },
+    );
     r.stream().output(0, 'x'.repeat(40));
     r.stream().marks(start(40));
-    expect(await r.feed.busy?.(), 'a start mark the page saw is no fact of the page').toEqual({ state: 'idle' });
-    const said = await running({ end: 0 }, { channels: { busy: () => ({ state: 'busy', cause: 'command' }) } });
+    expect(await r.feed.busy?.(), 'a start mark the page saw is no fact of the page').toEqual({
+      state: 'idle',
+    });
+    const said = await running(
+      { end: 0 },
+      { channels: { busy: () => ({ state: 'busy', cause: 'command' }) } },
+    );
     expect(await said.feed.busy?.()).toEqual({ state: 'busy', cause: 'command' });
-    const failed = await running({ end: 0 }, { channels: { busy: async () => Promise.reject(new Error('x')) } });
+    const failed = await running(
+      { end: 0 },
+      { channels: { busy: async () => Promise.reject(new Error('x')) } },
+    );
     failed.stream().output(0, 'x'.repeat(40));
     failed.stream().marks(start(40));
-    expect(await failed.feed.busy?.(), 'a question that failed is a question not answered, whatever a mark said').toEqual({ state: 'unknown' });
+    expect(
+      await failed.feed.busy?.(),
+      'a question that failed is a question not answered, whatever a mark said',
+    ).toEqual({ state: 'unknown' });
   });
 
   it('keeps the marks it was given, oldest first, each with what the host typed, and the same list object until another comes', async () => {
@@ -2953,8 +3496,25 @@ describe('the marks of the shell', () => {
     expect(r.feed.marks?.().length).toBe(before.length + 1);
     expect(r.feed.marks?.()).toEqual([
       { kind: 'prompt-start', at: 0, end: 8, id: 'c2', trust: 'unverified' },
-      { kind: 'command-start', at: 32, end: 40, id: 'c1', trust: 'nonce', command: 'sleep 30', timeMs: 1000 },
-      { kind: 'command-end', at: 49, end: 60, id: 'c1', trust: 'unverified', exit: 3, durationMs: 30_000, timeMs: 31_000 },
+      {
+        kind: 'command-start',
+        at: 32,
+        end: 40,
+        id: 'c1',
+        trust: 'nonce',
+        command: 'sleep 30',
+        timeMs: 1000,
+      },
+      {
+        kind: 'command-end',
+        at: 49,
+        end: 60,
+        id: 'c1',
+        trust: 'unverified',
+        exit: 3,
+        durationMs: 30_000,
+        timeMs: 31_000,
+      },
       { kind: 'prompt-start', at: 92, end: 100, id: 'c2', trust: 'unverified' },
     ]);
   });
@@ -2970,7 +3530,10 @@ describe('the marks of the shell', () => {
     again.marks(finish(60), finish(60));
     expect(r.feed.marks?.().map((mark) => mark.kind)).toEqual(['command-start', 'command-end']);
     again.marks(start(40));
-    expect(r.feed.marks?.().map((mark) => mark.kind), 'a mark that ends before the last one it has is a mark it has').toEqual(['command-start', 'command-end']);
+    expect(
+      r.feed.marks?.().map((mark) => mark.kind),
+      'a mark that ends before the last one it has is a mark it has',
+    ).toEqual(['command-start', 'command-end']);
   });
 
   it('starts over when the host brings the screen afresh (nothing applied, or bytes lost): its marks are those of the replay, and it knows nothing of what runs until it is told', async () => {
@@ -2981,7 +3544,9 @@ describe('the marks of the shell', () => {
     const lost = reconnect(r);
     lost.ready({ start: 100, end: 100, lost: 40 });
     expect(r.feed.marks?.()).toEqual([]);
-    expect(await r.feed.busy?.(), 'the producer has not said, so the host is asked').toEqual({ state: 'idle' });
+    expect(await r.feed.busy?.(), 'the producer has not said, so the host is asked').toEqual({
+      state: 'idle',
+    });
     expect(r.channels.of('busy')).toHaveLength(1);
   });
 
@@ -3012,7 +3577,17 @@ describe('the marks of the shell', () => {
   it('takes no word of an envelope it cannot read: nothing throws, nothing is kept, the stream goes on, and a good frame after it is taken', async () => {
     const r = await running({ end: 0 });
     r.stream().output(0, 'x'.repeat(80));
-    for (const bad of [undefined, null, 'x', 5, {}, { v: 1 }, { v: 1, marks: 'x' }, { v: 2, marks: [start(40)] }, { marks: [start(40)] }]) {
+    for (const bad of [
+      undefined,
+      null,
+      'x',
+      5,
+      {},
+      { v: 1 },
+      { v: 1, marks: 'x' },
+      { v: 2, marks: [start(40)] },
+      { marks: [start(40)] },
+    ]) {
       r.stream().rawMarks(bad);
     }
 
@@ -3036,7 +3611,10 @@ describe('the marks of the shell', () => {
   });
 
   it('says idle when the host says the terminal is gone, whatever a start mark said', async () => {
-    const gone = await running({ end: 0 }, { channels: { busy: async () => Promise.reject(goneError()) } });
+    const gone = await running(
+      { end: 0 },
+      { channels: { busy: async () => Promise.reject(goneError()) } },
+    );
     gone.stream().output(0, 'x'.repeat(40));
     gone.stream().marks(start(40));
     expect(await gone.feed.busy?.()).toEqual({ state: 'idle' });
@@ -3121,8 +3699,15 @@ describe('the marks in the bytes the reader takes', () => {
     r.stream().marks(finish(160, { id: 'c8' }));
     const replay = replayOf(r.feed);
     expect(replay.data).toHaveLength(60);
-    expect(replay.marks?.map((one) => [one.mark.id, one.mark.kind, one.at])).toEqual([['c7', 'command-start', 20], ['c8', 'command-start', 30], ['c8', 'command-end', 60]]);
-    expect(r.feed.read().marks, 'the live output after the replay starts with none').toBeUndefined();
+    expect(replay.marks?.map((one) => [one.mark.id, one.mark.kind, one.at])).toEqual([
+      ['c7', 'command-start', 20],
+      ['c8', 'command-start', 30],
+      ['c8', 'command-end', 60],
+    ]);
+    expect(
+      r.feed.read().marks,
+      'the live output after the replay starts with none',
+    ).toBeUndefined();
   });
 
   it('places a mark that stands at the end of a replay the reader took already before the live bytes after it, and one that stands after them at their end', async () => {
@@ -3135,7 +3720,10 @@ describe('the marks in the bytes the reader takes', () => {
     r.stream().marks(prompt(40));
     const first = r.feed.read();
     expect(first.bytes).toBe(10);
-    expect(first.marks?.map((one) => [one.mark.kind, one.at])).toEqual([['command-end', 0], ['prompt-start', 10]]);
+    expect(first.marks?.map((one) => [one.mark.kind, one.at])).toEqual([
+      ['command-end', 0],
+      ['prompt-start', 10],
+    ]);
   });
 
   it('puts a mark of a replay that ends at its first byte at 0, and starts afresh after a gap inside a replay: the marks of the bytes that were dropped are dropped', async () => {
@@ -3161,11 +3749,17 @@ describe('the title a program sets', () => {
     r.stream().title('vim: notes', true);
     expect(r.feed.getSnapshot().title).toBe('vim: notes');
     r.stream().title('vim: notes', false);
-    expect(r.feed.getSnapshot().title, 'the shell\'s own title, or a title no program holds, is not the tab\'s').toBeUndefined();
+    expect(
+      r.feed.getSnapshot().title,
+      "the shell's own title, or a title no program holds, is not the tab's",
+    ).toBeUndefined();
   });
 
   it('does not infer that a program runs: a busy fact, output and a start mark with no title frame make no title, and a title frame that says no program makes none', async () => {
-    const r = await running({ end: 0 }, { channels: { busy: () => ({ state: 'busy', cause: 'foreground', name: 'vim', pgid: 9 }) } });
+    const r = await running(
+      { end: 0 },
+      { channels: { busy: () => ({ state: 'busy', cause: 'foreground', name: 'vim', pgid: 9 }) } },
+    );
     r.stream().output(0, '\u001b]2;looks like a title\u0007');
     r.stream().marks(start(40));
     expect(await r.feed.busy?.()).toEqual({ state: 'busy', cause: 'foreground', name: 'vim' });
@@ -3190,7 +3784,9 @@ describe('the title a program sets', () => {
     expect(told).toBe(3);
     const before = r.feed.getSnapshot();
     r.stream().title('c', false);
-    expect(r.feed.getSnapshot(), 'the same status object until something in it changes').toBe(before);
+    expect(r.feed.getSnapshot(), 'the same status object until something in it changes').toBe(
+      before,
+    );
   });
 
   it('is gone with the terminal: an ended terminal and one taken over say no title', async () => {
@@ -3213,7 +3809,9 @@ describe('the title a program sets', () => {
     r.stream().title('x'.repeat(100_000), true);
     expect(r.feed.getSnapshot().title).toBe('x'.repeat(256));
     r.stream().title('東'.repeat(200), true);
-    expect(new TextEncoder().encode(r.feed.getSnapshot().title ?? '').length).toBeLessThanOrEqual(256);
+    expect(new TextEncoder().encode(r.feed.getSnapshot().title ?? '').length).toBeLessThanOrEqual(
+      256,
+    );
     expect(r.feed.getSnapshot().title).toBe('東'.repeat(85));
     r.stream().title('lone \ud800 surrogate', true);
     expect(r.feed.getSnapshot().title).toBe('lone \ufffd surrogate');
@@ -3232,7 +3830,19 @@ describe('the title a program sets', () => {
   it('takes no word of a frame it cannot read: nothing throws, the title it has stands, and a good frame after it is taken', async () => {
     const r = await running();
     r.stream().title('vim', true);
-    for (const bad of [undefined, null, 'x', 5, {}, { v: 1 }, { v: 1, title: 5, program: true }, { v: 1, title: 'x', program: 'yes' }, { v: 1, title: 'x' }, { v: 2, title: 'x', program: true }, { title: 'x', program: true }]) {
+    for (const bad of [
+      undefined,
+      null,
+      'x',
+      5,
+      {},
+      { v: 1 },
+      { v: 1, title: 5, program: true },
+      { v: 1, title: 'x', program: 'yes' },
+      { v: 1, title: 'x' },
+      { v: 2, title: 'x', program: true },
+      { title: 'x', program: true },
+    ]) {
       r.stream().rawTitle(bad);
     }
 
@@ -3252,7 +3862,7 @@ describe('the title a program sets: when the feed takes it', () => {
     expect(r.feed.getSnapshot().title).toBeUndefined();
   });
 
-  it('takes none once the terminal is not this page\'s: a watcher that was sent a title it may never be sent', async () => {
+  it("takes none once the terminal is not this page's: a watcher that was sent a title it may never be sent", async () => {
     const r = await running();
     r.stream().title('vim', true);
     r.stream().takenOver();
@@ -3270,21 +3880,32 @@ describe('the title a program sets: when the feed takes it', () => {
     r.stream().title('a\u200bb\u00adc\u{e0041}d\u3164e', true);
     expect(r.feed.getSnapshot().title).toBe('abcde');
     r.stream().title('\u0641\u0627\u0631\u0633\u06cc\u200c\u0646\u0648\u06cc\u0633', true);
-    expect(r.feed.getSnapshot().title, 'the non-joiner a Persian word is spelled with stays').toBe('\u0641\u0627\u0631\u0633\u06cc\u200c\u0646\u0648\u06cc\u0633');
+    expect(r.feed.getSnapshot().title, 'the non-joiner a Persian word is spelled with stays').toBe(
+      '\u0641\u0627\u0631\u0633\u06cc\u200c\u0646\u0648\u06cc\u0633',
+    );
     r.stream().title('\u{1F468}\u200d\u{1F469}', true);
-    expect(r.feed.getSnapshot().title, 'the joiner an emoji sequence is made of stays').toBe('\u{1F468}\u200d\u{1F469}');
+    expect(r.feed.getSnapshot().title, 'the joiner an emoji sequence is made of stays').toBe(
+      '\u{1F468}\u200d\u{1F469}',
+    );
   });
 });
 
 // Step 5 of #695: restart an ended terminal. The producer states what a restart is made from, and only once the process is over for good; the page chooses the new id and never reuses the old one.
 
 describe('what a restart of the terminal is made from (`restart`)', () => {
-  const session = (id: string) => ({ id, shell: { path: '/usr/bin/zsh', name: 'zsh' }, cwd: '/work' });
+  const session = (id: string) => ({
+    id,
+    shell: { path: '/usr/bin/zsh', name: 'zsh' },
+    cwd: '/work',
+  });
   const exited = { reason: 'exited', exit_code: 0 };
 
   /** A terminal the feed made with this launch, that the host answered with its own shell path and directory, and that ended as told. */
   async function endedAfter(end: unknown, launch?: RigOptions['launch']): Promise<Rig> {
-    const r = await running({ shellPath: '/usr/bin/zsh', startedIn: '/work' }, { ...(launch === undefined ? {} : { launch }), channels: { create: session } });
+    const r = await running(
+      { shellPath: '/usr/bin/zsh', startedIn: '/work' },
+      { ...(launch === undefined ? {} : { launch }), channels: { create: session } },
+    );
     r.stream().ended(end);
     return r;
   }
@@ -3300,17 +3921,35 @@ describe('what a restart of the terminal is made from (`restart`)', () => {
   });
 
   it('is the id the terminal had, the shell the host resolved with the arguments it was asked for, the directory the host says it started in and the environment it was asked for', async () => {
-    const r = await endedAfter(exited, { command: ['zsh', '-l'], cwd: '/elsewhere', env: { A: '1' } });
-    expect(r.feed.restart?.()).toEqual({ id: 'term-1', command: ['/usr/bin/zsh', '-l'], cwd: '/work', env: { A: '1' } });
+    const r = await endedAfter(exited, {
+      command: ['zsh', '-l'],
+      cwd: '/elsewhere',
+      env: { A: '1' },
+    });
+    expect(r.feed.restart?.()).toEqual({
+      id: 'term-1',
+      command: ['/usr/bin/zsh', '-l'],
+      cwd: '/work',
+      env: { A: '1' },
+    });
   });
 
-  it('is the shell\'s path alone for the default shell, and says no environment when none was asked for', async () => {
+  it("is the shell's path alone for the default shell, and says no environment when none was asked for", async () => {
     const r = await endedAfter(exited);
     expect(r.feed.restart?.()).toEqual({ id: 'term-1', command: ['/usr/bin/zsh'], cwd: '/work' });
   });
 
-  it('takes the directory from the host\'s word of where the shell started, and not from the one that was asked for: a directory that fell back to home is home', async () => {
-    const r = await running({ shellPath: '/usr/bin/zsh', startedIn: '/home/u' }, { launch: { command: [], cwd: '/gone' }, homeIfMissing: true, channels: { create: (id) => ({ id, shell: { path: '/usr/bin/zsh', name: 'zsh' }, cwd: '/home/u' }) } });
+  it("takes the directory from the host's word of where the shell started, and not from the one that was asked for: a directory that fell back to home is home", async () => {
+    const r = await running(
+      { shellPath: '/usr/bin/zsh', startedIn: '/home/u' },
+      {
+        launch: { command: [], cwd: '/gone' },
+        homeIfMissing: true,
+        channels: {
+          create: (id) => ({ id, shell: { path: '/usr/bin/zsh', name: 'zsh' }, cwd: '/home/u' }),
+        },
+      },
+    );
     r.stream().ended(exited);
     expect(r.feed.restart?.()?.cwd).toBe('/home/u');
   });
@@ -3320,8 +3959,14 @@ describe('what a restart of the terminal is made from (`restart`)', () => {
     ['a shell a signal killed', { reason: 'signaled', signal: 'SIGKILL', signal_number: 9 }],
     ['a close that was asked for', { reason: 'closed', closed_by: 'request' }],
     ['the host quitting', { reason: 'closed', closed_by: 'shutdown' }],
-    ['the lease of a terminal no tab took back running out', { reason: 'closed', closed_by: 'detach-timeout' }],
-    ['a pty that failed', { reason: 'failed', failure: { stage: 'read', message: 'input/output error' } }],
+    [
+      'the lease of a terminal no tab took back running out',
+      { reason: 'closed', closed_by: 'detach-timeout' },
+    ],
+    [
+      'a pty that failed',
+      { reason: 'failed', failure: { stage: 'read', message: 'input/output error' } },
+    ],
     ['an end the page cannot read', { reason: 'vanished' }],
   ])('is offered after %s: the process is over for good', async (_what, end) => {
     const r = await endedAfter(end);
@@ -3329,18 +3974,41 @@ describe('what a restart of the terminal is made from (`restart`)', () => {
   });
 
   it('is offered for a terminal the host does not know any more: its shell is gone', async () => {
-    const r = attaching({ program: 'zsh', shell: '/usr/bin/zsh', launch: { command: ['/usr/bin/zsh', '-l'], env: { A: '1' } } });
+    const r = attaching({
+      program: 'zsh',
+      shell: '/usr/bin/zsh',
+      launch: { command: ['/usr/bin/zsh', '-l'], env: { A: '1' } },
+    });
     r.stream().notFound();
     expect(r.feed.getSnapshot().state).toBe('failed');
-    expect(r.feed.restart?.()).toEqual({ id: 'term-1', command: ['/usr/bin/zsh', '-l'], env: { A: '1' } });
+    expect(r.feed.restart?.()).toEqual({
+      id: 'term-1',
+      command: ['/usr/bin/zsh', '-l'],
+      env: { A: '1' },
+    });
   });
 
   it('is offered for a terminal that ended while no page held it, from what the host says of it and what the listing said it was asked for', async () => {
-    const r = attaching({ ended: true, program: 'zsh', launch: { command: ['zsh', '-l'], env: { A: '1' } } });
-    r.stream().ready({ start: 0, end: 3, shellPath: '/opt/bin/zsh', startedIn: '/work', ended: { reason: 'exited', exit_code: 2 } });
+    const r = attaching({
+      ended: true,
+      program: 'zsh',
+      launch: { command: ['zsh', '-l'], env: { A: '1' } },
+    });
+    r.stream().ready({
+      start: 0,
+      end: 3,
+      shellPath: '/opt/bin/zsh',
+      startedIn: '/work',
+      ended: { reason: 'exited', exit_code: 2 },
+    });
     r.stream().output(0, 'bye');
     r.stream().ended({ reason: 'exited', exit_code: 2 });
-    expect(r.feed.restart?.()).toEqual({ id: 'term-1', command: ['/opt/bin/zsh', '-l'], cwd: '/work', env: { A: '1' } });
+    expect(r.feed.restart?.()).toEqual({
+      id: 'term-1',
+      command: ['/opt/bin/zsh', '-l'],
+      cwd: '/work',
+      env: { A: '1' },
+    });
   });
 
   it('is not offered when the connection to the terminal was lost: the shell may still run, and a restart would start a second one', async () => {
@@ -3351,7 +4019,10 @@ describe('what a restart of the terminal is made from (`restart`)', () => {
     }
 
     vi.advanceTimersByTime(60_000);
-    expect(r.feed.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The connection to the terminal was lost.' } });
+    expect(r.feed.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { message: 'The connection to the terminal was lost.' },
+    });
     expect(r.feed.restart?.()).toBeUndefined();
   });
 
@@ -3406,27 +4077,47 @@ describe('what the host is given to list back with the terminal (`params`), so t
 
   it('is the tab the terminal belongs to and what it was started with: the shell and arguments, and the environment', async () => {
     const r = await connecting({ launch, tab: 'tab-9' });
-    expect(r.channels.of('create')[0]?.params).toEqual({ tab: 'tab-9', launch: JSON.stringify({ command: ['/usr/bin/zsh', '-f'], env: { A: '1' } }) });
+    expect(r.channels.of('create')[0]?.params).toEqual({
+      tab: 'tab-9',
+      launch: JSON.stringify({ command: ['/usr/bin/zsh', '-f'], env: { A: '1' } }),
+    });
   });
 
   it('is only the tab for a terminal started with none of it, and only what it was started with for a terminal of no tab', async () => {
-    expect((await connecting({ tab: 'tab-9' })).channels.of('create')[0]?.params).toEqual({ tab: 'tab-9' });
-    expect((await connecting({ launch })).channels.of('create')[0]?.params).toEqual({ launch: JSON.stringify({ command: ['/usr/bin/zsh', '-f'], env: { A: '1' } }) });
+    expect((await connecting({ tab: 'tab-9' })).channels.of('create')[0]?.params).toEqual({
+      tab: 'tab-9',
+    });
+    expect((await connecting({ launch })).channels.of('create')[0]?.params).toEqual({
+      launch: JSON.stringify({ command: ['/usr/bin/zsh', '-f'], env: { A: '1' } }),
+    });
   });
 
-  it('is nothing for a terminal that asked for the host\'s own choices: no empty launch is attached, and a directory is not attached (the host says where it started)', async () => {
+  it("is nothing for a terminal that asked for the host's own choices: no empty launch is attached, and a directory is not attached (the host says where it started)", async () => {
     expect((await connecting()).channels.of('create')[0]).not.toHaveProperty('params');
-    expect((await connecting({ launch: { command: [], cwd: '/work' } })).channels.of('create')[0]).not.toHaveProperty('params');
+    expect(
+      (await connecting({ launch: { command: [], cwd: '/work' } })).channels.of('create')[0],
+    ).not.toHaveProperty('params');
   });
 });
 
 describe('a terminal that started another shell than the one it asked for (`startNote`)', () => {
-  const replaced = (id: string) => ({ id, shell: { path: '/bin/bash', name: 'bash', requested: '/opt/gone/zsh' }, cwd: '/home/u' });
+  const replaced = (id: string) => ({
+    id,
+    shell: { path: '/bin/bash', name: 'bash', requested: '/opt/gone/zsh' },
+    cwd: '/home/u',
+  });
 
   it('says so until the first thing is typed, when the host says it started another shell in place of the one asked for', async () => {
-    const r = await connecting({ launch: { command: ['/opt/gone/zsh'] }, channels: { create: replaced } });
+    const r = await connecting({
+      launch: { command: ['/opt/gone/zsh'] },
+      channels: { create: replaced },
+    });
     r.stream().ready({ shell: 'bash' });
-    expect(r.feed.getSnapshot()).toEqual({ state: 'running', program: 'bash', startNote: 'shell-replaced' });
+    expect(r.feed.getSnapshot()).toEqual({
+      state: 'running',
+      program: 'bash',
+      startNote: 'shell-replaced',
+    });
     r.feed.write('', { reply: true });
     expect(r.feed.getSnapshot().startNote).toBe('shell-replaced');
     r.feed.write('ls');
@@ -3448,7 +4139,9 @@ describe('a terminal that started another shell than the one it asked for (`star
         create: (id) => {
           calls += 1;
           if (calls === 1) {
-            throw Object.assign(new Error('cwd must be a directory that exists'), { code: 'INVALID_REQUEST' });
+            throw Object.assign(new Error('cwd must be a directory that exists'), {
+              code: 'INVALID_REQUEST',
+            });
           }
 
           return replaced(id);
@@ -3462,8 +4155,15 @@ describe('a terminal that started another shell than the one it asked for (`star
 
 describe('review of #695 step 5: a restart runs the shell that ran, and what it was asked for is told on', () => {
   it('runs the shell that actually ran with none of the arguments asked for the shell that was not there: a fallback shell is not given a foreign option', async () => {
-    const replaced = (id: string) => ({ id, shell: { path: '/bin/bash', name: 'bash', requested: '/opt/gone/zsh' }, cwd: '/home/u' });
-    const r = await running({ shell: 'bash', shellPath: '/bin/bash' }, { launch: { command: ['/opt/gone/zsh', '-f'] }, channels: { create: replaced } });
+    const replaced = (id: string) => ({
+      id,
+      shell: { path: '/bin/bash', name: 'bash', requested: '/opt/gone/zsh' },
+      cwd: '/home/u',
+    });
+    const r = await running(
+      { shell: 'bash', shellPath: '/bin/bash' },
+      { launch: { command: ['/opt/gone/zsh', '-f'] }, channels: { create: replaced } },
+    );
     r.stream().ended({ reason: 'exited', exit_code: 0 });
     expect(r.feed.restart?.()?.command).toEqual(['/bin/bash']);
   });
@@ -3484,7 +4184,12 @@ describe('review of #695 step 5: a restart runs the shell that ran, and what it 
 
   it('is offered for a terminal the listing said had ended, when the stream drops after its whole replay and before its end (the hint of the ready)', async () => {
     const r = attaching({ ended: true, program: 'zsh', shell: '/usr/bin/zsh' });
-    r.stream().ready({ start: 0, end: 0, shellPath: '/usr/bin/zsh', ended: { reason: 'exited', exit_code: 2 } });
+    r.stream().ready({
+      start: 0,
+      end: 0,
+      shellPath: '/usr/bin/zsh',
+      ended: { reason: 'exited', exit_code: 2 },
+    });
     r.stream().drop();
     expect(r.feed.getSnapshot()).toMatchObject({ state: 'ended', exit: { code: 2 } });
     expect(r.feed.restart?.()).toMatchObject({ id: 'term-1', command: ['/usr/bin/zsh'] });
@@ -3493,7 +4198,10 @@ describe('review of #695 step 5: a restart runs the shell that ran, and what it 
 
 describe('review of #695 step 5, round 2: a feed that attaches learns from the ready that another shell ran', () => {
   it('restarts as the shell that ran, with none of the arguments asked for the shell that was not there (a reattach after a reload, or a take-back)', async () => {
-    const r = attaching({ program: 'bash', launch: { command: ['/opt/gone/zsh', '-f'], env: { A: '1' } } });
+    const r = attaching({
+      program: 'bash',
+      launch: { command: ['/opt/gone/zsh', '-f'], env: { A: '1' } },
+    });
     r.stream().ready({ shell: 'bash', shellPath: '/bin/bash', shellRequested: '/opt/gone/zsh' });
     r.stream().ended({ reason: 'exited', exit_code: 0 });
     expect(r.feed.restart?.()).toMatchObject({ command: ['/bin/bash'], env: { A: '1' } });
@@ -3502,15 +4210,26 @@ describe('review of #695 step 5, round 2: a feed that attaches learns from the r
 
 describe('review of #791: the replacement of the shell is known before the ready', () => {
   it('restarts as the shell that ran with no arguments when the listing said it was replaced and the host does not know the terminal any more', async () => {
-    const r = attaching({ program: 'bash', shell: '/bin/bash', replaced: true, launch: { command: ['/opt/gone/zsh', '--no-rcs'] } });
+    const r = attaching({
+      program: 'bash',
+      shell: '/bin/bash',
+      replaced: true,
+      launch: { command: ['/opt/gone/zsh', '--no-rcs'] },
+    });
     r.stream().notFound();
     expect(r.feed.restart?.()?.command).toEqual(['/bin/bash']);
   });
 
   it('tells a take-back the shell that ran and no arguments when it was replaced, and the asked arguments when it was not', async () => {
-    const replaced = await running({ shell: 'bash', shellPath: '/bin/bash', shellRequested: '/opt/gone/zsh' }, { launch: { command: ['/opt/gone/zsh', '--no-rcs'], env: { A: '1' } } });
+    const replaced = await running(
+      { shell: 'bash', shellPath: '/bin/bash', shellRequested: '/opt/gone/zsh' },
+      { launch: { command: ['/opt/gone/zsh', '--no-rcs'], env: { A: '1' } } },
+    );
     expect(replaced.feed.launch?.()).toEqual({ command: ['/bin/bash'], env: { A: '1' } });
-    const plain = await running({ shellPath: '/bin/zsh' }, { launch: { command: ['/bin/zsh', '-f'] } });
+    const plain = await running(
+      { shellPath: '/bin/zsh' },
+      { launch: { command: ['/bin/zsh', '-f'] } },
+    );
     expect(plain.feed.launch?.()).toEqual({ command: ['/bin/zsh', '-f'] });
   });
 });
@@ -3520,11 +4239,14 @@ describe('review of #791: the replacement of the shell is known before the ready
 // FINISHED is a command-end mark that arrived live, with the producer's duration: a replay brings back commands that finished before the page came, and those are no news.
 
 describe('the integration the host says (`session.integration`)', () => {
-  it('says it as the host does: on, and skipped with the host\'s reason', async () => {
+  it("says it as the host does: on, and skipped with the host's reason", async () => {
     const on = await running({ integration: { state: 'on' } });
     expect(on.feed.getSnapshot().integration).toEqual({ state: 'on' });
     const skipped = await running({ integration: { state: 'skipped', reason: 'powerlevel10k' } });
-    expect(skipped.feed.getSnapshot().integration).toEqual({ state: 'skipped', reason: 'powerlevel10k' });
+    expect(skipped.feed.getSnapshot().integration).toEqual({
+      state: 'skipped',
+      reason: 'powerlevel10k',
+    });
   });
 
   it('says nothing when the host says nothing: a fact not told is not made up', async () => {
@@ -3540,7 +4262,10 @@ describe('the integration the host says (`session.integration`)', () => {
     }
 
     const odd = await running({ integration: { state: 'failed', reason: { nested: true } } });
-    expect(odd.feed.getSnapshot().integration, 'the state is told, the reason that is not text is not').toEqual({ state: 'failed' });
+    expect(
+      odd.feed.getSnapshot().integration,
+      'the state is told, the reason that is not text is not',
+    ).toEqual({ state: 'failed' });
   });
 
   it('is told by a terminal the page attached to, and stays with the terminal after it ended', async () => {
@@ -3549,7 +4274,10 @@ describe('the integration the host says (`session.integration`)', () => {
     expect(r.feed.getSnapshot().integration).toEqual({ state: 'on' });
     r.stream().ended({ reason: 'exited', exit_code: 0, last_offset: 0 });
     expect(r.feed.getSnapshot().state).toBe('ended');
-    expect(r.feed.getSnapshot().integration, 'the card of an ended terminal still says what it had').toEqual({ state: 'on' });
+    expect(
+      r.feed.getSnapshot().integration,
+      'the card of an ended terminal still says what it had',
+    ).toEqual({ state: 'on' });
   });
 });
 
@@ -3572,8 +4300,18 @@ describe('a shell that proved itself (`proven`)', () => {
     expect(cwd.feed.getSnapshot().proven).toBe(true);
     const forged = await running({ end: 0, integration: { state: 'on' } });
     forged.stream().output(0, 'x'.repeat(120));
-    forged.stream().marks(prompt(8), start(40, { trust: 'unverified', command: undefined }), finish(60), prompt(100));
-    expect(forged.feed.getSnapshot().proven, 'prompt, an unproven start and an end are marks any program can print').toBeUndefined();
+    forged
+      .stream()
+      .marks(
+        prompt(8),
+        start(40, { trust: 'unverified', command: undefined }),
+        finish(60),
+        prompt(100),
+      );
+    expect(
+      forged.feed.getSnapshot().proven,
+      'prompt, an unproven start and an end are marks any program can print',
+    ).toBeUndefined();
   });
 
   it('is proven by the marks of the replay of a terminal the page attached to, and stays proven when the screen is brought afresh', async () => {
@@ -3583,12 +4321,15 @@ describe('a shell that proved itself (`proven`)', () => {
     r.stream().marks(start(140, { id: 'c7' }));
     expect(r.feed.getSnapshot().proven).toBe(true);
     r.stream().gap(140, 900);
-    expect(r.feed.getSnapshot().proven, 'what the shell proved does not go with the lines of the screen').toBe(true);
+    expect(
+      r.feed.getSnapshot().proven,
+      'what the shell proved does not go with the lines of the screen',
+    ).toBe(true);
   });
 });
 
 describe('a command that finished while the page watched (`finished`)', () => {
-  it('is the end mark that came live, in the producer\'s words and times, with the line the shell proved', async () => {
+  it("is the end mark that came live, in the producer's words and times, with the line the shell proved", async () => {
     const r = await running({ end: 0, integration: { state: 'on' } });
     r.stream().output(0, 'x'.repeat(100));
     expect(r.feed.getSnapshot().finished).toBeUndefined();
@@ -3596,7 +4337,13 @@ describe('a command that finished while the page watched (`finished`)', () => {
     expect(r.feed.getSnapshot().finished, 'a command that runs has not finished').toBeUndefined();
     const before = r.wakes();
     r.stream().marks(finish(60, { exit: 3 }));
-    expect(r.feed.getSnapshot().finished).toEqual({ id: 'c1', exit: 3, durationMs: 30_000, command: 'sleep 30', timeMs: 31_000 });
+    expect(r.feed.getSnapshot().finished).toEqual({
+      id: 'c1',
+      exit: 3,
+      durationMs: 30_000,
+      command: 'sleep 30',
+      timeMs: 31_000,
+    });
     expect(r.wakes(), 'the listeners are told').toBeGreaterThan(before);
   });
 
@@ -3604,13 +4351,16 @@ describe('a command that finished while the page watched (`finished`)', () => {
     const r = await running({ end: 0, integration: { state: 'on' } });
     r.stream().output(0, 'x'.repeat(100));
     // A start that anything could have printed, with a line in it: the page takes no line from it.
-    r.stream().marks(start(40, { trust: 'unverified', command: 'rm -rf /' }), finish(60, { duration_ms: undefined, time_ms: undefined, exit: undefined }));
+    r.stream().marks(
+      start(40, { trust: 'unverified', command: 'rm -rf /' }),
+      finish(60, { duration_ms: undefined, time_ms: undefined, exit: undefined }),
+    );
     const { finished } = r.feed.getSnapshot();
     expect(finished).toEqual({ id: 'c1' });
     expect(Object.hasOwn(finished ?? {}, 'command')).toBe(false);
   });
 
-  it('is the next command\'s when another finishes, and is the same object when the same mark is sent again (a stream that came back)', async () => {
+  it("is the next command's when another finishes, and is the same object when the same mark is sent again (a stream that came back)", async () => {
     const r = await running({ end: 0, integration: { state: 'on' } });
     r.stream().output(0, 'x'.repeat(200));
     r.stream().marks(start(40), finish(60));
@@ -3618,9 +4368,19 @@ describe('a command that finished while the page watched (`finished`)', () => {
     r.stream().drop();
     const again = reconnect(r);
     again.ready({ start: 200, end: 200 });
-    again.marks(finish(60), start(80, { id: 'c2', command: 'make' }), finish(100, { id: 'c2', exit: 0, duration_ms: 12_000 }));
+    again.marks(
+      finish(60),
+      start(80, { id: 'c2', command: 'make' }),
+      finish(100, { id: 'c2', exit: 0, duration_ms: 12_000 }),
+    );
     const second = r.feed.getSnapshot().finished;
-    expect(second).toEqual({ id: 'c2', exit: 0, durationMs: 12_000, command: 'make', timeMs: 31_000 });
+    expect(second).toEqual({
+      id: 'c2',
+      exit: 0,
+      durationMs: 12_000,
+      command: 'make',
+      timeMs: 31_000,
+    });
     expect(second).not.toBe(first);
     again.marks(finish(100, { id: 'c2', exit: 0, duration_ms: 12_000 }));
     expect(r.feed.getSnapshot().finished, 'a mark taken once is told once').toBe(second);
@@ -3633,10 +4393,20 @@ describe('a command that finished while the page watched (`finished`)', () => {
     r.stream().marks(start(120, { id: 'c7' }), finish(160, { id: 'c7' }));
     expect(r.feed.getSnapshot().finished, 'the marks of a replay being gathered').toBeUndefined();
     expect(replayOf(r.feed).marks).toHaveLength(2);
-    expect(r.feed.getSnapshot().finished, 'and of one that was complete and waited for the reader').toBeUndefined();
+    expect(
+      r.feed.getSnapshot().finished,
+      'and of one that was complete and waited for the reader',
+    ).toBeUndefined();
     r.stream().output(160, 'b'.repeat(40));
-    r.stream().marks(start(180, { id: 'c8', command: 'make' }), finish(200, { id: 'c8', duration_ms: 20_000 }));
-    expect(r.feed.getSnapshot().finished).toMatchObject({ id: 'c8', durationMs: 20_000, command: 'make' });
+    r.stream().marks(
+      start(180, { id: 'c8', command: 'make' }),
+      finish(200, { id: 'c8', duration_ms: 20_000 }),
+    );
+    expect(r.feed.getSnapshot().finished).toMatchObject({
+      id: 'c8',
+      durationMs: 20_000,
+      command: 'make',
+    });
   });
 
   it('is not the end mark of the bytes a reconnect continues from before the page came back: no replay is gathered, but the commands finished while it was away', async () => {
@@ -3648,7 +4418,10 @@ describe('a command that finished while the page watched (`finished`)', () => {
     again.ready({ start: 100, end: 160 });
     again.output(100, 'y'.repeat(60));
     again.marks(finish(160, { id: 'c1' }));
-    expect(r.feed.getSnapshot().finished, 'finished at or before the end the host advertised').toBeUndefined();
+    expect(
+      r.feed.getSnapshot().finished,
+      'finished at or before the end the host advertised',
+    ).toBeUndefined();
     again.output(160, 'z'.repeat(60));
     again.marks(start(180, { id: 'c2' }), finish(220, { id: 'c2' }));
     expect(r.feed.getSnapshot().finished?.id, 'one beyond it is news').toBe('c2');
@@ -3684,14 +4457,31 @@ describe('a command that finished while the page watched (`finished`)', () => {
 // WHAT A CANDIDATE LINK NAMES (#696 step 4): the host's answer, asked at the moment a person hovers a path and never before, for a shell that runs and that this page holds. The page never decides that a file exists; an answer that cannot be
 // read is `unknown`, and so is a question that failed.
 describe('what a candidate link names (`resolveLink`)', () => {
-  it('asks the host with the row\'s directory and the text, and answers the file, its line and its column as the host said them', async () => {
-    const r = await running({}, { channels: { resolveLink: () => ({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }) } });
-    expect(await r.feed.resolveLink?.('/work', 'src/a.go:12:3')).toEqual({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 });
-    expect(r.channels.of('resolve')).toEqual([{ kind: 'resolve', id: 'term-1', rowDirectory: '/work', text: 'src/a.go:12:3' }]);
+  it("asks the host with the row's directory and the text, and answers the file, its line and its column as the host said them", async () => {
+    const r = await running(
+      {},
+      {
+        channels: {
+          resolveLink: () => ({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }),
+        },
+      },
+    );
+    expect(await r.feed.resolveLink?.('/work', 'src/a.go:12:3')).toEqual({
+      kind: 'file',
+      path: '/work/src/a.go',
+      line: 12,
+      col: 3,
+    });
+    expect(r.channels.of('resolve')).toEqual([
+      { kind: 'resolve', id: 'term-1', rowDirectory: '/work', text: 'src/a.go:12:3' },
+    ]);
   });
 
   it('asks nothing until it is called, and keeps nothing: the host has the cache', async () => {
-    const r = await running({}, { channels: { resolveLink: () => ({ kind: 'file', path: '/x' }) } });
+    const r = await running(
+      {},
+      { channels: { resolveLink: () => ({ kind: 'file', path: '/x' }) } },
+    );
     vi.advanceTimersByTime(600_000);
     expect(r.channels.of('resolve')).toEqual([]);
     await r.feed.resolveLink?.('', 'a');
@@ -3699,38 +4489,82 @@ describe('what a candidate link names (`resolveLink`)', () => {
     expect(r.channels.of('resolve')).toHaveLength(2);
   });
 
-  it('answers a directory, and an unknown with the host\'s reason', async () => {
-    const dir = await running({}, { channels: { resolveLink: () => ({ kind: 'dir', path: '/work/src' }) } });
+  it("answers a directory, and an unknown with the host's reason", async () => {
+    const dir = await running(
+      {},
+      { channels: { resolveLink: () => ({ kind: 'dir', path: '/work/src' }) } },
+    );
     expect(await dir.feed.resolveLink?.('', 'src/')).toEqual({ kind: 'dir', path: '/work/src' });
-    const gone = await running({}, { channels: { resolveLink: () => ({ kind: 'unknown', reason: 'gone' }) } });
-    expect(await gone.feed.resolveLink?.('', 'src/a.go')).toEqual({ kind: 'unknown', reason: 'gone' });
+    const gone = await running(
+      {},
+      { channels: { resolveLink: () => ({ kind: 'unknown', reason: 'gone' }) } },
+    );
+    expect(await gone.feed.resolveLink?.('', 'src/a.go')).toEqual({
+      kind: 'unknown',
+      reason: 'gone',
+    });
   });
 
   it('says unknown when the answer cannot be read: a file with no path, a kind that is not one, something that is no object', async () => {
-    for (const answer of [undefined, null, 'file', {}, { kind: 'file' }, { kind: 'file', path: '' }, { kind: 'socket', path: '/x' }, { kind: 'dir', path: 7 }]) {
+    for (const answer of [
+      undefined,
+      null,
+      'file',
+      {},
+      { kind: 'file' },
+      { kind: 'file', path: '' },
+      { kind: 'socket', path: '/x' },
+      { kind: 'dir', path: 7 },
+    ]) {
       const r = await running({}, { channels: { resolveLink: () => answer } });
-      expect(await r.feed.resolveLink?.('', 'a.go'), JSON.stringify(answer)).toEqual({ kind: 'unknown', reason: 'unreadable' });
+      expect(await r.feed.resolveLink?.('', 'a.go'), JSON.stringify(answer)).toEqual({
+        kind: 'unknown',
+        reason: 'unreadable',
+      });
     }
   });
 
   it('takes the line and the column only when they are numbers: a page that is told 12 is not told "12"', async () => {
-    const r = await running({}, { channels: { resolveLink: () => ({ kind: 'file', path: '/x', line: '12', col: 3 }) } });
+    const r = await running(
+      {},
+      { channels: { resolveLink: () => ({ kind: 'file', path: '/x', line: '12', col: 3 }) } },
+    );
     expect(await r.feed.resolveLink?.('', 'a.go')).toEqual({ kind: 'file', path: '/x', col: 3 });
   });
 
   it('says unknown, and never throws, when the question fails or the host says the terminal is gone', async () => {
-    const failed = await running({}, { channels: { resolveLink: () => {
-      throw new Error('the host is not there'); 
-    } } });
-    expect(await failed.feed.resolveLink?.('', 'a.go')).toEqual({ kind: 'unknown', reason: 'unanswered' });
-    const gone = await running({}, { channels: { resolveLink: () => {
-      throw goneError(); 
-    } } });
+    const failed = await running(
+      {},
+      {
+        channels: {
+          resolveLink: () => {
+            throw new Error('the host is not there');
+          },
+        },
+      },
+    );
+    expect(await failed.feed.resolveLink?.('', 'a.go')).toEqual({
+      kind: 'unknown',
+      reason: 'unanswered',
+    });
+    const gone = await running(
+      {},
+      {
+        channels: {
+          resolveLink: () => {
+            throw goneError();
+          },
+        },
+      },
+    );
     expect(await gone.feed.resolveLink?.('', 'a.go')).toEqual({ kind: 'unknown', reason: 'gone' });
   });
 
   it('asks nothing of a terminal that has ended: its disk is where it was, and the shell that printed the row is not the one a new question is about', async () => {
-    const r = await running({}, { channels: { resolveLink: () => ({ kind: 'file', path: '/x' }) } });
+    const r = await running(
+      {},
+      { channels: { resolveLink: () => ({ kind: 'file', path: '/x' }) } },
+    );
     r.stream().ended({ reason: 'exited', exit_code: 0 });
     expect(await r.feed.resolveLink?.('', 'a.go')).toEqual({ kind: 'unknown', reason: 'ended' });
     expect(r.channels.of('resolve')).toEqual([]);
@@ -3739,10 +4573,12 @@ describe('what a candidate link names (`resolveLink`)', () => {
 
 // SHOWING A FILE IN THE FILE MANAGER (#696 step 5): the host's answer for a path it resolved, asked when a person follows a file link; never kept, never thrown.
 describe('showing a file in the file manager (`revealFile`)', () => {
-  it('asks the host with the row\'s directory and the path, and answers that it showed it', async () => {
+  it("asks the host with the row's directory and the path, and answers that it showed it", async () => {
     const r = await running({}, { channels: { revealFile: () => ({ revealed: true }) } });
     expect(await r.feed.revealFile?.('/work', '/work/src/a.go')).toEqual({ revealed: true });
-    expect(r.channels.of('reveal')).toEqual([{ kind: 'reveal', id: 'term-1', rowDirectory: '/work', path: '/work/src/a.go' }]);
+    expect(r.channels.of('reveal')).toEqual([
+      { kind: 'reveal', id: 'term-1', rowDirectory: '/work', path: '/work/src/a.go' },
+    ]);
   });
 
   it('asks nothing until it is called, and keeps nothing', async () => {
@@ -3754,27 +4590,68 @@ describe('showing a file in the file manager (`revealFile`)', () => {
     expect(r.channels.of('reveal')).toHaveLength(2);
   });
 
-  it.each(['server-mode', 'file-manager-timeout', 'outside', 'mismatch', 'not-found', 'unvouched', 'invalid', 'failed', 'unsupported'])('answers the host\'s refusal %s as it said it', async (reason) => {
+  it.each([
+    'server-mode',
+    'file-manager-timeout',
+    'outside',
+    'mismatch',
+    'not-found',
+    'unvouched',
+    'invalid',
+    'failed',
+    'unsupported',
+  ])("answers the host's refusal %s as it said it", async (reason) => {
     const r = await running({}, { channels: { revealFile: () => ({ revealed: false, reason }) } });
     expect(await r.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason });
   });
 
   it('says it was not shown, with a reason of its own, when the answer cannot be read', async () => {
-    for (const answer of [undefined, null, 'yes', {}, { revealed: 'true' }, { revealed: false }, { revealed: false, reason: 7 }]) {
+    for (const answer of [
+      undefined,
+      null,
+      'yes',
+      {},
+      { revealed: 'true' },
+      { revealed: false },
+      { revealed: false, reason: 7 },
+    ]) {
       const r = await running({}, { channels: { revealFile: () => answer } });
-      expect(await r.feed.revealFile?.('', '/a'), JSON.stringify(answer)).toEqual({ revealed: false, reason: 'unreadable' });
+      expect(await r.feed.revealFile?.('', '/a'), JSON.stringify(answer)).toEqual({
+        revealed: false,
+        reason: 'unreadable',
+      });
     }
   });
 
   it('says it was not shown, and never throws, when the question fails or the host says the terminal is gone', async () => {
-    const failed = await running({}, { channels: { revealFile: () => {
-      throw new Error('the host is not there'); 
-    } } });
-    expect(await failed.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'unanswered' });
-    const gone = await running({}, { channels: { revealFile: () => {
-      throw goneError(); 
-    } } });
-    expect(await gone.feed.revealFile?.('', '/a')).toEqual({ revealed: false, reason: 'terminal-gone' });
+    const failed = await running(
+      {},
+      {
+        channels: {
+          revealFile: () => {
+            throw new Error('the host is not there');
+          },
+        },
+      },
+    );
+    expect(await failed.feed.revealFile?.('', '/a')).toEqual({
+      revealed: false,
+      reason: 'unanswered',
+    });
+    const gone = await running(
+      {},
+      {
+        channels: {
+          revealFile: () => {
+            throw goneError();
+          },
+        },
+      },
+    );
+    expect(await gone.feed.revealFile?.('', '/a')).toEqual({
+      revealed: false,
+      reason: 'terminal-gone',
+    });
   });
 
   it('asks nothing of a terminal that has ended', async () => {

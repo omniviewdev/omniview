@@ -3,7 +3,16 @@ import type { Subject } from '../../panel/subject';
 
 // How a run stands, as the runtime's `activityClient.readRun` answers it, read structurally: only the members the view draws.
 
-export type RunState = 'waiting' | 'running' | 'blocked' | 'done' | 'failed' | 'unknown' | 'skipped' | /** Only the view says these: the run was stopped before this ended, or ended before this began. */ 'stopped' | 'unstarted';
+export type RunState =
+  | 'waiting'
+  | 'running'
+  | 'blocked'
+  | 'done'
+  | 'failed'
+  | 'unknown'
+  | 'skipped'
+  | /** Only the view says these: the run was stopped before this ended, or ended before this began. */ 'stopped'
+  | 'unstarted';
 
 export type RunPhase = {
   readonly id: string;

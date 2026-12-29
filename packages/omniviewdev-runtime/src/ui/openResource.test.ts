@@ -5,9 +5,23 @@ import { openResource, provideResourceOpener, type ResourceOpener } from './open
 const GADGET: LinkedResource = {
   plugin: 'acme',
   connection: 'north',
-  reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'bolt' } },
+  reference: {
+    address: {
+      provider: 'acme',
+      type: 'gadgets',
+      scope: [{ dimension: 'bay', value: 'east' }],
+      id: 'bolt',
+    },
+  },
 };
-const CLICK = { type: 'click', button: 0, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false };
+const CLICK = {
+  type: 'click',
+  button: 0,
+  metaKey: true,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+};
 
 const withdrawals: Array<() => void> = [];
 const provide = (opener: ResourceOpener): void => {
@@ -25,13 +39,16 @@ describe('openResource', () => {
     expect(openResource(GADGET)).toBe('unavailable');
   });
 
-  it('hands the resource and what the person did to the window\'s opener, and answers what it answered', () => {
+  it("hands the resource and what the person did to the window's opener, and answers what it answered", () => {
     const open = vi.fn<ResourceOpener>(() => 'opened');
     provide(open);
 
     expect(openResource(GADGET, CLICK)).toBe('opened');
     expect(openResource(GADGET)).toBe('opened');
-    expect(open.mock.calls).toEqual([[GADGET, CLICK], [GADGET, undefined]]);
+    expect(open.mock.calls).toEqual([
+      [GADGET, CLICK],
+      [GADGET, undefined],
+    ]);
   });
 
   it('answers `unavailable` when the window found no page that shows it', () => {

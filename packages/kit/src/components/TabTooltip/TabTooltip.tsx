@@ -60,7 +60,13 @@ export type TabTooltipProps = {
 } & DataAttributes;
 
 /** The rows the facts list holds, in their fixed order: the connection, the caller's own, the path, the states. */
-function rowsOf({ connection, rows, path, status, statusLabel = 'Status' }: TabTooltipProps): readonly KeyValueRow[] {
+function rowsOf({
+  connection,
+  rows,
+  path,
+  status,
+  statusLabel = 'Status',
+}: TabTooltipProps): readonly KeyValueRow[] {
   const all: KeyValueRow[] = [];
   if (connection !== undefined && connection.name !== '') {
     all.push({
@@ -68,7 +74,12 @@ function rowsOf({ connection, rows, path, status, statusLabel = 'Status' }: TabT
       label: 'Connection',
       value: (
         <span className={styles.connection}>
-          <ResourceGlyph visual={connection.visual} fallback="server" size={16} label={connection.name} />
+          <ResourceGlyph
+            visual={connection.visual}
+            fallback="server"
+            size={16}
+            label={connection.name}
+          />
           {connection.name}
         </span>
       ),
@@ -98,7 +109,11 @@ function rowsOf({ connection, rows, path, status, statusLabel = 'Status' }: TabT
       value: (
         <span className={styles.status}>
           {status.map((state) => (
-            <Status key={`${state.role}:${state.label}`} role={state.role} refinement={state.refinement}>
+            <Status
+              key={`${state.role}:${state.label}`}
+              role={state.role}
+              refinement={state.refinement}
+            >
               {state.label}
             </Status>
           ))}
@@ -117,18 +132,40 @@ function rowsOf({ connection, rows, path, status, statusLabel = 'Status' }: TabT
  * @category Overlays
  * @icon bookmark
  */
-export function TabTooltip({ title, glyph, subject, plugin, connection, rows, path, status, statusLabel, note, children, ...rest }: TabTooltipProps) {
+export function TabTooltip({
+  title,
+  glyph,
+  subject,
+  plugin,
+  connection,
+  rows,
+  path,
+  status,
+  statusLabel,
+  note,
+  children,
+  ...rest
+}: TabTooltipProps) {
   const facts = rowsOf({ title, connection, rows, path, status, statusLabel });
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="tab-tooltip">
       <div className={styles.head} data-ov-part="head">
-        {glyph === undefined || glyph === null ? null : <span className={styles.glyph}>{glyph}</span>}
+        {glyph === undefined || glyph === null ? null : (
+          <span className={styles.glyph}>{glyph}</span>
+        )}
         <Text variant="title">{title}</Text>
       </div>
-      {subject === undefined || subject === null ? null : <div className={styles.line}>{subject}</div>}
+      {subject === undefined || subject === null ? null : (
+        <div className={styles.line}>{subject}</div>
+      )}
       {plugin === undefined || plugin.name === '' ? null : (
         <div className={styles.line} data-ov-part="plugin">
-          <BrandMark brand={plugin.brand} icon={plugin.icon !== undefined && isIconName(plugin.icon) ? plugin.icon : 'package'} tone={plugin.tone} size={20} />
+          <BrandMark
+            brand={plugin.brand}
+            icon={plugin.icon !== undefined && isIconName(plugin.icon) ? plugin.icon : 'package'}
+            tone={plugin.tone}
+            size={20}
+          />
           <span className={styles.name}>{plugin.name}</span>
         </div>
       )}
@@ -138,7 +175,9 @@ export function TabTooltip({ title, glyph, subject, plugin, connection, rows, pa
           {note}
         </Text>
       )}
-      {children === undefined || children === null ? null : <div className={styles.actions}>{children}</div>}
+      {children === undefined || children === null ? null : (
+        <div className={styles.actions}>{children}</div>
+      )}
     </div>
   );
 }

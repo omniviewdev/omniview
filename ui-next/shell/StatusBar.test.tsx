@@ -18,7 +18,11 @@ const WIDGETS = { title: 'Widgets', icon: 'box', path: ['Acme', 'north', 'Widget
 
 function notices(): NoticesBindings {
   const announcer = createNoticesAnnouncer();
-  return { store: makeNotices({ announce: announcer.announce }, manualClock()).store, announcer, centre: createCentre() };
+  return {
+    store: makeNotices({ announce: announcer.announce }, manualClock()).store,
+    announcer,
+    centre: createCentre(),
+  };
 }
 
 type Extras = { readonly panel?: boolean; readonly notices?: boolean; readonly items?: boolean };
@@ -32,14 +36,22 @@ function mount({ panel = true, notices: withNotices = true, items = true }: Extr
       empty={null}
       panel={panel ? staticPanel() : undefined}
       notices={withNotices ? notices() : undefined}
-      chrome={items ? { statusBar: standInSeat('host-item', 'Host item'), topBar: standInSeat('top-item', 'Top item') } : undefined}
+      chrome={
+        items
+          ? {
+              statusBar: standInSeat('host-item', 'Host item'),
+              topBar: standInSeat('top-item', 'Top item'),
+            }
+          : undefined
+      }
     />,
   );
   return screen.getByRole('contentinfo', { name: 'Status bar' });
 }
 
 /** What each child of the bar is, by its role or else its tag: the bar's parts in the order they are laid out. */
-const partsOf = (bar: HTMLElement): readonly string[] => [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
+const partsOf = (bar: HTMLElement): readonly string[] =>
+  [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the status bar', () => {
   it('draws the panel toggle, the path, the items the host seats and the bell, in that order', () => {
@@ -47,7 +59,11 @@ describe('the status bar', () => {
 
     expect(partsOf(bar)).toEqual(['toolbar', 'nav', 'span', 'button']);
     const [toolbar, path, item, bell] = [...bar.children];
-    expect(within(toolbar as HTMLElement).getAllByRole('button').map((button) => button.getAttribute('data-shell-part'))).toEqual(['panelToggle']);
+    expect(
+      within(toolbar as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('data-shell-part')),
+    ).toEqual(['panelToggle']);
     expect(path).toBe(screen.getByRole('navigation', { name: 'Current resource' }));
     expect(item).toBe(screen.getByTestId('host-item'));
     expect(bell).toBe(bar.querySelector('[data-notices-part="bell"]'));
@@ -65,7 +81,9 @@ describe('the status bar', () => {
   it('draws the path as the model gives it: the last crumb is the page, the others are text here as they have no route', () => {
     const bar = mount();
 
-    const crumbs = within(within(bar).getByRole('navigation', { name: 'Current resource' })).getAllByRole('listitem');
+    const crumbs = within(
+      within(bar).getByRole('navigation', { name: 'Current resource' }),
+    ).getAllByRole('listitem');
     expect(crumbs.map((crumb) => crumb.textContent)).toEqual(['Acme', 'north', 'Widgets']);
     expect(crumbs.map((crumb) => crumb.getAttribute('aria-current'))).toEqual([null, null, 'page']);
   });

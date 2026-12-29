@@ -30,7 +30,11 @@ export const Idle = () => {
 export const Validating = () => {
   const [value, setValue] = useState('debug');
   return (
-    <Field label="Default log level" layout="stacked" message={{ kind: 'checking', text: 'Changing the level…' }}>
+    <Field
+      label="Default log level"
+      layout="stacked"
+      message={{ kind: 'checking', text: 'Changing the level…' }}
+    >
       <Select value={value} options={LEVELS} onValueChange={setValue} />
     </Field>
   );
@@ -40,8 +44,17 @@ export const Validating = () => {
 export const Invalid = () => {
   const [value, setValue] = useState('fr');
   return (
-    <Field label="Language" layout="stacked" message={{ kind: 'error', text: 'Not a language. Choose one.' }}>
-      <Select value={value} options={LANGUAGES} placeholder="Choose a language" onValueChange={setValue} />
+    <Field
+      label="Language"
+      layout="stacked"
+      message={{ kind: 'error', text: 'Not a language. Choose one.' }}
+    >
+      <Select
+        value={value}
+        options={LANGUAGES}
+        placeholder="Choose a language"
+        onValueChange={setValue}
+      />
     </Field>
   );
 };
@@ -54,7 +67,11 @@ export const CouldNotCheck = () => {
     <Field
       label="Default log level"
       layout="stacked"
-      message={asked ? { kind: 'checking', text: 'Changing the level…' } : { kind: 'retry', text: '', retry: true }}
+      message={
+        asked
+          ? { kind: 'checking', text: 'Changing the level…' }
+          : { kind: 'retry', text: '', retry: true }
+      }
       onRetry={() => {
         setAsked(true);
       }}
@@ -73,7 +90,12 @@ export const DisabledWithReason = () => (
 
 /** A select of a kind this version does not know: read-only, not dimmed, and it does not open. */
 export const ReadOnlyNotSupported = () => (
-  <Field label="Region" layout="stacked" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+  <Field
+    label="Region"
+    layout="stacked"
+    readOnly
+    message={{ kind: 'info', text: 'Not supported in this version.' }}
+  >
     <Select value="" options={[]} placeholder="Not set" onValueChange={() => undefined} />
   </Field>
 );
@@ -83,7 +105,12 @@ export const NothingChosen = () => {
   const [value, setValue] = useState('');
   return (
     <Field label="Language" layout="stacked" lane>
-      <Select value={value} options={LANGUAGES} placeholder="Choose a language" onValueChange={setValue} />
+      <Select
+        value={value}
+        options={LANGUAGES}
+        placeholder="Choose a language"
+        onValueChange={setValue}
+      />
     </Field>
   );
 };

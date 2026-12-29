@@ -28,8 +28,12 @@ describe('MissingValue', () => {
 
   it('puts the reason in the accessible name, after the name, so a keyboard and a screen reader reach it without a hover', () => {
     render(<MissingValue name="Not available" reason="The value has not been reported yet" />);
-    const dash = screen.getByRole('img', { name: 'Not available: The value has not been reported yet' });
-    expect(dash.getAttribute('aria-label')).toBe('Not available: The value has not been reported yet');
+    const dash = screen.getByRole('img', {
+      name: 'Not available: The value has not been reported yet',
+    });
+    expect(dash.getAttribute('aria-label')).toBe(
+      'Not available: The value has not been reported yet',
+    );
     expect(dash.hasAttribute('title')).toBe(false);
     // the reason is not drawn: the cell shows the dash and nothing else
     expect(dash.textContent).toBe('\u2014');
@@ -37,7 +41,9 @@ describe('MissingValue', () => {
 
   it('takes the default name with a reason, and an empty reason for none', () => {
     const { rerender } = render(<MissingValue reason="The source is offline" />);
-    expect(screen.getByRole('img', { name: 'Not applicable: The source is offline' })).toBeDefined();
+    expect(
+      screen.getByRole('img', { name: 'Not applicable: The source is offline' }),
+    ).toBeDefined();
     rerender(<MissingValue name="Nothing yet" reason="" />);
     expect(screen.getByRole('img', { name: 'Nothing yet' })).toBeDefined();
     rerender(<MissingValue name="Nothing yet" reason="   " />);
@@ -57,7 +63,15 @@ describe('MissingValue', () => {
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = MissingValue as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', tabIndex: 3, role: 'button' };
+    const loose: Record<string, unknown> = {
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      tabIndex: 3,
+      role: 'button',
+    };
     render(<Loose {...loose} />);
     const dash = screen.getByTestId('probe');
     expect(dash.getAttribute('class')).not.toContain('restyled');
@@ -70,7 +84,13 @@ describe('MissingValue', () => {
 
   it('has closed props: a name and a reason that are text, no className, no style', () => {
     // Types only: these are never rendered.
-    const accepted: MissingValueProps[] = [{}, { name: 'No value' }, { name: 'No value', reason: 'Offline' }, { name: undefined, reason: undefined }, { 'data-testid': 'probe' }];
+    const accepted: MissingValueProps[] = [
+      {},
+      { name: 'No value' },
+      { name: 'No value', reason: 'Offline' },
+      { name: undefined, reason: undefined },
+      { 'data-testid': 'probe' },
+    ];
     // @ts-expect-error className is not a prop of a kit part
     const withClass: MissingValueProps = { className: 'x' };
     // @ts-expect-error style is not a prop of a kit part
@@ -83,7 +103,15 @@ describe('MissingValue', () => {
     const withTitle: MissingValueProps = { title: 'hint' };
     // @ts-expect-error the dash is not a command
     const withClick: MissingValueProps = { onClick: () => undefined };
-    expect([accepted, withClass, withStyle, elementName, numberReason, withTitle, withClick]).toHaveLength(7);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      elementName,
+      numberReason,
+      withTitle,
+      withClick,
+    ]).toHaveLength(7);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -113,9 +141,20 @@ describe('the MissingValue stylesheet', () => {
   });
 
   it('paints the dash in the muted role and takes the type of the cell it sits in', () => {
-    expect(rule('.root')).toMatchObject({ color: 'var(--ov-fg-muted)', 'font-family': 'var(--ov-font-ui)', 'font-feature-settings': 'var(--ov-font-features)' });
+    expect(rule('.root')).toMatchObject({
+      color: 'var(--ov-fg-muted)',
+      'font-family': 'var(--ov-font-ui)',
+      'font-feature-settings': 'var(--ov-font-features)',
+    });
     const declared = Object.keys(rule('.root'));
-    for (const property of ['font-size', 'line-height', 'font-weight', 'display', 'padding', 'margin']) {
+    for (const property of [
+      'font-size',
+      'line-height',
+      'font-weight',
+      'display',
+      'padding',
+      'margin',
+    ]) {
       expect(declared, property).not.toContain(property);
     }
   });

@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import type { SpacingStep } from '../../generated/tokenNames';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { StackAlign } from '../Stack';
@@ -35,7 +42,16 @@ export type RovingGroupProps = {
  * @category Behaviors
  * @icon repeat
  */
-export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, align, children, ...rest }: RovingGroupProps) {
+export function RovingGroup({
+  label,
+  kind = 'row',
+  role = 'group',
+  gap,
+  wrap,
+  align,
+  children,
+  ...rest
+}: RovingGroupProps) {
   // Only the two roles the type allows: a value that is neither (the part is closed to what its type does not say) is the group it was.
   const toolbar = role === 'toolbar';
   const host = useRef<HTMLDivElement | null>(null);
@@ -59,7 +75,19 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
     const observer = new MutationObserver(() => {
       remembered.current = settle(element, remembered.current);
     });
-    observer.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'aria-selected', 'aria-checked', 'disabled', 'hidden'] });
+    observer.observe(element, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'aria-pressed',
+        'aria-current',
+        'aria-selected',
+        'aria-checked',
+        'disabled',
+        'hidden',
+      ],
+    });
     return () => {
       observer.disconnect();
     };
@@ -76,7 +104,13 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A key that something else took, a composition, and a chord are not the group's.
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.shiftKey) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return;
     }
 
@@ -100,7 +134,14 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
     // The key is the group's even at an end, where nothing moves.
     event.preventDefault();
     const last = items.length - 1;
-    const to = key === 'Home' ? 0 : key === 'End' ? last : key === back ? Math.max(0, at - 1) : Math.min(last, at + 1);
+    const to =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? last
+          : key === back
+            ? Math.max(0, at - 1)
+            : Math.min(last, at + 1);
     const target = items[to];
     if (target !== undefined && to !== at) {
       target.focus({ preventScroll: true });

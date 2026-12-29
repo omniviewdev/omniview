@@ -23,21 +23,28 @@ export type PropsFile = { revision: string; rows: PropRow[] };
 /** The row that says a part takes any `data-*` attribute: the component pages put it in a footnote, and an index has no use for it in a hundred tables. */
 const isIndexSignature = (name: string) => name.startsWith('[');
 
-export function buildProps(revision: string, parts: readonly { part: string; propGroups: readonly PropGroup[] }[]): PropsFile {
+export function buildProps(
+  revision: string,
+  parts: readonly { part: string; propGroups: readonly PropGroup[] }[],
+): PropsFile {
   return {
     revision,
-    rows: parts.flatMap(({ part, propGroups }) => propGroups.flatMap(({ name: group, props }) => {
-      const variant = group.split(' — ')[1] ?? '';
-      return props.filter((prop) => !isIndexSignature(prop.name)).map((prop): PropRow => ({
-        name: prop.name,
-        part,
-        variant,
-        // An optional prop is `T | undefined` to the compiler, and the table says it is optional.
-        type: (prop.required ? prop.type : withoutUndefined(prop.type)).replace(/\s+/g, ' '),
-        required: prop.required,
-        ...(prop.defaultValue ? { default: prop.defaultValue } : {}),
-      }));
-    })),
+    rows: parts.flatMap(({ part, propGroups }) =>
+      propGroups.flatMap(({ name: group, props }) => {
+        const variant = group.split(' — ')[1] ?? '';
+        return props
+          .filter((prop) => !isIndexSignature(prop.name))
+          .map((prop): PropRow => ({
+            name: prop.name,
+            part,
+            variant,
+            // An optional prop is `T | undefined` to the compiler, and the table says it is optional.
+            type: (prop.required ? prop.type : withoutUndefined(prop.type)).replace(/\s+/g, ' '),
+            required: prop.required,
+            ...(prop.defaultValue ? { default: prop.defaultValue } : {}),
+          }));
+      }),
+    ),
   };
 }
 
@@ -62,12 +69,22 @@ const PROVIDER = /(?:Provider|Host)$/;
 
 /** The first declaration of a callable or a constant, on one line and without `export`: `useTheme(): ThemeState`. */
 function signatureOf(kind: ExportKind, declaration: string | undefined): string | undefined {
-  if (!declaration || (kind !== 'function' && kind !== 'hook' && kind !== 'const')) return undefined;
-  const line = declaration.replace(/\s+/g, ' ').replace(/^export\s+(?:declare\s+)?/, '').replace(/^function\s+/, '').replace(/;$/, '').trim();
+  if (!declaration || (kind !== 'function' && kind !== 'hook' && kind !== 'const'))
+    return undefined;
+  const line = declaration
+    .replace(/\s+/g, ' ')
+    .replace(/^export\s+(?:declare\s+)?/, '')
+    .replace(/^function\s+/, '')
+    .replace(/;$/, '')
+    .trim();
   return line.length > SIGNATURE_MAX ? `${line.slice(0, SIGNATURE_MAX - 1).trimEnd()}…` : line;
 }
 
-export function buildApi(revision: string, exports: readonly SearchExport[], declarations: ReadonlyMap<string, readonly string[]>): ApiFile {
+export function buildApi(
+  revision: string,
+  exports: readonly SearchExport[],
+  declarations: ReadonlyMap<string, readonly string[]>,
+): ApiFile {
   return {
     revision,
     exports: exports.map(({ name, kind, owner, part }): ApiExport => {
@@ -78,7 +95,9 @@ export function buildApi(revision: string, exports: readonly SearchExport[], dec
         owner,
         ...(part ? { part } : {}),
         ...(signature ? { signature } : {}),
-        ...((kind === 'function' || kind === 'const') && PROVIDER.test(name) ? { provider: true as const } : {}),
+        ...((kind === 'function' || kind === 'const') && PROVIDER.test(name)
+          ? { provider: true as const }
+          : {}),
       };
     }),
   };

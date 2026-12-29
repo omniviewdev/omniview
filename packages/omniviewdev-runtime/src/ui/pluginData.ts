@@ -1,5 +1,8 @@
 import { Events } from '@wailsio/runtime';
-import { CompareAndSwap, GetSnapshot } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/data/servicewrapper';
+import {
+  CompareAndSwap,
+  GetSnapshot,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/data/servicewrapper';
 import { onEventsReconnect } from '../eventsReconnect';
 
 // A plugin's own saved data (LH2): one JSON value under a key of the plugin's store in the host (`<state root>/plugins/<id>/data/<key>.json`, `backend/pkg/plugin/data`), read and written through the host's data service as it is: no method was added for it. A read answers
@@ -88,7 +91,9 @@ function refusalOf(value: unknown): 'not-json' | 'too-large' | undefined {
   }
 
   // A character is at least one byte, so a text over the limit in characters is over it in bytes and is not encoded to find out.
-  return text.length > LIMIT || new TextEncoder().encode(text).length > LIMIT ? 'too-large' : undefined;
+  return text.length > LIMIT || new TextEncoder().encode(text).length > LIMIT
+    ? 'too-large'
+    : undefined;
 }
 
 /** The call's answer, or a rejection once the host has had `ANSWER_MS`. The call itself is not stopped: whatever it answers later is nobody's. */
@@ -173,7 +178,10 @@ function createStore(pluginID: string, key: string): PluginData {
     if (listeners.size === 1) {
       // The events are listened to before the first read goes out, so a change that lands while it is out is not missed.
       const stopEvents = Events.On(CHANGED, ({ data }) => {
-        const told = data as { readonly pluginID?: unknown; readonly key?: unknown } | null | undefined;
+        const told = data as
+          | { readonly pluginID?: unknown; readonly key?: unknown }
+          | null
+          | undefined;
         if (told?.pluginID === pluginID && told.key === key) {
           void refresh();
         }
@@ -202,7 +210,9 @@ function createStore(pluginID: string, key: string): PluginData {
 
     let answer: PluginDataSwap;
     try {
-      answer = (await within(CompareAndSwap(pluginID, key, expectedRevision, value))) ? { kind: 'swapped' } : { kind: 'conflict' };
+      answer = (await within(CompareAndSwap(pluginID, key, expectedRevision, value)))
+        ? { kind: 'swapped' }
+        : { kind: 'conflict' };
     } catch (error) {
       answer = { kind: 'failed', error };
     }

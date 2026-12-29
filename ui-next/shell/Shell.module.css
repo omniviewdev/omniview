@@ -30,7 +30,9 @@
     grid-column: 2;
     grid-row: 2;
     display: grid;
-    grid-template-columns: var(--_rail) var(--_sidebar) var(--_gutter) minmax(0, 1fr) var(--_inspector-gutter) var(--_inspector);
+    grid-template-columns: var(--_rail) var(--_sidebar) var(--_gutter) minmax(0, 1fr) var(
+        --_inspector-gutter
+      ) var(--_inspector);
     min-inline-size: 0;
     min-block-size: 0;
   }

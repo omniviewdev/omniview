@@ -14,18 +14,33 @@ import { LIMITS, TIMING } from './types';
 describe('the harness', () => {
   it('H1: an error raised for something that could not be done has a Retry, and it is the first command, primary and enabled (RC1)', () => {
     const { store } = makeNotices();
-    store.forSource('cloud').notify({ title: 'Couldn\'t move instances', severity: 'error', initiator: 'user', actions: [{ id: 'retry', kind: 'retry', label: 'Retry', run: () => undefined }] });
+    store
+      .forSource('cloud')
+      .notify({
+        title: "Couldn't move instances",
+        severity: 'error',
+        initiator: 'user',
+        actions: [{ id: 'retry', kind: 'retry', label: 'Retry', run: () => undefined }],
+      });
     const record = store.getSnapshot().recent[0];
-    expect([record?.severity, record?.title, record?.actions[0]?.kind]).toEqual(['error', 'Couldn\'t move instances', 'retry']);
+    expect([record?.severity, record?.title, record?.actions[0]?.kind]).toEqual([
+      'error',
+      "Couldn't move instances",
+      'retry',
+    ]);
     expect(record?.actions[0]).toMatchObject({ variant: 'primary', disabled: '' });
-    expect(store.getSnapshot().toasts.items.map((item) => [item.sticky, item.urgent])).toEqual([[true, true]]);
+    expect(store.getSnapshot().toasts.items.map((item) => [item.sticky, item.urgent])).toEqual([
+      [true, true],
+    ]);
   });
 
   it('H2: one event, one warning notice, with no command to decide: it closes by itself and stays in the bell', async () => {
     const { store, clock } = makeNotices();
-    store.notify({ title: 'Saved tabs couldn\'t be restored', severity: 'warning' });
+    store.notify({ title: "Saved tabs couldn't be restored", severity: 'warning' });
     expect(store.getSnapshot().recent).toHaveLength(1);
-    expect([store.getSnapshot().recent[0]?.severity, store.getSnapshot().recent[0]?.title]).toEqual(['warning', 'Saved tabs couldn\'t be restored']);
+    expect([store.getSnapshot().recent[0]?.severity, store.getSnapshot().recent[0]?.title]).toEqual(
+      ['warning', "Saved tabs couldn't be restored"],
+    );
     await clock.advance(TIMING.toast + 1);
     expect(store.getSnapshot().toasts.items).toEqual([]);
     expect(store.getSnapshot().bell).toMatchObject({ dot: 'warning', unread: 1 });
@@ -43,7 +58,7 @@ describe('the harness', () => {
   });
 });
 
-describe('the evidence script (the lab\'s notification regression)', () => {
+describe("the evidence script (the lab's notification regression)", () => {
   it('E7 emptyInline: a record that is not there renders nothing: no idle label, no track', () => {
     const { store } = makeNotices();
     expect(store.selectors.pageOperation('nothing')).toBeNull();
@@ -55,13 +70,28 @@ describe('the audit', () => {
   it('QA-SF-13: the summary toast carries the worst severity it hides, in a burst of twelve from four plugins in one and a half seconds, with nothing lost (S79)', async () => {
     const { store, clock } = makeNotices();
     const list: ReadonlyArray<readonly [string, string, string, string]> = [
-      ['error', 'Disk d1 ran out of space', 'The volume used all of its 512 GiB.', 'cloud'], ['warning', 'Node n-14 is under memory pressure', 'Evicting 3 jobs', 'cloud'], ['warning', 'Node n-15 is under memory pressure', 'Evicting 2 jobs', 'cloud'],
-      ['warning', 'Node n-16 is under memory pressure', 'Evicting 1 job', 'cloud'], ['info', 'Certificate renewed for api.acme.example', 'Valid for 90 days', 'stack'], ['error', 'Couldn\'t reach eu-west-1', 'Check the network or the account role.', 'stack'],
-      ['success', 'Snapshot snap-0a1b2c created', '40 GiB in us-east-1', 'stack'], ['warning', 'Rate limit is close', '92% of the quota is used.', 'metrics'], ['info', 'Dashboard "Checkout latency" saved', 'Version 14', 'metrics'],
-      ['warning', 'Alert rule HighErrorRate is firing', '3 of 5 evaluations are over 2%.', 'metrics'], ['success', 'Data source Loki is healthy', 'Last query 120 ms', 'backup'], ['info', 'Backup job nightly-pbs finished', '12 guests, 1.4 TiB', 'backup'],
+      ['error', 'Disk d1 ran out of space', 'The volume used all of its 512 GiB.', 'cloud'],
+      ['warning', 'Node n-14 is under memory pressure', 'Evicting 3 jobs', 'cloud'],
+      ['warning', 'Node n-15 is under memory pressure', 'Evicting 2 jobs', 'cloud'],
+      ['warning', 'Node n-16 is under memory pressure', 'Evicting 1 job', 'cloud'],
+      ['info', 'Certificate renewed for api.acme.example', 'Valid for 90 days', 'stack'],
+      ['error', "Couldn't reach eu-west-1", 'Check the network or the account role.', 'stack'],
+      ['success', 'Snapshot snap-0a1b2c created', '40 GiB in us-east-1', 'stack'],
+      ['warning', 'Rate limit is close', '92% of the quota is used.', 'metrics'],
+      ['info', 'Dashboard "Checkout latency" saved', 'Version 14', 'metrics'],
+      [
+        'warning',
+        'Alert rule HighErrorRate is firing',
+        '3 of 5 evaluations are over 2%.',
+        'metrics',
+      ],
+      ['success', 'Data source Loki is healthy', 'Last query 120 ms', 'backup'],
+      ['info', 'Backup job nightly-pbs finished', '12 guests, 1.4 TiB', 'backup'],
     ];
     for (const [severity, title, detail, source] of list) {
-      store.forSource(source).notify({ severity: severity as 'info', title, detail, initiator: 'system' });
+      store
+        .forSource(source)
+        .notify({ severity: severity as 'info', title, detail, initiator: 'system' });
       await clock.advance(130);
     }
 

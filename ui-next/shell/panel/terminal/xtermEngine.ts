@@ -7,10 +7,28 @@ import { Terminal, type IMarker, type ITheme, type IViewportRange } from '@xterm
 import xtermCss from '@xterm/xterm/css/xterm.css?inline';
 import { platformOf } from '../../core/chords';
 import { PALETTE_ROLES } from './appearance';
-import { FIND_LIMIT, type Engine, type EngineAppearance, type EngineMarker, type EngineOptions, type EngineRenderer, type Finder, type FindOptions, type FindState, type GpuPolicy, type LinkHandler, type LinkHover, type PasteGuard } from './engine';
+import {
+  FIND_LIMIT,
+  type Engine,
+  type EngineAppearance,
+  type EngineMarker,
+  type EngineOptions,
+  type EngineRenderer,
+  type Finder,
+  type FindOptions,
+  type FindState,
+  type GpuPolicy,
+  type LinkHandler,
+  type LinkHover,
+  type PasteGuard,
+} from './engine';
 import { findDecorations } from './findColours';
 import { lineInputDocument } from './lineInput';
-import { createFileLinkProvider, fileCandidatesInView, type FileLinkProvider } from './links/fileProvider';
+import {
+  createFileLinkProvider,
+  fileCandidatesInView,
+  type FileLinkProvider,
+} from './links/fileProvider';
 import { isListedTarget, MAX_LINE, MAX_TARGET, webAddressesIn } from './links/scan';
 
 // The emulator: xterm.js behind the host's `Engine` (docs/ui-next/status/T1.md, "The renderer"). This is the ONLY file that imports `@xterm/*`, and it is reached only through `loadEngine.ts`'s dynamic import, so
@@ -46,13 +64,19 @@ function themeOf(appearance: EngineAppearance): ITheme {
 const GPU_FAILURES = 2;
 
 /** The pitch of a row the host wants, in pixels: the font's size times the multiple it asked for. */
-const pitchOf = (appearance: EngineAppearance): number => Math.round(appearance.fontSize * appearance.lineHeight);
+const pitchOf = (appearance: EngineAppearance): number =>
+  Math.round(appearance.fontSize * appearance.lineHeight);
 
 /**
  * The events at the emulator's input after which it sends, inside the event itself, what the person did: a key (the keydown it takes the special keys and Enter from, and the keypress it takes a character from), text that a
  * keyboard or an input method inserted with no key (input), and a paste.
  */
-const PERSON_EVENTS: Readonly<Record<string, true>> = { keydown: true, keypress: true, input: true, paste: true };
+const PERSON_EVENTS: Readonly<Record<string, true>> = {
+  keydown: true,
+  keypress: true,
+  input: true,
+  paste: true,
+};
 
 /** The characters a pasted text must not carry into a bracketed paste: ESC (which starts the sequence that ends it), ETX (which a line editor takes as an interrupt) and the C1 control CSI. */
 const UNSAFE_PASTE = /[\u001b\u0003\u009b]/g;
@@ -61,7 +85,12 @@ const UNSAFE_PASTE = /[\u001b\u0003\u009b]/g;
 const NOTHING: FindState = { index: -1, count: 0, capped: false };
 
 /** The finder of a terminal whose search code could not be had, or that is gone: it finds nothing and tells nobody. */
-const NO_FINDER: Finder = { next: () => undefined, previous: () => undefined, clear: () => undefined, onChange: () => () => undefined };
+const NO_FINDER: Finder = {
+  next: () => undefined,
+  previous: () => undefined,
+  clear: () => undefined,
+  onChange: () => () => undefined,
+};
 
 /** The characters the search addon counts as not part of a word (its own list): a whole word is between them, or at an end of the line. */
 const NON_WORD = ' ~!@#$%^&*()+`-=[]{}|\\;:"\',./<>?';
@@ -81,7 +110,8 @@ const NON_WORD_CLASS = `[${NON_WORD.replace(/[\]\\^-]/g, '\\$&')}]`;
  *     matched before (`\d+`, `\w+`, `foo|oo`) and Regex and Whole word both on, that end is counted as a whole word too (`\d+` over `123 45` counts five, not two). A query that is not a pattern is not touched: the end of a
  *     match of it is not a match of it. The last two have no remedy short of a patch of the addon, which has to be given the whole line.
  */
-const wholeWordPattern = (query: string, regex: boolean): string => `(?<=^|${NON_WORD_CLASS})(?:${regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=$|${NON_WORD_CLASS})`;
+const wholeWordPattern = (query: string, regex: boolean): string =>
+  `(?<=^|${NON_WORD_CLASS})(?:${regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=$|${NON_WORD_CLASS})`;
 
 /** How many hyperlinks the engine remembers where they are, for the list of links in view: the newest. */
 const HYPERLINKS = 128;
@@ -156,7 +186,12 @@ export function createXtermEngine(options: EngineOptions): Engine {
   const released = (event: MouseEvent): void => {
     const start = pressed;
     pressed = undefined;
-    if (start === undefined || event.button !== 0 || Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_PX || !terminal.hasSelection()) {
+    if (
+      start === undefined ||
+      event.button !== 0 ||
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_PX ||
+      !terminal.hasSelection()
+    ) {
       return;
     }
 
@@ -255,7 +290,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
    * KEPT, as VS Code keeps it in bracketed mode: the program between the markers tells a paste from typing and decides, and a newline cut off silently changes what a pasted line means.
    */
   const pasteText = (text: string, ask = true): void => {
-    if (ask && pasteGuard !== undefined && !pasteGuard(text, { bracketed: terminal.modes.bracketedPasteMode })) {
+    if (
+      ask &&
+      pasteGuard !== undefined &&
+      !pasteGuard(text, { bracketed: terminal.modes.bracketedPasteMode })
+    ) {
       return;
     }
 
@@ -277,7 +316,9 @@ export function createXtermEngine(options: EngineOptions): Engine {
    */
   const personDid = (): boolean => {
     const current = window.event;
-    return pasting || committing || (current !== undefined && Object.hasOwn(PERSON_EVENTS, current.type));
+    return (
+      pasting || committing || (current !== undefined && Object.hasOwn(PERSON_EVENTS, current.type))
+    );
   };
 
   /**
@@ -285,7 +326,9 @@ export function createXtermEngine(options: EngineOptions): Engine {
    * once the GPU renderer takes over, and a measure of them would give nothing from then on, so a change of line height after the GPU started would never be calibrated).
    */
   const cellHeight = (): number | undefined => {
-    const height = (element?.querySelector<HTMLElement>('.xterm-screen')?.getBoundingClientRect().height ?? 0) / terminal.rows;
+    const height =
+      (element?.querySelector<HTMLElement>('.xterm-screen')?.getBoundingClientRect().height ?? 0) /
+      terminal.rows;
     return Number.isFinite(height) && height > 0 ? height : undefined;
   };
 
@@ -301,7 +344,10 @@ export function createXtermEngine(options: EngineOptions): Engine {
       }
 
       // The emulator takes no multiple below 1 (it throws): a pitch shorter than the font's own row is drawn at the font's own row, which is the shortest row a font has.
-      terminal.options.lineHeight = Math.max(1, (terminal.options.lineHeight ?? 1) * (pitch / cell) + (attempt > 1 ? 0.01 : 0));
+      terminal.options.lineHeight = Math.max(
+        1,
+        (terminal.options.lineHeight ?? 1) * (pitch / cell) + (attempt > 1 ? 0.01 : 0),
+      );
     }
   };
 
@@ -324,7 +370,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
     element?.toggleAttribute('data-alternate', terminal.buffer.active.type === 'alternate');
   };
 
-  const marks = [terminal.onWriteParsed(markScrollable), terminal.onScroll(markScrollable), terminal.buffer.onBufferChange(markAlternate)];
+  const marks = [
+    terminal.onWriteParsed(markScrollable),
+    terminal.onScroll(markScrollable),
+    terminal.buffer.onBufferChange(markAlternate),
+  ];
   /** The emulator's own marker behind each one the engine gave out: a decoration is made on it. */
   const rawMarkers = new WeakMap<EngineMarker, IMarker>();
 
@@ -361,7 +411,9 @@ export function createXtermEngine(options: EngineOptions): Engine {
     return {
       uri,
       x: screen.left + ((range.start.x - 1) * screen.width) / terminal.cols,
-      y: screen.top + ((range.start.y - 1 - terminal.buffer.active.viewportY) * screen.height) / terminal.rows,
+      y:
+        screen.top +
+        ((range.start.y - 1 - terminal.buffer.active.viewportY) * screen.height) / terminal.rows,
     };
   };
 
@@ -415,7 +467,13 @@ export function createXtermEngine(options: EngineOptions): Engine {
     if (uri !== '' && isListedTarget(uri)) {
       const marker = terminal.registerMarker(0);
       if (marker !== undefined) {
-        const one: Hyperlink = { uri, alternate: terminal.buffer.active.type === 'alternate', marker, column: terminal.buffer.active.cursorX, end: undefined };
+        const one: Hyperlink = {
+          uri,
+          alternate: terminal.buffer.active.type === 'alternate',
+          marker,
+          column: terminal.buffer.active.cursorX,
+          end: undefined,
+        };
         writing = one;
         hyperlinked.push(one);
         const forget = (): void => {
@@ -457,7 +515,8 @@ export function createXtermEngine(options: EngineOptions): Engine {
     return cell.getWidth() === 0 && column > 0 ? characterAt(row, column - 1) : cell.getChars();
   };
 
-  const isWordCharacter = (character: string): boolean => character !== '' && !NON_WORD.includes(character.charAt(0));
+  const isWordCharacter = (character: string): boolean =>
+    character !== '' && !NON_WORD.includes(character.charAt(0));
 
   /**
    * Whether a position in the buffer is between two characters of one word: the cell before it and the cell at it are both parts of a word. A position past the last cell of a row is the first cell of the next row when that
@@ -484,7 +543,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
    */
   const selectionIsInsideAWord = (): boolean => {
     const selection = terminal.getSelectionPosition();
-    return selection !== undefined && (insideAWord(selection.start.y, selection.start.x) || insideAWord(selection.end.y, selection.end.x));
+    return (
+      selection !== undefined &&
+      (insideAWord(selection.start.y, selection.start.x) ||
+        insideAWord(selection.end.y, selection.end.x))
+    );
   };
 
   /**
@@ -514,7 +577,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
       const made = new Search({ highlightLimit: limit + 1 });
       terminal.loadAddon(made);
       made.onDidChangeResults(({ resultIndex, resultCount }) => {
-        tell({ index: resultIndex < limit ? resultIndex : -1, count: Math.min(resultCount, limit), capped: resultCount > limit });
+        tell({
+          index: resultIndex < limit ? resultIndex : -1,
+          count: Math.min(resultCount, limit),
+          capped: resultCount > limit,
+        });
       });
       return made;
     };
@@ -546,7 +613,9 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     /** The options of the last step, to see that they changed, and the find that is up, to draw it again for a new theme: its query and options, and the colours it was drawn in. Nothing while there is none. */
     let last: FindOptions | undefined;
-    let active: { readonly query: string; readonly options: FindOptions; readonly colours: string } | undefined;
+    let active:
+      | { readonly query: string; readonly options: FindOptions; readonly colours: string }
+      | undefined;
     const step = (direction: 'next' | 'previous', query: string, given: FindOptions): void => {
       // An emulator that is gone has nothing to find, and the addon would read it: xterm registers what it reads on a store it has disposed of, and leaks it.
       if (disposed) {
@@ -554,17 +623,27 @@ export function createXtermEngine(options: EngineOptions): Engine {
         return;
       }
 
-      const changed = last !== undefined && (last.caseSensitive !== given.caseSensitive || last.regex !== given.regex || last.wholeWord !== given.wholeWord);
+      const changed =
+        last !== undefined &&
+        (last.caseSensitive !== given.caseSensitive ||
+          last.regex !== given.regex ||
+          last.wholeWord !== given.wholeWord);
       last = given;
       const decorations = findDecorations(theme);
-      active = query === '' ? undefined : { query, options: given, colours: JSON.stringify(decorations) };
+      active =
+        query === '' ? undefined : { query, options: given, colours: JSON.stringify(decorations) };
       try {
         if (changed) {
           addon.clearDecorations();
         }
 
         const whole = given.wholeWord && query !== '';
-        const searching = { caseSensitive: given.caseSensitive, regex: given.regex || whole, wholeWord: false, decorations };
+        const searching = {
+          caseSensitive: given.caseSensitive,
+          regex: given.regex || whole,
+          wholeWord: false,
+          decorations,
+        };
         const term = whole ? wholeWordPattern(query, given.regex) : query;
         // A selection inside a word is let go of, so that the step starts from the edge of the buffer; one at the edges of a word stays, and the step goes on from it.
         if (whole && selectionIsInsideAWord()) {
@@ -677,7 +756,13 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     measure: () => {
       const proposed = fit.proposeDimensions();
-      return proposed !== undefined && Number.isFinite(proposed.cols) && Number.isFinite(proposed.rows) && proposed.cols > 0 && proposed.rows > 0 ? { cols: proposed.cols, rows: proposed.rows } : undefined;
+      return proposed !== undefined &&
+        Number.isFinite(proposed.cols) &&
+        Number.isFinite(proposed.rows) &&
+        proposed.cols > 0 &&
+        proposed.rows > 0
+        ? { cols: proposed.cols, rows: proposed.rows }
+        : undefined;
     },
 
     resize: (cols, rows) => {
@@ -751,7 +836,10 @@ export function createXtermEngine(options: EngineOptions): Engine {
       wantsBlink = behaviour.cursorBlink;
       blinkWhenFocused();
       terminal.options.macOptionIsMeta = behaviour.optionIsMeta;
-      if (behaviour.wordSeparators !== undefined && terminal.options.wordSeparator !== behaviour.wordSeparators) {
+      if (
+        behaviour.wordSeparators !== undefined &&
+        terminal.options.wordSeparator !== behaviour.wordSeparators
+      ) {
         terminal.options.wordSeparator = behaviour.wordSeparators;
       }
 
@@ -784,7 +872,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
       void settleRenderer();
     },
 
-    rendererState: () => ({ renderer: wished === 'gpu' && gpu !== undefined ? 'gpu' : 'dom', failures: gpuFailures, sticky: stickyDom() }),
+    rendererState: () => ({
+      renderer: wished === 'gpu' && gpu !== undefined ? 'gpu' : 'dom',
+      failures: gpuFailures,
+      sticky: stickyDom(),
+    }),
 
     describe: (label, descriptionId) => {
       terminal.textarea?.setAttribute('aria-label', label);
@@ -841,14 +933,10 @@ export function createXtermEngine(options: EngineOptions): Engine {
       }
 
       // Only the handler that is set when the pointer acts hears it: a handler that was replaced hears nothing more.
-      fileLinks = createFileLinkProvider(
-        terminal,
-        handler,
-        (event, path, range) => {
-          const place = hoverOf(event, path, range);
-          return { path, kind: 'file', x: place.x, y: place.y };
-        },
-      );
+      fileLinks = createFileLinkProvider(terminal, handler, (event, path, range) => {
+        const place = hoverOf(event, path, range);
+        return { path, kind: 'file', x: place.x, y: place.y };
+      });
     },
 
     fileCandidatesInView: () => (disposed ? [] : fileCandidatesInView(terminal)),
@@ -865,7 +953,9 @@ export function createXtermEngine(options: EngineOptions): Engine {
       // A place on the screen, as one number that orders them: the row and then the column.
       const place = (row: number, column: number): number => row * PLACE + column;
       const found: Array<{ readonly at: number; readonly uri: string }> = [];
-      const hyperlinks = hyperlinked.filter((one) => one.alternate === (active.type === 'alternate'));
+      const hyperlinks = hyperlinked.filter(
+        (one) => one.alternate === (active.type === 'alternate'),
+      );
       for (const one of hyperlinks) {
         const line = one.marker.line;
         if (line >= top && line < bottom) {
@@ -922,7 +1012,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
           }
 
           const at = place(where.row, where.column);
-          const inside = hyperlinks.some((one) => at >= place(one.marker.line, one.column) && at <= (one.end === undefined ? Infinity : place(one.end.marker.line, one.end.column)));
+          const inside = hyperlinks.some(
+            (one) =>
+              at >= place(one.marker.line, one.column) &&
+              at <= (one.end === undefined ? Infinity : place(one.end.marker.line, one.end.column)),
+          );
           if (where.row >= top && where.row < bottom && !inside) {
             found.push({ at, uri });
           }
@@ -1034,7 +1128,11 @@ export function createXtermEngine(options: EngineOptions): Engine {
 
     viewport: () => {
       const buffer = terminal.buffer.active;
-      return { top: buffer.viewportY, rows: terminal.rows, atBottom: buffer.viewportY >= buffer.baseY };
+      return {
+        top: buffer.viewportY,
+        rows: terminal.rows,
+        atBottom: buffer.viewportY >= buffer.baseY,
+      };
     },
 
     lines: (from, to, columns) => {

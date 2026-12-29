@@ -1,8 +1,26 @@
 import type { GraphPageChangesRequest } from '../ui/graphHost';
 import type { QueryScope, TypeActionTarget, Value } from '../resource/v2/domain';
 import type {
-  GraphChanges, GraphChangesReadRequest, GraphCoverageRequest, GraphCoverageResult, GraphDiffRequest, GraphExplainRequest, GraphExplanation, GraphFindRequest, GraphHistoryInfo,
-  GraphHistoryInfoRequest, GraphHistoryRequest, GraphHistoryResult, GraphLinked, GraphLinkedRequest, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphPath, GraphPathRequest, GraphWatchDelta,
+  GraphChanges,
+  GraphChangesReadRequest,
+  GraphCoverageRequest,
+  GraphCoverageResult,
+  GraphDiffRequest,
+  GraphExplainRequest,
+  GraphExplanation,
+  GraphFindRequest,
+  GraphHistoryInfo,
+  GraphHistoryInfoRequest,
+  GraphHistoryRequest,
+  GraphHistoryResult,
+  GraphLinked,
+  GraphLinkedRequest,
+  GraphMatches,
+  GraphNeighbourhood,
+  GraphNeighbourhoodRequest,
+  GraphPath,
+  GraphPathRequest,
+  GraphWatchDelta,
 } from '../resource/v2/graph-history';
 import type { AccessRoute, ResourceReference } from '../resource/v2/reference';
 
@@ -106,7 +124,9 @@ export interface CountsBinding {
 }
 
 /** The answer of a `counts` binding: one row for each type. */
-export interface CountsAnswer { readonly rows: readonly TypeCount[] }
+export interface CountsAnswer {
+  readonly rows: readonly TypeCount[];
+}
 
 /** How many resources of one type there are, or why nobody can say. A row has a `count` or a `reason`. */
 export interface TypeCount {
@@ -195,13 +215,26 @@ export interface ProblemSubject {
  */
 export type LentBinding =
   | { readonly of: string; readonly source: 'object'; readonly handle?: string }
-  | { readonly of: string; readonly source: 'resources'; readonly type: string; readonly scope?: QueryScope; readonly updates?: 'ifSupported' | 'none' };
+  | {
+      readonly of: string;
+      readonly source: 'resources';
+      readonly type: string;
+      readonly scope?: QueryScope;
+      readonly updates?: 'ifSupported' | 'none';
+    };
 
 /**
  * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
  * reads yet, and says which field; the runtime writes the version of the format itself.
  */
-export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding | ProblemsBinding;
+export type Binding =
+  | ResourcesBinding
+  | ObjectBinding
+  | HandleBinding
+  | SchemaBinding
+  | ReadBinding
+  | CountsBinding
+  | ProblemsBinding;
 
 /** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads six (`PluginGraphBinding`). */
 export interface GraphRequests {
@@ -241,11 +274,22 @@ export type GraphFeedRead = 'changes' | 'history';
  * six reads of `PluginGraphBinding`, in which the runtime writes `plugin`.
  */
 export type GraphBinding = {
-  readonly [Read in GraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read]; readonly plugin?: string };
+  readonly [Read in GraphRead]: {
+    readonly source: 'graph';
+    readonly read: Read;
+    readonly request: GraphRequests[Read];
+    readonly plugin?: string;
+  };
 }[GraphRead];
 
 /** The reads of the graph hub that the page of a plugin may bind. */
-export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info' | 'history' | 'changes';
+export type PluginGraphRead =
+  | 'neighbourhood'
+  | 'find'
+  | 'coverage'
+  | 'info'
+  | 'history'
+  | 'changes';
 
 /**
  * One read of the graph hub by the page of a plugin, through `useBinding`: the neighbourhood of a resource, a find (with its count mode), the coverage of a connection, the info of one, or the history or the changes of one resource. It is served only under
@@ -258,7 +302,13 @@ export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info' | '
  * What follows: `history` and `changes` (feeds: the first page, then each delta the history records, a run of an action included, told as a delta with no run in it) and `info` are followed and their state is `live`. `neighbourhood`, `find` and
  * `coverage` can depend on a live source and are snapshots: their state is not `live`, nothing wakes them, and they are read again when you call `refresh`. To keep one of those current, read it again (`ctx.graph`) when a feed or `info` that you bind moves.
  */
-export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: Read extends 'changes' ? GraphPageChangesRequest : GraphRequests[Read] } }[PluginGraphRead];
+export type PluginGraphBinding = {
+  readonly [Read in PluginGraphRead]: {
+    readonly source: 'graph';
+    readonly read: Read;
+    readonly request: Read extends 'changes' ? GraphPageChangesRequest : GraphRequests[Read];
+  };
+}[PluginGraphRead];
 
 /**
  * What a feed holds: its first page, and each delta of the watch since, in the order the watch told them. A delta can repeat a change that the first page holds: a change is in the page when its instant is not after the page's `settled`. When the host

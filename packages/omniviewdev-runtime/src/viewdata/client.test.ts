@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { Open } from './client';
 
 const host = vi.hoisted(() => ({ call: vi.fn() }));
-vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Call: { ByName: host.call } }));
+vi.mock('@wailsio/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof WailsRuntime>()),
+  Call: { ByName: host.call },
+}));
 
 describe('opening a view', () => {
   function pendingCall() {

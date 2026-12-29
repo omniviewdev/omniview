@@ -1,6 +1,13 @@
 import { Component, useMemo, type ReactElement, type RefObject } from 'react';
 import { captureArt, GraphAnimations, type Art } from './graphAnimations';
-import { coalesceIntent, MAX_MOTION_MS, planMotion, type MotionIntent, type MotionPlan, type MotionScene } from './motion';
+import {
+  coalesceIntent,
+  MAX_MOTION_MS,
+  planMotion,
+  type MotionIntent,
+  type MotionPlan,
+  type MotionScene,
+} from './motion';
 import type { ProgressMotion } from './useProgressMotion';
 
 export type GraphMotion = {
@@ -13,8 +20,18 @@ export type GraphMotion = {
 
 /** Permission, both motion gates, page visibility and the live flow requirement are
  * shared with progress. Do not keep a previous scene when any of them is off. */
-export function useGraphMotion(world: GraphMotion['world'], scene: MotionScene | undefined, intent: MotionIntent, enabled: boolean, fitKey: number, progress: ProgressMotion | undefined): GraphMotion | undefined {
-  return useMemo(() => enabled && scene !== undefined ? { world, scene, intent, fitKey, progress } : undefined, [world, scene, intent, enabled, fitKey, progress]);
+export function useGraphMotion(
+  world: GraphMotion['world'],
+  scene: MotionScene | undefined,
+  intent: MotionIntent,
+  enabled: boolean,
+  fitKey: number,
+  progress: ProgressMotion | undefined,
+): GraphMotion | undefined {
+  return useMemo(
+    () => (enabled && scene !== undefined ? { world, scene, intent, fitKey, progress } : undefined),
+    [world, scene, intent, enabled, fitKey, progress],
+  );
 }
 
 type FrameProps = { readonly motion: GraphMotion | undefined; readonly children: ReactElement };
@@ -50,7 +67,11 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
   override getSnapshotBeforeUpdate(previous: FrameProps): Capture | null {
     const { motion } = this.props;
     const prior = previous.motion;
-    if (motion === undefined || prior?.fitKey !== motion.fitKey || prior.scene.scene === motion.scene.scene) {
+    if (
+      motion === undefined ||
+      prior?.fitKey !== motion.fitKey ||
+      prior.scene.scene === motion.scene.scene
+    ) {
       return null;
     }
 
@@ -61,14 +82,27 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
 
     // Rebase on the playing destination, not a chain of intermediate watch events.
     const intent = coalesceIntent(this.queued?.intent, motion.intent);
-    const plan = planMotion(this.active?.scene ?? prior.scene, motion.scene, intent, { enabled: true });
-    return { plan, intent, deadline: performance.now() + MAX_MOTION_MS, art: captureArt(world, plan, this.queued?.art) };
+    const plan = planMotion(this.active?.scene ?? prior.scene, motion.scene, intent, {
+      enabled: true,
+    });
+    return {
+      plan,
+      intent,
+      deadline: performance.now() + MAX_MOTION_MS,
+      art: captureArt(world, plan, this.queued?.art),
+    };
   }
 
   override componentDidUpdate(previous: FrameProps, _state: unknown, capture?: Capture | null) {
     const { motion } = this.props;
     const world = motion?.world.current;
-    if (motion === undefined || world === null || world === undefined || previous.motion?.fitKey !== motion.fitKey || capture?.plan.overLimit === true) {
+    if (
+      motion === undefined ||
+      world === null ||
+      world === undefined ||
+      previous.motion?.fitKey !== motion.fitKey ||
+      capture?.plan.overLimit === true
+    ) {
       this.stop();
       return;
     }
@@ -99,7 +133,10 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
     // Waiting for another sequence consumes this batch's budget. In particular a
     // queued pulse must not append a second 600 ms to an almost finished one.
     const wait = Math.max(0, this.active.end - performance.now());
-    const plan = planMotion(this.active.scene, motion.scene, intent, { enabled: true, budgetMs: deadline - performance.now() - wait });
+    const plan = planMotion(this.active.scene, motion.scene, intent, {
+      enabled: true,
+      budgetMs: deadline - performance.now() - wait,
+    });
     if (plan.mode !== 'instant') {
       const run = this.create(world, motion, plan, art, wait);
       if (run !== undefined) {
@@ -116,16 +153,38 @@ export class GraphMotionFrame extends Component<FrameProps, unknown, Capture | n
     return this.props.children;
   }
 
-  private create(world: HTMLElement, motion: GraphMotion, plan: MotionPlan, art: Art, wait: number): Run | undefined {
+  private create(
+    world: HTMLElement,
+    motion: GraphMotion,
+    plan: MotionPlan,
+    art: Art,
+    wait: number,
+  ): Run | undefined {
     const run = new GraphAnimations(wait);
-    return run.play(world, plan, art) ? { run, scene: motion.scene, end: performance.now() + wait + plan.duration, progress: motion.progress } : undefined;
+    return run.play(world, plan, art)
+      ? {
+          run,
+          scene: motion.scene,
+          end: performance.now() + wait + plan.duration,
+          progress: motion.progress,
+        }
+      : undefined;
   }
 
   private begin({ run, scene, end, progress }: Run) {
     progress?.setPlaying(true);
-    this.active = { run, scene, end, progress, timer: window.setTimeout(() => {
-      this.finish();
-    }, Math.max(0, end - performance.now())) };
+    this.active = {
+      run,
+      scene,
+      end,
+      progress,
+      timer: window.setTimeout(
+        () => {
+          this.finish();
+        },
+        Math.max(0, end - performance.now()),
+      ),
+    };
   }
 
   /** The sequence is over: the queued batch, whose animations are already running their delays, is the one that plays. */

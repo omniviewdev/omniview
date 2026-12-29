@@ -8,7 +8,15 @@
 
 import type { PageEnv } from './env';
 import type { Clock, Recorder } from './types';
-import { ATTR, EVENT, isPluginId, LOCAL, METRIC, type ErrorSource as RegistryErrorSource, type UiErrorType } from './registry';
+import {
+  ATTR,
+  EVENT,
+  isPluginId,
+  LOCAL,
+  METRIC,
+  type ErrorSource as RegistryErrorSource,
+  type UiErrorType,
+} from './registry';
 import { classifyBindingError } from './bindingTracer';
 import { parseComponentNames, parseStackFunctions, scrubMessage, stackFingerprint } from './scrub';
 import type { ContextManager } from './traceContext';
@@ -22,7 +30,11 @@ export type ErrorReport = {
   readonly source: ErrorSource;
   readonly surface: string;
   readonly pluginId?: string;
-  readonly local: { readonly message: string; readonly stack: string; readonly componentStack?: string };
+  readonly local: {
+    readonly message: string;
+    readonly stack: string;
+    readonly componentStack?: string;
+  };
 };
 
 export type ErrorReporterOptions = {
@@ -39,16 +51,26 @@ export type ErrorReporterOptions = {
 };
 
 export type ErrorReporter = {
-  report(thrown: unknown, source: ErrorSource, scope?: { pluginId?: string; componentStack?: string }): ErrorReport | undefined;
+  report(
+    thrown: unknown,
+    source: ErrorSource,
+    scope?: { pluginId?: string; componentStack?: string },
+  ): ErrorReport | undefined;
   stats(): { reported: number; deduped: number; rateLimited: number };
 };
 
-const CHUNK_RE = /dynamically imported module|Importing a module script failed|Loading (?:CSS )?chunk \d+ failed|error loading dynamically imported/i;
-const URL_IN_FRAME = /(?:\(|@|at\s)((?:https?|wails|file|omniview-plugin|blob):\/\/[^\s)]+?)(?::\d+){1,2}\)?\s*$/;
+const CHUNK_RE =
+  /dynamically imported module|Importing a module script failed|Loading (?:CSS )?chunk \d+ failed|error loading dynamically imported/i;
+const URL_IN_FRAME =
+  /(?:\(|@|at\s)((?:https?|wails|file|omniview-plugin|blob):\/\/[^\s)]+?)(?::\d+){1,2}\)?\s*$/;
 
 function readString(obj: unknown, key: string): string {
   try {
-    const v = obj && typeof obj === 'object' ? Object.getOwnPropertyDescriptor(obj, key)?.value ?? (obj as Record<string, unknown>)[key] : undefined;
+    const v =
+      obj && typeof obj === 'object'
+        ? (Object.getOwnPropertyDescriptor(obj, key)?.value ??
+          (obj as Record<string, unknown>)[key])
+        : undefined;
     return typeof v === 'string' ? v : '';
   } catch {
     return '';
@@ -56,23 +78,25 @@ function readString(obj: unknown, key: string): string {
 }
 
 /** Built-in error constructor names (and the DOMException names the page meets) → `omniview.ui.error.type`. Any other name is `custom`. */
-export const BUILTIN_ERROR_TYPES: Readonly<Record<string, UiErrorType>> = Object.freeze(Object.fromEntries<UiErrorType>([
-  ['Error', 'error'],
-  ['TypeError', 'type_error'],
-  ['RangeError', 'range_error'],
-  ['ReferenceError', 'reference_error'],
-  ['SyntaxError', 'syntax_error'],
-  ['URIError', 'uri_error'],
-  ['EvalError', 'eval_error'],
-  ['AggregateError', 'aggregate_error'],
-  ['AbortError', 'abort_error'],
-  ['NetworkError', 'network_error'],
-  ['QuotaExceededError', 'quota_exceeded_error'],
-  ['SecurityError', 'security_error'],
-  ['NotAllowedError', 'not_allowed_error'],
-  ['DataCloneError', 'data_clone_error'],
-  ['ChunkLoadError', 'chunk_load_error'],
-]));
+export const BUILTIN_ERROR_TYPES: Readonly<Record<string, UiErrorType>> = Object.freeze(
+  Object.fromEntries<UiErrorType>([
+    ['Error', 'error'],
+    ['TypeError', 'type_error'],
+    ['RangeError', 'range_error'],
+    ['ReferenceError', 'reference_error'],
+    ['SyntaxError', 'syntax_error'],
+    ['URIError', 'uri_error'],
+    ['EvalError', 'eval_error'],
+    ['AggregateError', 'aggregate_error'],
+    ['AbortError', 'abort_error'],
+    ['NetworkError', 'network_error'],
+    ['QuotaExceededError', 'quota_exceeded_error'],
+    ['SecurityError', 'security_error'],
+    ['NotAllowedError', 'not_allowed_error'],
+    ['DataCloneError', 'data_clone_error'],
+    ['ChunkLoadError', 'chunk_load_error'],
+  ]),
+);
 
 export function errorTypeOf(thrown: unknown): UiErrorType {
   if (thrown === null || typeof thrown !== 'object') {
@@ -95,8 +119,12 @@ export function errorTypeOf(thrown: unknown): UiErrorType {
     }
 
     // A native DOMException's constructor is `DOMException` whatever its `name` (AbortError, QuotaExceededError, …).
-    const ctorName = typeof ctor === 'function' ? (ctor as { name?: string }).name ?? '' : '';
-    const builtin = typeof ctor !== 'function' || ctor === Object || ctorName === 'DOMException' || Object.hasOwn(BUILTIN_ERROR_TYPES, ctorName);
+    const ctorName = typeof ctor === 'function' ? ((ctor as { name?: string }).name ?? '') : '';
+    const builtin =
+      typeof ctor !== 'function' ||
+      ctor === Object ||
+      ctorName === 'DOMException' ||
+      Object.hasOwn(BUILTIN_ERROR_TYPES, ctorName);
     return builtin ? BUILTIN_ERROR_TYPES[name] : 'custom';
   }
 
@@ -108,7 +136,10 @@ export function errorTypeOf(thrown: unknown): UiErrorType {
   return thrown instanceof Error || name ? 'custom' : 'non_error';
 }
 
-export function pluginFromStack(stack: string, resolve: ((url: string) => string | undefined) | undefined): string | undefined {
+export function pluginFromStack(
+  stack: string,
+  resolve: ((url: string) => string | undefined) | undefined,
+): string | undefined {
   if (!resolve || !stack) {
     return undefined;
   }
@@ -156,7 +187,11 @@ export function createErrorReporter(opts: ErrorReporterOptions): ErrorReporter {
         const pluginId = isPluginId(claimed) ? claimed : undefined;
         const surface = opts.getSurface();
 
-        const countAttrs: Record<string, string> = { [ATTR.UI_ERROR_TYPE]: errorType, [ATTR.ERROR_SOURCE]: source, [ATTR.UI_SURFACE]: surface };
+        const countAttrs: Record<string, string> = {
+          [ATTR.UI_ERROR_TYPE]: errorType,
+          [ATTR.ERROR_SOURCE]: source,
+          [ATTR.UI_SURFACE]: surface,
+        };
         if (pluginId) {
           countAttrs[ATTR.ATTRIBUTED_PLUGIN] = pluginId;
         }
@@ -180,7 +215,9 @@ export function createErrorReporter(opts: ErrorReporterOptions): ErrorReporter {
 
         if (++inWindow > maxPerMinute) {
           st.rateLimited++;
-          opts.recorder.count(METRIC.TELEMETRY_DROPPED, 1, { [ATTR.TELEMETRY_REASON]: 'error_rate_limited' });
+          opts.recorder.count(METRIC.TELEMETRY_DROPPED, 1, {
+            [ATTR.TELEMETRY_REASON]: 'error_rate_limited',
+          });
           return undefined; // not marked seen: no event went out, so a repeat once the window resets still reports
         }
 
@@ -191,17 +228,28 @@ export function createErrorReporter(opts: ErrorReporterOptions): ErrorReporter {
           source,
           surface,
           pluginId,
-          local: { message: rawMessage.slice(0, 2000), stack: rawStack.slice(0, 8000), componentStack: scope?.componentStack?.slice(0, 4000) },
+          local: {
+            message: rawMessage.slice(0, 2000),
+            stack: rawStack.slice(0, 8000),
+            componentStack: scope?.componentStack?.slice(0, 4000),
+          },
         };
         const active = opts.contexts?.active()?.ctx;
-        const local: Record<string, string> = { [LOCAL.ERROR_RAW_MESSAGE]: report.local.message, [LOCAL.ERROR_RAW_STACK]: report.local.stack };
+        const local: Record<string, string> = {
+          [LOCAL.ERROR_RAW_MESSAGE]: report.local.message,
+          [LOCAL.ERROR_RAW_STACK]: report.local.stack,
+        };
         if (report.local.componentStack) {
           local[LOCAL.ERROR_COMPONENT_STACK] = report.local.componentStack;
         }
 
         opts.recorder.event(
           EVENT.UI_ERROR,
-          { ...countAttrs, [ATTR.ERROR_FINGERPRINT]: fingerprint, [ATTR.ERROR_MESSAGE]: report.message },
+          {
+            ...countAttrs,
+            [ATTR.ERROR_FINGERPRINT]: fingerprint,
+            [ATTR.ERROR_MESSAGE]: report.message,
+          },
           local,
           active ? { traceId: active.traceId, spanId: active.spanId } : undefined,
         );
@@ -265,8 +313,14 @@ export type BoundaryScope = {
  * Framework-agnostic boundary hook: pass the result as React's `onError`/`componentDidCatch` (or PlacementBoundary's
  * `onError`). The host supplies `pluginId` from the placement it rendered, never the plugin.
  */
-export function boundaryReporter(reporter: ErrorReporter, scope: BoundaryScope = {}): (error: unknown, info?: { componentStack?: string | null }) => void {
+export function boundaryReporter(
+  reporter: ErrorReporter,
+  scope: BoundaryScope = {},
+): (error: unknown, info?: { componentStack?: string | null }) => void {
   return (error, info) => {
-    reporter.report(error, scope.source ?? 'boundary', { pluginId: scope.pluginId, componentStack: info?.componentStack ?? undefined });
+    reporter.report(error, scope.source ?? 'boundary', {
+      pluginId: scope.pluginId,
+      componentStack: info?.componentStack ?? undefined,
+    });
   };
 }

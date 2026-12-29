@@ -46,10 +46,23 @@ const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4' } as const;
 const LEAST_ROWS = 3;
 
 /** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+const drawn = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== '';
 
 /** A body of a fixed height: it scrolls what it holds beyond its rows, and is a Tab stop while it does. */
-function RowsBody({ id, title, rows, pad, children }: { readonly id: string | undefined; readonly title: string; readonly rows: number; readonly pad: boolean | undefined; readonly children: ReactNode }) {
+function RowsBody({
+  id,
+  title,
+  rows,
+  pad,
+  children,
+}: {
+  readonly id: string | undefined;
+  readonly title: string;
+  readonly rows: number;
+  readonly pad: boolean | undefined;
+  readonly children: ReactNode;
+}) {
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
@@ -57,14 +70,17 @@ function RowsBody({ id, title, rows, pad, children }: { readonly id: string | un
   useLayoutEffect(() => {
     const element = body.current!;
     const measure = () => {
-      setScrolls(element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth);
+      setScrolls(
+        element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth,
+      );
     };
 
     measure();
     // What comes wider than the card may leave the size of the content's own box as it was: what it holds is watched as it changes.
     const changes = new MutationObserver(measure);
     changes.observe(content.current!, { childList: true, subtree: true });
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     observer?.observe(element);
     observer?.observe(content.current!);
     return () => {
@@ -73,15 +89,36 @@ function RowsBody({ id, title, rows, pad, children }: { readonly id: string | un
     };
   }, [children, rows]);
   return (
-    <div ref={body} id={id} className={styles.body} data-ov-part="body" data-ov-rows="" data-ov-pad={pad === true ? 'true' : undefined} style={{ '--_rows': rows }}
-      role={scrolls ? 'region' : undefined} aria-label={scrolls ? title : undefined} data-ov-scroll-region={scrolls ? '' : undefined} tabIndex={scrolls ? 0 : undefined}>
+    <div
+      ref={body}
+      id={id}
+      className={styles.body}
+      data-ov-part="body"
+      data-ov-rows=""
+      data-ov-pad={pad === true ? 'true' : undefined}
+      style={{ '--_rows': rows }}
+      role={scrolls ? 'region' : undefined}
+      aria-label={scrolls ? title : undefined}
+      data-ov-scroll-region={scrolls ? '' : undefined}
+      tabIndex={scrolls ? 0 : undefined}
+    >
       <div ref={content}>{children}</div>
     </div>
   );
 }
 
 /** The chevron that opens and closes a body; `name` is what it says it opens. */
-function Toggle({ open, name, controls, onToggle }: { readonly open: boolean; readonly name: string; readonly controls: string | undefined; readonly onToggle: () => void }) {
+function Toggle({
+  open,
+  name,
+  controls,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly name: string;
+  readonly controls: string | undefined;
+  readonly onToggle: () => void;
+}) {
   return (
     <button
       type="button"
@@ -103,10 +140,29 @@ function Toggle({ open, name, controls, onToggle }: { readonly open: boolean; re
 }
 
 /** The body of a card or of a part: as high as what it holds, or `rows` high from the start. */
-function Body({ id, title, rows, pad, frame, children }: { readonly id: string | undefined; readonly title: string; readonly rows: number | undefined; readonly pad?: boolean | undefined; readonly frame: PanelFrame; readonly children: ReactNode }) {
+function Body({
+  id,
+  title,
+  rows,
+  pad,
+  frame,
+  children,
+}: {
+  readonly id: string | undefined;
+  readonly title: string;
+  readonly rows: number | undefined;
+  readonly pad?: boolean | undefined;
+  readonly frame: PanelFrame;
+  readonly children: ReactNode;
+}) {
   if (rows === undefined) {
     return (
-      <div id={id} className={styles.body} data-ov-part="body" data-ov-pad={pad === true ? 'true' : undefined}>
+      <div
+        id={id}
+        className={styles.body}
+        data-ov-part="body"
+        data-ov-pad={pad === true ? 'true' : undefined}
+      >
         {children}
       </div>
     );
@@ -131,7 +187,19 @@ function Body({ id, title, rows, pad, frame, children }: { readonly id: string |
  * @category Layout
  * @icon container
  */
-export function SectionCard({ title, level = 2, count, meta, actions, pad, collapse, mark, rows, children, ...rest }: SectionCardProps) {
+export function SectionCard({
+  title,
+  level = 2,
+  count,
+  meta,
+  actions,
+  pad,
+  collapse,
+  mark,
+  rows,
+  children,
+  ...rest
+}: SectionCardProps) {
   const Heading = HEADINGS[level];
   const { open, toggle, bodyId } = useExpanded(collapse ?? ALWAYS_OPEN);
   const hasBody = (rows !== undefined || drawn(children)) && open;
@@ -139,12 +207,23 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
   const whose = by === undefined ? '' : `, from ${by}`;
   const frame = useMemo(() => ({ title, by }), [title, by]);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card" data-ov-framed={rows === undefined ? undefined : ''}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="section-card"
+      data-ov-framed={rows === undefined ? undefined : ''}
+    >
       <div className={styles.lane} data-ov-part="lane">
         <Line as="div" gap={8} data-ov-part="group">
           {mark === undefined ? null : (
             <span className={styles.mark} data-ov-part="mark" aria-hidden="true">
-              <PluginIcon src={mark.image} fallback={mark.icon} brand={mark.brand} tone={mark.tone} size={16} />
+              <PluginIcon
+                src={mark.image}
+                fallback={mark.icon}
+                brand={mark.brand}
+                tone={mark.tone}
+                size={16}
+              />
             </span>
           )}
           <Heading className={styles.heading} data-ov-part="heading" data-ov-clip="">
@@ -156,17 +235,29 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
               {meta}
             </span>
           ) : null}
-
         </Line>
         {drawn(actions) || collapse !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
             {actions}
-            {collapse === undefined ? null : <Toggle open={open} name={`${title}${whose}`} controls={hasBody ? bodyId : undefined} onToggle={toggle} />}
+            {collapse === undefined ? null : (
+              <Toggle
+                open={open}
+                name={`${title}${whose}`}
+                controls={hasBody ? bodyId : undefined}
+                onToggle={toggle}
+              />
+            )}
           </div>
         ) : null}
       </div>
       {hasBody ? (
-        <Body id={collapse === undefined ? undefined : bodyId} title={title} rows={rows} pad={pad} frame={frame}>
+        <Body
+          id={collapse === undefined ? undefined : bodyId}
+          title={title}
+          rows={rows}
+          pad={pad}
+          frame={frame}
+        >
           {children}
         </Body>
       ) : null}
@@ -204,12 +295,24 @@ export function SectionPart({ title, by, actions, collapse, rows, children }: Se
         {drawn(actions) || collapse !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
             {actions}
-            {collapse === undefined ? null : <Toggle open={open} name={by === undefined ? title : `${title}, from ${by}`} controls={hasBody ? bodyId : undefined} onToggle={toggle} />}
+            {collapse === undefined ? null : (
+              <Toggle
+                open={open}
+                name={by === undefined ? title : `${title}, from ${by}`}
+                controls={hasBody ? bodyId : undefined}
+                onToggle={toggle}
+              />
+            )}
           </div>
         ) : null}
       </div>
       {hasBody ? (
-        <Body id={collapse === undefined ? undefined : bodyId} title={title} rows={rows} frame={frame}>
+        <Body
+          id={collapse === undefined ? undefined : bodyId}
+          title={title}
+          rows={rows}
+          frame={frame}
+        >
           {children}
         </Body>
       ) : null}

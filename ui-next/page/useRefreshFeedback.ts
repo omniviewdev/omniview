@@ -48,7 +48,13 @@ type Options = {
  * The words are the page's own and the plugin's go to the log. The list page and the detail page, and so an overview, draw this one hook, so they all say it. A read that is given up on and answers later changes nothing: what was said stays said.
  * An acknowledgement belongs to the scope that asked for it. A new confirmed scope retires it, but a provisional receipt gap does not.
  */
-export function useRefreshFeedback({ title, refresh, failed, scope, acknowledge = true }: Options): RefreshFeedback {
+export function useRefreshFeedback({
+  title,
+  refresh,
+  failed,
+  scope,
+  acknowledge = true,
+}: Options): RefreshFeedback {
   const [phase, setPhase] = useState<Phase>('idle');
   const [scopeInForce, setScopeInForce] = useState(scope);
   if (scope !== undefined && scope !== scopeInForce) {
@@ -70,12 +76,15 @@ export function useRefreshFeedback({ title, refresh, failed, scope, acknowledge 
     failedNow.current = failed;
   }, [failed]);
 
-  useLayoutEffect(() => () => {
-    run.current += 1;
-    asked.current = false;
-    clearTimeout(timer.current);
-    clearTimeout(limit.current);
-  }, [scopeInForce]);
+  useLayoutEffect(
+    () => () => {
+      run.current += 1;
+      asked.current = false;
+      clearTimeout(timer.current);
+      clearTimeout(limit.current);
+    },
+    [scopeInForce],
+  );
 
   const ask = () => {
     if (asked.current) {
@@ -100,7 +109,10 @@ export function useRefreshFeedback({ title, refresh, failed, scope, acknowledge 
 
     const didNotFinish = (said: string, detail?: unknown): void => {
       if (over()) {
-        console.error(`[page] the refresh of ${title} ${said}`, ...(detail === undefined ? [] : [detail]));
+        console.error(
+          `[page] the refresh of ${title} ${said}`,
+          ...(detail === undefined ? [] : [detail]),
+        );
         asked.current = false;
         setPhase('failed');
       }
@@ -140,33 +152,45 @@ export function useRefreshFeedback({ title, refresh, failed, scope, acknowledge 
 
   const operation: PageOperation | null =
     phase === 'running'
-      ? { title: `Refresh ${title}`, state: 'running', text: 'Refreshing…', progress: 'indeterminate' }
+      ? {
+          title: `Refresh ${title}`,
+          state: 'running',
+          text: 'Refreshing…',
+          progress: 'indeterminate',
+        }
       : phase === 'updated'
         ? acknowledge
           ? {
-            title: `Refresh ${title}`,
-            state: 'succeeded',
-            text: 'Updated',
-            onDismiss: () => {
-              setPhase('idle');
-            },
-          }
+              title: `Refresh ${title}`,
+              state: 'succeeded',
+              text: 'Updated',
+              onDismiss: () => {
+                setPhase('idle');
+              },
+            }
           : null
         : phase === 'failed'
           ? {
-            title: `Refresh ${title}`,
-            state: 'failed',
-            text: 'Refresh did not finish',
-            actions: [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: ask }],
-            onDismiss: () => {
-              setPhase('idle');
-            },
-          }
+              title: `Refresh ${title}`,
+              state: 'failed',
+              text: 'Refresh did not finish',
+              actions: [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: ask }],
+              onDismiss: () => {
+                setPhase('idle');
+              },
+            }
           : null;
 
   return {
     operation,
-    announcement: phase === 'running' ? `Refreshing ${title}` : phase === 'updated' ? `${title} refreshed` : phase === 'failed' ? `${title} did not refresh` : '',
+    announcement:
+      phase === 'running'
+        ? `Refreshing ${title}`
+        : phase === 'updated'
+          ? `${title} refreshed`
+          : phase === 'failed'
+            ? `${title} did not refresh`
+            : '',
     felt: phase === 'running',
     ask,
   };

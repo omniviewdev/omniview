@@ -18,9 +18,15 @@ import { createAdaptiveSortedRowModel } from './adaptiveSortedRowModel';
 
 type Item = { id: string; name: string; restarts: number };
 
-const adaptiveFeatures = tableFeatures({ rowSortingFeature, sortedRowModel: createAdaptiveSortedRowModel() });
+const adaptiveFeatures = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createAdaptiveSortedRowModel(),
+});
 const nativeFeatures = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() });
-const columns: Array<ColumnDef<typeof adaptiveFeatures, Item>> = [{ accessorKey: 'name', sortFn: sortFn_alphanumeric }, { accessorKey: 'restarts' }];
+const columns: Array<ColumnDef<typeof adaptiveFeatures, Item>> = [
+  { accessorKey: 'name', sortFn: sortFn_alphanumeric },
+  { accessorKey: 'restarts' },
+];
 const nativeColumns = columns as unknown as Array<ColumnDef<typeof nativeFeatures, Item>>;
 
 // A small deterministic generator (mulberry32), so the corpus and the patches are the same on every run.
@@ -35,12 +41,17 @@ function random(seed: number) {
 }
 
 const letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
-const word = (next: () => number, length: number) => Array.from({ length }, () => letters[Math.floor(next() * letters.length)]).join('');
+const word = (next: () => number, length: number) =>
+  Array.from({ length }, () => letters[Math.floor(next() * letters.length)]).join('');
 
 const SIZE = 5000;
 function corpus(): Item[] {
   const next = random(7);
-  return Array.from({ length: SIZE }, (_, index) => ({ id: `uid-${index}`, name: `workload-${word(next, 9)}-${word(next, 5)}`, restarts: 0 }));
+  return Array.from({ length: SIZE }, (_, index) => ({
+    id: `uid-${index}`,
+    name: `workload-${word(next, 9)}-${word(next, 5)}`,
+    restarts: 0,
+  }));
 }
 
 // The instrumented comparator: every call a sort makes while `measure` runs. Upstream and adaptive sorting both go through
@@ -105,8 +116,21 @@ function harness(kind: 'adaptive' | 'native', data: Item[]) {
     ({ rows }: { rows: Item[] }) => {
       const table =
         kind === 'adaptive'
-          ? useTable({ features: adaptiveFeatures, columns, data: rows, getRowId: (row) => row.id, meta: { dataTableImmutableRows: true }, initialState: { sorting } })
-          : useTable({ features: nativeFeatures, columns: nativeColumns, data: rows, getRowId: (row) => row.id, initialState: { sorting } });
+          ? useTable({
+              features: adaptiveFeatures,
+              columns,
+              data: rows,
+              getRowId: (row) => row.id,
+              meta: { dataTableImmutableRows: true },
+              initialState: { sorting },
+            })
+          : useTable({
+              features: nativeFeatures,
+              columns: nativeColumns,
+              data: rows,
+              getRowId: (row) => row.id,
+              initialState: { sorting },
+            });
       return table.getRowModel().rows;
     },
     { initialProps: { rows: data } },
@@ -114,7 +138,7 @@ function harness(kind: 'adaptive' | 'native', data: Item[]) {
   return {
     rows: () => view.result.current,
     update: (rows: Item[]) => {
-      view.rerender({ rows }); 
+      view.rerender({ rows });
     },
     ids: () => view.result.current.map((row) => row.id),
   };
@@ -131,10 +155,10 @@ describe('comparator calls of sparse immutable patches (MNR-T7)', () => {
       const patched = patch(data);
       data = patched;
       adaptiveCalls += comparisons(() => {
-        adaptive.update(patched); 
+        adaptive.update(patched);
       });
       nativeCalls += comparisons(() => {
-        native.update(patched); 
+        native.update(patched);
       });
       expect(adaptive.ids()).toEqual(native.ids());
     }
@@ -158,7 +182,7 @@ describe('comparator calls of sparse immutable patches (MNR-T7)', () => {
       const patched = patch(data);
       data = patched;
       calls += comparisons(() => {
-        adaptive.update(patched); 
+        adaptive.update(patched);
       });
     }
 

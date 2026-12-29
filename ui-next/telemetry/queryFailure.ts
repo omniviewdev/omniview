@@ -59,9 +59,17 @@ export function queryCategory(key: readonly unknown[] | undefined): QueryCategor
   return 'other';
 }
 
-export function recordQueryFailure(recorder: Recorder, error: unknown, key: readonly unknown[] | undefined, classify: (error: unknown) => Classified = classifyBindingError): void {
+export function recordQueryFailure(
+  recorder: Recorder,
+  error: unknown,
+  key: readonly unknown[] | undefined,
+  classify: (error: unknown) => Classified = classifyBindingError,
+): void {
   try {
-    recorder.count(METRIC.QUERY_FAILURE, 1, { [ATTR.ERROR_TYPE]: classify(error).errorType, [ATTR.QUERY_CATEGORY]: queryCategory(key) });
+    recorder.count(METRIC.QUERY_FAILURE, 1, {
+      [ATTR.ERROR_TYPE]: classify(error).errorType,
+      [ATTR.QUERY_CATEGORY]: queryCategory(key),
+    });
   } catch {
     /* telemetry must not turn one failure into two */
   }

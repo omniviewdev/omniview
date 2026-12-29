@@ -42,7 +42,8 @@ export type PathTreeProps = {
 const NO_COLUMNS: readonly PathTreeColumn[] = [];
 
 /** A slot that holds something to draw: not `undefined`, `null`, `false` or an empty string (what `condition && <Mark />` leaves behind). */
-const drawn = (slot: ReactNode) => slot !== undefined && slot !== null && slot !== false && slot !== '';
+const drawn = (slot: ReactNode) =>
+  slot !== undefined && slot !== null && slot !== false && slot !== '';
 
 /** What the lines share: the columns, the base of the ids, and which lines are open. */
 type Shared = {
@@ -56,7 +57,8 @@ type LinesProps = { readonly node: TreeNode; readonly depth: number; readonly sh
 
 /** The lines of one path: one for each row that names it, or one for the directory when none does; what is under the path hangs from the last of them. */
 function Lines({ node, depth, shared }: LinesProps) {
-  const rows: ReadonlyArray<PathTreeRow | undefined> = node.rows.length === 0 ? [undefined] : node.rows;
+  const rows: ReadonlyArray<PathTreeRow | undefined> =
+    node.rows.length === 0 ? [undefined] : node.rows;
   return rows.map((row, index) => {
     // A line is told apart by its path, and by its place among the lines of that path when there are several.
     const key = index === 0 ? node.path : `${node.path}\u0000${String(index)}`;
@@ -65,9 +67,19 @@ function Lines({ node, depth, shared }: LinesProps) {
     const hasDetails = row !== undefined && drawn(row.details);
     // A line that has details is closed to begin with, and one that only has lines under it is open.
     const open = (hasChildren || hasDetails) && shared.isOpen(key, hasDetails);
-    const controls = [open && hasDetails ? `${id}-details` : undefined, open && hasChildren ? `${id}-group` : undefined].filter((entry) => entry !== undefined).join(' ');
+    const controls = [
+      open && hasDetails ? `${id}-details` : undefined,
+      open && hasChildren ? `${id}-group` : undefined,
+    ]
+      .filter((entry) => entry !== undefined)
+      .join(' ');
     // The tip of the name: the whole path when the name is only its end or the row says something more; none when the name is the whole path.
-    const words = row?.tip === undefined || row.tip.trim() === '' ? (node.name === node.path ? undefined : node.path) : `${node.path}\n${row.tip}`;
+    const words =
+      row?.tip === undefined || row.tip.trim() === ''
+        ? node.name === node.path
+          ? undefined
+          : node.path
+        : `${node.path}\n${row.tip}`;
     const name = (
       <span className={styles.label} data-ov-part="label">
         <Icon name={row?.icon ?? (hasChildren ? 'folder' : 'file-text')} size={12} />
@@ -76,7 +88,11 @@ function Lines({ node, depth, shared }: LinesProps) {
     );
     return (
       <li key={index} className={styles.item} data-ov-part="item" style={{ '--_depth': depth }}>
-        <div className={styles.row} data-ov-part="row" data-ov-structural={row === undefined ? 'true' : undefined}>
+        <div
+          className={styles.row}
+          data-ov-part="row"
+          data-ov-structural={row === undefined ? 'true' : undefined}
+        >
           <div className={styles.name} data-ov-part="name">
             <span className={styles.indent} data-ov-part="indent" aria-hidden="true" />
             {hasChildren || hasDetails ? (
@@ -110,14 +126,29 @@ function Lines({ node, depth, shared }: LinesProps) {
           {shared.columns.map((column, at) => {
             const cell = row?.cells?.[column.id];
             return row !== undefined && drawn(cell) ? (
-              <div key={column.id} className={styles.cell} data-ov-part="cell" data-ov-column={column.id} data-ov-align={column.align === 'end' ? 'end' : undefined} role="group" aria-label={column.label} style={{ '--_at': at + 2 }}>
+              <div
+                key={column.id}
+                className={styles.cell}
+                data-ov-part="cell"
+                data-ov-column={column.id}
+                data-ov-align={column.align === 'end' ? 'end' : undefined}
+                role="group"
+                aria-label={column.label}
+                style={{ '--_at': at + 2 }}
+              >
                 {cell}
               </div>
             ) : null;
           })}
         </div>
         {open && hasDetails ? (
-          <div id={`${id}-details`} className={styles.details} role="group" aria-labelledby={`${id}-toggle`} data-ov-part="details">
+          <div
+            id={`${id}-details`}
+            className={styles.details}
+            role="group"
+            aria-labelledby={`${id}-toggle`}
+            data-ov-part="details"
+          >
             {row.details}
           </div>
         ) : null}
@@ -143,7 +174,12 @@ function Lines({ node, depth, shared }: LinesProps) {
  * @category Tables & lists
  * @icon folder-tree
  */
-export function PathTree({ label, columns = NO_COLUMNS, rows, ...rest }: PathTreeProps): ReactElement | null {
+export function PathTree({
+  label,
+  columns = NO_COLUMNS,
+  rows,
+  ...rest
+}: PathTreeProps): ReactElement | null {
   const base = useId();
   // The lines that were opened or closed by hand, by their keys: the rest are as they begin.
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -163,11 +199,26 @@ export function PathTree({ label, columns = NO_COLUMNS, rows, ...rest }: PathTre
   const facts = columns.length === 0 ? undefined : columns.length > 2 ? 'many' : 'few';
   return (
     <div className={styles.frame}>
-      <ul {...dataAttributes(rest)} className={styles.root} role="list" aria-label={label} data-ov-part="path-tree" data-ov-facts={facts} style={{ '--_columns': columns.length }}>
+      <ul
+        {...dataAttributes(rest)}
+        className={styles.root}
+        role="list"
+        aria-label={label}
+        data-ov-part="path-tree"
+        data-ov-facts={facts}
+        style={{ '--_columns': columns.length }}
+      >
         {facts === undefined ? null : (
           <li className={styles.head} aria-hidden="true" data-ov-part="head">
             {columns.map((column, at) => (
-              <span key={column.id} className={styles.headCell} data-ov-part="head-cell" data-ov-label={column.label} data-ov-align={column.align === 'end' ? 'end' : undefined} style={{ '--_at': at + 2 }} />
+              <span
+                key={column.id}
+                className={styles.headCell}
+                data-ov-part="head-cell"
+                data-ov-label={column.label}
+                data-ov-align={column.align === 'end' ? 'end' : undefined}
+                style={{ '--_at': at + 2 }}
+              />
             ))}
           </li>
         )}

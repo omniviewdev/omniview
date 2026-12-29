@@ -17,7 +17,12 @@ const TERMINAL: ToolInput = { id: 'terminal', label: 'Terminal', icon: 'terminal
 const LOGS: ToolInput = { id: 'logs', label: 'Logs', icon: 'file-text', order: 20 };
 
 /** A session that runs: its tab's name is its title and nothing else (a steady state has no word). */
-const running = (title: string, extra: Partial<StaticSession> = {}): StaticSession => ({ tool: 'terminal', title, state: 'running', ...extra });
+const running = (title: string, extra: Partial<StaticSession> = {}): StaticSession => ({
+  tool: 'terminal',
+  title,
+  state: 'running',
+  ...extra,
+});
 
 /** The shell with a panel, and the model behind it. */
 function mount(options: StaticPanelOptions = {}) {
@@ -76,19 +81,33 @@ describe('a shell with no panel', () => {
 it.each([false, true])('opens a page preview with the panel enabled: %s', (panelEnabled) => {
   function Page() {
     const preview = useHoverCard({ label: 'About the source', content: <p>Reading from east</p> });
-    return <button type="button" {...preview}>Source</button>;
+    return (
+      <button type="button" {...preview}>
+        Source
+      </button>
+    );
   }
 
   vi.useFakeTimers();
   try {
     installPopover();
-    const panel = panelEnabled ? staticPanel({ tools: [TERMINAL], sessions: [running('Shell')] }) : undefined;
-    render(<StaticShell registration={registration} panel={panel}><Page /></StaticShell>);
+    const panel = panelEnabled
+      ? staticPanel({ tools: [TERMINAL], sessions: [running('Shell')] })
+      : undefined;
+    render(
+      <StaticShell registration={registration} panel={panel}>
+        <Page />
+      </StaticShell>,
+    );
     fireEvent.pointerOver(screen.getByRole('button', { name: 'Source' }), { pointerType: 'mouse' });
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    expect(within(screen.getByRole('dialog', { name: 'About the source' })).getByText('Reading from east')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog', { name: 'About the source' })).getByText(
+        'Reading from east',
+      ),
+    ).toBeInTheDocument();
   } finally {
     teardown();
   }
@@ -105,7 +124,10 @@ it('maximizes from hidden and restores the chosen height without replacing the p
   expect(screen.queryByRole('separator', { name: 'Resize panel' })).toBeNull();
   await user.click(maximize);
   expect(region()).toBe(original);
-  expect(screen.getByRole('separator', { name: 'Resize panel' })).toHaveAttribute('aria-valuenow', '310');
+  expect(screen.getByRole('separator', { name: 'Resize panel' })).toHaveAttribute(
+    'aria-valuenow',
+    '310',
+  );
 });
 
 describe('the toggle and the focus (ch16 S105, S116)', () => {
@@ -158,7 +180,7 @@ describe('the toggle and the focus (ch16 S105, S116)', () => {
     });
   });
 
-  it('hands it to the page too when a drag released below the threshold hides the panel, which is the splitter\'s own way of hiding it', async () => {
+  it("hands it to the page too when a drag released below the threshold hides the panel, which is the splitter's own way of hiding it", async () => {
     const { store } = mount({ open: true });
     const separator = screen.getByRole('separator', { name: 'Resize panel' });
     focused(separator);
@@ -204,7 +226,7 @@ describe('the session strip', () => {
   });
 
   // Closing the last session leaves the strip with no neighbour to take the focus; the tab that had it is gone, and the focus would fall to the document (CodeRabbit, SessionTabs.tsx:123).
-  it('hands the focus to the tool\'s own tab when Delete closes the last session', async () => {
+  it("hands the focus to the tool's own tab when Delete closes the last session", async () => {
     const { user, store } = mount({ open: true, sessions: [running('zsh')] });
     focused(tab('zsh'));
     await user.keyboard('{Delete}');
@@ -231,10 +253,13 @@ describe('the session strip', () => {
     popoverRule.textContent = '[data-ov-menu-popup][popover] { display: block !important; }';
     document.head.append(popoverRule);
     try {
-      const tabs = staticTabs([
-        { title: 'Home', icon: 'box', path: ['Home'] },
-        { title: 'Current page', icon: 'box', path: ['Current page'] },
-      ], 1);
+      const tabs = staticTabs(
+        [
+          { title: 'Home', icon: 'box', path: ['Home'] },
+          { title: 'Current page', icon: 'box', path: ['Current page'] },
+        ],
+        1,
+      );
       const active = tabs.getSnapshot().active;
       const panel = staticPanel({
         tools: [LOGS],
@@ -251,7 +276,9 @@ describe('the session strip', () => {
           />
         ),
       });
-      render(<StaticShell registration={registration} panel={panel} tabs={tabs} />, { wrapper: MenuHost });
+      render(<StaticShell registration={registration} panel={panel} tabs={tabs} />, {
+        wrapper: MenuHost,
+      });
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }), { detail: 0 });
       const item = screen.getByRole('menuitem', { name: 'Pause log updates' });
       expect(region()).toContainElement(item);
@@ -260,7 +287,10 @@ describe('the session strip', () => {
       fireEvent.keyDown(item, { key: 'w', code: 'KeyW', metaKey: true });
       expect(Object.keys(panel.store.getSnapshot().sessions)).toEqual([]);
       expect(tabs.getSnapshot().active).toBe(active);
-      expect(screen.getByRole('tab', { name: 'Current page' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Current page' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
       await waitFor(() => {
         expect(tab('Logs')).toHaveFocus();
       });
@@ -286,26 +316,49 @@ const words = (text: string): string[] =>
 const holdsDrawnText = (name: string, drawn: string): boolean => {
   const have = words(name);
   const want = words(drawn);
-  return want.length === 0 || have.some((_, at) => want.every((word, offset) => have[at + offset] === word));
+  return (
+    want.length === 0 ||
+    have.some((_, at) => want.every((word, offset) => have[at + offset] === word))
+  );
 };
 
 describe('what a session tab draws, and is named by (SCT1, TI1, WCAG 2.5.3)', () => {
-  const session = (title: string, scope: string, extra: Partial<StaticSession> = {}): StaticSession => ({ tool: 'terminal', title, scope, state: 'running', ...extra });
-  const tabs = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"] [role="tab"]')];
-  const scopes = (): string[] => [...document.querySelectorAll('[data-shell-part="sessionScope"]')].map((one) => one.textContent ?? '');
+  const session = (
+    title: string,
+    scope: string,
+    extra: Partial<StaticSession> = {},
+  ): StaticSession => ({ tool: 'terminal', title, scope, state: 'running', ...extra });
+  const tabs = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"] [role="tab"]'),
+  ];
+  const scopes = (): string[] =>
+    [...document.querySelectorAll('[data-shell-part="sessionScope"]')].map(
+      (one) => one.textContent ?? '',
+    );
 
   it('draws no scope on a session that has no twin: its tab is its title, and its name is its title', () => {
     mount({ open: true, sessions: [session('orders-api/app', 'north-yard')] });
     expect(scopes()).toEqual([]);
-    expect(tabs().map((one) => [one.textContent, one.getAttribute('aria-label')])).toEqual([['orders-api/app', 'orders-api/app']]);
+    expect(tabs().map((one) => [one.textContent, one.getAttribute('aria-label')])).toEqual([
+      ['orders-api/app', 'orders-api/app'],
+    ]);
   });
 
   it('draws the scope of each of two sessions that share a title and not a scope, after the name, and names each by the words it draws', () => {
-    mount({ open: true, sessions: [session('orders-api/app', 'north-yard'), session('orders-api/app', 'south-yard')] });
+    mount({
+      open: true,
+      sessions: [session('orders-api/app', 'north-yard'), session('orders-api/app', 'south-yard')],
+    });
     expect(scopes()).toEqual(['north-yard', 'south-yard']);
-    expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual(['orders-api/app · north-yard', 'orders-api/app · south-yard']);
+    expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual([
+      'orders-api/app · north-yard',
+      'orders-api/app · south-yard',
+    ]);
     // The DOM keeps the name and the scope apart with a space the layout does not draw, so the words a tab draws are the words its name says.
-    expect(tabs().map((one) => one.textContent)).toEqual(['orders-api/app north-yard', 'orders-api/app south-yard']);
+    expect(tabs().map((one) => one.textContent)).toEqual([
+      'orders-api/app north-yard',
+      'orders-api/app south-yard',
+    ]);
   });
 
   it('draws an ordinal, and no scope, on the second of two sessions of one title and one scope', () => {
@@ -318,10 +371,15 @@ describe('what a session tab draws, and is named by (SCT1, TI1, WCAG 2.5.3)', ()
   });
 
   it('takes the scope off the tab that is left when its twin closes', async () => {
-    const { user, store } = mount({ open: true, sessions: [session('orders-api/app', 'north-yard'), session('orders-api/app', 'south-yard')] });
+    const { user, store } = mount({
+      open: true,
+      sessions: [session('orders-api/app', 'north-yard'), session('orders-api/app', 'south-yard')],
+    });
     focused(tab('orders-api/app · south-yard'));
     await user.keyboard('{Delete}');
-    expect(Object.values(store.getSnapshot().sessions).map((one) => one.scope)).toEqual(['north-yard']);
+    expect(Object.values(store.getSnapshot().sessions).map((one) => one.scope)).toEqual([
+      'north-yard',
+    ]);
     expect(scopes()).toEqual([]);
     expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual(['orders-api/app']);
   });
@@ -340,27 +398,52 @@ describe('what a session tab draws, and is named by (SCT1, TI1, WCAG 2.5.3)', ()
     expect(tabs()).toHaveLength(5);
     for (const one of tabs()) {
       const name = one.getAttribute('aria-label') ?? '';
-      expect(holdsDrawnText(name, one.textContent ?? ''), `the tab draws ${JSON.stringify(one.textContent)} and is named ${JSON.stringify(name)}`).toBe(true);
+      expect(
+        holdsDrawnText(name, one.textContent ?? ''),
+        `the tab draws ${JSON.stringify(one.textContent)} and is named ${JSON.stringify(name)}`,
+      ).toBe(true);
     }
   });
 
   it('has a name of its own for every tab: two tabs are never named alike, and white space that the accessible name collapses does not tell two tabs apart (CodeRabbit, #609)', () => {
-    const sessions = [session('a', 'x'), session('a', 'x'), session('a', 'y'), session('a (2)', 'x'), session('b', 'x'), session('build  job', 'x'), session('build job', 'x')];
+    const sessions = [
+      session('a', 'x'),
+      session('a', 'x'),
+      session('a', 'y'),
+      session('a (2)', 'x'),
+      session('b', 'x'),
+      session('build  job', 'x'),
+      session('build job', 'x'),
+    ];
     mount({ open: true, sessions });
     expect(tabs(), 'every session has its tab').toHaveLength(sessions.length);
-    const names = tabs().map((one) => (one.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim());
+    const names = tabs().map((one) =>
+      (one.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim(),
+    );
     expect(new Set(names).size).toBe(names.length);
   });
 
   // CodeRabbit (selectors.ts, #609): a tab is heard as its words AND its state, so an ended `task` and a running `task, ended` were named alike though their titles differ (and the scopes, which told them apart, are not drawn).
   it('names an ended session and a running one whose title reads like it apart (`task` ended, then `task, ended`): the state stays in each name', () => {
-    mount({ open: true, sessions: [session('task', 'north', { state: 'ended' }), session('task, ended', 'south')] });
-    expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual(['task, ended', 'task, ended (2)']);
+    mount({
+      open: true,
+      sessions: [session('task', 'north', { state: 'ended' }), session('task, ended', 'south')],
+    });
+    expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual([
+      'task, ended',
+      'task, ended (2)',
+    ]);
   });
 
   it('does the same the other way round (`task, ended`, then `task` ended): the later tab is the one that is numbered, before its state', () => {
-    mount({ open: true, sessions: [session('task, ended', 'south'), session('task', 'north', { state: 'ended' })] });
-    expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual(['task, ended', 'task (2), ended']);
+    mount({
+      open: true,
+      sessions: [session('task, ended', 'south'), session('task', 'north', { state: 'ended' })],
+    });
+    expect(tabs().map((one) => one.getAttribute('aria-label'))).toEqual([
+      'task, ended',
+      'task (2), ended',
+    ]);
   });
 });
 
@@ -369,7 +452,9 @@ describe('the empty state of a tool', () => {
     mount({ open: true, tools: [] });
     const status = within(screen.getByRole('tabpanel', { name: 'Panel' })).getByRole('status');
     expect(within(status).getByText('No tools')).toBeInTheDocument();
-    expect(within(status).getByText('Tools appear here when a plugin brings one.')).toBeInTheDocument();
+    expect(
+      within(status).getByText('Tools appear here when a plugin brings one.'),
+    ).toBeInTheDocument();
     expect(within(status).queryByRole('button')).toBeNull();
   });
 
@@ -377,7 +462,9 @@ describe('the empty state of a tool', () => {
     const { user } = mount({ open: true });
     const status = within(screen.getByRole('tabpanel', { name: 'Terminal' })).getByRole('status');
     expect(within(status).getByText('No sessions')).toBeInTheDocument();
-    expect(within(status).getByText('A session of this tool appears here when you start one.')).toBeInTheDocument();
+    expect(
+      within(status).getByText('A session of this tool appears here when you start one.'),
+    ).toBeInTheDocument();
     await user.click(within(status).getByRole('button', { name: 'New shell' }));
     expect(screen.getAllByRole('tab', { name: 'zsh' })).toHaveLength(1);
     expect(status).not.toBeInTheDocument();
@@ -386,7 +473,13 @@ describe('the empty state of a tool', () => {
   // Owner decision A20: sessions of the Logs tool start from a resource, never from the panel. Its owner words the empty state itself, says how a session arrives, and has no way to start one:
   // no button in the body and no `+` in the strip.
   it('says the words its owner gave it, and has no button and no `+` when the owner offers no way to start a session', async () => {
-    const { user } = mount({ open: true, emptyOf: (tool) => (tool === 'logs' ? { title: 'No log sessions', hint: 'Open logs from a resource to follow them here.' } : undefined) });
+    const { user } = mount({
+      open: true,
+      emptyOf: (tool) =>
+        tool === 'logs'
+          ? { title: 'No log sessions', hint: 'Open logs from a resource to follow them here.' }
+          : undefined,
+    });
     await user.click(tab('Logs'));
     const deck = within(screen.getByRole('tabpanel', { name: 'Logs' }));
     const status = within(deck.getByRole('status'));
@@ -398,7 +491,10 @@ describe('the empty state of a tool', () => {
   });
 
   it('keeps the generic words for a tool whose owner says nothing', async () => {
-    const { user } = mount({ open: true, emptyOf: (tool) => (tool === 'logs' ? { title: 'No log sessions', hint: 'x' } : undefined) });
+    const { user } = mount({
+      open: true,
+      emptyOf: (tool) => (tool === 'logs' ? { title: 'No log sessions', hint: 'x' } : undefined),
+    });
     await user.click(tab('Terminal'));
     expect(screen.getByText('No sessions')).toBeInTheDocument();
   });
@@ -407,7 +503,10 @@ describe('the empty state of a tool', () => {
 describe('ids that name nothing but themselves (CodeRabbit, words.ts:18)', () => {
   // `:b` and the Greek capital upsilon with a diaeresis both used to become `_3ab`: two sessions with different ids, one id in the DOM, and the tabs and the bodies pointing at each other.
   it('keep two sessions whose ids once collided apart: their tabs, their bodies and what points at them', () => {
-    const { store } = mount({ open: true, sessions: [running('first', { id: ':b' }), running('second', { id: '\u03AB' })] });
+    const { store } = mount({
+      open: true,
+      sessions: [running('first', { id: ':b' }), running('second', { id: '\u03AB' })],
+    });
     act(() => {
       store.activateSession('\u03AB');
     });
@@ -448,7 +547,10 @@ describe('the window the panel is drawn in (the mock re-clamps on load and on re
   });
 
   it('brings a size it was loaded with within the window it is drawn in', () => {
-    const restored = restorePanel({ version: 1, open: false, height: 5000, tool: null, active: {}, sessions: [] }, { now: 1 });
+    const restored = restorePanel(
+      { version: 1, open: false, height: 5000, tool: null, active: {}, sessions: [] },
+      { now: 1 },
+    );
     if (!restored.ok) {
       throw new Error('the document is readable');
     }

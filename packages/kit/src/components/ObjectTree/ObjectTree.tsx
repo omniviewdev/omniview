@@ -1,4 +1,17 @@
-import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type UIEvent } from 'react';
+import {
+  memo,
+  useDeferredValue,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactElement,
+  type UIEvent,
+} from 'react';
 import { press, stopOf, toggled, typeahead } from '../../tree';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
@@ -44,7 +57,14 @@ import {
 import styles from './ObjectTree.module.css';
 
 export { concealedValue } from './model';
-export type { ConcealedValue, ObjectCopy, ObjectField, ObjectKind, ObjectPath, ObjectTreeBudgets } from './model';
+export type {
+  ConcealedValue,
+  ObjectCopy,
+  ObjectField,
+  ObjectKind,
+  ObjectPath,
+  ObjectTreeBudgets,
+} from './model';
 
 export type ObjectTreeProps = {
   /** What the object is ("Container settings"): the tree's name to a reader, and the name of a top-level array that is drawn as a table. */
@@ -105,7 +125,8 @@ type RowProps = {
 };
 
 /** What a cell or a value shows: a leaf's line, a group's count. */
-const shownText = (entry: ObjectEntry): string => (isGroup(entry) ? summaryText(entry) : leafLine(entry).line);
+const shownText = (entry: ObjectEntry): string =>
+  isGroup(entry) ? summaryText(entry) : leafLine(entry).line;
 
 /** What a screen reader says of a row: the name, then what the row shows of the value, then each fact it has about the field. */
 function nameOf(entry: ObjectEntry, view: View, expanded: boolean, shown: boolean): string {
@@ -114,20 +135,35 @@ function nameOf(entry: ObjectEntry, view: View, expanded: boolean, shown: boolea
   let words: string;
   if (cells !== undefined && entry.parent !== undefined) {
     const columns = columnsOf(view, entry.parent) ?? [];
-    words = cells.flatMap((cell, index) => (cell === undefined ? [] : [`${columns[index] ?? ''}: ${shownText(cell)}`])).join(', ');
+    words = cells
+      .flatMap((cell, index) =>
+        cell === undefined ? [] : [`${columns[index] ?? ''}: ${shownText(cell)}`],
+      )
+      .join(', ');
   } else {
     const columns = expanded ? columnsOf(view, entry) : undefined;
-    words = entry.kind === 'concealed' ? (shown ? 'shown' : 'hidden') : columns === undefined ? shownText(entry) : `${summaryText(entry)}, columns ${columns.join(', ')}`;
+    words =
+      entry.kind === 'concealed'
+        ? shown
+          ? 'shown'
+          : 'hidden'
+        : columns === undefined
+          ? shownText(entry)
+          : `${summaryText(entry)}, columns ${columns.join(', ')}`;
   }
 
   const facts = [
     field?.required === true ? 'required' : undefined,
     typeText(field),
     field?.readOnly === true ? 'read-only' : undefined,
-    view.describe !== undefined && field === undefined && entry.kind !== 'more' ? 'not in the schema' : undefined,
+    view.describe !== undefined && field === undefined && entry.kind !== 'more'
+      ? 'not in the schema'
+      : undefined,
     field?.description === undefined ? undefined : clipText(field.description, 300),
   ];
-  return [labelOf(view, entry), words, ...facts].filter((part) => part !== undefined && part !== '').join(', ');
+  return [labelOf(view, entry), words, ...facts]
+    .filter((part) => part !== undefined && part !== '')
+    .join(', ');
 }
 
 /** The tip of a cell: its field's type and what the model says of it, or that the model does not describe it. */
@@ -142,9 +178,21 @@ function cellTip(view: View, cell: ObjectEntry): string | undefined {
 }
 
 /** The value of a row, in the part of the row that lines up from row to row. */
-type ValueAreaProps = { readonly entry: ObjectEntry; readonly view: View; readonly expanded: boolean; readonly matcher: Matcher | undefined; readonly onShownChange: (shown: boolean) => void };
+type ValueAreaProps = {
+  readonly entry: ObjectEntry;
+  readonly view: View;
+  readonly expanded: boolean;
+  readonly matcher: Matcher | undefined;
+  readonly onShownChange: (shown: boolean) => void;
+};
 
-function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaProps): ReactElement {
+function ValueArea({
+  entry,
+  view,
+  expanded,
+  matcher,
+  onShownChange,
+}: ValueAreaProps): ReactElement {
   const cells = cellsOf(view, entry);
   if (cells !== undefined) {
     return (
@@ -159,13 +207,20 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
               data-ov-part="cell"
               data-ov-entry={cell.id}
               data-ov-kind={cell.kind}
-              data-ov-undescribed={view.describe !== undefined && fieldOf(view, cell) === undefined ? '' : undefined}
+              data-ov-undescribed={
+                view.describe !== undefined && fieldOf(view, cell) === undefined ? '' : undefined
+              }
               {...dataAttributes(tip(cellTip(view, cell)))}
             >
               {cell.secret === undefined ? (
                 <Highlight text={shownText(cell)} matcher={matcher} />
               ) : (
-                <SensitiveValue label={labelOf(view, cell)} reveal={cell.secret.reveal} resetKey={cell.secret.resetKey} mono />
+                <SensitiveValue
+                  label={labelOf(view, cell)}
+                  reveal={cell.secret.reveal}
+                  resetKey={cell.secret.resetKey}
+                  mono
+                />
               )}
             </span>
           ),
@@ -177,7 +232,12 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
   const columns = expanded ? columnsOf(view, entry) : undefined;
   if (columns !== undefined) {
     return (
-      <span className={styles.cells} data-ov-part="columns" aria-hidden="true" style={{ '--_columns': columns.length }}>
+      <span
+        className={styles.cells}
+        data-ov-part="columns"
+        aria-hidden="true"
+        style={{ '--_columns': columns.length }}
+      >
         {columns.map((column) => (
           <span key={column} className={styles.column} data-ov-part="column">
             <Highlight text={lineText(column)} matcher={matcher} />
@@ -191,7 +251,13 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
   if (secret !== undefined) {
     return (
       <span className={styles.secret} data-ov-part="value" data-ov-kind={entry.kind}>
-        <SensitiveValue label={labelOf(view, entry)} reveal={secret.reveal} resetKey={secret.resetKey} onShownChange={onShownChange} mono />
+        <SensitiveValue
+          label={labelOf(view, entry)}
+          reveal={secret.reveal}
+          resetKey={secret.resetKey}
+          onShownChange={onShownChange}
+          mono
+        />
       </span>
     );
   }
@@ -199,7 +265,12 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
   if (!isGroup(entry)) {
     const { line, cut } = leafLine(entry);
     return (
-      <span className={styles.value} data-ov-part="value" data-ov-kind={entry.kind} {...dataAttributes(tip(cut ? lineText(entry.text, 600) : undefined))}>
+      <span
+        className={styles.value}
+        data-ov-part="value"
+        data-ov-kind={entry.kind}
+        {...dataAttributes(tip(cut ? lineText(entry.text, 600) : undefined))}
+      >
         <Highlight text={line} matcher={matcher} />
       </span>
     );
@@ -217,7 +288,19 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
  * so it draws again only when it gains or loses the Tab stop, opens or closes, or is given other data: opening a group draws that group's row and the rows that appear under it.
  * The row that holds the Tab stop stays in the document when it is scrolled out of the window, set at its own place, so that the focus stays in the tree.
  */
-const Row = memo(function Row({ entry, view, level, expandable, expanded, setSize, position, stop, matcher, menu, outside }: RowProps): ReactElement {
+const Row = memo(function Row({
+  entry,
+  view,
+  level,
+  expandable,
+  expanded,
+  setSize,
+  position,
+  stop,
+  matcher,
+  menu,
+  outside,
+}: RowProps): ReactElement {
   const field = fieldOf(view, entry);
   const type = typeText(field);
   const note = tipText(field);
@@ -244,7 +327,12 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
       <span className={styles.disclosure} data-ov-part="disclosure" aria-hidden="true">
         {expandable ? <Icon name="chevron-right" size={12} /> : null}
       </span>
-      <span className={styles.key} data-ov-part="key" data-ov-clip="" {...dataAttributes(tip(note))}>
+      <span
+        className={styles.key}
+        data-ov-part="key"
+        data-ov-clip=""
+        {...dataAttributes(tip(note))}
+      >
         <Highlight text={labelOf(view, entry)} matcher={matcher} />
       </span>
       {field?.required === true ? (
@@ -252,19 +340,36 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
           *
         </span>
       ) : null}
-      <ValueArea entry={entry} view={view} expanded={expanded} matcher={matcher} onShownChange={setShown} />
+      <ValueArea
+        entry={entry}
+        view={view}
+        expanded={expanded}
+        matcher={matcher}
+        onShownChange={setShown}
+      />
       {type === undefined ? null : (
         <span className={styles.type} data-ov-part="type" aria-hidden="true">
           {type}
         </span>
       )}
       {field?.readOnly === true ? (
-        <span className={styles.mark} data-ov-part="read-only" aria-hidden="true" {...dataAttributes(tip('Read-only'))}>
+        <span
+          className={styles.mark}
+          data-ov-part="read-only"
+          aria-hidden="true"
+          {...dataAttributes(tip('Read-only'))}
+        >
           <Icon name="lock" size={12} />
         </span>
       ) : null}
       {view.describe !== undefined && field === undefined && entry.kind !== 'more' ? (
-        <span className={styles.mark} data-ov-part="undescribed" data-ov-quiet="" aria-hidden="true" {...dataAttributes(tip('Not in the schema'))}>
+        <span
+          className={styles.mark}
+          data-ov-part="undescribed"
+          data-ov-quiet=""
+          aria-hidden="true"
+          {...dataAttributes(tip('Not in the schema'))}
+        >
           <Icon name="circle-help" size={12} />
         </span>
       ) : null}
@@ -273,14 +378,25 @@ const Row = memo(function Row({ entry, view, level, expandable, expanded, setSiz
 });
 
 /** Whether a row is the one the event came from, the row element, and its entry's id. */
-function rowOf(event: { readonly target: EventTarget; readonly currentTarget: Element }): { readonly element: HTMLElement; readonly own: boolean; readonly id: string | undefined } | undefined {
+function rowOf(event: {
+  readonly target: EventTarget;
+  readonly currentTarget: Element;
+}):
+  | { readonly element: HTMLElement; readonly own: boolean; readonly id: string | undefined }
+  | undefined {
   const target = event.target as Element;
   const element = target.closest<HTMLElement>('[role="treeitem"]');
-  return element === null || !event.currentTarget.contains(element) ? undefined : { element, own: element === target, id: element.getAttribute('data-ov-entry') ?? undefined };
+  return element === null || !event.currentTarget.contains(element)
+    ? undefined
+    : { element, own: element === target, id: element.getAttribute('data-ov-entry') ?? undefined };
 }
 
 /** The groups that are open and the row that holds the Tab stop, for one snapshot of the value. */
-type Held = { readonly of: Snapshot; readonly open: ReadonlySet<string>; readonly stop: string | undefined };
+type Held = {
+  readonly of: Snapshot;
+  readonly open: ReadonlySet<string>;
+  readonly stop: string | undefined;
+};
 
 /**
  * An object, as a tree of its fields: a name, then the value (a group says how many it holds), then what the field model knows (its type, a mark when it is required, a lock when it is read-only, a quiet mark when the model
@@ -294,7 +410,18 @@ type Held = { readonly of: Snapshot; readonly open: ReadonlySet<string>; readonl
  * @category Tables & lists
  * @icon braces
  */
-export function ObjectTree({ label, value, field, labelOf: words, onCopy, expandDepth = 1, search = true, height = 'fill', surface = 'pane', ...rest }: ObjectTreeProps): ReactElement {
+export function ObjectTree({
+  label,
+  value,
+  field,
+  labelOf: words,
+  onCopy,
+  expandDepth = 1,
+  search = true,
+  height = 'fill',
+  surface = 'pane',
+  ...rest
+}: ObjectTreeProps): ReactElement {
   const viewport = useRef<HTMLDivElement>(null);
   const [rowHeight, setRowHeight] = useState(ROW_HEIGHT);
   const [inView, setInView] = useState(0);
@@ -307,11 +434,19 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
   const snapshot = useMemo(() => admit(value), [value]);
   const view = useMemo(() => viewOf(field, label, words), [field, label, words]);
   const roots = useMemo(() => rootsOf(snapshot, view), [snapshot, view]);
-  const [held, setHeld] = useState<Held>(() => ({ of: snapshot, open: openToDepth(roots, view, expandDepth), stop: undefined }));
+  const [held, setHeld] = useState<Held>(() => ({
+    of: snapshot,
+    open: openToDepth(roots, view, expandDepth),
+    stop: undefined,
+  }));
   let current = held;
   if (held.of !== snapshot) {
     // A new value: the groups open at a path stay open, and the Tab stop stays on its path.
-    current = { of: snapshot, open: carryIds(held.open, held.of, snapshot), stop: held.stop === undefined ? undefined : [...carryIds([held.stop], held.of, snapshot)][0] };
+    current = {
+      of: snapshot,
+      open: carryIds(held.open, held.of, snapshot),
+      stop: held.stop === undefined ? undefined : [...carryIds([held.stop], held.of, snapshot)][0],
+    };
     setHeld(current);
   }
 
@@ -326,11 +461,24 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
 
   const [query, setQuery] = useState('');
   const asked = useDeferredValue(query);
-  const matcher = useMemo(() => (asked === '' ? undefined : (createMatcher(asked) as Matcher)), [asked]);
-  const marker = useMemo(() => (matcher === undefined ? undefined : markLimited(matcher)), [matcher]);
-  const found = useMemo(() => (matcher === undefined ? undefined : searchOf(snapshot, matcher, view)), [snapshot, matcher, view]);
+  const matcher = useMemo(
+    () => (asked === '' ? undefined : (createMatcher(asked) as Matcher)),
+    [asked],
+  );
+  const marker = useMemo(
+    () => (matcher === undefined ? undefined : markLimited(matcher)),
+    [matcher],
+  );
+  const found = useMemo(
+    () => (matcher === undefined ? undefined : searchOf(snapshot, matcher, view)),
+    [snapshot, matcher, view],
+  );
   // A group the person closed while a search had it open stays closed until the search or the value changes.
-  const [shut, setShut] = useState<{ readonly of: Snapshot; readonly asked: string; readonly ids: ReadonlySet<string> }>({ of: snapshot, asked: '', ids: NONE });
+  const [shut, setShut] = useState<{
+    readonly of: Snapshot;
+    readonly asked: string;
+    readonly ids: ReadonlySet<string>;
+  }>({ of: snapshot, asked: '', ids: NONE });
   const closed = shut.asked === asked && shut.of === snapshot ? shut.ids : NONE;
   const shown = useMemo(() => {
     if (found === undefined) {
@@ -349,13 +497,23 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
   const stop = useMemo(() => stopOf(rows, stopId, undefined), [rows, stopId]);
   const windowed = height === 'fill' && rows.length > WINDOW_FROM;
   const range = windowed ? rangeOf(rows.length, topRow, inView) : { start: 0, end: rows.length };
-  const stopAt = useMemo(() => (windowed && stop !== undefined ? rows.findIndex((row) => row.id === stop) : -1), [windowed, rows, stop]);
-  const outside = stopAt >= 0 && (stopAt < range.start || stopAt >= range.end) ? rows[stopAt] : undefined;
+  const stopAt = useMemo(
+    () => (windowed && stop !== undefined ? rows.findIndex((row) => row.id === stop) : -1),
+    [windowed, rows, stop],
+  );
+  const outside =
+    stopAt >= 0 && (stopAt < range.start || stopAt >= range.end) ? rows[stopAt] : undefined;
   const drawn = rows.slice(range.start, range.end);
   // The row that holds the Tab stop, outside the window, is drawn before or after it in the same list, so that it keeps its element when the window reaches it.
-  const list = outside === undefined ? drawn : stopAt < range.start ? [outside, ...drawn] : [...drawn, outside];
+  const list =
+    outside === undefined
+      ? drawn
+      : stopAt < range.start
+        ? [outside, ...drawn]
+        : [...drawn, outside];
 
-  const rowById = (id: string | undefined): ObjectRow | undefined => (id === undefined ? undefined : rows.find((row) => row.id === id));
+  const rowById = (id: string | undefined): ObjectRow | undefined =>
+    id === undefined ? undefined : rows.find((row) => row.id === id);
 
   const menu = useMenu((key) => {
     const row = rowById(key);
@@ -380,15 +538,18 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
       return items;
     }
 
-    return [...items, {
-      kind: 'action' as const,
-      id: 'copy-value',
-      label: 'Copy value',
-      icon: 'copy' as const,
-      onSelect: () => {
-        onCopy({ kind: 'value', text: valueText(entry), path, hidden: hiddenIn(entry) });
+    return [
+      ...items,
+      {
+        kind: 'action' as const,
+        id: 'copy-value',
+        label: 'Copy value',
+        icon: 'copy' as const,
+        onSelect: () => {
+          onCopy({ kind: 'value', text: valueText(entry), path, hidden: hiddenIn(entry) });
+        },
       },
-    }];
+    ];
   });
 
   // The row height is the density's token; it changes when the document's density does. The view's height changes with its place.
@@ -409,13 +570,19 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
     measure();
     // A resize is measured on the next frame: measuring inside the observer changes the rows, which can add the scrollbar, which resizes what is observed.
     let frame = 0;
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    });
+    const resize =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(measure);
+          });
     resize?.observe(element);
     const density = new MutationObserver(measure);
-    density.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-density'] });
+    density.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-ov-density'],
+    });
     return () => {
       cancelAnimationFrame(frame);
       resize?.disconnect();
@@ -442,7 +609,9 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
       setTopRow(topRowOf(top, rowHeight));
     }
 
-    const target = [...element.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((candidate) => candidate.getAttribute('data-ov-entry') === goal);
+    const target = [...element.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+      (candidate) => candidate.getAttribute('data-ov-entry') === goal,
+    );
     if (target !== undefined) {
       pending.current = undefined;
       target.focus({ preventScroll: true });
@@ -484,7 +653,11 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const row = rowById(rowOf(event)?.id);
-    if (row !== undefined && row.expandable && (event.target as Element).closest('[data-ov-part="disclosure"]') !== null) {
+    if (
+      row !== undefined &&
+      row.expandable &&
+      (event.target as Element).closest('[data-ov-part="disclosure"]') !== null
+    ) {
       changeOpen(toggled(shown, row.id));
     }
   };
@@ -505,7 +678,9 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
     }
 
     if (event.key === '*' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const siblings = rows.filter((candidate) => candidate.parent === row.parent && candidate.expandable).map((candidate) => candidate.id);
+      const siblings = rows
+        .filter((candidate) => candidate.parent === row.parent && candidate.expandable)
+        .map((candidate) => candidate.id);
       changeOpen(new Set([...shown, ...siblings]));
       event.preventDefault();
       return;
@@ -513,7 +688,10 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
 
     const now = clock();
     if (isTyping(event, typed.current, now)) {
-      const text = typed.current !== undefined && now - typed.current.at <= TYPING_MS ? `${typed.current.text}${event.key}` : event.key;
+      const text =
+        typed.current !== undefined && now - typed.current.at <= TYPING_MS
+          ? `${typed.current.text}${event.key}`
+          : event.key;
       typed.current = { text, at: now };
       const at = typeahead(rows, rows.indexOf(row), text, (entry) => labelOf(view, entry));
       const target = rows[at];
@@ -550,7 +728,12 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
     const row = hit?.own === true ? rowById(hit.id) : undefined;
     if (row !== undefined && window.getSelection()?.isCollapsed !== false) {
       event.preventDefault();
-      onCopy({ kind: 'value', text: valueText(row.node), path: pathOf(row.node), hidden: hiddenIn(row.node) });
+      onCopy({
+        kind: 'value',
+        text: valueText(row.node),
+        path: pathOf(row.node),
+        hidden: hiddenIn(row.node),
+      });
     }
   };
 
@@ -559,7 +742,13 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
   };
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="object-tree" data-ov-height={height} data-ov-surface={surface}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="object-tree"
+      data-ov-height={height}
+      data-ov-surface={surface}
+    >
       {search ? (
         <div className={styles.search} data-ov-part="search">
           <SearchField
@@ -567,7 +756,11 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
             size="row"
             value={query}
             onValueChange={setQuery}
-            count={found === undefined ? undefined : `${String(found.hits)} ${found.hits === 1 ? 'match' : 'matches'}`}
+            count={
+              found === undefined
+                ? undefined
+                : `${String(found.hits)} ${found.hits === 1 ? 'match' : 'matches'}`
+            }
           />
         </div>
       ) : null}
@@ -583,7 +776,12 @@ export function ObjectTree({ label, value, field, labelOf: words, onCopy, expand
         onKeyDown={onKeyDown}
         onScroll={onScroll}
       >
-        <div className={styles.canvas} role="none" data-ov-part="canvas" style={{ '--_total': rows.length, '--_start': range.start }}>
+        <div
+          className={styles.canvas}
+          role="none"
+          data-ov-part="canvas"
+          style={{ '--_total': rows.length, '--_start': range.start }}
+        >
           <div className={styles.window} role="none" data-ov-part="window">
             {list.map((row) => (
               <Row

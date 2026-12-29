@@ -25,5 +25,9 @@ export function roleOf(state: State): StatusRole {
 }
 
 export function StateChip({ state }: { readonly state: State }) {
-  return state.word === '' ? null : <Status role={roleOf(state)} data-pl-part="state-chip">{state.word}</Status>;
+  return state.word === '' ? null : (
+    <Status role={roleOf(state)} data-pl-part="state-chip">
+      {state.word}
+    </Status>
+  );
 }

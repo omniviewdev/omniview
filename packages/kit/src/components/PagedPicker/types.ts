@@ -4,10 +4,7 @@ import type { MenuItem } from '../Menu';
 import type { StatusRefinement, StatusRole } from '../Status';
 
 /** A way rows differ that a search can be narrowed by (a group, a zone): `key` is the key of the rows' `values`, `label` is what a person calls it. */
-export type PagedPickerDimension = {
-  readonly key: string;
-  readonly label: string;
-};
+export type PagedPickerDimension = { readonly key: string; readonly label: string };
 
 /** A narrowing by one dimension: the rows whose value for `key` is one of `values`, or, with `not`, is none of them. A row with no value for the key fails a positive filter and passes a negated one. */
 export type PagedPickerFilter = {
@@ -59,10 +56,7 @@ export type PagedPickerQuery = {
 export type PagedPickerRequest = PagedPickerQuery & { readonly cursor: string | undefined };
 
 /** A value of a dimension, with how many rows have it when the catalog knows. */
-export type PagedPickerFacetValue = {
-  readonly value: string;
-  readonly count?: number | undefined;
-};
+export type PagedPickerFacetValue = { readonly value: string; readonly count?: number | undefined };
 
 /** The values of one dimension among the rows that match every filter but its own. At most twenty come with the first page, the most frequent first. */
 export type PagedPickerFacet = {
@@ -152,7 +146,9 @@ export type PagedPickerProps = {
   /** Asks for one page of rows. The catalog is never held here: every query, and every page of it, is a call. The signal is aborted when the answer is no longer wanted. */
   readonly loadPage: (request: PagedPickerRequest, signal: AbortSignal) => Promise<PagedPickerPage>;
   /** Pages through all the values of a dimension, for a dimension that has more values than the twenty that come with the rows. Without it such a dimension offers no more. */
-  readonly loadFacetValues?: ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>) | undefined;
+  readonly loadFacetValues?:
+    | ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>)
+    | undefined;
   /** The dimensions the search can be narrowed by, in order: a button each. A row says its values of them under its label. */
   readonly dimensions?: readonly PagedPickerDimension[] | undefined;
   /** The states a row can be in. A state filter is offered when there are any. */

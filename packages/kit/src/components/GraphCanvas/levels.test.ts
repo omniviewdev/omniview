@@ -21,7 +21,17 @@ describe('flow detail', () => {
       level = graphZoom(scale, level);
       return level;
     });
-    expect(trace).toEqual(['full', 'compact', 'compact', 'compact', 'overview', 'overview', 'compact', 'compact', 'full']);
+    expect(trace).toEqual([
+      'full',
+      'compact',
+      'compact',
+      'compact',
+      'overview',
+      'overview',
+      'compact',
+      'compact',
+      'full',
+    ]);
   });
 
   it('crosses either or both hysteresis bands in one jump', () => {
@@ -38,8 +48,16 @@ describe('gesture preview', () => {
   it('moves freely inside the mounted area, stopping each pan axis at one screen', () => {
     const live = { x: 130, y: -80, k: 2 };
     expect(previewViewport(settled, live, size)).toBe(live);
-    expect(previewViewport(settled, { x: 800, y: -35, k: 2 }, size)).toEqual({ x: 130, y: -35, k: 2 });
-    expect(previewViewport(settled, { x: -800, y: 750, k: 2 }, size)).toEqual({ x: -70, y: 40, k: 2 });
+    expect(previewViewport(settled, { x: 800, y: -35, k: 2 }, size)).toEqual({
+      x: 130,
+      y: -35,
+      k: 2,
+    });
+    expect(previewViewport(settled, { x: -800, y: 750, k: 2 }, size)).toEqual({
+      x: -70,
+      y: 40,
+      k: 2,
+    });
   });
 
   it('keeps the wheel anchor fixed and stops when the first mounted side reaches the viewport', () => {
@@ -63,22 +81,48 @@ describe('gesture preview', () => {
 
 function card(id: string, x: number, y: number): GraphSceneNode {
   return {
-    id, x, y, form: 'card', box: { x0: x - 92, y0: y - 22, x1: x + 92, y1: y + 22 },
-    radius: 15, centre: false, label: id, sublabel: undefined, labelSide: 'below', labelled: true,
-    hue: 'gray', state: 'present', mark: undefined, dimmed: false, hiddenConnections: 0,
+    id,
+    x,
+    y,
+    form: 'card',
+    box: { x0: x - 92, y0: y - 22, x1: x + 92, y1: y + 22 },
+    radius: 15,
+    centre: false,
+    label: id,
+    sublabel: undefined,
+    labelSide: 'below',
+    labelled: true,
+    hue: 'gray',
+    state: 'present',
+    mark: undefined,
+    dimmed: false,
+    hiddenConnections: 0,
     icon: { glyph: 'box', src: undefined, mode: undefined, tone: undefined },
   };
 }
 
 function line(id: string, to: string, path: GraphScenePath): GraphSceneEdge {
   return {
-    id, from: 'a', to, path, spine: path.kind === 'elbow', arrow: undefined,
-    label: undefined, labelAt: path.points.at(0)!, labelled: false,
-    state: 'present', mark: undefined, dimmed: false, weak: false,
+    id,
+    from: 'a',
+    to,
+    path,
+    spine: path.kind === 'elbow',
+    arrow: undefined,
+    label: undefined,
+    labelAt: path.points.at(0)!,
+    labelled: false,
+    state: 'present',
+    mark: undefined,
+    dimmed: false,
+    weak: false,
   };
 }
 
-function scene(nodes: readonly GraphSceneNode[], edges: readonly GraphSceneEdge[] = []): GraphScene {
+function scene(
+  nodes: readonly GraphSceneNode[],
+  edges: readonly GraphSceneEdge[] = [],
+): GraphScene {
   const bounds = { x0: -600, y0: -300, x1: 600, y1: 300 };
   return { nodes, edges, bounds, content: bounds, rings: [], slots: [], centreId: undefined };
 }
@@ -90,7 +134,16 @@ describe('mounted flow scene', () => {
     const right = card('b', 177, 0);
     const top = card('c', 0, -42);
     const bottom = card('d', 0, 92);
-    const input = scene([left, card('e', -157.1, 0), right, card('f', 177.1, 0), top, card('g', 0, -42.1), bottom, card('h', 0, 92.1)]);
+    const input = scene([
+      left,
+      card('e', -157.1, 0),
+      right,
+      card('f', 177.1, 0),
+      top,
+      card('g', 0, -42.1),
+      bottom,
+      card('h', 0, 92.1),
+    ]);
     const slice = visibleScene(input, { x: 30, y: -20, k: 2 }, size);
     expect(slice.nodes).toEqual([left, right, top, bottom]);
     expect(slice.nodes.at(1)).toBe(right);
@@ -99,7 +152,13 @@ describe('mounted flow scene', () => {
   });
 
   it('keeps a connection of a partially mounted card even when its port is outside', () => {
-    const edge = line('leaves', 'b', { kind: 'straight', points: [{ x: -267, y: 0 }, { x: -400, y: 0 }] });
+    const edge = line('leaves', 'b', {
+      kind: 'straight',
+      points: [
+        { x: -267, y: 0 },
+        { x: -400, y: 0 },
+      ],
+    });
     const input = scene([card('a', -175, 0), card('b', -492, 0)], [edge]);
     const slice = visibleScene(input, identity, size);
     expect(slice.nodes.map((node) => node.id)).toEqual(['a']);
@@ -113,11 +172,25 @@ describe('mounted flow scene', () => {
     const c = { x: 400, y: 260 };
     const diagonal = line('diagonal', 'c', { kind: 'straight', points: [a, c] });
     const around = line('around', 'c', { kind: 'elbow', points: [a, b, c] });
-    const elbow = line('rail', 'b', { kind: 'elbow', points: [a, { x: -300, y: 20 }, { x: 400, y: 20 }, b] });
-    const above = line('above', 'b', { kind: 'curve', points: [a, { x: -300, y: -40 }, { x: 400, y: -40 }, b] });
-    const curve = line('bow', 'b', { kind: 'curve', points: [a, { x: -300, y: 100 }, { x: 400, y: 100 }, b] });
+    const elbow = line('rail', 'b', {
+      kind: 'elbow',
+      points: [a, { x: -300, y: 20 }, { x: 400, y: 20 }, b],
+    });
+    const above = line('above', 'b', {
+      kind: 'curve',
+      points: [a, { x: -300, y: -40 }, { x: 400, y: -40 }, b],
+    });
+    const curve = line('bow', 'b', {
+      kind: 'curve',
+      points: [a, { x: -300, y: 100 }, { x: 400, y: 100 }, b],
+    });
     const miss = line('miss', 'd', { kind: 'straight', points: [a, { x: 400, y: -50 }] });
-    const nodes = [card('a', -392, -200), card('b', 492, -200), card('c', 492, 260), card('d', 492, -50)];
+    const nodes = [
+      card('a', -392, -200),
+      card('b', 492, -200),
+      card('c', 492, 260),
+      card('d', 492, -50),
+    ];
     const input = scene(nodes, [diagonal, around, elbow, above, curve, miss]);
     const slice = visibleScene(input, identity, size);
     expect(slice.nodes).toEqual([]);
@@ -127,9 +200,15 @@ describe('mounted flow scene', () => {
 
   it('leaves the graph mounted until measured, but still applies overview detail', () => {
     const unmeasured = { width: 0, height: 0 };
-    const points = [{ x: 292, y: 200 }, { x: 408, y: 200 }];
+    const points = [
+      { x: 292, y: 200 },
+      { x: 408, y: 200 },
+    ];
     const spine = line('spine', 'b', { kind: 'elbow', points });
-    const input = scene([card('a', 200, 200), card('b', 500, 200)], [spine, line('other', 'b', { kind: 'straight', points })]);
+    const input = scene(
+      [card('a', 200, 200), card('b', 500, 200)],
+      [spine, line('other', 'b', { kind: 'straight', points })],
+    );
     expect(visibleScene(input, identity, unmeasured)).toBe(input);
     const overview = visibleScene(input, identity, unmeasured, 'overview');
     expect(overview.nodes).toBe(input.nodes);
@@ -137,7 +216,10 @@ describe('mounted flow scene', () => {
   });
 
   it('shares a fully mounted scene and thins only the lines at overview', () => {
-    const points = [{ x: 22, y: 0 }, { x: 38, y: 0 }];
+    const points = [
+      { x: 22, y: 0 },
+      { x: 38, y: 0 },
+    ];
     const spine = line('spine', 'b', { kind: 'elbow', points });
     const other = line('other', 'b', { kind: 'straight', points });
     const input = scene([card('a', -70, 0), card('b', 130, 0)], [spine, other]);
@@ -160,6 +242,9 @@ describe('mounted flow scene', () => {
       gone,
     ]);
     expect(flowPillBox(counted.box!, 9, false).y1).toBeGreaterThanOrEqual(-60);
-    expect(visibleScene(input, identity, size).nodes.map((node) => node.id)).toEqual(['docked', 'counted']);
+    expect(visibleScene(input, identity, size).nodes.map((node) => node.id)).toEqual([
+      'docked',
+      'counted',
+    ]);
   });
 });

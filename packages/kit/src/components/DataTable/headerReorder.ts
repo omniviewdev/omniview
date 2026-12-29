@@ -15,14 +15,19 @@ export type HeaderReorder = {
  * commands that end the row are not draggable, so no column is dropped in front of the first or after the last that can move. Only the columns that are shown have a header: a drop before one of
  * them puts the column directly before it in the order, and a column that is hidden stays where it was.
  */
-export function headerReorder<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined, onLayoutChange: (next: DataTableLayout) => void): HeaderReorder {
+export function headerReorder<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  layout: DataTableLayout | undefined,
+  onLayoutChange: (next: DataTableLayout) => void,
+): HeaderReorder {
   const choices = readChoices(columns, layout);
   const drawn = choices.rows.filter((row) => row.kind === 'movable' && row.shown);
   const last = drawn.at(-1)?.id;
   return {
     draggable: new Set(drawn.map((row) => row.id)),
     onMove: (id, before) => {
-      const place = before === undefined ? (last === undefined ? undefined : { after: last }) : { before };
+      const place =
+        before === undefined ? (last === undefined ? undefined : { after: last }) : { before };
       const next = place === undefined ? undefined : moved(choices, layout, id, place);
       if (next !== undefined) {
         onLayoutChange(next);

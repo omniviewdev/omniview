@@ -201,7 +201,9 @@
      base.css 1523), so that nothing is added to the page when the second is up. Under reduced motion it holds still and is drawn all the same. */
   .lane > svg[data-ov-busy='true'] {
     opacity: 0;
-    animation: reveal 1ms linear 1s forwards, spin 1.2s linear 1s infinite;
+    animation:
+      reveal 1ms linear 1s forwards,
+      spin 1.2s linear 1s infinite;
   }
 
   @keyframes reveal {

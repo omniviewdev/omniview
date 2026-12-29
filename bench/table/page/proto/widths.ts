@@ -10,7 +10,11 @@ export function floorOf(fit: DataTableFit): number {
 }
 
 /** The overrides with one width set. A new map every time: a drag that ends where it began is still a change the table must commit. */
-export function withWidth(overrides: ReadonlyMap<string, number>, id: string, width: number): ReadonlyMap<string, number> {
+export function withWidth(
+  overrides: ReadonlyMap<string, number>,
+  id: string,
+  width: number,
+): ReadonlyMap<string, number> {
   const next = new Map(overrides);
   next.set(id, width);
   return next;

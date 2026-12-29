@@ -9,7 +9,11 @@ import type { PaneRoom } from './room';
  * nothing when they fit: the model returns the same state, so nobody is told), and the room for one more pane is kept for the toolbar of each body (`PaneRoom`). It runs on the observer's own callback, once a frame at most, and
  * writes no style: a drag of the panel's splitter changes its height, which is not the axis of a row of panes and is not measured here.
  */
-export function usePaneDeck(deck: RefObject<HTMLElement | null>, tool: ToolId | null, layout: PaneLayout | null): PaneRoom {
+export function usePaneDeck(
+  deck: RefObject<HTMLElement | null>,
+  tool: ToolId | null,
+  layout: PaneLayout | null,
+): PaneRoom {
   const { store } = usePanel();
   // The deck's length along its axis as the observer last saw it. Unknown (before the first observation, or where there is no observer) is room enough: the button is not disabled for a length nobody has measured.
   const [length, setLength] = useState(Number.POSITIVE_INFINITY);

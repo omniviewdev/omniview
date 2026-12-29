@@ -78,7 +78,14 @@ test('coverage never scores samples at a scroll boundary and finds the longest h
 });
 
 test('coverage with nothing scored is unavailable', () => {
-  const summary = summarizeCoverage({ t: [0], coverage: [1], above: [0], below: [0], rows: [1], edge: [1] });
+  const summary = summarizeCoverage({
+    t: [0],
+    coverage: [1],
+    above: [0],
+    below: [0],
+    rows: [1],
+    edge: [1],
+  });
   assert.equal(summary.scored, 0);
   assert.equal(summary.min, null);
   assert.equal(summary.holes, null);

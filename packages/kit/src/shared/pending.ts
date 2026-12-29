@@ -25,7 +25,10 @@ export const PENDING_MIN_VISIBLE_MS = 300;
 export const SLOW_PENDING_MS = 1000;
 
 /** A stable source of raw pending edges. Subscribing does not itself render: `usePendingVisible` publishes only visible changes. */
-export type PendingSource = { readonly getSnapshot: () => boolean; readonly subscribe: (listener: () => void) => () => void };
+export type PendingSource = {
+  readonly getSnapshot: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+};
 
 export type PendingVisibleOptions = {
   /** How long the wait runs before the indicator shows. `PENDING_DELAY_MS` when absent. */
@@ -49,7 +52,10 @@ type Machine = {
  * holding (the rest of the minimum), idle. A wait shorter than the delay makes no render of its own; a longer one makes two (show, hide).
  * A subscribable boolean feeds the same timer directly: changing its raw snapshot need not rerender a collection or its controls.
  */
-export function usePendingVisible(pending: boolean | PendingSource, { delayMs = PENDING_DELAY_MS, minVisibleMs = PENDING_MIN_VISIBLE_MS }: PendingVisibleOptions = {}): boolean {
+export function usePendingVisible(
+  pending: boolean | PendingSource,
+  { delayMs = PENDING_DELAY_MS, minVisibleMs = PENDING_MIN_VISIBLE_MS }: PendingVisibleOptions = {},
+): boolean {
   const [visible, setVisible] = useState(false);
   const machine = useRef<Machine>({ phase: 'idle', timer: undefined, shownAt: 0 });
 

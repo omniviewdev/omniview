@@ -6,18 +6,31 @@ import { DataTable } from './DataTable';
 import type { DataTableColumn } from './types';
 
 afterEach(cleanup);
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
 
 type Item = { readonly key: string };
-const columns: ReadonlyArray<DataTableColumn<Item>> = [{ id: 'name', header: 'Name', fit: 'id', cell: (row) => <a href={`#${row.key}`}>{row.key}</a>, text: (row) => row.key }];
+const columns: ReadonlyArray<DataTableColumn<Item>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    cell: (row) => <a href={`#${row.key}`}>{row.key}</a>,
+    text: (row) => row.key,
+  },
+];
 const getRowKey = (row: Item) => row.key;
 
 function table() {
   let keep: (keys: readonly string[]) => void = vi.fn();
   function Items() {
-    const [rows, setRows] = useState<readonly Item[]>(['alpha', 'beta', 'gamma'].map((key) => ({ key })));
+    const [rows, setRows] = useState<readonly Item[]>(
+      ['alpha', 'beta', 'gamma'].map((key) => ({ key })),
+    );
     keep = (keys) => {
       setRows(keys.map((key) => ({ key })));
     };

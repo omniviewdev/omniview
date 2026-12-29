@@ -51,12 +51,36 @@ export type LogWrappedRowProps = {
  * and Enter on its active line is the key of the control, which the active row says in its description); the list's click handler answers the button, as it answers the row, so a row has no handler of its own (T-07). The text is the same entry, drawn the same way: the
  * colours of its escapes, the marks of a match, the clock and the tip of it. Memoised on what it draws, as `LogRow` is (HLT-2, MNR-L3): what the layout says is a few numbers, so an append draws no row that was there, and the control is the same button when the line is expanded.
  */
-export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, selected, current, active, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps, height, rows, control, refused, cut, measure }: LogWrappedRowProps) {
+export const LogWrappedRow = memo(function LogWrappedRow({
+  entry,
+  id,
+  position,
+  selected,
+  current,
+  active,
+  pattern,
+  sourceColumn,
+  timeColumn,
+  levelColumn,
+  source,
+  timestamps,
+  height,
+  rows,
+  control,
+  refused,
+  cut,
+  measure,
+}: LogWrappedRowProps) {
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
   const clock = formatStamp(lineInstant(entry), timestamps);
   const text = cut > 0 ? entry.text.slice(0, cut) : entry.text;
   const runs = cut > 0 && entry.runs !== undefined ? cutRuns(entry.runs, cut) : entry.runs;
-  const description = !active || control === undefined ? undefined : control === 'more' ? `This line is cut after ${String(rows)} rows. Press Enter to show more.` : 'This line is shown whole. Press Enter to show less.';
+  const description =
+    !active || control === undefined
+      ? undefined
+      : control === 'more'
+        ? `This line is cut after ${String(rows)} rows. Press Enter to show more.`
+        : 'This line is shown whole. Press Enter to show less.';
   return (
     <div
       role="row"
@@ -72,7 +96,11 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
       style={{ '--_h': height, '--_rows': rows }}
     >
       {timeColumn ? (
-        <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
+        <span
+          role="gridcell"
+          className={styles.time}
+          data-ov-tip={clock === '' ? undefined : timeText(entry)}
+        >
           {clock}
         </span>
       ) : null}
@@ -92,7 +120,12 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
         <span role="gridcell" className={styles.source}>
           {source === undefined ? null : (
             <span className={styles.chip} data-ov-hue={source.hue}>
-              <MiddleEllipsis tail={wholeEnd(source.text)} data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
+              <MiddleEllipsis
+                tail={wholeEnd(source.text)}
+                data-ov-tip={source.text === source.label ? undefined : source.label}
+              >
+                {source.text}
+              </MiddleEllipsis>
             </span>
           )}
         </span>
@@ -103,7 +136,13 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
         </span>
         {control === undefined ? null : (
           <span className={styles.controls}>
-            <button type="button" tabIndex={-1} className={styles.more} data-ov-more aria-expanded={control === 'less'}>
+            <button
+              type="button"
+              tabIndex={-1}
+              className={styles.more}
+              data-ov-more
+              aria-expanded={control === 'less'}
+            >
               {control === 'more' ? 'Show more' : 'Show less'}
             </button>
             {/* In the row before it has a word to say: a live region that appears together with its words is not announced. */}

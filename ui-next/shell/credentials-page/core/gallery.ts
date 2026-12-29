@@ -1,6 +1,14 @@
 import type { Declared, EntryField, EntryType } from './entry';
 import type { IssuerFacts } from './issuers';
-import { CATEGORIES, KINDS, categoryOf, tileOfKind, type CategoryId, type Kind, type KindTile } from './kinds';
+import {
+  CATEGORIES,
+  KINDS,
+  categoryOf,
+  tileOfKind,
+  type CategoryId,
+  type Kind,
+  type KindTile,
+} from './kinds';
 import { GALLERY, ISSUED } from './words';
 
 // The gallery of kinds that a new credential starts with: a card for each kind of the catalog (`kinds.ts`), for each type a running plugin declares that no kind is for, and for each issuer a plugin declares, in the SDK's categories. A card says
@@ -42,12 +50,25 @@ export type Card = {
 export type GroupId = CategoryId | 'issued';
 
 /** The group of the issuers that declare no category of their own. */
-export const ISSUED_GROUP: { readonly id: 'issued'; readonly title: string; readonly tile: KindTile } = { id: 'issued', title: GALLERY.issued, tile: { icon: 'clock', tone: 'neutral' } };
+export const ISSUED_GROUP: {
+  readonly id: 'issued';
+  readonly title: string;
+  readonly tile: KindTile;
+} = { id: 'issued', title: GALLERY.issued, tile: { icon: 'clock', tone: 'neutral' } };
 
-const GROUPS: ReadonlyArray<{ readonly id: GroupId; readonly title: string; readonly tile: KindTile }> = [...CATEGORIES, ISSUED_GROUP];
+const GROUPS: ReadonlyArray<{
+  readonly id: GroupId;
+  readonly title: string;
+  readonly tile: KindTile;
+}> = [...CATEGORIES, ISSUED_GROUP];
 
 /** The cards of one category, in the order the gallery shows them. */
-export type GalleryGroup = { readonly id: GroupId; readonly title: string; readonly tile: KindTile; readonly cards: readonly Card[] };
+export type GalleryGroup = {
+  readonly id: GroupId;
+  readonly title: string;
+  readonly tile: KindTile;
+  readonly cards: readonly Card[];
+};
 
 /** What the cards are made of. */
 export type GalleryInput = {
@@ -63,14 +84,27 @@ export type GalleryInput = {
 
 const foundOf = (parts: readonly string[]): string => parts.join(' ').toLowerCase();
 
-const titleOfCategory = (id: GroupId): string => GROUPS.find((group) => group.id === id)?.title ?? '';
+const titleOfCategory = (id: GroupId): string =>
+  GROUPS.find((group) => group.id === id)?.title ?? '';
 
-const tileOfCategory = (id: GroupId): KindTile => GROUPS.find((group) => group.id === id)?.tile ?? { icon: 'key-round', tone: 'neutral' };
+const tileOfCategory = (id: GroupId): KindTile =>
+  GROUPS.find((group) => group.id === id)?.tile ?? { icon: 'key-round', tone: 'neutral' };
 
 /** The cards: the catalog's kinds, then the types a plugin declares that no kind is for, then the issuers, each group of them in the order the plugins and the catalog give. */
-export function cardsOf({ offering, declared, declaredAll, unread, issuers }: GalleryInput): readonly Card[] {
+export function cardsOf({
+  offering,
+  declared,
+  declaredAll,
+  unread,
+  issuers,
+}: GalleryInput): readonly Card[] {
   const nameOf = (id: string): string => offering.find((plugin) => plugin.id === id)?.name ?? id;
-  const takes = (type: string): readonly string[] => offering.filter((plugin) => declared(plugin.id)?.types.some((candidate) => candidate.id === type) === true).map((plugin) => plugin.id);
+  const takes = (type: string): readonly string[] =>
+    offering
+      .filter(
+        (plugin) => declared(plugin.id)?.types.some((candidate) => candidate.id === type) === true,
+      )
+      .map((plugin) => plugin.id);
   const untaken = declaredAll ? GALLERY.nobody : unread ? GALLERY.unread : GALLERY.reading;
 
   const kinds = KINDS.map((kind): Card => {
@@ -89,13 +123,28 @@ export function cardsOf({ offering, declared, declaredAll, unread, issuers }: Ga
       owner: '',
       issuer: undefined,
       unavailable: plugins.length > 0 ? undefined : untaken,
-      found: foundOf([kind.title, kind.description, titleOfCategory(kind.category), ...kind.keywords, ...plugins.map(nameOf)]),
+      found: foundOf([
+        kind.title,
+        kind.description,
+        titleOfCategory(kind.category),
+        ...kind.keywords,
+        ...plugins.map(nameOf),
+      ]),
     };
   });
 
   // A type that a plugin declares and no kind is for is a card of its own, so that every type a person may enter can be chosen.
   const catalogued = new Set(KINDS.map((kind) => kind.type));
-  const declaredTypes = new Map(offering.flatMap((plugin) => (declared(plugin.id)?.types ?? []).filter((type) => !catalogued.has(type.id)).map((type): [string, { readonly plugin: string; readonly type: EntryType }] => [type.id, { plugin: plugin.id, type }])));
+  const declaredTypes = new Map(
+    offering.flatMap((plugin) =>
+      (declared(plugin.id)?.types ?? [])
+        .filter((type) => !catalogued.has(type.id))
+        .map((type): [string, { readonly plugin: string; readonly type: EntryType }] => [
+          type.id,
+          { plugin: plugin.id, type },
+        ]),
+    ),
+  );
   const own = [...declaredTypes.values()].map(({ plugin, type }): Card => {
     const category = categoryOf(type.category) ?? 'other';
     const owner = type.owner === '' ? plugin : type.owner;
@@ -114,7 +163,13 @@ export function cardsOf({ offering, declared, declaredAll, unread, issuers }: Ga
       owner,
       issuer: undefined,
       unavailable: undefined,
-      found: foundOf([type.word, type.description, titleOfCategory(category), nameOf(owner), ...plugins.map(nameOf)]),
+      found: foundOf([
+        type.word,
+        type.description,
+        titleOfCategory(category),
+        nameOf(owner),
+        ...plugins.map(nameOf),
+      ]),
     };
   });
 
@@ -125,7 +180,8 @@ export function cardsOf({ offering, declared, declaredAll, unread, issuers }: Ga
       value: `issuer:${issuer.key}`,
       route: 'issued',
       title: issuer.title,
-      description: issuer.description === '' ? GALLERY.issuedBy(nameOf(issuer.plugin)) : issuer.description,
+      description:
+        issuer.description === '' ? GALLERY.issuedBy(nameOf(issuer.plugin)) : issuer.description,
       category,
       tile: tileOfCategory(category),
       declaredIcon: issuer.icon,
@@ -134,8 +190,16 @@ export function cardsOf({ offering, declared, declaredAll, unread, issuers }: Ga
       plugins: [issuer.plugin],
       owner: issuer.plugin,
       issuer,
-      unavailable: issuer.serving ? undefined : GALLERY.unserved(issuer.reason === 'unknown' ? '' : why),
-      found: foundOf([issuer.title, issuer.description, titleOfCategory(category), nameOf(issuer.plugin), GALLERY.issued]),
+      unavailable: issuer.serving
+        ? undefined
+        : GALLERY.unserved(issuer.reason === 'unknown' ? '' : why),
+      found: foundOf([
+        issuer.title,
+        issuer.description,
+        titleOfCategory(category),
+        nameOf(issuer.plugin),
+        GALLERY.issued,
+      ]),
     };
   });
 
@@ -144,11 +208,16 @@ export function cardsOf({ offering, declared, declaredAll, unread, issuers }: Ga
 
 /** The cards a search leaves, in their categories in the catalog's order: every word typed must be found in a card's title, line, category, keywords or plugin names, in any case. A category with no card is not drawn. */
 export function groupsOf(cards: readonly Card[], query: string): readonly GalleryGroup[] {
-  const terms = query.toLowerCase().split(/\s+/).filter((term) => term !== '');
+  const terms = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((term) => term !== '');
   const left = cards.filter((card) => terms.every((term) => card.found.includes(term)));
   return GROUPS.flatMap((group): GalleryGroup[] => {
     const inside = left.filter((card) => card.category === group.id);
-    return inside.length === 0 ? [] : [{ id: group.id, title: group.title, tile: group.tile, cards: inside }];
+    return inside.length === 0
+      ? []
+      : [{ id: group.id, title: group.title, tile: group.tile, cards: inside }];
   });
 }
 
@@ -186,11 +255,25 @@ export function applyKind(type: EntryType, kind: Kind | undefined): EntryType {
       },
     ];
   });
-  return { ...type, fields, groups: kind.groups === undefined ? type.groups : kind.groups.map((group) => ({ name: group.name, title: group.title, collapsed: false })) };
+  return {
+    ...type,
+    fields,
+    groups:
+      kind.groups === undefined
+        ? type.groups
+        : kind.groups.map((group) => ({ name: group.name, title: group.title, collapsed: false })),
+  };
 }
 
 /** What is wrong with how a value begins, in the kind's own line (what is wrong and what to do), or nothing: a field that says no prefix and a blank value say nothing. The line never holds the value. */
-export function startsWarning(field: Pick<EntryField, 'starts'>, value: string): string | undefined {
+export function startsWarning(
+  field: Pick<EntryField, 'starts'>,
+  value: string,
+): string | undefined {
   const { starts } = field;
-  return starts === undefined || value === '' || starts.with.some((prefix) => value.startsWith(prefix)) ? undefined : starts.say;
+  return starts === undefined ||
+    value === '' ||
+    starts.with.some((prefix) => value.startsWith(prefix))
+    ? undefined
+    : starts.say;
 }

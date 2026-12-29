@@ -9,11 +9,15 @@ vi.mock('@wailsio/runtime', () => ({ Call: { ByName: native.invoke } }));
 const method = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Preview';
 const request: ActionRequest = {
   route: { connection: 'west' },
-  reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' }, incarnation: 'original/3' },
+  reference: {
+    address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' },
+    incarnation: 'original/3',
+  },
   action: 'resize',
   input: { kind: 'map', value: { size: { kind: 'uint64', value: '18446744073709551615' } } },
 };
-const wire = '{"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":["Review."],"blockers":["Locked."]}';
+const wire =
+  '{"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":["Review."],"blockers":["Locked."]}';
 
 beforeEach(() => {
   native.invoke.mockReset();
@@ -23,7 +27,9 @@ describe('previewAction', () => {
   it('sends the exact request to the dry-run method and answers what the host answered, blockers as data', async () => {
     native.invoke.mockResolvedValueOnce(wire);
     await expect(previewAction('fixture/plugin', request)).resolves.toEqual({
-      changes: [{ path: '/size', op: 'replace', before: '1', after: '2' }], warnings: ['Review.'], blockers: ['Locked.'],
+      changes: [{ path: '/size', op: 'replace', before: '1', after: '2' }],
+      warnings: ['Review.'],
+      blockers: ['Locked.'],
     });
     expect(native.invoke).toHaveBeenCalledOnce();
     const [name, pluginID, encoded] = native.invoke.mock.calls[0] as [string, string, string];
@@ -36,7 +42,7 @@ describe('previewAction', () => {
   it('never calls a run lane', async () => {
     native.invoke.mockResolvedValueOnce(wire);
     await previewAction('fixture/plugin', request);
-    expect(native.invoke.mock.calls.map(call => call[0])).toEqual([method]);
+    expect(native.invoke.mock.calls.map((call) => call[0])).toEqual([method]);
   });
 
   it('cancels the native call when the signal aborts, and sends nothing for a signal that is already aborted', async () => {
@@ -57,23 +63,49 @@ describe('previewAction', () => {
 
 describe('decodeActionPreview', () => {
   it('accepts an empty preview and a change with no values', () => {
-    expect(decodeActionPreview('{"changes":[],"warnings":[],"blockers":[]}')).toEqual({ changes: [], warnings: [], blockers: [] });
-    expect(decodeActionPreview('{"changes":[{"path":"","op":"remove"}],"warnings":[],"blockers":[]}').changes).toEqual([{ path: '', op: 'remove' }]);
+    expect(decodeActionPreview('{"changes":[],"warnings":[],"blockers":[]}')).toEqual({
+      changes: [],
+      warnings: [],
+      blockers: [],
+    });
+    expect(
+      decodeActionPreview('{"changes":[{"path":"","op":"remove"}],"warnings":[],"blockers":[]}')
+        .changes,
+    ).toEqual([{ path: '', op: 'remove' }]);
   });
 
   it('keeps what the server would store instead, apart from the changes', () => {
-    const preview = decodeActionPreview('{"changes":[],"warnings":[],"blockers":[],"server":[{"path":"/a","op":"add","after":"1"}]}');
-    expect(preview).toEqual({ changes: [], warnings: [], blockers: [], server: [{ path: '/a', op: 'add', after: '1' }] });
+    const preview = decodeActionPreview(
+      '{"changes":[],"warnings":[],"blockers":[],"server":[{"path":"/a","op":"add","after":"1"}]}',
+    );
+    expect(preview).toEqual({
+      changes: [],
+      warnings: [],
+      blockers: [],
+      server: [{ path: '/a', op: 'add', after: '1' }],
+    });
   });
 
   it.each([
-    ['server changes that are not a list', '{"changes":[],"warnings":[],"blockers":[],"server":{}}'],
-    ['a server change with an unknown op', '{"changes":[],"warnings":[],"blockers":[],"server":[{"path":"/a","op":"move"}]}'],
+    [
+      'server changes that are not a list',
+      '{"changes":[],"warnings":[],"blockers":[],"server":{}}',
+    ],
+    [
+      'a server change with an unknown op',
+      '{"changes":[],"warnings":[],"blockers":[],"server":[{"path":"/a","op":"move"}]}',
+    ],
     ['a missing list', '{"changes":[],"warnings":[]}'],
     ['an extra member', '{"changes":[],"warnings":[],"blockers":[],"run":true}'],
     ['an unknown op', '{"changes":[{"path":"/a","op":"move"}],"warnings":[],"blockers":[]}'],
-    ['a non-text value', '{"changes":[{"path":"/a","op":"add","after":3}],"warnings":[],"blockers":[]}'],
-    ['an extra change member', '{"changes":[{"path":"/a","op":"add","after":"1","note":"x"}],"warnings":[],"blockers":[]}'],
+    [
+      'a non-text value',
+      '{"changes":[{"path":"/a","op":"add","after":3}],"warnings":[],"blockers":[]}',
+    ],
+    [
+      'an extra change member',
+      '{"changes":[{"path":"/a","op":"add","after":"1","note":"x"}],"warnings":[],"blockers":[]}',
+    ],
     ['a non-text warning', '{"changes":[],"warnings":[1],"blockers":[]}'],
     ['a list that is not one', '{"changes":{},"warnings":[],"blockers":[]}'],
     ['a value that is not a preview', '[]'],

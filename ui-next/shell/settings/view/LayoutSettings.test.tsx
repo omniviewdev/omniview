@@ -8,7 +8,10 @@ import { LAYOUT_DOCUMENT } from '../layoutReset';
 import { LayoutSettings } from './LayoutSettings';
 
 // jsdom has no modal dialog: a stand-in that opens the element, as the attribute does.
-const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+const dialog = HTMLDialogElement.prototype as unknown as {
+  showModal?: () => void;
+  close?: () => void;
+};
 dialog.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
@@ -22,14 +25,18 @@ dialog.close ??= function close(this: HTMLDialogElement) {
 const ARRANGED = {
   version: 1,
   revision: 6,
-  lists: { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } },
+  lists: {
+    'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] },
+  },
   details: { 'acme/type:acme/res:/widgets': { tabs: [{ id: 'logs' }], sections: [] } },
   chrome: { statusBar: [{ id: 'clock', hidden: true }] },
 };
 
 function mount(initial: unknown = ARRANGED) {
   const host = memoryLayoutHost(initial);
-  const view = render(<LayoutSettings document={createHostDocument(host.client(), LAYOUT_DOCUMENT)} />);
+  const view = render(
+    <LayoutSettings document={createHostDocument(host.client(), LAYOUT_DOCUMENT)} />,
+  );
   return { host, ...view };
 }
 
@@ -44,11 +51,13 @@ describe('the Layout page', () => {
       expect(within(row).getByRole('radio', { name: 'List' })).toBeChecked();
     });
     // The default is not a change: there is nothing to reset.
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Reset all']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Reset all',
+    ]);
     expectNoProse(container);
   });
 
-  it('keeps a layout chosen here, and gives the default back with the row\'s reset', async () => {
+  it("keeps a layout chosen here, and gives the default back with the row's reset", async () => {
     const user = userEvent.setup();
     const { host } = mount();
     const row = screen.getByRole('radiogroup', { name: 'Relationships' });
@@ -58,7 +67,10 @@ describe('the Layout page', () => {
     await user.click(within(row).getByRole('radio', { name: 'Graph' }));
     expect(within(row).getByRole('radio', { name: 'Graph' })).toBeChecked();
     await waitFor(() => {
-      expect(host.document()).toMatchObject({ pages: { 'host/relationships': { layout: 'graph' } }, lists: ARRANGED.lists });
+      expect(host.document()).toMatchObject({
+        pages: { 'host/relationships': { layout: 'graph' } },
+        lists: ARRANGED.lists,
+      });
     });
     await user.click(screen.getByRole('button', { name: 'Reset Relationships layout' }));
     await waitFor(() => {
@@ -101,14 +113,22 @@ describe('the Layout page', () => {
     host.fail(1);
     await user.click(screen.getByRole('button', { name: 'Reset all' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }));
-    expect(await within(screen.getByRole('dialog')).findByText('The layout could not be read.')).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('dialog')).findByText('The layout could not be read.'),
+    ).toBeInTheDocument();
     expect(host.commits).toEqual([]);
     expectNoProse(container);
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(host.document()).toEqual({ version: 1, revision: 7, lists: {}, details: {}, chrome: {} });
+    expect(host.document()).toEqual({
+      version: 1,
+      revision: 7,
+      lists: {},
+      details: {},
+      chrome: {},
+    });
   });
 
   it('says that a write the host would not keep could not be reset, and leaves what was there', async () => {
@@ -116,12 +136,18 @@ describe('the Layout page', () => {
     const { host } = mount();
     // The read answers, and the commit that follows does not.
     const client = host.client();
-    const failing = { ...client, commit: async () => Promise.reject(new Error('Settings could not be saved. Check the values and try again.')) };
+    const failing = {
+      ...client,
+      commit: async () =>
+        Promise.reject(new Error('Settings could not be saved. Check the values and try again.')),
+    };
     cleanup();
     render(<LayoutSettings document={createHostDocument(failing, LAYOUT_DOCUMENT)} />);
     await user.click(screen.getByRole('button', { name: 'Reset all' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }));
-    expect(await within(screen.getByRole('dialog')).findByText('The layout could not be reset.')).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('dialog')).findByText('The layout could not be reset.'),
+    ).toBeInTheDocument();
     expect(host.document()).toEqual(ARRANGED);
   });
 });

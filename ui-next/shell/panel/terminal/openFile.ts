@@ -11,7 +11,11 @@ import { copiedText } from './links/links';
 // manager that is slow to answer does not hold the clipboard back. A refusal is said in words in a notice and never with a path: the path is the user's data, and it is in the reveal call and on the clipboard and nowhere else.
 
 /** The file a click is about: its real path and the position the text gave (`openFile(path, line, col)`). */
-export type OpenFileTarget = { readonly path: string; readonly line?: number | undefined; readonly col?: number | undefined };
+export type OpenFileTarget = {
+  readonly path: string;
+  readonly line?: number | undefined;
+  readonly col?: number | undefined;
+};
 
 /** Where the click was: the session, and the directory the link was resolved against (`''`: where the shell was). An editor ignores it. */
 export type OpenFileOrigin = { readonly session: SessionId; readonly rowDirectory: string };
@@ -41,7 +45,7 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
   unsupported: 'Revealing files is not available on this system.',
   // The reasons of the resolution the host makes again before it shows a file (`linkresolve`, `LinkReason`).
   timeout: 'Looking the file up took too long. Try again.',
-  'no-directory': 'This terminal\'s folder is not known, so the file was not shown.',
+  'no-directory': "This terminal's folder is not known, so the file was not shown.",
   gone: 'That file is no longer there.',
   denied: 'Files under /dev, /proc and /sys are never shown.',
   remote: 'This terminal runs on another machine: that file is not on this one.',
@@ -54,30 +58,46 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
   ended: 'The terminal has ended.',
   'terminal-gone': 'The terminal is gone.',
   unanswered: 'The host did not answer.',
-  unreadable: 'The host\'s answer could not be read.',
+  unreadable: "The host's answer could not be read.",
 };
 
 const GENERAL = 'The file could not be shown.';
 
 /** The words of a refusal. Never holds the path. */
 export function revealWordsOf(reason: string | undefined): string {
-  return (reason !== undefined && Object.hasOwn(REASON_WORDS, reason) ? REASON_WORDS[reason] : undefined) ?? GENERAL;
+  return (
+    (reason !== undefined && Object.hasOwn(REASON_WORDS, reason)
+      ? REASON_WORDS[reason]
+      : undefined) ?? GENERAL
+  );
 }
 
 /** The notice for what a click did, or nothing when both the reveal and the copy worked: the copy's outcome first (a path that is not on the clipboard is what the person needs to know), then why the reveal did not happen. */
 function noticeOf(copied: boolean, reveal: TerminalReveal | undefined): NoticeInput | undefined {
   // No feed that can reveal (a session that has none, or no reveal member): the click only copied, and there was nothing to refuse.
   if (reveal === undefined) {
-    return copied ? undefined : { title: 'Couldn\'t copy the path', detail: 'The clipboard is not available here.', severity: 'warning', initiator: 'user', key: 'reveal:copy-failed' };
+    return copied
+      ? undefined
+      : {
+          title: "Couldn't copy the path",
+          detail: 'The clipboard is not available here.',
+          severity: 'warning',
+          initiator: 'user',
+          key: 'reveal:copy-failed',
+        };
   }
 
   if (!copied) {
     return {
-      title: 'Couldn\'t copy the path',
-      detail: reveal.revealed ? 'The file manager was asked to show the file.' : revealWordsOf(reveal.reason),
+      title: "Couldn't copy the path",
+      detail: reveal.revealed
+        ? 'The file manager was asked to show the file.'
+        : revealWordsOf(reveal.reason),
       severity: 'warning',
       initiator: 'user',
-      key: reveal.revealed ? 'reveal:copy-failed' : `reveal:copy-failed:${reveal.reason ?? 'unknown'}`,
+      key: reveal.revealed
+        ? 'reveal:copy-failed'
+        : `reveal:copy-failed:${reveal.reason ?? 'unknown'}`,
     };
   }
 
@@ -85,7 +105,13 @@ function noticeOf(copied: boolean, reveal: TerminalReveal | undefined): NoticeIn
     return undefined;
   }
 
-  return { title: 'Copied path', detail: revealWordsOf(reveal.reason), severity: 'info', initiator: 'user', key: `reveal:${reveal.reason ?? 'unknown'}` };
+  return {
+    title: 'Copied path',
+    detail: revealWordsOf(reveal.reason),
+    severity: 'info',
+    initiator: 'user',
+    key: `reveal:${reveal.reason ?? 'unknown'}`,
+  };
 }
 
 export function createOpenFile(deps: OpenFileDeps): OpenFile {

@@ -3,16 +3,62 @@ import path from 'node:path';
 import { parseAst } from 'rollup/parseAst';
 import ts from 'typescript';
 import * as sdk from '@omniviewdev/runtime/ui/extensions/v2';
-import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
-import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
+import {
+  closed,
+  fail,
+  list,
+  object,
+  sdkData,
+  SDK,
+  type Data,
+  type DataObject,
+  type LiteralExport,
+  type Locator,
+  type Watch,
+} from './data';
+import {
+  contractPackage,
+  localFile,
+  packageName,
+  publishedTypes,
+  type ContractPackage,
+} from './resolve';
 
-const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
-  defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types, defineView: sdk.defineView };
-const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1, defineView: 1 };
+const builders = {
+  defineProtocol: sdk.defineProtocol,
+  definePoint: sdk.definePoint,
+  defineOffer: sdk.defineOffer,
+  definePlugin: sdk.definePlugin,
+  types: sdk.types,
+  defineView: sdk.defineView,
+};
+const arity = {
+  defineProtocol: 2,
+  definePoint: 4,
+  defineOffer: 2,
+  definePlugin: 1,
+  types: 1,
+  defineView: 1,
+};
 const optionKeys = {
   defineProtocol: ['kind', 'fields', 'optional', 'schema', 'types'],
-  definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers', 'facts'], types: ['owner', 'provider', 'type'],
-  defineOffer: ['label', 'requests', 'when', 'order', 'facts', 'linked', 'action', 'value', 'width', 'align', 'size', 'opens'],
+  definePoint: ['label', 'placement'],
+  definePlugin: ['id', 'points', 'offers', 'facts'],
+  types: ['owner', 'provider', 'type'],
+  defineOffer: [
+    'label',
+    'requests',
+    'when',
+    'order',
+    'facts',
+    'linked',
+    'action',
+    'value',
+    'width',
+    'align',
+    'size',
+    'opens',
+  ],
   defineView: ['provider', 'type', 'representations', 'sections'],
 };
 type Builder = keyof typeof builders;
@@ -29,7 +75,11 @@ class DataModule {
   private readonly reading = new Set<string>();
   private readonly dependencies = new Set<string>();
 
-  constructor(private readonly graph: StaticGraph, private readonly file: string, private readonly pkg?: ContractPackage) {
+  constructor(
+    private readonly graph: StaticGraph,
+    private readonly file: string,
+    private readonly pkg?: ContractPackage,
+  ) {
     graph.watch(file);
     const code = readFileSync(file, 'utf8');
     if (pkg) {
@@ -39,9 +89,14 @@ class DataModule {
     const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
     for (const statement of sf.statements) {
       // What says a type and nothing that runs, as `requires.gen.ts` adds its types to the runtime's.
-      if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isEmptyStatement(statement) ||
-          ts.isModuleDeclaration(statement) && statement.modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword) === true ||
-          ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression)) {
+      if (
+        ts.isTypeAliasDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement) ||
+        ts.isEmptyStatement(statement) ||
+        (ts.isModuleDeclaration(statement) &&
+          statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword) === true) ||
+        (ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression))
+      ) {
         continue;
       }
 
@@ -52,7 +107,13 @@ class DataModule {
         }
 
         const source = statement.moduleSpecifier.text;
-        if (!clause || clause.name !== undefined || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings) || statement.attributes) {
+        if (
+          !clause ||
+          clause.name !== undefined ||
+          !clause.namedBindings ||
+          !ts.isNamedImports(clause.namedBindings) ||
+          statement.attributes
+        ) {
           fail('metadata dependencies must be named imports');
         }
 
@@ -90,14 +151,15 @@ class DataModule {
             fail('expected an initialized literal binding');
           }
 
-          const name = decl.name.text, expr = decl.initializer;
+          const name = decl.name.text,
+            expr = decl.initializer;
           if (this.locals.has(name) || this.sdkNames.has(name)) {
             fail('duplicate metadata binding');
           }
 
           this.declarationEnd.set(name, decl.end);
           this.locals.set(name, () => this.expression(expr));
-          if (statement.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) {
+          if (statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
             this.exports.set(name, () => this.local(name));
           }
         }
@@ -115,7 +177,10 @@ class DataModule {
           continue;
         }
 
-        const source = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
+        const source =
+          statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
+            ? statement.moduleSpecifier.text
+            : undefined;
         if (source?.startsWith('.')) {
           this.dependencies.add(source);
         }
@@ -127,7 +192,9 @@ class DataModule {
             }
 
             const name = (spec.propertyName ?? spec.name).text;
-            this.exports.set(spec.name.text, () => source ? this.imported(source, name) : this.local(name));
+            this.exports.set(spec.name.text, () =>
+              source ? this.imported(source, name) : this.local(name),
+            );
           }
         } else if (!statement.exportClause && source?.startsWith('.')) {
           this.stars.push(() => this.relative(source));
@@ -138,8 +205,13 @@ class DataModule {
         continue;
       }
 
-      graph.failedAt ??= { file, line: sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1 };
-      fail(`${path.basename(file)}: metadata modules may contain only literal declarations and static imports/exports`);
+      graph.failedAt ??= {
+        file,
+        line: sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1,
+      };
+      fail(
+        `${path.basename(file)}: metadata modules may contain only literal declarations and static imports/exports`,
+      );
     }
   }
 
@@ -164,7 +236,10 @@ class DataModule {
 
   private relative(source: string): DataModule {
     const base = this.pkg?.root ?? this.graph.root;
-    return this.graph.module(localFile(source, this.file, base, this.graph.options, !!this.pkg), this.pkg);
+    return this.graph.module(
+      localFile(source, this.file, base, this.graph.options, !!this.pkg),
+      this.pkg,
+    );
   }
 
   private imported(source: string, name: string): Data {
@@ -267,7 +342,10 @@ class DataModule {
     } catch (error) {
       // The innermost expression that could not be read is the place of the mistake.
       const source = node.getSourceFile();
-      this.graph.failedAt ??= { file: this.file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 };
+      this.graph.failedAt ??= {
+        file: this.file,
+        line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+      };
       throw error;
     }
   }
@@ -277,7 +355,12 @@ class DataModule {
       return this.expression(node.expression);
     }
 
-    if (ts.isAsExpression(node) && ts.isTypeReferenceNode(node.type) && ts.isIdentifier(node.type.typeName) && node.type.typeName.text === 'const') {
+    if (
+      ts.isAsExpression(node) &&
+      ts.isTypeReferenceNode(node.type) &&
+      ts.isIdentifier(node.type.typeName) &&
+      node.type.typeName.text === 'const'
+    ) {
       return this.expression(node.expression);
     }
 
@@ -306,7 +389,11 @@ class DataModule {
       return Number(node.text);
     }
 
-    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(node.operand)) {
+    if (
+      ts.isPrefixUnaryExpression(node) &&
+      node.operator === ts.SyntaxKind.MinusToken &&
+      ts.isNumericLiteral(node.operand)
+    ) {
       return -Number(node.operand.text);
     }
 
@@ -323,9 +410,15 @@ class DataModule {
         fail('conditional descriptor members are not literal');
       }
 
-      const key = ts.isPropertyAccessExpression(node) ? node.name.text : this.expression(node.argumentExpression);
+      const key = ts.isPropertyAccessExpression(node)
+        ? node.name.text
+        : this.expression(node.argumentExpression);
       const source = this.expression(node.expression);
-      if (typeof source !== 'object' || !(typeof key === 'string' || typeof key === 'number') || !Object.hasOwn(source, key)) {
+      if (
+        typeof source !== 'object' ||
+        !(typeof key === 'string' || typeof key === 'number') ||
+        !Object.hasOwn(source, key)
+      ) {
         fail('expected an own literal member');
       }
 
@@ -369,12 +462,19 @@ class DataModule {
       return out;
     }
 
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken && !node.typeArguments?.length) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      !node.questionDotToken &&
+      !node.typeArguments?.length
+    ) {
       const name = this.sdkNames.get(node.expression.text);
       if (!name || !Object.hasOwn(builders, name)) {
         const source = node.getSourceFile();
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        fail(`${path.basename(this.file)}:${line}: ${node.expression.text} is no builder of the SDK, and only its builders can initialize metadata: an offer is written defineOffer(point, { … })`);
+        fail(
+          `${path.basename(this.file)}:${line}: ${node.expression.text} is no builder of the SDK, and only its builders can initialize metadata: an offer is written defineOffer(point, { … })`,
+        );
       }
 
       const builder = name as Builder;
@@ -382,7 +482,7 @@ class DataModule {
         fail(`${builder}: unexpected argument count`);
       }
 
-      const args = node.arguments.map(a => this.expression(a));
+      const args = node.arguments.map((a) => this.expression(a));
       closed(object(args[args.length - 1], builder), builder, optionKeys[builder]);
       // Only the packager's trusted SDK builders execute, on data constructed above.
       const value = (builders[builder] as unknown as (...args: Data[]) => DataObject)(...args);
@@ -390,7 +490,9 @@ class DataModule {
       return value;
     }
 
-    return fail(`${path.basename(this.file)}: expected a literal initializer, not a dynamic expression or type assertion`);
+    return fail(
+      `${path.basename(this.file)}: expected a literal initializer, not a dynamic expression or type assertion`,
+    );
   }
 }
 
@@ -404,7 +506,11 @@ export class StaticGraph {
   private readonly packages = new Map<string, ContractPackage>();
   private readonly points = new Map<string, DataObject>();
 
-  constructor(readonly root: string, readonly options: ts.CompilerOptions, readonly watch: Watch) {}
+  constructor(
+    readonly root: string,
+    readonly options: ts.CompilerOptions,
+    readonly watch: Watch,
+  ) {}
 
   get importedPoints(): Iterable<DataObject> {
     return this.points.values();

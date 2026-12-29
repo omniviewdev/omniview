@@ -4,8 +4,16 @@
 import { describe, expect, it } from 'vitest';
 import { windowOf, type WindowInput } from './window';
 
-const base: WindowInput = { count: 100_000, rowHeight: 24, viewport: 600, scrollTop: 0, overscan: 10, step: 4 };
-const at = (scrollTop: number, over: Partial<WindowInput> = {}) => windowOf({ ...base, scrollTop, ...over });
+const base: WindowInput = {
+  count: 100_000,
+  rowHeight: 24,
+  viewport: 600,
+  scrollTop: 0,
+  overscan: 10,
+  step: 4,
+};
+const at = (scrollTop: number, over: Partial<WindowInput> = {}) =>
+  windowOf({ ...base, scrollTop, ...over });
 const size = (window: { start: number; end: number }) => window.end - window.start;
 
 describe('the window', () => {

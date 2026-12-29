@@ -25,7 +25,8 @@ function formatter(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeF
 }
 
 /** The name `Intl` takes for the zone: `UTC`, the IANA name, or nothing for the runtime's own. */
-const nameOf = ({ zone, timeZone }: ClockZone): string | undefined => (zone === 'utc' ? 'UTC' : timeZone);
+const nameOf = ({ zone, timeZone }: ClockZone): string | undefined =>
+  zone === 'utc' ? 'UTC' : timeZone;
 
 const dateOf = (instant: string): Date | undefined => {
   const count = parseInstant(instant);
@@ -35,7 +36,12 @@ const dateOf = (instant: string): Date | undefined => {
 /** The year of an instant in the zone. */
 function yearOf(date: Date, zone: ClockZone): number {
   const name = nameOf(zone);
-  const part = formatter(`y|${name ?? ''}`, () => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: name })).formatToParts(date).find((item) => item.type === 'year');
+  const part = formatter(
+    `y|${name ?? ''}`,
+    () => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: name }),
+  )
+    .formatToParts(date)
+    .find((item) => item.type === 'year');
   return Number(part?.value ?? Number.NaN);
 }
 
@@ -50,9 +56,20 @@ export function momentText(instant: string, zone: ClockZone, now: string, second
   const reference = dateOf(now);
   const other = reference !== undefined && yearOf(date, zone) !== yearOf(reference, zone);
   const key = `m|${name ?? ''}|${seconds ? 's' : 'm'}|${other ? 'y' : ''}`;
-  return formatter(key, () => new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', ...(other ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}), hourCycle: 'h23', timeZone: name,
-  })).format(date);
+  return formatter(
+    key,
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        ...(other ? { year: 'numeric' } : {}),
+        hour: '2-digit',
+        minute: '2-digit',
+        ...(seconds ? { second: '2-digit' } : {}),
+        hourCycle: 'h23',
+        timeZone: name,
+      }),
+  ).format(date);
 }
 
 /** The zone's short name at an instant (`CST`, `UTC`, `GMT+1`). */
@@ -63,7 +80,14 @@ export function zoneName(instant: string, zone: ClockZone): string {
 
   const date = dateOf(instant) ?? new Date();
   const name = nameOf(zone);
-  return formatter(`z|${name ?? ''}`, () => new Intl.DateTimeFormat('en-US', { timeZoneName: 'short', timeZone: name })).formatToParts(date).find((item) => item.type === 'timeZoneName')?.value ?? '';
+  return (
+    formatter(
+      `z|${name ?? ''}`,
+      () => new Intl.DateTimeFormat('en-US', { timeZoneName: 'short', timeZone: name }),
+    )
+      .formatToParts(date)
+      .find((item) => item.type === 'timeZoneName')?.value ?? ''
+  );
 }
 
 /** How long before `now` an instant was, in the short words of a status line: `3 s ago`, `12 min ago`, `4 h ago`, `5 d ago`. An instant in the future, or none, is empty text. */
@@ -99,7 +123,12 @@ export function agoLong(instant: string, now: string): string {
   }
 
   const gone = at - then;
-  const units: ReadonlyArray<readonly [bigint, string]> = [[MICROS.day, 'day'], [MICROS.hour, 'hour'], [MICROS.minute, 'minute'], [MICROS.second, 'second']];
+  const units: ReadonlyArray<readonly [bigint, string]> = [
+    [MICROS.day, 'day'],
+    [MICROS.hour, 'hour'],
+    [MICROS.minute, 'minute'],
+    [MICROS.second, 'second'],
+  ];
   for (const [size, word] of units) {
     if (gone >= size) {
       const count = gone / size;

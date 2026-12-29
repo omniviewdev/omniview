@@ -1,4 +1,11 @@
-import { Button, Field, Stack, SwatchPicker, type DataColor, type SwatchOption } from '@omniviewdev/kit';
+import {
+  Button,
+  Field,
+  Stack,
+  SwatchPicker,
+  type DataColor,
+  type SwatchOption,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 
 // The names are the caller's: a swatch is named "Blue", never by its hex value.
@@ -17,7 +24,13 @@ const WITH_RESERVED: readonly SwatchOption[] = COLORS.map((option) =>
 );
 
 // A picker written the way a consumer writes it: the caller owns the colour.
-function Picked({ initial, options = COLORS }: { readonly initial: DataColor | null; readonly options?: readonly SwatchOption[] }) {
+function Picked({
+  initial,
+  options = COLORS,
+}: {
+  readonly initial: DataColor | null;
+  readonly options?: readonly SwatchOption[];
+}) {
   const [value, setValue] = useState<DataColor | null>(initial);
   return <SwatchPicker label="Color" options={options} value={value} onValueChange={setValue} />;
 }
@@ -37,7 +50,13 @@ export const InField = () => {
   const current = COLORS.find((option) => option.color === value);
   return (
     <Stack gap={8} align="start">
-      <Field label="Color" message={{ kind: 'hint', text: current === undefined ? 'Default color' : `Current: ${current.label}` }}>
+      <Field
+        label="Color"
+        message={{
+          kind: 'hint',
+          text: current === undefined ? 'Default color' : `Current: ${current.label}`,
+        }}
+      >
         <SwatchPicker options={COLORS} value={value} onValueChange={setValue} />
       </Field>
       {value === null ? null : (

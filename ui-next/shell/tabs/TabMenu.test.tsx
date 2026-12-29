@@ -9,12 +9,32 @@ import { Shell } from '../Shell';
 // The context menu of a tab (ch16 S51, S55), read through the whole shell over the real tab model. The rows themselves are `commands.ts`'s; here is what a person gets: which tab the menu is for,
 // its rows, separators and reasons, that each row does what the model does, and where the focus is afterwards.
 
-const ITEMS = ['New tab to the right', 'Duplicate tab', 'Pin tab', 'Reload tab', 'Close tab', 'Close other tabs', 'Close tabs to the right', 'Close tabs to the left', 'Close all but pinned', 'Reopen closed tab'];
+const ITEMS = [
+  'New tab to the right',
+  'Duplicate tab',
+  'Pin tab',
+  'Reload tab',
+  'Close tab',
+  'Close other tabs',
+  'Close tabs to the right',
+  'Close tabs to the left',
+  'Close all but pinned',
+  'Reopen closed tab',
+];
 
 function mount(count: number, onNewTab: (after?: string) => void = vi.fn()) {
   const h = boot({ home: false });
   const ids = h.openAll(Array.from({ length: count }, (_, at) => `page${String(at + 1)}`));
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ id }) => <p>{`page of ${id}`}</p>} empty={<p>Nothing open</p>} onNewTab={onNewTab} />, { wrapper: MenuHost });
+  render(
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={h.store}
+      renderPage={({ id }) => <p>{`page of ${id}`}</p>}
+      empty={<p>Nothing open</p>}
+      onNewTab={onNewTab}
+    />,
+    { wrapper: MenuHost },
+  );
   return { h, ids, user: userEvent.setup() };
 }
 
@@ -24,8 +44,17 @@ const open = (title: string) => {
   return screen.getByRole('menu', { name: `Actions for ${title}` });
 };
 
-const labels = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
-const disabled = (menu: HTMLElement) => Object.fromEntries(within(menu).getAllByRole('menuitem').filter((item) => item.getAttribute('aria-disabled') === 'true').map((item) => [item.getAttribute('aria-label'), item.getAttribute('aria-description')]));
+const labels = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.getAttribute('aria-label'));
+const disabled = (menu: HTMLElement) =>
+  Object.fromEntries(
+    within(menu)
+      .getAllByRole('menuitem')
+      .filter((item) => item.getAttribute('aria-disabled') === 'true')
+      .map((item) => [item.getAttribute('aria-label'), item.getAttribute('aria-description')]),
+  );
 
 beforeEach(installPopover);
 afterEach(teardown);
@@ -40,8 +69,12 @@ describe('the rows', () => {
     expect(screen.getAllByRole('menu')).toHaveLength(1);
     expect(labels(menu)).toEqual(ITEMS);
     expect(resolved).toHaveBeenCalledTimes(1);
-    expect(within(menu).getByRole('menuitem', { name: 'Close tab' }).getAttribute('aria-description')).toMatch(/Ctrl\+Alt\+W|⌃⌥W/);
-    expect(disabled(menu)).toEqual({ 'Reopen closed tab': 'There are no recently closed tabs; Ctrl+Alt+Shift+T' });
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Close tab' }).getAttribute('aria-description'),
+    ).toMatch(/Ctrl\+Alt\+W|⌃⌥W/);
+    expect(disabled(menu)).toEqual({
+      'Reopen closed tab': 'There are no recently closed tabs; Ctrl+Alt+Shift+T',
+    });
   });
 
   it('draws a separator between groups and none for the empty one between the first and the closes', () => {
@@ -55,8 +88,23 @@ describe('the rows that move a tab to a window', () => {
   const windowed = (others: ReadonlyArray<{ name: string; label: string }>) => {
     const h = boot({ home: false });
     const ids = h.openAll(['page1', 'page2']);
-    const windows = { others: () => others, moveUnavailable: () => undefined, moveToNew: vi.fn(() => ({ status: 'done' as const })), moveTo: vi.fn(() => ({ status: 'done' as const })), dragOut: vi.fn(), receive: vi.fn() };
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={{ ...h.store, windows }} renderPage={() => <p>page</p>} empty={null} />, { wrapper: MenuHost });
+    const windows = {
+      others: () => others,
+      moveUnavailable: () => undefined,
+      moveToNew: vi.fn(() => ({ status: 'done' as const })),
+      moveTo: vi.fn(() => ({ status: 'done' as const })),
+      dragOut: vi.fn(),
+      receive: vi.fn(),
+    };
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={{ ...h.store, windows }}
+        renderPage={() => <p>page</p>}
+        empty={null}
+      />,
+      { wrapper: MenuHost },
+    );
     return { h, ids, windows };
   };
 
@@ -65,21 +113,33 @@ describe('the rows that move a tab to a window', () => {
 
     const menu = open('Page2');
 
-    expect(labels(menu)).toEqual([...ITEMS.slice(0, 4), 'Move to new window', 'Move to window', ...ITEMS.slice(4)]);
+    expect(labels(menu)).toEqual([
+      ...ITEMS.slice(0, 4),
+      'Move to new window',
+      'Move to window',
+      ...ITEMS.slice(4),
+    ]);
     expect(within(menu).getAllByRole('separator')).toHaveLength(3);
     expect(disabled(menu)['Move to window']).toBe('There is no other window');
     expect(disabled(menu)).not.toHaveProperty('Move to new window');
   });
 
   it('move the tab the menu is for: Move to new window, and the window picked from the submenu', async () => {
-    const { ids, windows } = windowed([{ name: 'main', label: 'Window 1' }, { name: 'window-3', label: 'Window 3' }]);
+    const { ids, windows } = windowed([
+      { name: 'main', label: 'Window 1' },
+      { name: 'window-3', label: 'Window 3' },
+    ]);
 
     fireEvent.click(within(open('Page2')).getByRole('menuitem', { name: 'Move to new window' }));
     expect(windows.moveToNew).toHaveBeenCalledWith(ids[1]);
 
     const menu = open('Page1');
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move to window' }));
-    expect(screen.getAllByRole('menuitem', { name: /^Window \d$/ }).map((item) => item.getAttribute('aria-label'))).toEqual(['Window 1', 'Window 3']);
+    expect(
+      screen
+        .getAllByRole('menuitem', { name: /^Window \d$/ })
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual(['Window 1', 'Window 3']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Window 3' }));
 
     expect(windows.moveTo).toHaveBeenCalledExactlyOnceWith('window-3', ids[0]);
@@ -158,14 +218,18 @@ describe('the rows run the model', () => {
 });
 
 describe('the focus', () => {
-  it('Close tab from the menu leaves the focus on the tab that is on screen next, not on the page\'s body', async () => {
+  it("Close tab from the menu leaves the focus on the tab that is on screen next, not on the page's body", async () => {
     const { h, ids } = mount(3);
     h.store.activate(ids[1]);
     const focused = tab('Page2');
     focused.focus();
     fireEvent.keyDown(focused, { key: 'F10', shiftKey: true });
 
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Actions for Page2' })).getByRole('menuitem', { name: 'Close tab' }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Actions for Page2' })).getByRole('menuitem', {
+        name: 'Close tab',
+      }),
+    );
 
     expect(h.titles()).toEqual(['Page1', 'Page3']);
     await waitFor(() => {
@@ -173,7 +237,7 @@ describe('the focus', () => {
     });
   });
 
-  it('Move to new window leaves the focus on the tab that is on screen once the tab has left, not on the page\'s body', async () => {
+  it("Move to new window leaves the focus on the tab that is on screen once the tab has left, not on the page's body", async () => {
     const h = boot({ home: false });
     const ids = h.openAll(['page1', 'page2', 'page3']);
     h.store.activate(ids[1]);
@@ -184,13 +248,32 @@ describe('the focus', () => {
       });
       return { status: 'done' as const };
     });
-    const windows = { others: () => [], moveUnavailable: () => undefined, moveToNew, moveTo: vi.fn(), dragOut: vi.fn(), receive: vi.fn() };
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={{ ...h.store, windows }} renderPage={() => <p>page</p>} empty={null} />, { wrapper: MenuHost });
+    const windows = {
+      others: () => [],
+      moveUnavailable: () => undefined,
+      moveToNew,
+      moveTo: vi.fn(),
+      dragOut: vi.fn(),
+      receive: vi.fn(),
+    };
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={{ ...h.store, windows }}
+        renderPage={() => <p>page</p>}
+        empty={null}
+      />,
+      { wrapper: MenuHost },
+    );
     const focused = tab('Page2');
     focused.focus();
     fireEvent.keyDown(focused, { key: 'F10', shiftKey: true });
 
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Actions for Page2' })).getByRole('menuitem', { name: 'Move to new window' }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Actions for Page2' })).getByRole('menuitem', {
+        name: 'Move to new window',
+      }),
+    );
 
     await waitFor(() => {
       expect(h.titles()).toEqual(['Page1', 'Page3']);

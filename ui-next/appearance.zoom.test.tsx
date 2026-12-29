@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WindowAppearance } from './appearance';
 import { TextSizeFailures } from './textSizeFailures';
 
-const runtime = vi.hoisted(() => ({ listeners: new Map<string, Set<(event: { data: unknown }) => void>>() }));
+const runtime = vi.hoisted(() => ({
+  listeners: new Map<string, Set<(event: { data: unknown }) => void>>(),
+}));
 vi.mock('@omniviewdev/runtime/runtime', async (original) => ({
-  ...await original<Record<string, unknown>>(),
+  ...(await original<Record<string, unknown>>()),
   Events: {
     On: (name: string, listener: (event: { data: unknown }) => void) => {
       const set = runtime.listeners.get(name) ?? new Set();
@@ -29,8 +31,30 @@ let revision = 1;
 
 const answer = (): AppearanceSnapshot => ({
   revision,
-  preferences: { windowMaterial: 'opaque', glassStyle: 'regular', chromeOpacity: 62, contentOpacity: 94, menuOpacity: 90, sheetOpacity: 96, theme: 'light', themeMode: 'fixed', themeDark: 'void', themeLight: 'light', density: 'compact', reduceTransparency: false, textSize: saved, motion: 'system', tabLabels: 'full' },
-  material: { effective: 'in-page', glass: false, translucent: true, forcedOpaque: false, reason: 'unsupported' },
+  preferences: {
+    windowMaterial: 'opaque',
+    glassStyle: 'regular',
+    chromeOpacity: 62,
+    contentOpacity: 94,
+    menuOpacity: 90,
+    sheetOpacity: 96,
+    theme: 'light',
+    themeMode: 'fixed',
+    themeDark: 'void',
+    themeLight: 'light',
+    density: 'compact',
+    reduceTransparency: false,
+    textSize: saved,
+    motion: 'system',
+    tabLabels: 'full',
+  },
+  material: {
+    effective: 'in-page',
+    glass: false,
+    translucent: true,
+    forcedOpaque: false,
+    reason: 'unsupported',
+  },
 });
 
 type Committed = Awaited<ReturnType<typeof SettingsService.Commit>>;
@@ -47,8 +71,12 @@ beforeEach(() => {
   runtime.listeners.clear();
   // The menu bar holds the keyboard while an item is chosen in it, so the page says it has no focus.
   vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-  vi.spyOn(SettingsService, 'GetAppearance').mockImplementation((async () => answer()) as unknown as typeof SettingsService.GetAppearance);
-  vi.spyOn(SettingsService, 'Commit').mockImplementation((async (_scope: unknown, values: Record<string, unknown>) => {
+  vi.spyOn(SettingsService, 'GetAppearance').mockImplementation((async () =>
+    answer()) as unknown as typeof SettingsService.GetAppearance);
+  vi.spyOn(SettingsService, 'Commit').mockImplementation((async (
+    _scope: unknown,
+    values: Record<string, unknown>,
+  ) => {
     saved = String(values['appearance.textSize']);
     revision += 1;
     return committed(true);
@@ -58,26 +86,38 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  for (const name of document.documentElement.getAttributeNames().filter((name) => name.startsWith('data-ov-'))) {
+  for (const name of document.documentElement
+    .getAttributeNames()
+    .filter((name) => name.startsWith('data-ov-'))) {
     document.documentElement.removeAttribute(name);
   }
 });
 
 function Probe() {
-  return <>
-    <output data-testid="size">{useTheme().textSize}</output>
-    <output data-testid="unsaved">{useContext(TextSizeFailures)}</output>
-    <input aria-label="Field" />
-    <div className="monaco-editor"><textarea aria-label="Editor" /></div>
-    <div className="xterm"><textarea aria-label="Terminal" /></div>
-  </>;
+  return (
+    <>
+      <output data-testid="size">{useTheme().textSize}</output>
+      <output data-testid="unsaved">{useContext(TextSizeFailures)}</output>
+      <input aria-label="Field" />
+      <div className="monaco-editor">
+        <textarea aria-label="Editor" />
+      </div>
+      <div className="xterm">
+        <textarea aria-label="Terminal" />
+      </div>
+    </>
+  );
 }
 
 const shown = () => screen.getByTestId('size').textContent;
 
 async function mount(size = '100') {
   saved = size;
-  const view = render(<WindowAppearance><Probe /></WindowAppearance>);
+  const view = render(
+    <WindowAppearance>
+      <Probe />
+    </WindowAppearance>,
+  );
   // The zoom is a chunk of its own, fetched as the window starts.
   await waitFor(() => {
     expect(shown()).toBe(size);
@@ -107,7 +147,9 @@ describe('the zoom of a window over the host', () => {
   it('saves the text size the menu asks for', async () => {
     await mount();
     await choose('host.view.zoomIn');
-    expect(SettingsService.Commit).toHaveBeenCalledExactlyOnceWith(expect.anything(), { 'appearance.textSize': '110' });
+    expect(SettingsService.Commit).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      'appearance.textSize': '110',
+    });
     await waitFor(() => {
       expect(shown()).toBe('110');
     });
@@ -115,8 +157,14 @@ describe('the zoom of a window over the host', () => {
 
   it('saves nothing before the first read answers', async () => {
     const read = Promise.withResolvers<AppearanceSnapshot>();
-    vi.mocked(SettingsService.GetAppearance).mockImplementation((async () => read.promise) as unknown as typeof SettingsService.GetAppearance);
-    render(<WindowAppearance><Probe /></WindowAppearance>);
+    vi.mocked(SettingsService.GetAppearance).mockImplementation(
+      (async () => read.promise) as unknown as typeof SettingsService.GetAppearance,
+    );
+    render(
+      <WindowAppearance>
+        <Probe />
+      </WindowAppearance>,
+    );
     await waitFor(() => {
       expect(runtime.listeners.get('menu/command')?.size).toBe(1);
     });
@@ -129,23 +177,31 @@ describe('the zoom of a window over the host', () => {
 
   it.each([
     ['the host does not take', async () => committed(false)],
-    ['fails', async () => {
-      throw new Error('disk full');
-    }],
-  ])('counts a save that %s, keeps the size, and forgets it when a later one holds', async (_name, commit) => {
-    await mount();
-    vi.mocked(SettingsService.Commit).mockImplementationOnce(commit as unknown as typeof SettingsService.Commit);
-    await choose('host.view.zoomIn');
-    await waitFor(() => {
-      expect(screen.getByTestId('unsaved')).toHaveTextContent('1');
-    });
-    expect(shown()).toBe('100');
-    await choose('host.view.zoomIn');
-    await waitFor(() => {
-      expect(shown()).toBe('110');
-    });
-    expect(screen.getByTestId('unsaved')).toHaveTextContent('0');
-  });
+    [
+      'fails',
+      async () => {
+        throw new Error('disk full');
+      },
+    ],
+  ])(
+    'counts a save that %s, keeps the size, and forgets it when a later one holds',
+    async (_name, commit) => {
+      await mount();
+      vi.mocked(SettingsService.Commit).mockImplementationOnce(
+        commit as unknown as typeof SettingsService.Commit,
+      );
+      await choose('host.view.zoomIn');
+      await waitFor(() => {
+        expect(screen.getByTestId('unsaved')).toHaveTextContent('1');
+      });
+      expect(shown()).toBe('100');
+      await choose('host.view.zoomIn');
+      await waitFor(() => {
+        expect(shown()).toBe('110');
+      });
+      expect(screen.getByTestId('unsaved')).toHaveTextContent('0');
+    },
+  );
 
   it('stops listening to the menu and the keys when the window goes', async () => {
     const view = await mount();

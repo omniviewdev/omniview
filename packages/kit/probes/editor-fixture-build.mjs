@@ -17,22 +17,41 @@ export function buildEditorFixture(fixture) {
     kind: path.basename(fixture, '.html'),
     mode: 'production',
     env,
-    build: (out, buildEnv) => execFileSync(process.execPath, [script, fixture, out, kit], { cwd: repo, env: buildEnv, stdio: 'inherit' }),
+    build: (out, buildEnv) =>
+      execFileSync(process.execPath, [script, fixture, out, kit], {
+        cwd: repo,
+        env: buildEnv,
+        stdio: 'inherit',
+      }),
   });
-  return { output, cleanup: () => { if (!env.BUILD_CACHE) rmSync(output, { recursive: true, force: true }); } };
+  return {
+    output,
+    cleanup: () => {
+      if (!env.BUILD_CACHE) rmSync(output, { recursive: true, force: true });
+    },
+  };
 }
 
 if (process.argv[1] === script) {
   const [fixture, outDir, kit] = process.argv.slice(2);
   const { build } = await import('vite');
   await build({
-    root: repo, configFile: false, publicDir: false, logLevel: 'warn',
-    resolve: { alias: [
-      { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
-      { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kit, 'styles.css') },
-    ], dedupe: ['react', 'react-dom'] },
+    root: repo,
+    configFile: false,
+    publicDir: false,
+    logLevel: 'warn',
+    resolve: {
+      alias: [
+        { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
+        { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kit, 'styles.css') },
+      ],
+      dedupe: ['react', 'react-dom'],
+    },
     build: {
-      outDir, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: path.join(repo, fixture) },
+      outDir,
+      emptyOutDir: true,
+      assetsInlineLimit: 0,
+      rollupOptions: { input: path.join(repo, fixture) },
       modulePreload: { resolveDependencies: editorPreloadDependencies },
     },
   });

@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 import { lowerBound, pack } from './probe-pack.mjs';
 
-const items = (...seconds) => seconds.map((value, index) => ({ id: `u${index + 1}`, seconds: value }));
+const items = (...seconds) =>
+  seconds.map((value, index) => ({ id: `u${index + 1}`, seconds: value }));
 const ids = (shards) => shards.map((shard) => shard.units.map((entry) => entry.id).sort());
 const loads = (shards) => shards.map((shard) => shard.seconds);
 
@@ -32,9 +33,17 @@ function fewestBins(sizes, limit) {
       if (mask & (1 << i)) continue;
       const next = mask | (1 << i);
       const state = best[mask];
-      const candidate = state.last + sizes[i] <= limit ? { bins: state.bins, last: state.last + sizes[i] } : { bins: state.bins + 1, last: sizes[i] };
+      const candidate =
+        state.last + sizes[i] <= limit
+          ? { bins: state.bins, last: state.last + sizes[i] }
+          : { bins: state.bins + 1, last: sizes[i] };
       const old = best[next];
-      if (old === null || candidate.bins < old.bins || (candidate.bins === old.bins && candidate.last < old.last)) best[next] = candidate;
+      if (
+        old === null ||
+        candidate.bins < old.bins ||
+        (candidate.bins === old.bins && candidate.last < old.last)
+      )
+        best[next] = candidate;
     }
   }
   return best[(1 << n) - 1].bins;
@@ -42,10 +51,18 @@ function fewestBins(sizes, limit) {
 
 test('every unit is in exactly one shard, none is over the limit, and the seconds of a shard are the sum of its units', () => {
   const shards = pack(items(300, 200, 150, 150, 100, 90, 60, 50, 40, 30), 432);
-  assert.deepEqual(ids(shards).flat().sort(), items(300, 200, 150, 150, 100, 90, 60, 50, 40, 30).map((entry) => entry.id).sort());
+  assert.deepEqual(
+    ids(shards).flat().sort(),
+    items(300, 200, 150, 150, 100, 90, 60, 50, 40, 30)
+      .map((entry) => entry.id)
+      .sort(),
+  );
   for (const shard of shards) {
     assert.ok(shard.seconds <= 432, `${shard.seconds}`);
-    assert.equal(shard.seconds, shard.units.reduce((sum, entry) => sum + entry.seconds, 0));
+    assert.equal(
+      shard.seconds,
+      shard.units.reduce((sum, entry) => sum + entry.seconds, 0),
+    );
   }
   assert.equal(shards.length, 3, '1,170 s over 432 s shards is 2.7: three');
 });
@@ -58,11 +75,28 @@ test('the lower bound is the work divided by the limit, rounded up, and at least
 });
 
 test('NEGATIVE: a unit longer than the limit cannot be packed and is named, with its seconds, as the one to split; a unit with no whole positive number of seconds is refused', () => {
-  assert.throws(() => pack([{ id: 'panel-controls', seconds: 480 }, ...items(10)], 432), /"panel-controls" is 480 s, over the 432 s a shard may hold: split it/);
+  assert.throws(
+    () => pack([{ id: 'panel-controls', seconds: 480 }, ...items(10)], 432),
+    /"panel-controls" is 480 s, over the 432 s a shard may hold: split it/,
+  );
   for (const bad of [0, -3, 1.5, Number.NaN, '40', null, undefined]) {
-    assert.throws(() => pack([{ id: 'x', seconds: bad }], 432), /"x".*seconds/, JSON.stringify(bad));
+    assert.throws(
+      () => pack([{ id: 'x', seconds: bad }], 432),
+      /"x".*seconds/,
+      JSON.stringify(bad),
+    );
   }
-  assert.throws(() => pack([{ id: 'x', seconds: 10 }, { id: 'x', seconds: 20 }], 432), /"x" twice/);
+  assert.throws(
+    () =>
+      pack(
+        [
+          { id: 'x', seconds: 10 },
+          { id: 'x', seconds: 20 },
+        ],
+        432,
+      ),
+    /"x" twice/,
+  );
   assert.throws(() => pack([{ id: '', seconds: 10 }], 432), /id/);
 });
 
@@ -76,9 +110,22 @@ test('the fewest shards: as many as the oracle says, on 400 random instances of 
     const count = 1 + Math.floor(next() * 12);
     const limit = 20 + Math.floor(next() * 30);
     const sizes = Array.from({ length: count }, () => 1 + Math.floor(next() * limit));
-    const shards = pack(sizes.map((seconds, index) => ({ id: `u${index}`, seconds })), limit);
-    assert.equal(shards.length, fewestBins(sizes, limit), `instance ${instance}: ${JSON.stringify({ sizes, limit })} packed as ${JSON.stringify(loads(shards))}`);
-    assert.ok(shards.length >= lowerBound(sizes.map((seconds, index) => ({ id: `u${index}`, seconds })), limit));
+    const shards = pack(
+      sizes.map((seconds, index) => ({ id: `u${index}`, seconds })),
+      limit,
+    );
+    assert.equal(
+      shards.length,
+      fewestBins(sizes, limit),
+      `instance ${instance}: ${JSON.stringify({ sizes, limit })} packed as ${JSON.stringify(loads(shards))}`,
+    );
+    assert.ok(
+      shards.length >=
+        lowerBound(
+          sizes.map((seconds, index) => ({ id: `u${index}`, seconds })),
+          limit,
+        ),
+    );
     for (const shard of shards) assert.ok(shard.seconds <= limit);
   }
 });
@@ -86,7 +133,10 @@ test('the fewest shards: as many as the oracle says, on 400 random instances of 
 test('the shards are as even as the limit allows: 1,200 s in the three shards it needs are within 20 s of one another, and the longest is well under the limit', () => {
   const shards = pack(items(300, 200, 150, 150, 100, 90, 60, 50, 40, 30, 20, 10), 432);
   assert.equal(shards.length, 3);
-  assert.ok(Math.max(...loads(shards)) - Math.min(...loads(shards)) <= 20, JSON.stringify(loads(shards)));
+  assert.ok(
+    Math.max(...loads(shards)) - Math.min(...loads(shards)) <= 20,
+    JSON.stringify(loads(shards)),
+  );
   assert.ok(Math.max(...loads(shards)) <= 410, JSON.stringify(loads(shards)));
 });
 
@@ -99,10 +149,17 @@ test('the fewest shards where first fit decreasing is not: four instances that i
     { sizes: [21, 19, 12, 11, 7, 6, 6, 6], limit: 24, fewest: 4 },
   ]) {
     assert.equal(fewestBins(sizes, limit), fewest, 'the oracle');
-    const shards = pack(sizes.map((seconds, index) => ({ id: `u${index}`, seconds })), limit);
+    const shards = pack(
+      sizes.map((seconds, index) => ({ id: `u${index}`, seconds })),
+      limit,
+    );
     assert.equal(shards.length, fewest, JSON.stringify({ sizes, limit, packed: loads(shards) }));
     for (const shard of shards) assert.ok(shard.seconds <= limit);
-    assert.deepEqual(ids(shards).flat().sort(), sizes.map((_, index) => `u${index}`).sort(), 'every unit is in exactly one shard');
+    assert.deepEqual(
+      ids(shards).flat().sort(),
+      sizes.map((_, index) => `u${index}`).sort(),
+      'every unit is in exactly one shard',
+    );
   }
 });
 
@@ -112,7 +169,10 @@ test('the longest shard is the least it can be for the shards used (checked agai
     const count = 3 + Math.floor(next() * 7);
     const sizes = Array.from({ length: count }, () => 5 + Math.floor(next() * 40));
     const limit = 60;
-    const shards = pack(sizes.map((seconds, index) => ({ id: `u${index}`, seconds })), limit);
+    const shards = pack(
+      sizes.map((seconds, index) => ({ id: `u${index}`, seconds })),
+      limit,
+    );
     // The best longest shard over every assignment of the units to that many shards.
     let best = Infinity;
     const assign = (index, current) => {
@@ -132,23 +192,52 @@ test('the longest shard is the least it can be for the shards used (checked agai
     assign(0, new Array(shards.length).fill(0));
     const longest = Math.max(...loads(shards));
     // A local search is not an exact one: allow one unit of the smallest size to separate them, and say how far it was.
-    assert.ok(longest - best <= Math.min(...sizes), `instance ${instance}: longest ${longest}, best ${best}, ${JSON.stringify(sizes)}`);
+    assert.ok(
+      longest - best <= Math.min(...sizes),
+      `instance ${instance}: longest ${longest}, best ${best}, ${JSON.stringify(sizes)}`,
+    );
   }
 });
 
 test('the same units in any order give the same shards: sorted by seconds, then by id, and numbered from the longest', () => {
   const base = items(300, 200, 150, 150, 100, 90, 60, 50, 40, 30);
   const reference = pack(base, 432);
-  assert.deepEqual(loads(reference), [...loads(reference)].sort((a, b) => b - a), 'shard 1 is the longest');
+  assert.deepEqual(
+    loads(reference),
+    [...loads(reference)].sort((a, b) => b - a),
+    'shard 1 is the longest',
+  );
   for (let turn = 1; turn < 6; turn += 1) {
-    const shuffled = [...base].sort((a, b) => ((a.seconds * 31 + turn * 7 + a.id.length) % 13) - ((b.seconds * 31 + turn * 7 + b.id.length) % 13) || a.id.localeCompare(b.id));
+    const shuffled = [...base].sort(
+      (a, b) =>
+        ((a.seconds * 31 + turn * 7 + a.id.length) % 13) -
+          ((b.seconds * 31 + turn * 7 + b.id.length) % 13) || a.id.localeCompare(b.id),
+    );
     assert.deepEqual(pack(shuffled, 432), reference, `order ${turn}`);
   }
 });
 
 test('equal units with equal seconds are told apart by id, so that the answer does not depend on how they were listed', () => {
-  const a = pack([{ id: 'b', seconds: 100 }, { id: 'a', seconds: 100 }, { id: 'c', seconds: 100 }, { id: 'd', seconds: 100 }, { id: 'e', seconds: 100 }], 250);
-  const b = pack([{ id: 'e', seconds: 100 }, { id: 'd', seconds: 100 }, { id: 'c', seconds: 100 }, { id: 'a', seconds: 100 }, { id: 'b', seconds: 100 }], 250);
+  const a = pack(
+    [
+      { id: 'b', seconds: 100 },
+      { id: 'a', seconds: 100 },
+      { id: 'c', seconds: 100 },
+      { id: 'd', seconds: 100 },
+      { id: 'e', seconds: 100 },
+    ],
+    250,
+  );
+  const b = pack(
+    [
+      { id: 'e', seconds: 100 },
+      { id: 'd', seconds: 100 },
+      { id: 'c', seconds: 100 },
+      { id: 'a', seconds: 100 },
+      { id: 'b', seconds: 100 },
+    ],
+    250,
+  );
   assert.deepEqual(a, b);
   assert.equal(a.length, 3);
 });
@@ -160,10 +249,16 @@ test('the work that fits a shard exactly is one shard, and one second more is tw
 
 test('a large instance gets a valid packing (every unit once, none over the limit) and the same one on every call; the search ends on its room check here, and no instance of this file exhausts SEARCH_BUDGET', () => {
   const next = generator(99);
-  const many = Array.from({ length: 60 }, (_, index) => ({ id: `u${String(index).padStart(2, '0')}`, seconds: 3000 + Math.floor(next() * 4000) }));
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    id: `u${String(index).padStart(2, '0')}`,
+    seconds: 3000 + Math.floor(next() * 4000),
+  }));
   const first = pack(many, 10000);
   assert.deepEqual(pack(many, 10000), first);
-  assert.deepEqual(first.flatMap((shard) => shard.units.map((entry) => entry.id)).sort(), many.map((entry) => entry.id).sort());
+  assert.deepEqual(
+    first.flatMap((shard) => shard.units.map((entry) => entry.id)).sort(),
+    many.map((entry) => entry.id).sort(),
+  );
   for (const shard of first) assert.ok(shard.seconds <= 10000);
 });
 
@@ -173,7 +268,11 @@ test('a search that runs out of its budget gives up and the first fit answer sta
   assert.equal(pack(items, 23).length, 4, 'with its budget the search finds the fewest');
   const starved = pack(items, 23, 1);
   assert.deepEqual(pack(items, 23, 1), starved);
-  assert.equal(starved.length, 5, 'first fit decreasing packs this instance in one shard more than the fewest');
+  assert.equal(
+    starved.length,
+    5,
+    'first fit decreasing packs this instance in one shard more than the fewest',
+  );
   assert.deepEqual(ids(starved).flat().sort(), items.map((entry) => entry.id).sort());
   for (const shard of starved) assert.ok(shard.seconds <= 23);
 });

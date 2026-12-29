@@ -51,7 +51,10 @@ export async function mount(options: MountOptions = {}): Promise<Mounted> {
   options.prepare?.(host);
   host.next.snapshot = options.first;
   const clock = manualClock();
-  const session = createSettingsSession({ client: options.keymap === true ? withKeymap(host.client) : host.client, scheduler: clock.scheduler });
+  const session = createSettingsSession({
+    client: options.keymap === true ? withKeymap(host.client) : host.client,
+    scheduler: clock.scheduler,
+  });
   let remembered: string | undefined = options.page;
   const page = {
     get: () => remembered,
@@ -61,7 +64,10 @@ export async function mount(options: MountOptions = {}): Promise<Mounted> {
     last: () => remembered,
   };
   const onClose = vi.fn();
-  const view = render(<Surface session={session} page={page} onClose={onClose} />, options.wrapper ? { wrapper: options.wrapper } : undefined);
+  const view = render(
+    <Surface session={session} page={page} onClose={onClose} />,
+    options.wrapper ? { wrapper: options.wrapper } : undefined,
+  );
   await settle(clock);
   return { host, session, clock, user: userEvent.setup(), onClose, page, unmount: view.unmount };
 }

@@ -9,8 +9,12 @@ afterEach(() => {
 });
 
 function world(): { readonly opener: HTMLButtonElement; readonly page: HTMLElement } {
-  document.body.innerHTML = '<main data-shell-region="island" data-shell-focus tabindex="-1"></main><button type="button" id="opener">Open</button>';
-  return { opener: document.querySelector<HTMLButtonElement>('#opener')!, page: document.querySelector<HTMLElement>('main')! };
+  document.body.innerHTML =
+    '<main data-shell-region="island" data-shell-focus tabindex="-1"></main><button type="button" id="opener">Open</button>';
+  return {
+    opener: document.querySelector<HTMLButtonElement>('#opener')!,
+    page: document.querySelector<HTMLElement>('main')!,
+  };
 }
 
 describe('remembering and restoring the focus', () => {
@@ -59,7 +63,10 @@ describe('remembering and restoring the focus', () => {
     const { opener } = world();
     opener.focus();
     const remembered = rememberFocus();
-    document.body.insertAdjacentHTML('beforeend', '<input id="inside" /><textarea id="sent"></textarea>');
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<input id="inside" /><textarea id="sent"></textarea>',
+    );
     document.querySelector<HTMLInputElement>('#inside')!.focus();
     document.querySelector('#inside')!.remove();
     const sent = document.querySelector<HTMLTextAreaElement>('#sent')!;

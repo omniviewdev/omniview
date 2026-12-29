@@ -12,7 +12,7 @@ afterEach(() => {
   visibility('visible');
 });
 
-describe('the browser\'s lifecycle', () => {
+describe("the browser's lifecycle", () => {
   it('tells its listener when the page is hidden and when it is going away, and not when it is shown again', () => {
     const heard = vi.fn();
     const stop = browserLifecycle().onHide(heard);

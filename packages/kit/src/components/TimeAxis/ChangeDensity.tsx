@@ -24,7 +24,12 @@ const LEAST_PITCH = 2;
  * The bars as two path strings, dated and undated. Buckets narrower than two pixels are added up by the column they fall in, so a few
  * thousand buckets are drawn as a few hundred bars, in two elements, whatever the data holds.
  */
-function build(buckets: readonly Bucket[], bucketWidth: bigint, scale: TimeScale, geometry: StripGeometry): { readonly dated: string; readonly undated: string } {
+function build(
+  buckets: readonly Bucket[],
+  bucketWidth: bigint,
+  scale: TimeScale,
+  geometry: StripGeometry,
+): { readonly dated: string; readonly undated: string } {
   const pitch = xOf(scale, scale.from + bucketWidth) - xOf(scale, scale.from);
   const merge = pitch < LEAST_PITCH;
   const dated: Bar[] = [];
@@ -41,7 +46,11 @@ function build(buckets: readonly Bucket[], bucketWidth: bigint, scale: TimeScale
       const sums = bucket.dated ? columns.dated : columns.undated;
       sums.set(column, (sums.get(column) ?? 0) + bucket.count);
     } else {
-      (bucket.dated ? dated : undated).push({ x: left, width: Math.max(pitch - 1, 1), count: bucket.count });
+      (bucket.dated ? dated : undated).push({
+        x: left,
+        width: Math.max(pitch - 1, 1),
+        count: bucket.count,
+      });
     }
   }
 
@@ -67,7 +76,10 @@ function build(buckets: readonly Bucket[], bucketWidth: bigint, scale: TimeScale
   const floor = geometry.top + geometry.barsHeight;
   const path = (bars: readonly Bar[]) =>
     bars.reduce((text, bar) => {
-      const height = Math.min(geometry.barsHeight, Math.max(LEAST_HEIGHT, Math.round((bar.count / tallest) * geometry.barsHeight)));
+      const height = Math.min(
+        geometry.barsHeight,
+        Math.max(LEAST_HEIGHT, Math.round((bar.count / tallest) * geometry.barsHeight)),
+      );
       return text + rectPath(bar.x, floor - height, bar.width, height);
     }, '');
   return { dated: path(dated), undated: path(undated) };
@@ -81,7 +93,10 @@ function build(buckets: readonly Bucket[], bucketWidth: bigint, scale: TimeScale
 export function ChangeDensity({ buckets, bucketMinutes, ...rest }: ChangeDensityProps) {
   const { scale, geometry, ids } = useStrip();
   const read = useMemo(() => readBuckets(buckets), [buckets]);
-  const width = bucketMinutes !== undefined && Number.isFinite(bucketMinutes) && bucketMinutes > 0 ? minutes(bucketMinutes) : (inferWidth(read) ?? fallbackWidth(scale.to - scale.from));
+  const width =
+    bucketMinutes !== undefined && Number.isFinite(bucketMinutes) && bucketMinutes > 0
+      ? minutes(bucketMinutes)
+      : (inferWidth(read) ?? fallbackWidth(scale.to - scale.from));
   const paths = useMemo(() => build(read, width, scale, geometry), [read, width, scale, geometry]);
   return (
     <g {...dataAttributes(rest)} data-ov-part="change-density">

@@ -19,64 +19,138 @@ One `index.html` (+ generated `icons.js`), no build step, loadable from `file://
 
 ```html
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Omniview mock: TOPIC</title>
-<script src="icons.js"></script>
-<style>
-:root {
-  --content-bg: #0e0f11; --chrome-bg: #141517; --border: #343840; /* sampled */
-  --fg: #cccccc; --muted: #9d9d9d; --accent: #89a7ee;
-  --ease: cubic-bezier(0.2, 0, 0, 1); --duration-panel: 160ms;      /* kit tokens */
-  --header-h: 38px; --status-h: 24px; --rail-w: 48px;                /* WorkspaceShell */
-  font: 13px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; color: var(--fg);
-}
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--content-bg); }
-#layer { position: absolute; inset: 0; pointer-events: none; }
-#layer > * { pointer-events: auto; }
-.menu { position: absolute; animation: drop var(--duration-panel) var(--ease) both; }
-@keyframes drop {
-  from { opacity: 0; transform: translateY(-4px); clip-path: inset(-40px -40px calc(100% - 12px) -40px round 10px); }
-  to { opacity: 1; transform: none; clip-path: inset(-40px -40px -40px -40px round 10px); }
-}
-.row.active { background: rgb(90 127 226 / 0.22); }
-body.shift .hint-shift { display: inline; }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: 1ms !important; } }
-</style></head>
-<body><div id="main"></div><div id="layer"></div>
-<script>
-'use strict';
-const params = new URLSearchParams(location.search);
-const LAYOUT = params.get('layout') || 'proposed';          // 'current' = today's layout
-const MAC = params.get('platform') !== 'linux';
-const icon = (name, size = 16) => `<span class="ic" style="width:${size}px;height:${size}px">${ICONS[name]}</span>`;
-const state = { tabs: [], menu: null };
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Omniview mock: TOPIC</title>
+    <script src="icons.js"></script>
+    <style>
+      :root {
+        --content-bg: #0e0f11;
+        --chrome-bg: #141517;
+        --border: #343840; /* sampled */
+        --fg: #cccccc;
+        --muted: #9d9d9d;
+        --accent: #89a7ee;
+        --ease: cubic-bezier(0.2, 0, 0, 1);
+        --duration-panel: 160ms; /* kit tokens */
+        --header-h: 38px;
+        --status-h: 24px;
+        --rail-w: 48px; /* WorkspaceShell */
+        font:
+          13px -apple-system,
+          BlinkMacSystemFont,
+          'Inter',
+          'Segoe UI',
+          sans-serif;
+        color: var(--fg);
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--content-bg);
+      }
+      #layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      #layer > * {
+        pointer-events: auto;
+      }
+      .menu {
+        position: absolute;
+        animation: drop var(--duration-panel) var(--ease) both;
+      }
+      @keyframes drop {
+        from {
+          opacity: 0;
+          transform: translateY(-4px);
+          clip-path: inset(-40px -40px calc(100% - 12px) -40px round 10px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+          clip-path: inset(-40px -40px -40px -40px round 10px);
+        }
+      }
+      .row.active {
+        background: rgb(90 127 226 / 0.22);
+      }
+      body.shift .hint-shift {
+        display: inline;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation-duration: 1ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="main"></div>
+    <div id="layer"></div>
+    <script>
+      'use strict';
+      const params = new URLSearchParams(location.search);
+      const LAYOUT = params.get('layout') || 'proposed'; // 'current' = today's layout
+      const MAC = params.get('platform') !== 'linux';
+      const icon = (name, size = 16) =>
+        `<span class="ic" style="width:${size}px;height:${size}px">${ICONS[name]}</span>`;
+      const state = { tabs: [], menu: null };
 
-function renderMain() { /* shell only: header, tabs, content, status; reads state */ }
-function openMenu() {
-  const el = document.createElement('div');
-  el.className = 'menu';
-  el.innerHTML = ITEMS.map((it, i) => `<div class="row" data-i="${i}">${icon(it.icon)} ${it.name}</div>`).join('');
-  document.getElementById('layer').append(el);
-  state.menu = { el, index: 0 };
-  highlight(0);
-}
-function highlight(i) {                                      // class toggle, no re-render
-  state.menu.index = i;
-  state.menu.el.querySelectorAll('.row').forEach((r, j) => r.classList.toggle('active', j === i));
-}
-function syncModifiers(e) { document.body.classList.toggle('shift', e.shiftKey); }
-window.addEventListener('keydown', (e) => {
-  syncModifiers(e);
-  const mod = MAC ? e.metaKey : e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 't') { e.preventDefault(); openMenu(); return; }
-  if (state.menu && e.key === 'ArrowDown') { e.preventDefault(); highlight(Math.min(state.menu.index + 1, ITEMS.length - 1)); }
-});
-window.addEventListener('keyup', syncModifiers);
-window.__mock = {
-  freezeAt(ms) { for (const a of document.getAnimations()) { a.pause(); a.currentTime = ms; } },
-  state,
-};
-renderMain();
-</script></body></html>
+      function renderMain() {
+        /* shell only: header, tabs, content, status; reads state */
+      }
+      function openMenu() {
+        const el = document.createElement('div');
+        el.className = 'menu';
+        el.innerHTML = ITEMS.map(
+          (it, i) => `<div class="row" data-i="${i}">${icon(it.icon)} ${it.name}</div>`,
+        ).join('');
+        document.getElementById('layer').append(el);
+        state.menu = { el, index: 0 };
+        highlight(0);
+      }
+      function highlight(i) {
+        // class toggle, no re-render
+        state.menu.index = i;
+        state.menu.el
+          .querySelectorAll('.row')
+          .forEach((r, j) => r.classList.toggle('active', j === i));
+      }
+      function syncModifiers(e) {
+        document.body.classList.toggle('shift', e.shiftKey);
+      }
+      window.addEventListener('keydown', (e) => {
+        syncModifiers(e);
+        const mod = MAC ? e.metaKey : e.ctrlKey;
+        if (mod && e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          openMenu();
+          return;
+        }
+        if (state.menu && e.key === 'ArrowDown') {
+          e.preventDefault();
+          highlight(Math.min(state.menu.index + 1, ITEMS.length - 1));
+        }
+      });
+      window.addEventListener('keyup', syncModifiers);
+      window.__mock = {
+        freezeAt(ms) {
+          for (const a of document.getAnimations()) {
+            a.pause();
+            a.currentTime = ms;
+          }
+        },
+        state,
+      };
+      renderMain();
+    </script>
+  </body>
+</html>
 ```
 
 `ITEMS` and the shell rendering are omitted. The published new-tab launcher proposal ([omniviewdev/omniview#226](https://github.com/omniviewdev/omniview/issues/226)) shows the result this structure produced.

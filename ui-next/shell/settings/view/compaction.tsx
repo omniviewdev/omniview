@@ -1,6 +1,11 @@
 import { Badge, ConfirmDialog, Text, tip } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
-import { compactionFigures, useCompactionCost, type CompactionCostSource, type CompactionFigures } from './compactionCost';
+import {
+  compactionFigures,
+  useCompactionCost,
+  type CompactionCostSource,
+  type CompactionFigures,
+} from './compactionCost';
 import { COMPACTION } from './historyWords';
 import styles from './compaction.module.css';
 
@@ -28,7 +33,13 @@ export function figuresTip(figures: CompactionFigures): string | undefined {
     case 'empty':
       return COMPACTION.noFileDetail;
     case 'ready':
-      return [COMPACTION.numbers(figures.file, figures.needed), figures.free === undefined ? COMPACTION.unknownFree : undefined, figures.short && figures.free !== undefined ? COMPACTION.short(figures.free, figures.needed) : undefined]
+      return [
+        COMPACTION.numbers(figures.file, figures.needed),
+        figures.free === undefined ? COMPACTION.unknownFree : undefined,
+        figures.short && figures.free !== undefined
+          ? COMPACTION.short(figures.free, figures.needed)
+          : undefined,
+      ]
         .filter((line) => line !== undefined)
         .join('\n');
   }
@@ -38,7 +49,12 @@ export function figuresTip(figures: CompactionFigures): string | undefined {
  * The compaction of one place on the page: its figures, its phase and the press. `compact` is the host's call, `cost` reads what it asks of the disk, and `serial` says when to read it again (a window bumps it when the list it shows
  * was asked again); `onCompacted` is told when the history was compacted, so that a list that shows what was removed asks again.
  */
-export function useCompaction(compact: () => Promise<void>, cost: CompactionCostSource, serial: number, onCompacted?: () => void): Compaction {
+export function useCompaction(
+  compact: () => Promise<void>,
+  cost: CompactionCostSource,
+  serial: number,
+  onCompacted?: () => void,
+): Compaction {
   const [phase, setPhase] = useState<CompactionPhase>('idle');
   const [compactions, setCompactions] = useState(0);
   const [asking, setAsking] = useState(false);
@@ -77,7 +93,11 @@ export function useCompaction(compact: () => Promise<void>, cost: CompactionCost
         title={COMPACTION.confirm.title}
         icon="hard-drive"
         message={COMPACTION.short(figures.free, figures.needed)}
-        details={<Text as="p" tone="muted">{COMPACTION.confirm.stops}</Text>}
+        details={
+          <Text as="p" tone="muted">
+            {COMPACTION.confirm.stops}
+          </Text>
+        }
         confirmLabel={COMPACTION.confirm.confirm}
         onConfirm={run}
         onCancel={() => {
@@ -107,15 +127,31 @@ export function CompactionNumbers({ figures }: { readonly figures: CompactionFig
   const unread = figures.kind === 'unread';
   const needed = unread ? '?' : figures.needed;
   const free = unread || figures.free === undefined ? '?' : figures.free;
-  const short = !unread && figures.short && figures.free !== undefined ? { free: figures.free, needed: figures.needed } : undefined;
+  const short =
+    !unread && figures.short && figures.free !== undefined
+      ? { free: figures.free, needed: figures.needed }
+      : undefined;
   return (
-    <span className={styles.numbers} data-ov-part="cost" data-ov-state={short === undefined ? (free === '?' ? 'unknown' : 'enough') : 'short'} {...tip(said)}>
+    <span
+      className={styles.numbers}
+      data-ov-part="cost"
+      data-ov-state={short === undefined ? (free === '?' ? 'unknown' : 'enough') : 'short'}
+      {...tip(said)}
+    >
       <span>
         {COMPACTION.needs} <b>{needed}</b>
       </span>
       <span aria-hidden="true">·</span>
       <span className={styles.free}>
-        {short === undefined ? null : <Badge icon="triangle-alert" tone="error" label={COMPACTION.notEnough} detail={COMPACTION.short(short.free, short.needed)} focusable={false} />}
+        {short === undefined ? null : (
+          <Badge
+            icon="triangle-alert"
+            tone="error"
+            label={COMPACTION.notEnough}
+            detail={COMPACTION.short(short.free, short.needed)}
+            focusable={false}
+          />
+        )}
         <b>{free}</b> {COMPACTION.free}
       </span>
     </span>

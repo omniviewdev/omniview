@@ -4,7 +4,9 @@ import type { ThemeCatalogRead } from './themeCatalog';
 export type ThemeBootData = {
   readonly appearance: AppearanceSnapshot;
   readonly catalog: ThemeCatalogRead;
-  readonly paints?: Partial<Record<'fixed' | 'dark' | 'light' | 'dark-high' | 'light-high', unknown>>;
+  readonly paints?: Partial<
+    Record<'fixed' | 'dark' | 'light' | 'dark-high' | 'light-high', unknown>
+  >;
 };
 
 declare global {

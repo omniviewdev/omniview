@@ -16,13 +16,29 @@ export type ThemeContrastDiagnostic = {
 };
 
 export type ThemeAdmissionIssue =
-  | { readonly code: 'duplicate_id' | 'id_invalid' | 'schema_unsupported' | 'stylesheets_unavailable' }
+  | {
+      readonly code:
+        | 'duplicate_id'
+        | 'id_invalid'
+        | 'schema_unsupported'
+        | 'stylesheets_unavailable';
+    }
   | { readonly code: 'color_invalid' | 'role_unknown' | 'role_missing'; readonly role: string }
   | { readonly code: 'metadata_invalid'; readonly field: string; readonly role?: string }
-  | { readonly code: 'contrast_failed'; readonly report: Readonly<Record<'errors' | 'warnings' | 'info', readonly ThemeContrastDiagnostic[]>> };
+  | {
+      readonly code: 'contrast_failed';
+      readonly report: Readonly<
+        Record<'errors' | 'warnings' | 'info', readonly ThemeContrastDiagnostic[]>
+      >;
+    };
 
 type Refused = { readonly ok: false; readonly issues: readonly ThemeAdmissionIssue[] };
-export type ThemePaint = { readonly ok: true; readonly css: string; readonly contrast: CompiledThemeDefinition['contrast']; readonly material: CompiledThemeDefinition['material'] };
+export type ThemePaint = {
+  readonly ok: true;
+  readonly css: string;
+  readonly contrast: CompiledThemeDefinition['contrast'];
+  readonly material: CompiledThemeDefinition['material'];
+};
 
 const syntaxStyles = new Set<string>(THEME_SYNTAX_STYLES);
 const groups = [['colors', COLOR_ROLES]] as const;
@@ -30,9 +46,14 @@ const radii = Object.entries(THEME_RADII);
 
 const refuse = (issue: ThemeAdmissionIssue): Refused => ({ ok: false, issues: [issue] });
 
-function addPluginColor(properties: Map<string, string>, role: string, color: string | undefined): ThemeAdmissionIssue | undefined {
+function addPluginColor(
+  properties: Map<string, string>,
+  role: string,
+  color: string | undefined,
+): ThemeAdmissionIssue | undefined {
   const dot = role.indexOf('.');
-  const property = dot < 0 ? undefined : pluginColorProperty(role.slice(0, dot), role.slice(dot + 1));
+  const property =
+    dot < 0 ? undefined : pluginColorProperty(role.slice(0, dot), role.slice(dot + 1));
   if (!property) {
     return { code: 'role_unknown', role };
   }
@@ -45,10 +66,31 @@ function addPluginColor(properties: Map<string, string>, role: string, color: st
   return undefined;
 }
 
-type PaintDefinition = Pick<CompiledThemeDefinition, 'id' | 'schemaVersion' | 'scheme' | 'colors' | 'pluginColors' | 'syntaxStyle' | 'presets' | 'material' | 'contrast'>;
+type PaintDefinition = Pick<
+  CompiledThemeDefinition,
+  | 'id'
+  | 'schemaVersion'
+  | 'scheme'
+  | 'colors'
+  | 'pluginColors'
+  | 'syntaxStyle'
+  | 'presets'
+  | 'material'
+  | 'contrast'
+>;
 
-export function compileDefinition(definition: PaintDefinition, admitted = false): ThemePaint | Refused {
-  const { id, scheme, syntaxStyle, presets: { shape }, material, contrast } = definition;
+export function compileDefinition(
+  definition: PaintDefinition,
+  admitted = false,
+): ThemePaint | Refused {
+  const {
+    id,
+    scheme,
+    syntaxStyle,
+    presets: { shape },
+    material,
+    contrast,
+  } = definition;
   if (definition.schemaVersion !== THEME_FAMILY_CONTRACT) {
     return refuse({ code: 'schema_unsupported' });
   }
@@ -118,9 +160,19 @@ export function compileDefinition(definition: PaintDefinition, admitted = false)
   }
 
   const forceOpaque = contrast === 'high' || material === 'opaque-only';
-  const rule = renderThemeRule({ id, scheme, colors, contrast }, groups, THEME_SURFACE_FILLS, THEME_TOKEN_PREFIX, false, forceOpaque, properties, true);
+  const rule = renderThemeRule(
+    { id, scheme, colors, contrast },
+    groups,
+    THEME_SURFACE_FILLS,
+    THEME_TOKEN_PREFIX,
+    false,
+    forceOpaque,
+    properties,
+    true,
+  );
   // A nested palette must not inherit another theme's optional paint or geometry.
-  const reset = resets.size ? `  :where([data-ov-theme]) {\n${Array.from(resets, ([key, value]) => `    ${key}: ${value};`).join('\n')}\n  }\n` : '';
+  const reset = resets.size
+    ? `  :where([data-ov-theme]) {\n${Array.from(resets, ([key, value]) => `    ${key}: ${value};`).join('\n')}\n  }\n`
+    : '';
   return { ok: true, css: `@layer ov.tokens {\n${reset}${rule}\n}`, material, contrast };
 }
-

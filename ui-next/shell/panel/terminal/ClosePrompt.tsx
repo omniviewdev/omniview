@@ -30,7 +30,9 @@ function isRealControl(element: HTMLElement | null): element is HTMLElement {
 
 /** Whether the panel draws a tab for the session now: the question may outlive the tab it was about. */
 function hasSessionTab(session: string): boolean {
-  return [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTabs"] [role="tab"]')].some((tab) => tab.dataset.tabId === session);
+  return [
+    ...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTabs"] [role="tab"]'),
+  ].some((tab) => tab.dataset.tabId === session);
 }
 
 type PromptDialogProps = { readonly guard: CloseGuard; readonly prompt: Prompt };
@@ -63,7 +65,11 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
       }
 
       // A pointer-only close button or a removed opener cannot take focus back.
-      if (document.activeElement === null || document.activeElement === document.body || document.activeElement === document.documentElement) {
+      if (
+        document.activeElement === null ||
+        document.activeElement === document.body ||
+        document.activeElement === document.documentElement
+      ) {
         if (hasSessionTab(prompt.session)) {
           focusTab('sessionTabs', prompt.session);
         } else {
@@ -132,5 +138,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
 /** The dialog of a window's close guard: nothing while nothing is asked. */
 export function ClosePrompt({ guard }: { readonly guard: CloseGuard }) {
   const prompt = useSyncExternalStore(guard.subscribe, guard.getSnapshot);
-  return prompt === null ? null : <PromptDialog key={prompt.session} guard={guard} prompt={prompt} />;
+  return prompt === null ? null : (
+    <PromptDialog key={prompt.session} guard={guard} prompt={prompt} />
+  );
 }

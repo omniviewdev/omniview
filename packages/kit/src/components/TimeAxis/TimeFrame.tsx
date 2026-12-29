@@ -41,10 +41,7 @@ export function useElementWidth(): readonly [WidthObserver, number] {
   return [observe, width] as const;
 }
 
-export type FrameIds = {
-  readonly description: string;
-  readonly list: string;
-};
+export type FrameIds = { readonly description: string; readonly list: string };
 
 /** The ids the frame wires together: the summary a handle is described by, and the list the key's button opens. */
 export function useFrameIds(): FrameIds {
@@ -100,7 +97,26 @@ export type FrameProps = {
  * (the summary a handle is described by, and the polite live region that speaks after a commit). The strip carries no key: what its
  * hatches and bars mean is the tip of each and the page's one details popover.
  */
-export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, collapsed, onCollapsedChange, start, readout, end, details, strip, list, description, announcement, rest }: FrameProps) {
+export function TimeFrame({
+  part,
+  label,
+  size,
+  narrow,
+  state,
+  rootRef,
+  ids,
+  collapsed,
+  onCollapsedChange,
+  start,
+  readout,
+  end,
+  details,
+  strip,
+  list,
+  description,
+  announcement,
+  rest,
+}: FrameProps) {
   const [open, setOpen] = useState(false);
   return (
     <div
@@ -120,7 +136,18 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
       <div className={styles.controls} data-ov-part="controls">
         {collapsed ? null : start}
         <span className={styles.readout} data-ov-part="readout">
-          {readout.live === true ? <Badge icon="dot" pulse tone="success" label={readout.liveDetail === undefined ? WORDS.followingNow : `${WORDS.followingNow} \u00b7 ${readout.liveDetail}`} /> : null}
+          {readout.live === true ? (
+            <Badge
+              icon="dot"
+              pulse
+              tone="success"
+              label={
+                readout.liveDetail === undefined
+                  ? WORDS.followingNow
+                  : `${WORDS.followingNow} \u00b7 ${readout.liveDetail}`
+              }
+            />
+          ) : null}
           <span className={styles.title}>{readout.title}</span>
           <span className={styles.detail}>
             {readout.busy ? (
@@ -133,7 +160,14 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
             )}
           </span>
           {(readout.marks ?? []).map((mark) => (
-            <Badge key={mark.label} icon={mark.icon} count={mark.count} tone={mark.tone} label={mark.label} description={mark.detail} />
+            <Badge
+              key={mark.label}
+              icon={mark.icon}
+              count={mark.count}
+              tone={mark.tone}
+              label={mark.label}
+              description={mark.detail}
+            />
           ))}
         </span>
         <span className={styles.end}>
@@ -183,9 +217,23 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
 }
 
 /** The coverage and the busiest times as two tables: the same facts the strip draws, for a person who asked for them as a list. */
-export function ListRegion({ id, coverage, busiest }: { readonly id: string; readonly coverage: readonly ListRow[]; readonly busiest: readonly BusyRow[] }) {
+export function ListRegion({
+  id,
+  coverage,
+  busiest,
+}: {
+  readonly id: string;
+  readonly coverage: readonly ListRow[];
+  readonly busiest: readonly BusyRow[];
+}) {
   return (
-    <div id={id} className={styles.list} role="region" aria-label={WORDS.listOfFacts} data-ov-part="list">
+    <div
+      id={id}
+      className={styles.list}
+      role="region"
+      aria-label={WORDS.listOfFacts}
+      data-ov-part="list"
+    >
       {coverage.length === 0 ? null : (
         <table className={styles.table}>
           <caption>{WORDS.coverageTable}</caption>

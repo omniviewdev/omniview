@@ -7,7 +7,9 @@ import { build } from 'vite';
 
 const [destination, mode, ...extra] = process.argv.slice(2);
 if (!destination || (mode !== undefined && mode !== '--check') || extra.length > 0) {
-  throw new Error('Usage: node packages/kit/scripts/render-theme-preview.mjs GALLERY_HTML_GZ [--check]');
+  throw new Error(
+    'Usage: node packages/kit/scripts/render-theme-preview.mjs GALLERY_HTML_GZ [--check]',
+  );
 }
 
 const kit = fileURLToPath(new URL('../', import.meta.url));
@@ -16,7 +18,14 @@ const result = await build({
   configFile: false,
   logLevel: 'warn',
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-  resolve: { alias: { 'use-sync-external-store/shim/with-selector': join(kit, 'src/table/useSyncExternalStoreWithSelector.ts') } },
+  resolve: {
+    alias: {
+      'use-sync-external-store/shim/with-selector': join(
+        kit,
+        'src/table/useSyncExternalStoreWithSelector.ts',
+      ),
+    },
+  },
   css: {
     transformer: 'lightningcss',
     lightningcss: { cssModules: { pattern: '[name]_[local]_[hash]' } },
@@ -38,17 +47,28 @@ const [bundle] = Array.isArray(result) ? result : [result];
 const output = bundle?.output ?? [];
 const script = output.find((file) => file.type === 'chunk' && file.isEntry);
 const css = output.find((file) => file.type === 'asset' && file.fileName === 'gallery.css');
-const licenses = output.find((file) => file.type === 'asset' && file.fileName === 'gallery-licenses.md');
-if (output.length !== 3 || !script || script.imports.length || script.dynamicImports.length || !css || !licenses) {
+const licenses = output.find(
+  (file) => file.type === 'asset' && file.fileName === 'gallery-licenses.md',
+);
+if (
+  output.length !== 3 ||
+  !script ||
+  script.imports.length ||
+  script.dynamicImports.length ||
+  !css ||
+  !licenses
+) {
   throw new Error('ThemeGallery must bundle into one self-contained script and stylesheet');
 }
 
 const javascript = script.code.replace(/<\/script/gi, '<\\/script');
 const stylesheet = css.source.toString();
 const hash = createHash('sha256').update(javascript).digest('base64');
-const notices = await Promise.all(['LICENSE', 'NOTICE', 'fonts/Inter-OFL.txt', 'fonts/JetBrainsMono-OFL.txt'].map(async (name) => (
-  `${name}\n\n${await readFile(join(kit, name), 'utf8')}`
-)));
+const notices = await Promise.all(
+  ['LICENSE', 'NOTICE', 'fonts/Inter-OFL.txt', 'fonts/JetBrainsMono-OFL.txt'].map(
+    async (name) => `${name}\n\n${await readFile(join(kit, name), 'utf8')}`,
+  ),
+);
 const notice = join(dirname(destination), 'gallery-licenses.txt');
 const licenseText = [...notices, licenses.source.toString()].join('\n\n');
 const document = Buffer.from(`<!doctype html>
@@ -65,10 +85,16 @@ const document = Buffer.from(`<!doctype html>
 </html>
 `);
 if (mode === '--check') {
-  if (!gunzipSync(await readFile(destination)).equals(document) || await readFile(notice, 'utf8') !== licenseText) {
+  if (
+    !gunzipSync(await readFile(destination)).equals(document) ||
+    (await readFile(notice, 'utf8')) !== licenseText
+  ) {
     throw new Error(`ThemeGallery bundle differs from kit source: ${destination}`);
   }
 } else {
   await mkdir(dirname(destination), { recursive: true });
-  await Promise.all([writeFile(destination, gzipSync(document, { level: 9 })), writeFile(notice, licenseText)]);
+  await Promise.all([
+    writeFile(destination, gzipSync(document, { level: 9 })),
+    writeFile(notice, licenseText),
+  ]);
 }

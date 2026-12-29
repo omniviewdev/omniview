@@ -41,14 +41,36 @@ function HitLine({ id, path }: { readonly id: string; readonly path: string }) {
   );
 }
 
-function Edge({ edge, selected = false, picked = false, hovered = false, focused = false, endLit = false, showArrow = true, ...rest }: GraphEdgeShapeProps) {
+function Edge({
+  edge,
+  selected = false,
+  picked = false,
+  hovered = false,
+  focused = false,
+  endLit = false,
+  showArrow = true,
+  ...rest
+}: GraphEdgeShapeProps) {
   const path = useMemo(() => pathData(edge.path), [edge.path]);
-  const arrow = useMemo(() => showArrow ? edge.arrow?.map((point) => `${String(point.x)},${String(point.y)}`).join(' ') : undefined, [edge.arrow, showArrow]);
+  const arrow = useMemo(
+    () =>
+      showArrow
+        ? edge.arrow?.map((point) => `${String(point.x)},${String(point.y)}`).join(' ')
+        : undefined,
+    [edge.arrow, showArrow],
+  );
   const role = edge.status?.role;
-  const status = (role === 'error' || role === 'attention') && !edge.weak && edge.state === 'present' ? role : undefined;
+  const status =
+    (role === 'error' || role === 'attention') && !edge.weak && edge.state === 'present'
+      ? role
+      : undefined;
   // A weak, marked, dimmed, failing or no longer present line keeps the look that says so.
-  const quiet = edge.quiet === true && !(selected || picked || hovered || focused || endLit || edge.weak || edge.dimmed)
-    && status === undefined && edge.mark === undefined && edge.state === 'present';
+  const quiet =
+    edge.quiet === true &&
+    !(selected || picked || hovered || focused || endLit || edge.weak || edge.dimmed) &&
+    status === undefined &&
+    edge.mark === undefined &&
+    edge.state === 'present';
   return (
     <g
       {...dataAttributes(rest)}
@@ -68,7 +90,11 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       data-ov-dimmed={edge.dimmed ? 'true' : undefined}
     >
       {focused ? <path className={styles.focusLine} d={path} /> : null}
-      {rest['data-ov-hit'] === 'true' ? <HitLine id={edge.id} path={path} /> : <path className={styles.line} data-ov-part="line" d={path} />}
+      {rest['data-ov-hit'] === 'true' ? (
+        <HitLine id={edge.id} path={path} />
+      ) : (
+        <path className={styles.line} data-ov-part="line" d={path} />
+      )}
       {edge.equivalent === true ? <path className={styles.core} d={path} /> : null}
       {arrow === undefined ? null : <polygon className={styles.arrow} points={arrow} />}
       {status === undefined ? null : (
@@ -102,8 +128,16 @@ export type GraphEdgeLabelProps = {
   readonly hovered?: boolean | undefined;
 } & DataAttributes;
 
-function EdgeLabel({ edge, selected = false, picked = false, hovered = false, ...rest }: GraphEdgeLabelProps) {
-  const word = edgeWordVisible(edge, selected, picked, hovered) ? edge.label : bundleLabel(edge.path);
+function EdgeLabel({
+  edge,
+  selected = false,
+  picked = false,
+  hovered = false,
+  ...rest
+}: GraphEdgeLabelProps) {
+  const word = edgeWordVisible(edge, selected, picked, hovered)
+    ? edge.label
+    : bundleLabel(edge.path);
   if (word === undefined) {
     return null;
   }
@@ -128,9 +162,7 @@ function EdgeLabel({ edge, selected = false, picked = false, hovered = false, ..
 /** The word or bundle count on a connection, centred on `labelAt` and haloed so that no line cuts it. In flow, only a count is visible before the connection is hovered or selected. Props are closed; `data-*` passes through. */
 export const GraphEdgeLabel = memo(EdgeLabel);
 
-export type GraphRingShapeProps = {
-  readonly ring: GraphSceneRing;
-} & DataAttributes;
+export type GraphRingShapeProps = { readonly ring: GraphSceneRing } & DataAttributes;
 
 function Ring({ ring, ...rest }: GraphRingShapeProps) {
   return (

@@ -1,4 +1,11 @@
-import { ChangeList, instantFromDate, VisualSourceProvider, type ChangeListRow, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import {
+  ChangeList,
+  instantFromDate,
+  VisualSourceProvider,
+  type ChangeListRow,
+  type TileVisual,
+  type VisualSource,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './ChangeList.examples.module.css';
 
@@ -18,7 +25,13 @@ const VISUALS: Readonly<Record<string, TileVisual>> = {
 const source: VisualSource = { get: (key) => VISUALS[key], subscribe: () => () => undefined };
 
 /** A pane of the window: the box the list fills, with the window's visual source around it. */
-function Stage({ children, narrow = false }: { readonly children: ReactNode; readonly narrow?: boolean }) {
+function Stage({
+  children,
+  narrow = false,
+}: {
+  readonly children: ReactNode;
+  readonly narrow?: boolean;
+}) {
   return (
     <VisualSourceProvider source={source}>
       <div className={styles.stage} data-narrow={narrow ? '' : undefined}>
@@ -38,7 +51,12 @@ const CHANGES: readonly ChangeListRow[] = [
     chips: [{ text: 'Restarts 1 \u2192 2', tone: 'changed' }],
     visual: { type: 'type:worker', fallback: 'box' },
   },
-  { kind: 'gap', id: 'g1', span: { from: at('2026-12-04T16:22:00Z'), to: at('2026-12-04T16:49:00Z') }, reason: 'The connection was lost.' },
+  {
+    kind: 'gap',
+    id: 'g1',
+    span: { from: at('2026-12-04T16:22:00Z'), to: at('2026-12-04T16:49:00Z') },
+    reason: 'The connection was lost.',
+  },
   {
     kind: 'change',
     id: 'c7',
@@ -60,7 +78,15 @@ const CHANGES: readonly ChangeListRow[] = [
     ],
     visual: { type: 'type:deployment', fallback: 'layers' },
   },
-  { kind: 'change', id: 'c5', at: at('2026-12-04T14:15:40Z'), change: 'created', subject: { type: 'Secret', name: 'checkout-api-db' }, detail: 'Recorded by name only', visual: { type: 'type:secret', fallback: 'key-round' } },
+  {
+    kind: 'change',
+    id: 'c5',
+    at: at('2026-12-04T14:15:40Z'),
+    change: 'created',
+    subject: { type: 'Secret', name: 'checkout-api-db' },
+    detail: 'Recorded by name only',
+    visual: { type: 'type:secret', fallback: 'key-round' },
+  },
   {
     kind: 'change',
     id: 'c4',
@@ -83,8 +109,24 @@ const CHANGES: readonly ChangeListRow[] = [
     ],
     visual: { type: 'type:deployment', fallback: 'layers' },
   },
-  { kind: 'change', id: 'c2', at: at('2026-12-03T09:35:20Z'), change: 'created', subject: { type: 'Worker', name: '\u2026-m4v2r' }, detail: 'Scheduled to ip-10-0-4-52', visual: { type: 'type:worker', fallback: 'box' } },
-  { kind: 'change', id: 'c1', at: at('2026-12-03T09:30:04Z'), change: 'created', subject: { type: 'Worker', name: '\u2026-t6k9x' }, detail: 'Scheduled to ip-10-0-5-8', visual: { type: 'type:worker', fallback: 'box' } },
+  {
+    kind: 'change',
+    id: 'c2',
+    at: at('2026-12-03T09:35:20Z'),
+    change: 'created',
+    subject: { type: 'Worker', name: '\u2026-m4v2r' },
+    detail: 'Scheduled to ip-10-0-4-52',
+    visual: { type: 'type:worker', fallback: 'box' },
+  },
+  {
+    kind: 'change',
+    id: 'c1',
+    at: at('2026-12-03T09:30:04Z'),
+    change: 'created',
+    subject: { type: 'Worker', name: '\u2026-t6k9x' },
+    detail: 'Scheduled to ip-10-0-5-8',
+    visual: { type: 'type:worker', fallback: 'box' },
+  },
 ];
 
 /**
@@ -96,7 +138,16 @@ export const Changes = () => {
   const [selected, setSelected] = useState<string | undefined>('c6');
   return (
     <Stage>
-      <ChangeList state="ready" aria-label="Changes between Dec 3, 00:00 and Dec 5, 00:00" timeZone="UTC" rows={CHANGES} selectedId={selected} onSelect={setSelected} onGapActivate={noop} note="Window: Dec 3 to Dec 4" />
+      <ChangeList
+        state="ready"
+        aria-label="Changes between Dec 3, 00:00 and Dec 5, 00:00"
+        timeZone="UTC"
+        rows={CHANGES}
+        selectedId={selected}
+        onSelect={setSelected}
+        onGapActivate={noop}
+        note="Window: Dec 3 to Dec 4"
+      />
     </Stage>
   );
 };
@@ -104,27 +155,69 @@ export const Changes = () => {
 /** Part of the window was not observed: the gap is kept in its place, and the change found after it has a tilde in place of its time, and the span in its tip. */
 export const PartlyObserved = () => (
   <Stage>
-    <ChangeList state="ready" aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00" timeZone="UTC" rows={CHANGES.slice(0, 4)} onSelect={noop} onGapActivate={noop} />
+    <ChangeList
+      state="ready"
+      aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00"
+      timeZone="UTC"
+      rows={CHANGES.slice(0, 4)}
+      onSelect={noop}
+      onGapActivate={noop}
+    />
   </Stage>
 );
 
 /** Under 360 px the glyph and the second line drop out, and the headline and the chips share a line. The words stay, so no state is carried by position alone. */
 export const Compact = () => (
   <Stage narrow>
-    <ChangeList state="ready" aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00" timeZone="UTC" density="dense" rows={CHANGES.slice(0, 5)} onSelect={noop} onGapActivate={noop} />
+    <ChangeList
+      state="ready"
+      aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00"
+      timeZone="UTC"
+      density="dense"
+      rows={CHANGES.slice(0, 5)}
+      onSelect={noop}
+      onGapActivate={noop}
+    />
   </Stage>
 );
 
 const FIRST: readonly ChangeListRow[] = [
-  { kind: 'change', id: 'f2', at: at('2026-11-23T14:02:11Z'), change: 'updated', subject: { type: 'Deployment', name: 'checkout-api' }, chips: [{ text: 'Image', tone: 'changed' }], visual: { type: 'type:deployment', fallback: 'layers' } },
-  { kind: 'change', id: 'f1', at: at('2026-11-23T11:40:05Z'), change: 'first-seen', subject: { type: 'Deployment', name: 'checkout-api' }, detail: 'First seen when history started', visual: { type: 'type:deployment', fallback: 'layers' } },
-  { kind: 'start', id: 'start', at: at('2026-11-23T11:40:05Z'), text: 'Older history was removed to keep 14 days.' },
+  {
+    kind: 'change',
+    id: 'f2',
+    at: at('2026-11-23T14:02:11Z'),
+    change: 'updated',
+    subject: { type: 'Deployment', name: 'checkout-api' },
+    chips: [{ text: 'Image', tone: 'changed' }],
+    visual: { type: 'type:deployment', fallback: 'layers' },
+  },
+  {
+    kind: 'change',
+    id: 'f1',
+    at: at('2026-11-23T11:40:05Z'),
+    change: 'first-seen',
+    subject: { type: 'Deployment', name: 'checkout-api' },
+    detail: 'First seen when history started',
+    visual: { type: 'type:deployment', fallback: 'layers' },
+  },
+  {
+    kind: 'start',
+    id: 'start',
+    at: at('2026-11-23T11:40:05Z'),
+    text: 'Older history was removed to keep 14 days.',
+  },
 ];
 
 /** The window starts before the history does: the start of the history is a row at the oldest end, and the first thing recorded says "first seen", not "created". */
 export const HistoryStarts = () => (
   <Stage>
-    <ChangeList state="ready" aria-label="Changes between Nov 21, 00:00 and Nov 24, 00:00" timeZone="UTC" rows={FIRST} onSelect={noop} />
+    <ChangeList
+      state="ready"
+      aria-label="Changes between Nov 21, 00:00 and Nov 24, 00:00"
+      timeZone="UTC"
+      rows={FIRST}
+      onSelect={noop}
+    />
   </Stage>
 );
 
@@ -183,11 +276,22 @@ export const Failed = () => {
   return (
     <Stage>
       {failed ? (
-        <ChangeList state="failed" aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00" message="The read took longer than 5 s and was stopped." onRetry={() => {
-          setFailed(false); 
-        }} />
+        <ChangeList
+          state="failed"
+          aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00"
+          message="The read took longer than 5 s and was stopped."
+          onRetry={() => {
+            setFailed(false);
+          }}
+        />
       ) : (
-        <ChangeList state="ready" aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00" timeZone="UTC" rows={CHANGES.slice(0, 5)} onSelect={noop} />
+        <ChangeList
+          state="ready"
+          aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00"
+          timeZone="UTC"
+          rows={CHANGES.slice(0, 5)}
+          onSelect={noop}
+        />
       )}
     </Stage>
   );
@@ -207,9 +311,13 @@ export const Truncated = () => {
         timeZone="UTC"
         rows={CHANGES.slice(0, count)}
         onSelect={noop}
-        truncated={{ atLeast: 1204, onLoadMore: () => {
-          setCount((previous) => Math.min(previous + 2, CHANGES.length)); 
-        }, advice: { label: 'Narrow the window', onSelect: noop } }}
+        truncated={{
+          atLeast: 1204,
+          onLoadMore: () => {
+            setCount((previous) => Math.min(previous + 2, CHANGES.length));
+          },
+          advice: { label: 'Narrow the window', onSelect: noop },
+        }}
       />
     </Stage>
   );
@@ -233,7 +341,15 @@ export const Thousands = () => {
       const kind = kinds[index % kinds.length] ?? kinds[0];
       const time = start - index * 330_000;
       if (index > 0 && index % 500 === 0) {
-        made.push({ kind: 'gap', id: `gap-${String(index)}`, span: { from: instantFromDate(new Date(time - 1_800_000)), to: instantFromDate(new Date(time)) }, reason: 'The connection was lost.' });
+        made.push({
+          kind: 'gap',
+          id: `gap-${String(index)}`,
+          span: {
+            from: instantFromDate(new Date(time - 1_800_000)),
+            to: instantFromDate(new Date(time)),
+          },
+          reason: 'The connection was lost.',
+        });
       }
 
       made.push({
@@ -242,7 +358,10 @@ export const Thousands = () => {
         at: instantFromDate(new Date(time)),
         change: index % 11 === 0 ? 'created' : index % 13 === 0 ? 'removed' : 'updated',
         subject: { type: kind.type, name: `${kind.type.toLowerCase()}-${String(5000 - index)}` },
-        chips: index % 3 === 0 ? [{ text: `Revision ${String(5000 - index)}`, tone: 'changed' }] : undefined,
+        chips:
+          index % 3 === 0
+            ? [{ text: `Revision ${String(5000 - index)}`, tone: 'changed' }]
+            : undefined,
         visual: { type: kind.visual, fallback: kind.glyph },
       });
     }
@@ -251,7 +370,15 @@ export const Thousands = () => {
   });
   return (
     <Stage>
-      <ChangeList state="ready" aria-label="Changes between Nov 11, 00:00 and Dec 8, 00:00" timeZone="UTC" rows={rows} onSelect={noop} onGapActivate={noop} note="Window: 4 weeks" />
+      <ChangeList
+        state="ready"
+        aria-label="Changes between Nov 11, 00:00 and Dec 8, 00:00"
+        timeZone="UTC"
+        rows={rows}
+        onSelect={noop}
+        onGapActivate={noop}
+        note="Window: 4 weeks"
+      />
     </Stage>
   );
 };

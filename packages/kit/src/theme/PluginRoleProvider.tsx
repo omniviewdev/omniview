@@ -13,7 +13,10 @@ export type PluginRoleOwner = {
     readonly description?: string | undefined;
     readonly derive?: string | undefined;
     readonly refines?: string | undefined;
-    readonly default?: { readonly dark?: string | undefined; readonly light?: string | undefined } | null | undefined;
+    readonly default?:
+      | { readonly dark?: string | undefined; readonly light?: string | undefined }
+      | null
+      | undefined;
   }>;
 };
 
@@ -27,7 +30,10 @@ export type PluginRoleValue = {
 type Roles = ReadonlyMap<string, PluginRoleValue | undefined>;
 const PluginRoles = createContext<Roles | undefined>(undefined);
 
-function resolveRole(owner: string, { id, derive, refines, default: defaults }: PluginRoleOwner['roles'][number]): PluginRoleValue | undefined {
+function resolveRole(
+  owner: string,
+  { id, derive, refines, default: defaults }: PluginRoleOwner['roles'][number],
+): PluginRoleValue | undefined {
   const property = pluginColorProperty(owner, id);
   if (property === undefined) {
     return undefined;
@@ -55,7 +61,13 @@ function resolveRole(owner: string, { id, derive, refines, default: defaults }: 
 }
 
 /** Publish the host's complete active-owner snapshot without writing any tokens. */
-export function PluginRoleProvider({ owners, children }: { readonly owners: readonly PluginRoleOwner[]; readonly children?: ReactNode }) {
+export function PluginRoleProvider({
+  owners,
+  children,
+}: {
+  readonly owners: readonly PluginRoleOwner[];
+  readonly children?: ReactNode;
+}) {
   const roles = useMemo(() => {
     if (owners.length === 0) {
       return undefined;

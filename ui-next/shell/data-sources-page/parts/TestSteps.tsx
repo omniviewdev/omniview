@@ -31,7 +31,12 @@ function drawn({ state, name, passed, failed, detail }: TestStep) {
     case 'running':
       return { state, role: 'progress', words: name, detail: 'Checking' } as const;
     case 'asking':
-      return { state: 'running', role: 'progress', words: name, detail: 'Waiting for approval' } as const;
+      return {
+        state: 'running',
+        role: 'progress',
+        words: name,
+        detail: 'Waiting for approval',
+      } as const;
     default:
       return { state: 'skipped', role: undefined, words: name, detail: 'Not checked' } as const;
   }

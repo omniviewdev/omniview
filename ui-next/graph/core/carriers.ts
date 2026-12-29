@@ -33,12 +33,18 @@ export function carriersOf(envelope: Envelope): readonly Carrier[] | undefined {
 }
 
 /** The label keys the kinds carry, as the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: which keys the kinds carry is then not known, which is not the same as none. */
-export function readCarriers(result: GraphStatementResult, asked: number = LIST_ROWS): CarriersRead | undefined {
+export function readCarriers(
+  result: GraphStatementResult,
+  asked: number = LIST_ROWS,
+): CarriersRead | undefined {
   const sent = { text: CARRIERS_STATEMENT, at: '', rows: asked, explain: false };
   const view = answerOf(result, sent, 0);
   const carriers = view.kind === 'ready' ? carriersOf(view.envelope) : undefined;
-  return view.kind === 'ready' && carriers !== undefined ? { carriers, rowsCut: moreRowsOf(view, sent, undefined) !== undefined } : undefined;
+  return view.kind === 'ready' && carriers !== undefined
+    ? { carriers, rowsCut: moreRowsOf(view, sent, undefined) !== undefined }
+    : undefined;
 }
 
 /** The label keys the kinds carry, as the history answered, or none when it refused the statement, did not answer it, or answered in a form the page does not read. Never a failure: the examples are made without them. */
-export const carriersFrom = (result: GraphStatementResult): readonly Carrier[] => readCarriers(result)?.carriers ?? [];
+export const carriersFrom = (result: GraphStatementResult): readonly Carrier[] =>
+  readCarriers(result)?.carriers ?? [];

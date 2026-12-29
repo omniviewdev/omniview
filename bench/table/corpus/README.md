@@ -2,24 +2,24 @@
 
 The table bench measures the kit's `DataTable` on real Pod rows. This directory makes them and checks them.
 
-| File | What |
-|---|---|
-| `corpus.sh` | Builds a kind cluster, applies the fixture, scales it, exports the Pods three times (25, 1,025, 5,025). |
-| `podRows.mjs` | `podRowsFromList(list)`: a `kubectl get pods -A -o json` PodList to rows `{ key, name, namespace, nameTail, ready, status: {word, role}, restarts, createdAt, node, ip }`. |
-| `podRows.test.mjs` | The oracle test: the rows must equal what `kubectl get pods -A --no-headers` prints. |
-| `updates.mjs` | `createUpdates(spec).apply(rows)`: the seeded sparse live-update workload of `bench/render/fixtures/updates.ts`, on rows, pure. |
-| `updates.test.mjs` | Determinism, identity of unchanged rows, the ledger after 100 events. |
+| File                     | What                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `corpus.sh`              | Builds a kind cluster, applies the fixture, scales it, exports the Pods three times (25, 1,025, 5,025).                                                                                                                                                                                                                                                                                   |
+| `podRows.mjs`            | `podRowsFromList(list)`: a `kubectl get pods -A -o json` PodList to rows `{ key, name, namespace, nameTail, ready, status: {word, role}, restarts, createdAt, node, ip }`.                                                                                                                                                                                                                |
+| `podRows.test.mjs`       | The oracle test: the rows must equal what `kubectl get pods -A --no-headers` prints.                                                                                                                                                                                                                                                                                                      |
+| `updates.mjs`            | `createUpdates(spec).apply(rows)`: the seeded sparse live-update workload of `bench/render/fixtures/updates.ts`, on rows, pure.                                                                                                                                                                                                                                                           |
+| `updates.test.mjs`       | Determinism, identity of unchanged rows, the ledger after 100 events.                                                                                                                                                                                                                                                                                                                     |
 | `pods-table.golden.json` | A copy of the data layer's `pods-table.json` of row 1a.2 (sha-256 `6c341fe2…de9dc1`): two responses of a real kube-apiserver v1.35.0 with each Pod object and the cells the server printed for it. The original was `ui-next/k8s/fixtures/` of this repository and is now `ui/src/pods/data/fixtures/` of the Kubernetes plugin (N19c moved it, with the same bytes), so this copy stays. |
 
 ## What the corpus is
 
 `kubectl get pods -A -o json` of one kind cluster (kindest/node v1.35.0, one node), at three sizes. Each size has two files in the output directory (`${TMPDIR:-/tmp}/ui1a3-table` by default):
 
-| Size | Files | How the count comes about |
-|---|---|---|
-| 25 | `pods-fixture.json`, `pods-fixture.kubectl.txt` | The fixture (`docs/ui-next/slices/1a-pods-list/fixture.yaml`): `checkout` 10, `batch` 4, `monitoring` 2 = 16 Pods, plus the cluster's own `kube-system` 8 and `local-path-storage` 1. |
-| 1,025 | `pods-1025.json`, `pods-1025.kubectl.txt` | The 25, plus 1,000 replicas of Deployment `scale-probe` in namespace `scale`. |
-| 5,025 | `pods-5025.json`, `pods-5025.kubectl.txt` | The 25, plus 5,000 replicas of the same Deployment (`kubectl scale`). |
+| Size  | Files                                           | How the count comes about                                                                                                                                                             |
+| ----- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 25    | `pods-fixture.json`, `pods-fixture.kubectl.txt` | The fixture (`docs/ui-next/slices/1a-pods-list/fixture.yaml`): `checkout` 10, `batch` 4, `monitoring` 2 = 16 Pods, plus the cluster's own `kube-system` 8 and `local-path-storage` 1. |
+| 1,025 | `pods-1025.json`, `pods-1025.kubectl.txt`       | The 25, plus 1,000 replicas of Deployment `scale-probe` in namespace `scale`.                                                                                                         |
+| 5,025 | `pods-5025.json`, `pods-5025.kubectl.txt`       | The 25, plus 5,000 replicas of the same Deployment (`kubectl scale`).                                                                                                                 |
 
 Plan `docs/ui-next/slices/1a-pods-list.md`, appendix A.7, has the first measurement: 1,025 Pods after 49 s, 5,025 after 4 min 51 s. The `scale-probe` Pods carry `nodeSelector: {does-not-exist: "true"}`, so every one stays Pending: real objects, no kubelet cost.
 

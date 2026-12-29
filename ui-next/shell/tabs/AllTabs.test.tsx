@@ -44,10 +44,15 @@ async function openList() {
   await screen.findByLabelText('Search tabs', { selector: 'input' });
   // The keyboard is in the search as soon as the list is there.
   await vi.waitFor(() => {
-    expect(document.activeElement).toBe(screen.getByLabelText('Search tabs', { selector: 'input' }));
+    expect(document.activeElement).toBe(
+      screen.getByLabelText('Search tabs', { selector: 'input' }),
+    );
   });
   const list = within(popover());
-  const names = () => list.queryAllByRole('listitem').map(row => within(row).getAllByRole('button')[0].getAttribute('aria-label'));
+  const names = () =>
+    list
+      .queryAllByRole('listitem')
+      .map((row) => within(row).getAllByRole('button')[0].getAttribute('aria-label'));
   return { user, names };
 }
 
@@ -64,7 +69,11 @@ describe('the list of all tabs', () => {
   it('lists every tab with the one on screen marked, and finds by name, kind and connection', async () => {
     mount(false);
     const { user, names } = await openList();
-    expect(names()).toEqual(['orders-api · Worker, north', 'payments-api · Worker, south', 'Entries, north']);
+    expect(names()).toEqual([
+      'orders-api · Worker, north',
+      'payments-api · Worker, south',
+      'Entries, north',
+    ]);
     expect(inList('orders-api · Worker, north')).toHaveAttribute('aria-current', 'page');
 
     await user.type(search(), 'worker south');
@@ -122,7 +131,9 @@ describe('the list of all tabs', () => {
   });
 
   it('counts its own room back in, so it goes once the faces would fit without it', async () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
       return this.hasAttribute('data-all-tabs') ? 28 : 0;
     });
     const tabs = mount(false);
@@ -142,7 +153,10 @@ describe('the list of all tabs', () => {
       expect(inList(name)).toHaveAttribute('tabindex', '0');
     }
 
-    expect(within(popover()).getAllByText('north')[0].closest('[dir]')).toHaveAttribute('dir', 'auto');
+    expect(within(popover()).getAllByText('north')[0].closest('[dir]')).toHaveAttribute(
+      'dir',
+      'auto',
+    );
   });
 
   it('has the keyboard in the search each time it opens', async () => {

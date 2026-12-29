@@ -1,5 +1,15 @@
 import { Button, Text, focusEntry } from '@omniviewdev/kit';
-import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Activity,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import type { FormStore } from '../../core/fields';
 import { useSuspendedModals } from '../../tabs/modals';
 import { DraftScope } from '../../useHeldDraft';
@@ -87,7 +97,10 @@ function dropRefused(form: FormStore, ids: readonly string[]): void {
   for (const id of ids) {
     const field = form.field(id);
     // A secret the host refused is no validation: the field still holds the typed text in the form's vault and reads "Changed" over an input that looks empty. It never outlives its view: the text stays in the input while the person is on the page and is gone when the page is entered again.
-    if (field !== undefined && ((field.dirty && field.validation === 'invalid') || field.secret?.changed === true)) {
+    if (
+      field !== undefined &&
+      ((field.dirty && field.validation === 'invalid') || field.secret?.changed === true)
+    ) {
       form.revert(id);
     }
   }
@@ -104,17 +117,35 @@ function clearSecrets(model: SettingsModel, form: FormStore): void {
 }
 
 /** The page's revert: how many of its settings the host holds differently than when this window opened Settings, and the way back. Re-read whenever the page's form changes. */
-function PageWithRevert({ page, ...rest }: { readonly page: PageView; readonly pages: readonly PageView[]; readonly onSelect: (id: string) => void; readonly headingLevel: HeadingLevel }) {
+function PageWithRevert({
+  page,
+  ...rest
+}: {
+  readonly page: PageView;
+  readonly pages: readonly PageView[];
+  readonly onSelect: (id: string) => void;
+  readonly headingLevel: HeadingLevel;
+}) {
   const { form, session, fields } = page;
-  const key = useSyncExternalStore(form.subscribe, () => session.changedSinceOpen(fields).join('\n'));
+  const key = useSyncExternalStore(form.subscribe, () =>
+    session.changedSinceOpen(fields).join('\n'),
+  );
   const changes = key === '' ? 0 : key.split('\n').length;
   const [failed, setFailed] = useState(false);
-  return <Page page={page} {...rest} changes={changes} revertFailed={failed} onRevert={() => {
-    setFailed(false);
-    void session.revertToOpen(fields).then((reverted) => {
-      setFailed(!reverted);
-    });
-  }} />;
+  return (
+    <Page
+      page={page}
+      {...rest}
+      changes={changes}
+      revertFailed={failed}
+      onRevert={() => {
+        setFailed(false);
+        void session.revertToOpen(fields).then((reverted) => {
+          setFailed(!reverted);
+        });
+      }}
+    />
+  );
 }
 
 function Ready({ headingLevel, model, form, session, memory, request }: ReadyProps) {
@@ -123,12 +154,22 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
   const slots = useContext(SettingsSlots);
   useEffect(() => session.plugins.onReloaded(slots.fence), [session, slots]);
   const { pages, notices, loading, unavailable } = useMemo(() => {
-    const pages: PageView[] = model.pages.map(page => ({ ...page, branch: 'core', sections: sectionsOfPage(model.schema.sections, page.fields), form, session }));
+    const pages: PageView[] = model.pages.map((page) => ({
+      ...page,
+      branch: 'core',
+      sections: sectionsOfPage(model.schema.sections, page.fields),
+      form,
+      session,
+    }));
     const notices: NavNotice[] = [];
     const unavailable = new Map<string, Exclude<SessionState, { phase: 'ready' }>>();
     let loading = plugins.phase === 'loading';
     if (plugins.phase === 'failed') {
-      notices.push({ id: 'notice:inventory', label: 'Couldn’t list plugins. Retry', retry: session.plugins.refresh });
+      notices.push({
+        id: 'notice:inventory',
+        label: 'Couldn’t list plugins. Retry',
+        retry: session.plugins.refresh,
+      });
     }
 
     for (const plugin of plugins.entries) {
@@ -143,17 +184,34 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
           notices.push({ id: `warning:${plugin.id}`, label: `${plugin.title}: ${state.warning}` });
         }
       } else if (state.phase === 'failed') {
-        const message = state.warning ? `${plugin.title}: ${state.warning}` : `Couldn’t load settings for ${plugin.title}.`;
-        notices.push({ id: `retry:${plugin.id}`, label: `${message} Retry`, retry: plugin.session.load });
+        const message = state.warning
+          ? `${plugin.title}: ${state.warning}`
+          : `Couldn’t load settings for ${plugin.title}.`;
+        notices.push({
+          id: `retry:${plugin.id}`,
+          label: `${message} Retry`,
+          retry: plugin.session.load,
+        });
       } else {
         // Every page the plugin declares: the root keeps the plugin's id and name, each other one nests under its declared parent.
-        const root = state.model.pages.find(candidate => candidate.parent === undefined) ?? state.model.pages[0];
-        const idOf = (declaredId: string): string => (declaredId === root?.id ? plugin.id : `${plugin.id}/${declaredId}`);
+        const root =
+          state.model.pages.find((candidate) => candidate.parent === undefined) ??
+          state.model.pages[0];
+        const idOf = (declaredId: string): string =>
+          declaredId === root?.id ? plugin.id : `${plugin.id}/${declaredId}`;
         for (const declared of state.model.pages) {
           const isRoot = declared === root;
           pages.push({
             id: idOf(declared.id),
-            ...(isRoot ? {} : { parent: declared.parent !== undefined && state.model.pages.some(candidate => candidate.id === declared.parent) ? idOf(declared.parent) : plugin.id }),
+            ...(isRoot
+              ? {}
+              : {
+                  parent:
+                    declared.parent !== undefined &&
+                    state.model.pages.some((candidate) => candidate.id === declared.parent)
+                      ? idOf(declared.parent)
+                      : plugin.id,
+                }),
             title: isRoot ? plugin.title : declared.title,
             description: isRoot ? plugin.description : declared.description,
             icon: isRoot ? plugin.icon : declared.icon,
@@ -192,14 +250,21 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
     setJump(undefined);
   }
 
-  const wanted = pages.find(candidate => candidate.id === selected);
+  const wanted = pages.find((candidate) => candidate.id === selected);
   // A page nested under a plugin's page (`plugin/<id>/<page>`) belongs to the plugin whose id is the first two parts.
-  const owner = selected?.startsWith('plugin/') === true ? selected.split('/', 2).join('/') : undefined;
-  const selectedState = selected === undefined ? undefined : unavailable.get(selected) ?? (owner === undefined ? undefined : unavailable.get(owner));
+  const owner =
+    selected?.startsWith('plugin/') === true ? selected.split('/', 2).join('/') : undefined;
+  const selectedState =
+    selected === undefined
+      ? undefined
+      : (unavailable.get(selected) ?? (owner === undefined ? undefined : unavailable.get(owner)));
   const warning = selectedState?.warning;
   // A discovered plugin with no exposed settings keeps its explicit target, and so does a page of a plugin that is not available now.
-  const pluginTarget = owner !== undefined &&
-    (plugins.phase !== 'ready' || plugins.entries.some((plugin) => plugin.id === selected) || (selected !== owner && unavailable.has(owner)));
+  const pluginTarget =
+    owner !== undefined &&
+    (plugins.phase !== 'ready' ||
+      plugins.entries.some((plugin) => plugin.id === selected) ||
+      (selected !== owner && unavailable.has(owner)));
   const page = wanted ?? (pluginTarget ? undefined : pages[0]);
   const pageId = page?.id;
   if (!pluginTarget && pageId !== selected) {
@@ -217,8 +282,15 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
   useEffect(() => {
     const root = layout.current;
     const active = document.activeElement;
-    const caption = root?.closest('[data-settings-part="window"]')?.querySelector('[data-settings-part="caption"] button');
-    if (root && (active === document.body || active === caption || active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))) {
+    const caption = root
+      ?.closest('[data-settings-part="window"]')
+      ?.querySelector('[data-settings-part="caption"] button');
+    if (
+      root &&
+      (active === document.body ||
+        active === caption ||
+        active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))
+    ) {
       focusEntry(root);
     }
   }, [request]);
@@ -239,7 +311,7 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
       return;
     }
 
-    const entered = pages.find(candidate => candidate.id === id);
+    const entered = pages.find((candidate) => candidate.id === id);
     if (!entered) {
       return;
     }
@@ -255,7 +327,9 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
       return;
     }
 
-    const pageItem = layout.current.querySelector<HTMLElement>('nav [role="treeitem"][aria-selected="true"]');
+    const pageItem = layout.current.querySelector<HTMLElement>(
+      'nav [role="treeitem"][aria-selected="true"]',
+    );
     if (pageItem?.dataset.ovId !== jump.page) {
       return;
     }
@@ -264,7 +338,9 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
     if (jump.field !== undefined) {
       // Plugin field IDs are opaque, so never interpolate one into a selector.
       // Of the page on screen: one that is kept out of sight can hold a row of the same name.
-      const shown = [...layout.current.querySelectorAll<HTMLElement>('[data-settings-part="content"]')].find((content) => !content.hidden);
+      const shown = [
+        ...layout.current.querySelectorAll<HTMLElement>('[data-settings-part="content"]'),
+      ].find((content) => !content.hidden);
       for (const row of shown?.querySelectorAll<HTMLElement>('[data-settings-row]') ?? []) {
         if (row.dataset.settingsRow === jump.field) {
           focusSetting(row);
@@ -283,9 +359,16 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
   const announcements = (page?.session ?? session).announcements;
   const said = useSyncExternalStore(announcements.subscribe, announcements.getSnapshot);
   const pageState = pluginTarget
-    ? selectedState?.phase === 'failed' || plugins.phase === 'failed' ? 'unavailable'
-      : plugins.phase === 'loading' || selectedState?.phase === 'loading' ? 'loading' : 'empty'
-    : loading ? 'loading' : notices.length > 0 ? 'unavailable' : 'empty';
+    ? selectedState?.phase === 'failed' || plugins.phase === 'failed'
+      ? 'unavailable'
+      : plugins.phase === 'loading' || selectedState?.phase === 'loading'
+        ? 'loading'
+        : 'empty'
+    : loading
+      ? 'loading'
+      : notices.length > 0
+        ? 'unavailable'
+        : 'empty';
 
   return (
     <>
@@ -307,22 +390,42 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
           <KeptPage key={each.id} shown={each.id === pageId}>
             <DraftScope value={drafting.scopeOf(each.id)}>
               <SettingsJumpContext value={jump?.page === each.id ? jump : undefined}>
-                <PageWithRevert page={each} pages={pages} onSelect={select} headingLevel={headingLevel} />
+                <PageWithRevert
+                  page={each}
+                  pages={pages}
+                  onSelect={select}
+                  headingLevel={headingLevel}
+                />
               </SettingsJumpContext>
             </DraftScope>
           </KeptPage>
         ))}
         {page ? null : (
           <div className={styles.content} data-settings-part="content">
-            <div className={styles.state} role="status" data-settings-part="state" data-settings-state={pageState}>
-              {pageState === 'loading' ? <Text tone="muted">{warning ?? 'Loading settings…'}</Text> : (
-                <Text>{pageState === 'empty' ? (pluginTarget ? 'This plugin has no settings to show.' : 'The host has no settings to show.') : `${warning ?? 'Couldn’t load plugin settings.'} Retry from the sidebar.`}</Text>
+            <div
+              className={styles.state}
+              role="status"
+              data-settings-part="state"
+              data-settings-state={pageState}
+            >
+              {pageState === 'loading' ? (
+                <Text tone="muted">{warning ?? 'Loading settings…'}</Text>
+              ) : (
+                <Text>
+                  {pageState === 'empty'
+                    ? pluginTarget
+                      ? 'This plugin has no settings to show.'
+                      : 'The host has no settings to show.'
+                    : `${warning ?? 'Couldn’t load plugin settings.'} Retry from the sidebar.`}
+                </Text>
               )}
             </div>
           </div>
         )}
       </div>
-      <div className={styles.live} role="status" aria-live="polite" data-settings-part="live">{said.text}</div>
+      <div className={styles.live} role="status" aria-live="polite" data-settings-part="live">
+        {said.text}
+      </div>
     </>
   );
 }
@@ -335,7 +438,13 @@ function Failed({ session }: { readonly session: SettingsSession }) {
   }, []);
 
   return (
-    <div ref={state} className={styles.state} role="alert" data-settings-part="state" data-settings-state="failed">
+    <div
+      ref={state}
+      className={styles.state}
+      role="alert"
+      data-settings-part="state"
+      data-settings-state="failed"
+    >
       <Text variant="title">Couldn’t load settings</Text>
       <Text tone="muted" variant="caption">
         Omniview didn’t answer. Try again.
@@ -388,11 +497,23 @@ export function Body({ session, page: memory, headingLevel, request = 0 }: BodyP
   return (
     <div className={styles.body}>
       {state.phase === 'ready' ? (
-        <Ready headingLevel={headingLevel} model={state.model} form={state.form} session={session} memory={memory} request={request} />
+        <Ready
+          headingLevel={headingLevel}
+          model={state.model}
+          form={state.form}
+          session={session}
+          memory={memory}
+          request={request}
+        />
       ) : state.phase === 'failed' ? (
         <Failed session={session} />
       ) : (
-        <div className={styles.state} role="status" data-settings-part="state" data-settings-state="loading">
+        <div
+          className={styles.state}
+          role="status"
+          data-settings-part="state"
+          data-settings-state="loading"
+        >
           <Text tone="muted">Loading settings…</Text>
         </div>
       )}

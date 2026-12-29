@@ -11,9 +11,18 @@ const FRAME_MAX = 720;
 const FILL_HEIGHT = 480;
 const DRAG = { min: 120, max: 1200 } as const;
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(Math.round(value), min), max);
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(Math.max(Math.round(value), min), max);
 
-function ResizeHandle({ height, onChange, onReset }: { height: number; onChange: (height: number) => void; onReset: () => void }) {
+function ResizeHandle({
+  height,
+  onChange,
+  onReset,
+}: {
+  height: number;
+  onChange: (height: number) => void;
+  onReset: () => void;
+}) {
   const start = useRef<{ y: number; height: number } | undefined>(undefined);
   const set = (value: number) => onChange(clamp(value, DRAG.min, DRAG.max));
 
@@ -35,8 +44,12 @@ function ResizeHandle({ height, onChange, onReset }: { height: number; onChange:
       onPointerMove={(event) => {
         if (start.current) set(start.current.height + event.clientY - start.current.y);
       }}
-      onPointerUp={() => { start.current = undefined; }}
-      onPointerCancel={() => { start.current = undefined; }}
+      onPointerUp={() => {
+        start.current = undefined;
+      }}
+      onPointerCancel={() => {
+        start.current = undefined;
+      }}
       onDoubleClick={onReset}
       onKeyDown={(event: KeyboardEvent) => {
         const step = event.shiftKey ? 96 : 24;
@@ -69,7 +82,17 @@ type Props = {
  * One example, running in a frame of its own. Dragging overrides the measured height, `@height`, or the default for a fill layout.
  * Keep the height here so an offscreen frame leaves a placeholder of the same size.
  */
-export function LivePreview({ part, example, built, appearance, overrides, tokenNames, onReadTokens, maxHeight, width }: Props) {
+export function LivePreview({
+  part,
+  example,
+  built,
+  appearance,
+  overrides,
+  tokenNames,
+  onReadTokens,
+  maxHeight,
+  width,
+}: Props) {
   const [content, setContent] = useState<number>();
   const [dragged, setDragged] = useState<number>();
   const fixed = example.height ?? (example.layout === 'fill' ? FILL_HEIGHT : undefined);
@@ -80,12 +103,26 @@ export function LivePreview({ part, example, built, appearance, overrides, token
     <div className="live-preview" data-layout={example.layout}>
       <div className="preview-scroll">
         <div className="preview-viewport" style={{ width }}>
-          {built
-            ? <Preview part={part} name={example.name} layout={example.layout} appearance={appearance} overrides={overrides} tokenNames={tokenNames} onReadTokens={onReadTokens} height={height} onContentHeight={setContent} />
-            : <div className="preview-placeholder" style={{ height }} aria-hidden="true" />}
+          {built ? (
+            <Preview
+              part={part}
+              name={example.name}
+              layout={example.layout}
+              appearance={appearance}
+              overrides={overrides}
+              tokenNames={tokenNames}
+              onReadTokens={onReadTokens}
+              height={height}
+              onContentHeight={setContent}
+            />
+          ) : (
+            <div className="preview-placeholder" style={{ height }} aria-hidden="true" />
+          )}
         </div>
       </div>
-      {maxHeight === undefined && <ResizeHandle height={height} onChange={setDragged} onReset={() => setDragged(undefined)} />}
+      {maxHeight === undefined && (
+        <ResizeHandle height={height} onChange={setDragged} onReset={() => setDragged(undefined)} />
+      )}
     </div>
   );
 }

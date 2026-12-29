@@ -35,7 +35,13 @@ function variantsOf(groups: readonly PropGroup[]): Variant[] {
 
 function TypeCell({ row }: { row: Row }) {
   const type = row.required ? row.type : withoutUndefined(row.type);
-  return type.length > LONG ? <Clamp><code>{type}</code></Clamp> : <code>{type}</code>;
+  return type.length > LONG ? (
+    <Clamp>
+      <code>{type}</code>
+    </Clamp>
+  ) : (
+    <code>{type}</code>
+  );
 }
 
 type Props = {
@@ -51,7 +57,10 @@ export function PropsReference({ groups, target, hash }: Props) {
   const count = new Set(variants.flatMap(({ rows }) => rows.map(({ name }) => name))).size;
   const [query, setQuery] = useState('');
   const [requiredOnly, setRequiredOnly] = useState(false);
-  const home = target === undefined ? -1 : variants.findIndex(({ rows }) => rows.some(({ name }) => name === target));
+  const home =
+    target === undefined
+      ? -1
+      : variants.findIndex(({ rows }) => rows.some(({ name }) => name === target));
   const [active, setActive] = useState(Math.max(home, 0));
   const [arrived, setArrived] = useState(`${home}|${hash}`);
   const tabsId = useId();
@@ -70,10 +79,13 @@ export function PropsReference({ groups, target, hash }: Props) {
 
   const variant = variants[Math.min(active, variants.length - 1)];
   const needle = query.trim().toLowerCase();
-  const matches = (row: Row) => (!requiredOnly || row.required) && (needle === '' || `${row.name} ${row.type} ${row.description}`.toLowerCase().includes(needle));
+  const matches = (row: Row) =>
+    (!requiredOnly || row.required) &&
+    (needle === '' || `${row.name} ${row.type} ${row.description}`.toLowerCase().includes(needle));
   const shown = variant?.rows.filter(matches) ?? [];
   // A prop that several variants have is anchored where it first appears.
-  const firstOf = (name: string) => variants.findIndex(({ rows }) => rows.some((row) => row.name === name));
+  const firstOf = (name: string) =>
+    variants.findIndex(({ rows }) => rows.some((row) => row.name === name));
   const hasDefault = shown.some(({ defaultValue }) => defaultValue);
 
   // The row is in the table once its variant is open, which is after this renders; it is brought once for each address.
@@ -92,9 +104,17 @@ export function PropsReference({ groups, target, hash }: Props) {
       <table className="props-table">
         <thead>
           <tr>
-            <th scope="col" className="col-prop">Prop</th>
-            <th scope="col" className="col-type">Type</th>
-            {hasDefault && <th scope="col" className="col-default">Default</th>}
+            <th scope="col" className="col-prop">
+              Prop
+            </th>
+            <th scope="col" className="col-type">
+              Type
+            </th>
+            {hasDefault && (
+              <th scope="col" className="col-default">
+                Default
+              </th>
+            )}
             <th scope="col">Description</th>
           </tr>
         </thead>
@@ -102,14 +122,38 @@ export function PropsReference({ groups, target, hash }: Props) {
           {shown.map((row) => {
             const anchored = firstOf(row.name) === variants.indexOf(variant!);
             return (
-              <tr key={row.name} id={anchored ? anchors.prop(row.name) : undefined} data-target={anchored && row.name === target ? '' : undefined}>
+              <tr
+                key={row.name}
+                id={anchored ? anchors.prop(row.name) : undefined}
+                data-target={anchored && row.name === target ? '' : undefined}
+              >
                 <th scope="row">
-                  {anchored ? <a href={`#${anchors.prop(row.name)}`}><code>{row.name}</code></a> : <code>{row.name}</code>}
-                  {row.required && <span className="required" role="img" aria-label="required">●</span>}
+                  {anchored ? (
+                    <a href={`#${anchors.prop(row.name)}`}>
+                      <code>{row.name}</code>
+                    </a>
+                  ) : (
+                    <code>{row.name}</code>
+                  )}
+                  {row.required && (
+                    <span className="required" role="img" aria-label="required">
+                      ●
+                    </span>
+                  )}
                 </th>
-                <td><TypeCell row={row} /></td>
+                <td>
+                  <TypeCell row={row} />
+                </td>
                 {hasDefault && <td>{row.defaultValue ? <code>{row.defaultValue}</code> : null}</td>}
-                <td className="description">{row.description.length > LONG ? <Clamp><Inline text={row.description} /></Clamp> : <Inline text={row.description} />}</td>
+                <td className="description">
+                  {row.description.length > LONG ? (
+                    <Clamp>
+                      <Inline text={row.description} />
+                    </Clamp>
+                  ) : (
+                    <Inline text={row.description} />
+                  )}
+                </td>
               </tr>
             );
           })}
@@ -123,30 +167,69 @@ export function PropsReference({ groups, target, hash }: Props) {
       id="props"
       title="Props"
       count={count}
-      tools={count > 0 && (
-        <>
-          <SearchField size="row" label="Filter props" placeholder="Filter props" value={query} onValueChange={setQuery} />
-          <span className="tool"><Checkbox label="Required only" checked={requiredOnly} onCheckedChange={setRequiredOnly} /></span>
-        </>
-      )}
+      tools={
+        count > 0 && (
+          <>
+            <SearchField
+              size="row"
+              label="Filter props"
+              placeholder="Filter props"
+              value={query}
+              onValueChange={setQuery}
+            />
+            <span className="tool">
+              <Checkbox
+                label="Required only"
+                checked={requiredOnly}
+                onCheckedChange={setRequiredOnly}
+              />
+            </span>
+          </>
+        )
+      }
     >
-      {count === 0 || !variant ? <p className="inline-status">No props.</p> : (
+      {count === 0 || !variant ? (
+        <p className="inline-status">No props.</p>
+      ) : (
         <>
           {variants.length > 1 && (
             <Tabs
               id={tabsId}
               label="Variants"
-              tabs={variants.map(({ label, rows }, index) => ({ id: String(index), label, count: index === active ? shown.length : rows.filter(matches).length }))}
+              tabs={variants.map(({ label, rows }, index) => ({
+                id: String(index),
+                label,
+                count: index === active ? shown.length : rows.filter(matches).length,
+              }))}
               selected={String(active)}
               onSelect={(id) => setActive(Number(id))}
             />
           )}
-          {shown.length === 0
-            ? <p className="inline-status" role="status">{needle ? `No props match “${query.trim()}”.` : 'No required props.'}</p>
-            : variants.length > 1 ? <TabPanel id={tabsId} selected={String(active)}>{table}</TabPanel> : table}
+          {shown.length === 0 ? (
+            <p className="inline-status" role="status">
+              {needle ? `No props match “${query.trim()}”.` : 'No required props.'}
+            </p>
+          ) : variants.length > 1 ? (
+            <TabPanel id={tabsId} selected={String(active)}>
+              {table}
+            </TabPanel>
+          ) : (
+            table
+          )}
           <p className="props-note">
-            {variant.rows.some(({ required }) => required) && <><span className="required" aria-hidden="true">●</span> Required. </>}
-            {variant.dataAttributes && <>Accepts <code>data-*</code> attributes.</>}
+            {variant.rows.some(({ required }) => required) && (
+              <>
+                <span className="required" aria-hidden="true">
+                  ●
+                </span>{' '}
+                Required.{' '}
+              </>
+            )}
+            {variant.dataAttributes && (
+              <>
+                Accepts <code>data-*</code> attributes.
+              </>
+            )}
           </p>
         </>
       )}

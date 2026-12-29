@@ -4,9 +4,14 @@ import { createSettingsSession, type ScopeSession, type SettingsSession } from '
 import { fakeHost, setting } from './testing';
 import type { HostSnapshot, SettingsClient, SettingsPlugin } from './types';
 
-const metadata = (id: string, name = id): SettingsPlugin => ({ id, name, description: `About ${name}`, icon: 'LuBox' });
+const metadata = (id: string, name = id): SettingsPlugin => ({
+  id,
+  name,
+  description: `About ${name}`,
+  icon: 'LuBox',
+});
 const field = (key: string, value = '') => setting(key, 'text', `Label ${key}`, '', value);
-const scope = (pluginId: string) => ({ kind: 'plugin', pluginId } as const);
+const scope = (pluginId: string) => ({ kind: 'plugin', pluginId }) as const;
 
 function plugin(session: SettingsSession, id: string): ScopeSession {
   const page = session.plugins.getSnapshot().entries.find((entry) => entry.pluginId === id);
@@ -29,19 +34,34 @@ function ready(session: ScopeSession) {
 describe('installed settings providers', () => {
   it('discovers each installed schema without blocking Core, and publishes no settings for an empty or redacted provider', async () => {
     const host = fakeHost();
-    host.plugin(metadata('one', 'Zeta'), [field('limits.cpu'), setting('api.token', 'password', 'API token', '', '')]);
+    host.plugin(metadata('one', 'Zeta'), [
+      field('limits.cpu'),
+      setting('api.token', 'password', 'API token', '', ''),
+    ]);
     host.plugin(metadata('two', 'Alpha'), []);
     const pending = deferred<readonly SettingsPlugin[]>();
     const clock = manualClock();
-    const session = createSettingsSession({ client: { ...host.client, inventory: async () => pending.promise }, scheduler: clock.scheduler });
+    const session = createSettingsSession({
+      client: { ...host.client, inventory: async () => pending.promise },
+      scheduler: clock.scheduler,
+    });
     await clock.flush();
     expect(ready(session).model.pages.length).toBeGreaterThan(0);
     expect(session.plugins.getSnapshot()).toEqual({ phase: 'loading', entries: [] });
     const published: number[] = [];
-    session.plugins.subscribe(() => published.push(session.plugins.getSnapshot().entries.filter((entry) => entry.session.getState().phase === 'ready').length));
+    session.plugins.subscribe(() =>
+      published.push(
+        session.plugins
+          .getSnapshot()
+          .entries.filter((entry) => entry.session.getState().phase === 'ready').length,
+      ),
+    );
     pending.resolve(await host.client.inventory());
     await clock.flush();
-    expect(session.plugins.getSnapshot().entries.map(({ id, title }) => [id, title])).toEqual([['plugin/two', 'Alpha'], ['plugin/one', 'Zeta']]);
+    expect(session.plugins.getSnapshot().entries.map(({ id, title }) => [id, title])).toEqual([
+      ['plugin/two', 'Alpha'],
+      ['plugin/one', 'Zeta'],
+    ]);
     expect(host.pluginCalls.snapshot).toEqual(['one', 'two']);
     expect(ready(plugin(session, 'one')).model.pages[0]?.fields).toEqual(['limits.cpu']);
     expect(ready(plugin(session, 'two')).model.pages).toEqual([]);
@@ -84,27 +104,38 @@ describe('installed settings providers', () => {
   it('validates and saves a multi-file setting as an array and rejects scalar writes', async () => {
     const host = fakeHost();
     const fileSelection = { enabled: true, multiple: true, allowFolders: false, relative: false };
-    host.plugin(metadata('cluster'), [setting('config.files', 'text', 'Config files', '', ['~/.config/one'], { fileSelection })]);
+    host.plugin(metadata('cluster'), [
+      setting('config.files', 'text', 'Config files', '', ['~/.config/one'], { fileSelection }),
+    ]);
     const clock = manualClock();
     const session = createSettingsSession({ client: host.client, scheduler: clock.scheduler });
     await clock.flush();
     const form = ready(plugin(session, 'cluster')).form;
     expect(form.field('config.files')?.value).toEqual(['~/.config/one']);
-    expect(form.setValue('config.files', '/not-a-list')).toEqual({ status: 'refused', reason: 'type' });
+    expect(form.setValue('config.files', '/not-a-list')).toEqual({
+      status: 'refused',
+      reason: 'type',
+    });
     const paths = ['~/path with spaces/one', '/srv/two'];
     const edit = form.setValue('config.files', paths);
     expect(edit.status === 'set' && (await edit.commit)?.status).toBe('applied');
     await clock.flush();
     expect(host.pluginCalls.validate).toEqual([['cluster', 'config.files', paths]]);
     expect(host.pluginCalls.commit).toEqual([['cluster', { 'config.files': paths }]]);
-    expect((await host.client.snapshot(scope('cluster'))).categories.plugin?.settings['config.files']?.value).toEqual(paths);
+    expect(
+      (await host.client.snapshot(scope('cluster'))).categories.plugin?.settings['config.files']
+        ?.value,
+    ).toEqual(paths);
     session.dispose();
   });
 
   it('keeps provider keys opaque even when a key is an object member or cannot be a form id', async () => {
     const host = fakeHost();
     const keys = ['__proto__', 'constructor', 'toString', '~1', 'one\ntwo', 'x'.repeat(300)];
-    host.plugin(metadata('opaque'), keys.map((id, index) => ({ ...field(id), label: `Field ${index}` })));
+    host.plugin(
+      metadata('opaque'),
+      keys.map((id, index) => ({ ...field(id), label: `Field ${index}` })),
+    );
     const clock = manualClock();
     const session = createSettingsSession({ client: host.client, scheduler: clock.scheduler });
     await clock.flush();
@@ -220,19 +251,28 @@ describe('installed settings providers', () => {
     await host.client.commit(scope('provider'), { credential: SENTINEL });
     await clock.flush();
     expect(first.field('credential')?.value).toBe(SENTINEL);
-    host.plugin({ ...one, name: 'Renamed' }, [setting('credential', 'text', 'Credential', '', '', { sensitive: true }), field('new.key')]);
+    host.plugin({ ...one, name: 'Renamed' }, [
+      setting('credential', 'text', 'Credential', '', '', { sensitive: true }),
+      field('new.key'),
+    ]);
     await clock.flush();
     expect(plugin(session, 'provider')).toBe(child);
     const next = ready(child);
     expect(next.model.pages[0]?.fields).toEqual(['new.key']);
     expect(JSON.stringify(next.model)).not.toContain(SENTINEL);
     expect(JSON.stringify(next.form.getSnapshot())).not.toContain(SENTINEL);
-    expect(first.setValue('credential', 'stale')).toMatchObject({ status: 'refused', reason: 'disposed' });
+    expect(first.setValue('credential', 'stale')).toMatchObject({
+      status: 'refused',
+      reason: 'disposed',
+    });
     expect(session.plugins.getSnapshot().entries[0]?.title).toBe('Renamed');
     host.removePlugin('provider');
     await clock.flush();
     expect(session.plugins.getSnapshot().entries).toEqual([]);
-    expect(next.form.setValue('new.key', 'stale')).toMatchObject({ status: 'refused', reason: 'disposed' });
+    expect(next.form.setValue('new.key', 'stale')).toMatchObject({
+      status: 'refused',
+      reason: 'disposed',
+    });
     session.dispose();
   });
 
@@ -244,8 +284,9 @@ describe('installed settings providers', () => {
     let reads = 0;
     const client: SettingsClient = {
       ...host.client,
-      inventory: async () => ++reads === 1 ? old.promise : host.client.inventory(),
-      snapshot: async (which) => which.kind === 'plugin' ? late.promise : host.client.snapshot(which),
+      inventory: async () => (++reads === 1 ? old.promise : host.client.inventory()),
+      snapshot: async (which) =>
+        which.kind === 'plugin' ? late.promise : host.client.snapshot(which),
     };
     const clock = manualClock();
     const session = createSettingsSession({ client, scheduler: clock.scheduler });

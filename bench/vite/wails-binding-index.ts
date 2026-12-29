@@ -20,12 +20,17 @@ export function wailsBindingIndex(bindingsRoot: string): Plugin {
       const walk = (dir: string) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           const full = path.join(dir, entry.name);
-          if (entry.isDirectory()) { walk(full); continue; }
+          if (entry.isDirectory()) {
+            walk(full);
+            continue;
+          }
           if (!entry.name.endsWith('.ts')) continue;
           const module = path.relative(bindingsRoot, full).replace(/\.ts$/, '');
           const src = fs.readFileSync(full, 'utf8');
           // Lazy match up to the body: signatures can contain `{`/`)` (map types, `{ [_ in string]?: T }`).
-          for (const m of src.matchAll(/export function (\w+)\([^]*?\{\s*return \$Call\.ByID\((\d+)/g)) {
+          for (const m of src.matchAll(
+            /export function (\w+)\([^]*?\{\s*return \$Call\.ByID\((\d+)/g,
+          )) {
             index[m[2]] = `${module}.${m[1]}`;
           }
         }

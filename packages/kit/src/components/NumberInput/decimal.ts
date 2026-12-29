@@ -36,9 +36,11 @@ export function parseDecimal(text: string): Decimal | null {
 }
 
 /** The shortest decimal a number is written with (0.1 is one tenth, not the double nearest to it), or null when it has none. */
-export const fromNumber = (value: number): Decimal | null => (Number.isFinite(value) ? parseDecimal(String(value)) : null);
+export const fromNumber = (value: number): Decimal | null =>
+  Number.isFinite(value) ? parseDecimal(String(value)) : null;
 
-const scaleTo = (value: Decimal, scale: number): bigint => value.digits * 10n ** BigInt(scale - value.scale);
+const scaleTo = (value: Decimal, scale: number): bigint =>
+  value.digits * 10n ** BigInt(scale - value.scale);
 
 export function compare(a: Decimal, b: Decimal): -1 | 0 | 1 {
   const scale = Math.max(a.scale, b.scale);
@@ -53,7 +55,10 @@ export function add(a: Decimal, b: Decimal): Decimal {
 }
 
 /** `count` times the value; `count` is a whole number, and may be negative. */
-export const times = (value: Decimal, count: number): Decimal => ({ digits: value.digits * BigInt(count), scale: value.scale });
+export const times = (value: Decimal, count: number): Decimal => ({
+  digits: value.digits * BigInt(count),
+  scale: value.scale,
+});
 
 /** Whether `value` is a whole number of `step`s from `origin`: exactly, with no tolerance. */
 export function isOnGrid(value: Decimal, origin: Decimal, step: Decimal): boolean {

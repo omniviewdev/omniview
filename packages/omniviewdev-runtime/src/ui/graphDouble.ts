@@ -20,7 +20,18 @@ import type {
   GraphPath,
   GraphPathRequest,
 } from '../resource/v2/graph-history';
-import type { GraphByHandleV1, GraphLinkedByHandleV1, GraphHostV1, GraphPageActionRunsRequest, GraphPageActionRunsResult, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+import type {
+  GraphByHandleV1,
+  GraphLinkedByHandleV1,
+  GraphHostV1,
+  GraphPageActionRunsRequest,
+  GraphPageActionRunsResult,
+  GraphPageChangesRequest,
+  GraphPageInfo,
+  GraphReadOptionsV1,
+  GraphShowRequestV1,
+  GraphShowResultV1,
+} from './graphHost';
 
 // A stand-in for the graph handle (`ContextV1.graph`), for a plugin's tests of the views it draws from the graph. Every read it is asked waits for the test to answer it, so a test chooses the order of the answers, and sees what each read asked
 // and whether the view ended it. It holds nothing of a host: no history, no connection, no authority. What a view binds with `useBinding` is not the handle's: a test stands in for that hook itself.
@@ -33,19 +44,52 @@ import type { GraphByHandleV1, GraphLinkedByHandleV1, GraphHostV1, GraphPageActi
 
 /** What each read of the handle is asked and answers. */
 export type GraphOperations = {
-  readonly info: { readonly request: GraphByHandleV1<GraphHistoryInfoRequest>; readonly answer: GraphPageInfo };
-  readonly neighbourhood: { readonly request: GraphByHandleV1<GraphNeighbourhoodRequest>; readonly answer: GraphNeighbourhood };
+  readonly info: {
+    readonly request: GraphByHandleV1<GraphHistoryInfoRequest>;
+    readonly answer: GraphPageInfo;
+  };
+  readonly neighbourhood: {
+    readonly request: GraphByHandleV1<GraphNeighbourhoodRequest>;
+    readonly answer: GraphNeighbourhood;
+  };
   readonly linked: { readonly request: GraphLinkedByHandleV1; readonly answer: GraphLinked };
-  readonly history: { readonly request: GraphByHandleV1<GraphHistoryRequest>; readonly answer: GraphHistoryResult };
-  readonly changes: { readonly request: GraphByHandleV1<GraphPageChangesRequest>; readonly answer: GraphChanges };
+  readonly history: {
+    readonly request: GraphByHandleV1<GraphHistoryRequest>;
+    readonly answer: GraphHistoryResult;
+  };
+  readonly changes: {
+    readonly request: GraphByHandleV1<GraphPageChangesRequest>;
+    readonly answer: GraphChanges;
+  };
   readonly find: { readonly request: GraphFindRequest; readonly answer: GraphMatches };
-  readonly path: { readonly request: GraphByHandleV1<GraphPathRequest>; readonly answer: GraphPath };
-  readonly diff: { readonly request: GraphByHandleV1<GraphDiffRequest>; readonly answer: GraphChanges };
-  readonly explain: { readonly request: GraphByHandleV1<GraphExplainRequest>; readonly answer: GraphExplanation };
-  readonly dependents: { readonly request: GraphByHandleV1<GraphDependentsRequest>; readonly answer: GraphDependents };
-  readonly coverage: { readonly request: GraphCoverageRequest; readonly answer: GraphCoverageResult };
-  readonly catalog: { readonly request: GraphByHandleV1<GraphCatalogRequest>; readonly answer: GraphCatalogResult };
-  readonly actionRuns: { readonly request: GraphByHandleV1<GraphPageActionRunsRequest>; readonly answer: GraphPageActionRunsResult };
+  readonly path: {
+    readonly request: GraphByHandleV1<GraphPathRequest>;
+    readonly answer: GraphPath;
+  };
+  readonly diff: {
+    readonly request: GraphByHandleV1<GraphDiffRequest>;
+    readonly answer: GraphChanges;
+  };
+  readonly explain: {
+    readonly request: GraphByHandleV1<GraphExplainRequest>;
+    readonly answer: GraphExplanation;
+  };
+  readonly dependents: {
+    readonly request: GraphByHandleV1<GraphDependentsRequest>;
+    readonly answer: GraphDependents;
+  };
+  readonly coverage: {
+    readonly request: GraphCoverageRequest;
+    readonly answer: GraphCoverageResult;
+  };
+  readonly catalog: {
+    readonly request: GraphByHandleV1<GraphCatalogRequest>;
+    readonly answer: GraphCatalogResult;
+  };
+  readonly actionRuns: {
+    readonly request: GraphByHandleV1<GraphPageActionRunsRequest>;
+    readonly answer: GraphPageActionRunsResult;
+  };
 };
 
 /** The reads of the handle, by name. */
@@ -72,21 +116,29 @@ export type GraphDouble = {
   /** Every read made so far, in order. */
   readonly reads: () => readonly GraphDoubleRead[];
   /** The reads of one operation made so far, in order. */
-  readonly readsOf: <Operation extends GraphOperation>(operation: Operation) => ReadonlyArray<GraphDoubleRead<Operation>>;
+  readonly readsOf: <Operation extends GraphOperation>(
+    operation: Operation,
+  ) => ReadonlyArray<GraphDoubleRead<Operation>>;
   /** What `show` was asked, in order. */
   readonly shown: () => readonly GraphShowRequestV1[];
 };
 
 /** The rejection of a read whose view aborted its signal: a cancellation, as `isCancelledError` reads it. */
-const cancellation = (): Error => Object.assign(new Error('The read was cancelled.'), { name: 'AbortError' });
+const cancellation = (): Error =>
+  Object.assign(new Error('The read was cancelled.'), { name: 'AbortError' });
 
 /** `show` answers `{ ok: true }` unless a test gives its own answer. */
-export function createGraphDouble(show: (request: GraphShowRequestV1) => GraphShowResultV1 = () => ({ ok: true })): GraphDouble {
+export function createGraphDouble(
+  show: (request: GraphShowRequestV1) => GraphShowResultV1 = () => ({ ok: true }),
+): GraphDouble {
   const made: GraphDoubleRead[] = [];
   const shown: GraphShowRequestV1[] = [];
 
   function read<Operation extends GraphOperation>(operation: Operation) {
-    return async (request: GraphOperations[Operation]['request'], options?: GraphReadOptionsV1): Promise<GraphOperations[Operation]['answer']> => {
+    return async (
+      request: GraphOperations[Operation]['request'],
+      options?: GraphReadOptionsV1,
+    ): Promise<GraphOperations[Operation]['answer']> => {
       const signal = options?.signal;
       let settled = false;
       // The executor form because this package's lib predates `Promise.withResolvers`.
@@ -117,7 +169,13 @@ export function createGraphDouble(show: (request: GraphShowRequestV1) => GraphSh
         // A read ended before it was made is not a read of the host.
         onAbort();
       } else {
-        made.push({ operation, request, answer: resolve, fail: reject, aborted: () => aborted } as unknown as GraphDoubleRead);
+        made.push({
+          operation,
+          request,
+          answer: resolve,
+          fail: reject,
+          aborted: () => aborted,
+        } as unknown as GraphDoubleRead);
         signal?.addEventListener('abort', onAbort, { once: true });
       }
 
@@ -149,7 +207,10 @@ export function createGraphDouble(show: (request: GraphShowRequestV1) => GraphSh
     host,
     reads: () => [...made],
     // Each entry was made by `read` for the operation it names, so the ones of an operation hold that operation's request and answer.
-    readsOf: <Operation extends GraphOperation>(operation: Operation) => made.filter((entry) => entry.operation === operation) as unknown as ReadonlyArray<GraphDoubleRead<Operation>>,
+    readsOf: <Operation extends GraphOperation>(operation: Operation) =>
+      made.filter((entry) => entry.operation === operation) as unknown as ReadonlyArray<
+        GraphDoubleRead<Operation>
+      >,
     shown: () => [...shown],
   };
 }

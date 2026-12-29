@@ -18,7 +18,13 @@ export type ConfirmSubject = {
   /** More about it, after the kind in the same line: "Region 1 · production". */
   readonly meta?: string | undefined;
   /** Its state, at the end of the row, in the platform's own word. */
-  readonly status?: { readonly role: StatusRole; readonly label: string; readonly refinement?: StatusRefinement | undefined } | undefined;
+  readonly status?:
+    | {
+        readonly role: StatusRole;
+        readonly label: string;
+        readonly refinement?: StatusRefinement | undefined;
+      }
+    | undefined;
 };
 
 type ConfirmBase = {
@@ -53,17 +59,17 @@ type ConfirmBase = {
 export type ConfirmDialogProps = ConfirmBase &
   (
     | {
-      /** Confirms in one press. */
-      readonly tier?: 'plain' | undefined;
-      /** The object the action is on: its name, kind and state, above the message. Absent, the dialog is a message and a verb. */
-      readonly subject?: ConfirmSubject | undefined;
-    }
+        /** Confirms in one press. */
+        readonly tier?: 'plain' | undefined;
+        /** The object the action is on: its name, kind and state, above the message. Absent, the dialog is a message and a verb. */
+        readonly subject?: ConfirmSubject | undefined;
+      }
     | {
-      /** Asks for the subject's name to be typed first: the confirm command does nothing until it matches, and the field has the focus. */
-      readonly tier: 'destructive';
-      /** The object the action is on. Its name is the text to type. */
-      readonly subject: ConfirmSubject;
-    }
+        /** Asks for the subject's name to be typed first: the confirm command does nothing until it matches, and the field has the focus. */
+        readonly tier: 'destructive';
+        /** The object the action is on. Its name is the text to type. */
+        readonly subject: ConfirmSubject;
+      }
   );
 
 /**
@@ -74,19 +80,46 @@ export type ConfirmDialogProps = ConfirmBase &
  * @category Overlays
  * @icon check-check
  */
-export function ConfirmDialog({ title, icon, subject, tier, message, typedName, disabledReason: off, confirmLabel, tone = 'neutral', details, phase, busy, error, onConfirm, onCancel, ...rest }: ConfirmDialogProps) {
+export function ConfirmDialog({
+  title,
+  icon,
+  subject,
+  tier,
+  message,
+  typedName,
+  disabledReason: off,
+  confirmLabel,
+  tone = 'neutral',
+  details,
+  phase,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+  ...rest
+}: ConfirmDialogProps) {
   const messageId = useId();
   const [typed, setTyped] = useState('');
   const awaiting = phase === 'pending';
   const finished = phase === 'result';
   // Spaces at the ends are no part of a phrase, as they are none of what is typed.
-  const phrase = phase === undefined ? (typedName ?? (tier === 'destructive' ? subject?.name : undefined))?.trim() : undefined;
+  const phrase =
+    phase === undefined
+      ? (typedName ?? (tier === 'destructive' ? subject?.name : undefined))?.trim()
+      : undefined;
   const isMismatch = phrase !== undefined && typed.trim() !== phrase;
   const isBusy = busy === true || awaiting;
-  const disabledReason = off ?? (isBusy ? 'Working' : isMismatch ? `Type ${phrase} to enable ${confirmLabel}` : undefined);
+  const disabledReason =
+    off ??
+    (isBusy ? 'Working' : isMismatch ? `Type ${phrase} to enable ${confirmLabel}` : undefined);
   const said = error ?? off;
   const safeAnswer = tone === 'danger' ? 'cancel' : 'primary';
-  const kindLine = subject === undefined ? '' : [subject.kind, subject.meta].filter((part) => part !== undefined && part !== '').join(' · ');
+  const kindLine =
+    subject === undefined
+      ? ''
+      : [subject.kind, subject.meta]
+          .filter((part) => part !== undefined && part !== '')
+          .join(' · ');
 
   return (
     <Sheet
@@ -107,10 +140,30 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
               </span>
             )
           }
-          cancel={awaiting ? undefined : { label: finished ? 'Done' : 'Cancel', onSelect: onCancel }}
-          primary={finished ? undefined : { label: confirmLabel, onSelect: onConfirm, icon: isBusy ? 'loader' : undefined, busy: awaiting || busy, disabledReason }}
+          cancel={
+            awaiting ? undefined : { label: finished ? 'Done' : 'Cancel', onSelect: onCancel }
+          }
+          primary={
+            finished
+              ? undefined
+              : {
+                  label: confirmLabel,
+                  onSelect: onConfirm,
+                  icon: isBusy ? 'loader' : undefined,
+                  busy: awaiting || busy,
+                  disabledReason,
+                }
+          }
           tone={tone}
-          autoFocus={finished ? 'cancel' : awaiting ? 'primary' : phrase === undefined ? safeAnswer : undefined}
+          autoFocus={
+            finished
+              ? 'cancel'
+              : awaiting
+                ? 'primary'
+                : phrase === undefined
+                  ? safeAnswer
+                  : undefined
+          }
         />
       }
     >
@@ -121,7 +174,11 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
               <strong className={styles.name}>{subject.name}</strong>
               {kindLine === '' ? null : <span className={styles.kind}>{kindLine}</span>}
             </div>
-            {subject.status === undefined ? null : <Status role={subject.status.role} refinement={subject.status.refinement}>{subject.status.label}</Status>}
+            {subject.status === undefined ? null : (
+              <Status role={subject.status.role} refinement={subject.status.refinement}>
+                {subject.status.label}
+              </Status>
+            )}
           </div>
         )}
         {message === undefined ? null : (
@@ -133,11 +190,19 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
         {phrase === undefined ? null : (
           <Field
             // A question's own text says what it does ('Type 30 to delete').
-            label={typedName === undefined ? `Type ${phrase} to confirm` : `Type ${phrase} to ${confirmLabel.toLowerCase()}`}
+            label={
+              typedName === undefined
+                ? `Type ${phrase} to confirm`
+                : `Type ${phrase} to ${confirmLabel.toLowerCase()}`
+            }
             layout="stacked"
             // Room for the line under the field only where there is one.
             lane={typedName === undefined}
-            message={isMismatch && typedName === undefined ? { kind: 'hint', text: `${confirmLabel} stays off until the name matches.` } : undefined}
+            message={
+              isMismatch && typedName === undefined
+                ? { kind: 'hint', text: `${confirmLabel} stays off until the name matches.` }
+                : undefined
+            }
           >
             <TextInput
               mono

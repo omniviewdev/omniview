@@ -1,21 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { allGroupIds, createTreeMemory, expandedIds, filterTree, flatten, press, revealed, startingOpen, stopOf, toggled, typeahead, visibleRows, type TreeLike } from './tree';
+import {
+  allGroupIds,
+  createTreeMemory,
+  expandedIds,
+  filterTree,
+  flatten,
+  press,
+  revealed,
+  startingOpen,
+  stopOf,
+  toggled,
+  typeahead,
+  visibleRows,
+  type TreeLike,
+} from './tree';
 
 // Two groups and a lone entry, one level of nesting deeper in the second group: enough shape for every rule, none of a real screen.
 const nodes: readonly TreeLike[] = [
   { id: 'alpha', children: [{ id: 'alpha-1' }, { id: 'alpha-2' }] },
   { id: 'beta' },
-  { id: 'gamma', children: [{ id: 'gamma-1', children: [{ id: 'gamma-1-x' }] }, { id: 'gamma-2' }] },
+  {
+    id: 'gamma',
+    children: [{ id: 'gamma-1', children: [{ id: 'gamma-1-x' }] }, { id: 'gamma-2' }],
+  },
 ];
 
 const ids = (open: ReadonlySet<string>) => visibleRows(nodes, open).map((row) => row.id);
 const set = (...values: string[]): ReadonlySet<string> => new Set(values);
 
 describe('visibleRows', () => {
-  it('lists the roots, and a group\'s children only while the group is open', () => {
+  it("lists the roots, and a group's children only while the group is open", () => {
     expect(ids(set())).toEqual(['alpha', 'beta', 'gamma']);
     expect(ids(set('alpha'))).toEqual(['alpha', 'alpha-1', 'alpha-2', 'beta', 'gamma']);
-    expect(ids(set('alpha', 'gamma', 'gamma-1'))).toEqual(['alpha', 'alpha-1', 'alpha-2', 'beta', 'gamma', 'gamma-1', 'gamma-1-x', 'gamma-2']);
+    expect(ids(set('alpha', 'gamma', 'gamma-1'))).toEqual([
+      'alpha',
+      'alpha-1',
+      'alpha-2',
+      'beta',
+      'gamma',
+      'gamma-1',
+      'gamma-1-x',
+      'gamma-2',
+    ]);
   });
 
   it('hides a whole subtree behind a closed group, even when a group below it is in the open set', () => {
@@ -26,10 +52,36 @@ describe('visibleRows', () => {
     const rows = visibleRows(nodes, set('gamma', 'gamma-1'));
     const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
 
-    expect(byId.alpha).toMatchObject({ level: 1, position: 1, setSize: 3, parent: undefined, expandable: true, expanded: false });
-    expect(byId.beta).toMatchObject({ level: 1, position: 2, setSize: 3, expandable: false, expanded: false });
-    expect(byId['gamma-1']).toMatchObject({ level: 2, position: 1, setSize: 2, parent: 'gamma', expandable: true, expanded: true });
-    expect(byId['gamma-1-x']).toMatchObject({ level: 3, position: 1, setSize: 1, parent: 'gamma-1', expandable: false });
+    expect(byId.alpha).toMatchObject({
+      level: 1,
+      position: 1,
+      setSize: 3,
+      parent: undefined,
+      expandable: true,
+      expanded: false,
+    });
+    expect(byId.beta).toMatchObject({
+      level: 1,
+      position: 2,
+      setSize: 3,
+      expandable: false,
+      expanded: false,
+    });
+    expect(byId['gamma-1']).toMatchObject({
+      level: 2,
+      position: 1,
+      setSize: 2,
+      parent: 'gamma',
+      expandable: true,
+      expanded: true,
+    });
+    expect(byId['gamma-1-x']).toMatchObject({
+      level: 3,
+      position: 1,
+      setSize: 1,
+      parent: 'gamma-1',
+      expandable: false,
+    });
   });
 
   it('keeps the node of each row, so a renderer reads its data from the row', () => {
@@ -39,7 +91,9 @@ describe('visibleRows', () => {
 
   it('treats a group with no children as an entry', () => {
     const rows = visibleRows([{ id: 'empty', children: [] }], set('empty'));
-    expect(rows).toEqual([expect.objectContaining({ id: 'empty', expandable: false, expanded: false })]);
+    expect(rows).toEqual([
+      expect.objectContaining({ id: 'empty', expandable: false, expanded: false }),
+    ]);
   });
 });
 
@@ -85,23 +139,41 @@ describe('revealed', () => {
 
 describe('startingOpen (the groups that say they start open, KL7)', () => {
   const declared: readonly TreeLike[] = [
-    { id: 'alpha', expanded: true, children: [{ id: 'alpha-1' }, { id: 'alpha-inner', expanded: true, children: [{ id: 'alpha-x' }] }] },
+    {
+      id: 'alpha',
+      expanded: true,
+      children: [
+        { id: 'alpha-1' },
+        { id: 'alpha-inner', expanded: true, children: [{ id: 'alpha-x' }] },
+      ],
+    },
     { id: 'beta', expanded: true },
     { id: 'gamma', children: [{ id: 'gamma-1' }] },
     { id: 'delta', expanded: false, children: [{ id: 'delta-1' }] },
   ];
   const starting = (open: ReadonlySet<string>, seeded: ReadonlySet<string> = set()) => {
     const settled = startingOpen(declared, open, seeded);
-    return settled === undefined ? undefined : { open: [...settled.open].sort(), seeded: [...settled.seeded].sort() };
+    return settled === undefined
+      ? undefined
+      : { open: [...settled.open].sort(), seeded: [...settled.seeded].sort() };
   };
 
   it('settles the groups on screen that say `expanded` in one walk, and no entry and no group that does not: a group that comes into view inside one its own start opens is settled with it', () => {
-    expect(starting(set())).toEqual({ open: ['alpha', 'alpha-inner'], seeded: ['alpha', 'alpha-inner'] });
-    expect(starting(set('gamma'))).toEqual({ open: ['alpha', 'alpha-inner', 'gamma'], seeded: ['alpha', 'alpha-inner'] });
+    expect(starting(set())).toEqual({
+      open: ['alpha', 'alpha-inner'],
+      seeded: ['alpha', 'alpha-inner'],
+    });
+    expect(starting(set('gamma'))).toEqual({
+      open: ['alpha', 'alpha-inner', 'gamma'],
+      seeded: ['alpha', 'alpha-inner'],
+    });
   });
 
   it('settles none that was given its start already, even one the user has closed since: it has had its start, and what they did is theirs; and says nothing when there is nothing to settle', () => {
-    expect(starting(set('alpha'), set('alpha'))).toEqual({ open: ['alpha', 'alpha-inner'], seeded: ['alpha', 'alpha-inner'] });
+    expect(starting(set('alpha'), set('alpha'))).toEqual({
+      open: ['alpha', 'alpha-inner'],
+      seeded: ['alpha', 'alpha-inner'],
+    });
     expect(starting(set(), set('alpha'))).toBeUndefined();
     expect(starting(set('alpha', 'alpha-inner'), set('alpha', 'alpha-inner'))).toBeUndefined();
   });
@@ -148,7 +220,8 @@ describe('stopOf (the one tab stop of the tree)', () => {
 });
 
 describe('press (the keys of a tree view)', () => {
-  const run = (open: ReadonlySet<string>, stop: string | undefined, key: string) => press(visibleRows(nodes, open), open, stop, key);
+  const run = (open: ReadonlySet<string>, stop: string | undefined, key: string) =>
+    press(visibleRows(nodes, open), open, stop, key);
 
   it('moves the stop one row down and up, and stays on the first and last row', () => {
     const open = set('alpha');
@@ -187,8 +260,13 @@ describe('press (the keys of a tree view)', () => {
     const closed = run(set('alpha'), 'alpha', 'ArrowLeft');
     expect(closed).toMatchObject({ handled: true, stop: 'alpha' });
     expect([...closed.open]).toEqual([]);
-    expect(run(set('alpha'), 'alpha-2', 'ArrowLeft')).toMatchObject({ handled: true, stop: 'alpha' });
-    expect(run(set('gamma', 'gamma-1'), 'gamma-1-x', 'ArrowLeft')).toMatchObject({ stop: 'gamma-1' });
+    expect(run(set('alpha'), 'alpha-2', 'ArrowLeft')).toMatchObject({
+      handled: true,
+      stop: 'alpha',
+    });
+    expect(run(set('gamma', 'gamma-1'), 'gamma-1-x', 'ArrowLeft')).toMatchObject({
+      stop: 'gamma-1',
+    });
   });
 
   it('does nothing with ArrowLeft on a closed group or entry at the top', () => {
@@ -203,13 +281,21 @@ describe('press (the keys of a tree view)', () => {
       expect([...run(set(), 'alpha', key).open]).toEqual(['alpha']);
       expect([...run(set('alpha'), 'alpha', key).open]).toEqual([]);
       expect(run(set(), 'alpha', key).activate).toBeUndefined();
-      expect(run(set(), 'beta', key)).toMatchObject({ handled: true, stop: 'beta', activate: 'beta' });
+      expect(run(set(), 'beta', key)).toMatchObject({
+        handled: true,
+        stop: 'beta',
+        activate: 'beta',
+      });
     }
   });
 
   it('leaves a key it does not own to the browser: letters and Tab are not handled, no type-ahead yet', () => {
     for (const key of ['a', 'Tab', 'PageDown', 'Escape', 'F6']) {
-      expect(run(set(), 'alpha', key)).toMatchObject({ handled: false, stop: 'alpha', activate: undefined });
+      expect(run(set(), 'alpha', key)).toMatchObject({
+        handled: false,
+        stop: 'alpha',
+        activate: undefined,
+      });
     }
   });
 
@@ -230,7 +316,7 @@ describe('createTreeMemory (what a window keeps of a tree that is not on screen)
     expect(createTreeMemory().recall('acme')).toBeUndefined();
   });
 
-  it('recalls what was kept for a key, the latest of it, and nothing of another key: what was opened in one entry\'s sidebar stays with that entry', () => {
+  it("recalls what was kept for a key, the latest of it, and nothing of another key: what was opened in one entry's sidebar stays with that entry", () => {
     const memory = createTreeMemory();
     memory.keep('acme', { open: set('alpha'), shown: undefined });
     memory.keep('beta', { open: set('gamma'), shown: 'gamma-2' });
@@ -252,7 +338,9 @@ describe('createTreeMemory (what a window keeps of a tree that is not on screen)
 
 describe('flatten', () => {
   it('lists the same rows as visibleRows', () => {
-    expect(flatten(nodes, set('gamma', 'gamma-1')).map((row) => row.id)).toEqual(ids(set('gamma', 'gamma-1')));
+    expect(flatten(nodes, set('gamma', 'gamma-1')).map((row) => row.id)).toEqual(
+      ids(set('gamma', 'gamma-1')),
+    );
   });
 
   it('fills and returns the array it is given, dropping what it held, so a caller allocates one list for every pass', () => {
@@ -279,7 +367,11 @@ describe('filterTree', () => {
     const result = filterTree(nodes, (node) => node.id === 'gamma-1-x');
     expect(result.nodes.map((node) => node.id)).toEqual(['gamma']);
     expect([...result.open].sort()).toEqual(['gamma', 'gamma-1']);
-    expect(visibleRows(result.nodes, result.open).map((row) => row.id)).toEqual(['gamma', 'gamma-1', 'gamma-1-x']);
+    expect(visibleRows(result.nodes, result.open).map((row) => row.id)).toEqual([
+      'gamma',
+      'gamma-1',
+      'gamma-1-x',
+    ]);
   });
 
   it('drops siblings that neither hit nor lead to a hit', () => {

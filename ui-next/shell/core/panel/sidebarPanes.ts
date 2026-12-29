@@ -13,10 +13,25 @@ export const PANE_WEIGHT = 80;
 export const paneKey = (owner: string, pane: string): string => `${owner}/${pane}`;
 
 /** Each pane as it is drawn: as the person left it, else its default. One that nobody sized has no `weight`. */
-export function sidebarPanes(layout: SidebarLayout, owner: string, defaults: readonly SidebarPaneDefault[]): ReadonlyArray<SidebarPaneLayout & { readonly id: string; readonly defaultWeight: number }> {
-  return defaults.map(({ id, weight, collapsed }) => ({ id, collapsed: collapsed === true, ...layout.panes?.[paneKey(owner, id)], defaultWeight: weight }));
+export function sidebarPanes(
+  layout: SidebarLayout,
+  owner: string,
+  defaults: readonly SidebarPaneDefault[],
+): ReadonlyArray<SidebarPaneLayout & { readonly id: string; readonly defaultWeight: number }> {
+  return defaults.map(({ id, weight, collapsed }) => ({
+    id,
+    collapsed: collapsed === true,
+    ...layout.panes?.[paneKey(owner, id)],
+    defaultWeight: weight,
+  }));
 }
 
 /** No pane sized, with what is closed left closed. */
-export const resetPanes = (layout: SidebarLayout, owner: string, defaults: readonly SidebarPaneDefault[]): Readonly<Record<string, SidebarPaneLayout>> =>
-  Object.fromEntries(sidebarPanes(layout, owner, defaults).map(({ id, collapsed }) => [id, { collapsed }]));
+export const resetPanes = (
+  layout: SidebarLayout,
+  owner: string,
+  defaults: readonly SidebarPaneDefault[],
+): Readonly<Record<string, SidebarPaneLayout>> =>
+  Object.fromEntries(
+    sidebarPanes(layout, owner, defaults).map(({ id, collapsed }) => [id, { collapsed }]),
+  );

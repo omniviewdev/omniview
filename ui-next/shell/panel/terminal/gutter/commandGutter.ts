@@ -1,7 +1,16 @@
 import type { Engine, EngineDecoration, EngineMarker } from '../engine';
 import type { TerminalMark } from '../feed';
 import { paintGlyph } from './glyph';
-import { jumpWords, NO_COMMANDS, NO_NEXT, NO_OUTPUT, NO_PREVIOUS, NO_SUCH_COMMAND, SELECTED_OUTPUT, type CommandState } from './words';
+import {
+  jumpWords,
+  NO_COMMANDS,
+  NO_NEXT,
+  NO_OUTPUT,
+  NO_PREVIOUS,
+  NO_SUCH_COMMAND,
+  SELECTED_OUTPUT,
+  type CommandState,
+} from './words';
 
 // THE COMMAND GUTTER's MODEL (issue #694 step 5). The host types the marks of the shell's integration and addresses them by offset in the output; the feed hands each over with the bytes that end at it, and the screen takes it in the
 // callback of the write that parses those bytes, so that a marker made here is on the line the parse left the cursor on (xterm.js #5214: a marker made before the parse reads line 0). From the marks the model keeps the commands:
@@ -36,7 +45,12 @@ export type RowDirectory =
   | { readonly kind: 'shell' };
 
 export type GutterEvent =
-  | { readonly kind: 'hover'; readonly command: GutterCommand | undefined; readonly x: number; readonly y: number }
+  | {
+      readonly kind: 'hover';
+      readonly command: GutterCommand | undefined;
+      readonly x: number;
+      readonly y: number;
+    }
   | { readonly kind: 'said'; readonly words: string }
   /** The commands, their states or what the actions can do changed: a menu that is open is out of date. */
   | { readonly kind: 'commands' };
@@ -44,7 +58,18 @@ export type GutterEvent =
 /** The most commands the gutter keeps and draws. */
 export const MAX_COMMANDS = 200;
 
-export type GutterEngine = Pick<Engine, 'mark' | 'decorate' | 'cursor' | 'viewport' | 'lines' | 'selectLines' | 'scrollTo' | 'scrollToBottom' | 'alternate'>;
+export type GutterEngine = Pick<
+  Engine,
+  | 'mark'
+  | 'decorate'
+  | 'cursor'
+  | 'viewport'
+  | 'lines'
+  | 'selectLines'
+  | 'scrollTo'
+  | 'scrollToBottom'
+  | 'alternate'
+>;
 
 export type CommandGutter = {
   /** Takes the marks that stand at the place the parse is at: call it in the callback of the write that ends there. */
@@ -61,7 +86,10 @@ export type CommandGutter = {
   /** The command the actions are for: the one the last jump went to while the view is where it left it, and otherwise the last. */
   readonly target: () => GutterCommand | undefined;
   /** Moves the view to the previous or the next command, and says where it went. `select` selects its output too. */
-  readonly jump: (direction: 'previous' | 'next', options?: { readonly select?: boolean }) => GutterCommand | undefined;
+  readonly jump: (
+    direction: 'previous' | 'next',
+    options?: { readonly select?: boolean },
+  ) => GutterCommand | undefined;
   /** Moves the view to the command with this id of the terminal with this epoch (0 is the first terminal of the screen, each restart is the next; none: the newest) (a notice that says "this command finished" brings the person to it), makes it the target and says where it went; `undefined`, and says so, for a command the gutter does not hold (it scrolled out or the screen was cleared). */
   readonly reveal: (id: string, epoch?: number) => GutterCommand | undefined;
   /** Selects the output of a command (the target by default); false, and says so, when there is none to select. */
@@ -71,7 +99,9 @@ export type CommandGutter = {
   /** Whether there is output to read, from the marks alone: no text is read. */
   readonly hasOutput: (command?: GutterCommand) => boolean;
   /** What typing a command again takes: its line, and whether the shell proved it (then Enter is pressed; a line read from the screen is left for the person to run). `undefined` while a command runs, on the alternate screen, and for a line that is gone. */
-  readonly rerun: (command?: GutterCommand) => { readonly text: string; readonly enter: boolean; readonly earlier?: true } | undefined;
+  readonly rerun: (
+    command?: GutterCommand,
+  ) => { readonly text: string; readonly enter: boolean; readonly earlier?: true } | undefined;
   /** A command runs now (the shell's own word). */
   readonly busy: () => boolean;
   /** The directory a row of the buffer is resolved against (0 is the oldest row): see `RowDirectory` for the rule. */
@@ -222,7 +252,8 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     }
   };
 
-  const idOf = (id: string | undefined): string | undefined => (id === undefined || epoch === 0 ? id : `${String(epoch)}:${id}`);
+  const idOf = (id: string | undefined): string | undefined =>
+    id === undefined || epoch === 0 ? id : `${String(epoch)}:${id}`;
 
   const onPrompt = (mark: TerminalMark) => {
     // A prompt back while a command runs: the shell is back and nobody printed the end (a shell that was replaced, an ssh that ended).
@@ -294,7 +325,10 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   };
 
   const onEnd = (mark: TerminalMark) => {
-    const target = running !== undefined && (mark.id === undefined || idOf(mark.id) === running.id) ? running : undefined;
+    const target =
+      running !== undefined && (mark.id === undefined || idOf(mark.id) === running.id)
+        ? running
+        : undefined;
     if (target === undefined) {
       // An end that closes no command that runs: Ctrl-C at an empty prompt, or the end of a command this screen never saw.
       return;
@@ -304,7 +338,10 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     target.exit = mark.exit;
     target.durationMs = mark.durationMs;
     running = undefined;
-    settle(target, mark.exit === undefined ? 'incomplete' : mark.exit === 0 ? 'success' : 'failure');
+    settle(
+      target,
+      mark.exit === undefined ? 'incomplete' : mark.exit === 0 ? 'success' : 'failure',
+    );
   };
 
   /** The lines `[from, to)` of a command's output: from the line the start mark is on to the line its end is on, which is part of it when the end came after output with no line feed. */
@@ -342,7 +379,11 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   };
 
   const targetEntry = (): Entry | undefined => {
-    if (focused !== undefined && entries.includes(focused.entry) && engine.viewport().top === focused.top) {
+    if (
+      focused !== undefined &&
+      entries.includes(focused.entry) &&
+      engine.viewport().top === focused.top
+    ) {
       return focused.entry;
     }
 
@@ -361,14 +402,20 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     return true;
   };
 
-  const jump = (direction: 'previous' | 'next', options?: { readonly select?: boolean }): GutterCommand | undefined => {
+  const jump = (
+    direction: 'previous' | 'next',
+    options?: { readonly select?: boolean },
+  ): GutterCommand | undefined => {
     if (entries.length === 0) {
       say(NO_COMMANDS);
       return undefined;
     }
 
     const view = engine.viewport();
-    const current = focused !== undefined && entries.includes(focused.entry) && view.top === focused.top ? focused.entry : undefined;
+    const current =
+      focused !== undefined && entries.includes(focused.entry) && view.top === focused.top
+        ? focused.entry
+        : undefined;
     let chosen: Entry | undefined;
     if (direction === 'previous') {
       if (current !== undefined) {
@@ -407,7 +454,8 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   };
 
   const reveal = (id: string, of?: number): GutterCommand | undefined => {
-    const wanted = of === undefined || of === epoch ? idOf(id) : of === 0 ? id : `${String(of)}:${id}`;
+    const wanted =
+      of === undefined || of === epoch ? idOf(id) : of === 0 ? id : `${String(of)}:${id}`;
     const entry = entries.find((one) => one.id === wanted);
     if (entry === undefined) {
       say(NO_SUCH_COMMAND);
@@ -423,10 +471,14 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
   const output = (command?: GutterCommand): string | undefined => {
     const entry = entryOf(command);
     const range = entry === undefined ? undefined : rangeOf(entry);
-    return range === undefined ? undefined : engine.lines(range[0], range[1], range[2] === undefined ? undefined : { to: range[2] });
+    return range === undefined
+      ? undefined
+      : engine.lines(range[0], range[1], range[2] === undefined ? undefined : { to: range[2] });
   };
 
-  const rerun = (command?: GutterCommand): { readonly text: string; readonly enter: boolean; readonly earlier?: true } | undefined => {
+  const rerun = (
+    command?: GutterCommand,
+  ): { readonly text: string; readonly enter: boolean; readonly earlier?: true } | undefined => {
     const entry = entryOf(command);
     if (entry === undefined || running !== undefined || engine.alternate()) {
       return undefined;
@@ -439,7 +491,11 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
         return undefined;
       }
 
-      return { text: entry.command.replace(unsafe, ''), enter: !earlier, ...(earlier ? { earlier: true as const } : {}) };
+      return {
+        text: entry.command.replace(unsafe, ''),
+        enter: !earlier,
+        ...(earlier ? { earlier: true as const } : {}),
+      };
     }
 
     // The shell did not prove the line: it is what the screen shows from where the input starts to where the output starts, and it is the person's to run.
@@ -457,7 +513,9 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
     }
 
     const text = shown.replace(unsafe, '');
-    return text === '' ? undefined : { text, enter: false, ...(entry.epoch === epoch ? {} : { earlier: true as const }) };
+    return text === ''
+      ? undefined
+      : { text, enter: false, ...(entry.epoch === epoch ? {} : { earlier: true as const }) };
   };
 
   /** Whether the command the actions are for has output lines to read: the marks and the cursor only, never the text. */
@@ -559,7 +617,14 @@ export function createCommandGutter(engine: GutterEngine): CommandGutter {
 
       // A row that an earlier command's output ended on (no final line break) is where the next prompt landed, so the row is the next command's by its line: when that earlier command ran in another directory the output on
       // the row was printed there, and the directory the shell moved to is not it.
-      const shared = entries.some((other) => other !== owner && other.end !== undefined && other.end.column > 0 && other.end.marker.line() === row && other.cwd !== owner.cwd);
+      const shared = entries.some(
+        (other) =>
+          other !== owner &&
+          other.end !== undefined &&
+          other.end.column > 0 &&
+          other.end.marker.line() === row &&
+          other.cwd !== owner.cwd,
+      );
       return shared ? { kind: 'unknown' } : { kind: 'known', path: owner.cwd };
     },
     onEvent: (listener) => {

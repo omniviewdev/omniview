@@ -5,21 +5,42 @@ import { pairsOf, type Join } from '../joins';
 import { analyse, contextAt, type Analysis } from './context';
 import { top } from './grammar';
 import { adjacent, nameOf } from './lexer';
-import { EDGE_PROPERTIES, FUNCTIONS, PREFIX, PROCEDURES, RETURN_ONLY, TESTABLE } from './vocabulary';
+import {
+  EDGE_PROPERTIES,
+  FUNCTIONS,
+  PREFIX,
+  PROCEDURES,
+  RETURN_ONLY,
+  TESTABLE,
+} from './vocabulary';
 
 /** The columns of the host language, not of a standalone console. */
 const CHANGES = 'entity, kind, at, before, after, edge';
 const YIELDS: Readonly<Record<string, string>> = {
-  history: 'version', changes: CHANGES, diff: CHANGES, neighbours: 'edge, node, root', traverse: 'node, depth, via',
-  coverage: 'kind, scope, covered_from, covered_to, cut', find: 'node, removed', catalog: 'kind, scope, live, exact, covered, covered_since, last_batch_at, last_session',
+  history: 'version',
+  changes: CHANGES,
+  diff: CHANGES,
+  neighbours: 'edge, node, root',
+  traverse: 'node, depth, via',
+  coverage: 'kind, scope, covered_from, covered_to, cut',
+  find: 'node, removed',
+  catalog: 'kind, scope, live, exact, covered, covered_since, last_batch_at, last_session',
 };
 
-type Procedure = { readonly label: string; readonly parameters: readonly string[]; readonly detail: string };
+type Procedure = {
+  readonly label: string;
+  readonly parameters: readonly string[];
+  readonly detail: string;
+};
 
 function procedure(analysis: Analysis, index: number): Procedure | undefined {
   const { tokens, text } = analysis;
   const token = tokens[index];
-  if (token?.role !== 'procedure' || token.before.prev !== 'dot' || contextAt(analysis, token.start + 1).kind !== 'procedure') {
+  if (
+    token?.role !== 'procedure' ||
+    token.before.prev !== 'dot' ||
+    contextAt(analysis, token.start + 1).kind !== 'procedure'
+  ) {
     return undefined;
   }
 
@@ -60,7 +81,11 @@ function procedure(analysis: Analysis, index: number): Procedure | undefined {
     }
   }
 
-  return { label: `${PREFIX}.${name}${found.arguments}`, parameters: found.arguments.slice(1, -1).split(', '), detail: `YIELD ${columns}` };
+  return {
+    label: `${PREFIX}.${name}${found.arguments}`,
+    parameters: found.arguments.slice(1, -1).split(', '),
+    detail: `YIELD ${columns}`,
+  };
 }
 
 /** The active argument is a position in the outer call. Only a comma at that
@@ -93,7 +118,9 @@ export function signatureOf({ text, offset }: EditorCompletionRequest) {
     previous = index;
   }
 
-  return call === undefined ? undefined : { ...call, activeParameter: Math.min(activeParameter, call.parameters.length - 1) };
+  return call === undefined
+    ? undefined
+    : { ...call, activeParameter: Math.min(activeParameter, call.parameters.length - 1) };
 }
 
 type Help = {
@@ -127,7 +154,9 @@ export function hoverOf(help: Help, { text, offset }: EditorCompletionRequest) {
         }
 
         const count = entry === undefined ? '—' : grouped(entry.count);
-        return show(`${kindName(name)} · ${count} · ${type === undefined ? '—' : typeStateLabel(type.state)}`);
+        return show(
+          `${kindName(name)} · ${count} · ${type === undefined ? '—' : typeStateLabel(type.state)}`,
+        );
       }
 
       const entry = catalog?.relationships.find((one) => one.name === name);
@@ -136,12 +165,20 @@ export function hoverOf(help: Help, { text, offset }: EditorCompletionRequest) {
         return undefined;
       }
 
-      const lines = pairs.slice(0, 5).map((pair) => `${kindName(pair.from)} — ${kindName(pair.to)} · ${grouped(pair.count)}${pair.exact ? '' : '+'}`);
+      const lines = pairs
+        .slice(0, 5)
+        .map(
+          (pair) =>
+            `${kindName(pair.from)} — ${kindName(pair.to)} · ${grouped(pair.count)}${pair.exact ? '' : '+'}`,
+        );
       if (pairs.length > lines.length) {
         lines.push(`+${grouped(pairs.length - lines.length)}`);
       }
 
-      return show(`${relationshipTitle(name)}${entry === undefined ? '' : ` · ${grouped(entry.count)}`}`, ...lines);
+      return show(
+        `${relationshipTitle(name)}${entry === undefined ? '' : ` · ${grouped(entry.count)}`}`,
+        ...lines,
+      );
     }
 
     case 'property':
@@ -158,7 +195,12 @@ export function hoverOf(help: Help, { text, offset }: EditorCompletionRequest) {
       }
 
       // A YIELD filter reads the returned row, not the pattern's index.
-      const use = testable || token.before.clause === 'yieldWhere' ? LANGUAGE.testable : name === 'keys' ? LANGUAGE.membership : LANGUAGE.returnOnly;
+      const use =
+        testable || token.before.clause === 'yieldWhere'
+          ? LANGUAGE.testable
+          : name === 'keys'
+            ? LANGUAGE.membership
+            : LANGUAGE.returnOnly;
       return show(`${name} · ${use}`);
     }
 

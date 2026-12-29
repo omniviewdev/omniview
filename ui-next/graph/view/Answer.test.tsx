@@ -5,7 +5,19 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sayOf } from '../core/present';
 import type { GraphModel } from '../core/model';
-import { answerRows, CONNECTION, edge, info, neighbourhood, PLUGIN, settle, wireEdge, wireNode, world, type World } from '../testing';
+import {
+  answerRows,
+  CONNECTION,
+  edge,
+  info,
+  neighbourhood,
+  PLUGIN,
+  settle,
+  wireEdge,
+  wireNode,
+  world,
+  type World,
+} from '../testing';
 import { Answer } from './Answer';
 import { useResultLayout } from './Results';
 import { StructureContext } from './useStructure';
@@ -13,8 +25,14 @@ import { StructureContext } from './useStructure';
 const first = wireNode('widgets', 'one');
 const second = wireNode('widgets', 'two');
 const together = { nodes: [first, second], edges: [wireEdge(0, 1)] };
-const links = answerRows([['thing', 'any']], [[{ node: 0 }], [{ node: 1 }], [{ node: 1 }], [{ edge: 0 }]], { graph: together });
-const alone = answerRows([['resource', 'node']], [[{ node: 0 }]], { graph: { nodes: [first], edges: [] } });
+const links = answerRows(
+  [['thing', 'any']],
+  [[{ node: 0 }], [{ node: 1 }], [{ node: 1 }], [{ edge: 0 }]],
+  { graph: together },
+);
+const alone = answerRows([['resource', 'node']], [[{ node: 0 }]], {
+  graph: { nodes: [first], edges: [] },
+});
 const scalar = answerRows([['count', 'integer']], [[{ int: 1 }]]);
 
 function Current({ model }: { readonly model: GraphModel }) {
@@ -24,7 +42,14 @@ function Current({ model }: { readonly model: GraphModel }) {
   return view.kind === 'ready' ? (
     <StructureContext.Provider value={{ model, state }}>
       <MenuHost>
-        <Answer model={model} state={state} answer={view} say={sayOf('utc', undefined, state.now)} grid={grid} empty={null} />
+        <Answer
+          model={model}
+          state={state}
+          answer={view}
+          say={sayOf('utc', undefined, state.now)}
+          grid={grid}
+          empty={null}
+        />
       </MenuHost>
     </StructureContext.Provider>
   ) : null;
@@ -39,10 +64,13 @@ async function open(memory?: unknown) {
   await settle();
   made.model.setStatement('MATCH (n) RETURN n');
   const { unmount } = render(<Current model={made.model} />);
-  return { ...made, close() {
-    unmount();
-    detach();
-  } };
+  return {
+    ...made,
+    close() {
+      unmount();
+      detach();
+    },
+  };
 }
 
 async function run(made: World, result: GraphStatementResult) {
@@ -57,7 +85,8 @@ async function run(made: World, result: GraphStatementResult) {
 
 const option = (name: string) => screen.getByRole('radio', { name });
 const choose = (name: string) => fireEvent.click(option(name));
-const row = (index: number) => screen.getByRole('checkbox', { name: `Select row ${String(index)}` });
+const row = (index: number) =>
+  screen.getByRole('checkbox', { name: `Select row ${String(index)}` });
 async function drawing() {
   await screen.findByRole('group', { name: 'Graph status' });
   return document.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
@@ -91,7 +120,10 @@ describe('the views of one statement answer', () => {
     fireEvent.click(row(3));
     choose('Result graph');
     const canvas = await drawing();
-    expect(canvas.querySelector('g[data-ov-hue][data-ov-selected="true"]')).toHaveAttribute('data-ov-id', second.resource.addressKey);
+    expect(canvas.querySelector('g[data-ov-hue][data-ov-selected="true"]')).toHaveAttribute(
+      'data-ov-id',
+      second.resource.addressKey,
+    );
     choose('Table');
     expect(row(2)).not.toBeChecked();
     expect(row(3)).toBeChecked();
@@ -121,22 +153,37 @@ describe('the views of one statement answer', () => {
     fireEvent.keyDown(before, { key: 'Enter' });
     fireEvent.keyDown(before, { key: 'Enter' });
     await act(async () => {
-      made.host.calls.neighbourhood[0].resolve(neighbourhood([
-        { resource: first.resource, unresolved: false, state: 'live', depth: 0 },
-        { resource: wireNode('widgets', 'three').resource, unresolved: false, state: 'live', depth: 1 },
-      ], [edge(0, 1)]));
+      made.host.calls.neighbourhood[0].resolve(
+        neighbourhood(
+          [
+            { resource: first.resource, unresolved: false, state: 'live', depth: 0 },
+            {
+              resource: wireNode('widgets', 'three').resource,
+              unresolved: false,
+              state: 'live',
+              depth: 1,
+            },
+          ],
+          [edge(0, 1)],
+        ),
+      );
       await settle();
     });
     choose('Plan');
     await act(async () => {
-      made.host.calls.statement[1]?.resolve(answerRows([['operation', 'string']], [[{ string: 'Scan' }]]));
+      made.host.calls.statement[1]?.resolve(
+        answerRows([['operation', 'string']], [[{ string: 'Scan' }]]),
+      );
       await settle();
     });
     expect(option('Plan')).toBeChecked();
     choose('Result graph');
     const back = await drawing();
     expect(back.querySelectorAll('g[data-ov-hue]')).toHaveLength(3);
-    expect(back.querySelector('g[data-ov-hue][data-ov-selected="true"]')).toHaveAttribute('data-ov-id', first.resource.addressKey);
+    expect(back.querySelector('g[data-ov-hue][data-ov-selected="true"]')).toHaveAttribute(
+      'data-ov-id',
+      first.resource.addressKey,
+    );
     expect(made.host.calls.statement.map(({ request }) => request.explain)).toEqual([false, true]);
     expect(made.host.calls.neighbourhood).toHaveLength(1);
     await run(made, links);

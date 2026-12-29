@@ -25,7 +25,14 @@ export type GuideProps = {
  */
 export function Guide({ label, width = 'wide', align = 'end', children, ...rest }: GuideProps) {
   return (
-    <Popover {...dataAttributes(rest)} {...dataAttributes(tip(label))} label={label} face={<Icon name="info" />} width={width} align={align}>
+    <Popover
+      {...dataAttributes(rest)}
+      {...dataAttributes(tip(label))}
+      label={label}
+      face={<Icon name="info" />}
+      width={width}
+      align={align}
+    >
       <div className={styles.body} data-ov-part="guide">
         {children}
       </div>

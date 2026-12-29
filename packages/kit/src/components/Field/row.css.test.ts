@@ -5,7 +5,7 @@ import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 
 const css = await readFile(path.join(import.meta.dirname, 'Field.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
-const ROW = '.root[data-ov-layout=\'row\']';
+const ROW = ".root[data-ov-layout='row']";
 
 // The row layout (design 16 S126, S127): the mock's `.setting-row--setting` (base.css 1527 to 1541) with the settings page's own overrides (the 20 px gutter,
 // the glyph of the lane hung in it, the slot of 24 px, the title of a row that cannot change: shell-page-settings.css 35 to 42). The old two layouts are
@@ -47,7 +47,9 @@ describe('the stylesheet of the row layout', () => {
   it('sets the title in weight 600, and draws it in the disabled role when the row cannot change; the reason is the lane', () => {
     expect(rule('.text > .label')['font-weight']).toBe('600');
     expect(rule('.text > .label')['overflow-wrap']).toBe('anywhere');
-    expect(rule('.root[data-ov-unavailable=\'true\'] .text > .label').color).toBe('var(--ov-fg-disabled)');
+    expect(rule(".root[data-ov-unavailable='true'] .text > .label").color).toBe(
+      'var(--ov-fg-disabled)',
+    );
   });
 
   it('clamps the description to two lines of 16 px, hiding the rest: its height is one or two lines and never three', () => {
@@ -70,7 +72,9 @@ describe('the stylesheet of the row layout', () => {
   });
 
   it('gives a select in the control column the 200 px the mock gives it in a row: its own minimum names a percentage that a column as wide as its contents cannot resolve', () => {
-    expect(rule(`${ROW} .control > [data-ov-part='select'][data-ov-width='normal']`)['min-width']).toBe('200px');
+    expect(
+      rule(`${ROW} .control > [data-ov-part='select'][data-ov-width='normal']`)['min-width'],
+    ).toBe('200px');
   });
 
   it('reserves the trailing slot at 24 by 24 px with 2 px above and below, in every state, so that what it comes to hold moves nothing', () => {
@@ -89,7 +93,13 @@ describe('the stylesheet of the row layout', () => {
   });
 
   it('writes no colour of its own, no z-index and no animation of geometry', () => {
-    const own = cssRules(css).filter((entry) => entry.selector.includes(ROW) || /^\.(?:text|control|trailing)\b/.test(entry.selector) || entry.selector.includes('.text >') || entry.selector.includes('.trailing >'));
+    const own = cssRules(css).filter(
+      (entry) =>
+        entry.selector.includes(ROW) ||
+        /^\.(?:text|control|trailing)\b/.test(entry.selector) ||
+        entry.selector.includes('.text >') ||
+        entry.selector.includes('.trailing >'),
+    );
     expect(own.length).toBeGreaterThanOrEqual(9);
     for (const entry of own) {
       for (const [property, value] of Object.entries(entry.declarations)) {
@@ -103,7 +113,7 @@ describe('the stylesheet of the row layout', () => {
   });
 });
 
-const LINE = '.root[data-ov-layout=\'line\']';
+const LINE = ".root[data-ov-layout='line']";
 
 // The line layout: the label at the start and the control at the end of one line, centred on it. The Graph page's filter pane had a settings row there, whose
 // held slot of 32 px kept the switch from the end of the line and whose top alignment put it 4 px under the centre of its label.

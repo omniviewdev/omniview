@@ -18,8 +18,15 @@ export function cssItems(tokens: string, layers: string): SurfaceItems {
   });
   assert.ok(keys.size > 0, 'The kit stylesheet declares no --ov- token');
 
-  const ordered = postcss.parse(layers).nodes.some((node) =>
-    node.type === 'atrule' && node.name === 'layer' && node.nodes === undefined && postcss.list.comma(node.params).includes(pluginLayer));
+  const ordered = postcss
+    .parse(layers)
+    .nodes.some(
+      (node) =>
+        node.type === 'atrule' &&
+        node.name === 'layer' &&
+        node.nodes === undefined &&
+        postcss.list.comma(node.params).includes(pluginLayer),
+    );
   assert.ok(ordered, `The kit's layer order has no ${pluginLayer}, which plugin CSS is wrapped in`);
   keys.add(`layer:${pluginLayer}`);
   return { keys, required: new Set() };

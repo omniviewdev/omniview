@@ -17,28 +17,52 @@ const requiredNames = `${HOST} ${LEAF}\n${HOST} ${SIBLING}\n${SDK} ${LEAF}\n${RE
 const hostSamples = ['200', '90', '100', '300', '80'];
 const repeat = (value) => Array(5).fill(value);
 
-const sample = (name, ns, cpuSuffix = '-2') => `${name}${cpuSuffix}\t1000\t${ns} ns/op\t0 catalogs/op\t64 B/op\t2 allocs/op`;
+const sample = (name, ns, cpuSuffix = '-2') =>
+  `${name}${cpuSuffix}\t1000\t${ns} ns/op\t0 catalogs/op\t64 B/op\t2 allocs/op`;
 const samples = (name, ns, cpuSuffix) => ns.map((value) => sample(name, value, cpuSuffix));
 const ok = (pkg) => `ok  \t${pkg}\t0.550s`;
 
 function block(pkg, rows, pass = true) {
-  return ['goos: linux', 'goarch: amd64', `pkg: ${pkg}`, 'cpu: CI CPU',
-    ...rows, ...(pass ? ['PASS'] : []), ok(pkg), ''].join('\n');
+  return [
+    'goos: linux',
+    'goarch: amd64',
+    `pkg: ${pkg}`,
+    'cpu: CI CPU',
+    ...rows,
+    ...(pass ? ['PASS'] : []),
+    ok(pkg),
+    '',
+  ].join('\n');
 }
 
-function output({ host = hostSamples, sibling = repeat('1000'), sdk = repeat('4000'),
-  mcp = repeat('2000000'), cpuSuffix = '-2' } = {}) {
-  return block(HOST, [...samples(LEAF, host, cpuSuffix), ...samples(SIBLING, sibling, cpuSuffix)])
-    + block(SDK, samples(LEAF, sdk, cpuSuffix), false)
-    + block(RELAY, samples(MCP, mcp, cpuSuffix));
+function output({
+  host = hostSamples,
+  sibling = repeat('1000'),
+  sdk = repeat('4000'),
+  mcp = repeat('2000000'),
+  cpuSuffix = '-2',
+} = {}) {
+  return (
+    block(HOST, [...samples(LEAF, host, cpuSuffix), ...samples(SIBLING, sibling, cpuSuffix)]) +
+    block(SDK, samples(LEAF, sdk, cpuSuffix), false) +
+    block(RELAY, samples(MCP, mcp, cpuSuffix))
+  );
 }
 
 const baselineOutput = output();
 const firstSample = sample(LEAF, hostSamples[0]);
 const benchstatReport = 'sec/op  ~ (p=0.690 n=5)';
 
-function invocation(t, { baseline = baselineOutput, candidate = baseline, required = requiredNames,
-  benchstatExit = 0, benchstatDiagnostic = '' } = {}) {
+function invocation(
+  t,
+  {
+    baseline = baselineOutput,
+    candidate = baseline,
+    required = requiredNames,
+    benchstatExit = 0,
+    benchstatDiagnostic = '',
+  } = {},
+) {
   const cwd = mkdtempSync(join(tmpdir(), 'action-budgets-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const files = ['baseline.txt', 'candidate.txt', 'required-benchmarks.txt'];
@@ -47,15 +71,27 @@ function invocation(t, { baseline = baselineOutput, candidate = baseline, requir
   }
   // Model benchstat output without a Go tool download in PR unit tests.
   const warning = benchstatDiagnostic ? `printf '%s\\n' '${benchstatDiagnostic}' >&2\n` : '';
-  writeFileSync(join(cwd, 'benchstat'), `#!/bin/sh\nprintf '%s\\n' '${benchstatReport}'\n${warning}exit ${benchstatExit}\n`, { mode: 0o755 });
+  writeFileSync(
+    join(cwd, 'benchstat'),
+    `#!/bin/sh\nprintf '%s\\n' '${benchstatReport}'\n${warning}exit ${benchstatExit}\n`,
+    { mode: 0o755 },
+  );
 
   return (disableRelative = false, disableLogs = false) => {
-    const entry = disableRelative || disableLogs
-      ? ['--input-type=module', '-e', `import { main } from ${JSON.stringify(script.href)};
-process.exitCode = main(process.argv.slice(1), ${disableRelative ? '() => undefined' : 'undefined'}, ${disableLogs ? '() => undefined' : 'undefined'});`]
-      : [fileURLToPath(script)];
+    const entry =
+      disableRelative || disableLogs
+        ? [
+            '--input-type=module',
+            '-e',
+            `import { main } from ${JSON.stringify(script.href)};
+process.exitCode = main(process.argv.slice(1), ${disableRelative ? '() => undefined' : 'undefined'}, ${disableLogs ? '() => undefined' : 'undefined'});`,
+          ]
+        : [fileURLToPath(script)];
     const result = spawnSync(process.execPath, [...entry, ...files], {
-      cwd, encoding: 'utf8', env: { ...process.env, PATH: cwd }, timeout: 5000,
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: cwd },
+      timeout: 5000,
     });
     assert.ifError(result.error);
     return result;
@@ -66,13 +102,18 @@ test('production CLI rejects a seeded +15% median by package and subbenchmark', 
   const run = invocation(t, {
     baseline: output({ host: ['100', '90', '101', '102', '80'] }),
     candidate: output({
-      host: ['230', '103.5', '115', '345', '103'], sibling: repeat('500'), sdk: repeat('3000'),
+      host: ['230', '103.5', '115', '345', '103'],
+      sibling: repeat('500'),
+      sdk: repeat('3000'),
     }),
   });
   const result = run();
   assert.equal(result.status, 1, result.stderr);
   assert.ok(result.stdout.includes(benchstatReport), result.stdout);
-  assert.equal(result.stderr.trim(), `Action benchmark budget: ${HOST} ${LEAF}: median ns/op 100 -> 115 (+15.00%; limit +10%)`);
+  assert.equal(
+    result.stderr.trim(),
+    `Action benchmark budget: ${HOST} ${LEAF}: median ns/op 100 -> 115 (+15.00%; limit +10%)`,
+  );
 
   // Rule 28: replay the same files with only the relative assertion removed.
   const control = run(true);
@@ -88,7 +129,9 @@ test('equal medians pass across Go CPU suffixes', (t) => {
 test('exactly +10% passes regardless of decimal representation and near-tied sample order', (t) => {
   const result = invocation(t, {
     baseline: output({ host: repeat('0.3') }),
-    candidate: output({ host: ['3.30e-1', '0.33000000000000001', '0.32999999999999999', '0.9', '0.1'] }),
+    candidate: output({
+      host: ['3.30e-1', '0.33000000000000001', '0.32999999999999999', '0.9', '0.1'],
+    }),
   })();
   assert.equal(result.status, 0, result.stderr);
 });
@@ -99,31 +142,46 @@ test('a change above +10% fails even when a binary float would erase the differe
     candidate: output({ host: repeat('0.33000000000000001') }),
   })();
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /median ns\/op 0\.3 -> 0\.33000000000000001 \(\+10\.00…%; limit \+10%\)/);
+  assert.match(
+    result.stderr,
+    /median ns\/op 0\.3 -> 0\.33000000000000001 \(\+10\.00…%; limit \+10%\)/,
+  );
 });
 
 test('MCP 500-action median at exactly 5 ms passes', (t) => {
-  const result = invocation(t, { baseline: output({ mcp: repeat('5100000') }), candidate: output({ mcp: repeat('5e6') }) })();
+  const result = invocation(t, {
+    baseline: output({ mcp: repeat('5100000') }),
+    candidate: output({ mcp: repeat('5e6') }),
+  })();
   assert.equal(result.status, 0, result.stderr);
 });
 
 test('MCP above 5 ms fails independently of the relative regression check', (t) => {
   const result = invocation(t, {
-    baseline: output({ mcp: repeat('5000000') }), candidate: output({ mcp: repeat('5000000.0000000001') }),
+    baseline: output({ mcp: repeat('5000000') }),
+    candidate: output({ mcp: repeat('5000000.0000000001') }),
   })(true);
   assert.equal(result.status, 1, result.stderr);
-  assert.equal(result.stderr.trim(), `Action benchmark budget: ${RELAY} ${MCP}: median 5000000.0000000001 ns/op exceeds 5 ms for 500 actions`);
+  assert.equal(
+    result.stderr.trim(),
+    `Action benchmark budget: ${RELAY} ${MCP}: median 5000000.0000000001 ns/op exceeds 5 ms for 500 actions`,
+  );
 });
 
 test('mismatched GOOS/GOARCH cannot be compared', (t) => {
   const candidate = baselineOutput.replaceAll('linux', 'darwin').replaceAll('amd64', 'arm64');
   const result = invocation(t, { candidate })();
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /GOOS\/GOARCH mismatch: baseline linux\/amd64, candidate darwin\/arm64/);
+  assert.match(
+    result.stderr,
+    /GOOS\/GOARCH mismatch: baseline linux\/amd64, candidate darwin\/arm64/,
+  );
 });
 
 test('a run without a CPU identity can be compared on the same platform', (t) => {
-  const candidate = baselineOutput.replaceAll('goarch: amd64', 'goarch: arm64').replaceAll('cpu: CI CPU\n', '');
+  const candidate = baselineOutput
+    .replaceAll('goarch: amd64', 'goarch: arm64')
+    .replaceAll('cpu: CI CPU\n', '');
   const baseline = baselineOutput.replaceAll('goarch: amd64', 'goarch: arm64');
   const result = invocation(t, { baseline, candidate })();
   assert.equal(result.status, 0, result.stderr);
@@ -137,9 +195,15 @@ test('different known CPU identities cannot be compared', (t) => {
 });
 
 test('a row the baseline does not have yet is new and not compared, and the others still are', (t) => {
-  const result = invocation(t, { baseline: output({ host: [] }), candidate: output({ sdk: repeat('9000') }) })();
+  const result = invocation(t, {
+    baseline: output({ host: [] }),
+    candidate: output({ sdk: repeat('9000') }),
+  })();
   assert.equal(result.status, 1, result.stderr);
-  assert.ok(result.stdout.includes(`${HOST} ${LEAF}: new, no baseline to compare with`), result.stdout);
+  assert.ok(
+    result.stdout.includes(`${HOST} ${LEAF}: new, no baseline to compare with`),
+    result.stdout,
+  );
   assert.ok(result.stderr.includes(`${SDK} ${LEAF}: median ns/op 4000 -> 9000`), result.stderr);
   assert.ok(!result.stderr.includes(HOST), result.stderr);
 
@@ -154,19 +218,71 @@ test('a required leaf missing from both logs still fails', (t) => {
 });
 
 for (const [label, candidate, diagnostic] of [
-  ['mixed architectures in one log', baselineOutput.replace(`goarch: amd64\npkg: ${SDK}`, `goarch: arm64\npkg: ${SDK}`), /inconsistent GOOS\/GOARCH/],
-  ['mixed known CPUs in one log', baselineOutput.replace('cpu: CI CPU', 'cpu: Different CPU'), /inconsistent CPU identity/],
-  ['a missing header', baselineOutput.replace('goarch: amd64\n', ''), /requires goos, goarch and pkg headers/],
-  ['an unknown leaf', baselineOutput.replace(firstSample, firstSample.replace(LEAF, `${LEAF}/unexpected`)), /unknown benchmark .*\/64-types\/unexpected/],
-  ['a short sample set', baselineOutput.replace(`${firstSample}\n`, ''), /BenchmarkCatalogAdmit\/64-types: expected 5 samples, found 4/],
-  ['a duplicate sample', baselineOutput.replace(firstSample, `${firstSample}\n${firstSample}`), /BenchmarkCatalogAdmit\/64-types: more than 5 samples/],
-  ['a second CPU configuration in the same log', baselineOutput.replace(firstSample, firstSample.replace('-2\t', '-8\t')), /duplicate CPU configurations/],
-  ['a duplicate package block', baselineOutput + block(HOST, samples(LEAF, hostSamples)), /duplicate benchmark package/],
-  ['an extra ns/op metric', baselineOutput.replace(firstSample, `${firstSample}\t200 ns/op`), /duplicate ns\/op metric/],
-  ['a different metric instead of ns/op', baselineOutput.replace(firstSample, firstSample.replace(' ns/op', ' dispatch-ns/op')), /missing ns\/op metric/],
-  ['a truncated package completion', baselineOutput.replace(`${ok(RELAY)}\n`, ''), /missing successful package summary for .*\/internal\/mcprelay/],
-  ['a failed Go command after otherwise complete samples', `${baselineOutput}FAIL\t${RELAY} [build failed]\n`, /failed or skipped Go output: FAIL/],
-  ['a skipped benchmark after otherwise complete samples', baselineOutput.replace(`PASS\n${ok(RELAY)}`, `--- SKIP: ${MCP}\nPASS\n${ok(RELAY)}`), /failed or skipped Go output: --- SKIP/],
+  [
+    'mixed architectures in one log',
+    baselineOutput.replace(`goarch: amd64\npkg: ${SDK}`, `goarch: arm64\npkg: ${SDK}`),
+    /inconsistent GOOS\/GOARCH/,
+  ],
+  [
+    'mixed known CPUs in one log',
+    baselineOutput.replace('cpu: CI CPU', 'cpu: Different CPU'),
+    /inconsistent CPU identity/,
+  ],
+  [
+    'a missing header',
+    baselineOutput.replace('goarch: amd64\n', ''),
+    /requires goos, goarch and pkg headers/,
+  ],
+  [
+    'an unknown leaf',
+    baselineOutput.replace(firstSample, firstSample.replace(LEAF, `${LEAF}/unexpected`)),
+    /unknown benchmark .*\/64-types\/unexpected/,
+  ],
+  [
+    'a short sample set',
+    baselineOutput.replace(`${firstSample}\n`, ''),
+    /BenchmarkCatalogAdmit\/64-types: expected 5 samples, found 4/,
+  ],
+  [
+    'a duplicate sample',
+    baselineOutput.replace(firstSample, `${firstSample}\n${firstSample}`),
+    /BenchmarkCatalogAdmit\/64-types: more than 5 samples/,
+  ],
+  [
+    'a second CPU configuration in the same log',
+    baselineOutput.replace(firstSample, firstSample.replace('-2\t', '-8\t')),
+    /duplicate CPU configurations/,
+  ],
+  [
+    'a duplicate package block',
+    baselineOutput + block(HOST, samples(LEAF, hostSamples)),
+    /duplicate benchmark package/,
+  ],
+  [
+    'an extra ns/op metric',
+    baselineOutput.replace(firstSample, `${firstSample}\t200 ns/op`),
+    /duplicate ns\/op metric/,
+  ],
+  [
+    'a different metric instead of ns/op',
+    baselineOutput.replace(firstSample, firstSample.replace(' ns/op', ' dispatch-ns/op')),
+    /missing ns\/op metric/,
+  ],
+  [
+    'a truncated package completion',
+    baselineOutput.replace(`${ok(RELAY)}\n`, ''),
+    /missing successful package summary for .*\/internal\/mcprelay/,
+  ],
+  [
+    'a failed Go command after otherwise complete samples',
+    `${baselineOutput}FAIL\t${RELAY} [build failed]\n`,
+    /failed or skipped Go output: FAIL/,
+  ],
+  [
+    'a skipped benchmark after otherwise complete samples',
+    baselineOutput.replace(`PASS\n${ok(RELAY)}`, `--- SKIP: ${MCP}\nPASS\n${ok(RELAY)}`),
+    /failed or skipped Go output: --- SKIP/,
+  ],
 ]) {
   test(`rejects ${label}`, (t) => {
     const result = invocation(t, { candidate })();
@@ -177,9 +293,14 @@ for (const [label, candidate, diagnostic] of [
 
 for (const value of ['0', '-1', 'NaN', '+Inf', '1e999']) {
   test(`rejects ${value} ns/op`, (t) => {
-    const result = invocation(t, { candidate: baselineOutput.replace(firstSample, sample(LEAF, value)) })();
+    const result = invocation(t, {
+      candidate: baselineOutput.replace(firstSample, sample(LEAF, value)),
+    })();
     assert.equal(result.status, 1, result.stderr);
-    assert.ok(result.stderr.includes(`expected finite positive ns/op, got ${value}`), result.stderr);
+    assert.ok(
+      result.stderr.includes(`expected finite positive ns/op, got ${value}`),
+      result.stderr,
+    );
   });
 }
 
@@ -214,22 +335,35 @@ const flat = ['100', '101', '102', '103', '104'];
 const slower = ['105', '106', '107', '108', '109'];
 
 function logsOutput({ logs = flat, sdk = flat, logsTool = flat, events = flat, host = flat } = {}) {
-  return block(LOGS_HOST, samples(LOGS_LEAF, logs)) + block(LOGS_SDK, samples(LOGS_LEAF, sdk))
-    + block(RELAY, [...samples(TOOL_LOGS, logsTool), ...samples(TOOL_EVENTS, events), ...samples(MCP, repeat('2000000'))])
-    + block(HOST, samples(LEAF, host));
+  return (
+    block(LOGS_HOST, samples(LOGS_LEAF, logs)) +
+    block(LOGS_SDK, samples(LOGS_LEAF, sdk)) +
+    block(RELAY, [
+      ...samples(TOOL_LOGS, logsTool),
+      ...samples(TOOL_EVENTS, events),
+      ...samples(MCP, repeat('2000000')),
+    ]) +
+    block(HOST, samples(LEAF, host))
+  );
 }
 
 for (const [label, candidate, row] of [
   ['the host logsv2 rows', logsOutput({ logs: slower }), `${LOGS_HOST} ${LOGS_LEAF}`],
   ['the SDK v2 logs rows', logsOutput({ sdk: slower }), `${LOGS_SDK} ${LOGS_LEAF}`],
-  ['the logs operation of the telemetry tool', logsOutput({ logsTool: slower }), `${RELAY} ${TOOL_LOGS}`],
+  [
+    'the logs operation of the telemetry tool',
+    logsOutput({ logsTool: slower }),
+    `${RELAY} ${TOOL_LOGS}`,
+  ],
 ]) {
   test(`${label} fail when every sample is slower, by under 5%, where +10% would pass them`, (t) => {
     const run = invocation(t, { baseline: logsOutput(), candidate, required: logsRequired });
     const result = run();
     assert.equal(result.status, 1, result.stderr);
-    assert.equal(result.stderr.trim(),
-      `Action benchmark budget: ${row}: logs row slower than the baseline (median ns/op 102 -> 107, p=0.008; no regression allowed)`);
+    assert.equal(
+      result.stderr.trim(),
+      `Action benchmark budget: ${row}: logs row slower than the baseline (median ns/op 102 -> 107, p=0.008; no regression allowed)`,
+    );
 
     // Rule 28: replay the same files with only the logs check removed.
     const control = run(false, true);
@@ -239,14 +373,22 @@ for (const [label, candidate, row] of [
 
 test('rows that are not logs rows are held to +10% only', (t) => {
   const result = invocation(t, {
-    baseline: logsOutput(), candidate: logsOutput({ events: slower, host: slower }), required: logsRequired,
+    baseline: logsOutput(),
+    candidate: logsOutput({ events: slower, host: slower }),
+    required: logsRequired,
   })();
   assert.equal(result.status, 0, result.stderr);
 });
 
 test('a logs row whose samples overlap the baseline is not a regression, and nor is a faster one', (t) => {
-  const baseline = logsOutput({ logs: ['100', '104', '108', '112', '116'], sdk: ['100', '101', '102', '103', '104'] });
-  const candidate = logsOutput({ logs: ['102', '106', '110', '114', '118'], sdk: ['90', '91', '92', '93', '94'] });
+  const baseline = logsOutput({
+    logs: ['100', '104', '108', '112', '116'],
+    sdk: ['100', '101', '102', '103', '104'],
+  });
+  const candidate = logsOutput({
+    logs: ['102', '106', '110', '114', '118'],
+    sdk: ['90', '91', '92', '93', '94'],
+  });
   const result = invocation(t, { baseline, candidate, required: logsRequired })();
   assert.equal(result.status, 0, result.stderr);
 });
@@ -268,9 +410,13 @@ test('a median above +10% fails only where the five samples are significantly ap
     stream: 'BenchmarkInvokePrepared/TrackedStream',
     fetch: 'BenchmarkActionBaselineCatalogAdmission/ColdFetch',
   };
-  const night = (rows) => block(SIGNALS, samples(names.marshal, rows.marshal))
-    + block(RELAY, [...samples(names.projection, rows.projection), ...samples(MCP, repeat('2000000'))])
-    + block(RESOURCE, [...samples(names.stream, rows.stream), ...samples(names.fetch, rows.fetch)]);
+  const night = (rows) =>
+    block(SIGNALS, samples(names.marshal, rows.marshal)) +
+    block(RELAY, [
+      ...samples(names.projection, rows.projection),
+      ...samples(MCP, repeat('2000000')),
+    ]) +
+    block(RESOURCE, [...samples(names.stream, rows.stream), ...samples(names.fetch, rows.fetch)]);
   const result = invocation(t, {
     required: `${SIGNALS} ${names.marshal}\n${RELAY} ${names.projection}\n${RELAY} ${MCP}\n${RESOURCE} ${names.stream}\n${RESOURCE} ${names.fetch}\n`,
     baseline: night({
@@ -287,12 +433,17 @@ test('a median above +10% fails only where the five samples are significantly ap
     }),
   })();
   assert.equal(result.status, 1, result.stderr);
-  assert.equal(result.stderr.trim(),
-    `Action benchmark budget: ${RESOURCE} ${names.fetch}: median ns/op 2588626 -> 2922171 (+12.88…%; limit +10%)`);
+  assert.equal(
+    result.stderr.trim(),
+    `Action benchmark budget: ${RESOURCE} ${names.fetch}: median ns/op 2588626 -> 2922171 (+12.88…%; limit +10%)`,
+  );
 });
 
 test('the comparison fails when benchstat drops a sample but exits zero', (t) => {
-  const candidate = baselineOutput.replace(firstSample, firstSample.replace('\t1000\t', '\t9223372036854775808\t'));
+  const candidate = baselineOutput.replace(
+    firstSample,
+    firstSample.replace('\t1000\t', '\t9223372036854775808\t'),
+  );
   const benchstatDiagnostic = 'candidate.txt:5: parsing iteration count: value out of range';
   const result = invocation(t, { candidate, benchstatDiagnostic })();
   assert.equal(result.status, 1, result.stderr);

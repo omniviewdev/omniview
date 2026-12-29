@@ -7,7 +7,7 @@ describe('hoverCard', () => {
     expect(hoverCard('session-7')).toEqual({ 'data-ov-card': 'session-7' });
   });
 
-  it('keeps the key as it is: it is the host\'s own, an identifier, never trimmed or changed', () => {
+  it("keeps the key as it is: it is the host's own, an identifier, never trimmed or changed", () => {
     expect(hoverCard(' a b ')).toEqual({ 'data-ov-card': ' a b ' });
   });
 
@@ -19,21 +19,39 @@ describe('hoverCard', () => {
   });
 
   it('asks for the Down arrow with { arrow: "down" }, and adds nothing else', () => {
-    expect(hoverCard('session-7', { arrow: 'down' })).toEqual({ 'data-ov-card': 'session-7', 'data-ov-card-arrow': 'down' });
+    expect(hoverCard('session-7', { arrow: 'down' })).toEqual({
+      'data-ov-card': 'session-7',
+      'data-ov-card-arrow': 'down',
+    });
     expect(hoverCard('session-7', {})).toEqual({ 'data-ov-card': 'session-7' });
-    expect(Object.keys(hoverCard('session-7', { arrow: 'down' })).sort()).toEqual(['data-ov-card', 'data-ov-card-arrow']);
+    expect(Object.keys(hoverCard('session-7', { arrow: 'down' })).sort()).toEqual([
+      'data-ov-card',
+      'data-ov-card-arrow',
+    ]);
   });
 
-  it('is not a popup of the trigger\'s own: no aria-haspopup, no aria-describedby, no title, no id', () => {
+  it("is not a popup of the trigger's own: no aria-haspopup, no aria-describedby, no title, no id", () => {
     const keys = Object.keys(hoverCard('session-7', { arrow: 'down' }));
-    for (const name of ['aria-haspopup', 'aria-describedby', 'aria-expanded', 'aria-controls', 'title', 'id', 'popovertarget']) {
+    for (const name of [
+      'aria-haspopup',
+      'aria-describedby',
+      'aria-expanded',
+      'aria-controls',
+      'title',
+      'id',
+      'popovertarget',
+    ]) {
       expect(keys).not.toContain(name);
     }
   });
 
   it('spreads onto any part, whose only pass-through is data-*', () => {
     // Types only: this is never rendered. A kit part takes `DataAttributes`; the result of hoverCard() and hoverCardAnchor() must be one.
-    const spread: DataAttributes = { ...hoverCard('a'), ...hoverCard('b', { arrow: 'down' }), ...hoverCardAnchor() };
+    const spread: DataAttributes = {
+      ...hoverCard('a'),
+      ...hoverCard('b', { arrow: 'down' }),
+      ...hoverCardAnchor(),
+    };
     const typed: HoverCardAttributes = hoverCard('a');
     // @ts-expect-error the only arrow a trigger can ask for is down
     hoverCard('a', { arrow: 'up' });

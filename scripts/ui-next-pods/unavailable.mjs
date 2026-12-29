@@ -19,7 +19,8 @@ export const FACT = 'kubernetes.unavailable_api_groups';
 export const REASON = 'stale';
 
 /** `kubectl get apiservice <name> -o jsonpath=...` that prints `<status>/<reason>` of the APIService's Available condition. */
-export const AVAILABLE_JSONPATH = '{.status.conditions[?(@.type=="Available")].status}/{.status.conditions[?(@.type=="Available")].reason}';
+export const AVAILABLE_JSONPATH =
+  '{.status.conditions[?(@.type=="Available")].status}/{.status.conditions[?(@.type=="Available")].reason}';
 
 /**
  * What the cluster must hold before the host connects: the APIService, Available=False because its Service has no endpoints. `printed` is what `AVAILABLE_JSONPATH` printed, or `undefined` when kubectl
@@ -31,7 +32,9 @@ export function compareAvailability(printed) {
   }
   const text = String(printed).trim();
   if (text !== 'False/MissingEndpoints') {
-    return [`the APIService ${APISERVICE} is not Available=False because of missing endpoints (its Available condition prints ${JSON.stringify(text)})`];
+    return [
+      `the APIService ${APISERVICE} is not Available=False because of missing endpoints (its Available condition prints ${JSON.stringify(text)})`,
+    ];
   }
   return [];
 }
@@ -42,7 +45,10 @@ export function compareAvailability(printed) {
  *   failures   { status, method, path, asked, answered } of each response of 400 or more
  */
 export function refusedRequests(failures) {
-  return failures.map((failure) => `${failure.method} ${failure.path} -> ${String(failure.status)}: asked ${failure.asked} | answered ${failure.answered}`);
+  return failures.map(
+    (failure) =>
+      `${failure.method} ${failure.path} -> ${String(failure.status)}: asked ${failure.asked} | answered ${failure.answered}`,
+  );
 }
 
 /** The fact's value as an object: the host hands it over as the JSON the plugin put there, an object, or (an older shape) the text of one. */
@@ -67,15 +73,21 @@ export function compareFacts(metadata) {
     return ['the host returned no connection metadata'];
   }
   if (metadata.supported !== true) {
-    return ['the host says the plugin does not support connection metadata, so no fact can be read'];
+    return [
+      'the host says the plugin does not support connection metadata, so no fact can be read',
+    ];
   }
   const entries = metadata.snapshot?.entries;
   if (entries === null || typeof entries !== 'object') {
-    return [`the host's connection metadata carries no facts (transportAvailable ${String(metadata.transportAvailable)})`];
+    return [
+      `the host's connection metadata carries no facts (transportAvailable ${String(metadata.transportAvailable)})`,
+    ];
   }
   const entry = entries[FACT];
   if (entry === undefined) {
-    return [`the connection has no fact ${FACT}: the plugin named no unavailable group (the facts it has: ${Object.keys(entries).join(', ') || 'none'})`];
+    return [
+      `the connection has no fact ${FACT}: the plugin named no unavailable group (the facts it has: ${Object.keys(entries).join(', ') || 'none'})`,
+    ];
   }
   const problems = [];
   if (entry.state !== 'current') {
@@ -86,13 +98,19 @@ export function compareFacts(metadata) {
     problems.push(`the fact ${FACT} is not {count, groups}: ${JSON.stringify(entry.value)}`);
     return problems;
   }
-  const named = value.groups.map((group) => `${String(group?.groupVersion)} (${String(group?.reason)})`);
+  const named = value.groups.map(
+    (group) => `${String(group?.groupVersion)} (${String(group?.reason)})`,
+  );
   const wanted = `${GROUP_VERSION} (${REASON})`;
   if (named.length !== 1 || named[0] !== wanted) {
-    problems.push(`the fact ${FACT} names ${named.length === 0 ? 'no group' : named.join(', ')}; the cluster's one unavailable group is ${wanted}`);
+    problems.push(
+      `the fact ${FACT} names ${named.length === 0 ? 'no group' : named.join(', ')}; the cluster's one unavailable group is ${wanted}`,
+    );
   }
   if (value.count !== 1) {
-    problems.push(`the fact ${FACT} counts ${JSON.stringify(value.count)} unavailable group versions; the cluster has 1`);
+    problems.push(
+      `the fact ${FACT} counts ${JSON.stringify(value.count)} unavailable group versions; the cluster has 1`,
+    );
   }
   return problems;
 }

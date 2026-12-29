@@ -96,9 +96,10 @@ describe('useAge', () => {
   });
 
   it('follows its value: a new timestamp, then a missing one, then a timestamp again', () => {
-    const { result, rerender } = renderHook<string, { readonly value: string | null }>(({ value }) => useAge(value, compactAge), {
-      initialProps: { value: ago(3000) },
-    });
+    const { result, rerender } = renderHook<string, { readonly value: string | null }>(
+      ({ value }) => useAge(value, compactAge),
+      { initialProps: { value: ago(3000) } },
+    );
     expect(result.current).toBe('3s');
     rerender({ value: ago(3_660_000) });
     expect(result.current).toBe('1h');
@@ -173,30 +174,45 @@ function Cell({ value, id }: { readonly value: string; readonly id?: string | un
 }
 
 describe('useAge: many cells', () => {
-  it.each([300, 3000])('bounds %i mounted cells to one timer and one visibilitychange listener', (count) => {
-    const tracked = trackListeners();
-    const value = ago(5000);
-    const view = render(<>{Array.from({ length: count }, (_, index) => <Cell key={index} value={value} />)}</>);
-    expect(view.container.textContent).toBe('5s'.repeat(count));
-    expect(vi.getTimerCount()).toBe(1);
-    expect(tracked.size).toBe(1);
-    advance(SECOND);
-    expect(view.container.textContent).toBe('6s'.repeat(count));
-    expect(vi.getTimerCount()).toBe(1);
-    setHidden(true);
-    advance(MINUTE);
-    expect(view.container.textContent).toBe('6s'.repeat(count));
-    expect(vi.getTimerCount()).toBe(0);
-    setHidden(false);
-    expect(view.container.textContent).toBe('1m'.repeat(count));
-    view.unmount();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(tracked.size).toBe(0);
-  });
+  it.each([300, 3000])(
+    'bounds %i mounted cells to one timer and one visibilitychange listener',
+    (count) => {
+      const tracked = trackListeners();
+      const value = ago(5000);
+      const view = render(
+        <>
+          {Array.from({ length: count }, (_, index) => (
+            <Cell key={index} value={value} />
+          ))}
+        </>,
+      );
+      expect(view.container.textContent).toBe('5s'.repeat(count));
+      expect(vi.getTimerCount()).toBe(1);
+      expect(tracked.size).toBe(1);
+      advance(SECOND);
+      expect(view.container.textContent).toBe('6s'.repeat(count));
+      expect(vi.getTimerCount()).toBe(1);
+      setHidden(true);
+      advance(MINUTE);
+      expect(view.container.textContent).toBe('6s'.repeat(count));
+      expect(vi.getTimerCount()).toBe(0);
+      setHidden(false);
+      expect(view.container.textContent).toBe('1m'.repeat(count));
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(tracked.size).toBe(0);
+    },
+  );
 
   it('ten visible seconds of second-counting labels cost at most ten timer callbacks', () => {
     const value = ago(5000);
-    render(<>{Array.from({ length: 3000 }, (_, index) => <Cell key={index} value={value} />)}</>);
+    render(
+      <>
+        {Array.from({ length: 3000 }, (_, index) => (
+          <Cell key={index} value={value} />
+        ))}
+      </>,
+    );
     const scheduled = vi.spyOn(globalThis, 'setTimeout');
     advance(10 * SECOND);
     expect(scheduled.mock.calls.length).toBeLessThanOrEqual(10);
@@ -206,7 +222,13 @@ describe('useAge: many cells', () => {
 
   it('sleeps until the next minute boundary when every label counts minutes (the cadence follows the label)', () => {
     const value = ago(5 * MINUTE + 20 * SECOND);
-    render(<>{Array.from({ length: 3000 }, (_, index) => <Cell key={index} value={value} />)}</>);
+    render(
+      <>
+        {Array.from({ length: 3000 }, (_, index) => (
+          <Cell key={index} value={value} />
+        ))}
+      </>,
+    );
     const scheduled = vi.spyOn(globalThis, 'setTimeout');
     expect(vi.getTimerCount()).toBe(1);
     advance(39_999);
@@ -229,7 +251,13 @@ describe('useAge: many cells', () => {
   it('has no timer while the document is hidden', () => {
     hidden = true;
     const value = ago(5000);
-    render(<>{Array.from({ length: 50 }, (_, index) => <Cell key={index} value={value} />)}</>);
+    render(
+      <>
+        {Array.from({ length: 50 }, (_, index) => (
+          <Cell key={index} value={value} />
+        ))}
+      </>,
+    );
     expect(vi.getTimerCount()).toBe(0);
     advance(10 * MINUTE);
     expect(vi.getTimerCount()).toBe(0);
@@ -274,7 +302,10 @@ describe('useAge: many cells', () => {
       </>,
     );
     advance(SECOND);
-    expect([...view.container.querySelectorAll('span')].map((node) => node.textContent)).toEqual(['6s', '6s']);
+    expect([...view.container.querySelectorAll('span')].map((node) => node.textContent)).toEqual([
+      '6s',
+      '6s',
+    ]);
     expect(vi.getTimerCount()).toBe(1);
   });
 });

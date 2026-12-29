@@ -13,7 +13,10 @@
 export type VisualKey = string;
 
 /** A resource's key, or one of its parts' (`[category, name]`, as the plugin names them: `['container', 'nginx']`). */
-export function resourceVisualKey(addressKey: string, part?: readonly [category: string, name: string]): VisualKey {
+export function resourceVisualKey(
+  addressKey: string,
+  part?: readonly [category: string, name: string],
+): VisualKey {
   return part === undefined ? `res:${addressKey}` : `res:${addressKey}#${part[0]}/${part[1]}`;
 }
 
@@ -24,8 +27,14 @@ export type DescribedFacts = Readonly<Record<string, string | readonly string[] 
  * The key of something that is no resource of any view, by what it would be if it were one: the rules of the person and of the packs, and the logo its facts name, apply as they do to a resource of the type with these facts. A window asks for it with
  * `useWatchedVisual`, at most 1,024 at once. The same facts give the same key, whatever their order; a fact that is `undefined` or empty is not said. A host that predates it resolves nothing, and the glyph that stands in is drawn.
  */
-export function describedVisualKey(provider: string, type: string, facts: DescribedFacts): VisualKey {
-  const said = Object.entries(facts).filter(([, value]) => value !== undefined && value.length > 0).sort(([a], [b]) => (a < b ? -1 : 1));
+export function describedVisualKey(
+  provider: string,
+  type: string,
+  facts: DescribedFacts,
+): VisualKey {
+  const said = Object.entries(facts)
+    .filter(([, value]) => value !== undefined && value.length > 0)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
   return `like:${provider}/${type}?${JSON.stringify(Object.fromEntries(said))}`;
 }
 

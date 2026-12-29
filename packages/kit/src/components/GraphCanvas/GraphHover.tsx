@@ -3,7 +3,14 @@ import type { HoverCardContent } from '../HoverCard';
 import { CARD_ATTRIBUTE } from '../HoverCard/card';
 import { useHoverCardTarget } from '../HoverCard/HoverCard';
 import { CLIP_ATTRIBUTE, TIP_ATTRIBUTE } from '../TooltipHost/tip';
-import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneNode, GraphSize } from './engine';
+import type {
+  GraphPoint,
+  GraphRect,
+  GraphScene,
+  GraphSceneEdge,
+  GraphSceneNode,
+  GraphSize,
+} from './engine';
 import styles from './GraphSceneView.module.css';
 import { EDGE_SLOP, type GraphTarget } from './hit';
 import { edgeAtZoom, type GraphZoom } from './levels';
@@ -58,8 +65,16 @@ type GraphHoverProps = {
  * last seen or not shown yet has nothing live to say. A preview opens nothing: whether a node can be opened is `live`, and is not this.
  * The same test marks a card on the screen (`data-ov-graph-node`) and decides whether a rest on it asks the caller, so the two cannot disagree.
  */
-export function canPreviewNode({ state, form, members }: Pick<GraphSceneNode, 'state' | 'form' | 'members'>): boolean {
-  return (state === 'present' || state === 'unknown') && members === undefined && (form === 'card' || form === 'pill' || form === 'dot');
+export function canPreviewNode({
+  state,
+  form,
+  members,
+}: Pick<GraphSceneNode, 'state' | 'form' | 'members'>): boolean {
+  return (
+    (state === 'present' || state === 'unknown') &&
+    members === undefined &&
+    (form === 'card' || form === 'pill' || form === 'dot')
+  );
 }
 
 /** A connection of its own that is present and drawn at this zoom. A merged line stands for several originals, so none of them is its preview. */
@@ -73,7 +88,11 @@ const SPEAKER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
 
 const keyOf = ({ kind, id }: Target): string => `${kind}:${id}`;
 
-function pick(target: Element, box: Element, nearest: (stroke: string) => string): { readonly target: Target; readonly item: Element } | undefined {
+function pick(
+  target: Element,
+  box: Element,
+  nearest: (stroke: string) => string,
+): { readonly target: Target; readonly item: Element } | undefined {
   const item = target.closest(ITEM);
   if (item === null || !box.contains(item)) {
     return undefined;
@@ -82,14 +101,20 @@ function pick(target: Element, box: Element, nearest: (stroke: string) => string
   const node = item.getAttribute('data-ov-graph-node');
   const line = item.getAttribute('data-ov-graph-edge');
   const id = node ?? (line !== null && item.localName === 'path' ? nearest(line) : line);
-  return id === null || id === '' ? undefined : { target: { kind: node === null ? 'edge' : 'node', id }, item };
+  return id === null || id === ''
+    ? undefined
+    : { target: { kind: node === null ? 'edge' : 'node', id }, item };
 }
 
 /** As the tooltip host measures it: the element clips its overflow and its content is wider or taller than its box by more than the pixel a layout rounds. */
 function cut(element: Element): boolean {
   const style = getComputedStyle(element);
   const overflow = style.overflowX === '' ? style.overflow : style.overflowX;
-  return /hidden|clip|scroll|auto/.test(overflow) && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
+  return (
+    /hidden|clip|scroll|auto/.test(overflow) &&
+    (element.scrollWidth > element.clientWidth + 1 ||
+      element.scrollHeight > element.clientHeight + 1)
+  );
 }
 
 /**
@@ -103,7 +128,9 @@ function tipped(target: Element, item: Element): boolean {
   }
 
   const own = trigger.getAttribute(TIP_ATTRIBUTE);
-  return own !== null && own.trim() !== '' ? true : trigger.hasAttribute(CLIP_ATTRIBUTE) && cut(trigger);
+  return own !== null && own.trim() !== ''
+    ? true
+    : trigger.hasAttribute(CLIP_ATTRIBUTE) && cut(trigger);
 }
 
 function onScreen(viewport: GraphViewport, { x0, y0, x1, y1 }: GraphRect): GraphRect {
@@ -115,21 +142,34 @@ function onScreen(viewport: GraphViewport, { x0, y0, x1, y1 }: GraphRect): Graph
 /** The body of a node: the card or pill is its whole box; a dot's box also holds the room for its label. */
 function bodyOf(node: GraphSceneNode): GraphRect {
   if (node.form === 'dot' || node.box === undefined) {
-    return { x0: node.x - node.radius, y0: node.y - node.radius, x1: node.x + node.radius, y1: node.y + node.radius };
+    return {
+      x0: node.x - node.radius,
+      y0: node.y - node.radius,
+      x1: node.x + node.radius,
+      y1: node.y + node.radius,
+    };
   }
 
   return node.box;
 }
 
 /** Where the card hangs from, or `undefined` when the scene has nothing to preview there now: the item is gone, is no longer a present original, or is not drawn at this zoom. */
-function placeOf(target: Target, point: GraphPoint | undefined, scene: GraphScene, viewport: GraphViewport, zoom: GraphZoom | undefined): GraphRect | undefined {
+function placeOf(
+  target: Target,
+  point: GraphPoint | undefined,
+  scene: GraphScene,
+  viewport: GraphViewport,
+  zoom: GraphZoom | undefined,
+): GraphRect | undefined {
   if (zoom === undefined) {
     return undefined;
   }
 
   if (target.kind === 'node') {
     const node = scene.nodes.find((candidate) => candidate.id === target.id);
-    return node === undefined || !canPreviewNode(node) ? undefined : onScreen(viewport, bodyOf(node));
+    return node === undefined || !canPreviewNode(node)
+      ? undefined
+      : onScreen(viewport, bodyOf(node));
   }
 
   const edge = scene.edges.find((candidate) => candidate.id === target.id);
@@ -156,14 +196,23 @@ function cutText(box: Element | null, id: string): HoverCardContent | undefined 
     if (card.getAttribute('data-ov-graph-node') === id) {
       const name = card.querySelector('[data-ov-name]');
       const full = name?.getAttribute('data-ov-name') ?? '';
-      const named = name !== null && (name.textContent !== full || name.scrollWidth > name.clientWidth);
+      const named =
+        name !== null && (name.textContent !== full || name.scrollWidth > name.clientWidth);
       const line = card.querySelector('[data-ov-line]');
       const text = line !== null && line.scrollWidth > line.clientWidth ? line.textContent : '';
       if (!named && text === '') {
         return undefined;
       }
 
-      return { label: named ? full : text, content: <>{named ? <p>{full}</p> : null}{text === '' ? null : <p>{text}</p>}</> };
+      return {
+        label: named ? full : text,
+        content: (
+          <>
+            {named ? <p>{full}</p> : null}
+            {text === '' ? null : <p>{text}</p>}
+          </>
+        ),
+      };
     }
   }
 
@@ -185,7 +234,20 @@ function pointOf(box: Element, { clientX, clientY }: PointerEvent): GraphPoint {
  * of the pointer; the keyboard's rest waits again where the picture came to rest. The item leaving the scene, no longer being a present original, a new authority (`renderNodeHover` or `renderEdgeHover`
  * is another function), the page being hidden and unmounting all close the card too. Without a `HoverCardHost` above it, there is no card.
  */
-export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focusedEdgeId, hovered, engine, nearestEdge, renderNodeHover, renderEdgeHover }: GraphHoverProps): ReactElement | null {
+export function GraphHover({
+  box,
+  scene,
+  viewport,
+  size,
+  zoom,
+  focusedId,
+  focusedEdgeId,
+  hovered,
+  engine,
+  nearestEdge,
+  renderNodeHover,
+  renderEdgeHover,
+}: GraphHoverProps): ReactElement | null {
   const track = useHoverCardTarget();
   const anchor = useRef<HTMLSpanElement>(null);
   /** What the anchor stands for until the rest ends. */
@@ -234,12 +296,19 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     const render = current.target.kind === 'node' ? renderNodeHover : renderEdgeHover;
     const rect = placeOf(current.target, current.point, scene, viewport, zoom);
     // A card is not opened for what the person cannot see; a drawing that has no size yet shows everything.
-    const seen = rect !== undefined && (size.width === 0 || size.height === 0 || (rect.x1 > 0 && rect.x0 < size.width && rect.y1 > 0 && rect.y0 < size.height));
+    const seen =
+      rect !== undefined &&
+      (size.width === 0 ||
+        size.height === 0 ||
+        (rect.x1 > 0 && rect.x0 < size.width && rect.y1 > 0 && rect.y0 < size.height));
     if (render === undefined || !seen) {
       return undefined;
     }
 
-    return render(current.target.id) ?? (current.target.kind === 'node' ? cutText(box.current, current.target.id) : undefined);
+    return (
+      render(current.target.id) ??
+      (current.target.kind === 'node' ? cutText(box.current, current.target.id) : undefined)
+    );
   });
 
   const begin = useEffectEvent((target: Target, entry: Entry, point: GraphPoint | undefined) => {
@@ -278,7 +347,14 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     }
 
     const { rect: was, viewport: pose } = current;
-    const unmoved = rect.x0 === was.x0 && rect.y0 === was.y0 && rect.x1 === was.x1 && rect.y1 === was.y1 && viewport.x === pose.x && viewport.y === pose.y && viewport.k === pose.k;
+    const unmoved =
+      rect.x0 === was.x0 &&
+      rect.y0 === was.y0 &&
+      rect.x1 === was.x1 &&
+      rect.y1 === was.y1 &&
+      viewport.x === pose.x &&
+      viewport.y === pose.y &&
+      viewport.k === pose.k;
     if (unmoved) {
       return;
     }
@@ -294,7 +370,11 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     track?.(element, 'restart');
   });
 
-  const lineAt = useEffectEvent((event: PointerEvent, stroke: string): string => box.current === null || nearestEdge === undefined ? stroke : nearestEdge(pointOf(box.current, event), stroke));
+  const lineAt = useEffectEvent((event: PointerEvent, stroke: string): string =>
+    box.current === null || nearestEdge === undefined
+      ? stroke
+      : nearestEdge(pointOf(box.current, event), stroke),
+  );
 
   /** An engine reports the item under the pointer itself. */
   const follow = useEffectEvent(() => {
@@ -336,7 +416,11 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
 
       const key = keyOf(hit.target);
       if (key !== over.current) {
-        begin(hit.target, 'pointer', hit.target.kind === 'edge' ? pointOf(element, event) : undefined);
+        begin(
+          hit.target,
+          'pointer',
+          hit.target.kind === 'edge' ? pointOf(element, event) : undefined,
+        );
         over.current = key;
       }
     };

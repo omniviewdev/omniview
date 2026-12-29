@@ -49,7 +49,11 @@ const THRESHOLD = 6;
 export type Span = { readonly id: string; readonly start: number; readonly end: number };
 
 /** Where a drop at `pointer` lands: the item it goes before (none: last), the coordinate the marker stands at, and whether that is where the dragged item already is. */
-export type Slot = { readonly before: string | undefined; readonly edge: number; readonly stays: boolean };
+export type Slot = {
+  readonly before: string | undefined;
+  readonly edge: number;
+  readonly stays: boolean;
+};
 
 /**
  * Where a drop at `pointer` lands among `spans`, in the order of the list: before the first item whose middle the pointer has not passed. `from` is the index of the item dragged. The marker
@@ -67,7 +71,11 @@ export function dropSlot(pointer: number, spans: readonly Span[], from: number):
  * Where `id` goes when it is moved one place along `ids`: `step` is -1 toward the start and 1 toward the end. The answer is the item it then stands before (`before`: none when it is last), and nothing when the
  * item is already at that end or is not in `ids`. What a key does to the focused item, and what a menu's "move up" and "move down" ask, are this.
  */
-export function sortableStep(ids: readonly string[], id: string, step: -1 | 1): { readonly before: string | undefined } | undefined {
+export function sortableStep(
+  ids: readonly string[],
+  id: string,
+  step: -1 | 1,
+): { readonly before: string | undefined } | undefined {
   const from = ids.indexOf(id);
   const to = from + step;
   if (from < 0 || to < 0 || to >= ids.length) {
@@ -82,7 +90,11 @@ export function sortableStep(ids: readonly string[], id: string, step: -1 | 1): 
  * Where a drop after the last of `items` (the ones the container holds) lands along `order` (the whole list): before the item that follows that last one, the one dropped (`id`) left out, and last only when none does. A container that
  * holds the first of the list does not hold the rest, which stand after its items, so a drop past its last item is not a drop past them.
  */
-export function dropBeyond(order: readonly string[], items: readonly string[], id: string): string | undefined {
+export function dropBeyond(
+  order: readonly string[],
+  items: readonly string[],
+  id: string,
+): string | undefined {
   const last = items[items.length - 1];
   const rest = order.filter((one) => one !== id);
   const at = last === undefined ? -1 : rest.indexOf(last);
@@ -121,7 +133,9 @@ function itemsOf(container: HTMLElement): HTMLElement[] {
 }
 
 function idOf(element: Element | null): string | undefined {
-  return element instanceof HTMLElement ? element.getAttribute(ITEM_ATTRIBUTE) ?? undefined : undefined;
+  return element instanceof HTMLElement
+    ? (element.getAttribute(ITEM_ATTRIBUTE) ?? undefined)
+    : undefined;
 }
 
 /** The first of `container` that holds an item: where a popover that must inherit the theme can go. */
@@ -162,22 +176,38 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
       swallow?.abort();
     };
 
-    container.addEventListener('click', (event) => {
-      event.stopPropagation();
-      event.preventDefault();
-      drop();
-    }, { capture: true, signal });
+    container.addEventListener(
+      'click',
+      (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        drop();
+      },
+      { capture: true, signal },
+    );
     setTimeout(drop, 0);
 
     if (release) {
       // Where the pointer is let go, from the pointer's last place: the frame that draws the marker may not have run since the last move.
       const slot = dropSlot(pressed.at, dragged.spans, dragged.from);
       const ids = itemsOf(container).map((item) => idOf(item));
-      const unchanged = ids.length === dragged.spans.length && dragged.spans.every((span, index) => span.id === ids[index]);
+      const unchanged =
+        ids.length === dragged.spans.length &&
+        dragged.spans.every((span, index) => span.id === ids[index]);
       if (!slot.stays && unchanged) {
         const { order, onMove } = read();
         // The container knows only its own items: a drop past the last of them is before the first item of the list that it does not hold.
-        onMove(pressed.id, slot.before ?? (order === undefined ? undefined : dropBeyond(order, dragged.spans.map((span) => span.id), pressed.id)));
+        onMove(
+          pressed.id,
+          slot.before ??
+            (order === undefined
+              ? undefined
+              : dropBeyond(
+                  order,
+                  dragged.spans.map((span) => span.id),
+                  pressed.id,
+                )),
+        );
       }
     }
   }
@@ -192,11 +222,17 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
 
     // The item follows the pointer along the axis, and stays among the others; the marker stands where a release would drop it.
     const travel = Math.min(Math.max(pressed.at - pressed.start, dragged.lower), dragged.upper);
-    pressed.item.style.translate = axis === 'block' ? `0 ${String(travel * dragged.sign)}px` : `${String(travel * dragged.sign)}px 0`;
+    pressed.item.style.translate =
+      axis === 'block'
+        ? `0 ${String(travel * dragged.sign)}px`
+        : `${String(travel * dragged.sign)}px 0`;
     const slot = dropSlot(pressed.at, dragged.spans, dragged.from);
     dragged.marker.hidden = slot.stays;
     const along = slot.edge * dragged.sign;
-    dragged.marker.style.translate = axis === 'block' ? `${String(dragged.crossStart)}px ${String(along)}px` : `${String(along)}px ${String(dragged.crossStart)}px`;
+    dragged.marker.style.translate =
+      axis === 'block'
+        ? `${String(dragged.crossStart)}px ${String(along)}px`
+        : `${String(along)}px ${String(dragged.crossStart)}px`;
   }
 
   function schedule(pressed: Press, dragged: Drag): void {
@@ -286,7 +322,10 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const along = axis === 'block' ? event.clientY : event.clientX;
     pressed.at = rtl ? -along : along;
     const across = axis === 'block' ? event.clientX : event.clientY;
-    if (drag === undefined && Math.hypot(pressed.at - pressed.start, across - pressed.cross) >= THRESHOLD) {
+    if (
+      drag === undefined &&
+      Math.hypot(pressed.at - pressed.start, across - pressed.cross) >= THRESHOLD
+    ) {
       drag = begin(pressed);
       if (drag === undefined) {
         end(false);
@@ -318,12 +357,23 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const item = event.target instanceof Element ? event.target.closest<HTMLElement>(ITEM) : null;
     const id = idOf(item);
     // The primary button of a mouse or a pen, on an item. A touch scrolls what it is on.
-    if (options.enabled === false || item === null || id === undefined || !container.contains(item) || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') {
+    if (
+      options.enabled === false ||
+      item === null ||
+      id === undefined ||
+      !container.contains(item) ||
+      event.button !== 0 ||
+      !event.isPrimary ||
+      event.pointerType === 'touch'
+    ) {
       return;
     }
 
     // What the caller said is not a handle: the press is that element's own.
-    const ignored = options.ignore === undefined || !(event.target instanceof Element) ? null : event.target.closest(options.ignore);
+    const ignored =
+      options.ignore === undefined || !(event.target instanceof Element)
+        ? null
+        : event.target.closest(options.ignore);
     if (ignored !== null && container.contains(ignored)) {
       return;
     }
@@ -333,14 +383,26 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const along = options.axis === 'block' ? event.clientY : event.clientX;
     const stop = new AbortController();
     const at = rtl ? -along : along;
-    press = { id, item, pointerId: event.pointerId, start: at, at, cross: options.axis === 'block' ? event.clientX : event.clientY, stop };
+    press = {
+      id,
+      item,
+      pointerId: event.pointerId,
+      start: at,
+      at,
+      cross: options.axis === 'block' ? event.clientX : event.clientY,
+      stop,
+    };
     const { signal } = stop;
     window.addEventListener('pointermove', onPointer, { signal });
     window.addEventListener('pointerup', onPointer, { signal });
     window.addEventListener('pointercancel', onPointer, { signal });
-    window.addEventListener('blur', () => {
-      end(false);
-    }, { signal });
+    window.addEventListener(
+      'blur',
+      () => {
+        end(false);
+      },
+      { signal },
+    );
     window.addEventListener('keydown', onKey, { signal, capture: true });
   };
 
@@ -349,12 +411,28 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const options = read();
     const item = event.target instanceof Element ? event.target.closest<HTMLElement>(ITEM) : null;
     const id = idOf(item);
-    if (options.enabled === false || options.keys === false || id === undefined || item === null || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) {
+    if (
+      options.enabled === false ||
+      options.keys === false ||
+      id === undefined ||
+      item === null ||
+      !event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.defaultPrevented ||
+      event.isComposing
+    ) {
       return;
     }
 
     const rtl = options.axis === 'inline' && getComputedStyle(container).direction === 'rtl';
-    const keys = options.axis === 'block' ? { back: 'ArrowUp', forward: 'ArrowDown' } : rtl ? { back: 'ArrowRight', forward: 'ArrowLeft' } : { back: 'ArrowLeft', forward: 'ArrowRight' };
+    const keys =
+      options.axis === 'block'
+        ? { back: 'ArrowUp', forward: 'ArrowDown' }
+        : rtl
+          ? { back: 'ArrowRight', forward: 'ArrowLeft' }
+          : { back: 'ArrowLeft', forward: 'ArrowRight' };
     if (event.key !== keys.back && event.key !== keys.forward) {
       return;
     }

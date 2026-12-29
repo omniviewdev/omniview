@@ -34,7 +34,11 @@ describe('formatClock', () => {
   });
 
   it('writes the local clock by default, the same one a Date gives', () => {
-    for (const text of ['2024-01-15T10:30:00.123Z', '2024-07-04T00:00:01.500Z', '2024-12-31T23:59:59.001Z']) {
+    for (const text of [
+      '2024-01-15T10:30:00.123Z',
+      '2024-07-04T00:00:01.500Z',
+      '2024-12-31T23:59:59.001Z',
+    ]) {
       expect(formatClock(text)).toBe(local(text));
     }
   });
@@ -42,7 +46,9 @@ describe('formatClock', () => {
   it('keeps a time zone offset: the clock of the instant, not of the text', () => {
     expect(formatClock('2024-01-15T10:30:00.000+02:00', { utc: true })).toBe('08:30:00.000');
     expect(formatClock('2024-01-15T10:30:00.000-05:30', { utc: true })).toBe('16:00:00.000');
-    expect(formatClock('2024-01-15T10:30:00.000+02:00')).toBe(local('2024-01-15T10:30:00.000+02:00'));
+    expect(formatClock('2024-01-15T10:30:00.000+02:00')).toBe(
+      local('2024-01-15T10:30:00.000+02:00'),
+    );
   });
 
   it('cuts nanoseconds to milliseconds and pads a short fraction', () => {
@@ -60,8 +66,12 @@ describe('formatClock', () => {
 });
 
 describe('formatStamp: the clock as a row shows it and a copy carries it', () => {
-  it('is the local clock in local time, with no mark of a zone: the mock\'s `clock(l.t)`', () => {
-    for (const text of ['2024-01-15T10:30:00.123Z', '2024-07-04T00:00:01.500Z', '2024-12-31T23:59:59.001+05:30']) {
+  it("is the local clock in local time, with no mark of a zone: the mock's `clock(l.t)`", () => {
+    for (const text of [
+      '2024-01-15T10:30:00.123Z',
+      '2024-07-04T00:00:01.500Z',
+      '2024-12-31T23:59:59.001+05:30',
+    ]) {
       expect(formatStamp(text, 'local')).toBe(local(text));
     }
 
@@ -71,7 +81,7 @@ describe('formatStamp: the clock as a row shows it and a copy carries it', () =>
     expect(formatStamp('2024-01-15T10:30:00.123Z', 'utc')).toBe('10:30:00.123Z');
   });
 
-  it('is the UTC clock with a Z after it in UTC: the mock\'s `clock(l.t, { utc: true })` and the `Z` it writes (shell-panel.js 1708)', () => {
+  it("is the UTC clock with a Z after it in UTC: the mock's `clock(l.t, { utc: true })` and the `Z` it writes (shell-panel.js 1708)", () => {
     expect(formatStamp('2024-01-15T10:30:00.123Z', 'utc')).toBe('10:30:00.123Z');
     expect(formatStamp('2024-01-15T23:59:59.999Z', 'utc')).toBe('23:59:59.999Z');
     // The clock of the instant, whatever zone the text was written in.
@@ -89,7 +99,7 @@ describe('formatStamp: the clock as a row shows it and a copy carries it', () =>
 });
 
 describe('instantOf: the instant a line says it was written', () => {
-  it('reads the backend\'s text, nine digits of fraction and all, to the millisecond', () => {
+  it("reads the backend's text, nine digits of fraction and all, to the millisecond", () => {
     expect(instantOf('2026-11-21T09:29:00.123456789Z')).toBe(Date.UTC(2026, 10, 21, 9, 29, 0, 123));
     expect(instantOf('2026-11-21T09:29:00Z')).toBe(Date.UTC(2026, 10, 21, 9, 29, 0, 0));
     expect(instantOf('2026-11-21T11:29:00.5+02:00')).toBe(Date.UTC(2026, 10, 21, 9, 29, 0, 500));

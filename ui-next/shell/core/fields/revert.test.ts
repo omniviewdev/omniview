@@ -5,7 +5,16 @@ import type { CommitResult, RemoteValidator } from './types';
 // The host's check is the gate of a commit, whatever happened to the field before: a value the host refused is not sent, also when the field was reverted (Escape, a page change) and typed into again. The settings
 // sheet found it: after a revert the next Enter sent the value although `Validate` had refused it, and only the host's own `Commit` stood in the way.
 
-const PORT = { id: 'port', kind: 'number', label: 'Port', default: 6060, integer: true, min: 0, max: 65535, validate: { remote: 'host' } };
+const PORT = {
+  id: 'port',
+  kind: 'number',
+  label: 'Port',
+  default: 6060,
+  integer: true,
+  min: 0,
+  max: 65535,
+  validate: { remote: 'host' },
+};
 
 const refusing = (asked: unknown[]): Readonly<Record<string, RemoteValidator>> => ({
   host: async ({ value }) => {
@@ -17,7 +26,10 @@ const refusing = (asked: unknown[]): Readonly<Record<string, RemoteValidator>> =
 describe('a refused value', () => {
   it('is not sent: typed as text a key at a time, committed, reverted, typed again and committed, the form sends nothing', async () => {
     const asked: unknown[] = [];
-    const { store, clock, submits } = makeForm(schemaOf(PORT), { mode: 'apply-on-change', validators: refusing(asked) });
+    const { store, clock, submits } = makeForm(schemaOf(PORT), {
+      mode: 'apply-on-change',
+      validators: refusing(asked),
+    });
     const type = (text: string): void => {
       for (let length = 1; length <= text.length; length += 1) {
         store.setValue('port', text.slice(0, length));

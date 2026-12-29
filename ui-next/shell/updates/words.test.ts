@@ -3,7 +3,10 @@ import { parseStatus } from './types';
 import { checkedLine, publishedDay } from './words';
 
 // 23:30 UTC is already the next day in Auckland and still the same one in New York.
-const status = parseStatus({ lastCheckedAt: '2026-12-20T23:30:00Z', publishedAt: '2026-12-20T23:30:00Z' });
+const status = parseStatus({
+  lastCheckedAt: '2026-12-20T23:30:00Z',
+  publishedAt: '2026-12-20T23:30:00Z',
+});
 
 describe('the dates of an update', () => {
   it.each([

@@ -27,7 +27,11 @@ export function laneNames(lanes: readonly GraphLane[]): Map<number, string> {
 }
 
 /** Match occupied rank envelopes after wrapping and rail widening, not ordinal positions in the lane list. Reserve one common header strip outside the content. */
-export function laneBands(layout: GraphLayout, lanes: readonly GraphLane[], direction: GraphFlowDirection): readonly LaneBand[] {
+export function laneBands(
+  layout: GraphLayout,
+  lanes: readonly GraphLane[],
+  direction: GraphFlowDirection,
+): readonly LaneBand[] {
   if (layout.flow === undefined || lanes.length === 0) {
     return [];
   }
@@ -44,12 +48,22 @@ export function laneBands(layout: GraphLayout, lanes: readonly GraphLane[], dire
     }
 
     const middle = (start + end) / 2;
-    const label = truncateMiddle(name, Math.max(down ? 4 : 6, Math.floor(((down ? header : end - start) - HEADER_PADDING) / BOLD_CHAR_WIDTH)));
-    const box = down ? { x0: x0 - header, y0: start, x1, y1: end } : { x0: start, y0: y0 - header, x1: end, y1 };
+    const label = truncateMiddle(
+      name,
+      Math.max(
+        down ? 4 : 6,
+        Math.floor(((down ? header : end - start) - HEADER_PADDING) / BOLD_CHAR_WIDTH),
+      ),
+    );
+    const box = down
+      ? { x0: x0 - header, y0: start, x1, y1: end }
+      : { x0: start, y0: y0 - header, x1: end, y1 };
     const labelAt = down ? { x: x0 - header / 2, y: middle } : { x: middle, y: y0 - header / 2 };
     // Beside a row the heading is a label as tall as a line of text, in the middle of the band. Above a column it is the whole strip.
     const room = Math.min(HEADER_HEIGHT, end - start) / 2;
-    const heading = down ? { x0: box.x0, y0: middle - room, x1: box.x0 + header, y1: middle + room } : { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y0 + header };
+    const heading = down
+      ? { x0: box.x0, y0: middle - room, x1: box.x0 + header, y1: middle + room }
+      : { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y0 + header };
     result.push({ tier: rank, label, box, heading, labelAt });
   }
 
@@ -57,7 +71,11 @@ export function laneBands(layout: GraphLayout, lanes: readonly GraphLane[], dire
 }
 
 /** The headers lie beyond the drawing. Keep the drawing as the baseline and widen its bounds, so that a fit shows them. */
-export function withLaneBands(layout: GraphLayout, lanes: readonly GraphLane[] | undefined, direction: GraphFlowDirection): GraphLayout {
+export function withLaneBands(
+  layout: GraphLayout,
+  lanes: readonly GraphLane[] | undefined,
+  direction: GraphFlowDirection,
+): GraphLayout {
   if (lanes === undefined || lanes.length === 0) {
     return layout;
   }

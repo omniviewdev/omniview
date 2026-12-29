@@ -20,7 +20,7 @@ const US_KEYS: Readonly<Record<string, readonly string[]>> = {
   KeyZ: ['z'],
   KeyM: ['m'],
   Semicolon: [';'],
-  Quote: ['\'', '\u0301', '\u00b4'],
+  Quote: ["'", '\u0301', '\u00b4'],
   Backquote: ['`', '\u0300'],
   BracketLeft: ['['],
   BracketRight: [']'],
@@ -34,23 +34,34 @@ const US_KEYS: Readonly<Record<string, readonly string[]>> = {
 
 /** Whether a keyboard map is the US layout's: false for a map that does not say what a key types. */
 export function isUsLayout(map: LayoutMap): boolean {
-  return Object.entries(US_KEYS).every(([code, characters]) => characters.includes(map.get(code) ?? ''));
+  return Object.entries(US_KEYS).every(([code, characters]) =>
+    characters.includes(map.get(code) ?? ''),
+  );
 }
 
 /** What `navigator` offers of the keyboard, as far as this reads it. */
-export type KeyboardHost = { readonly keyboard?: { readonly getLayoutMap?: () => Promise<LayoutMap | null | undefined> } | undefined };
+export type KeyboardHost = {
+  readonly keyboard?:
+    | { readonly getLayoutMap?: () => Promise<LayoutMap | null | undefined> }
+    | undefined;
+};
 
 /** Whether the keyboard is a US layout, or `undefined` where nobody can know (no API, a refused call, an answer that is not a map). */
 export async function readLayout(host: KeyboardHost): Promise<boolean | undefined> {
   try {
     const map = await host.keyboard?.getLayoutMap?.();
-    return map === null || map === undefined || typeof map.get !== 'function' ? undefined : isUsLayout(map);
+    return map === null || map === undefined || typeof map.get !== 'function'
+      ? undefined
+      : isUsLayout(map);
   } catch {
     return undefined;
   }
 }
 
 /** The yes or no the emulator is given: the person's word for `on` and `off`, the layout's for `auto` (off where it is unknown). */
-export function optionIsMeta(setting: ReturnType<PreferencesSource['getSnapshot']>['macOptionIsMeta'], usLayout: boolean | undefined): boolean {
+export function optionIsMeta(
+  setting: ReturnType<PreferencesSource['getSnapshot']>['macOptionIsMeta'],
+  usLayout: boolean | undefined,
+): boolean {
   return setting === 'on' || (setting === 'auto' && usLayout === true);
 }

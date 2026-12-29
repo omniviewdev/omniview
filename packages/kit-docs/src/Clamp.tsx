@@ -21,8 +21,19 @@ export function Clamp({ children, inline = false }: { children: ReactNode; inlin
 
   return (
     <div className="clamp" data-inline={inline ? '' : undefined}>
-      <div ref={body} className="clamp-body" data-open={open ? '' : undefined}>{children}</div>
-      {(cut || open) && <button type="button" className="clamp-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Less' : 'More'}</button>}
+      <div ref={body} className="clamp-body" data-open={open ? '' : undefined}>
+        {children}
+      </div>
+      {(cut || open) && (
+        <button
+          type="button"
+          className="clamp-more"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? 'Less' : 'More'}
+        </button>
+      )}
     </div>
   );
 }

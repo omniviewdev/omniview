@@ -1,10 +1,6 @@
 {
   "notarize": [
-    {
-      "path": "./build/bin/Omniview.pkg",
-      "bundle_id": "com.omniview.omniview",
-      "staple": true
-    },
+    { "path": "./build/bin/Omniview.pkg", "bundle_id": "com.omniview.omniview", "staple": true },
     {
       "path": "./build/bin/Omniview.app.zip",
       "bundle_id": "com.omniview.omniview",

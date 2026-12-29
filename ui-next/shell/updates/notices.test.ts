@@ -37,10 +37,20 @@ describe('update notices', () => {
   });
 
   it('names the other channel of a switch, and takes it back like any other', async () => {
-    const host = fakeHost(wireStatus({ state: 'ready', channel: 'feature-ui-next', switchTarget: 'stable', availableVersion: '1.1.0' }));
+    const host = fakeHost(
+      wireStatus({
+        state: 'ready',
+        channel: 'feature-ui-next',
+        switchTarget: 'stable',
+        availableVersion: '1.1.0',
+      }),
+    );
     const { notices, titles } = await watched(host);
     expect(titles()).toEqual(['Omniview 1.1.0 (Stable) is ready to install']);
-    expect(notices.store.getSnapshot().recent[0]?.actions.map((action) => action.label)).toEqual(['Restart to switch', 'See what’s new']);
+    expect(notices.store.getSnapshot().recent[0]?.actions.map((action) => action.label)).toEqual([
+      'Restart to switch',
+      'See what’s new',
+    ]);
     host.changed(wireStatus({ channel: 'feature-ui-next' }));
     await settle();
     expect(titles()).toEqual([]);
@@ -74,9 +84,17 @@ describe('update notices', () => {
     await clock.advance(2000);
     const { titles } = await watched(fakeHost(available({ state: 'ready' })), notices);
 
-    expect(titles().sort()).toEqual(['Cluster north is available', 'Omniview 1.1.0 is ready to install']);
-    const said = notices.store.getSnapshot().recent.find((record) => record.name === 'Omniview 1.1.0 is ready to install');
-    expect(said?.actions.map((action) => action.label)).toEqual(['Restart to update', 'See what’s new']);
+    expect(titles().sort()).toEqual([
+      'Cluster north is available',
+      'Omniview 1.1.0 is ready to install',
+    ]);
+    const said = notices.store
+      .getSnapshot()
+      .recent.find((record) => record.name === 'Omniview 1.1.0 is ready to install');
+    expect(said?.actions.map((action) => action.label)).toEqual([
+      'Restart to update',
+      'See what’s new',
+    ]);
   });
 
   it('says nothing of a phase watched in the open dialog', async () => {
@@ -91,7 +109,11 @@ describe('update notices', () => {
 
   it('says plugin updates, and once per run what was updated', async () => {
     const host = fakeHost();
-    host.held.plugins = { available: [gadgetUpdate], applied: [{ pluginID: 'a' }, { pluginID: 'b' }], failed: [] };
+    host.held.plugins = {
+      available: [gadgetUpdate],
+      applied: [{ pluginID: 'a' }, { pluginID: 'b' }],
+      failed: [],
+    };
     const { titles } = await watched(host);
     host.emit('plugin/init_complete');
     await settle();
@@ -99,7 +121,11 @@ describe('update notices', () => {
     await settle();
     expect(titles().sort()).toEqual(['2 plugins were updated', 'Gadget 1.2.0 is available']);
 
-    host.held.plugins = { available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog' }], applied: [], failed: [] };
+    host.held.plugins = {
+      available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog' }],
+      applied: [],
+      failed: [],
+    };
     host.emit('plugin/updates_changed');
     await settle();
     expect(titles().sort()).toEqual(['2 plugin updates are available', '2 plugins were updated']);
@@ -130,4 +156,3 @@ describe('update notices', () => {
     expect(titles()).not.toContain(said);
   });
 });
-

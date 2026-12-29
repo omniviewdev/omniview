@@ -3,7 +3,13 @@ import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { ShellSidebarViews } from './registration';
 
 /** The list of a sidebar's trees: which are drawn, and in which order. It opens over the sidebar and gives the focus back to what had it. */
-export default function SidebarViews({ views, anchor }: { readonly views: ShellSidebarViews; readonly anchor: RefObject<HTMLElement | null> }) {
+export default function SidebarViews({
+  views,
+  anchor,
+}: {
+  readonly views: ShellSidebarViews;
+  readonly anchor: RefObject<HTMLElement | null>;
+}) {
   const id = useId();
   // Under the first header, whichever pane that is now.
   const [top] = useState<RefObject<HTMLElement | null>>(() => ({
@@ -25,7 +31,12 @@ export default function SidebarViews({ views, anchor }: { readonly views: ShellS
       onClose={(restoreFocus) => {
         views.onClose();
         if (restoreFocus) {
-          const target = from.current instanceof HTMLElement && from.current.isConnected && from.current !== document.body ? from.current : anchor.current?.querySelector<HTMLElement>('[data-shell-focus]');
+          const target =
+            from.current instanceof HTMLElement &&
+            from.current.isConnected &&
+            from.current !== document.body
+              ? from.current
+              : anchor.current?.querySelector<HTMLElement>('[data-shell-focus]');
           target?.focus({ preventScroll: true });
         }
       }}
@@ -36,7 +47,9 @@ export default function SidebarViews({ views, anchor }: { readonly views: ShellS
         columns={views.items}
         layout={views.layout}
         onLayoutChange={(next) => views.onChange?.(next)}
-        disabledReason={views.onChange === undefined ? 'The choice cannot be saved now.' : undefined}
+        disabledReason={
+          views.onChange === undefined ? 'The choice cannot be saved now.' : undefined
+        }
         hint="Drag a view, or press Alt with Up or Down, to move it."
         note={views.note}
         reset={{ label: 'Reset views', unchanged: 'Every view is shown, in the first order.' }}

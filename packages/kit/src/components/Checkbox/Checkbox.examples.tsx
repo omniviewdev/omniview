@@ -50,4 +50,11 @@ export const InsideField = () => {
 };
 
 /** A box that cannot change says why as its description and its tooltip, and stays focusable. */
-export const DisabledWithReason = () => <Checkbox label="Match case" checked disabledReason="The pattern is not text." onCheckedChange={() => undefined} />;
+export const DisabledWithReason = () => (
+  <Checkbox
+    label="Match case"
+    checked
+    disabledReason="The pattern is not text."
+    onCheckedChange={() => undefined}
+  />
+);

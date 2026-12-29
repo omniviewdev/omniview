@@ -1,4 +1,10 @@
-import { ChooserPanel, ColumnChooser, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
+import {
+  ChooserPanel,
+  ColumnChooser,
+  type ColumnChooserColumn,
+  type DataTableColumn,
+  type DataTableLayout,
+} from '@omniviewdev/kit';
 import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
 import { OFFERED_COLUMN } from './linkedColumns';
@@ -51,10 +57,28 @@ function goneColumn(id: string): string | undefined {
 }
 
 /** The row buttons, under the columns: the added ones in their order, then the ones that can be added. */
-function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readonly offered: readonly OfferedRowButton[] }) {
+function RowButtons({
+  seat,
+  offered,
+}: {
+  readonly seat: ColumnsSeatState;
+  readonly offered: readonly OfferedRowButton[];
+}) {
   const layout = seat.layout;
   const added = layout?.rowButtons;
-  const columns = useMemo(() => offered.filter(({ id, listed }) => listed?.() !== false || added?.includes(id) === true).map(({ id, label, icon, group }) => ({ id, header: label, icon, group, defaultHidden: true as const })), [offered, added]);
+  const columns = useMemo(
+    () =>
+      offered
+        .filter(({ id, listed }) => listed?.() !== false || added?.includes(id) === true)
+        .map(({ id, label, icon, group }) => ({
+          id,
+          header: label,
+          icon,
+          group,
+          defaultHidden: true as const,
+        })),
+    [offered, added],
+  );
   return (
     <ChooserPanel
       label="Row buttons"
@@ -62,9 +86,17 @@ function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readon
       columns={columns}
       layout={{ order: layout?.rowButtons }}
       disabledReason={seat.reason}
-      chosen={{ heading: 'Row buttons', limit: ROW_BUTTON_LIMIT, full: `${String(ROW_BUTTON_LIMIT)} at most`, missing: () => 'Not available' }}
+      chosen={{
+        heading: 'Row buttons',
+        limit: ROW_BUTTON_LIMIT,
+        full: `${String(ROW_BUTTON_LIMIT)} at most`,
+        missing: () => 'Not available',
+      }}
       onLayoutChange={(next) => {
-        seat.onLayoutChange?.({ ...layout, rowButtons: next.order?.filter((id) => next.hidden?.includes(id) !== true) ?? [] });
+        seat.onLayoutChange?.({
+          ...layout,
+          rowButtons: next.order?.filter((id) => next.hidden?.includes(id) !== true) ?? [],
+        });
       }}
     />
   );
@@ -82,9 +114,15 @@ export function ColumnsSeat() {
           layout={seat.layout}
           onLayoutChange={seat.onLayoutChange ?? NOTHING}
           available={seat.available}
-          missing={(id) => (seat.names && Object.hasOwn(seat.names, id) ? seat.names[id] : goneColumn(id))}
+          missing={(id) =>
+            seat.names && Object.hasOwn(seat.names, id) ? seat.names[id] : goneColumn(id)
+          }
           disabledReason={seat.reason}
-          below={offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : <RowButtons seat={seat} offered={offered} />}
+          below={
+            offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : (
+              <RowButtons seat={seat} offered={offered} />
+            )
+          }
         />
       )}
     </span>
@@ -102,14 +140,18 @@ export function chooserColumns<TRow>(
   own: ReadonlyArray<DataTableColumn<TRow>>,
   catalog: ListFilterCatalog<TRow> | undefined,
 ): readonly ColumnChooserColumn[] {
-  const fields = (catalog?.fields.filter((field): field is KeyedField<TRow> => field.kind === 'keyed') ?? []).sort((a, b) => b.id.length - a.id.length);
+  const fields = (
+    catalog?.fields.filter((field): field is KeyedField<TRow> => field.kind === 'keyed') ?? []
+  ).sort((a, b) => b.id.length - a.id.length);
   if (fields.length === 0 || declared.length === own.length) {
     return declared;
   }
 
   const ownIds = new Set(own.map((column) => column.id));
   return declared.map((column) => {
-    const field = ownIds.has(column.id) ? undefined : fields.find((one) => column.id.startsWith(`${one.id}:`));
+    const field = ownIds.has(column.id)
+      ? undefined
+      : fields.find((one) => column.id.startsWith(`${one.id}:`));
     return field === undefined ? column : { ...column, group: field.label };
   });
 }

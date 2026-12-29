@@ -16,7 +16,10 @@ vi.mock('./Suggested', () => {
 beforeAll(() => {
   installPopover();
   // jsdom has no `showModal` or `close`, which a sheet uses.
-  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const proto = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   proto.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -62,16 +65,32 @@ it('says that the suggestions could not be loaded, and the slot is chosen for as
   const connections = fakeConnections(FILLED_CONNECTIONS);
   // The first slot, whose detail is shown as the connections open, has nothing bound to it.
   const world = filled(Date.now());
-  const page = createCredentialsPage({ client: createTwin({ ...world, bindings: { ...world.bindings, borealis: [] } }).client });
-  const plugins = { getSnapshot: () => NONE, subscribe: () => () => undefined } as unknown as HostPageProps['plugins'];
-  render(<page.Page tabs={tabsStore()} tabId="t1" plugins={plugins} onRetry={vi.fn()} openPlugin={vi.fn()} connections={{ store: connections.source } as unknown as HostConnections} />);
+  const page = createCredentialsPage({
+    client: createTwin({ ...world, bindings: { ...world.bindings, borealis: [] } }).client,
+  });
+  const plugins = {
+    getSnapshot: () => NONE,
+    subscribe: () => () => undefined,
+  } as unknown as HostPageProps['plugins'];
+  render(
+    <page.Page
+      tabs={tabsStore()}
+      tabId="t1"
+      plugins={plugins}
+      onRetry={vi.fn()}
+      openPlugin={vi.fn()}
+      connections={{ store: connections.source } as unknown as HostConnections}
+    />,
+  );
   await settled();
   fireEvent.click(screen.getByRole('button', { name: 'Connections' }));
   // While the part is being loaded its place says so, in words.
   expect(screen.getByText('Reading suggestions…')).toBeInTheDocument();
   await settled();
   const detail = screen.getByRole('complementary', { name: 'Slot details' });
-  expect(within(detail).getByText('Couldn\'t load suggestions. Reload Omniview.')).toBeInTheDocument();
+  expect(
+    within(detail).getByText("Couldn't load suggestions. Reload Omniview."),
+  ).toBeInTheDocument();
   fireEvent.click(within(detail).getByRole('button', { name: 'Choose\u2026' }));
   await settled();
   expect(screen.getByRole('dialog', { name: 'Bind credential' })).toBeInTheDocument();

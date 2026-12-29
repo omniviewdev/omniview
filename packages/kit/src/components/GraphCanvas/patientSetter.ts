@@ -36,10 +36,11 @@ export function patientSetter<T>(set: (value: T) => void, patience: Patience): P
     set(value);
   };
 
-  const overdue = () => setTimeout(() => {
-    patience.lateUntil = performance.now() + LATE_MS;
-    now(waiting!.value);
-  }, OVERDUE_MS);
+  const overdue = () =>
+    setTimeout(() => {
+      patience.lateUntil = performance.now() + LATE_MS;
+      now(waiting!.value);
+    }, OVERDUE_MS);
 
   return {
     soon: (value) => {

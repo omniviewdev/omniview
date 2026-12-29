@@ -11,19 +11,38 @@ import type { LeftOpenEntry } from './types';
 const nothing = (): void => undefined;
 const row = () => screen.getAllByRole('button', { name: /^Dismiss/ })[0].parentElement!;
 const dismissals = () => screen.queryAllByRole('button', { name: /^Dismiss/ });
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1100 });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: () => 600,
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: () => 1100,
+});
 
 afterEach(cleanup);
 
-const reference = { address: { provider: 'acme', authority: 'a', type: 'tasks', id: 'nightly', scope: [] } };
+const reference = {
+  address: { provider: 'acme', authority: 'a', type: 'tasks', id: 'nightly', scope: [] },
+};
 const entry = (patch: Partial<LeftOpenEntry> = {}): LeftOpenEntry => ({
-  id: 'e1', state: 'open', since: new Date().toISOString(), at: new Date(Date.now() - 50 * 3_600_000).toISOString(), who: { kind: 'person', label: 'You' }, plugin: 'acme',
-  connection: { id: 'c', name: 'prod-eu' }, action: { id: 'hold', label: 'Pause' }, reverse: { id: 'release', label: 'Resume' },
-  object: { type: 'tasks', scope: [{ dimension: 'space', value: 'shop' }], name: 'nightly-report' }, runId: 'r', target: { reference, route: { connection: 'c' } }, ...patch,
+  id: 'e1',
+  state: 'open',
+  since: new Date().toISOString(),
+  at: new Date(Date.now() - 50 * 3_600_000).toISOString(),
+  who: { kind: 'person', label: 'You' },
+  plugin: 'acme',
+  connection: { id: 'c', name: 'prod-eu' },
+  action: { id: 'hold', label: 'Pause' },
+  reverse: { id: 'release', label: 'Resume' },
+  object: { type: 'tasks', scope: [{ dimension: 'space', value: 'shop' }], name: 'nightly-report' },
+  runId: 'r',
+  target: { reference, route: { connection: 'c' } },
+  ...patch,
 });
 
-const draw = (props: Partial<Parameters<typeof LeftOpenRow>[0]> = {}) => render(<LeftOpenRow entry={entry()} onDismiss={vi.fn()} {...props} />);
+const draw = (props: Partial<Parameters<typeof LeftOpenRow>[0]> = {}) =>
+  render(<LeftOpenRow entry={entry()} onDismiss={vi.fn()} {...props} />);
 
 describe('a row of what was left open', () => {
   it('says the action, the object, where and how old, and offers the opposite by its own name', () => {
@@ -58,26 +77,42 @@ describe('a row of what was left open', () => {
 });
 
 describe('the store of what was left open', () => {
-  const listing = (entries: readonly LeftOpenEntry[], dropped = 0) => ({ entries, dropped, unsaved: false });
+  const listing = (entries: readonly LeftOpenEntry[], dropped = 0) => ({
+    entries,
+    dropped,
+    unsaved: false,
+  });
   const api = (lists: ReadonlyArray<() => Promise<ReturnType<typeof listing>>>) => {
     let changed = nothing;
     let at = 0;
-    const made: LeftOpenApi = { list: async () => lists[at++]?.() ?? Promise.resolve(listing([])), dismiss: async () => undefined, subscribe: (listener) => {
-      changed = listener;
-      return () => {
-        changed = nothing;
-      };
-    } };
-    return { made, change: () => {
-      changed();
-    } };
+    const made: LeftOpenApi = {
+      list: async () => lists[at++]?.() ?? Promise.resolve(listing([])),
+      dismiss: async () => undefined,
+      subscribe: (listener) => {
+        changed = listener;
+        return () => {
+          changed = nothing;
+        };
+      },
+    };
+    return {
+      made,
+      change: () => {
+        changed();
+      },
+    };
   };
 
   it('takes the newest read, whichever answers last, and keeps what it holds when a read fails', async () => {
     let late: (value: ReturnType<typeof listing>) => void = nothing;
-    const { made, change } = api([async () => new Promise((resolve) => {
-      late = resolve;
-    }), async () => Promise.resolve(listing([entry({ id: 'new' })])), async () => Promise.reject(new Error('down'))]);
+    const { made, change } = api([
+      async () =>
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+      async () => Promise.resolve(listing([entry({ id: 'new' })])),
+      async () => Promise.reject(new Error('down')),
+    ]);
     const store = createLeftOpen({ api: made, fail: vi.fn() });
     vi.spyOn(console, 'warn').mockImplementation(nothing);
     store.subscribe(nothing);
@@ -96,12 +131,31 @@ describe('the store of what was left open', () => {
 
 describe('Left open in Activity', () => {
   const body = (entries: readonly LeftOpenEntry[]) => {
-    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+    const control = createActivityFeed({
+      cancel: async () => undefined,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+    });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();
     control.push([]);
-    const leftOpen = createLeftOpen({ api: { list: async () => ({ entries, dropped: 0, unsaved: false }), dismiss: async () => undefined, subscribe: () => nothing }, fail: vi.fn() });
-    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={leftOpen} />);
+    const leftOpen = createLeftOpen({
+      api: {
+        list: async () => ({ entries, dropped: 0, unsaved: false }),
+        dismiss: async () => undefined,
+        subscribe: () => nothing,
+      },
+      fail: vi.fn(),
+    });
+    render(
+      <OperationsBody
+        finding={() => null}
+        operations={operations}
+        open={vi.fn()}
+        leftOpen={leftOpen}
+      />,
+    );
     return leftOpen;
   };
 
@@ -147,14 +201,30 @@ describe('the cases of the host', () => {
     return api;
   };
 
-  const opened = async (api: LeftOpenApi, actions?: LeftOpenDeps['actions'], records: Parameters<ReturnType<typeof createActivityFeed>['push']>[0] = []) => {
-    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+  const opened = async (
+    api: LeftOpenApi,
+    actions?: LeftOpenDeps['actions'],
+    records: Parameters<ReturnType<typeof createActivityFeed>['push']>[0] = [],
+  ) => {
+    const control = createActivityFeed({
+      cancel: async () => undefined,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+    });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();
     control.push(records);
     const fail = vi.fn();
     const store = createLeftOpen({ api, actions, fail });
-    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={store} />);
+    render(
+      <OperationsBody
+        finding={() => null}
+        operations={operations}
+        open={vi.fn()}
+        leftOpen={store}
+      />,
+    );
     fireEvent.click(await screen.findByRole('radio', { name: /^Left open/ }));
     return { store, fail };
   };
@@ -163,7 +233,18 @@ describe('the cases of the host', () => {
   const actionsWith = (disabledReason?: string) => {
     const runAction = vi.fn(async () => undefined);
     const item = { descriptor: { id: 'release', label: 'Resume' }, disabledReason };
-    const actions = { store: { retain: () => () => undefined, subscribe: () => () => undefined, items: () => [item], current: () => true, requestAccess: () => () => undefined }, runner: { runAction }, connectionReady: () => true, subscribe: () => () => undefined };
+    const actions = {
+      store: {
+        retain: () => () => undefined,
+        subscribe: () => () => undefined,
+        items: () => [item],
+        current: () => true,
+        requestAccess: () => () => undefined,
+      },
+      runner: { runAction },
+      connectionReady: () => true,
+      subscribe: () => () => undefined,
+    };
     return { actions: actions as unknown as NonNullable<LeftOpenDeps['actions']>, runAction };
   };
 
@@ -206,7 +287,12 @@ describe('the cases of the host', () => {
   });
 
   it('draws only the rows in view of 500, and says how many were let go', async () => {
-    await opened(host(Array.from({ length: 500 }, (_, at) => entry({ id: `e${String(at)}` })), 3));
+    await opened(
+      host(
+        Array.from({ length: 500 }, (_, at) => entry({ id: `e${String(at)}` })),
+        3,
+      ),
+    );
     expect(dismissals().length).toBeGreaterThan(0);
     expect(dismissals().length).toBeLessThan(100);
     expect(screen.getByText('3 dropped')).toBeInTheDocument();
@@ -227,7 +313,9 @@ describe('the cases of the host', () => {
   });
 
   it('moves the focus to the next row, and after the last to the filter', async () => {
-    await opened(host([entry(), entry({ id: 'e2' })]), undefined, [task('t', { title: 'Task', at: 1 })]);
+    await opened(host([entry(), entry({ id: 'e2' })]), undefined, [
+      task('t', { title: 'Task', at: 1 }),
+    ]);
     dismissals()[0].focus();
     fireEvent.click(dismissals()[0]);
     await vi.waitFor(() => {
@@ -251,7 +339,10 @@ describe('the cases of the host', () => {
   });
 
   it('is one Tab stop whose arrows go from row to row, and says at the object who did it', async () => {
-    await opened(host([entry({ who: { kind: 'agent', label: 'Claude Code' } }), entry({ id: 'e2' })]), actionsWith().actions);
+    await opened(
+      host([entry({ who: { kind: 'agent', label: 'Claude Code' } }), entry({ id: 'e2' })]),
+      actionsWith().actions,
+    );
     const names = () => screen.getAllByRole('button', { name: 'nightly-report' });
     expect(names()[0].getAttribute('aria-description')).toBe('Claude Code');
     names()[0].focus();
@@ -264,8 +355,15 @@ describe('the cases of the host', () => {
   it('reads again after a read that failed, with growing pauses', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'warn').mockImplementation(nothing);
-    const list = vi.fn<LeftOpenApi['list']>().mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down')).mockResolvedValue({ entries: [entry()], dropped: 0, unsaved: false });
-    const store = createLeftOpen({ api: { list, dismiss: async () => undefined, subscribe: () => nothing }, fail: vi.fn() });
+    const list = vi
+      .fn<LeftOpenApi['list']>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue({ entries: [entry()], dropped: 0, unsaved: false });
+    const store = createLeftOpen({
+      api: { list, dismiss: async () => undefined, subscribe: () => nothing },
+      fail: vi.fn(),
+    });
     const stop = store.subscribe(nothing);
     await vi.advanceTimersByTimeAsync(1000);
     expect(list).toHaveBeenCalledTimes(2);
@@ -278,21 +376,45 @@ describe('the cases of the host', () => {
   });
 
   it('keeps saying that activity could not be read while a row is left open', async () => {
-    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+    const control = createActivityFeed({
+      cancel: async () => undefined,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+    });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();
     control.push([], 'Activity is down.');
-    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={createLeftOpen({ api: host([entry()]), fail: vi.fn() })} />);
+    render(
+      <OperationsBody
+        finding={() => null}
+        operations={operations}
+        open={vi.fn()}
+        leftOpen={createLeftOpen({ api: host([entry()]), fail: vi.fn() })}
+      />,
+    );
     await screen.findByRole('radio', { name: /^Left open/ });
-    expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t read activity');
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't read activity");
   });
 
   it('shows its filter when it was chosen from elsewhere before Activity was opened', async () => {
     const store = createLeftOpen({ api: host([entry()]), fail: vi.fn() });
     store.choose(true);
-    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+    const control = createActivityFeed({
+      cancel: async () => undefined,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+    });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
-    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={store} />);
+    render(
+      <OperationsBody
+        finding={() => null}
+        operations={operations}
+        open={vi.fn()}
+        leftOpen={store}
+      />,
+    );
     expect(await screen.findByRole('region', { name: 'Left open' })).toBeInTheDocument();
   });
 });

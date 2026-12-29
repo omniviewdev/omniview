@@ -1,4 +1,11 @@
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 // What an Overview draws beside the page's own sections comes late: the host's sections are read after the page's first paint, and the cards of plugins stand under them.
 //
@@ -33,7 +40,11 @@ export function LateSections({ children }: { readonly children: ReactNode }) {
       clearTimeout(timer);
     };
   }, []);
-  return <div ref={around} data-waiting="">{children}</div>;
+  return (
+    <div ref={around} data-waiting="">
+      {children}
+    </div>
+  );
 }
 
 /** The element a host section is drawn in. */

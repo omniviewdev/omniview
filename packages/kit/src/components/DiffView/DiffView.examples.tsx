@@ -1,4 +1,12 @@
-import { DiffView, diffRecords, instantFromDate, type DiffEnd, type DiffGroup, type DiffRecord, type DiffRow } from '@omniviewdev/kit';
+import {
+  DiffView,
+  diffRecords,
+  instantFromDate,
+  type DiffEnd,
+  type DiffGroup,
+  type DiffRecord,
+  type DiffRow,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './DiffView.examples.module.css';
 
@@ -12,7 +20,13 @@ const A = present('Version A', '2026-12-04T14:19:41Z');
 const B = present('Version B', '2026-12-07T08:50:20Z');
 
 /** A box of the window: the box the comparison fills. */
-function Stage({ children, wide = false }: { readonly children: ReactNode; readonly wide?: boolean }) {
+function Stage({
+  children,
+  wide = false,
+}: {
+  readonly children: ReactNode;
+  readonly wide?: boolean;
+}) {
   return (
     <div className={styles.stage} data-wide={wide ? '' : undefined}>
       {children}
@@ -22,16 +36,29 @@ function Stage({ children, wide = false }: { readonly children: ReactNode; reado
 
 // The data is neutral: two versions of one worker of a service. The caller compares the records with `diffRecords` and adds what it knows that the records do not say
 // (a note for a change that happened while nothing was observed, a value that is not recorded).
-const DETAILS_A = { Status: 'Running', Restarts: 1, Address: '10.0.3.51', Image: 'checkout-api:2.14.0' };
-const DETAILS_B = { Status: 'Running', Restarts: 2, Address: '10.0.3.51', Image: 'checkout-api:2.14.0' };
+const DETAILS_A = {
+  Status: 'Running',
+  Restarts: 1,
+  Address: '10.0.3.51',
+  Image: 'checkout-api:2.14.0',
+};
+const DETAILS_B = {
+  Status: 'Running',
+  Restarts: 2,
+  Address: '10.0.3.51',
+  Image: 'checkout-api:2.14.0',
+};
 const LABELS_A = { tier: 'backend', app: 'checkout', release: 'stable', team: 'payments' };
 const LABELS_B = { debug: 'on', app: 'checkout', release: 'stable', team: 'payments' };
 
-const NOTE = 'Changed 1 \u2192 2 while the app was not observing (Dec 6, 22:40 to Dec 7, 08:50). When is unknown.';
+const NOTE =
+  'Changed 1 \u2192 2 while the app was not observing (Dec 6, 22:40 to Dec 7, 08:50). When is unknown.';
 
 function groups(note: boolean): DiffGroup[] {
   const details = diffRecords(DETAILS_A, DETAILS_B);
-  const rows: DiffRow[] = details.rows.map((row) => (note && row.key === 'Restarts' ? { ...row, note: NOTE } : row));
+  const rows: DiffRow[] = details.rows.map((row) =>
+    note && row.key === 'Restarts' ? { ...row, note: NOTE } : row,
+  );
   return [
     { id: 'details', title: 'Recorded details', ...details, rows },
     { id: 'labels', title: 'Labels', ...diffRecords(LABELS_A, LABELS_B, { code: true }) },
@@ -41,14 +68,30 @@ function groups(note: boolean): DiffGroup[] {
 /** Stacked, at the inspector's width: each row is a sign, a key, a word, then the value; the old value is above the new, both tinted, and the unchanged facts are counted and named. */
 export const Stacked = () => (
   <Stage>
-    <DiffView state="ready" aria-label="Compare versions of checkout-api" timeZone="UTC" before={A} after={B} groups={groups(false)} arrangement="stacked" />
+    <DiffView
+      state="ready"
+      aria-label="Compare versions of checkout-api"
+      timeZone="UTC"
+      before={A}
+      after={B}
+      groups={groups(false)}
+      arrangement="stacked"
+    />
   </Stage>
 );
 
 /** Inline, at a detail tab's width: a changed value reads on one line, `before → after`. `auto` (the default) does this by itself while the part is 480 px wide or more. */
 export const Inline = () => (
   <Stage wide>
-    <DiffView state="ready" aria-label="Compare versions of checkout-api" timeZone="UTC" before={A} after={B} groups={groups(false)} arrangement="inline" />
+    <DiffView
+      state="ready"
+      aria-label="Compare versions of checkout-api"
+      timeZone="UTC"
+      before={A}
+      after={B}
+      groups={groups(false)}
+      arrangement="inline"
+    />
   </Stage>
 );
 
@@ -59,7 +102,11 @@ export const AcrossGap = () => (
       state="ready"
       aria-label="Compare versions of checkout-api"
       timeZone="UTC"
-      before={{ label: 'Version A', between: { from: at('2026-12-06T08:55:00Z'), to: at('2026-12-06T09:10:00Z') }, state: 'present' }}
+      before={{
+        label: 'Version A',
+        between: { from: at('2026-12-06T08:55:00Z'), to: at('2026-12-06T09:10:00Z') },
+        state: 'present',
+      }}
       after={B}
       groups={groups(true).slice(0, 1)}
       arrangement="inline"
@@ -72,7 +119,14 @@ export const NoDifferences = () => {
   const same = { id: 'details', title: 'Recorded details', ...diffRecords(DETAILS_A, DETAILS_A) };
   return (
     <Stage>
-      <DiffView state="ready" aria-label="Compare versions of checkout-api" timeZone="UTC" before={present('Version A', '2026-12-05T02:14:09Z')} after={present('Version B', '2026-12-06T08:55:00Z')} groups={[same]} />
+      <DiffView
+        state="ready"
+        aria-label="Compare versions of checkout-api"
+        timeZone="UTC"
+        before={present('Version A', '2026-12-05T02:14:09Z')}
+        after={present('Version B', '2026-12-06T08:55:00Z')}
+        groups={[same]}
+      />
     </Stage>
   );
 };
@@ -97,13 +151,38 @@ export const NotObservedEnd = () => {
 /** A value that is not recorded is a glyph named by its reason, and a tip. It is never drawn as equal, as empty or as removed: here a secret's value is kept by name only (a lock), and a node by a kind that does not record it (an eye that is shut). */
 export const NotRecorded = () => {
   const rows: DiffRow[] = [
-    { id: 'value', key: 'Value', status: 'changed', before: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' }, after: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' } },
-    { id: 'node', key: 'Node', status: 'changed', before: { kind: 'value', value: 'ip-10-0-3-17' }, after: { kind: 'unknown', reason: 'Not recorded for this kind' } },
-    { id: 'keys', key: 'Keys', status: 'changed', before: { kind: 'value', value: 2 }, after: { kind: 'value', value: 3 } },
+    {
+      id: 'value',
+      key: 'Value',
+      status: 'changed',
+      before: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' },
+      after: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' },
+    },
+    {
+      id: 'node',
+      key: 'Node',
+      status: 'changed',
+      before: { kind: 'value', value: 'ip-10-0-3-17' },
+      after: { kind: 'unknown', reason: 'Not recorded for this kind' },
+    },
+    {
+      id: 'keys',
+      key: 'Keys',
+      status: 'changed',
+      before: { kind: 'value', value: 2 },
+      after: { kind: 'value', value: 3 },
+    },
   ];
   return (
     <Stage>
-      <DiffView state="ready" aria-label="Compare versions of checkout-api-db" timeZone="UTC" before={A} after={B} groups={[{ id: 'details', title: 'Recorded details', rows, unchanged: { count: 0 } }]} />
+      <DiffView
+        state="ready"
+        aria-label="Compare versions of checkout-api-db"
+        timeZone="UTC"
+        before={A}
+        after={B}
+        groups={[{ id: 'details', title: 'Recorded details', rows, unchanged: { count: 0 } }]}
+      />
     </Stage>
   );
 };
@@ -117,7 +196,13 @@ export const RemovedEnd = () => (
       timeZone="UTC"
       before={present('Last version', '2026-12-04T14:19:41Z')}
       after={{ label: 'Removed', at: at('2026-12-04T14:24:33Z'), state: 'removed' }}
-      groups={[{ id: 'details', title: 'Recorded details', ...diffRecords({ Status: 'Running', Node: 'ip-10-0-3-17' }, undefined) }]}
+      groups={[
+        {
+          id: 'details',
+          title: 'Recorded details',
+          ...diffRecords({ Status: 'Running', Node: 'ip-10-0-3-17' }, undefined),
+        },
+      ]}
     />
   </Stage>
 );
@@ -125,7 +210,13 @@ export const RemovedEnd = () => (
 /** Past 50 rows a group says how many it left out and offers the rest; the heading still counts them all. Groups collapse with Enter or Space on their headings. */
 export const Large = () => {
   const [limit, setLimit] = useState(2);
-  const labels = (count: number, prefix: string) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`${prefix}-${String(index)}`, `v${String(index)}`]));
+  const labels = (count: number, prefix: string) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        `${prefix}-${String(index)}`,
+        `v${String(index)}`,
+      ]),
+    );
   const before = { ...labels(160, 'keep'), ...labels(12, 'gone') };
   const after = { ...labels(160, 'keep'), ...labels(40, 'new') };
   return (
@@ -136,9 +227,11 @@ export const Large = () => {
         timeZone="UTC"
         before={A}
         after={B}
-        groups={[{ id: 'labels', title: 'Labels', ...diffRecords(before, after, { code: true, limit }) }]}
+        groups={[
+          { id: 'labels', title: 'Labels', ...diffRecords(before, after, { code: true, limit }) },
+        ]}
         onShowOmitted={() => {
-          setLimit(100); 
+          setLimit(100);
         }}
       />
     </Stage>
@@ -174,7 +267,15 @@ export const NestedValues = () => {
   };
   return (
     <Stage wide>
-      <DiffView state="ready" aria-label="Compare versions of checkout-api" timeZone="UTC" before={A} after={B} groups={[{ id: 'spec', title: 'Spec', ...diffRecords(before, after) }]} arrangement="inline" />
+      <DiffView
+        state="ready"
+        aria-label="Compare versions of checkout-api"
+        timeZone="UTC"
+        before={A}
+        after={B}
+        groups={[{ id: 'spec', title: 'Spec', ...diffRecords(before, after) }]}
+        arrangement="inline"
+      />
     </Stage>
   );
 };
@@ -184,7 +285,16 @@ export const ShowUnchanged = () => {
   const [show, setShow] = useState(true);
   return (
     <Stage>
-      <DiffView state="ready" aria-label="Compare versions of checkout-api" timeZone="UTC" before={A} after={B} groups={groups(false)} showUnchanged={show} onShowUnchangedChange={setShow} />
+      <DiffView
+        state="ready"
+        aria-label="Compare versions of checkout-api"
+        timeZone="UTC"
+        before={A}
+        after={B}
+        groups={groups(false)}
+        showUnchanged={show}
+        onShowUnchangedChange={setShow}
+      />
     </Stage>
   );
 };

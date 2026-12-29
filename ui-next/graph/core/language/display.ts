@@ -24,7 +24,9 @@ export function ownTimeOf(text: string, say: Say): OwnTime | undefined {
     return { text: STATEMENT.at.shown(say.moment(instant)), written: false };
   }
 
-  return /^now\(\s*\)$/iu.test(own.operand) ? { text: STATEMENT.at.live, written: false } : { text: own.text, written: true };
+  return /^now\(\s*\)$/iu.test(own.operand)
+    ? { text: STATEMENT.at.live, written: false }
+    : { text: own.text, written: true };
 }
 
 /** The line under the result, as the footer of the grid of a database tool is: what the answer holds and what can be done about it, and no sentence. */
@@ -60,7 +62,12 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFoot
   const partial = notes.find((note) => note.id === 'partial');
   const marks: BadgeProps[] = [];
   if (partial !== undefined) {
-    marks.push({ icon: 'circle-half', tone: 'warning', label: partial.title, description: partial.message });
+    marks.push({
+      icon: 'circle-half',
+      tone: 'warning',
+      label: partial.title,
+      description: partial.message,
+    });
   }
 
   // Not known to be complete and nothing says why: a bound, a part that was not observed or the statement's own LIMIT each say what was left out already.
@@ -72,17 +79,33 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFoot
   // when no row is counted.
   const { boundedRows } = view.envelope;
   if (boundedRows > 0 || meta.boundedInstants) {
-    const description = [boundedRows > 0 ? STATEMENT.marks.ranges.rows : '', meta.boundedInstants ? STATEMENT.marks.ranges.instants : ''].filter((sentence) => sentence !== '').join(' ');
-    marks.push({ range: true, ...(boundedRows > 0 ? { count: boundedRows } : {}), label: STATEMENT.marks.ranges.label, description });
+    const description = [
+      boundedRows > 0 ? STATEMENT.marks.ranges.rows : '',
+      meta.boundedInstants ? STATEMENT.marks.ranges.instants : '',
+    ]
+      .filter((sentence) => sentence !== '')
+      .join(' ');
+    marks.push({
+      range: true,
+      ...(boundedRows > 0 ? { count: boundedRows } : {}),
+      label: STATEMENT.marks.ranges.label,
+      description,
+    });
   }
 
   // A bound's cut is the count itself, `500+` in the warning tone, with the name of the bound for a tip: a glyph beside it would say the same again.
   const count = STATEMENT.footerRows(rows.length, meta.truncated.length > 0 || meta.limitReached);
-  const total: StatusSummaryItem = { ...count, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.title }) };
+  const total: StatusSummaryItem = {
+    ...count,
+    ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.title }),
+  };
   const asOf = meta.asOf === '' ? undefined : say.moment(meta.asOf);
   const end: StatusSummaryItem[] = [];
   if (meta.live) {
-    end.push({ text: asOf === undefined ? STATEMENT.at.live : STATEMENT.readNow(asOf), tone: 'muted' });
+    end.push({
+      text: asOf === undefined ? STATEMENT.at.live : STATEMENT.readNow(asOf),
+      tone: 'muted',
+    });
   } else if (asOf !== undefined) {
     end.push({ text: STATEMENT.asOf(asOf), tone: 'muted' });
   }
@@ -92,7 +115,9 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFoot
     start: [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))],
     limit: sent === undefined || sent.explain ? undefined : limitOf(sent.text)?.text,
     size: String(size),
-    sizes: STATEMENT_SIZES.filter((rows) => rowLimit === undefined || rows <= rowLimit).map((rows) => ({ value: String(rows), label: STATEMENT.pageSize.option(rows) })),
+    sizes: STATEMENT_SIZES.filter((rows) => rowLimit === undefined || rows <= rowLimit).map(
+      (rows) => ({ value: String(rows), label: STATEMENT.pageSize.option(rows) }),
+    ),
     more: moreRowsOf(view, sent, rowLimit),
     end,
   };

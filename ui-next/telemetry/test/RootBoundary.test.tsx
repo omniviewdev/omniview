@@ -47,7 +47,10 @@ test('a throw in a root child draws the fallback and records ui.error with sourc
   });
 
   render(
-    <RootBoundary report={telemetry.boundary({ source: 'root_boundary' })} fallback={<p>The window failed.</p>}>
+    <RootBoundary
+      report={telemetry.boundary({ source: 'root_boundary' })}
+      fallback={<p>The window failed.</p>}
+    >
       <Thrower />
     </RootBoundary>,
     { onCaughtError: caught },
@@ -63,9 +66,18 @@ test('a throw in a root child draws the fallback and records ui.error with sourc
   assert.equal(event.attrs[ATTR.ERROR_SOURCE], 'root_boundary');
   assert.equal(event.attrs[ATTR.UI_ERROR_TYPE], 'type_error');
   assert.equal(event.attrs[ATTR.UI_SURFACE], 'resource_list');
-  assert.ok(!String(event.attrs[ATTR.ERROR_MESSAGE]).includes('someone'), 'the uploadable message is scrubbed');
-  assert.ok(event.local?.[LOCAL.ERROR_RAW_MESSAGE]?.toString().includes('/home/someone/secret.yaml'), 'the raw message stays in the local fields');
-  assert.ok(event.local?.[LOCAL.ERROR_COMPONENT_STACK], 'the component stack stays in the local fields');
+  assert.ok(
+    !String(event.attrs[ATTR.ERROR_MESSAGE]).includes('someone'),
+    'the uploadable message is scrubbed',
+  );
+  assert.ok(
+    event.local?.[LOCAL.ERROR_RAW_MESSAGE]?.toString().includes('/home/someone/secret.yaml'),
+    'the raw message stays in the local fields',
+  );
+  assert.ok(
+    event.local?.[LOCAL.ERROR_COMPONENT_STACK],
+    'the component stack stays in the local fields',
+  );
   const count = records.find((r) => r.kind === 'metric' && r.name === METRIC.UI_ERROR_COUNT);
   assert.ok(count?.kind === 'metric');
   assert.equal(count.attrs[ATTR.ERROR_SOURCE], 'root_boundary');
@@ -75,9 +87,12 @@ test('a throw in a root child draws the fallback and records ui.error with sourc
 test('a report that throws still leaves the fallback drawn', () => {
   const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   render(
-    <RootBoundary report={() => {
-      throw new Error('report');
-    }} fallback={<p>Fallback</p>}>
+    <RootBoundary
+      report={() => {
+        throw new Error('report');
+      }}
+      fallback={<p>Fallback</p>}
+    >
       <Thrower />
     </RootBoundary>,
     { onCaughtError: vi.fn() },

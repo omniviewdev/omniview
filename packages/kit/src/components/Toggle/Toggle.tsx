@@ -26,8 +26,20 @@ export type ToggleProps = {
  * @category Inputs
  * @icon power
  */
-export function Toggle({ checked, onCheckedChange, label, readOnly, disabledReason, ...rest }: ToggleProps) {
-  const control = useFieldControl({ label, invalid: undefined, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });
+export function Toggle({
+  checked,
+  onCheckedChange,
+  label,
+  readOnly,
+  disabledReason,
+  ...rest
+}: ToggleProps) {
+  const control = useFieldControl({
+    label,
+    invalid: undefined,
+    readOnly,
+    disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined),
+  });
 
   return (
     <button

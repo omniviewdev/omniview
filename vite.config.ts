@@ -7,7 +7,11 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
-import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from './packages/omniviewdev-vite-plugin/src/workspace';
+import {
+  workspaceViteCacheDirectory,
+  workspaceVitePort,
+  workspaceViteRoots,
+} from './packages/omniviewdev-vite-plugin/src/workspace';
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
 import { cacheHostReact } from './scripts/cacheHostReact';
 import { managedKitFeedback } from './scripts/managedKitFeedback';
@@ -20,40 +24,61 @@ import { consentConfig } from './vite.consent';
 // if in ESM context
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const reactCompilerSourceRoot = __dirname.split(path.sep)
-  .map(segment => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+const reactCompilerSourceRoot = __dirname
+  .split(path.sep)
+  .map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   .join(String.raw`[/\\]`);
 
-const compileReact = () => react({
-  // Linked package dist files are already compiled; keep app and benchmark sources live.
-  include: new RegExp(String.raw`^${reactCompilerSourceRoot}[/\\](?:ui-next[/\\]|consent-ui[/\\]|bench[/\\]|packages[/\\][^/\\]+[/\\]src[/\\]|plugins[/\\][^/\\]+[/\\]ui[/\\]src[/\\]).*\.(?:[jt]sx?|[cm][jt]s)(?:$|\?)`),
-  // Test fixtures and generated Wails bindings contain no shipped React components.
-  exclude: [/\/node_modules\//, /\.(?:test|spec)\.[jt]sx?(?:$|\?)/, /\/packages\/omniviewdev-runtime\/src\/bindings\//],
-  babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] },
-});
+const compileReact = () =>
+  react({
+    // Linked package dist files are already compiled; keep app and benchmark sources live.
+    include: new RegExp(
+      String.raw`^${reactCompilerSourceRoot}[/\\](?:ui-next[/\\]|consent-ui[/\\]|bench[/\\]|packages[/\\][^/\\]+[/\\]src[/\\]|plugins[/\\][^/\\]+[/\\]ui[/\\]src[/\\]).*\.(?:[jt]sx?|[cm][jt]s)(?:$|\?)`,
+    ),
+    // Test fixtures and generated Wails bindings contain no shipped React components.
+    exclude: [
+      /\/node_modules\//,
+      /\.(?:test|spec)\.[jt]sx?(?:$|\?)/,
+      /\/packages\/omniviewdev-runtime\/src\/bindings\//,
+    ],
+    babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] },
+  });
 
 const selectedRoots = workspaceViteRoots(process.env.OMNIVIEW_VITE_ALLOWED_ROOTS);
 const ownedVitePort = workspaceVitePort(process.env.WAILS_VITE_PORT);
 const testCaches = vitestCaches(__dirname);
-const ownedViteCacheDirectory = testCaches.cacheDir ? undefined : workspaceViteCacheDirectory(process.env.OMNIVIEW_VITE_CACHE_DIRECTORY);
+const ownedViteCacheDirectory = testCaches.cacheDir
+  ? undefined
+  : workspaceViteCacheDirectory(process.env.OMNIVIEW_VITE_CACHE_DIRECTORY);
 if (selectedRoots && !ownedVitePort) {
   throw new Error('Managed host Vite requires its owned WAILS_VITE_PORT');
 }
 
 // The window is the tree in ui-next/. `OMNIVIEW_UI` once picked the old one: a script that still asks for it hears that it is gone.
 if (process.env.OMNIVIEW_UI && process.env.OMNIVIEW_UI !== 'next') {
-  throw new Error(`OMNIVIEW_UI="${process.env.OMNIVIEW_UI}": the old window is removed, so a build cannot select it. Unset OMNIVIEW_UI.`);
+  throw new Error(
+    `OMNIVIEW_UI="${process.env.OMNIVIEW_UI}": the old window is removed, so a build cannot select it. Unset OMNIVIEW_UI.`,
+  );
 }
 // Vitest keeps the whole repository as its root.
 const uiNextRoot = process.env.VITEST ? undefined : path.join(__dirname, 'ui-next');
-const managedKit = uiNextRoot && selectedRoots && ownedViteCacheDirectory &&
-  process.env.OMNIVIEW_VITE_FEEDBACK && process.env.OMNIVIEW_KIT_HMR === '1';
+const managedKit =
+  uiNextRoot &&
+  selectedRoots &&
+  ownedViteCacheDirectory &&
+  process.env.OMNIVIEW_VITE_FEEDBACK &&
+  process.env.OMNIVIEW_KIT_HMR === '1';
 // The kit's editor lazy entry resolves its workers and styles next to the built package, not .vite/deps.
-const nextAssets = uiNextRoot ? ['@omniviewdev/kit', '@omniviewdev/kit/cells', '@omniviewdev/kit/examples'] : [];
+const nextAssets = uiNextRoot
+  ? ['@omniviewdev/kit', '@omniviewdev/kit/cells', '@omniviewdev/kit/examples']
+  : [];
 const buildOutputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist';
 // The Wails plugin resolves this specifier from the root in the dev server but from the working
 // directory in a build, so it cannot be relative while the root moves into ui-next/.
-const wailsBindings = path.join(__dirname, 'packages/omniviewdev-runtime/src/bindings').split(path.sep).join('/');
+const wailsBindings = path
+  .join(__dirname, 'packages/omniviewdev-runtime/src/bindings')
+  .split(path.sep)
+  .join('/');
 
 function physicalPath(directory: string): string {
   return existsSync(directory) ? realpathSync.native(directory) : directory;
@@ -68,7 +93,11 @@ function protectBuildOutput(viteRoot: string, build: BuildOptions | undefined) {
   const realRoot = physicalPath(viteRoot);
   const repository = physicalPath(__dirname);
   const ownedOutput = path.join(repository, 'dist');
-  const sourceRoots = [viteRoot, __dirname, ...['ui-next', 'consent-ui'].map(tree => path.join(__dirname, tree))];
+  const sourceRoots = [
+    viteRoot,
+    __dirname,
+    ...['ui-next', 'consent-ui'].map((tree) => path.join(__dirname, tree)),
+  ];
   const physicalRoots = sourceRoots.map(physicalPath);
   const output = build?.rollupOptions?.output;
   let isOwnedOutput = true;
@@ -77,8 +106,10 @@ function protectBuildOutput(viteRoot: string, build: BuildOptions | undefined) {
   for (const options of Array.isArray(output) ? output : [output]) {
     const directory = path.resolve(viteRoot, options?.dir ?? build?.outDir ?? 'dist');
     const physical = physicalPath(directory);
-    if (sourceRoots.some(source => containsPath(directory, source))
-      || physicalRoots.some(source => containsPath(physical, source))) {
+    if (
+      sourceRoots.some((source) => containsPath(directory, source)) ||
+      physicalRoots.some((source) => containsPath(physical, source))
+    ) {
       throw new Error(`Build output directory must not contain a source root: ${directory}`);
     }
     isOwnedOutput &&= physical === ownedOutput;
@@ -118,9 +149,10 @@ function nativeConsentBuild(): Plugin {
     configResolved(config) {
       const input = config.build.rollupOptions.input;
       const paths = typeof input === 'string' ? [input] : Object.values(input ?? {});
-      isAppBuild = paths.length === 0
-        ? path.resolve(config.root, 'index.html') === appEntry
-        : paths.some(entry => path.resolve(config.root, entry) === appEntry);
+      isAppBuild =
+        paths.length === 0
+          ? path.resolve(config.root, 'index.html') === appEntry
+          : paths.some((entry) => path.resolve(config.root, entry) === appEntry);
     },
     // Build after the application writes outDir, without sharing its modules or assets.
     async writeBundle({ dir }) {
@@ -182,7 +214,12 @@ export default defineConfig({
     : testCaches.cacheDir,
   test: {
     // The desktop runtime's API without its boot, which a test has no host for (the file says why). Exact match: `@wailsio/runtime/cancellable` stays the package's.
-    alias: [{ find: /^@wailsio\/runtime$/, replacement: path.resolve(__dirname, 'ui-next/wails-runtime.mock.mjs') }],
+    alias: [
+      {
+        find: /^@wailsio\/runtime$/,
+        replacement: path.resolve(__dirname, 'ui-next/wails-runtime.mock.mjs'),
+      },
+    ],
     fsModuleCachePath: testCaches.fsModuleCachePath,
     globals: true,
     environment: 'jsdom',
@@ -198,14 +235,7 @@ export default defineConfig({
           exclude: [...configDefaults.exclude, ...forksOnly, ...domainTests],
         },
       },
-      {
-        test: {
-          name: 'forks',
-          pool: 'forks',
-          setupFiles: browserSetup,
-          include: forksOnly,
-        },
-      },
+      { test: { name: 'forks', pool: 'forks', setupFiles: browserSetup, include: forksOnly } },
       {
         test: {
           name: 'vm-node',
@@ -240,32 +270,45 @@ export default defineConfig({
     fs: selectedRoots ? { strict: true, allow: [__dirname, ...selectedRoots] } : undefined,
     // Wails webview loads from wails://localhost. Point HMR at the same IPv4
     // listener used by the asset proxy.
-    hmr: {
-      host: '127.0.0.1',
-      protocol: 'ws',
-      clientPort: ownedVitePort,
-    },
+    hmr: { host: '127.0.0.1', protocol: 'ws', clientPort: ownedVitePort },
   },
-  optimizeDeps: selectedRoots ? {
-    exclude: ['@omniviewdev/runtime', '@omniviewdev/runtime/api',
-      '@omniviewdev/runtime/models', '@omniviewdev/runtime/runtime', '@omniviewdev/runtime/ui/v2', ...nextAssets],
-    // Exclusion keeps linked code live but also stops transitive scanning.
-    // Scan its real entries so all third-party imports are discovered together.
-    entries: [
-      'index.html',
-      ...['index', 'api', 'models', 'runtime', 'ui/v2'].map(name =>
-        path.resolve(__dirname, `packages/omniviewdev-runtime/src/${name}.ts`)),
-    ],
-    force: true,
-  } : uiNextRoot ? { exclude: nextAssets } : undefined,
+  optimizeDeps: selectedRoots
+    ? {
+        exclude: [
+          '@omniviewdev/runtime',
+          '@omniviewdev/runtime/api',
+          '@omniviewdev/runtime/models',
+          '@omniviewdev/runtime/runtime',
+          '@omniviewdev/runtime/ui/v2',
+          ...nextAssets,
+        ],
+        // Exclusion keeps linked code live but also stops transitive scanning.
+        // Scan its real entries so all third-party imports are discovered together.
+        entries: [
+          'index.html',
+          ...['index', 'api', 'models', 'runtime', 'ui/v2'].map((name) =>
+            path.resolve(__dirname, `packages/omniviewdev-runtime/src/${name}.ts`),
+          ),
+        ],
+        force: true,
+      }
+    : uiNextRoot
+      ? { exclude: nextAssets }
+      : undefined,
   plugins: [
     uiNextRoot && themeBootAsset(path.join(uiNextRoot, 'themeBootEntry.ts')),
-    managedKit ? managedKitFeedback(path.join(__dirname, 'packages/kit/dist')) : managedViteFeedback(),
+    managedKit
+      ? managedKitFeedback(path.join(__dirname, 'packages/kit/dist'))
+      : managedViteFeedback(),
     cacheHostReact(compileReact(), managedKit ? ownedViteCacheDirectory : undefined),
     nativeConsentBuild(),
     // ui-next only: the generated binding modules import ui-next/telemetry/wailsCall.ts in place of `@wailsio/runtime`, so every binding call is traced at `Call.ByID` (ui-next/telemetry/tracedWailsCall.ts).
     // The stable build never loads a ui-next module, and the tests check the plugin itself.
-    uiNextRoot && tracedWailsCall({ bindingsRoot: wailsBindings, wailsCall: path.join(uiNextRoot, 'telemetry/wailsCall.ts') }),
+    uiNextRoot &&
+      tracedWailsCall({
+        bindingsRoot: wailsBindings,
+        wailsCall: path.join(uiNextRoot, 'telemetry/wailsCall.ts'),
+      }),
     // It rewrites one import of the runtime entry, which no test loads (`test.alias` above); under Vitest its startup lookup of that entry would find the alias and fail.
     !process.env.VITEST && wails(wailsBindings),
     {
@@ -276,14 +319,20 @@ export default defineConfig({
         // Never inject tooling into release assets, even with ambient env set.
         if (!ctx.server || !configured) return html.replace(marker, '');
         const url = new URL(configured);
-        if (!['http:', 'https:'].includes(url.protocol)
-          || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-          || url.username || url.password) {
-          throw new Error('VITE_REACT_DEVTOOLS_URL must be an unauthenticated loopback HTTP(S) URL');
+        if (
+          !['http:', 'https:'].includes(url.protocol) ||
+          !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+          url.username ||
+          url.password
+        ) {
+          throw new Error(
+            'VITE_REACT_DEVTOOLS_URL must be an unauthenticated loopback HTTP(S) URL',
+          );
         }
-        const src = url.href.replace(/[&"<>]/g, (char) => ({
-          '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;',
-        })[char]!);
+        const src = url.href.replace(
+          /[&"<>]/g,
+          (char) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[char]!,
+        );
         return html.replace(marker, `<script src="${src}"></script>`);
       },
     },
@@ -295,14 +344,38 @@ export default defineConfig({
       // module instance (avoids symlink-induced dual-instance bug where
       // test files and source files get different copies of the registry).
       // NOTE: Subpaths must come BEFORE the parent path (vite uses prefix matching).
-      '@omniviewdev/runtime/api': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/api.ts'),
-      '@omniviewdev/runtime/models': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/models.ts'),
-      '@omniviewdev/runtime/runtime': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/runtime.ts'),
-      '@omniviewdev/runtime/ui/v2': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/v2.ts'),
-      '@omniviewdev/runtime/ui/extensions/v2': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/v2.ts'),
-      '@omniviewdev/runtime/ui/testing': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/testing.ts'),
-      '@omniviewdev/runtime/internal/extensions-v2': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/wire.ts'),
-      '@omniviewdev/runtime/internal/bundle-v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/bundle/imports.ts'),
+      '@omniviewdev/runtime/api': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/api.ts',
+      ),
+      '@omniviewdev/runtime/models': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/models.ts',
+      ),
+      '@omniviewdev/runtime/runtime': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/runtime.ts',
+      ),
+      '@omniviewdev/runtime/ui/v2': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/ui/v2.ts',
+      ),
+      '@omniviewdev/runtime/ui/extensions/v2': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/ui/extensions/v2.ts',
+      ),
+      '@omniviewdev/runtime/ui/testing': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/ui/testing.ts',
+      ),
+      '@omniviewdev/runtime/internal/extensions-v2': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/ui/extensions/wire.ts',
+      ),
+      '@omniviewdev/runtime/internal/bundle-v1': path.resolve(
+        __dirname,
+        'packages/omniviewdev-runtime/src/ui/bundle/imports.ts',
+      ),
       '@omniviewdev/runtime': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/index.ts'),
     },
   },

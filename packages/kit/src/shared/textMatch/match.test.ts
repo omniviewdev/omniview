@@ -37,12 +37,23 @@ describe('matchWord', () => {
 
   it('matches loosely by the letters in order inside one word (dply finds Deployments)', () => {
     const hit = matchWord('dply', 'Deployments');
-    expect(hit?.runs).toEqual([[0, 1], [2, 3], [3, 4], [5, 6]]);
+    expect(hit?.runs).toEqual([
+      [0, 1],
+      [2, 3],
+      [3, 4],
+      [5, 6],
+    ]);
     expect(hit?.score).toBe(39);
   });
 
   it('matches loosely by the initials of consecutive words (ei finds EC2 Instances)', () => {
-    expect(matchWord('ei', 'EC2 Instances')).toEqual({ score: 38, runs: [[0, 1], [4, 5]] });
+    expect(matchWord('ei', 'EC2 Instances')).toEqual({
+      score: 38,
+      runs: [
+        [0, 1],
+        [4, 5],
+      ],
+    });
   });
 
   it('never strings letters together across words (QA-SF-26: a resource noun typed in the palette ranked stray commands whose words held its letters in order)', () => {
@@ -86,7 +97,9 @@ describe('scoreCandidate', () => {
     expect(scoreCandidate(['cart'], { title: 'cart-api' })).toBe(88 * 6);
     expect(scoreCandidate(['cart'], { title: 'zzz', keywords: 'cart' })).toBe(100 * 3);
     expect(scoreCandidate(['cart'], { title: 'zzz', context: 'cart' })).toBe(100);
-    expect(scoreCandidate(['cart'], { title: 'cart-api', keywords: 'cart', context: 'cart' })).toBe(88 * 6);
+    expect(scoreCandidate(['cart'], { title: 'cart-api', keywords: 'cart', context: 'cart' })).toBe(
+      88 * 6,
+    );
   });
 
   it('lets only the title match loosely: a keyword or a context that merely contains the letters does not rank', () => {
@@ -104,8 +117,16 @@ describe('scoreCandidate', () => {
   });
 
   it('matches the context by `matchContext` when there is one (a window name is not matched)', () => {
-    expect(scoreCandidate(['window'], { title: 'Instances', context: 'us-east-1 · Window 2' })).toBe(76);
-    expect(scoreCandidate(['window'], { title: 'Instances', context: 'us-east-1 · Window 2', matchContext: 'us-east-1' })).toBeUndefined();
+    expect(
+      scoreCandidate(['window'], { title: 'Instances', context: 'us-east-1 · Window 2' }),
+    ).toBe(76);
+    expect(
+      scoreCandidate(['window'], {
+        title: 'Instances',
+        context: 'us-east-1 · Window 2',
+        matchContext: 'us-east-1',
+      }),
+    ).toBeUndefined();
   });
 
   it('scores nothing for an empty query: a list without a query is not ranked', () => {
@@ -121,21 +142,53 @@ describe('highlight', () => {
   });
 
   it('merges ranges that touch or overlap, in order', () => {
-    expect(mergeRuns([[3, 5], [0, 2], [2, 3], [10, 12], [11, 14]])).toEqual([[0, 5], [10, 14]]);
+    expect(
+      mergeRuns([
+        [3, 5],
+        [0, 2],
+        [2, 3],
+        [10, 12],
+        [11, 14],
+      ]),
+    ).toEqual([
+      [0, 5],
+      [10, 14],
+    ]);
     expect(mergeRuns([])).toEqual([]);
   });
 });
 
 describe('partsOf', () => {
   it('cuts a text at its ranges so a view can draw the matched parts in weight 600', () => {
-    expect(partsOf('cart-api', [[0, 4]])).toEqual([{ text: 'cart', match: true }, { text: '-api', match: false }]);
-    expect(partsOf('cart-api', [[1, 2], [5, 8]])).toEqual([{ text: 'c', match: false }, { text: 'a', match: true }, { text: 'rt-', match: false }, { text: 'api', match: true }]);
+    expect(partsOf('cart-api', [[0, 4]])).toEqual([
+      { text: 'cart', match: true },
+      { text: '-api', match: false },
+    ]);
+    expect(
+      partsOf('cart-api', [
+        [1, 2],
+        [5, 8],
+      ]),
+    ).toEqual([
+      { text: 'c', match: false },
+      { text: 'a', match: true },
+      { text: 'rt-', match: false },
+      { text: 'api', match: true },
+    ]);
     expect(partsOf('cart', [])).toEqual([{ text: 'cart', match: false }]);
     expect(partsOf('', [])).toEqual([]);
   });
 
   it('clips a range that runs past the text and ignores one that is empty', () => {
-    expect(partsOf('abc', [[1, 9], [2, 2]])).toEqual([{ text: 'a', match: false }, { text: 'bc', match: true }]);
+    expect(
+      partsOf('abc', [
+        [1, 9],
+        [2, 2],
+      ]),
+    ).toEqual([
+      { text: 'a', match: false },
+      { text: 'bc', match: true },
+    ]);
   });
 });
 
@@ -149,15 +202,23 @@ describe('scoreCandidate: aliases', () => {
 
   it('ranks a word that is a whole alias with an exact title match, and one an alias begins with, with a prefix of a title', () => {
     expect(scoreCandidate(['ns'], { title: 'Zebra', aliases: 'nameset ns' })).toBe(EXACT_TITLE);
-    expect(scoreCandidate(['ns'], { title: 'Zebra', aliases: 'nameset ns' })).toBe(scoreCandidate(['zebra'], { title: 'Zebra' }));
+    expect(scoreCandidate(['ns'], { title: 'Zebra', aliases: 'nameset ns' })).toBe(
+      scoreCandidate(['zebra'], { title: 'Zebra' }),
+    );
     expect(scoreCandidate(['names'], { title: 'Zebra', aliases: 'nameset ns' })).toBe(PREFIX_TITLE);
-    expect(scoreCandidate(['names'], { title: 'Zebra', aliases: 'nameset ns' })).toBe(scoreCandidate(['zeb'], { title: 'Zebra' }));
+    expect(scoreCandidate(['names'], { title: 'Zebra', aliases: 'nameset ns' })).toBe(
+      scoreCandidate(['zeb'], { title: 'Zebra' }),
+    );
   });
 
   it('puts that above the start of a word of a title, a substring of one and a loose match in one: `ns` names Namesets, which no longer comes after Sensors and PinpointSlots', () => {
     // What the words were before: as a keyword `ns` is worth 76 x 3 and the title matches it loosely (34 x 6): Sensors (a substring, 58 x 6) and PinpointSlots (loosely, 39 x 6) outrank both.
     expect(scoreCandidate(['ns'], { title: 'Namesets', keywords: 'Nameset ns' })).toBe(76 * 3);
-    const others = [scoreCandidate(['ns'], { title: 'Sensors' }), scoreCandidate(['ns'], { title: 'PinpointSlots' }), scoreCandidate(['ns'], { title: 'Open tab ns' })];
+    const others = [
+      scoreCandidate(['ns'], { title: 'Sensors' }),
+      scoreCandidate(['ns'], { title: 'PinpointSlots' }),
+      scoreCandidate(['ns'], { title: 'Open tab ns' }),
+    ];
     expect(others).toEqual([58 * 6, 39 * 6, 76 * 6]);
     // As an alias it is a name.
     const named = scoreCandidate(['ns'], { title: 'Namesets', aliases: 'Nameset ns' });
@@ -171,7 +232,7 @@ describe('scoreCandidate: aliases', () => {
     expect(PREFIX_TITLE).toBeGreaterThan(76 * 6);
   });
 
-  it('is a title\'s rank and no more: the best of the fields is the score, so an alias never lowers what the title earned', () => {
+  it("is a title's rank and no more: the best of the fields is the score, so an alias never lowers what the title earned", () => {
     expect(scoreCandidate(['jobs'], { title: 'Jobs', aliases: 'job' })).toBe(EXACT_TITLE);
     expect(scoreCandidate(['job'], { title: 'Jobs', aliases: 'job' })).toBe(EXACT_TITLE);
     expect(scoreCandidate(['cron'], { title: 'CronJobs', aliases: 'cj' })).toBe(PREFIX_TITLE);
@@ -179,11 +240,15 @@ describe('scoreCandidate: aliases', () => {
 
   it('takes any one of the aliases, whatever its case, and however the aliases are spaced', () => {
     expect(scoreCandidate(['cj'], { title: 'CronJobs', aliases: 'cronjob CJ' })).toBe(EXACT_TITLE);
-    expect(scoreCandidate(['cj'], { title: 'Zebra', aliases: '  cronjob   cj  ' })).toBe(EXACT_TITLE);
-    expect(scoreCandidate(['cronj'], { title: 'Zebra', aliases: '  cronjob   cj  ' })).toBe(PREFIX_TITLE);
+    expect(scoreCandidate(['cj'], { title: 'Zebra', aliases: '  cronjob   cj  ' })).toBe(
+      EXACT_TITLE,
+    );
+    expect(scoreCandidate(['cronj'], { title: 'Zebra', aliases: '  cronjob   cj  ' })).toBe(
+      PREFIX_TITLE,
+    );
   });
 
-  it('is not fooled by the end of an alias or its middle: those are a keyword\'s match', () => {
+  it("is not fooled by the end of an alias or its middle: those are a keyword's match", () => {
     expect(scoreCandidate(['set'], { title: 'Zebra', aliases: 'nameset' })).toBe(58 * 3);
     expect(scoreCandidate(['set'], { title: 'Zebra', aliases: 'name-set' })).toBe(76 * 3);
   });
@@ -195,9 +260,13 @@ describe('scoreCandidate: aliases', () => {
   });
 
   it('needs every word to match a field (AND), the aliases being one of them', () => {
-    expect(scoreCandidate(['ns', 'zeb'], { title: 'Zebra', aliases: 'ns' })).toBe(EXACT_TITLE + PREFIX_TITLE);
+    expect(scoreCandidate(['ns', 'zeb'], { title: 'Zebra', aliases: 'ns' })).toBe(
+      EXACT_TITLE + PREFIX_TITLE,
+    );
     expect(scoreCandidate(['ns', 'zzz'], { title: 'Zebra', aliases: 'ns' })).toBeUndefined();
-    expect(scoreCandidate(['ns', 'sp'], { title: 'Zebra', aliases: 'ns sp' })).toBe(EXACT_TITLE + EXACT_TITLE);
+    expect(scoreCandidate(['ns', 'sp'], { title: 'Zebra', aliases: 'ns sp' })).toBe(
+      EXACT_TITLE + EXACT_TITLE,
+    );
   });
 
   it('leaves a keyword exactly as the mock weighs it: 3, never a name', () => {
@@ -208,7 +277,9 @@ describe('scoreCandidate: aliases', () => {
   });
 
   it('scores a candidate with no aliases as it did', () => {
-    expect(scoreCandidate(['cart'], { title: 'cart-api', context: 'x', keywords: 'y' })).toBe(88 * 6);
+    expect(scoreCandidate(['cart'], { title: 'cart-api', context: 'x', keywords: 'y' })).toBe(
+      88 * 6,
+    );
     expect(scoreCandidate(['cart'], { title: 'cart-api', aliases: undefined })).toBe(88 * 6);
   });
 });

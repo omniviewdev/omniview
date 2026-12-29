@@ -5,29 +5,69 @@ import type { CanvasEdge, GraphFlowDirection } from './types';
 
 const RANK_SPACING = 160;
 const HALF_BOX = 20;
-const edge = (id: string, from: string, to: string, role: CanvasEdge['role'] = 'flow'): CanvasEdge => ({ id, from, to, role, state: 'present' });
+const edge = (
+  id: string,
+  from: string,
+  to: string,
+  role: CanvasEdge['role'] = 'flow',
+): CanvasEdge => ({ id, from, to, role, state: 'present' });
 
-function placed(id: string, rank: number, cross: number, direction: GraphFlowDirection): PlacedNode {
+function placed(
+  id: string,
+  rank: number,
+  cross: number,
+  direction: GraphFlowDirection,
+): PlacedNode {
   const main = rank * RANK_SPACING;
   const [x, y] = direction === 'right' ? [main, cross] : [cross, main];
   return {
-    id, x, y, radius: 15, centre: false, ring: 1, side: 'below', labelled: true, label: id, sublabel: undefined, hidden: 0,
+    id,
+    x,
+    y,
+    radius: 15,
+    centre: false,
+    ring: 1,
+    side: 'below',
+    labelled: true,
+    label: id,
+    sublabel: undefined,
+    hidden: 0,
     box: { x0: x - HALF_BOX, y0: y - HALF_BOX, x1: x + HALF_BOX, y1: y + HALF_BOX },
   };
 }
 
 function fixture(direction: GraphFlowDirection): RoutingInput {
-  const sites = [['a0', 0, 0], ['a1', 1, 80], ['b0', 0, 180], ['b1', 1, 240], ['c1', 1, 400], ['c2', 2, 480], ['hub', 0, 130]] as const;
+  const sites = [
+    ['a0', 0, 0],
+    ['a1', 1, 80],
+    ['b0', 0, 180],
+    ['b1', 1, 240],
+    ['c1', 1, 400],
+    ['c2', 2, 480],
+    ['hub', 0, 130],
+  ] as const;
   return {
-    edges: [edge('moving', 'a0', 'a1'), edge('rail-peer', 'b0', 'b1'), edge('untouched', 'c1', 'c2')],
+    edges: [
+      edge('moving', 'a0', 'a1'),
+      edge('rail-peer', 'b0', 'b1'),
+      edge('untouched', 'c1', 'c2'),
+    ],
     byId: new Map(sites.map(([id, rank, cross]) => [id, placed(id, rank, cross, direction)])),
     options: { direction, groups: [] },
     flow: {
       rank: new Map(sites.map(([id, rank]) => [id, rank])),
-      parent: new Map([['a1', 'a0'], ['b1', 'b0'], ['c2', 'c1']]),
+      parent: new Map([
+        ['a1', 'a0'],
+        ['b1', 'b0'],
+        ['c2', 'c1'],
+      ]),
       reversed: new Set(),
       conflicts: [],
-      bands: [0, 1, 2].map((rank) => ({ rank, start: rank * RANK_SPACING - HALF_BOX, end: rank * RANK_SPACING + HALF_BOX })),
+      bands: [0, 1, 2].map((rank) => ({
+        rank,
+        start: rank * RANK_SPACING - HALF_BOX,
+        end: rank * RANK_SPACING + HALF_BOX,
+      })),
       corridors: new Map(),
     },
   };
@@ -94,7 +134,11 @@ describe.each(['right', 'down'] as const)('partial flow routing, direction %s', 
     const { flow } = input;
     const seed = {
       ...input,
-      edges: [edge('curve-a', 'hub', 'a1', 'reference'), edge('curve-b', 'hub', 'b1', 'reference'), edge('untouched', 'c1', 'c2')],
+      edges: [
+        edge('curve-a', 'hub', 'a1', 'reference'),
+        edge('curve-b', 'hub', 'b1', 'reference'),
+        edge('untouched', 'c1', 'c2'),
+      ],
       flow: { ...flow, parent: new Map([['c2', 'c1']]) },
     };
     const before = routeFlow(seed);
@@ -102,7 +146,9 @@ describe.each(['right', 'down'] as const)('partial flow routing, direction %s', 
     const next = { ...seed, byId: new Map(input.byId).set(moved.id, moved) };
     const after = routeFlow(next, before, new Set([moved.id]));
     expectMatchesFull(after, next);
-    expect(routeOf(after, 'curve-b').path.points.at(0)).not.toEqual(routeOf(before, 'curve-b').path.points.at(0));
+    expect(routeOf(after, 'curve-b').path.points.at(0)).not.toEqual(
+      routeOf(before, 'curve-b').path.points.at(0),
+    );
     expect(routeOf(after, 'untouched')).toBe(routeOf(before, 'untouched'));
   });
 
@@ -113,7 +159,11 @@ describe.each(['right', 'down'] as const)('partial flow routing, direction %s', 
       ...input,
       edges: [edge('curve', 'a0', ends.id, 'reference'), edge('untouched', 'c1', 'c2')],
       byId: new Map(input.byId).set(ends.id, ends),
-      flow: { ...input.flow, rank: new Map(input.flow.rank).set(ends.id, 2), parent: new Map([['c2', 'c1']]) },
+      flow: {
+        ...input.flow,
+        rank: new Map(input.flow.rank).set(ends.id, 2),
+        parent: new Map([['c2', 'c1']]),
+      },
     };
     const blocker = placed('blocker', 1, 0, direction);
     const blocked = {

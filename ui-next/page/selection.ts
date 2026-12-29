@@ -13,14 +13,23 @@ export type ListSelectionBatch<TRow> = {
   readonly witnessFor: (rowKey: string) => unknown;
   readonly capturedFor: (rowKey: string) => string | undefined;
   /** Forget only accepted keys whose selected identity still agrees with this batch. */
-  readonly clear: (acceptedRowKeys: ReadonlySet<string>, rowWitness?: string, options?: { readonly sameIntent: true }) => void;
+  readonly clear: (
+    acceptedRowKeys: ReadonlySet<string>,
+    rowWitness?: string,
+    options?: { readonly sameIntent: true },
+  ) => void;
 };
 
-export type ListSelectionAction<TRow> = Pick<ButtonProps, 'icon' | 'tone' | 'busy' | 'disabledReason'> & {
+export type ListSelectionAction<TRow> = Pick<
+  ButtonProps,
+  'icon' | 'tone' | 'busy' | 'disabledReason'
+> & {
   readonly id: string;
   readonly label: string;
   readonly limit?: { readonly max: number; readonly reason: string } | undefined;
-  readonly blocked?: { readonly includes: (identity: unknown, rowKey: string) => boolean; readonly reason: string } | undefined;
+  readonly blocked?:
+    | { readonly includes: (identity: unknown, rowKey: string) => boolean; readonly reason: string }
+    | undefined;
   /** Why the selected rows cannot take it, asked of all of them together; nothing where they can. Asked as the list draws and each time the selection's `subscribe` says, only while nothing else dims it. */
   readonly refuses?: ((rows: Iterable<TRow>) => string | undefined) | undefined;
   readonly onSelect: (batch: ListSelectionBatch<TRow>) => void;
@@ -31,7 +40,11 @@ export type ListSelectionAction<TRow> = Pick<ButtonProps, 'icon' | 'tone' | 'bus
  * are checked. `ready`: the rows may be acted on (they are the list's, whole and not being read again); a selection of rows that may not be acted on is still counted, and the host names none of them. `rows` is valid for the call it is given in, and the host takes
  * what it needs from it there.
  */
-export type SelectedRows<TRow> = { readonly count: number; readonly ready: boolean; readonly rows: Iterable<TRow> };
+export type SelectedRows<TRow> = {
+  readonly count: number;
+  readonly ready: boolean;
+  readonly rows: Iterable<TRow>;
+};
 
 /** Internal host adapter. Action targets and row menu items are never part of selection state. */
 export type ListSelectionOptions<TRow> = {
@@ -47,7 +60,9 @@ export type ListSelectionOptions<TRow> = {
   /** Bounded compatibility evidence for one action. Read only when the person explicitly selects rows. */
   readonly capture?: SelectionCapture<TRow> | undefined;
   readonly subscribe?: ((listener: () => void) => () => void) | undefined;
-  readonly rowItems?: ((row: TRow, batch: ListSelectionBatch<TRow>) => readonly MenuItem[]) | undefined;
+  readonly rowItems?:
+    | ((row: TRow, batch: ListSelectionBatch<TRow>) => readonly MenuItem[])
+    | undefined;
   /** What `rowItems` draws, as text that changes only when what it draws does. A row menu that is open when it changes is dismissed: it would show the old drawing over the new. */
   readonly rowItemsRevision?: string | undefined;
   /** The items of `rowItems` a person can add to the rows as buttons. */
@@ -139,7 +154,10 @@ export type ListSelectionState<TRow> = {
   /** Some rows of the list, all checked or all not. */
   readonly set: (rows: readonly TRow[], checked: boolean) => void;
   readonly toggleAll: () => void;
-  readonly hasBlocked: (actionId: string, includes: (identity: unknown, rowKey: string) => boolean) => boolean;
+  readonly hasBlocked: (
+    actionId: string,
+    includes: (identity: unknown, rowKey: string) => boolean,
+  ) => boolean;
   /** The checked rows of the list, in the list's order, read lazily: a new function when the selection or the rows change. */
   readonly checkedRows: () => Generator<TRow, void, undefined>;
   readonly batch: () => ListSelectionBatch<TRow> | undefined;
@@ -160,25 +178,53 @@ function keyOf<TRow>({ getSelectionKey, getRowKey }: LiveRows<TRow>) {
 const twin = (name: string, rowKey: string) => `${name}\u0000${rowKey}`;
 
 /** What a row's pin is held by among `pins`, whose row keys are those of the rows as they are. */
-function pinKey<TRow>(row: TRow, live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow>> | undefined): string {
+function pinKey<TRow>(
+  row: TRow,
+  live: LiveRows<TRow>,
+  pins: ReadonlyMap<string, Pin<TRow>> | undefined,
+): string {
   const name = keyOf(live)(row);
   const rowKey = live.getRowKey(row);
   const held = pins?.get(name);
-  return pins?.has(twin(name, rowKey)) === true || (held?.state === 'matched' && held.rowKey !== rowKey) ? twin(name, rowKey) : name;
+  return pins?.has(twin(name, rowKey)) === true ||
+    (held?.state === 'matched' && held.rowKey !== rowKey)
+    ? twin(name, rowKey)
+    : name;
 }
 
-function pinRow<TRow>(row: TRow, live: LiveRows<TRow>, index = -1, capture?: SelectionCapture<TRow>): Pin<TRow> {
+function pinRow<TRow>(
+  row: TRow,
+  live: LiveRows<TRow>,
+  index = -1,
+  capture?: SelectionCapture<TRow>,
+): Pin<TRow> {
   const identity = live.getRowIdentity?.(row);
   const captured = capture?.required(identity) === true ? capture.witness(row) : undefined;
-  return { rowKey: live.getRowKey(row), row: index === -1 ? row : undefined, identity, captured, index, state: 'matched', seen: live.view, read: live.read };
+  return {
+    rowKey: live.getRowKey(row),
+    row: index === -1 ? row : undefined,
+    identity,
+    captured,
+    index,
+    state: 'matched',
+    seen: live.view,
+    read: live.read,
+  };
 }
 
-function matchesWitness<TRow>(pin: Pin<TRow>, row: TRow, getRowIdentity: LiveRows<TRow>['getRowIdentity']) {
+function matchesWitness<TRow>(
+  pin: Pin<TRow>,
+  row: TRow,
+  getRowIdentity: LiveRows<TRow>['getRowIdentity'],
+) {
   return Object.is(pin.identity, getRowIdentity?.(row));
 }
 
 /** The pins among `pins` that no row of the whole reading is. */
-function lackedBy<TRow>(live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow>>): ReadonlySet<string> {
+function lackedBy<TRow>(
+  live: LiveRows<TRow>,
+  pins: ReadonlyMap<string, Pin<TRow>>,
+): ReadonlySet<string> {
   const left = new Set(pins.keys());
   const nameOf = keyOf(live);
   for (let at = 0; left.size !== 0 && at < live.all.length; at++) {
@@ -204,7 +250,13 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
     return key === name || key === twin(name, getRowKey(row));
   };
 
-  if (!verify && saved.rowsKey === rowsKey && saved.settled === settled && saved.view === view && saved.identify === getRowIdentity) {
+  if (
+    !verify &&
+    saved.rowsKey === rowsKey &&
+    saved.settled === settled &&
+    saved.view === view &&
+    saved.identify === getRowIdentity
+  ) {
     return saved;
   }
 
@@ -215,12 +267,33 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
 
   let next: Map<string, Pin<TRow>> | undefined;
   let matched = saved.matched;
-  function put(key: string, pin: Pin<TRow>, state: PinState, index: number, identity = pin.identity) {
+  function put(
+    key: string,
+    pin: Pin<TRow>,
+    state: PinState,
+    index: number,
+    identity = pin.identity,
+  ) {
     const seen = state === 'matched' ? view : pin.seen;
     const read = state === 'matched' ? live.read : pin.read;
     const rowKey = index === -1 ? pin.rowKey : getRowKey(rows[index]);
-    if (state !== pin.state || index !== pin.index || seen !== pin.seen || rowKey !== pin.rowKey || !Object.is(identity, pin.identity)) {
-      (next ??= new Map(saved.pins)).set(key, { ...pin, rowKey, identity, row: state === 'missing' ? pin.row : undefined, state, index, seen, read });
+    if (
+      state !== pin.state ||
+      index !== pin.index ||
+      seen !== pin.seen ||
+      rowKey !== pin.rowKey ||
+      !Object.is(identity, pin.identity)
+    ) {
+      (next ??= new Map(saved.pins)).set(key, {
+        ...pin,
+        rowKey,
+        identity,
+        row: state === 'missing' ? pin.row : undefined,
+        state,
+        index,
+        seen,
+        read,
+      });
       matched += Number(state === 'matched') - Number(pin.state === 'matched');
     }
   }
@@ -233,7 +306,12 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
   function found(key: string, pin: Pin<TRow>, index: number, previous: TRow | undefined) {
     const row = rows[index];
     // A row that did not change is the object it was, and its identity need not be read again once it is said in words.
-    if (!verify && row === previous && pin.state === 'matched' && typeof pin.identity === 'string') {
+    if (
+      !verify &&
+      row === previous &&
+      pin.state === 'matched' &&
+      typeof pin.identity === 'string'
+    ) {
       put(key, pin, 'matched', index);
       return;
     }
@@ -303,22 +381,47 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
     }
   }
 
-  return next === undefined ? saved : { ...saved, rowsKey, settled, view, identify: getRowIdentity, pins: next, matched };
+  return next === undefined
+    ? saved
+    : { ...saved, rowsKey, settled, view, identify: getRowIdentity, pins: next, matched };
 }
 
-function snapshot<TRow>(live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow>>, matched = pins.size): Snapshot<TRow> {
-  return { owner: live.owner, view: live.view, identify: live.getRowIdentity, rowsKey: live.rowsKey, intent: Symbol(), settled: live.settled, pins, matched };
+function snapshot<TRow>(
+  live: LiveRows<TRow>,
+  pins: ReadonlyMap<string, Pin<TRow>>,
+  matched = pins.size,
+): Snapshot<TRow> {
+  return {
+    owner: live.owner,
+    view: live.view,
+    identify: live.getRowIdentity,
+    rowsKey: live.rowsKey,
+    intent: Symbol(),
+    settled: live.settled,
+    pins,
+    matched,
+  };
 }
 
 function rowsFor<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, keys: readonly string[]) {
-  return keys.map(key => live.rows[saved.pins.get(key)!.index]);
+  return keys.map((key) => live.rows[saved.pins.get(key)!.index]);
 }
 
 /** A stored retry retains only keys, a scope and an intent, not the old rows or their pins. */
-function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>, scope: unknown, intent: symbol, keys: readonly string[]) {
+function bulkRetry<TRow>(
+  latest: RefObject<CommittedSelection<TRow> | undefined>,
+  scope: unknown,
+  intent: symbol,
+  keys: readonly string[],
+) {
   return () => {
     const committed = latest.current;
-    if (committed?.selection?.intent !== intent || committed.live.scope !== scope || !committed.live.ready || committed.verifyFilter?.() === false) {
+    if (
+      committed?.selection?.intent !== intent ||
+      committed.live.scope !== scope ||
+      !committed.live.ready ||
+      committed.verifyFilter?.() === false
+    ) {
       return undefined;
     }
 
@@ -332,11 +435,19 @@ function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>
  * A selection lasts as long as its rows: a sort, a search, a filter, a reading again and a reload leave it, and rows that are not shown stay counted and keep every command off. A row that is gone leaves it, and another
  * object of the same name is not selected. It ends with its owner. The header replaces the selection with exactly the present match set, or clears it when checked.
  */
-export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyFilter?: () => boolean, owner?: string | null): ListSelectionState<TRow> {
+export function useListSelection<TRow>(
+  live: LiveRows<TRow> | undefined,
+  verifyFilter?: () => boolean,
+  owner?: string | null,
+): ListSelectionState<TRow> {
   const [saved, setSaved] = useState<Snapshot<TRow>>();
   const aligned = useMemo(() => {
     // `null`: the person may no longer read these rows, so they are no one's.
-    if (saved === undefined || owner === null || (owner !== undefined && saved.owner !== undefined && saved.owner !== owner)) {
+    if (
+      saved === undefined ||
+      owner === null ||
+      (owner !== undefined && saved.owner !== undefined && saved.owner !== owner)
+    ) {
       return undefined;
     }
 
@@ -412,54 +523,57 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
 
     return undefined;
   }, [aligned, capture]);
-  const checkedRows = useCallback(function* (): Generator<TRow, void, undefined> {
-    if (aligned === undefined || live === undefined || aligned.matched === 0) {
-      return;
-    }
+  const checkedRows = useCallback(
+    function* (): Generator<TRow, void, undefined> {
+      if (aligned === undefined || live === undefined || aligned.matched === 0) {
+        return;
+      }
 
-    const { rows, getRowKey } = live;
-    if (aligned.matched > SPARSE_SELECTION) {
-      // Most of a list that is long is checked, or the reader stops soon: walk from the top, as far as the last checked row.
-      let left = aligned.matched;
-      for (let at = 0; left > 0 && at < rows.length; at++) {
-        if (checked.has(getRowKey(rows[at]))) {
-          left--;
-          yield rows[at];
+      const { rows, getRowKey } = live;
+      if (aligned.matched > SPARSE_SELECTION) {
+        // Most of a list that is long is checked, or the reader stops soon: walk from the top, as far as the last checked row.
+        let left = aligned.matched;
+        for (let at = 0; left > 0 && at < rows.length; at++) {
+          if (checked.has(getRowKey(rows[at]))) {
+            left--;
+            yield rows[at];
+          }
         }
+
+        return;
       }
 
-      return;
-    }
+      // A few rows are checked: each is where the selection last saw it, which a key read confirms. A row it has not placed yet (it was just checked) is found by the object, which reads no key; one that is not where it was is looked for by its key, once for all.
+      const places: number[] = [];
+      let lost: Set<string> | undefined;
+      for (const pin of aligned.pins.values()) {
+        if (pin.state !== 'matched') {
+          continue;
+        }
 
-    // A few rows are checked: each is where the selection last saw it, which a key read confirms. A row it has not placed yet (it was just checked) is found by the object, which reads no key; one that is not where it was is looked for by its key, once for all.
-    const places: number[] = [];
-    let lost: Set<string> | undefined;
-    for (const pin of aligned.pins.values()) {
-      if (pin.state !== 'matched') {
-        continue;
-      }
-
-      const at = pin.index === -1 && pin.row !== undefined ? rows.indexOf(pin.row) : pin.index;
-      if (at >= 0 && at < rows.length && getRowKey(rows[at]) === pin.rowKey) {
-        places.push(at);
-      } else {
-        (lost ??= new Set()).add(pin.rowKey);
-      }
-    }
-
-    if (lost !== undefined) {
-      for (let at = 0; lost.size > 0 && at < rows.length; at++) {
-        if (lost.delete(getRowKey(rows[at]))) {
+        const at = pin.index === -1 && pin.row !== undefined ? rows.indexOf(pin.row) : pin.index;
+        if (at >= 0 && at < rows.length && getRowKey(rows[at]) === pin.rowKey) {
           places.push(at);
+        } else {
+          (lost ??= new Set()).add(pin.rowKey);
         }
       }
-    }
 
-    places.sort((a, b) => a - b);
-    for (const at of places) {
-      yield rows[at];
-    }
-  }, [aligned, checked, live]);
+      if (lost !== undefined) {
+        for (let at = 0; lost.size > 0 && at < rows.length; at++) {
+          if (lost.delete(getRowKey(rows[at]))) {
+            places.push(at);
+          }
+        }
+      }
+
+      places.sort((a, b) => a - b);
+      for (const at of places) {
+        yield rows[at];
+      }
+    },
+    [aligned, checked, live],
+  );
   const allState = checked.size === 0 ? false : checked.size === live?.rows.length ? true : 'mixed';
   const hasAll = live !== undefined && live.rows.length !== 0;
   const clear = () => {
@@ -474,9 +588,12 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     const key = pinKey(row, live, aligned?.pins);
     const prior = aligned?.pins.get(key);
     const selecting = prior?.state !== 'matched';
-    const observe = capture !== undefined && count + Number(prior === undefined) <= capture.max ? capture : undefined;
+    const observe =
+      capture !== undefined && count + Number(prior === undefined) <= capture.max
+        ? capture
+        : undefined;
     const picked = selecting ? pinRow(row, live, -1, observe) : undefined;
-    setSaved(before => {
+    setSaved((before) => {
       const selected = before?.pins.get(key)?.state === 'matched';
       if (selecting === selected) {
         return before;
@@ -504,7 +621,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
 
     // Walked in the list's order, so each pin knows its place.
     const wanted = new Set(rows);
-    setSaved(before => {
+    setSaved((before) => {
       const pins = new Map(before?.pins);
       let matched = before?.matched ?? 0;
       // A row that is held and taken again is one row.
@@ -513,7 +630,8 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
         fresh += Number(checked && pins.get(pinKey(row, live, pins))?.state !== 'matched');
       }
 
-      const observe = capture !== undefined && pins.size + fresh <= capture.max ? capture : undefined;
+      const observe =
+        capture !== undefined && pins.size + fresh <= capture.max ? capture : undefined;
       live.rows.forEach((row, index) => {
         if (!wanted.has(row)) {
           return;
@@ -552,11 +670,14 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     setSaved(snapshot(live, pins));
   }
 
-  function hasBlocked(actionId: string, includes: NonNullable<ListSelectionAction<TRow>['blocked']>['includes']) {
+  function hasBlocked(
+    actionId: string,
+    includes: NonNullable<ListSelectionAction<TRow>['blocked']>['includes'],
+  ) {
     if (aligned !== undefined) {
       const useCaptured = capture?.action === actionId;
       for (const pin of aligned.pins.values()) {
-        if (includes(useCaptured ? pin.captured ?? pin.identity : pin.identity, pin.rowKey)) {
+        if (includes(useCaptured ? (pin.captured ?? pin.identity) : pin.identity, pin.rowKey)) {
           return true;
         }
       }
@@ -565,9 +686,14 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     return false;
   }
 
-  function makeBatch(activated: Snapshot<TRow>, rows: readonly TRow[], keys: readonly string[], current: ListSelectionBatch<TRow>['current']): ListSelectionBatch<TRow> {
+  function makeBatch(
+    activated: Snapshot<TRow>,
+    rows: readonly TRow[],
+    keys: readonly string[],
+    current: ListSelectionBatch<TRow>['current'],
+  ): ListSelectionBatch<TRow> {
     // The batch speaks of the table's row keys; the selection holds what names the object.
-    const rowKeys = keys.map(key => activated.pins.get(key)!.rowKey);
+    const rowKeys = keys.map((key) => activated.pins.get(key)!.rowKey);
     const names = new Map(rowKeys.map((rowKey, at) => [rowKey, keys[at]]));
     const pinned = (rowKey: string) => activated.pins.get(names.get(rowKey) ?? '');
     return {
@@ -575,17 +701,21 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       rowKeys,
       current,
       watch(notify) {
-        const listeners = watchers.current ??= new Set();
+        const listeners = (watchers.current ??= new Set());
         listeners.add(notify);
         return () => {
-          listeners.delete(notify); 
+          listeners.delete(notify);
         };
       },
-      witnessFor: rowKey => pinned(rowKey)?.identity,
-      capturedFor: rowKey => pinned(rowKey)?.captured,
+      witnessFor: (rowKey) => pinned(rowKey)?.identity,
+      capturedFor: (rowKey) => pinned(rowKey)?.captured,
       clear: (accepted, rowWitness, options) => {
-        setSaved(before => {
-          if (before === undefined || before.owner !== activated.owner || (options?.sameIntent && before.intent !== activated.intent)) {
+        setSaved((before) => {
+          if (
+            before === undefined ||
+            before.owner !== activated.owner ||
+            (options?.sameIntent && before.intent !== activated.intent)
+          ) {
             return before;
           }
 
@@ -595,13 +725,22 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
             const key = names.get(rowKey) ?? '';
             const target = activated.pins.get(key);
             const pin = before.pins.get(key);
-            if (target !== undefined && pin !== undefined && Object.is(target.identity, pin.identity) && (rowWitness ?? target.captured) === pin.captured) {
+            if (
+              target !== undefined &&
+              pin !== undefined &&
+              Object.is(target.identity, pin.identity) &&
+              (rowWitness ?? target.captured) === pin.captured
+            ) {
               (next ??= new Map(before.pins)).delete(key);
               matched -= Number(pin.state === 'matched');
             }
           }
 
-          return next === undefined ? before : next.size === 0 ? undefined : { ...before, intent: Symbol(), pins: next, matched };
+          return next === undefined
+            ? before
+            : next.size === 0
+              ? undefined
+              : { ...before, intent: Symbol(), pins: next, matched };
         });
       },
     };
@@ -609,7 +748,12 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
 
   function batch(): ListSelectionBatch<TRow> | undefined {
     const committed = latest.current;
-    if (aligned === undefined || committed?.selection !== aligned || !committed.live.ready || committed.verifyFilter?.() === false) {
+    if (
+      aligned === undefined ||
+      committed?.selection !== aligned ||
+      !committed.live.ready ||
+      committed.verifyFilter?.() === false
+    ) {
       return undefined;
     }
 
@@ -618,7 +762,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     const verified = align(aligned, live, true);
     // A row that only this check finds gone was still counted for the person: nothing is done on what they did not see.
     if (verified.matched !== verified.pins.size || verified.pins.size !== aligned.pins.size) {
-      setSaved(before => before === aligned ? verified : before);
+      setSaved((before) => (before === aligned ? verified : before));
       return undefined;
     }
 
@@ -635,7 +779,12 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       keys.sort((a, b) => verified.pins.get(a)!.index - verified.pins.get(b)!.index);
     }
 
-    return makeBatch(verified, rowsFor(verified, live, keys), keys, bulkRetry(latest, live.scope, verified.intent, keys));
+    return makeBatch(
+      verified,
+      rowsFor(verified, live, keys),
+      keys,
+      bulkRetry(latest, live.scope, verified.intent, keys),
+    );
   }
 
   function rowBatch(row: TRow): ListSelectionBatch<TRow> {
@@ -649,7 +798,12 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     return makeBatch(activated, rows, keys, () => {
       const committed = latest.current;
       const current = committed?.live;
-      if (current === undefined || !current.ready || current.scope !== live.scope || committed?.verifyFilter?.() === false) {
+      if (
+        current === undefined ||
+        !current.ready ||
+        current.scope !== live.scope ||
+        committed?.verifyFilter?.() === false
+      ) {
         return undefined;
       }
 
@@ -662,5 +816,20 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     });
   }
 
-  return { checked, count, hidden, unavailable: checked.size !== count, captureReason, all: hasAll ? allState : undefined, clear, toggle, set, toggleAll, hasBlocked, checkedRows, batch, rowBatch };
+  return {
+    checked,
+    count,
+    hidden,
+    unavailable: checked.size !== count,
+    captureReason,
+    all: hasAll ? allState : undefined,
+    clear,
+    toggle,
+    set,
+    toggleAll,
+    hasBlocked,
+    checkedRows,
+    batch,
+    rowBatch,
+  };
 }

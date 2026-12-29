@@ -28,7 +28,11 @@ afterEach(() => {
   teardown();
 });
 
-function Draft({ children }: { readonly children: (value: string, set: (value: string) => void) => ReactNode }) {
+function Draft({
+  children,
+}: {
+  readonly children: (value: string, set: (value: string) => void) => ReactNode;
+}) {
   const [value, set] = useState('');
   return <>{children(value, set)}</>;
 }
@@ -75,7 +79,11 @@ const SURFACES: readonly Surface[] = [
   {
     name: 'a kit text input',
     focus: () => {
-      render(<Draft>{(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}</Draft>);
+      render(
+        <Draft>
+          {(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}
+        </Draft>,
+      );
       const input = screen.getByRole('textbox', { name: 'Name' });
       input.focus();
       return input;
@@ -85,7 +93,11 @@ const SURFACES: readonly Surface[] = [
   {
     name: 'a kit text area',
     focus: () => {
-      render(<Draft>{(value, set) => <TextArea label="Notes" value={value} onValueChange={set} />}</Draft>);
+      render(
+        <Draft>
+          {(value, set) => <TextArea label="Notes" value={value} onValueChange={set} />}
+        </Draft>,
+      );
       const area = screen.getByRole('textbox', { name: 'Notes' });
       area.focus();
       return area;
@@ -97,7 +109,9 @@ const SURFACES: readonly Surface[] = [
     focus: () => {
       render(
         <dialog open>
-          <Draft>{(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}</Draft>
+          <Draft>
+            {(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}
+          </Draft>
         </dialog>,
       );
       const input = screen.getByRole('textbox', { name: 'Name' });
@@ -111,7 +125,9 @@ const SURFACES: readonly Surface[] = [
     focus: () => {
       render(
         <dialog open data-settings-part="sheet">
-          <Draft>{(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}</Draft>
+          <Draft>
+            {(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}
+          </Draft>
         </dialog>,
       );
       const input = screen.getByRole('textbox', { name: 'Name' });
@@ -125,7 +141,9 @@ const SURFACES: readonly Surface[] = [
     focus: () => {
       render(
         <div popover="manual" role="dialog" aria-label="Filter">
-          <Draft>{(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}</Draft>
+          <Draft>
+            {(value, set) => <TextInput label="Name" value={value} onValueChange={set} />}
+          </Draft>
         </div>,
       );
       const popover = document.querySelector<HTMLElement>('[popover]');
@@ -213,11 +231,23 @@ describe('a chord with no modifier', () => {
 
   // The Settings window is a page of its own, not a sheet over the workspace: its Search field on the Keyboard page is a text entry too, and Close Settings is the command its keymap answers there.
   it('is typed in the Search field of the Settings window, which stays open, and closes it from a button', async () => {
-    const { bindings } = await memoryBindings({ host: memoryHost(customDocument({ kind: 'command', command: 'host.settings.close', chord: 'J' })), platform: 'other', nativeWindow: true });
+    const { bindings } = await memoryBindings({
+      host: memoryHost(
+        customDocument({ kind: 'command', command: 'host.settings.close', chord: 'J' }),
+      ),
+      platform: 'other',
+      nativeWindow: true,
+    });
     provideKeymapBindings(window, bindings);
-    const windows = fakeWindows({ requestId: 1, target: '/settings?category=keymap', visible: true });
+    const windows = fakeWindows({
+      requestId: 1,
+      target: '/settings?category=keymap',
+      visible: true,
+    });
     render(<SettingsWindow client={withKeymap(fakeHost().client)} windows={windows.client} />);
-    const search = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search shortcuts' });
+    const search = await screen.findByRole<HTMLInputElement>('searchbox', {
+      name: 'Search shortcuts',
+    });
     const user = userEvent.setup();
     await user.click(search);
     await user.keyboard('j');

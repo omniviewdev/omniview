@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { applyStop, focusRow, idOf, rowOf, rowsOf } from './centreDom';
 
 // The keyboard of the centre's list (ch16 S80, ch04 §5; the mock's `H.notification.list`, shell-notify.js, "one tab stop for the whole list"): the list is ONE stop. The current row's controls are in the tab order and no
@@ -57,7 +63,14 @@ export function useRows(list: RefObject<HTMLElement | null>, onRemove: (id: stri
       }
     },
     onKeyDown: (event) => {
-      if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (
+        event.defaultPrevented ||
+        event.nativeEvent.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
         return;
       }
 

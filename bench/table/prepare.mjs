@@ -16,7 +16,12 @@ import { podRowsFromList } from './corpus/podRows.mjs';
 const here = import.meta.dirname;
 export const CACHE = path.join(here, '.cache', 'corpus');
 // The same lookup as corpus/podRows.test.mjs: TABLE_CORPUS_DIR, else ${TMPDIR}/ui1a3-table, else /tmp/ui1a3-table.
-const sourceDir = process.env.TABLE_CORPUS_DIR ?? [path.join(os.tmpdir(), 'ui1a3-table'), '/tmp/ui1a3-table'].find((directory) => existsSync(path.join(directory, 'pods-5025.json'))) ?? '/tmp/ui1a3-table';
+const sourceDir =
+  process.env.TABLE_CORPUS_DIR ??
+  [path.join(os.tmpdir(), 'ui1a3-table'), '/tmp/ui1a3-table'].find((directory) =>
+    existsSync(path.join(directory, 'pods-5025.json')),
+  ) ??
+  '/tmp/ui1a3-table';
 const FILES = { 25: 'pods-fixture.json', 1025: 'pods-1025.json', 5025: 'pods-5025.json' };
 
 /** What a row set looks like, so a report can say what was measured. */
@@ -49,13 +54,19 @@ export function prepare() {
     }
 
     writeFileSync(path.join(CACHE, `rows-${count}.json`), JSON.stringify(rows));
-    meta.sources[file] = { sha256: createHash('sha256').update(text).digest('hex'), bytes: statSync(source).size };
+    meta.sources[file] = {
+      sha256: createHash('sha256').update(text).digest('hex'),
+      bytes: statSync(source).size,
+    };
     meta.sets[`rows-${count}`] = shape(rows);
   }
 
   const tail = longTailRows(5025);
   writeFileSync(path.join(CACHE, 'rows-tail-5025.json'), JSON.stringify(tail));
-  meta.sets['rows-tail-5025'] = { ...shape(tail), generator: 'bench/table/corpus/longTail.mjs seed 7' };
+  meta.sets['rows-tail-5025'] = {
+    ...shape(tail),
+    generator: 'bench/table/corpus/longTail.mjs seed 7',
+  };
   writeFileSync(path.join(CACHE, 'corpus.json'), `${JSON.stringify(meta, null, 2)}\n`);
   return meta;
 }

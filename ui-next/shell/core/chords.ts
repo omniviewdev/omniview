@@ -23,7 +23,12 @@ export type KeyEventLike = KeyLike & { readonly key?: string | undefined };
 
 /** Keyboard input that belongs to a composition or a handler that got it first. The router calls this once for every key: it is the only IME, `defaultPrevented` and AltGraph check of the window's chords. */
 export function ignoresChord(event: KeyLike): boolean {
-  return event.defaultPrevented === true || event.isComposing === true || event.keyCode === 229 || event.getModifierState?.('AltGraph') === true;
+  return (
+    event.defaultPrevented === true ||
+    event.isComposing === true ||
+    event.keyCode === 229 ||
+    event.getModifierState?.('AltGraph') === true
+  );
 }
 
 const MOD = 1;
@@ -34,14 +39,38 @@ const META = 16;
 const MODIFIER_NAMES: readonly string[] = ['Mod', 'Control', 'Alt', 'Shift', 'Meta'];
 
 const NAMED_KEYS = {
-  ArrowDown: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, Backspace: true, Delete: true, End: true, Enter: true, Escape: true,
-  Home: true, Insert: true, PageDown: true, PageUp: true, Plus: true, Space: true, Tab: true,
+  ArrowDown: true,
+  ArrowLeft: true,
+  ArrowRight: true,
+  ArrowUp: true,
+  Backspace: true,
+  Delete: true,
+  End: true,
+  Enter: true,
+  Escape: true,
+  Home: true,
+  Insert: true,
+  PageDown: true,
+  PageUp: true,
+  Plus: true,
+  Space: true,
+  Tab: true,
 };
 const SIMPLE_KEY = /^[A-Z0-9`=[\]\\;',./-]$/;
 const FUNCTION_KEY = /^F(?:[1-9]|1[0-9]|2[0-4])$/;
 const CODE_KEYS: Readonly<Record<string, string | undefined>> = {
-  Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
-  Backslash: '\\', Semicolon: ';', Quote: '\'', Comma: ',', Period: '.', Slash: '/', NumpadAdd: 'Plus',
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  NumpadAdd: 'Plus',
 };
 
 type ParsedChord = { readonly modifiers: number; readonly key: string };
@@ -73,7 +102,12 @@ export function parseChord(chord: string): ParsedChord | undefined {
   return { modifiers, key };
 }
 
-function spellChord(modifiers: number, key: string, names: readonly string[], separator: string): string {
+function spellChord(
+  modifiers: number,
+  key: string,
+  names: readonly string[],
+  separator: string,
+): string {
   let text = '';
   for (let i = 0; i < names.length; i += 1) {
     if ((modifiers & (1 << i)) !== 0) {
@@ -91,9 +125,10 @@ export function resolveChord(chord: string, platform: Platform): string | undefi
     return undefined;
   }
 
-  const modifiers = (parsed.modifiers & MOD) === 0
-    ? parsed.modifiers
-    : (parsed.modifiers & ~MOD) | (platform === 'mac' ? META : CONTROL);
+  const modifiers =
+    (parsed.modifiers & MOD) === 0
+      ? parsed.modifiers
+      : (parsed.modifiers & ~MOD) | (platform === 'mac' ? META : CONTROL);
   return spellChord(modifiers, parsed.key, MODIFIER_NAMES, '+');
 }
 
@@ -106,19 +141,34 @@ function keyNameOf(code: string, key: string | undefined): string | undefined {
   if (/^Key[A-Z]$/.test(code) || /^Digit[0-9]$/.test(code)) {
     name = code.slice(-1);
   } else {
-    name = Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] ?? code : code;
+    name = Object.hasOwn(CODE_KEYS, code) ? (CODE_KEYS[code] ?? code) : code;
     if ((code === '' || Object.hasOwn(UNKNOWN_CODES, code)) && key !== undefined) {
-      name = key === ' ' ? 'Space' : key === '+' ? 'Plus' : /^[a-z]$/.test(key) ? key.toUpperCase() : key;
+      name =
+        key === ' '
+          ? 'Space'
+          : key === '+'
+            ? 'Plus'
+            : /^[a-z]$/.test(key)
+              ? key.toUpperCase()
+              : key;
     }
   }
 
-  return SIMPLE_KEY.test(name) || FUNCTION_KEY.test(name) || Object.hasOwn(NAMED_KEYS, name) ? name : undefined;
+  return SIMPLE_KEY.test(name) || FUNCTION_KEY.test(name) || Object.hasOwn(NAMED_KEYS, name)
+    ? name
+    : undefined;
 }
 
 /** Read a physical key as SDK notation. The focused shortcut recorder can read a press it already prevented. */
 export function chordFromEvent(event: KeyEventLike, platform: Platform): string | undefined {
-  if (event.isComposing === true || event.keyCode === 229 || event.getModifierState?.('AltGraph') === true ||
-      event.key === 'Dead' || event.key === 'Process' || event.key === 'Unidentified') {
+  if (
+    event.isComposing === true ||
+    event.keyCode === 229 ||
+    event.getModifierState?.('AltGraph') === true ||
+    event.key === 'Dead' ||
+    event.key === 'Process' ||
+    event.key === 'Unidentified'
+  ) {
     return undefined;
   }
 
@@ -127,7 +177,11 @@ export function chordFromEvent(event: KeyEventLike, platform: Platform): string 
     return undefined;
   }
 
-  let modifiers = (event.ctrlKey ? CONTROL : 0) | (event.altKey ? ALT : 0) | (event.shiftKey ? SHIFT : 0) | (event.metaKey ? META : 0);
+  let modifiers =
+    (event.ctrlKey ? CONTROL : 0) |
+    (event.altKey ? ALT : 0) |
+    (event.shiftKey ? SHIFT : 0) |
+    (event.metaKey ? META : 0);
   const primary = platform === 'mac' ? META : CONTROL;
   if ((modifiers & (CONTROL | META)) === primary) {
     modifiers = (modifiers & ~primary) | MOD;
@@ -142,13 +196,24 @@ export function chordFromEvent(event: KeyEventLike, platform: Platform): string 
  * with no Latin letter on it (a Cyrillic layout) is its physical key.
  */
 export function physicalChord(event: KeyEventLike, character = false): string | undefined {
-  const letter = character && event.key !== undefined && /^[a-z]$/iu.test(event.key) ? event.key.toUpperCase() : undefined;
+  const letter =
+    character && event.key !== undefined && /^[a-z]$/iu.test(event.key)
+      ? event.key.toUpperCase()
+      : undefined;
   const key = letter ?? keyNameOf(event.code, event.key);
   if (key === undefined) {
     return undefined;
   }
 
-  return spellChord((event.ctrlKey ? CONTROL : 0) | (event.altKey ? ALT : 0) | (event.shiftKey ? SHIFT : 0) | (event.metaKey ? META : 0), key, MODIFIER_NAMES, '+');
+  return spellChord(
+    (event.ctrlKey ? CONTROL : 0) |
+      (event.altKey ? ALT : 0) |
+      (event.shiftKey ? SHIFT : 0) |
+      (event.metaKey ? META : 0),
+    key,
+    MODIFIER_NAMES,
+    '+',
+  );
 }
 
 // The chords the host keeps, in two lists. `host` is the list the SDK reserves against a plugin's suggestion (plugin-sdk/pkg/action/chord.go, `reservedHostChord`): the keys of the window's own
@@ -157,12 +222,51 @@ export function physicalChord(event: KeyEventLike, character = false): string | 
 // defaults are not reserved against them.
 
 const ACCESS_KEYS = {
-  ArrowDown: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, Backspace: true, Delete: true, End: true, Enter: true,
-  Home: true, Insert: true, PageDown: true, PageUp: true, Space: true, F1: true, F3: true, F5: true, F6: true, F7: true, F10: true, F11: true, F12: true,
+  ArrowDown: true,
+  ArrowLeft: true,
+  ArrowRight: true,
+  ArrowUp: true,
+  Backspace: true,
+  Delete: true,
+  End: true,
+  Enter: true,
+  Home: true,
+  Insert: true,
+  PageDown: true,
+  PageUp: true,
+  Space: true,
+  F1: true,
+  F3: true,
+  F5: true,
+  F6: true,
+  F7: true,
+  F10: true,
+  F11: true,
+  F12: true,
 };
 /** Editing and browser accelerators: select all, copy, find, address bar, new, print, save, new tab, paste, cut and undo. */
-const EDITING_KEYS = { A: true, C: true, F: true, L: true, N: true, P: true, S: true, T: true, V: true, X: true, Z: true };
-const MAC_PANE_KEYS = { ArrowDown: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, '[': true, ']': true, H: true };
+const EDITING_KEYS = {
+  A: true,
+  C: true,
+  F: true,
+  L: true,
+  N: true,
+  P: true,
+  S: true,
+  T: true,
+  V: true,
+  X: true,
+  Z: true,
+};
+const MAC_PANE_KEYS = {
+  ArrowDown: true,
+  ArrowLeft: true,
+  ArrowRight: true,
+  ArrowUp: true,
+  '[': true,
+  ']': true,
+  H: true,
+};
 
 /** The SDK's `reservedHostChord`, written for one platform's physical modifiers. */
 function hostPhysicalChord(modifiers: number, key: string): boolean {
@@ -178,9 +282,25 @@ function hostPhysicalChord(modifiers: number, key: string): boolean {
       }
 
       switch (key) {
-        case 'Tab': case 'W': case 'K': case 'J': case 'B': case ',': case 'R': case 'Plus': case '=': case '-':
+        case 'Tab':
+        case 'W':
+        case 'K':
+        case 'J':
+        case 'B':
+        case ',':
+        case 'R':
+        case 'Plus':
+        case '=':
+        case '-':
           return true;
-        case 'A': case 'C': case 'H': case 'M': case 'Q': case 'V': case 'X': case 'Z':
+        case 'A':
+        case 'C':
+        case 'H':
+        case 'M':
+        case 'Q':
+        case 'V':
+        case 'X':
+        case 'Z':
           return modifiers === META;
         default:
           return false;
@@ -189,18 +309,34 @@ function hostPhysicalChord(modifiers: number, key: string): boolean {
     case CONTROL | SHIFT:
     case META | SHIFT:
       switch (key) {
-        case 'E': case 'F': case 'T': case 'W': case '[': case ']':
+        case 'E':
+        case 'F':
+        case 'T':
+        case 'W':
+        case '[':
+        case ']':
           return true;
-        case 'Tab': case '`': case 'ArrowLeft': case 'ArrowRight':
+        case 'Tab':
+        case '`':
+        case 'ArrowLeft':
+        case 'ArrowRight':
           return (modifiers & CONTROL) !== 0;
-        case 'J': case 'Z':
+        case 'J':
+        case 'Z':
           return (modifiers & META) !== 0;
         default:
           return false;
       }
 
     case CONTROL | ALT:
-      return /^[1-9]$/.test(key) || key === 'ArrowLeft' || key === 'ArrowRight' || key === 'J' || key === 'W' || key === ',';
+      return (
+        /^[1-9]$/.test(key) ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        key === 'J' ||
+        key === 'W' ||
+        key === ','
+      );
     case CONTROL | ALT | SHIFT:
       return key === 'J' || key === 'T';
     case ALT | META:
@@ -227,17 +363,38 @@ function ownersPhysicalChord(modifiers: number, key: string, platform: Platform)
       return Object.hasOwn(ACCESS_KEYS, key);
     case CONTROL:
     case META:
-      return Object.hasOwn(EDITING_KEYS, key) || (modifiers === META ? key === 'H' || key === 'M' || key === 'Q' || (platform === 'mac' && (key === 'Space' || key === '`')) : key === 'Y');
+      return (
+        Object.hasOwn(EDITING_KEYS, key) ||
+        (modifiers === META
+          ? key === 'H' ||
+            key === 'M' ||
+            key === 'Q' ||
+            (platform === 'mac' && (key === 'Space' || key === '`'))
+          : key === 'Y')
+      );
     case CONTROL | SHIFT:
-      return key === '=' || key === 'Plus' || key === 'J' || key === 'ArrowLeft' || key === 'ArrowRight';
+      return (
+        key === '=' || key === 'Plus' || key === 'J' || key === 'ArrowLeft' || key === 'ArrowRight'
+      );
     case META | SHIFT:
-      return key === '=' || key === 'Plus' || key === 'Z' || (platform === 'mac' && (key === '3' || key === '4' || key === '5'));
+      return (
+        key === '=' ||
+        key === 'Plus' ||
+        key === 'Z' ||
+        (platform === 'mac' && (key === '3' || key === '4' || key === '5'))
+      );
     case CONTROL | META:
       return platform === 'mac' && (key === 'Q' || key === 'F');
     case CONTROL | ALT:
       return key === 'Delete';
     case ALT:
-      return key === 'F4' || key === 'F2' || key === 'ArrowLeft' || key === 'ArrowRight' || (platform === 'other' && key === 'Space');
+      return (
+        key === 'F4' ||
+        key === 'F2' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        (platform === 'other' && key === 'Space')
+      );
     case ALT | META:
       return key === 'H';
     case ALT | SHIFT | META:
@@ -248,7 +405,10 @@ function ownersPhysicalChord(modifiers: number, key: string, platform: Platform)
 }
 
 /** Whether a predicate over physical chords holds for a chord on either platform: a `Mod` chord is held to Control and to Command alike. */
-function onEitherPlatform(chord: string, reserved: (modifiers: number, key: string) => boolean): boolean {
+function onEitherPlatform(
+  chord: string,
+  reserved: (modifiers: number, key: string) => boolean,
+): boolean {
   const parsed = parseChord(chord);
   if (parsed === undefined) {
     return false;
@@ -273,15 +433,28 @@ export function isOwnersChord(chord: string, platform: Platform): boolean {
     return false;
   }
 
-  const modifiers = (parsed.modifiers & MOD) === 0 ? parsed.modifiers : (parsed.modifiers & ~MOD) | (platform === 'mac' ? META : CONTROL);
+  const modifiers =
+    (parsed.modifiers & MOD) === 0
+      ? parsed.modifiers
+      : (parsed.modifiers & ~MOD) | (platform === 'mac' ? META : CONTROL);
   return ownersPhysicalChord(modifiers, parsed.key, platform);
 }
 
 /** Mod bindings may not mask a reserved key on either platform. An action may take no chord of either list. */
 export const isReservedChord = (chord: string): boolean =>
-  onEitherPlatform(chord, (modifiers, key) => hostPhysicalChord(modifiers, key) || ownersPhysicalChord(modifiers, key, 'mac') || ownersPhysicalChord(modifiers, key, 'other'));
+  onEitherPlatform(
+    chord,
+    (modifiers, key) =>
+      hostPhysicalChord(modifiers, key) ||
+      ownersPhysicalChord(modifiers, key, 'mac') ||
+      ownersPhysicalChord(modifiers, key, 'other'),
+  );
 
 /** The platform a user agent string names: the one place the shell tells a Mac from the rest. */
-export function platformOf(scope: { readonly platform?: string | undefined; readonly userAgent?: string | undefined } | undefined): Platform {
+export function platformOf(
+  scope:
+    | { readonly platform?: string | undefined; readonly userAgent?: string | undefined }
+    | undefined,
+): Platform {
   return /mac/i.test(scope?.platform ?? scope?.userAgent ?? '') ? 'mac' : 'other';
 }

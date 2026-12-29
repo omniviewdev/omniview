@@ -24,7 +24,10 @@ type StatusStripProps = {
 };
 
 /** What the strip says of a log that is over: the mock's words. */
-const OVER: Partial<Record<LogFeedState, string>> = { ended: 'Stream ended', failed: 'Session failed' };
+const OVER: Partial<Record<LogFeedState, string>> = {
+  ended: 'Stream ended',
+  failed: 'Session failed',
+};
 
 /** How long a sentence about the sources has stayed before a screen reader is told of it, in ms. */
 const SETTLED_MS = 1000;
@@ -54,7 +57,17 @@ function useSettled(value: string | undefined, ms: number): string | undefined {
  * say when not all of them are read (`sourcesRead`) comes after the numbers, so that they do not move while sources come and go, and is told to a screen reader only once it has stayed so for a second. While none is read the strip says no rate and no Following: nothing is coming, and the view's Follow and Pause are what they were. Its numbers come from their own subscription, told at most four times a second and only when one changed, so a stream does not render it
  * once per frame.
  */
-export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote, sources, following, onResume, onJumpToLatest }: StatusStripProps) {
+export function StatusStrip({
+  model,
+  state,
+  paused: flagged,
+  hostNote,
+  wrapNote,
+  sources,
+  following,
+  onResume,
+  onJumpToLatest,
+}: StatusStripProps) {
   const stats = useSyncExternalStore(model.subscribeStats, model.getStats);
   const over = OVER[state];
   // A log that is over has no pause to lift (the view lifts it); any other is paused when the feed says so, in whatever state it is, and a paused log is a live one.
@@ -79,7 +92,12 @@ export function StatusStrip({ model, state, paused: flagged, hostNote, wrapNote,
         {statText({ ...stats, live: live && !quiet, paused, following })}
       </span>
       {unread === undefined ? null : (
-        <span className={styles.unread} data-ov-part="log-unread" data-ov-tip={unread} aria-hidden="true">
+        <span
+          className={styles.unread}
+          data-ov-part="log-unread"
+          data-ov-tip={unread}
+          aria-hidden="true"
+        >
           {unread}
         </span>
       )}

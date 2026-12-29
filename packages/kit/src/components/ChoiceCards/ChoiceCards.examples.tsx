@@ -1,4 +1,12 @@
-import { ChoiceCards, EmptyState, PluginIcon, SearchField, Stack, Text, type ChoiceCardGroup } from '@omniviewdev/kit';
+import {
+  ChoiceCards,
+  EmptyState,
+  PluginIcon,
+  SearchField,
+  Stack,
+  Text,
+  type ChoiceCardGroup,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './ChoiceCards.examples.module.css';
 
@@ -10,8 +18,19 @@ const KINDS: readonly ChoiceCardGroup[] = [
     meta: '2',
     visual: { icon: 'cloud', tone: 'orange' },
     options: [
-      { value: 'access-keys', title: 'Access keys', description: 'A long-lived key pair.', visual: { icon: 'cloud', tone: 'orange' } },
-      { value: 'temporary', title: 'Temporary credentials', description: 'A key pair with a session token. It expires, and is replaced when it does: for a role you assumed, or a sign-in that lasts a few hours.', visual: { icon: 'cloud', tone: 'orange' } },
+      {
+        value: 'access-keys',
+        title: 'Access keys',
+        description: 'A long-lived key pair.',
+        visual: { icon: 'cloud', tone: 'orange' },
+      },
+      {
+        value: 'temporary',
+        title: 'Temporary credentials',
+        description:
+          'A key pair with a session token. It expires, and is replaced when it does: for a role you assumed, or a sign-in that lasts a few hours.',
+        visual: { icon: 'cloud', tone: 'orange' },
+      },
     ],
   },
   {
@@ -20,8 +39,18 @@ const KINDS: readonly ChoiceCardGroup[] = [
     meta: '2',
     visual: { icon: 'database', tone: 'teal' },
     options: [
-      { value: 'database-login', title: 'Database login', description: 'A user name and password for a database server.', visual: { icon: 'database', tone: 'teal' } },
-      { value: 'connection-string', title: 'Connection string', description: 'One address that holds the user name, the password and the server.', visual: { icon: 'database', tone: 'teal' } },
+      {
+        value: 'database-login',
+        title: 'Database login',
+        description: 'A user name and password for a database server.',
+        visual: { icon: 'database', tone: 'teal' },
+      },
+      {
+        value: 'connection-string',
+        title: 'Connection string',
+        description: 'One address that holds the user name, the password and the server.',
+        visual: { icon: 'database', tone: 'teal' },
+      },
     ],
   },
   {
@@ -29,18 +58,38 @@ const KINDS: readonly ChoiceCardGroup[] = [
     title: 'Source control',
     meta: '1',
     visual: { icon: 'git-branch', tone: 'pink' },
-    options: [{ value: 'access-token', title: 'Personal access token', description: 'A token for a code host.', visual: { icon: 'git-branch', tone: 'pink' } }],
+    options: [
+      {
+        value: 'access-token',
+        title: 'Personal access token',
+        description: 'A token for a code host.',
+        visual: { icon: 'git-branch', tone: 'pink' },
+      },
+    ],
   },
 ];
 
-const titleOf = (value: string): string => KINDS.flatMap((group) => group.options).find((option) => option.value === value)?.title ?? 'none';
+const titleOf = (value: string): string =>
+  KINDS.flatMap((group) => group.options).find((option) => option.value === value)?.title ?? 'none';
 
-function Picked({ groups = KINDS, initial = '' }: { readonly groups?: readonly ChoiceCardGroup[]; readonly initial?: string }) {
+function Picked({
+  groups = KINDS,
+  initial = '',
+}: {
+  readonly groups?: readonly ChoiceCardGroup[];
+  readonly initial?: string;
+}) {
   const [value, setValue] = useState(initial);
   const [opened, setOpened] = useState('');
   return (
     <Stack gap={8}>
-      <ChoiceCards label="Kind of credential" groups={groups} value={value} onValueChange={setValue} onActivate={setOpened} />
+      <ChoiceCards
+        label="Kind of credential"
+        groups={groups}
+        value={value}
+        onValueChange={setValue}
+        onActivate={setOpened}
+      />
       <Text as="p" variant="caption" tone="muted">
         <span role="status">{`Chosen: ${titleOf(value)}. Opened: ${titleOf(opened)}.`}</span>
       </Text>
@@ -60,7 +109,11 @@ export const OneUnavailable = () => (
     initial="access-keys"
     groups={KINDS.map((group) => ({
       ...group,
-      options: group.options.map((option) => (option.value === 'connection-string' ? { ...option, disabledReason: 'No running plugin takes this.' } : option)),
+      options: group.options.map((option) =>
+        option.value === 'connection-string'
+          ? { ...option, disabledReason: 'No running plugin takes this.' }
+          : option,
+      ),
     }))}
   />
 );
@@ -74,8 +127,18 @@ export const CallerMark = () => (
         id: 'plugins',
         title: 'From plugins',
         options: [
-          { value: 'access-keys', title: 'Access keys', description: 'A key pair for the plugin.', lead: <PluginIcon fallback="plug" tone="blue" size={24} tint /> },
-          { value: 'database-login', title: 'Database login', description: 'A user name and password.', lead: <PluginIcon fallback="package" tone="green" size={24} tint /> },
+          {
+            value: 'access-keys',
+            title: 'Access keys',
+            description: 'A key pair for the plugin.',
+            lead: <PluginIcon fallback="plug" tone="blue" size={24} tint />,
+          },
+          {
+            value: 'database-login',
+            title: 'Database login',
+            description: 'A user name and password.',
+            lead: <PluginIcon fallback="package" tone="green" size={24} tint />,
+          },
         ],
       },
     ]}
@@ -89,17 +152,29 @@ export const Searchable = () => {
   const needle = query.trim().toLowerCase();
   const groups = KINDS.map((group) => ({
     ...group,
-    options: group.options.filter((option) => `${option.title} ${option.description ?? ''}`.toLowerCase().includes(needle)),
+    options: group.options.filter((option) =>
+      `${option.title} ${option.description ?? ''}`.toLowerCase().includes(needle),
+    ),
   }));
   return (
     <Stack gap={12}>
       <Stack direction="row">
-        <SearchField label="Search kinds" placeholder="Search kinds" value={query} onValueChange={setQuery} />
+        <SearchField
+          label="Search kinds"
+          placeholder="Search kinds"
+          value={query}
+          onValueChange={setQuery}
+        />
       </Stack>
       {groups.every((group) => group.options.length === 0) ? (
         <EmptyState compact icon="search-x" title="No kind matches" hint="Try another word." />
       ) : (
-        <ChoiceCards label="Kind of credential" groups={groups} value={value} onValueChange={setValue} />
+        <ChoiceCards
+          label="Kind of credential"
+          groups={groups}
+          value={value}
+          onValueChange={setValue}
+        />
       )}
     </Stack>
   );

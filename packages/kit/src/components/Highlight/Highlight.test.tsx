@@ -16,14 +16,20 @@ describe('createMatcher', () => {
     const m = matcher('shortcut');
     expect(m.test('Keyboard Shortcuts')).toBe(true);
     expect(m.test('Appearance')).toBe(false);
-    expect(m.ranges('Keyboard Shortcuts, shortcut')).toEqual([[9, 17], [20, 28]]);
+    expect(m.ranges('Keyboard Shortcuts, shortcut')).toEqual([
+      [9, 17],
+      [20, 28],
+    ]);
   });
 
   it('honours match case', () => {
     const m = matcher('Key', { caseSensitive: true });
     expect(m.test('Keymap')).toBe(true);
     expect(m.test('keymap')).toBe(false);
-    expect(m.ranges('Key key Key')).toEqual([[0, 3], [8, 11]]);
+    expect(m.ranges('Key key Key')).toEqual([
+      [0, 3],
+      [8, 11],
+    ]);
   });
 
   it('honours whole words: a word is a run of letters, digits and underscores', () => {
@@ -32,7 +38,10 @@ describe('createMatcher', () => {
     expect(m.test('Keymap')).toBe(false);
     expect(m.test('map_data')).toBe(false);
     expect(m.test('map-data')).toBe(true);
-    expect(m.ranges('map mapped (map)')).toEqual([[0, 3], [12, 15]]);
+    expect(m.ranges('map mapped (map)')).toEqual([
+      [0, 3],
+      [12, 15],
+    ]);
   });
 
   it('reads the query as a regular expression only when asked', () => {
@@ -65,7 +74,10 @@ describe('createMatcher', () => {
   });
 
   it('keeps ranges in UTF-16 offsets of the text as given', () => {
-    expect(matcher('é').ranges('café é')).toEqual([[3, 4], [5, 6]]);
+    expect(matcher('é').ranges('café é')).toEqual([
+      [3, 4],
+      [5, 6],
+    ]);
     expect(matcher('i').ranges('İi')).toEqual([[1, 2]]);
   });
 
@@ -93,7 +105,10 @@ describe('createMatcher', () => {
 describe('Highlight', () => {
   it('wraps each match in a mark and keeps the rest as text', () => {
     const { container } = render(<Highlight text="Keyboard Shortcuts" matcher={matcher('o')} />);
-    expect([...container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['o', 'o']);
+    expect([...container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual([
+      'o',
+      'o',
+    ]);
     expect(container.textContent).toBe('Keyboard Shortcuts');
   });
 

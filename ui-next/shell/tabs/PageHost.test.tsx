@@ -24,7 +24,10 @@ const log: string[] = [];
 const ticks: Record<string, number> = {};
 
 // The page host's stylesheet, as text: jsdom lays nothing out and paints nothing, so what it says of a page is asserted here and what the browser paints from it is the probes' (as the kit does, `pendingMotion.test.ts`).
-const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'PageHost.module.css'), 'utf8');
+const css = readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), 'PageHost.module.css'),
+  'utf8',
+);
 
 /** The declarations the stylesheet gives `selector`, from every rule that names it, the later winning. */
 function declared(selector: string): Readonly<Record<string, string>> {
@@ -72,12 +75,18 @@ function Page({ name }: { readonly name: string }) {
   );
 }
 
-function mount(pages: readonly string[], options: { readonly keepAlive?: KeepAlive; readonly layout?: 'document' | 'pane' } = {}) {
+function mount(
+  pages: readonly string[],
+  options: { readonly keepAlive?: KeepAlive; readonly layout?: 'document' | 'pane' } = {},
+) {
   const h = boot({ home: false, ...(options.keepAlive ? { keepAlive: options.keepAlive } : {}) });
   const ids = h.openAll(pages);
   render(
     <Shell
-      registration={{ plugin: { name: 'Cloud' }, ...(options.layout ? { layout: options.layout } : {}) }}
+      registration={{
+        plugin: { name: 'Cloud' },
+        ...(options.layout ? { layout: options.layout } : {}),
+      }}
       tabs={h.store}
       renderPage={({ location }) => <Page name={pageName(location.route)} />}
       empty={<p>Nothing open</p>}
@@ -88,18 +97,22 @@ function mount(pages: readonly string[], options: { readonly keepAlive?: KeepAli
 
 const slots = () => [...document.querySelectorAll<HTMLElement>('[data-page-slot]')];
 const slotOf = (id: string) => slots().find((slot) => slot.dataset.tabId === id);
-const shown = (slot: HTMLElement | undefined) => slot !== undefined && slot.style.display !== 'none';
+const shown = (slot: HTMLElement | undefined) =>
+  slot !== undefined && slot.style.display !== 'none';
 
 describe('a tab that leaves with a page that throws as it goes', () => {
   // Armed just before the tab is closed: a page that is hidden releases its effects too.
   let armed = false;
   function Draft({ name }: { readonly name: string }) {
     useReportSettled(true);
-    useEffect(() => () => {
-      if (armed && name === 'beta') {
-        throw new Error('On the way out');
-      }
-    }, [name]);
+    useEffect(
+      () => () => {
+        if (armed && name === 'beta') {
+          throw new Error('On the way out');
+        }
+      },
+      [name],
+    );
     return <input aria-label={name} />;
   }
 
@@ -111,7 +124,18 @@ describe('a tab that leaves with a page that throws as it goes', () => {
       <Shell
         registration={{ plugin: { name: 'Cloud' } }}
         tabs={h.store}
-        around={(pages) => <PlacementBoundary placement="test" fallback={(retry) => <button type="button" onClick={retry}>lost</button>}>{pages}</PlacementBoundary>}
+        around={(pages) => (
+          <PlacementBoundary
+            placement="test"
+            fallback={(retry) => (
+              <button type="button" onClick={retry}>
+                lost
+              </button>
+            )}
+          >
+            {pages}
+          </PlacementBoundary>
+        )}
         renderPage={({ location }) => <Draft name={pageName(location.route)} />}
         empty={<p>Nothing open</p>}
       />,
@@ -149,7 +173,14 @@ describe('what is typed in a form of a page', () => {
   it('is known to sit in the tab of its page, so that a page that says it is unsaved is not told twice', () => {
     const h = boot({ home: false });
     const [tab] = h.openAll(['alpha']);
-    const shown = render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <Form />} empty={<p>Nothing open</p>} />);
+    const shown = render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => <Form />}
+        empty={<p>Nothing open</p>}
+      />,
+    );
 
     expect(heldDrafts().map(({ title }) => title)).toEqual(['New bucket']);
     expect(heldDrafts([{ id: tab, title: 'alpha', plugin: 'cloud' }])).toEqual([]);
@@ -200,11 +231,13 @@ describe('keyboard entry', () => {
       <Shell
         registration={{ plugin: { name: 'Cloud' } }}
         tabs={h.store}
-        renderPage={() => ready ? (
-          <WorkspaceToolbar label="Tools">
-            <SearchField label="Find" value="" onValueChange={() => undefined} />
-          </WorkspaceToolbar>
-        ) : null}
+        renderPage={() =>
+          ready ? (
+            <WorkspaceToolbar label="Tools">
+              <SearchField label="Find" value="" onValueChange={() => undefined} />
+            </WorkspaceToolbar>
+          ) : null
+        }
         empty={null}
       />
     );
@@ -230,7 +263,11 @@ describe('keyboard entry', () => {
 
   it('does not take the keyboard from a running workbench session', () => {
     const { h, ids } = open();
-    const panel = render(<div data-shell-region="panel"><textarea aria-label="Session" /></div>);
+    const panel = render(
+      <div data-shell-region="panel">
+        <textarea aria-label="Session" />
+      </div>,
+    );
     const session = panel.getByLabelText('Session');
     session.focus();
     act(() => {
@@ -258,7 +295,14 @@ describe('what the bindings of a page are told', () => {
   it('says that the page of the tab on screen is shown and that the pages of the tabs in the background are hidden, and follows the tab', () => {
     const h = boot({ home: false });
     const ids = h.openAll(['alpha', 'beta']);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <Probe name={pageName(location.route)} />} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) => <Probe name={pageName(location.route)} />}
+        empty={null}
+      />,
+    );
     const told = (name: string) => document.querySelector(`[data-probe="${name}"]`)?.textContent;
 
     expect(told('beta')).toBe('shown');
@@ -328,14 +372,17 @@ describe('which pages are drawn', () => {
     cleanup();
 
     mount(['alpha'], { layout: 'pane' });
-    expect(document.querySelector('[data-shell-part="page"]')).toHaveAttribute('data-layout', 'pane');
+    expect(document.querySelector('[data-shell-part="page"]')).toHaveAttribute(
+      'data-layout',
+      'pane',
+    );
     expect(document.querySelector('[data-shell-part="page"]')).not.toHaveAttribute('tabindex');
     expect(document.querySelector('[data-page-slot]')).toHaveAttribute('data-layout', 'pane');
   });
 });
 
 describe('keeping a page alive', () => {
-  it('keeps a hidden page\'s state: it comes back as it was left', async () => {
+  it("keeps a hidden page's state: it comes back as it was left", async () => {
     const { h, ids, user } = mount(['alpha', 'beta']);
 
     await user.click(screen.getByRole('button', { name: 'beta 0' }));
@@ -351,7 +398,7 @@ describe('keeping a page alive', () => {
     expect(screen.getByRole('button', { name: 'beta 2' })).toBeInTheDocument();
   });
 
-  it('releases a hidden page\'s effects and runs them again when it is shown: no timer and no subscription in the background', () => {
+  it("releases a hidden page's effects and runs them again when it is shown: no timer and no subscription in the background", () => {
     vi.useFakeTimers();
     const { h, ids } = mount(['alpha', 'beta']);
     // The page that was never on screen has not run an effect: a page drawn hidden stays idle until it is shown.
@@ -414,7 +461,9 @@ describe('keeping a page alive', () => {
   });
 
   it('follows the policy the model changes: a cap of one keeps only the page on screen', () => {
-    const { h, ids } = mount(['alpha', 'beta', 'gamma'], { keepAlive: { cap: 1, keepUnsaved: true } });
+    const { h, ids } = mount(['alpha', 'beta', 'gamma'], {
+      keepAlive: { cap: 1, keepUnsaved: true },
+    });
 
     expect(slots().map((slot) => slot.dataset.tabId)).toEqual([ids[2]]);
     act(() => {
@@ -453,7 +502,15 @@ describe('keeping a page alive', () => {
       h.store.navigate(id ?? '', cloudPage('alpha', { item: 'one' }));
     });
     // The place of the tab holds the item, so a move to another item is another place; the key the host gives leaves the item out.
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <Page name={location.key} />} pageKey={({ location }) => pageName(location.route)} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) => <Page name={location.key} />}
+        pageKey={({ location }) => pageName(location.route)}
+        empty={null}
+      />,
+    );
     await userEvent.setup().click(screen.getByRole('button', { name: 'cloud:alpha|one 0' }));
     expect(screen.getByRole('button', { name: 'cloud:alpha|one 1' })).toBeInTheDocument();
 
@@ -479,7 +536,14 @@ describe('the scroll offset of the region', () => {
     const h = boot({ home: false });
     const [id] = h.openAll(['alpha']);
     h.store.setPageState(id, { scroll: { top: 174, left: 8 } });
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <Page name={pageName(location.route)} />} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) => <Page name={pageName(location.route)} />}
+        empty={null}
+      />,
+    );
     const region = screen.getByRole('tabpanel');
     expect(region.scrollTop).toBe(174);
     expect(region.scrollLeft).toBe(8);
@@ -491,8 +555,16 @@ describe('the scroll offset of the region', () => {
     let offset = { top: 0, left: 0 };
     // jsdom lays nothing out and lets a script read back what it wrote: a region whose offset is its own, as a browser's is, makes the restore visible.
     Object.defineProperties(region, {
-      scrollTop: { configurable: true, get: () => offset.top, set: (value: number) => (offset = { ...offset, top: value }) },
-      scrollLeft: { configurable: true, get: () => offset.left, set: (value: number) => (offset = { ...offset, left: value }) },
+      scrollTop: {
+        configurable: true,
+        get: () => offset.top,
+        set: (value: number) => (offset = { ...offset, top: value }),
+      },
+      scrollLeft: {
+        configurable: true,
+        get: () => offset.left,
+        set: (value: number) => (offset = { ...offset, left: value }),
+      },
     });
 
     // beta is on screen: the user scrolls it.
@@ -517,7 +589,7 @@ describe('the scroll offset of the region', () => {
   });
 });
 
-describe('a page whose one scroller shows several views (a view frame\'s tabs)', () => {
+describe("a page whose one scroller shows several views (a view frame's tabs)", () => {
   // The scroller is one element for every view, so what the host remembers of it must be told apart by view: the reset a page makes when its view changes is not to be undone by the restore of the
   // view it left.
   function Views() {
@@ -530,10 +602,17 @@ describe('a page whose one scroller shows several views (a view frame\'s tabs)',
     }, [view]);
     return (
       <>
-        <button type="button" onClick={() => {
-          setView('b'); 
-        }}>Other view</button>
-        <div ref={body} role="region" aria-label="Sections" data-ov-view={view}><p key={view}>{`view ${view}`}</p></div>
+        <button
+          type="button"
+          onClick={() => {
+            setView('b');
+          }}
+        >
+          Other view
+        </button>
+        <div ref={body} role="region" aria-label="Sections" data-ov-view={view}>
+          <p key={view}>{`view ${view}`}</p>
+        </div>
       </>
     );
   }
@@ -541,7 +620,16 @@ describe('a page whose one scroller shows several views (a view frame\'s tabs)',
   it('opens another view at the start inside the restore window', async () => {
     const h = boot({ home: false });
     const [one, two] = h.openAll(['alpha', 'beta']);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => (pageName(location.route) === 'alpha' ? <Views /> : <p>Other</p>)} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) =>
+          pageName(location.route) === 'alpha' ? <Views /> : <p>Other</p>
+        }
+        empty={null}
+      />,
+    );
     await act(async () => {
       h.store.activate(one ?? '');
     });
@@ -569,7 +657,11 @@ describe('a page whose scroller cannot hold the offset when the page comes back'
   const observers: Observed[] = [];
 
   function Sections() {
-    return <div role="region" aria-label="Sections" data-testid="body"><div data-testid="content">content</div></div>;
+    return (
+      <div role="region" aria-label="Sections" data-testid="body">
+        <div data-testid="content">content</div>
+      </div>
+    );
   }
 
   afterEach(() => {
@@ -577,25 +669,40 @@ describe('a page whose scroller cannot hold the offset when the page comes back'
     vi.unstubAllGlobals();
   });
 
-  it('puts the offset back once the content has grown, without a change of the page\'s elements', async () => {
-    vi.stubGlobal('ResizeObserver', class {
-      readonly record: Observed;
-      constructor(callback: () => void) {
-        this.record = { callback, targets: [] }; observers.push(this.record); 
-      }
+  it("puts the offset back once the content has grown, without a change of the page's elements", async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly record: Observed;
+        constructor(callback: () => void) {
+          this.record = { callback, targets: [] };
+          observers.push(this.record);
+        }
 
-      observe(target: Element) {
-        this.record.targets.push(target); 
-      }
+        observe(target: Element) {
+          this.record.targets.push(target);
+        }
 
-      unobserve() { /* unused */ }
-      disconnect() {
-        this.record.targets.length = 0; 
-      }
-    });
+        unobserve() {
+          /* unused */
+        }
+        disconnect() {
+          this.record.targets.length = 0;
+        }
+      },
+    );
     const h = boot({ home: false });
     const [one, two] = h.openAll(['alpha', 'beta']);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => (pageName(location.route) === 'alpha' ? <Sections /> : <p>Other</p>)} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) =>
+          pageName(location.route) === 'alpha' ? <Sections /> : <p>Other</p>
+        }
+        empty={null}
+      />,
+    );
     await act(async () => {
       h.store.activate(one ?? '');
     });
@@ -605,9 +712,13 @@ describe('a page whose scroller cannot hold the offset when the page comes back'
     Object.defineProperties(body, {
       clientHeight: { configurable: true, get: () => 100 },
       scrollHeight: { configurable: true, get: () => content },
-      scrollTop: { configurable: true, get: () => top, set: (value: number) => {
-        top = Math.max(0, Math.min(value, content - 100)); 
-      } },
+      scrollTop: {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => {
+          top = Math.max(0, Math.min(value, content - 100));
+        },
+      },
     });
     body.scrollTop = 120;
     fireEvent.scroll(body);
@@ -645,7 +756,16 @@ describe('a page that draws its scroller anew when it comes back', () => {
   it('has the offset it was left at put back in the new scroller', async () => {
     const h = boot({ home: false });
     const [one, two] = h.openAll(['alpha', 'beta']);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => (pageName(location.route) === 'alpha' ? <Redrawn /> : <p>Other</p>)} empty={null} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) =>
+          pageName(location.route) === 'alpha' ? <Redrawn /> : <p>Other</p>
+        }
+        empty={null}
+      />,
+    );
     await act(async () => {
       h.store.activate(one ?? '');
     });
@@ -671,8 +791,18 @@ describe('two pages of a tab whose scrollers look alike', () => {
   it('opens the next page at its start inside the restore window, and leaves the page the tab left out of what it keeps', async () => {
     const h = boot({ home: false });
     const [one = '', two = ''] = h.openAll(['alpha', 'other']);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <div role="region" aria-label="List" data-page={pageName(location.route)} />} empty={null} />);
-    const list = (name: string, layer: string) => document.querySelector<HTMLElement>(`[data-page-layer="${layer}"] [data-page="${name}"]`);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) => (
+          <div role="region" aria-label="List" data-page={pageName(location.route)} />
+        )}
+        empty={null}
+      />,
+    );
+    const list = (name: string, layer: string) =>
+      document.querySelector<HTMLElement>(`[data-page-layer="${layer}"] [data-page="${name}"]`);
     const scroll = (element: HTMLElement, top: number) => {
       element.scrollTop = top;
       fireEvent.scroll(element);
@@ -709,12 +839,24 @@ describe('two pages of a tab whose scrollers look alike', () => {
   it('puts back the offset of the page that Back returns to, and opens the same page anew at its start', async () => {
     const h = boot({ home: false });
     const [one = ''] = h.openAll(['alpha']);
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <div role="region" aria-label="List" data-page={pageName(location.route)} />} empty={null} />);
-    const shown = async (name: string) => vi.waitFor(() => {
-      const list = document.querySelector<HTMLElement>(`[data-page-layer="shown"] [data-page="${name}"]`);
-      expect(list).not.toBeNull();
-      return list!;
-    });
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={({ location }) => (
+          <div role="region" aria-label="List" data-page={pageName(location.route)} />
+        )}
+        empty={null}
+      />,
+    );
+    const shown = async (name: string) =>
+      vi.waitFor(() => {
+        const list = document.querySelector<HTMLElement>(
+          `[data-page-layer="shown"] [data-page="${name}"]`,
+        );
+        expect(list).not.toBeNull();
+        return list!;
+      });
 
     const list = await shown('alpha');
     list.scrollTop = 120;
@@ -743,7 +885,13 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
   const marks: string[] = [];
 
   // A page that says when it settled: at once (`0`), after that many milliseconds, or never.
-  function Loading({ name, settleAfter }: { readonly name: string; readonly settleAfter: number | undefined }) {
+  function Loading({
+    name,
+    settleAfter,
+  }: {
+    readonly name: string;
+    readonly settleAfter: number | undefined;
+  }) {
     const [done, setDone] = useState(settleAfter === 0);
     useEffect(() => {
       marks.push(`on ${name}`);
@@ -764,7 +912,12 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
       };
     }, [settleAfter]);
     useReportSettled(done);
-    return <p data-probe={name}>{`page ${name}`}<input data-page-entry="" aria-label={name} /></p>;
+    return (
+      <p data-probe={name}>
+        {`page ${name}`}
+        <input data-page-entry="" aria-label={name} />
+      </p>
+    );
   }
 
   // What a page is told of where it was drawn (`usePageLocation`), and the page host's answer to whether the tab is at it (`useDrawnPage`), as each page's last commit had them, by the page's name.
@@ -780,15 +933,30 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
   }
 
   type Layout = 'document' | 'pane' | 'frame' | 'split';
-  type HoldOptions = { readonly pageKey?: Parameters<typeof Shell>[0]['pageKey']; readonly layout?: Layout; readonly layouts?: Readonly<Record<string, Layout>> };
+  type HoldOptions = {
+    readonly pageKey?: Parameters<typeof Shell>[0]['pageKey'];
+    readonly layout?: Layout;
+    readonly layouts?: Readonly<Record<string, Layout>>;
+  };
 
   // The window as the product's host draws it: what it registers follows the tab on screen, in the render that moves the tab (`layouts`: the layout of each page, by its name).
-  function Window({ store, settleAfter, options }: { readonly store: TabsStore; readonly settleAfter: Readonly<Record<string, number | undefined>>; readonly options: HoldOptions }) {
+  function Window({
+    store,
+    settleAfter,
+    options,
+  }: {
+    readonly store: TabsStore;
+    readonly settleAfter: Readonly<Record<string, number | undefined>>;
+    readonly options: HoldOptions;
+  }) {
     const location = useSyncExternalStore(store.subscribe, () => {
       const state = store.getSnapshot();
       return state.active === null ? undefined : state.tabs[state.active]?.location;
     });
-    const layout = options.layouts === undefined || location === undefined ? options.layout : options.layouts[pageName(location.route)];
+    const layout =
+      options.layouts === undefined || location === undefined
+        ? options.layout
+        : options.layouts[pageName(location.route)];
     return (
       <Shell
         registration={{ plugin: { name: 'Cloud' }, ...(layout ? { layout } : {}) }}
@@ -805,7 +973,10 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     );
   }
 
-  function hold(settleAfter: Readonly<Record<string, number | undefined>> = {}, options: HoldOptions = {}) {
+  function hold(
+    settleAfter: Readonly<Record<string, number | undefined>> = {},
+    options: HoldOptions = {},
+  ) {
     vi.useFakeTimers();
     marks.length = 0;
     drawnBy.clear();
@@ -825,9 +996,12 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
 
   // What the tab that moves draws: its own slot, since the other tab's page is in the document too.
   let moving = '';
-  const slotOfMoving = () => document.querySelector<HTMLElement>(`[data-page-slot][data-tab-id="${moving}"]`);
-  const layer = (role: string) => slotOfMoving()?.querySelector<HTMLElement>(`[data-page-layer="${role}"]`) ?? null;
-  const probe = (name: string) => slotOfMoving()?.querySelector<HTMLElement>(`[data-probe="${name}"]`) ?? null;
+  const slotOfMoving = () =>
+    document.querySelector<HTMLElement>(`[data-page-slot][data-tab-id="${moving}"]`);
+  const layer = (role: string) =>
+    slotOfMoving()?.querySelector<HTMLElement>(`[data-page-layer="${role}"]`) ?? null;
+  const probe = (name: string) =>
+    slotOfMoving()?.querySelector<HTMLElement>(`[data-probe="${name}"]`) ?? null;
   const go = (h: ReturnType<typeof boot>, id: string, page: string) => {
     act(() => {
       h.store.navigate(id, cloudPage(page));
@@ -921,7 +1095,7 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(layer('staged')).toContainElement(probe('beta'));
   });
 
-  it('marks the hold on the profiling build\'s timeline: its start, and its end with how long it held and whether its deadline ended it', () => {
+  it("marks the hold on the profiling build's timeline: its start, and its end with how long it held and whether its deadline ended it", () => {
     vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
     const timeline = vi.fn<(stage: string, detail?: Record<string, number>) => void>();
     const probed = window as Window & { __omniviewWKPerf?: { mark: typeof timeline } };
@@ -1026,9 +1200,10 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(marks).toEqual(['on alpha', 'off alpha', 'on alpha']);
   });
 
-  it('does not hold when the page key changes and the route does not (the page\'s plugin came ready): the page is drawn again in its place, never beside itself', () => {
+  it("does not hold when the page key changes and the route does not (the page's plugin came ready): the page is drawn again in its place, never beside itself", () => {
     let ready = false;
-    const pageKey = ({ location }: { readonly location: { readonly key: string } }) => `${location.key}${ready ? '|ready' : ''}`;
+    const pageKey = ({ location }: { readonly location: { readonly key: string } }) =>
+      `${location.key}${ready ? '|ready' : ''}`;
     const { redraw } = hold({ alpha: undefined }, { pageKey });
     ready = true;
     redraw({ pageKey: (tab) => pageKey(tab) });
@@ -1060,7 +1235,11 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     const { h, id } = hold({ beta: undefined });
     const region = document.querySelector<HTMLElement>('[data-shell-part="page"]')!;
     let top = 0;
-    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = value) });
+    Object.defineProperty(region, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => (top = value),
+    });
     top = 240;
     fireEvent.scroll(region);
 
@@ -1071,10 +1250,17 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
   });
 
   it('leaves the offset of the region where it was while it holds, though the page it moves to has another layout', () => {
-    const { h, id } = hold({ beta: undefined }, { layouts: { alpha: 'document', beta: 'pane', other: 'document' } });
+    const { h, id } = hold(
+      { beta: undefined },
+      { layouts: { alpha: 'document', beta: 'pane', other: 'document' } },
+    );
     const region = document.querySelector<HTMLElement>('[data-shell-part="page"]')!;
     let top = 0;
-    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = value) });
+    Object.defineProperty(region, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => (top = value),
+    });
     top = 240;
     fireEvent.scroll(region);
 
@@ -1084,8 +1270,11 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(top).toBe(0);
   });
 
-  it('keeps the layout of the page it holds on its slot and on the region, and lays out the page that waits in that page\'s own', () => {
-    const { h, id } = hold({ beta: undefined }, { layouts: { alpha: 'document', beta: 'pane', other: 'document' } });
+  it("keeps the layout of the page it holds on its slot and on the region, and lays out the page that waits in that page's own", () => {
+    const { h, id } = hold(
+      { beta: undefined },
+      { layouts: { alpha: 'document', beta: 'pane', other: 'document' } },
+    );
     const region = document.querySelector<HTMLElement>('[data-shell-part="page"]');
     go(h, id, 'beta');
 
@@ -1100,7 +1289,10 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
   });
 
   it('keeps the island clear while it holds a page that draws its own islands, and only while it does', () => {
-    const { h, id } = hold({ beta: undefined, gamma: undefined }, { layouts: { alpha: 'pane', beta: 'pane', gamma: 'split', other: 'pane' } });
+    const { h, id } = hold(
+      { beta: undefined, gamma: undefined },
+      { layouts: { alpha: 'pane', beta: 'pane', gamma: 'split', other: 'pane' } },
+    );
     const island = screen.getByRole('main');
     go(h, id, 'gamma');
     expect(island).not.toHaveAttribute('data-split');
@@ -1130,7 +1322,10 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
   });
 
   it('tells a page whether the tab is at it at the moment it asks: not once the tab moved to another page, and still after the tab moved within a page that follows its route, before anything is drawn again', () => {
-    const { h, id } = hold({ beta: undefined }, { pageKey: ({ location }) => pageName(location.route).slice(0, 1) });
+    const { h, id } = hold(
+      { beta: undefined },
+      { pageKey: ({ location }) => pageName(location.route).slice(0, 1) },
+    );
     const alpha = drawnBy.get('alpha');
     act(() => {
       h.store.navigate(id, cloudPage('albatross'));
@@ -1144,16 +1339,30 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(drawnBy.get('alpha')?.current()).toBe(false);
   });
 
-  it('hides the page that waits so that nothing inside it can show itself: it is transparent, which no part inside can undo (the kit\'s pending reveal turns `visibility` back on)', () => {
-    expect(declared('.layer[data-page-layer=\'staged\']')).toMatchObject({ visibility: 'hidden', opacity: '0', 'pointer-events': 'none' });
+  it("hides the page that waits so that nothing inside it can show itself: it is transparent, which no part inside can undo (the kit's pending reveal turns `visibility` back on)", () => {
+    expect(declared(".layer[data-page-layer='staged']")).toMatchObject({
+      visibility: 'hidden',
+      opacity: '0',
+      'pointer-events': 'none',
+    });
   });
 
   it('lays out the page that waits in its own layout, and nothing of the layout of the page that is held reaches it', () => {
-    expect(declared('.layer[data-page-layer=\'staged\'][data-layout=\'pane\']')).toMatchObject({ display: 'flex', 'flex-direction': 'column', 'padding-block-end': '0' });
-    expect(declared('.layer[data-page-layer=\'staged\'][data-layout=\'frame\']')).toMatchObject({ display: 'flex', 'flex-direction': 'column', 'padding-inline': '0' });
+    expect(declared(".layer[data-page-layer='staged'][data-layout='pane']")).toMatchObject({
+      display: 'flex',
+      'flex-direction': 'column',
+      'padding-block-end': '0',
+    });
+    expect(declared(".layer[data-page-layer='staged'][data-layout='frame']")).toMatchObject({
+      display: 'flex',
+      'flex-direction': 'column',
+      'padding-inline': '0',
+    });
     const staged: string[] = [];
     postcss.parse(css).walkRules((rule) => {
-      staged.push(...rule.selectors.filter((selector) => selector.includes('[data-page-layer=\'staged\']')));
+      staged.push(
+        ...rule.selectors.filter((selector) => selector.includes("[data-page-layer='staged']")),
+      );
     });
     expect(staged.filter((selector) => selector.includes('.content['))).toEqual([]);
   });

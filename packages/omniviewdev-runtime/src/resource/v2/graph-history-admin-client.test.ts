@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 const transport = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: transport.call },
-  Create: { Any: (value: unknown) => value, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn, Array: (fn: unknown) => fn },
+  Create: {
+    Any: (value: unknown) => value,
+    Nullable: (fn: unknown) => fn,
+    Map: (_key: unknown, fn: unknown) => fn,
+    Array: (fn: unknown) => fn,
+  },
 }));
 import * as client from './graph-history-admin-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryadminservice';
@@ -31,7 +36,8 @@ import type {
   GraphTarget,
 } from './graph-history';
 
-const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryAdminService';
+const service =
+  'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryAdminService';
 
 beforeEach(() => transport.call.mockReset());
 afterEach(() => vi.clearAllMocks());
@@ -54,7 +60,10 @@ describe('graph history admin client', () => {
   it('lists older details with no request, and chooses to remove or keep them with the types the person was told about, each under its own name', () => {
     const pending = Object.assign(Promise.resolve([]), { cancel: vi.fn() });
     transport.call.mockReturnValue(pending);
-    const decision: GraphHistoryOlderDetailsDecision = { target: { pluginID: 'kubernetes', route: { connection: 'c' } }, types: [{ type: 'core::v1::Secret', stopped: '1700000000000000' }] };
+    const decision: GraphHistoryOlderDetailsDecision = {
+      target: { pluginID: 'kubernetes', route: { connection: 'c' } },
+      types: [{ type: 'core::v1::Secret', stopped: '1700000000000000' }],
+    };
 
     expect(client.ListOlderDetails()).toBe(pending);
     expect(transport.call).toHaveBeenLastCalledWith(`${service}.ListOlderDetails`);
@@ -67,15 +76,26 @@ describe('graph history admin client', () => {
 
   it('names every field of the older details that the host generates, so that a field added to them cannot be missed here', () => {
     expectTypeOf<keyof GraphHistoryOlderDetails>().toEqualTypeOf<keyof GeneratedOlderDetails>();
-    expectTypeOf<keyof GraphHistoryConnectionOlderDetails>().toEqualTypeOf<keyof GeneratedConnectionOlderDetails>();
-    expectTypeOf<keyof GraphHistoryOlderDetailsDecision>().toEqualTypeOf<keyof GeneratedOlderDetailsDecision>();
-    expectTypeOf<keyof GraphHistoryOlderDetailsQuestion>().toEqualTypeOf<keyof GeneratedOlderDetailsQuestion>();
-    expectTypeOf<keyof GraphHistoryCoveredConnection>().toEqualTypeOf<keyof GeneratedCoveredConnection>();
+    expectTypeOf<keyof GraphHistoryConnectionOlderDetails>().toEqualTypeOf<
+      keyof GeneratedConnectionOlderDetails
+    >();
+    expectTypeOf<keyof GraphHistoryOlderDetailsDecision>().toEqualTypeOf<
+      keyof GeneratedOlderDetailsDecision
+    >();
+    expectTypeOf<keyof GraphHistoryOlderDetailsQuestion>().toEqualTypeOf<
+      keyof GeneratedOlderDetailsQuestion
+    >();
+    expectTypeOf<keyof GraphHistoryCoveredConnection>().toEqualTypeOf<
+      keyof GeneratedCoveredConnection
+    >();
     expectTypeOf<keyof GraphHistoryCompactionCost>().toEqualTypeOf<keyof GeneratedCompactionCost>();
   });
 
   it('asks what compacting costs with no request, by its own name, and returns the call unchanged', () => {
-    const pending = Object.assign(Promise.resolve({ fileBytes: 1, neededBytes: 2, freeBytes: 3, freeKnown: true }), { cancel: vi.fn() });
+    const pending = Object.assign(
+      Promise.resolve({ fileBytes: 1, neededBytes: 2, freeBytes: 3, freeKnown: true }),
+      { cancel: vi.fn() },
+    );
     transport.call.mockReturnValue(pending);
 
     expect(client.CompactionCost()).toBe(pending);
@@ -85,7 +105,10 @@ describe('graph history admin client', () => {
   it('lists the histories that may be cleared with no request, and clears one with the connections the person was told share it, each under its own name', () => {
     const pending = Object.assign(Promise.resolve([]), { cancel: vi.fn() });
     transport.call.mockReturnValue(pending);
-    const request: GraphHistoryClearRequest = { target: { pluginID: 'acme', route: { connection: 'east' } }, also: [{ pluginID: 'acme', connection: 'west' }] };
+    const request: GraphHistoryClearRequest = {
+      target: { pluginID: 'acme', route: { connection: 'east' } },
+      also: [{ pluginID: 'acme', connection: 'west' }],
+    };
 
     expect(client.ListClearable()).toBe(pending);
     expect(transport.call).toHaveBeenLastCalledWith(`${service}.ListClearable`);
@@ -109,7 +132,9 @@ describe('graph history admin client', () => {
   });
 
   it('names every field of the clearing that the host generates, so that a field added to it cannot be missed here', () => {
-    expectTypeOf<keyof GraphHistoryConnectionClear>().toEqualTypeOf<keyof GeneratedConnectionClear>();
+    expectTypeOf<keyof GraphHistoryConnectionClear>().toEqualTypeOf<
+      keyof GeneratedConnectionClear
+    >();
     expectTypeOf<keyof GraphHistoryClearRequest>().toEqualTypeOf<keyof GeneratedClearRequest>();
     expectTypeOf<keyof GraphHistoryRecordLoss>().toEqualTypeOf<keyof GeneratedRecordLoss>();
   });

@@ -1,16 +1,39 @@
-import { ResourceGlyph, ResourceRef, Text, type GraphCanvasReady, type HoverCardContent } from '@omniviewdev/kit';
+import {
+  ResourceGlyph,
+  ResourceRef,
+  Text,
+  type GraphCanvasReady,
+  type HoverCardContent,
+} from '@omniviewdev/kit';
 import type { Scene } from '@omniviewdev/runtime/api';
 import type { GraphResource } from '@omniviewdev/runtime/models';
 import type { GraphSignalSubject } from '@omniviewdev/runtime/api';
 import type { GraphChipHint } from '@omniviewdev/runtime/ui/v2';
-import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { inspectEdge, inspectNode, inspectStub, nameOf, type EdgeInspector } from '../core/inspector';
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import {
+  inspectEdge,
+  inspectNode,
+  inspectStub,
+  nameOf,
+  type EdgeInspector,
+} from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { sayOf } from '../core/present';
 import { DISCLOSURE, INSPECTOR, relationshipWord } from '../words';
 import { EdgeFactsView, NodeFactsView } from './Facts';
 import { GraphMeasureChoice, type GraphMeasures } from './GraphMeasureChoice';
-import { GraphSignalObserver, type GraphSignalChoice, type GraphSignalThresholds } from './GraphSignalObserver';
+import {
+  GraphSignalObserver,
+  type GraphSignalChoice,
+  type GraphSignalThresholds,
+} from './GraphSignalObserver';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
 
@@ -36,22 +59,38 @@ export function useGraphDetail(): CanvasProps | undefined {
 /** The choice of the live measures, in the toolbar: only where the picture can have values. */
 export function LiveMeasures({ valuesOn }: { readonly valuesOn: boolean }) {
   const detail = useContext(GraphDetailContext);
-  return detail === undefined || !valuesOn ? null : <GraphMeasureChoice measures={detail.measures} choices={detail.choices} onChange={detail.onMeasures} />;
+  return detail === undefined || !valuesOn ? null : (
+    <GraphMeasureChoice
+      measures={detail.measures}
+      choices={detail.choices}
+      onChange={detail.onMeasures}
+    />
+  );
 }
 
-type CardProps = { readonly model: GraphModel; readonly id: string; readonly timeZone: string | undefined };
+type CardProps = {
+  readonly model: GraphModel;
+  readonly id: string;
+  readonly timeZone: string | undefined;
+};
 
 /** The model's own picture, for as long as a card is open: the card is drawn by the window's hover host, outside the page, so it follows the model itself and keeps what is open when the picture changes. */
 function useCard({ model, id, timeZone }: CardProps) {
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
-  const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
+  const say = useMemo(
+    () => sayOf(state.ui.zone, timeZone, state.now),
+    [state.ui.zone, timeZone, state.now],
+  );
   return { state, say, id };
 }
 
 function NodeCard(props: CardProps) {
   const { state, say, id } = useCard(props);
   const { scene } = state;
-  const inspected = useMemo(() => (scene === undefined ? undefined : inspectNode(scene, id)), [scene, id]);
+  const inspected = useMemo(
+    () => (scene === undefined ? undefined : inspectNode(scene, id)),
+    [scene, id],
+  );
   if (inspected === undefined) {
     return null;
   }
@@ -62,7 +101,12 @@ function NodeCard(props: CardProps) {
   return (
     <div className={styles.card} data-graph-card="node">
       <div className={styles.cardHead}>
-        <ResourceGlyph visual={inspected.visual.visual} type={inspected.visual.type} fallback={inspected.visual.fallback ?? 'box'} size={20} />
+        <ResourceGlyph
+          visual={inspected.visual.visual}
+          type={inspected.visual.type}
+          fallback={inspected.visual.fallback ?? 'box'}
+          size={20}
+        />
         <Text variant="title">{address.id}</Text>
         <Text variant="caption" tone="muted">
           {state.kindName(address.type)}
@@ -78,13 +122,24 @@ function NodeCard(props: CardProps) {
   );
 }
 
-const edgeTitle = ({ source, target, edge }: EdgeInspector, kindName: (type: string) => string): string => INSPECTOR.edgeTitle(nameOf(source, kindName), relationshipWord(edge.edge.type), nameOf(target, kindName));
+const edgeTitle = (
+  { source, target, edge }: EdgeInspector,
+  kindName: (type: string) => string,
+): string =>
+  INSPECTOR.edgeTitle(
+    nameOf(source, kindName),
+    relationshipWord(edge.edge.type),
+    nameOf(target, kindName),
+  );
 
 /** The card of a stub: the mark of its plugin's kind, the kind, and that it is not readable. Nothing else is known of it. */
 function StubCard(props: CardProps) {
   const { state, id } = useCard(props);
   const { scene } = state;
-  const inspected = useMemo(() => (scene === undefined ? undefined : inspectStub(scene, id)), [scene, id]);
+  const inspected = useMemo(
+    () => (scene === undefined ? undefined : inspectStub(scene, id)),
+    [scene, id],
+  );
   if (inspected === undefined) {
     return null;
   }
@@ -101,32 +156,54 @@ function StubCard(props: CardProps) {
 }
 
 /** What the card of a resource says, from the picture that the model holds when the card is asked for: nothing for a resource it does not hold. The card follows the model from then on. */
-export function nodeCard(model: GraphModel, timeZone: string | undefined): (id: string) => HoverCardContent | undefined {
+export function nodeCard(
+  model: GraphModel,
+  timeZone: string | undefined,
+): (id: string) => HoverCardContent | undefined {
   return (id) => {
     const { scene, kindName } = model.getSnapshot();
     const inspected = scene === undefined ? undefined : inspectNode(scene, id);
     if (inspected !== undefined) {
-      return { label: DISCLOSURE.cardLabel(inspected.node.resource.reference.address.id), content: <NodeCard model={model} id={id} timeZone={timeZone} /> };
+      return {
+        label: DISCLOSURE.cardLabel(inspected.node.resource.reference.address.id),
+        content: <NodeCard model={model} id={id} timeZone={timeZone} />,
+      };
     }
 
     const stub = scene === undefined ? undefined : inspectStub(scene, id);
-    return stub === undefined ? undefined : { label: DISCLOSURE.cardLabel(kindName(stub.stub.type)), content: <StubCard model={model} id={id} timeZone={timeZone} /> };
+    return stub === undefined
+      ? undefined
+      : {
+          label: DISCLOSURE.cardLabel(kindName(stub.stub.type)),
+          content: <StubCard model={model} id={id} timeZone={timeZone} />,
+        };
   };
 }
 
 /** The same for the card of a relationship. */
-export function edgeCard(model: GraphModel, timeZone: string | undefined): (id: string) => HoverCardContent | undefined {
+export function edgeCard(
+  model: GraphModel,
+  timeZone: string | undefined,
+): (id: string) => HoverCardContent | undefined {
   return (id) => {
     const { scene, kindName } = model.getSnapshot();
     const inspected = scene === undefined ? undefined : inspectEdge(scene, id);
-    return inspected === undefined ? undefined : { label: DISCLOSURE.cardLabel(edgeTitle(inspected, kindName)), content: <EdgeCard model={model} id={id} timeZone={timeZone} /> };
+    return inspected === undefined
+      ? undefined
+      : {
+          label: DISCLOSURE.cardLabel(edgeTitle(inspected, kindName)),
+          content: <EdgeCard model={model} id={id} timeZone={timeZone} />,
+        };
   };
 }
 
 function EdgeCard(props: CardProps) {
   const { state, say, id } = useCard(props);
   const { scene } = state;
-  const inspected = useMemo(() => (scene === undefined ? undefined : inspectEdge(scene, id)), [scene, id]);
+  const inspected = useMemo(
+    () => (scene === undefined ? undefined : inspectEdge(scene, id)),
+    [scene, id],
+  );
   if (inspected === undefined) {
     return null;
   }
@@ -145,7 +222,10 @@ function EdgeCard(props: CardProps) {
 }
 
 /** The subjects of the cards in view that the signals may be asked about: resources that exist now and were observed, as the picture holds them. */
-function subjectsOf(byId: Scene<GraphResource>['byId'] | undefined, ids: readonly string[]): readonly GraphSignalSubject[] {
+function subjectsOf(
+  byId: Scene<GraphResource>['byId'] | undefined,
+  ids: readonly string[],
+): readonly GraphSignalSubject[] {
   const subjects: GraphSignalSubject[] = [];
   for (const id of ids) {
     const node = byId?.get(id);
@@ -157,7 +237,12 @@ function subjectsOf(byId: Scene<GraphResource>['byId'] | undefined, ids: readonl
   return subjects;
 }
 
-type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly timeZone: string | undefined; readonly children: ReactNode };
+type Props = {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly timeZone: string | undefined;
+  readonly children: ReactNode;
+};
 
 /**
  * Wraps what draws the canvas of Explore. The canvas is given the functions of its cards (while the picture is one picture: a comparison has two times, and its cards would say neither) and, while the picture can have values and the person chose measures, the report of the
@@ -175,7 +260,10 @@ export function GraphDetailLayer({ model, state, timeZone, children }: Props) {
   const asking = state.valuesOn && (measures === 'catalog' || measures.length > 0);
   const detail = useMemo<Detail>(
     () => ({
-      canvas: { onVisibleNodes: asking ? setVisible : undefined, ...(cards ? { renderNodeHover, renderEdgeHover } : {}) },
+      canvas: {
+        onVisibleNodes: asking ? setVisible : undefined,
+        ...(cards ? { renderNodeHover, renderEdgeHover } : {}),
+      },
       measures,
       choices,
       onMeasures: setMeasures,
@@ -184,10 +272,16 @@ export function GraphDetailLayer({ model, state, timeZone, children }: Props) {
   );
 
   const byId = state.scene?.byId;
-  const subjects = useMemo(() => (asking ? subjectsOf(byId, visible) : []), [asking, byId, visible]);
+  const subjects = useMemo(
+    () => (asking ? subjectsOf(byId, visible) : []),
+    [asking, byId, visible],
+  );
   // The thresholds that the plugin declared for the cards in view, to paint a value that is above its own: they are declarations, and never part of what is asked.
   const thresholds = useMemo<GraphSignalThresholds>(() => {
-    const held = new Map<string, { readonly subject: GraphSignalSubject; readonly metrics: ReadonlyMap<string, GraphChipHint> }>();
+    const held = new Map<
+      string,
+      { readonly subject: GraphSignalSubject; readonly metrics: ReadonlyMap<string, GraphChipHint> }
+    >();
     for (const subject of subjects) {
       const metrics = byId?.get(subject.id)?.signalAlerts;
       if (metrics?.size !== undefined && metrics.size > 0) {
@@ -200,7 +294,14 @@ export function GraphDetailLayer({ model, state, timeZone, children }: Props) {
   return (
     <GraphDetailContext.Provider value={detail}>
       {children}
-      <GraphSignalObserver subjects={subjects} measures={measures} thresholds={thresholds} enabled={asking} onValues={model.hearValues} onChoices={setChoices} />
+      <GraphSignalObserver
+        subjects={subjects}
+        measures={measures}
+        thresholds={thresholds}
+        enabled={asking}
+        onValues={model.hearValues}
+        onChoices={setChoices}
+      />
     </GraphDetailContext.Provider>
   );
 }

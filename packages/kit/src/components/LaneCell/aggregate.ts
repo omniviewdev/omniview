@@ -14,7 +14,11 @@ export type LaneRuns = {
  * The spans of a lane with more spans than pixels, one column of pixels at a time: a column takes the worst tone of what covers it, and
  * neighbours of one tone are one rectangle. Linear in the spans and the pixels: each span is two entries in its tone's difference array.
  */
-export function laneRuns(spans: readonly TimelineSpan[], [start, end]: readonly [number, number], width: number): LaneRuns {
+export function laneRuns(
+  spans: readonly TimelineSpan[],
+  [start, end]: readonly [number, number],
+  width: number,
+): LaneRuns {
   const scale = width / (end - start);
   const counts = new Int32Array(width + 1);
   // One difference array for each tone of work that is used, and one for the waits (the last key).
@@ -53,7 +57,8 @@ export function laneRuns(spans: readonly TimelineSpan[], [start, end]: readonly 
   const totals = new Uint32Array(width);
   let total = 0;
   const flush = (column: number) => {
-    const box = (y: number, height: number) => `M${String(since)} ${String(y)}h${String(column - since)}v${String(height)}h${String(since - column)}z`;
+    const box = (y: number, height: number) =>
+      `M${String(since)} ${String(y)}h${String(column - since)}v${String(height)}h${String(since - column)}z`;
     if (held === 'wait') {
       waits += box(2, 4);
     } else if (held !== undefined) {
@@ -81,5 +86,11 @@ export function laneRuns(spans: readonly TimelineSpan[], [start, end]: readonly 
     }
   }
 
-  return { work: order.flatMap((tone, index) => (paths[index] === '' ? [] : [[tone, paths[index]!] as const])), waits, counts: totals };
+  return {
+    work: order.flatMap((tone, index) =>
+      paths[index] === '' ? [] : [[tone, paths[index]!] as const],
+    ),
+    waits,
+    counts: totals,
+  };
 }

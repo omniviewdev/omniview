@@ -5,7 +5,18 @@ import { checkLayout, layoutGraph, type GraphLayout } from './layout';
 import { buildModel, compare, type GraphModel } from './model';
 import { isOverloaded, shapeGraph, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
-import type { CanvasEdge, CanvasNode, GraphBoundary, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
+import type {
+  CanvasEdge,
+  CanvasNode,
+  GraphBoundary,
+  GraphEdgeRole,
+  GraphFlowDirection,
+  GraphGroup,
+  GraphKind,
+  GraphLane,
+  GraphLayoutKind,
+  GraphSlot,
+} from './types';
 import { statusFailuresLabel, statusRoleLabel, statusRollupDescription, WORDS } from './words';
 
 export type GraphRowsInput = {
@@ -33,22 +44,62 @@ export type GraphRowsInput = {
 };
 
 /** Expand the drawing's reading order. Each stack or summary gives way to its original members, with their own connections and details. */
-export function flowRows(input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration?: RowDecoration, status?: GraphStatus): GraphRow[] {
-  return flowRowsOf(buildModel(input.nodes, input.edges, input.centreId, false, 'list'), input, shaped, layout, decoration, status);
+export function flowRows(
+  input: GraphRowsInput,
+  shaped: ShapedGraph | undefined,
+  layout: GraphLayout | undefined,
+  decoration?: RowDecoration,
+  status?: GraphStatus,
+): GraphRow[] {
+  return flowRowsOf(
+    buildModel(input.nodes, input.edges, input.centreId, false, 'list'),
+    input,
+    shaped,
+    layout,
+    decoration,
+    status,
+  );
 }
 
-function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGraph | undefined, layout: GraphLayout | undefined, decoration: RowDecoration | undefined, status: GraphStatus | undefined): GraphRow[] {
+function flowRowsOf(
+  model: GraphModel,
+  input: GraphRowsInput,
+  shaped: ShapedGraph | undefined,
+  layout: GraphLayout | undefined,
+  decoration: RowDecoration | undefined,
+  status: GraphStatus | undefined,
+): GraphRow[] {
   const labels = decoration ?? frameLabels(layout, model, input.groups ?? [], input.lanes, shaped);
   const boundaries = input.boundaries ?? [];
-  const outlines = decoration ?? (layout === undefined || boundaries.length === 0 ? undefined : boundaryRuns(layout, boundaries, { model, direction: input.direction }));
+  const outlines =
+    decoration ??
+    (layout === undefined || boundaries.length === 0
+      ? undefined
+      : boundaryRuns(layout, boundaries, { model, direction: input.direction }));
   // The menu excludes the members that have no card of their own: folded, omitted, docked on another card or still waiting for room. Only reuse it when every original has one.
-  const drawn = outlines !== undefined && layout !== undefined && shaped?.members.size === 0 && shaped.overflow.length === 0 && shaped.docked.size === 0 && layout.nodes.length === shaped.nodes.length;
-  const choices = boundaries.length === 0 ? boundaries : drawn ? outlines.choices : boundaryChoices(boundaries, model);
+  const drawn =
+    outlines !== undefined &&
+    layout !== undefined &&
+    shaped?.members.size === 0 &&
+    shaped.overflow.length === 0 &&
+    shaped.docked.size === 0 &&
+    layout.nodes.length === shaped.nodes.length;
+  const choices =
+    boundaries.length === 0
+      ? boundaries
+      : drawn
+        ? outlines.choices
+        : boundaryChoices(boundaries, model);
   const order: RowPosition[] = [];
   const bundleSizes = new Map<string, number>();
   const flow = { order, bundleSizes, byId: labels.byId, choices, runs: outlines?.runs };
   const place = (node: CanvasNode, reduction: string | undefined, waiting: boolean) => {
-    order.push({ id: node.id, centre: model.centre === node, reduction: restrictedMember(node) ? undefined : reduction, waiting });
+    order.push({
+      id: node.id,
+      centre: model.centre === node,
+      reduction: restrictedMember(node) ? undefined : reduction,
+      waiting,
+    });
   };
 
   if (shaped === undefined) {
@@ -75,8 +126,13 @@ function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGrap
     return heads.sort((left, right) => {
       const a = model.byId.get(left)!;
       const b = model.byId.get(right)!;
-      return compare(a.groupId ?? '', b.groupId ?? '') || (a.tier ?? 0) - (b.tier ?? 0)
-        || (nestedStacks.size > 0 && compare(nestedStacks.get(left)?.id ?? left, nestedStacks.get(right)?.id ?? right)) || compare(left, right);
+      return (
+        compare(a.groupId ?? '', b.groupId ?? '') ||
+        (a.tier ?? 0) - (b.tier ?? 0) ||
+        (nestedStacks.size > 0 &&
+          compare(nestedStacks.get(left)?.id ?? left, nestedStacks.get(right)?.id ?? right)) ||
+        compare(left, right)
+      );
     });
   };
 
@@ -104,7 +160,8 @@ function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGrap
     const path = labels.summaryPaths.get(card);
     const rollup = status?.rollups.get(card);
     const failures = status?.failures.get(card);
-    let note = path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
+    let note =
+      path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
     if (rollup !== undefined) {
       note += ` · ${statusRollupDescription(rollup)}`;
     }

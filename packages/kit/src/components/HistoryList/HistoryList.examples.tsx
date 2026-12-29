@@ -1,4 +1,9 @@
-import { HistoryList, instantFromDate, type HistoryCompare, type HistoryRow } from '@omniviewdev/kit';
+import {
+  HistoryList,
+  instantFromDate,
+  type HistoryCompare,
+  type HistoryRow,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './HistoryList.examples.module.css';
 
@@ -20,7 +25,12 @@ const VERSIONS: readonly HistoryRow[] = [
     title: 'Restarted',
     chips: [{ text: 'Restarts 1 \u2192 2', tone: 'changed' }],
   },
-  { kind: 'gap', id: 'g3', span: { from: at('2026-12-06T22:40:00Z'), to: at('2026-12-07T08:50:00Z') }, reason: 'The app was closed.' },
+  {
+    kind: 'gap',
+    id: 'g3',
+    span: { from: at('2026-12-06T22:40:00Z'), to: at('2026-12-07T08:50:00Z') },
+    reason: 'The app was closed.',
+  },
   {
     kind: 'change',
     id: 'v8',
@@ -32,7 +42,12 @@ const VERSIONS: readonly HistoryRow[] = [
       { text: '\u2212 tier=backend', tone: 'removed' },
     ],
   },
-  { kind: 'gap', id: 'g2', span: { from: at('2026-12-05T19:30:00Z'), to: at('2026-12-06T08:55:00Z') }, reason: 'The app was closed.' },
+  {
+    kind: 'gap',
+    id: 'g2',
+    span: { from: at('2026-12-05T19:30:00Z'), to: at('2026-12-06T08:55:00Z') },
+    reason: 'The app was closed.',
+  },
   {
     kind: 'change',
     id: 'v7',
@@ -44,7 +59,12 @@ const VERSIONS: readonly HistoryRow[] = [
       { text: 'Status Running \u2192 Failed', tone: 'removed' },
     ],
   },
-  { kind: 'gap', id: 'g1', span: { from: at('2026-12-04T16:22:00Z'), to: at('2026-12-04T16:49:00Z') }, reason: 'The connection was lost.' },
+  {
+    kind: 'gap',
+    id: 'g1',
+    span: { from: at('2026-12-04T16:22:00Z'), to: at('2026-12-04T16:49:00Z') },
+    reason: 'The connection was lost.',
+  },
   {
     kind: 'change',
     id: 'v6',
@@ -56,7 +76,17 @@ const VERSIONS: readonly HistoryRow[] = [
       { text: 'Address set', tone: 'info' },
     ],
   },
-  { kind: 'change', id: 'v5', at: at('2026-12-04T14:19:03Z'), change: 'updated', title: 'Scheduled', chips: [{ text: 'Node ip-10-0-3-17', tone: 'changed' }, { text: '+ runs on', tone: 'info' }] },
+  {
+    kind: 'change',
+    id: 'v5',
+    at: at('2026-12-04T14:19:03Z'),
+    change: 'updated',
+    title: 'Scheduled',
+    chips: [
+      { text: 'Node ip-10-0-3-17', tone: 'changed' },
+      { text: '+ runs on', tone: 'info' },
+    ],
+  },
   {
     kind: 'change',
     id: 'v4',
@@ -105,7 +135,14 @@ export const CompareMarks = () => {
   const [compare, setCompare] = useState<HistoryCompare>(['v6', 'v9']);
   return (
     <Stage>
-      <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="UTC" rows={VERSIONS} compare={compare} onCompareChange={setCompare} />
+      <HistoryList
+        state="ready"
+        aria-label="Versions of checkout-api-bz8lp"
+        timeZone="UTC"
+        rows={VERSIONS}
+        compare={compare}
+        onCompareChange={setCompare}
+      />
     </Stage>
   );
 };
@@ -113,14 +150,46 @@ export const CompareMarks = () => {
 /** A change found after a gap has no time: a tilde, a dashed sign, and the span it must have happened in in the tip of the tilde and in the name of the row. It sits at the gap, never at a time. */
 export const FoundAfterGap = () => (
   <Stage>
-    <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="UTC" rows={VERSIONS.slice(0, 4)} onSelect={noop} />
+    <HistoryList
+      state="ready"
+      aria-label="Versions of checkout-api-bz8lp"
+      timeZone="UTC"
+      rows={VERSIONS.slice(0, 4)}
+      onSelect={noop}
+    />
   </Stage>
 );
 
 const CHANGED_ONLY: readonly HistoryRow[] = [
-  { kind: 'change', id: 'k3', at: at('2026-12-04T14:19:41Z'), change: 'updated', title: 'Changed', showTitle: false, chips: [{ text: 'Status Pending \u2192 Running', tone: 'changed' }, { text: 'Label tier added', tone: 'added' }] },
-  { kind: 'change', id: 'k2', at: at('2026-12-04T14:19:03Z'), change: 'updated', title: 'Changed', showTitle: false, chips: [{ text: 'Restarts 0 \u2192 1', tone: 'changed' }] },
-  { kind: 'change', id: 'k1', at: at('2026-12-04T14:19:02Z'), change: 'first-seen', title: 'First recorded', chips: [{ text: 'Labels 2', tone: 'info' }] },
+  {
+    kind: 'change',
+    id: 'k3',
+    at: at('2026-12-04T14:19:41Z'),
+    change: 'updated',
+    title: 'Changed',
+    showTitle: false,
+    chips: [
+      { text: 'Status Pending \u2192 Running', tone: 'changed' },
+      { text: 'Label tier added', tone: 'added' },
+    ],
+  },
+  {
+    kind: 'change',
+    id: 'k2',
+    at: at('2026-12-04T14:19:03Z'),
+    change: 'updated',
+    title: 'Changed',
+    showTitle: false,
+    chips: [{ text: 'Restarts 0 \u2192 1', tone: 'changed' }],
+  },
+  {
+    kind: 'change',
+    id: 'k1',
+    at: at('2026-12-04T14:19:02Z'),
+    change: 'first-seen',
+    title: 'First recorded',
+    chips: [{ text: 'Labels 2', tone: 'info' }],
+  },
 ];
 
 /**
@@ -129,27 +198,80 @@ const CHANGED_ONLY: readonly HistoryRow[] = [
  */
 export const ChipsAsContent = () => (
   <Stage>
-    <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="UTC" rows={CHANGED_ONLY} onSelect={noop} />
+    <HistoryList
+      state="ready"
+      aria-label="Versions of checkout-api-bz8lp"
+      timeZone="UTC"
+      rows={CHANGED_ONLY}
+      onSelect={noop}
+    />
   </Stage>
 );
 
 const REMOVED: readonly HistoryRow[] = [
-  { kind: 'change', id: 'r3', at: at('2026-12-04T14:24:33Z'), change: 'removed', title: 'Removed', chips: [{ text: 'Lived 3 d 3 h', tone: 'info' }] },
-  { kind: 'change', id: 'r2', at: at('2026-12-04T14:24:03Z'), change: 'updated', title: 'Terminating', chips: [{ text: 'Status Running \u2192 Terminating', tone: 'changed' }] },
-  { kind: 'change', id: 'r1', at: at('2026-12-01T10:31:02Z'), change: 'created', title: 'Created', chips: [{ text: '+ owned by checkout-api', tone: 'info' }] },
+  {
+    kind: 'change',
+    id: 'r3',
+    at: at('2026-12-04T14:24:33Z'),
+    change: 'removed',
+    title: 'Removed',
+    chips: [{ text: 'Lived 3 d 3 h', tone: 'info' }],
+  },
+  {
+    kind: 'change',
+    id: 'r2',
+    at: at('2026-12-04T14:24:03Z'),
+    change: 'updated',
+    title: 'Terminating',
+    chips: [{ text: 'Status Running \u2192 Terminating', tone: 'changed' }],
+  },
+  {
+    kind: 'change',
+    id: 'r1',
+    at: at('2026-12-01T10:31:02Z'),
+    change: 'created',
+    title: 'Created',
+    chips: [{ text: '+ owned by checkout-api', tone: 'info' }],
+  },
 ];
 
 /** The history of a thing that was removed: the newest row is "Removed". No row offers to open the thing, because it cannot be opened. */
 export const Removed = () => (
   <Stage>
-    <HistoryList state="ready" aria-label="Versions of checkout-api-2xk4q" timeZone="UTC" rows={REMOVED} selectedId="r3" onSelect={noop} />
+    <HistoryList
+      state="ready"
+      aria-label="Versions of checkout-api-2xk4q"
+      timeZone="UTC"
+      rows={REMOVED}
+      selectedId="r3"
+      onSelect={noop}
+    />
   </Stage>
 );
 
 const FIRST_SEEN: readonly HistoryRow[] = [
-  { kind: 'change', id: 'f2', at: at('2026-11-24T09:12:40Z'), change: 'updated', title: 'Scaled', chips: [{ text: 'Replicas 3 \u2192 4', tone: 'changed' }] },
-  { kind: 'change', id: 'f1', at: at('2026-11-23T11:40:05Z'), change: 'first-seen', title: 'First seen', chips: [{ text: 'When history started', tone: 'muted' }] },
-  { kind: 'start', id: 'start', at: at('2026-11-23T11:40:05Z'), text: 'Older history was removed to keep 14 days.' },
+  {
+    kind: 'change',
+    id: 'f2',
+    at: at('2026-11-24T09:12:40Z'),
+    change: 'updated',
+    title: 'Scaled',
+    chips: [{ text: 'Replicas 3 \u2192 4', tone: 'changed' }],
+  },
+  {
+    kind: 'change',
+    id: 'f1',
+    at: at('2026-11-23T11:40:05Z'),
+    change: 'first-seen',
+    title: 'First seen',
+    chips: [{ text: 'When history started', tone: 'muted' }],
+  },
+  {
+    kind: 'start',
+    id: 'start',
+    at: at('2026-11-23T11:40:05Z'),
+    text: 'Older history was removed to keep 14 days.',
+  },
 ];
 
 /**
@@ -158,7 +280,13 @@ const FIRST_SEEN: readonly HistoryRow[] = [
  */
 export const HistoryStarts = () => (
   <Stage>
-    <HistoryList state="ready" aria-label="Versions of checkout-api" timeZone="UTC" rows={FIRST_SEEN} onSelect={noop} />
+    <HistoryList
+      state="ready"
+      aria-label="Versions of checkout-api"
+      timeZone="UTC"
+      rows={FIRST_SEEN}
+      onSelect={noop}
+    />
   </Stage>
 );
 
@@ -214,7 +342,13 @@ export const EmptyBeforeStart = () => (
 /** A surface that carries no prose gives a title and an action and no sentence: the glyph says which empty it is, and the words of the sentence are the caller's tip. */
 export const EmptyWithoutText = () => (
   <Stage>
-    <HistoryList state="empty" why="not-observed" aria-label="Versions of checkout-api-bz8lp" title="Not observed" action={{ label: 'Go to start', onSelect: noop }} />
+    <HistoryList
+      state="empty"
+      why="not-observed"
+      aria-label="Versions of checkout-api-bz8lp"
+      title="Not observed"
+      action={{ label: 'Go to start', onSelect: noop }}
+    />
   </Stage>
 );
 
@@ -224,11 +358,22 @@ export const Failed = () => {
   return (
     <Stage>
       {failed ? (
-        <HistoryList state="failed" aria-label="Versions of checkout-api-bz8lp" message="The read took longer than 5 s and was stopped." onRetry={() => {
-          setFailed(false); 
-        }} />
+        <HistoryList
+          state="failed"
+          aria-label="Versions of checkout-api-bz8lp"
+          message="The read took longer than 5 s and was stopped."
+          onRetry={() => {
+            setFailed(false);
+          }}
+        />
       ) : (
-        <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="UTC" rows={VERSIONS.slice(5)} onSelect={noop} />
+        <HistoryList
+          state="ready"
+          aria-label="Versions of checkout-api-bz8lp"
+          timeZone="UTC"
+          rows={VERSIONS.slice(5)}
+          onSelect={noop}
+        />
       )}
     </Stage>
   );
@@ -249,9 +394,17 @@ export const Truncated = () => {
         timeZone="UTC"
         rows={shown}
         onSelect={noop}
-        truncated={count >= VERSIONS.length ? undefined : { atLeast: 40, onLoadMore: () => {
-          setCount((previous) => previous + 3); 
-        }, advice: { label: 'Narrow the window', onSelect: noop } }}
+        truncated={
+          count >= VERSIONS.length
+            ? undefined
+            : {
+                atLeast: 40,
+                onLoadMore: () => {
+                  setCount((previous) => previous + 3);
+                },
+                advice: { label: 'Narrow the window', onSelect: noop },
+              }
+        }
       />
     </Stage>
   );
@@ -287,14 +440,28 @@ const DETAILED: readonly HistoryRow[] = [
 /** Comfortable rows put the headline, the detail and the chips on lines of their own and draw the glyph of what the row is. The default for versions is dense. */
 export const Comfortable = () => (
   <Stage>
-    <HistoryList state="ready" aria-label="Versions of checkout-api" timeZone="UTC" density="comfortable" rows={DETAILED} selectedId="d1" onSelect={noop} />
+    <HistoryList
+      state="ready"
+      aria-label="Versions of checkout-api"
+      timeZone="UTC"
+      density="comfortable"
+      rows={DETAILED}
+      selectedId="d1"
+      onSelect={noop}
+    />
   </Stage>
 );
 
 /** Times are read in the zone the caller gives: the same instants as the first example, in Chicago. The day a row is grouped under follows the zone. */
 export const InAnotherZone = () => (
   <Stage>
-    <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="America/Chicago" rows={VERSIONS} onSelect={noop} />
+    <HistoryList
+      state="ready"
+      aria-label="Versions of checkout-api-bz8lp"
+      timeZone="America/Chicago"
+      rows={VERSIONS}
+      onSelect={noop}
+    />
   </Stage>
 );
 
@@ -307,7 +474,12 @@ export const Thousands = () => {
       const kind = index % 7;
       const time = instantFromDate(new Date(start - index * 1_700_000));
       if (index > 0 && index % 400 === 0) {
-        made.push({ kind: 'gap', id: `gap-${String(index)}`, span: { from: instantFromDate(new Date(start - index * 1_700_000 - 900_000)), to: time }, reason: 'The connection was lost.' });
+        made.push({
+          kind: 'gap',
+          id: `gap-${String(index)}`,
+          span: { from: instantFromDate(new Date(start - index * 1_700_000 - 900_000)), to: time },
+          reason: 'The connection was lost.',
+        });
       }
 
       made.push({
@@ -324,7 +496,14 @@ export const Thousands = () => {
   });
   return (
     <Stage>
-      <HistoryList state="ready" aria-label="Versions of checkout-api" timeZone="UTC" rows={rows} onSelect={noop} note="Whole life" />
+      <HistoryList
+        state="ready"
+        aria-label="Versions of checkout-api"
+        timeZone="UTC"
+        rows={rows}
+        onSelect={noop}
+        note="Whole life"
+      />
     </Stage>
   );
 };

@@ -35,7 +35,10 @@ const CSS = `
 .c-source{flex:0 0 168px;box-sizing:border-box;padding-inline:10px;color:#9ba0a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
 
-const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] => {
+const element = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+): HTMLElementTagNameMap[K] => {
   const made = document.createElement(tag);
   made.className = className;
   return made;
@@ -45,7 +48,12 @@ const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 export function mountControl(
   stage: HTMLElement,
   feed: LogFeed,
-  options: { readonly overscan: number; readonly step: number; readonly listHeight: number; readonly sourceColumn?: boolean | undefined },
+  options: {
+    readonly overscan: number;
+    readonly step: number;
+    readonly listHeight: number;
+    readonly sourceColumn?: boolean | undefined;
+  },
 ): () => void {
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -56,7 +64,9 @@ export function mountControl(
   scroller.style.height = `${options.listHeight}px`;
   const canvas = element('div', 'c-canvas');
   const head = element('div', 'c-head');
-  for (const label of options.sourceColumn === true ? ['Time', 'Level', 'Source', 'Message'] : ['Time', 'Level', 'Message']) {
+  for (const label of options.sourceColumn === true
+    ? ['Time', 'Level', 'Source', 'Message']
+    : ['Time', 'Level', 'Message']) {
     const cell = document.createElement('span');
     cell.textContent = label;
     head.append(cell);
@@ -156,7 +166,14 @@ export function mountControl(
   let topWritten = -1;
   const render = () => {
     const maxTop = Math.max(0, size * ROW - viewport);
-    const win = windowOf({ count: size, rowHeight: ROW, viewport, scrollTop: following ? maxTop : scrollTop, overscan: options.overscan, step: options.step });
+    const win = windowOf({
+      count: size,
+      rowHeight: ROW,
+      viewport,
+      scrollTop: following ? maxTop : scrollTop,
+      overscan: options.overscan,
+      step: options.step,
+    });
     const first = next - size;
     reconcile(first + win.start, first + win.end);
     if (heightWritten !== size) {
@@ -227,7 +244,14 @@ export function mountControl(
     scrollTop = scroller.scrollTop;
     following = scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
     const maxTop = Math.max(0, size * ROW - viewport);
-    const wanted = windowOf({ count: size, rowHeight: ROW, viewport, scrollTop: following ? maxTop : scrollTop, overscan: options.overscan, step: options.step });
+    const wanted = windowOf({
+      count: size,
+      rowHeight: ROW,
+      viewport,
+      scrollTop: following ? maxTop : scrollTop,
+      overscan: options.overscan,
+      step: options.step,
+    });
     const first = next - size;
     if (first + wanted.start !== curStart || first + wanted.end !== curEnd) {
       render();

@@ -1,10 +1,18 @@
 import React from 'react';
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
-import { connectionReadinessStore, isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import {
+  connectionReadinessStore,
+  isConnectionReadinessCurrent,
+} from '../connection/connectionReadiness';
 import { onConnectionReturned } from '../connection/returned';
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
-import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
+import {
+  MAX_LINGERING_RECORDS,
+  MAX_LINGERING_VIEWS,
+  PREFETCH_VIEW_LINGER_MS,
+  VIEW_LINGER_MS,
+} from './limits';
 import { askWait, lostOpens, mayAnswerLater, openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
 
@@ -99,11 +107,17 @@ const EVICTED_FIRST = [true, false] as const;
 export function registryFor(client: QueryClient): ViewRegistry {
   let registry = registries.get(client);
   if (!registry) {
-    const made: ViewRegistry = registry = { views: new Map(), lingering: new Map(), carried: new Map(), readers: new Map() };
+    const made: ViewRegistry = (registry = {
+      views: new Map(),
+      lingering: new Map(),
+      carried: new Map(),
+      readers: new Map(),
+    });
     registries.set(client, made);
     onConnectionReturned((pluginID, connectionID) => {
       for (const [key, entry] of made.views) {
-        if (entry.pluginID === pluginID && entry.connectionID === connectionID) askLater(made, key, entry, true);
+        if (entry.pluginID === pluginID && entry.connectionID === connectionID)
+          askLater(made, key, entry, true);
       }
     });
   }
@@ -113,26 +127,36 @@ export function registryFor(client: QueryClient): ViewRegistry {
 function openViewAttempt(registry: ViewRegistry, key: string, open: ViewSpec['open']): ViewAttempt {
   let opening!: Promise<SourceViewClient>;
   const stop = new AbortController();
-  const client = openWhenFree(() => opening = open(stop.signal), stop.signal);
-  const attempt: ViewAttempt = { client, get opening() { return opening; }, stop, state: 'pending' };
-  void attempt.client.then((client) => {
-    attempt.state = 'opened';
-    attempt.view = client;
-    // The host opens every view shown: one whose readers hid while it opened is told so now.
-    const held = registry.views.get(key);
-    if (held?.attempt !== attempt) return;
-    held.asks = 0;
-    syncShown(held);
-    // A view can be lost long after it opened, or already while it was synchronized first. Closing it lets go of this.
-    const lost = () => askLater(registry, key, held);
-    client.subscribe(lost);
-    lost();
-  }, (error: unknown) => {
-    attempt.state = 'failed';
-    attempt.error = error;
-    const entry = registry.views.get(key);
-    if (entry?.attempt === attempt) askLater(registry, key, entry);
-  });
+  const client = openWhenFree(() => (opening = open(stop.signal)), stop.signal);
+  const attempt: ViewAttempt = {
+    client,
+    get opening() {
+      return opening;
+    },
+    stop,
+    state: 'pending',
+  };
+  void attempt.client.then(
+    (client) => {
+      attempt.state = 'opened';
+      attempt.view = client;
+      // The host opens every view shown: one whose readers hid while it opened is told so now.
+      const held = registry.views.get(key);
+      if (held?.attempt !== attempt) return;
+      held.asks = 0;
+      syncShown(held);
+      // A view can be lost long after it opened, or already while it was synchronized first. Closing it lets go of this.
+      const lost = () => askLater(registry, key, held);
+      client.subscribe(lost);
+      lost();
+    },
+    (error: unknown) => {
+      attempt.state = 'failed';
+      attempt.error = error;
+      const entry = registry.views.get(key);
+      if (entry?.attempt === attempt) askLater(registry, key, entry);
+    },
+  );
   return attempt;
 }
 
@@ -151,8 +175,13 @@ function awaitsOpen(entry: ViewEntry): boolean {
   const { attempt, pluginID, connectionID } = entry;
   // A first open that was refused says why on its attempt; one that was given up after it, by its view.
   const error = attempt.error || lostOpens.get(attempt.view!);
-  return !!error && entry.refs > 0 && isConnectionReadinessCurrent(pluginID, connectionID, entry.generation)
-    && !connectionReadinessStore(pluginID, connectionID).getSnapshot().silent && mayAnswerLater(error);
+  return (
+    !!error &&
+    entry.refs > 0 &&
+    isConnectionReadinessCurrent(pluginID, connectionID, entry.generation) &&
+    !connectionReadinessStore(pluginID, connectionID).getSnapshot().silent &&
+    mayAnswerLater(error)
+  );
 }
 
 /** Starts the wait before such an open (`askWait`). `returned`: the server has just answered again, which starts the waits over. */
@@ -201,7 +230,14 @@ export function useViewObserver() {
   return observer;
 }
 
-export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec, generation: number, speculative: boolean, panel: ViewObserver): ViewEntry {
+export function acquireView(
+  registry: ViewRegistry,
+  key: string,
+  spec: ViewSpec,
+  generation: number,
+  speculative: boolean,
+  panel: ViewObserver,
+): ViewEntry {
   let entry = registry.views.get(key);
   // A released view whose source went down while it lingered has nothing to return to: close it and open afresh.
   if (entry && registry.lingering.get(key) === entry && isSourceDown(entry)) {
@@ -209,12 +245,22 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
     entry = undefined;
   }
   if (!entry) {
-    const carried = spec.bindingKey === undefined ? undefined : registry.carried.get(spec.bindingKey);
+    const carried =
+      spec.bindingKey === undefined ? undefined : registry.carried.get(spec.bindingKey);
     if (spec.bindingKey !== undefined) registry.carried.delete(spec.bindingKey);
     entry = {
-      refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec.open), listeners: new Set(), open: spec.open, asks: 0,
-      base: carried ?? 0, bindingKey: spec.bindingKey,
-      pluginID: spec.pluginID, connectionID: spec.connectionID, generation, speculative,
+      refs: 0,
+      hiddenRefs: 0,
+      attempt: openViewAttempt(registry, key, spec.open),
+      listeners: new Set(),
+      open: spec.open,
+      asks: 0,
+      base: carried ?? 0,
+      bindingKey: spec.bindingKey,
+      pluginID: spec.pluginID,
+      connectionID: spec.connectionID,
+      generation,
+      speculative,
     };
     registry.views.set(key, entry);
   } else stopLingering(registry, key, entry);
@@ -229,7 +275,12 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
 /** Apply the final count after all releases and acquisitions in this commit. A same-commit handoff never starts or interrupts the host's pause. */
 function syncShown(entry: ViewEntry) {
   if (entry.refs > entry.hiddenRefs) entry.owed?.();
-  if (!entry.attempt.view || entry.syncQueued || (entry.refs > entry.hiddenRefs) === (entry.hiddenAt === undefined)) return;
+  if (
+    !entry.attempt.view ||
+    entry.syncQueued ||
+    entry.refs > entry.hiddenRefs === (entry.hiddenAt === undefined)
+  )
+    return;
   entry.syncQueued = true;
   queueMicrotask(() => {
     if (!entry.syncQueued) return;
@@ -256,18 +307,30 @@ function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   stopLingering(registry, key, entry);
   if (registry.views.get(key) === entry) registry.views.delete(key);
   // The view of a binding whose connection was replaced is followed by that of the new generation, and its readers' count goes on from this one's.
-  if (entry.bindingKey !== undefined && registry.readers.has(entry.bindingKey) && !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)) {
-    registry.carried.set(entry.bindingKey, entry.base + (entry.attempt.view?.getSnapshot().answers ?? 0));
+  if (
+    entry.bindingKey !== undefined &&
+    registry.readers.has(entry.bindingKey) &&
+    !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)
+  ) {
+    registry.carried.set(
+      entry.bindingKey,
+      entry.base + (entry.attempt.view?.getSnapshot().answers ?? 0),
+    );
   }
   entry.attempt.stop.abort();
   if (entry.attempt.view) void entry.attempt.view.close();
-  else void entry.attempt.client.then((client) => client.close(), () => {});
+  else
+    void entry.attempt.client.then(
+      (client) => client.close(),
+      () => {},
+    );
 }
 
 /** A failed or closed source has nothing left to serve: its view is not kept once its last observer leaves, nor reused after. */
 function isSourceDown(entry: ViewEntry): boolean {
   const snapshot = entry.attempt.view?.getSnapshot();
-  if (snapshot?.status) return snapshot.status.state === 'failed' || snapshot.status.state === 'closed';
+  if (snapshot?.status)
+    return snapshot.status.state === 'failed' || snapshot.status.state === 'closed';
   const phase = snapshot?.state.phase;
   return phase === 'failed' || phase === 'denied' || phase === 'unavailable';
 }
@@ -278,13 +341,19 @@ function watchLinger(registry: ViewRegistry, key: string, entry: ViewEntry) {
   const view = entry.attempt.view!;
   if (view.getSnapshot().status) return;
   const check = () => {
-    if (registry.lingering.get(key) === entry && isSourceDown(entry)) closeView(registry, key, entry);
+    if (registry.lingering.get(key) === entry && isSourceDown(entry))
+      closeView(registry, key, entry);
   };
   entry.stopLingerWatch = view.subscribe(check);
   check();
 }
 
-export function releaseView(registry: ViewRegistry, key: string, panel: ViewObserver, source: Binding['source']) {
+export function releaseView(
+  registry: ViewRegistry,
+  key: string,
+  panel: ViewObserver,
+  source: Binding['source'],
+) {
   const entry = panel.entry!;
   panel.entry = undefined;
   if (!panel.shown) entry.hiddenRefs--;
@@ -301,11 +370,16 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
   // A view that lingers is never asked for again once its connection generation has moved on. Any release finds it out,
   // and it must not count toward the cap.
   for (const [heldKey, held] of registry.lingering) {
-    if (!isConnectionReadinessCurrent(held.pluginID, held.connectionID, held.generation)) closeView(registry, heldKey, held);
+    if (!isConnectionReadinessCurrent(held.pluginID, held.connectionID, held.generation))
+      closeView(registry, heldKey, held);
   }
   // A failed open or a source that is down leaves nothing to return to, and neither does a replaced connection generation.
-  if (registry.views.get(key) !== entry || entry.attempt.state === 'failed' || isSourceDown(entry)
-    || !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)) {
+  if (
+    registry.views.get(key) !== entry ||
+    entry.attempt.state === 'failed' ||
+    isSourceDown(entry) ||
+    !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)
+  ) {
     closeView(registry, key, entry);
     return;
   }
@@ -320,9 +394,12 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
   syncShown(entry);
   // Keep applying source updates while released, so a quick remount can use the current snapshot.
   registry.lingering.set(key, entry);
-  entry.lingerTimer = setTimeout(() => {
-    if (registry.views.get(key) === entry && entry.refs === 0) closeView(registry, key, entry);
-  }, entry.speculative ? PREFETCH_VIEW_LINGER_MS : VIEW_LINGER_MS);
+  entry.lingerTimer = setTimeout(
+    () => {
+      if (registry.views.get(key) === entry && entry.refs === 0) closeView(registry, key, entry);
+    },
+    entry.speculative ? PREFETCH_VIEW_LINGER_MS : VIEW_LINGER_MS,
+  );
   watchLinger(registry, key, entry);
   // Past either bound the views released longest ago close at once, those that only reads ahead acquired before those a page left:
   // a pointer that rests on one row after another releases a view for each, and they must not cost a list the person left its
@@ -332,7 +409,8 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
   // source), by `recordCount`: a snapshot read would make the next change to every one of these views copy all its records.
   let records = 0;
   for (const held of registry.lingering.values()) records += held.attempt.view!.recordCount();
-  const exceeded = () => registry.lingering.size > MAX_LINGERING_VIEWS || records > MAX_LINGERING_RECORDS;
+  const exceeded = () =>
+    registry.lingering.size > MAX_LINGERING_VIEWS || records > MAX_LINGERING_RECORDS;
   for (const speculative of EVICTED_FIRST) {
     if (entry.speculative && !speculative) break;
     for (const [oldestKey, oldest] of registry.lingering) {
@@ -346,13 +424,21 @@ export function releaseView(registry: ViewRegistry, key: string, panel: ViewObse
 }
 
 /** Refresh the shared owner, coalescing failed-open retries before notifying every subscriber. */
-export async function refreshView(registry: ViewRegistry, key: string, expected: ViewEntry, spec: ViewSpec, generation: number) {
+export async function refreshView(
+  registry: ViewRegistry,
+  key: string,
+  expected: ViewEntry,
+  spec: ViewSpec,
+  generation: number,
+) {
   const entry = registry.views.get(key);
-  const current = () => registry.views.get(key) === expected
-    && isConnectionReadinessCurrent(spec.pluginID, spec.connectionID, generation);
+  const current = () =>
+    registry.views.get(key) === expected &&
+    isConnectionReadinessCurrent(spec.pluginID, spec.connectionID, generation);
   if (!entry || entry !== expected || !current()) throw new CancelledError({ revert: true });
   const refreshOpened = entry.attempt.state === 'opened';
-  const attempt = entry.attempt.state === 'failed' ? openAgain(registry, key, entry) : entry.attempt;
+  const attempt =
+    entry.attempt.state === 'failed' ? openAgain(registry, key, entry) : entry.attempt;
   const client = await attempt.client.catch((error: unknown) => {
     // A view that closed while it opened was cancelled: that is no failure to tell a reader.
     throw current() ? error : new CancelledError({ revert: true });

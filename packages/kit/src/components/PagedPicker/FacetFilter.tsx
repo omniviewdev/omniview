@@ -1,11 +1,27 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { Button } from '../Button';
 import { Icon } from '../Icon';
 import { SearchField } from '../SearchField';
 import { PagedReader } from './reader';
 import { FacetRow, TailRow } from './rows';
-import type { PagedPickerDimension, PagedPickerFacet, PagedPickerFacetPage, PagedPickerFacetRequest, PagedPickerFacetValue } from './types';
+import type {
+  PagedPickerDimension,
+  PagedPickerFacet,
+  PagedPickerFacetPage,
+  PagedPickerFacetRequest,
+  PagedPickerFacetValue,
+} from './types';
 import { useListbox } from './useListbox';
 import { usePopup } from './usePopup';
 import styles from './PagedPicker.module.css';
@@ -27,7 +43,9 @@ type FacetFilterProps = {
   readonly chosen: readonly string[];
   readonly onChange: (values: readonly string[]) => void;
   /** Pages through every value of the dimension. Without it a dimension with more values than listed offers no more. */
-  readonly loadFacetValues: ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>) | undefined;
+  readonly loadFacetValues:
+    | ((request: PagedPickerFacetRequest, signal: AbortSignal) => Promise<PagedPickerFacetPage>)
+    | undefined;
 };
 
 /** What the button of a dimension says: its name, and what is chosen of it. */
@@ -40,7 +58,13 @@ function say(dimension: PagedPickerDimension, chosen: readonly string[]): string
 }
 
 /** One dimension the search can be narrowed by: a button that says what is chosen, and opens a list of the values with their counts. */
-export function FacetFilter({ dimension, facet, chosen, onChange, loadFacetValues }: FacetFilterProps) {
+export function FacetFilter({
+  dimension,
+  facet,
+  chosen,
+  onChange,
+  loadFacetValues,
+}: FacetFilterProps) {
   const anchor = useRef<HTMLButtonElement>(null);
   const popupId = useId();
   const [open, setOpen] = useState(false);
@@ -79,7 +103,18 @@ export function FacetFilter({ dimension, facet, chosen, onChange, loadFacetValue
           <Icon name="chevron-down" />
         </span>
       </button>
-      {open ? <FacetPopup anchor={anchor} popupId={popupId} dimension={dimension} facet={facet} chosen={chosen} onChange={onChange} loadFacetValues={loadFacetValues} onClose={close} /> : null}
+      {open ? (
+        <FacetPopup
+          anchor={anchor}
+          popupId={popupId}
+          dimension={dimension}
+          facet={facet}
+          chosen={chosen}
+          onChange={onChange}
+          loadFacetValues={loadFacetValues}
+          onClose={close}
+        />
+      ) : null}
     </span>
   );
 }
@@ -95,7 +130,16 @@ type FacetPopupProps = FacetFilterProps & {
  * for all of them, page by page, in the order of the values, and the search field narrows what is asked for. The focus is in the search field, or in the list when there is no field; the active value is the list's
  * `aria-activedescendant`, and Space or Enter chooses it. A choice applies at once and the list stays open.
  */
-function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadFacetValues, onClose }: FacetPopupProps) {
+function FacetPopup({
+  anchor,
+  popupId,
+  dimension,
+  facet,
+  chosen,
+  onChange,
+  loadFacetValues,
+  onClose,
+}: FacetPopupProps) {
   const [text, setText] = useState('');
   const [settled, setSettled] = useState('');
   const [all, setAll] = useState(false);
@@ -113,7 +157,10 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
   );
   useLayoutEffect(() => {
     reader.setLoad(async (asked, cursor, signal) => {
-      const page = await loadFacetValues?.({ key: dimension.key, text: asked.text, cursor }, signal);
+      const page = await loadFacetValues?.(
+        { key: dimension.key, text: asked.text, cursor },
+        signal,
+      );
       return { items: page?.values ?? [], next: page?.next };
     });
   }, [reader, loadFacetValues, dimension.key]);
@@ -168,7 +215,9 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
   const toggle = (index: number) => {
     const value = keys[index];
     if (value !== undefined) {
-      onChange(chosen.includes(value) ? chosen.filter((entry) => entry !== value) : [...chosen, value]);
+      onChange(
+        chosen.includes(value) ? chosen.filter((entry) => entry !== value) : [...chosen, value],
+      );
     }
   };
 
@@ -187,7 +236,12 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
 
   // The next page is asked for when the list is scrolled to the end of what it has.
   useEffect(() => {
-    if (all && view.window.end >= keys.length && snapshot.hasMore && snapshot.failure === undefined) {
+    if (
+      all &&
+      view.window.end >= keys.length &&
+      snapshot.hasMore &&
+      snapshot.failure === undefined
+    ) {
       reader.more();
     }
   }, [all, reader, view.window.end, keys.length, snapshot.hasMore, snapshot.failure]);
@@ -199,7 +253,16 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
     const value = values[index];
     if (value !== undefined) {
       rows.push(
-        <FacetRow key={value.value} id={`${listId}-${index}`} index={index} size={size} checked={chosen.includes(value.value)} active={index === view.active} value={value.value} count={value.count} />,
+        <FacetRow
+          key={value.value}
+          id={`${listId}-${index}`}
+          index={index}
+          size={size}
+          checked={chosen.includes(value.value)}
+          active={index === view.active}
+          value={value.value}
+          count={value.count}
+        />,
       );
     }
   }
@@ -221,7 +284,12 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
       aria-label={dimension.label}
       className={styles.popup}
       // The popover API puts the popup in the top layer, above the picker that holds it. An engine without it draws a fixed box.
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       data-ov-part="facet-popup"
       data-ov-side={placement?.side}
       style={{
@@ -252,8 +320,14 @@ function FacetPopup({ anchor, popupId, dimension, facet, chosen, onChange, loadF
           role="listbox"
           aria-label={dimension.label}
           aria-multiselectable="true"
-          aria-busy={all && (snapshot.phase === 'loading' || snapshot.loadingMore) ? true : undefined}
-          aria-activedescendant={view.active >= view.window.start && view.active < view.window.end ? `${listId}-${view.active}` : undefined}
+          aria-busy={
+            all && (snapshot.phase === 'loading' || snapshot.loadingMore) ? true : undefined
+          }
+          aria-activedescendant={
+            view.active >= view.window.start && view.active < view.window.end
+              ? `${listId}-${view.active}`
+              : undefined
+          }
           tabIndex={0}
           onClick={onClick}
           onScroll={view.onScroll}

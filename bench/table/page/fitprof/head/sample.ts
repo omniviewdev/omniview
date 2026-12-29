@@ -45,7 +45,10 @@ export type ColumnSample = {
 };
 
 /** The row indexes to measure, each once, in ascending order: the head, the tail and the window of rows in view. */
-export function sampleIndexes(count: number, visible?: { readonly first: number; readonly last: number }): number[] {
+export function sampleIndexes(
+  count: number,
+  visible?: { readonly first: number; readonly last: number },
+): number[] {
   if (count <= 0) {
     return [];
   }
@@ -60,7 +63,11 @@ export function sampleIndexes(count: number, visible?: { readonly first: number;
   }
 
   if (visible !== undefined) {
-    for (let index = Math.max(0, visible.first); index <= Math.min(count - 1, visible.last); index += 1) {
+    for (
+      let index = Math.max(0, visible.first);
+      index <= Math.min(count - 1, visible.last);
+      index += 1
+    ) {
       wanted.add(index);
     }
   }
@@ -71,7 +78,13 @@ export function sampleIndexes(count: number, visible?: { readonly first: number;
 /** A short list of the heaviest distinct texts seen so far, heaviest first, a tie going to the row that came first. */
 type Ranking = Array<{ readonly weight: number; readonly index: number; readonly text: string }>;
 
-function rank(list: Ranking, count: number, weight: number, index: number, text: () => string): void {
+function rank(
+  list: Ranking,
+  count: number,
+  weight: number,
+  index: number,
+  text: () => string,
+): void {
   const lightest = list.at(-1);
   if (list.length >= count && lightest !== undefined && weight <= lightest.weight) {
     return;
@@ -96,7 +109,11 @@ function rank(list: Ranking, count: number, weight: number, index: number, text:
  * sits, and what is then measured is a bounded number of strings however many rows there are. A value that occurs in many rows takes one
  * place, so it does not push out the next longest.
  */
-export function longestIndexes<TRow>(rows: readonly TRow[], columns: ReadonlyArray<SampledColumn<TRow>>, count: number = SAMPLE_LONGEST): Map<string, number[]> {
+export function longestIndexes<TRow>(
+  rows: readonly TRow[],
+  columns: ReadonlyArray<SampledColumn<TRow>>,
+  count: number = SAMPLE_LONGEST,
+): Map<string, number[]> {
   const result = new Map<string, number[]>();
   for (const column of columns) {
     const lists = new Map<string, Ranking>();
@@ -119,7 +136,13 @@ export function longestIndexes<TRow>(rows: readonly TRow[], columns: ReadonlyArr
       } else {
         for (const [position, run] of content.entries()) {
           if (run.text !== '') {
-            rank(listOf(`${position}|${run.font ?? 'text'}`), count, run.text.length, index, () => run.text);
+            rank(
+              listOf(`${position}|${run.font ?? 'text'}`),
+              count,
+              run.text.length,
+              index,
+              () => run.text,
+            );
           }
         }
       }
@@ -208,13 +231,21 @@ export function measureSample<TRow>(
 }
 
 /** A width that was measured is only ever replaced by a larger one: a column does not shrink and grow while the user scrolls. */
-export function mergeSamples(previous: ReadonlyMap<string, ColumnSample> | undefined, next: ReadonlyMap<string, ColumnSample>): Map<string, ColumnSample> {
+export function mergeSamples(
+  previous: ReadonlyMap<string, ColumnSample> | undefined,
+  next: ReadonlyMap<string, ColumnSample>,
+): Map<string, ColumnSample> {
   const merged = new Map<string, ColumnSample>();
   for (const [id, sample] of next) {
     const before = previous?.get(id);
     merged.set(
       id,
-      before === undefined ? sample : { textWidth: Math.max(before.textWidth, sample.textWidth), tailWidth: Math.max(before.tailWidth, sample.tailWidth) },
+      before === undefined
+        ? sample
+        : {
+            textWidth: Math.max(before.textWidth, sample.textWidth),
+            tailWidth: Math.max(before.tailWidth, sample.tailWidth),
+          },
     );
   }
 
@@ -231,8 +262,15 @@ export type MeasuringContext = {
  * A measurer over a canvas context, with the CSS font of each face. Widths are rounded up to whole pixels (a column never gets one pixel
  * too few), and a width is remembered per face and string.
  */
-export function createTextMeasurer(fonts: Readonly<Record<FitFont, string>>, context: MeasuringContext): TextMeasurer {
-  const remembered: Record<FitFont, Map<string, number>> = { text: new Map(), small: new Map(), mono: new Map() };
+export function createTextMeasurer(
+  fonts: Readonly<Record<FitFont, string>>,
+  context: MeasuringContext,
+): TextMeasurer {
+  const remembered: Record<FitFont, Map<string, number>> = {
+    text: new Map(),
+    small: new Map(),
+    mono: new Map(),
+  };
   return (text, font) => {
     const cache = remembered[font];
     let width = cache.get(text);

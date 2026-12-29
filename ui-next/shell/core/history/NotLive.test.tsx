@@ -19,7 +19,10 @@ const mark = (): HTMLElement | null => screen.queryByRole('img', { name: NOT_LIV
 describe('the mark of a page that is not live', () => {
   it('is drawn once the page has not been live for as long as the kit waits, and goes when it is live again', () => {
     const { container, rerender } = render(<NotLiveMark live={false} />);
-    expect(mark(), 'a page that has not been told for a moment is on its way to being told').toBeNull();
+    expect(
+      mark(),
+      'a page that has not been told for a moment is on its way to being told',
+    ).toBeNull();
     act(() => {
       vi.advanceTimersByTime(GRACE_MS);
     });

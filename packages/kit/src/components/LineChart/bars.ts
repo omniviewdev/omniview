@@ -8,18 +8,35 @@ const MAX_SPACED = 120;
 /** The least height of a bar above zero, in the drawing's units: a count of one is seen beside thousands. */
 const LEAST = 10;
 
-type Readings = { readonly all: readonly number[]; readonly values: ReadonlyArray<ReadonlyMap<number, number | null>> };
-type Geometry = { readonly start: number; readonly end: number; readonly xOf: (time: number) => number; readonly yOf: (value: number) => number };
+type Readings = {
+  readonly all: readonly number[];
+  readonly values: ReadonlyArray<ReadonlyMap<number, number | null>>;
+};
+type Geometry = {
+  readonly start: number;
+  readonly end: number;
+  readonly xOf: (time: number) => number;
+  readonly yOf: (value: number) => number;
+};
 
-const amount = (value: number | null | undefined) => (value !== null && value !== undefined && Number.isFinite(value) ? value : undefined);
+const amount = (value: number | null | undefined) =>
+  value !== null && value !== undefined && Number.isFinite(value) ? value : undefined;
 const round = (value: number) => Math.round(value * 10) / 10;
 
 /** The starts of the buckets, with those of different series that differ by less than half a bucket as one: two queries of the same hour seldom start at the same millisecond. Moves the readings in `values` to the start they share. */
-export function alignBuckets(starts: readonly number[], values: ReadonlyArray<Map<number, number | null>>, bucketMs: number): number[] {
+export function alignBuckets(
+  starts: readonly number[],
+  values: ReadonlyArray<Map<number, number | null>>,
+  bucketMs: number,
+): number[] {
   const shared: number[] = [];
   for (const time of starts) {
     const first = shared.at(-1);
-    if (first === undefined || time - first >= bucketMs / 2 || values.some((readings) => readings.has(time) && readings.has(first))) {
+    if (
+      first === undefined ||
+      time - first >= bucketMs / 2 ||
+      values.some((readings) => readings.has(time) && readings.has(first))
+    ) {
       shared.push(time);
       continue;
     }
@@ -37,7 +54,10 @@ export function alignBuckets(starts: readonly number[], values: ReadonlyArray<Ma
 }
 
 /** The tallest stack, and whether every amount is a whole number. */
-export function stacksOf({ all, values }: Readings): { readonly tallest: number; readonly whole: boolean } {
+export function stacksOf({ all, values }: Readings): {
+  readonly tallest: number;
+  readonly whole: boolean;
+} {
   let tallest = 0;
   let whole = true;
   for (const time of all) {
@@ -55,7 +75,12 @@ export function stacksOf({ all, values }: Readings): { readonly tallest: number;
 }
 
 /** One path for each series, so that any number of buckets is a handful of elements, and the marks of the buckets of zero and of those with a reported gap. */
-export function barsOf(series: readonly LineChartSeries[], { all, values }: Readings, bucketMs: number, { start, end, xOf, yOf }: Geometry) {
+export function barsOf(
+  series: readonly LineChartSeries[],
+  { all, values }: Readings,
+  bucketMs: number,
+  { start, end, xOf, yOf }: Geometry,
+) {
   const paths = series.map(() => '');
   const base = round(yOf(0));
   const inset = all.length > MAX_SPACED ? 0 : GUTTER / 2;
@@ -81,7 +106,8 @@ export function barsOf(series: readonly LineChartSeries[], { all, values }: Read
       known ||= value !== undefined;
       if (value !== undefined && value > 0) {
         const top = round(foot - Math.max(LEAST, base - yOf(value)));
-        paths[which] += `M${String(left)} ${String(foot)}H${String(right)}V${String(top)}H${String(left)}Z`;
+        paths[which] +=
+          `M${String(left)} ${String(foot)}H${String(right)}V${String(top)}H${String(left)}Z`;
         foot = top;
       }
     }
@@ -99,13 +125,25 @@ export function barsOf(series: readonly LineChartSeries[], { all, values }: Read
 }
 
 /** The words of a bucket: its first and its last moment, the day once when both are in it, and dates alone for buckets of whole days. */
-export function bucketWords(starts: readonly number[], bucketMs: number, timeZone: string): ReturnType<typeof timeWords> {
+export function bucketWords(
+  starts: readonly number[],
+  bucketMs: number,
+  timeZone: string,
+): ReturnType<typeof timeWords> {
   const days = timeWords(starts, timeZone);
   if (days.daily && bucketMs >= DAY) {
     // The middle of the last day, which a clock change does not move to another date.
-    return bucketMs < 2 * DAY ? days : { daily: true, text: (timeMs) => `${days.text(timeMs)}–${days.text(timeMs + bucketMs - DAY / 2)}` };
+    return bucketMs < 2 * DAY
+      ? days
+      : {
+          daily: true,
+          text: (timeMs) => `${days.text(timeMs)}–${days.text(timeMs + bucketMs - DAY / 2)}`,
+        };
   }
 
-  const { text } = timeWords(starts.flatMap((time) => [time, time + bucketMs]), timeZone);
+  const { text } = timeWords(
+    starts.flatMap((time) => [time, time + bucketMs]),
+    timeZone,
+  );
   return { daily: false, text: (timeMs) => spanText(text(timeMs), text(timeMs + bucketMs)) };
 }

@@ -27,31 +27,54 @@ export function isResetRequired(error: unknown): boolean {
  * RESET_REQUIRED, surfaces as the query's error.
  */
 export function useResolvedResourceTarget({
-  pluginID: explicitPluginID, enabled = true, ...request
+  pluginID: explicitPluginID,
+  enabled = true,
+  ...request
 }: ResolveTargetRequest & { pluginID?: string; enabled?: boolean }) {
   const pluginID = useResolvedPluginId(explicitPluginID);
   const queryClient = useQueryClient();
   const readinessEnabled = enabled && !!request.type;
-  const readiness = useConnectionReadiness({ pluginID, connectionID: request.route.connection, enabled: readinessEnabled });
+  const readiness = useConnectionReadiness({
+    pluginID,
+    connectionID: request.route.connection,
+    enabled: readinessEnabled,
+  });
   const guardQuery = useConnectionQueryGuard(pluginID, request.route.connection);
   const generation = useConnectionGeneration(pluginID, request.route.connection, readinessEnabled);
-  const queryEnabled = readinessEnabled && !!pluginID && !!request.route.connection && readiness.phase === 'connected' && generation !== undefined;
+  const queryEnabled =
+    readinessEnabled &&
+    !!pluginID &&
+    !!request.route.connection &&
+    readiness.phase === 'connected' &&
+    generation !== undefined;
   const query = useQuery({
     queryKey: [pluginID, 'resource-v2', 'resolve-target', request, generation],
-    queryFn: queryEnabled ? async ({ signal, queryKey }) => {
-      const resolve = async () => {
-        const target = await guardQuery(queryKey, signal, () => ResolveTarget(pluginID, request));
-        fenceCatalogRevision(queryClient, pluginID, request.route, generation, target.catalogRevision);
-        return target;
-      };
-      try {
-        return await resolve();
-      } catch (error) {
-        if (!isResetRequired(error)) throw error;
-        await queryClient.invalidateQueries({ queryKey: catalogQueryKey(pluginID, request.route, generation) });
-        return resolve();
-      }
-    } : skipToken,
+    queryFn: queryEnabled
+      ? async ({ signal, queryKey }) => {
+          const resolve = async () => {
+            const target = await guardQuery(queryKey, signal, () =>
+              ResolveTarget(pluginID, request),
+            );
+            fenceCatalogRevision(
+              queryClient,
+              pluginID,
+              request.route,
+              generation,
+              target.catalogRevision,
+            );
+            return target;
+          };
+          try {
+            return await resolve();
+          } catch (error) {
+            if (!isResetRequired(error)) throw error;
+            await queryClient.invalidateQueries({
+              queryKey: catalogQueryKey(pluginID, request.route, generation),
+            });
+            return resolve();
+          }
+        }
+      : skipToken,
     enabled: queryEnabled,
     retry: false,
     // The host always issues a new target ID. Keep the new acquisition object and its lease.
@@ -68,13 +91,29 @@ export function useResolvedResourceTarget({
   });
   // A view of this route and type was admitted under another authority than the target names: it is resolved again. Once for each such authority, so that a host that goes on saying two is not asked in a loop.
   const held = queryEnabled ? query.data?.target : undefined;
-  const admitted = useSyncExternalStore(subscribeAdmittedAuthority, () => (held === undefined ? undefined : admittedAuthority(pluginID, held.route.connection, held.provider, held.type)));
+  const admitted = useSyncExternalStore(subscribeAdmittedAuthority, () =>
+    held === undefined
+      ? undefined
+      : admittedAuthority(pluginID, held.route.connection, held.provider, held.type),
+  );
   const asked = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (held === undefined || admitted === undefined || admitted === held.authority || asked.current === admitted) return;
+    if (
+      held === undefined ||
+      admitted === undefined ||
+      admitted === held.authority ||
+      asked.current === admitted
+    )
+      return;
     asked.current = admitted;
-    void queryClient.invalidateQueries({ queryKey: [pluginID, 'resource-v2', 'resolve-target', request, generation], exact: true });
+    void queryClient.invalidateQueries({
+      queryKey: [pluginID, 'resource-v2', 'resolve-target', request, generation],
+      exact: true,
+    });
   });
   // An old admission is never a placeholder for a pending, failed or disabled resolution.
-  return { ...query, data: queryEnabled && query.isSuccess && !query.isFetching ? query.data : undefined };
+  return {
+    ...query,
+    data: queryEnabled && query.isSuccess && !query.isFetching ? query.data : undefined,
+  };
 }

@@ -1,4 +1,10 @@
-import { Button, ScopePicker, useScopePicker, type ScopePickerModel, type ScopePickerOption } from '@omniviewdev/kit';
+import {
+  Button,
+  ScopePicker,
+  useScopePicker,
+  type ScopePickerModel,
+  type ScopePickerOption,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 
 const available = { role: 'info', word: 'Available' } as const;
@@ -6,7 +12,13 @@ const options: readonly ScopePickerOption[] = [
   { id: 'north', label: 'North', state: available },
   { id: 'south', label: 'South', state: available },
 ];
-const regions = { title: 'Regions', placeholder: 'Search regions', empty: 'No regions', icon: 'layers', options } as const;
+const regions = {
+  title: 'Regions',
+  placeholder: 'Search regions',
+  empty: 'No regions',
+  icon: 'layers',
+  options,
+} as const;
 
 function Trigger({ label, picker }: { readonly label: string; readonly picker: ScopePickerModel }) {
   const { triggerProps, popupProps } = useScopePicker(picker);
@@ -26,7 +38,12 @@ function Trigger({ label, picker }: { readonly label: string; readonly picker: S
         {label}
       </Button>
       {popupProps === null ? null : (
-        <ScopePicker picker={popupProps.picker} anchor={popupProps.anchor} id={popupProps.id} onClose={popupProps.onClose} />
+        <ScopePicker
+          picker={popupProps.picker}
+          anchor={popupProps.anchor}
+          id={popupProps.id}
+          onClose={popupProps.onClose}
+        />
       )}
     </>
   );
@@ -34,13 +51,23 @@ function Trigger({ label, picker }: { readonly label: string; readonly picker: S
 
 export function OneRegion() {
   const [current, setCurrent] = useState('north');
-  return <Trigger label={`Region: ${options.find((option) => option.id === current)?.label ?? 'Choose'}`} picker={{ ...regions, current, onChoose: setCurrent }} />;
+  return (
+    <Trigger
+      label={`Region: ${options.find((option) => option.id === current)?.label ?? 'Choose'}`}
+      picker={{ ...regions, current, onChoose: setCurrent }}
+    />
+  );
 }
 
 export function ManyRegions() {
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const label = chosen.length === 0 ? 'All regions' : `${String(chosen.length)} selected`;
-  return <Trigger label={label} picker={{ ...regions, many: { all: 'All regions', chosen, onChange: setChosen } }} />;
+  return (
+    <Trigger
+      label={label}
+      picker={{ ...regions, many: { all: 'All regions', chosen, onChange: setChosen } }}
+    />
+  );
 }
 
 export function TypedRegion() {

@@ -15,16 +15,36 @@ const SENTINEL = 'sk-live-7f3a9c2e41-SENTINEL';
 const noop = () => undefined;
 
 type Common = Partial<Omit<SecretInputProps, 'multiline' | 'rows' | 'maxBytes'>>;
-type Several = { readonly multiline?: boolean | undefined; readonly rows?: number | undefined; readonly maxBytes?: number | undefined };
+type Several = {
+  readonly multiline?: boolean | undefined;
+  readonly rows?: number | undefined;
+  readonly maxBytes?: number | undefined;
+};
 
 /** A secret of one line, or of several with `multiline`: the props of a field of one line have no rows and no limit, so each kind is written out. */
 const secret = ({ multiline, rows, maxBytes, ...props }: Common & Several = {}) =>
   multiline === true ? (
-    <SecretInput label="API token" presence="unset" changed={false} onValueChange={noop} {...props} multiline rows={rows} maxBytes={maxBytes} />
+    <SecretInput
+      label="API token"
+      presence="unset"
+      changed={false}
+      onValueChange={noop}
+      {...props}
+      multiline
+      rows={rows}
+      maxBytes={maxBytes}
+    />
   ) : (
-    <SecretInput label="API token" presence="unset" changed={false} onValueChange={noop} {...props} />
+    <SecretInput
+      label="API token"
+      presence="unset"
+      changed={false}
+      onValueChange={noop}
+      {...props}
+    />
   );
-const box = () => screen.getByLabelText<HTMLInputElement>('API token', { selector: 'input, textarea' });
+const box = () =>
+  screen.getByLabelText<HTMLInputElement>('API token', { selector: 'input, textarea' });
 const replace = () => screen.getByRole('button', { name: 'Replace API token' });
 const cancel = () => screen.getByRole('button', { name: 'Cancel replacing API token' });
 const eye = () => screen.getByRole('button', { name: 'Show API token' });
@@ -215,7 +235,7 @@ describe('SecretInput', () => {
       expect(box().getAttribute('spellcheck')).toBe('false');
     });
 
-    it('is drawn in the code face, like the mock\'s', () => {
+    it("is drawn in the code face, like the mock's", () => {
       render(secret());
       expect(box().getAttribute('data-ov-mono')).toBe('true');
     });
@@ -229,7 +249,9 @@ describe('SecretInput', () => {
       fireEvent.click(eye());
       expect(box().type).toBe('text');
       expect(box().value).toBe(SENTINEL);
-      expect(screen.getByRole('button', { name: 'Show API token' }).getAttribute('aria-pressed')).toBe('true');
+      expect(
+        screen.getByRole('button', { name: 'Show API token' }).getAttribute('aria-pressed'),
+      ).toBe('true');
       fireEvent.click(eye());
       expect(box().type).toBe('password');
       expect(box().value).toBe(SENTINEL);
@@ -403,7 +425,10 @@ describe('SecretInput', () => {
       const { rerender } = render(secret({ invalid: true }));
       expect(box().getAttribute('aria-invalid')).toBe('true');
       rerender(
-        <Field label="API token" message={{ kind: 'error', text: 'Too short. Use at least 8 characters.' }}>
+        <Field
+          label="API token"
+          message={{ kind: 'error', text: 'Too short. Use at least 8 characters.' }}
+        >
           <SecretInput presence="unset" changed onValueChange={noop} />
         </Field>,
       );
@@ -415,7 +440,13 @@ describe('SecretInput', () => {
   describe('unavailable for a reason (design P2, DR1)', () => {
     it('stays focusable, says it is unavailable and why, and offers nothing to do: Replace is unavailable too', () => {
       const onValueChange = vi.fn();
-      render(secret({ presence: 'set', disabledReason: 'Start the plugin to change this.', onValueChange }));
+      render(
+        secret({
+          presence: 'set',
+          disabledReason: 'Start the plugin to change this.',
+          onValueChange,
+        }),
+      );
       expect(box().getAttribute('aria-disabled')).toBe('true');
       expect(box().readOnly).toBe(true);
       expect(box().disabled).toBe(false);
@@ -474,89 +505,106 @@ describe('SecretInput', () => {
     expect(container.querySelector('[title], [style]')).toBeNull();
   });
 
-  it.each([false, true])('leaks nothing, whatever is done to it, in any order (a deterministic walk of 200 steps; multiline %s)', (multiline) => {
-    const logged = vi.spyOn(console, 'log').mockImplementation(noop);
-    const warned = vi.spyOn(console, 'warn').mockImplementation(noop);
-    const failed = vi.spyOn(console, 'error').mockImplementation(noop);
-    let seed = 7;
-    const next = () => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed;
-    };
-
-    let changed = false;
-    let presence: 'set' | 'unset' = 'set';
-    const lines = multiline ? ({ multiline: true, maxBytes: 100 } as const) : {};
-    const { rerender } = render(secret({ presence, changed, ...lines }));
-    for (let step = 0; step < 200; step += 1) {
-      const operation = next() % 9;
-      const press = (name: RegExp) => {
-        const target = screen.queryByRole('button', { name });
-        if (target !== null) {
-          fireEvent.click(target);
-        }
+  it.each([false, true])(
+    'leaks nothing, whatever is done to it, in any order (a deterministic walk of 200 steps; multiline %s)',
+    (multiline) => {
+      const logged = vi.spyOn(console, 'log').mockImplementation(noop);
+      const warned = vi.spyOn(console, 'warn').mockImplementation(noop);
+      const failed = vi.spyOn(console, 'error').mockImplementation(noop);
+      let seed = 7;
+      const next = () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed;
       };
 
-      if (operation === 0) {
-        press(/^Replace/);
-      } else if (operation === 1) {
-        if (!box().readOnly) {
-          const text = `${SENTINEL}-${step}`;
-          if (box().hasAttribute('data-ov-masked')) {
-            // A covered field of several lines takes its text from the part: a paste over all of it.
-            box().setSelectionRange(0, box().value.length);
-            fireEvent(box(), createEvent.paste(box(), { clipboardData: { getData: () => text } }));
-          } else {
-            type(text);
+      let changed = false;
+      let presence: 'set' | 'unset' = 'set';
+      const lines = multiline ? ({ multiline: true, maxBytes: 100 } as const) : {};
+      const { rerender } = render(secret({ presence, changed, ...lines }));
+      for (let step = 0; step < 200; step += 1) {
+        const operation = next() % 9;
+        const press = (name: RegExp) => {
+          const target = screen.queryByRole('button', { name });
+          if (target !== null) {
+            fireEvent.click(target);
           }
+        };
+
+        if (operation === 0) {
+          press(/^Replace/);
+        } else if (operation === 1) {
+          if (!box().readOnly) {
+            const text = `${SENTINEL}-${step}`;
+            if (box().hasAttribute('data-ov-masked')) {
+              // A covered field of several lines takes its text from the part: a paste over all of it.
+              box().setSelectionRange(0, box().value.length);
+              fireEvent(
+                box(),
+                createEvent.paste(box(), { clipboardData: { getData: () => text } }),
+              );
+            } else {
+              type(text);
+            }
+          }
+        } else if (operation === 2) {
+          press(/^Show/);
+        } else if (operation === 3) {
+          press(/^(?:Cancel|Clear)/);
+        } else if (operation === 4) {
+          fireEvent.keyDown(box(), { key: 'Escape' });
+        } else if (operation === 5) {
+          changed = changed || (!box().readOnly && box().value !== '');
+        } else if (operation === 6) {
+          changed = false;
+        } else if (operation === 7) {
+          presence = presence === 'set' ? 'unset' : 'set';
+        } else {
+          fireEvent.keyDown(box(), { key: 'Enter' });
         }
-      } else if (operation === 2) {
-        press(/^Show/);
-      } else if (operation === 3) {
-        press(/^(?:Cancel|Clear)/);
-      } else if (operation === 4) {
-        fireEvent.keyDown(box(), { key: 'Escape' });
-      } else if (operation === 5) {
-        changed = changed || (!box().readOnly && box().value !== '');
-      } else if (operation === 6) {
-        changed = false;
-      } else if (operation === 7) {
-        presence = presence === 'set' ? 'unset' : 'set';
-      } else {
-        fireEvent.keyDown(box(), { key: 'Enter' });
+
+        rerender(secret({ presence, changed, ...lines }));
+        expect(
+          everywhere().filter((place) => place.includes('sk-live-')),
+          `after step ${step}`,
+        ).toEqual([]);
+        if (multiline && box().hasAttribute('data-ov-masked')) {
+          // What the textarea holds while it is covered is all that an assistive technology reads of it.
+          expect(box().value, `after step ${step}`).not.toMatch(/[A-Za-z0-9]/);
+        }
       }
 
-      rerender(secret({ presence, changed, ...lines }));
-      expect(everywhere().filter((place) => place.includes('sk-live-')), `after step ${step}`).toEqual([]);
-      if (multiline && box().hasAttribute('data-ov-masked')) {
-        // What the textarea holds while it is covered is all that an assistive technology reads of it.
-        expect(box().value, `after step ${step}`).not.toMatch(/[A-Za-z0-9]/);
+      for (const spy of [logged, warned, failed]) {
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
       }
-    }
-
-    for (const spy of [logged, warned, failed]) {
-      expect(spy).not.toHaveBeenCalled();
-      spy.mockRestore();
-    }
-  });
+    },
+  );
 });
 
 describe('SecretInput, of several lines', () => {
   const lines = (props: Partial<SecretInputProps> = {}) => secret({ multiline: true, ...props });
-  const area = () => screen.getByLabelText<HTMLTextAreaElement>('API token', { selector: 'textarea' });
+  const area = () =>
+    screen.getByLabelText<HTMLTextAreaElement>('API token', { selector: 'textarea' });
   const sizeLine = () => document.body.querySelector('[data-ov-part="size"]');
   const KEY = `-----BEGIN PRIVATE KEY-----\n${SENTINEL}\n-----END PRIVATE KEY-----\n`;
 
   /** A paste of `text` from the clipboard, as the page sees it. */
   const pasted = (text: string) => {
-    const event = createEvent.paste(area(), { clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') } });
+    const event = createEvent.paste(area(), {
+      clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') },
+    });
     fireEvent(area(), event);
     return event;
   };
 
   /** One edit of the engine, as `beforeinput` tells it; the part takes it over, so what the event did is read from the field. */
   const edit = (inputType: string, data?: string) => {
-    const event = new InputEvent('beforeinput', { inputType, ...(data === undefined ? {} : { data }), bubbles: true, cancelable: true });
+    const event = new InputEvent('beforeinput', {
+      inputType,
+      ...(data === undefined ? {} : { data }),
+      bubbles: true,
+      cancelable: true,
+    });
     fireEvent(area(), event);
     return event;
   };
@@ -689,13 +737,17 @@ describe('SecretInput, of several lines', () => {
       const onValueChange = vi.fn();
       render(lines({ onValueChange }));
       const text = `${KEY}\n\n`;
-      const event = createEvent.paste(area(), { clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') } });
+      const event = createEvent.paste(area(), {
+        clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') },
+      });
       fireEvent(area(), event);
       expect(event.defaultPrevented).toBe(true);
       expect(area().value).toBe(bulletsOf(text));
       expect(onValueChange).toHaveBeenCalledTimes(1);
       expect(onValueChange).toHaveBeenCalledWith(text);
-      expect(sizeLine()?.textContent).toBe(`5 lines, ${new TextEncoder().encode(text).length.toLocaleString('en-US')} bytes`);
+      expect(sizeLine()?.textContent).toBe(
+        `5 lines, ${new TextEncoder().encode(text).length.toLocaleString('en-US')} bytes`,
+      );
       expect(leaks()).toEqual([]);
       expect(document.body.innerHTML).not.toContain(SENTINEL);
     });
@@ -763,7 +815,7 @@ describe('SecretInput, of several lines', () => {
       expect(area().value).toBe('');
     });
 
-    it('applies only the keyboard\'s text and line breaks and the deletions it maps, and refuses every other type of edit: their data comes from the bullets the textarea holds, and would be written into the secret', () => {
+    it("applies only the keyboard's text and line breaks and the deletions it maps, and refuses every other type of edit: their data comes from the bullets the textarea holds, and would be written into the secret", () => {
       const onValueChange = vi.fn();
       render(lines({ onValueChange }));
       typeAll('abcd');
@@ -967,7 +1019,9 @@ describe('SecretInput, of several lines', () => {
       expect(event.defaultPrevented).toBe(true);
       expect(onValueChange).not.toHaveBeenCalled();
       expect(revealed()).toBe('abcd');
-      expect(alertText()).toBe('Paste refused: 4 bytes would make 8 of 6 bytes, 2 over. Nothing was pasted.');
+      expect(alertText()).toBe(
+        'Paste refused: 4 bytes would make 8 of 6 bytes, 2 over. Nothing was pasted.',
+      );
       expect(sizeLine()?.textContent).toBe('1 line, 4 of 6 bytes');
       pasted('ef');
       expect(revealed()).toBe('abcdef');
@@ -1059,7 +1113,9 @@ describe('SecretInput, of several lines', () => {
       typeAll('a\nb\n');
       expect(sizeLine()?.textContent).toBe('2 lines, 4 bytes');
       typeAll(KEY);
-      expect(sizeLine()?.textContent).toBe(`3 lines, ${new TextEncoder().encode(KEY).length.toLocaleString('en-US')} bytes`);
+      expect(sizeLine()?.textContent).toBe(
+        `3 lines, ${new TextEncoder().encode(KEY).length.toLocaleString('en-US')} bytes`,
+      );
       expect(leaks()).toEqual([]);
     });
 
@@ -1208,17 +1264,26 @@ describe('SecretInput, of several lines', () => {
           <SecretInput multiline presence="unset" changed={false} onValueChange={noop} />
         </Field>,
       );
-      expect(screen.getByLabelText('API token', { selector: 'textarea' }).getAttribute('aria-invalid')).toBe('true');
+      expect(
+        screen.getByLabelText('API token', { selector: 'textarea' }).getAttribute('aria-invalid'),
+      ).toBe('true');
     });
 
     it('paints a warning of its field that is only a warning, and lets the error of a text past its limit take the paint', () => {
       const warned = (maxBytes: number) => (
         <Field label="API token" message={{ kind: 'warning', text: 'Looks unusual.' }}>
-          <SecretInput multiline presence="unset" changed={false} maxBytes={maxBytes} onValueChange={noop} />
+          <SecretInput
+            multiline
+            presence="unset"
+            changed={false}
+            maxBytes={maxBytes}
+            onValueChange={noop}
+          />
         </Field>
       );
       const { rerender } = render(warned(10));
-      const control = () => screen.getByLabelText<HTMLTextAreaElement>('API token', { selector: 'textarea' });
+      const control = () =>
+        screen.getByLabelText<HTMLTextAreaElement>('API token', { selector: 'textarea' });
       expect(control().getAttribute('data-ov-validation')).toBe('warning');
       typeAll('abcdefgh');
       expect(control().getAttribute('aria-invalid')).toBeNull();
@@ -1229,7 +1294,13 @@ describe('SecretInput, of several lines', () => {
 
     it('stays focusable, says it is unavailable and why, and takes nothing', () => {
       const onValueChange = vi.fn();
-      render(lines({ presence: 'set', disabledReason: 'Start the plugin to change this.', onValueChange }));
+      render(
+        lines({
+          presence: 'set',
+          disabledReason: 'Start the plugin to change this.',
+          onValueChange,
+        }),
+      );
       expect(area().getAttribute('aria-disabled')).toBe('true');
       expect(area().readOnly).toBe(true);
       expect(area().tabIndex).not.toBe(-1);
@@ -1252,7 +1323,18 @@ describe('the examples of SecretInput', () => {
 
   it('has an example for a secret that is not set, one that is, every state of a field, and the two of several lines', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['NotSet', 'Set', 'Dirty', 'Validating', 'Invalid', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported', 'MultilineNotSet', 'MultilineSet'].sort(),
+      [
+        'NotSet',
+        'Set',
+        'Dirty',
+        'Validating',
+        'Invalid',
+        'CouldNotCheck',
+        'DisabledWithReason',
+        'ReadOnlyNotSupported',
+        'MultilineNotSet',
+        'MultilineSet',
+      ].sort(),
     );
   });
 
@@ -1278,7 +1360,7 @@ describe('the SecretInput stylesheet', () => {
     }
   });
 
-  it('is the mock\'s secret: the field and its buttons in a row, 4 px apart', () => {
+  it("is the mock's secret: the field and its buttons in a row, 4 px apart", () => {
     const root = rule('.root');
     expect(root.display).toBe('inline-flex');
     expect(root['align-items']).toBe('center');
@@ -1287,12 +1369,12 @@ describe('the SecretInput stylesheet', () => {
     expect(root['max-width']).toBe('100%');
   });
 
-  it('gives the BOX the mock\'s widths, so that a secret is as wide as a text field of the same width', () => {
-    expect(rule('.root[data-ov-width=\'normal\']').width).toBe('var(--ov-field-width-normal)');
-    expect(rule('.root[data-ov-width=\'wide\']').width).toBe('var(--ov-field-width-wide)');
+  it("gives the BOX the mock's widths, so that a secret is as wide as a text field of the same width", () => {
+    expect(rule(".root[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
+    expect(rule(".root[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
     // and no width below `normal`, which is too narrow to hold the field and both buttons (the header of the stylesheet).
     expect(css).not.toMatch(/\[data-ov-width='short'\]/);
-    expect(rule('.root[data-ov-width=\'fill\']').width).toBe('100%');
+    expect(rule(".root[data-ov-width='fill']").width).toBe('100%');
     // The buttons stand inside the box: the field takes what they leave, and none of them is squeezed.
     expect(rule('.input').flex).toBe('1 1 auto');
     expect(rule('.input')['min-width']).toBe('0');
@@ -1300,11 +1382,11 @@ describe('the SecretInput stylesheet', () => {
 
   it('keeps the box one size in every state: a room as wide as the Show button stands where it is not drawn, and Replace and Cancel are one width, so a press never moves the field', () => {
     expect(rule('.room').flex).toBe('0 0 var(--ov-control-height)');
-    expect(rule('.root > [data-ov-slot=\'action\']')['min-width']).toBe('64px');
+    expect(rule(".root > [data-ov-slot='action']")['min-width']).toBe('64px');
   });
 
   it('keeps a secret of a set width at the start of its place instead of stretching it across a grid cell', () => {
-    expect(rule('.root:not([data-ov-width=\'fill\'])')['justify-self']).toBe('start');
+    expect(rule(".root:not([data-ov-width='fill'])")['justify-self']).toBe('start');
   });
 
   it('gives the room of the Show button a width of its own, so that an engine that sizes the row by its content counts it (WebKit leaves out an empty box that has only a flex basis)', () => {
@@ -1318,16 +1400,18 @@ describe('the SecretInput stylesheet, of several lines', () => {
   });
 
   it('puts the textarea over one row of the size line and the buttons, in the width of a text field or of its place', () => {
-    expect(rule('.root[data-ov-multiline=\'true\']').display).toBe('grid');
-    expect(rule('.root[data-ov-multiline=\'true\'] > .input')['grid-column']).toBe('1 / -1');
-    expect(rule('.root[data-ov-multiline=\'true\']').width).toBeUndefined();
-    expect(rule('.root[data-ov-multiline=\'true\'] > .input').resize).toBe('vertical');
+    expect(rule(".root[data-ov-multiline='true']").display).toBe('grid');
+    expect(rule(".root[data-ov-multiline='true'] > .input")['grid-column']).toBe('1 / -1');
+    expect(rule(".root[data-ov-multiline='true']").width).toBeUndefined();
+    expect(rule(".root[data-ov-multiline='true'] > .input").resize).toBe('vertical');
   });
 
   it('gives the size line the whole width, so that its words are not cut, and puts the buttons under it at the end', () => {
     expect(rule('.size')['grid-column']).toBe('1 / -1');
     expect(rule('.size').overflow).toBeUndefined();
-    expect(rule('.root[data-ov-multiline=\'true\'] > [data-ov-slot=\'action\']')['grid-column']).toBe('3');
-    expect(rule('.root[data-ov-multiline=\'true\'] > .room')['grid-column']).toBe('2');
+    expect(rule(".root[data-ov-multiline='true'] > [data-ov-slot='action']")['grid-column']).toBe(
+      '3',
+    );
+    expect(rule(".root[data-ov-multiline='true'] > .room")['grid-column']).toBe('2');
   });
 });

@@ -54,7 +54,14 @@ describe('Avatar', () => {
     expect(box(container).querySelector('svg')).not.toBeNull();
     expect(box(container).textContent).toBe('');
 
-    rerender(<Avatar name="Connection A" image="data:image/gif;base64,R0lGODlhAQABAAAAACw=" shape="square" size={28} />);
+    rerender(
+      <Avatar
+        name="Connection A"
+        image="data:image/gif;base64,R0lGODlhAQABAAAAACw="
+        shape="square"
+        size={28}
+      />,
+    );
     const picture = box(container).querySelector('img');
     expect(picture?.getAttribute('src')).toBe('data:image/gif;base64,R0lGODlhAQABAAAAACw=');
     expect(picture?.getAttribute('alt')).toBe('');
@@ -106,7 +113,7 @@ function store(initial: Readonly<Record<string, TileVisual>> = {}) {
 const KEY = 'conn:acme/prod';
 const PICTURE = '/_visuals/0123456789abcdef.png';
 
-describe('Avatar: what the host\'s visual store draws for its key', () => {
+describe("Avatar: what the host's visual store draws for its key", () => {
   it('holds what it would without the key when the store says nothing, and when there is no store at all', () => {
     const { container, rerender } = render(<Avatar name="Production" visual={KEY} />);
     expect(box(container).textContent).toBe('PR');
@@ -121,7 +128,7 @@ describe('Avatar: what the host\'s visual store draws for its key', () => {
     expect(box(container)).toHaveProperty('dataset.ovFill', 'tint');
   });
 
-  it('draws the store\'s picture in place of what it holds, a square showing it whole, and the store\'s tone as its colour', () => {
+  it("draws the store's picture in place of what it holds, a square showing it whole, and the store's tone as its colour", () => {
     const { source } = store({ [KEY]: { src: PICTURE, tone: 'orange' } });
     const { container } = render(
       <VisualSourceProvider source={source}>
@@ -150,8 +157,14 @@ describe('Avatar: what the host\'s visual store draws for its key', () => {
     expect(box(container).textContent).toBe('');
   });
 
-  it('ignores a picture that is not a path on the window\'s own origin: nothing remote, no data, nothing that ends the url early', () => {
-    for (const src of ['https://example.com/a.png', '//example.com/a.png', 'data:image/png;base64,AAAA', '/a.png")', 'a.png']) {
+  it("ignores a picture that is not a path on the window's own origin: nothing remote, no data, nothing that ends the url early", () => {
+    for (const src of [
+      'https://example.com/a.png',
+      '//example.com/a.png',
+      'data:image/png;base64,AAAA',
+      '/a.png")',
+      'a.png',
+    ]) {
       const { source } = store({ [KEY]: { src } });
       const { container, unmount } = render(
         <VisualSourceProvider source={source}>
@@ -164,7 +177,7 @@ describe('Avatar: what the host\'s visual store draws for its key', () => {
     }
   });
 
-  it('draws the store\'s glyph when it has no picture, and what it holds when the glyph is not one the kit has', () => {
+  it("draws the store's glyph when it has no picture, and what it holds when the glyph is not one the kit has", () => {
     const glyph = store({ [KEY]: { icon: 'database' } });
     const first = render(
       <VisualSourceProvider source={glyph.source}>
@@ -199,7 +212,7 @@ describe('Avatar: what the host\'s visual store draws for its key', () => {
     expect(box(container).textContent).toBe('PR');
   });
 
-  it('keeps the colour it was given when the store names no tone, and the store\'s tone wins when it names one', () => {
+  it("keeps the colour it was given when the store names no tone, and the store's tone wins when it names one", () => {
     const { source, set } = store({ [KEY]: { src: PICTURE } });
     const { container } = render(
       <VisualSourceProvider source={source}>
@@ -246,7 +259,24 @@ describe('Avatar: what the host\'s visual store draws for its key', () => {
 
 describe('avatarColorOf', () => {
   // The names a connection can have: a context name, a cloud arn, a name with a middle dot, one in another script, none, and one with spaces around it.
-  const NAMES = ['local-landing-a', 'orders-prod', 'prod · config', 'prod · .config/file', 'staging-eu', 'dev-sandbox', 'minikube', 'docker-desktop', 'ml-cmb-prd', 'Ünïcode · 日本語', '', '  padded  ', 'Connection A', 'Connection B', 'Connection C', 'Connection D'];
+  const NAMES = [
+    'local-landing-a',
+    'orders-prod',
+    'prod · config',
+    'prod · .config/file',
+    'staging-eu',
+    'dev-sandbox',
+    'minikube',
+    'docker-desktop',
+    'ml-cmb-prd',
+    'Ünïcode · 日本語',
+    '',
+    '  padded  ',
+    'Connection A',
+    'Connection B',
+    'Connection C',
+    'Connection D',
+  ];
 
   it('is the tint an avatar of that name takes, for every name, so that another surface says the same colour for the same name', () => {
     for (const name of NAMES) {
