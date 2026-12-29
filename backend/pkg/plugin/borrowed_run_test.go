@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate/writegatetest"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -512,4 +513,24 @@ func plansAndAsks(t *testing.T, run func(*actions.Service, context.Context, stri
 	// The plan of what was left found nothing: one question, one write.
 	require.Empty(t, result.Message)
 	require.Empty(t, rig.asked)
+}
+
+// The write that a borrowing plugin's own code makes through the broker is on the owner's connection, and is held to it: the action passed before it was protected.
+func TestABorrowersOwnWriteIsNotSentToAProtectedConnection(t *testing.T) {
+	rig := newBorrowedRun(t)
+	port := &writegatetest.Port{Owner: "widgets", Connection: borrowedRunConnection, After: 1}
+	rig.ctrl.WriteGate().Use(port)
+	service, owner, offered := rig.person(t)
+	descriptor := offered["poke"]
+	request, err := json.Marshal(resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: "poke", ExpectedDescriptor: &descriptor, Input: noInput(),
+	})
+	require.NoError(t, err)
+	_, _ = service.Run(owner, "gadgets", "unary", string(request)) // Its handler answers nothing of its write.
+	refused := <-rig.read
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(refused))
+	require.False(t, actions.OutcomeUnknown(refused))
+	require.Equal(t, "enumerate", <-rig.sent)
+	require.Empty(t, rig.sent, "the owner's plugin was asked to write")
+	require.Len(t, port.Asked(), 2)
 }

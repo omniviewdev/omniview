@@ -20,6 +20,8 @@ type Metrics struct {
 	PluginInstalls            metric.Int64Counter
 	PluginInstallDuration     metric.Float64Histogram
 	PluginStreamEvents        metric.Int64Counter
+	// PluginSessionsUnreferenced counts port forwards asked for without the reference of their resource.
+	PluginSessionsUnreferenced metric.Int64Counter
 	// PluginManifestTelemetryRejected counts plugin loads that dropped an invalid manifest telemetry block.
 	PluginManifestTelemetryRejected metric.Int64Counter
 

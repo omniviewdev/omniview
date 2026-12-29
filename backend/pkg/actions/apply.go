@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -189,8 +190,9 @@ type ApplyPlan struct {
 	Reread func(context.Context) (resourcev2.Record, error)
 	// Recheck runs after the person's answer and is the last fence before dispatch: it reads the catalog again and checks the caller, the catalog
 	// revision and the connection's epoch after that read, for the request that is sent.
-	Recheck  func(context.Context, resourcev2.MutationRequest) error
-	Dispatch func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
+	Recheck func(context.Context, resourcev2.MutationRequest) error
+	// Dispatch sends one write, for a pass of the gate that is its own.
+	Dispatch func(context.Context, writegate.Pass, resourcev2.MutationRequest) (resourcev2.Record, error)
 	Release  func()
 	// unasked says that the write runs with no window: what bounds a question does not bound it.
 	unasked bool
@@ -419,6 +421,11 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		plan.Context, answered, err = h.AwaitWrite(plan.Context, pluginID, "", plan.DisplayName, recording)
 	}
 	defer answered()
+	// Asked before the yes is used up and the write is kept: nothing below waits, so what ends the write until then sends nothing.
+	var pass writegate.Pass
+	if err == nil {
+		pass, err = h.gate.Ask(plan.Context, pluginID, request.Route.Connection, writegate.Write)
+	}
 	if err == nil {
 		err = pending.commit()
 	}
@@ -431,7 +438,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return recording.Current(), err
 	}
 	markDispatched(recording)
-	sent, err = h.dispatchApply(pluginID, plan, asked, write, request.Input, &review)
+	sent, err = h.dispatchApply(pluginID, pass, plan, asked, write, request.Input, &review)
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
 		caller, _ := invocation.FromContext(ctx)
@@ -442,6 +449,8 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 			if event.Type == sdkaction.EventUnknown && resourcev2.ErrorCode(err) != actionCancelledCode {
 				event.Error.Detail = UntoldChange(apperror.ForResource(err, caller.ID()).Detail)
 			}
+		} else if apperror.IsNotSent(err) && resourcev2.ErrorCode(err) == actionCancelledCode {
+			event = cancelledActionEvent()
 		}
 	}
 	recordActionSnapshot(recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})

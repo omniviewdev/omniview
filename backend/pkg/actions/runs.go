@@ -54,6 +54,8 @@ type ActionEventDTO struct {
 	refused bool
 	// wroteNothing says that the end of a run carries the plugin's proof that nothing was written.
 	wroteNothing bool
+	// notSent says that the error is the host's own refusal to send the action, whose words the record keeps ([apperror.NotSent]).
+	notSent bool
 }
 
 // ActionSnapshot is the latest event and its position in an action stream.

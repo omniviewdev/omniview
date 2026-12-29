@@ -529,6 +529,10 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 	presentation.Run = snapshot.Event.Run
 	if snapshot.Event.Error != nil {
 		presentation = failedPresentation(presentation, update, snapshot.Event.Error)
+		if snapshot.Event.notSent && presentation.Message == "" {
+			// The host's own reason: nothing else was said of this run.
+			presentation.Message = snapshot.Event.Error.Detail
+		}
 	}
 	if snapshot.ResultUnavailable {
 		presentation.Details = "The action completed, but its result could not be included in the activity update."

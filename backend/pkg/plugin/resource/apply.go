@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -135,12 +136,12 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			// Last: a newer schema can be published while the caller is rechecked.
 			return c.checkSchemasSeen(ctx, pluginID, generation, request.Route, seen)
 		},
-		Dispatch: func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+		Dispatch: func(ctx context.Context, pass writegate.Pass, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
 			writer := mutator
 			if sent.Patch != nil {
 				writer = patchWriter{patcher: modes.patcher}
 			}
-			record, dispatchErr := c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, writer, sent, verified)
+			record, dispatchErr := c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), pass, source, writer, sent, verified)
 			// The write was sent: what does not say how it ended is not told with the sentence of a class alone, which would say that it was refused.
 			written := applyWritten{sent: sent, stored: stored.Body, privacy: privacy}
 			switch {
