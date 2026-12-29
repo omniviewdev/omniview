@@ -58,9 +58,13 @@ it.each(SOURCES)('draws a picture that carries its data %s', (_, source, picture
 
 it.each(SOURCES)('never shows the data while the text grows, %s', (_, source) => {
   const document = new MarkdownDocument();
-  for (let end = 9000; end < source.length; end += 5000) {
-    const { types } = drawnFrom(document, source.slice(0, end), true);
+  // Right behind the data and what closes it is where it can show.
+  const last = source.lastIndexOf('iVBORw0KGgo') + 11;
+  const ends = Array.from({ length: 12 }, (_, at) => last - 2 + at);
+  for (const end of [100, 4000, 9000, 14_000, 20_000, 26_000, ...ends]) {
+    const { types, longest } = drawnFrom(document, source.slice(0, end), true);
     expect(types).not.toContain('written');
+    expect(longest).toBeLessThan(100);
   }
 
   expect(drawnFrom(document, source)).toEqual(drawnFrom(new MarkdownDocument(), source));
@@ -189,4 +193,13 @@ it('ends a row where the parser does', () => {
     const rows = `|${'x'.repeat(1_000_000)}${separator}|y|\n|z|`;
     expect(rowsWithoutLongTargets(rows)).toBe(rows);
   }
+});
+
+it('leaves what follows a mark that is escaped', () => {
+  const long = 'a'.repeat(9000);
+  for (const source of [`\\[a](${long})`, `[a\\](${long})`, `\\<a title="${long}">`]) {
+    expect(withoutLongTargets(source)).toBe(source);
+  }
+
+  expect(withoutLongTargets(`\\\\[a](${long})`)).toBe('\\\\[a](data:,)');
 });

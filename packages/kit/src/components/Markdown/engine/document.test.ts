@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MarkdownDocument, type Block, type Snapshot } from './document';
 import type { DocumentNode } from './html';
 import { namesIn, textOf, walk } from './parse';
@@ -239,6 +239,18 @@ describe('a text that grows', () => {
     ['a ![picture](https://exa', 'a '],
     ['a\n-', 'a\n'],
     ['a <deta', 'a '],
+    ['a <img alt="L" src="https://exa', 'a '],
+    ['a <b and c is d', 'a <b and c is d'],
+    ['a <b, and c', 'a <b, and c'],
+    ['a [link](foo bar **ba', 'a [link](foo bar **ba**'],
+    ['a [link](https://a.test/x_(y', 'a link'],
+    ['a [link](https://a.test "The ti', 'a link'],
+    ['a [link](<https://a.test> ', 'a link'],
+    [`a [link](x "${'word '.repeat(80)}b`, `a [link](x "${'word '.repeat(80)}b`],
+    [`a ![${'word '.repeat(80)}b`, `a ![${'word '.repeat(80)}b`],
+    [`a <b title="${'word '.repeat(80)}b`, `a <b title="${'word '.repeat(80)}b`],
+    ['<p>a <b', '<p>a '],
+    ['<p>if a < b and c', '<p>if a < b and c'],
     ['| a | b', ''],
     ['| a | b |\n| -', '| a | b |\n| - | - |'],
     ['- [ ', '- '],
@@ -259,6 +271,7 @@ it.each([
   ['[a]: https://a.test "a ti', '[a]: https://a.test'],
   ['[a]: https://a.test "a title"', '[a]: https://a.test "a title"'],
   ['[a]: x\n[b]:', '[a]: x\n'],
+  ['[a]: <https://a.te', ''],
 ])('holds back the end of the definition %j', (source, settled) => {
   expect(settle(source, 'paragraph')).toBe(settled);
 });
@@ -402,4 +415,20 @@ it('keeps the grid of a table behind tables in each other that are never closed'
   expect(
     [...walk([last!])].filter((node) => node.type === 'element' && node.tag === 'td'),
   ).toHaveLength(2);
+});
+
+it('reads the end of a text in a time that follows from its length', () => {
+  const calls = vi.spyOn(String.prototype, 'slice');
+  for (const part of ['](a', '<b ', '[a](b ', '<b c="', '![', '[a](<', '<b c=d ']) {
+    settle(part.repeat(20_000), 'paragraph');
+  }
+
+  expect(calls.mock.calls.length).toBeLessThan(2_000_000);
+  calls.mockRestore();
+});
+
+it('holds back the end of a note', () => {
+  expect(settle('[^1]: a [link](https://exa', 'note')).toBe('[^1]: a link');
+  expect(settle('[^1]: a **bo', 'note')).toBe('[^1]: a **bo**');
+  expect(settle('[^1]', 'note')).toBe('[^1]');
 });

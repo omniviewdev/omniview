@@ -10,6 +10,7 @@ const BEFORE =
   /\]\(\s*|(?:^|\n)(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*\[(?!\^)[^\]\n]{1,999}\]:\s*|<[a-z][a-z\d-]*(?=\s)/gi;
 const ATTRIBUTE = /\s+([a-z][\w:.-]*)(?:\s*=\s*(["']?))?/iy;
 const TAG_END = /\s*\/?>/y;
+const OPEN_TAG_END = /\s*\/?(?:>|$)/y;
 /** What can follow the address of a link, and that of a definition. */
 const LINK_GOES_ON = /\s*(?:\)|["'(])/y;
 const DEFINITION_GOES_ON = /[ \t]*(?:$|\n|["'(])/y;
@@ -55,7 +56,7 @@ function find(pattern: RegExp, text: string, start: number): number {
 }
 
 /** The end of the target of a link: brackets in it have to be paired. */
-function targetEnd(text: string, start: number): number {
+export function targetEnd(text: string, start: number): number {
   let depth = 0;
   for (const { 0: character, index } of text.slice(start).matchAll(/[()\s]/g)) {
     depth += character === '(' ? 1 : -1;
@@ -104,7 +105,7 @@ function readTag(text: string, start: number, isOpen: boolean) {
     }
   }
 
-  return { cuts, at, isClosed: goesOn(TAG_END, text, at) || (isOpen && at === text.length) };
+  return { cuts, at, isClosed: goesOn(isOpen ? OPEN_TAG_END : TAG_END, text, at) };
 }
 
 /** The same for the target of a link, a picture or a definition, which begins at `start`. */
@@ -116,11 +117,11 @@ function readTarget(text: string, start: number, isLink: boolean, isOpen: boolea
     : isLink
       ? targetEnd(text, from)
       : find(/\s/, text, from);
+  const behind = isAngled && text[end] === '>' ? end + 1 : end;
   const isWhole =
-    (!isAngled || text[end] === '>') &&
-    goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, isAngled ? end + 1 : end);
+    (!isAngled || behind > end) && goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, behind);
   const cuts = end - from > LONGEST_ADDRESS ? [{ start: from, end, value: NOTHING }] : [];
-  return { cuts, at: end, isClosed: isWhole || (isOpen && end === text.length) };
+  return { cuts, at: end, isClosed: isWhole || (isOpen && goesOn(/\s*$/y, text, behind)) };
 }
 
 /**
@@ -136,6 +137,13 @@ export function withoutLongTargets(text: string, isOpen = false): string {
   const isCode = (at: number) =>
     (spans ??= spansIn(text)).some(([start, end]) => start < at && at < end) ||
     CODE_INDENT.test(text.slice(text.lastIndexOf('\n', at) + 1, at));
+  /** Whether the `<` or the brackets before `at` are words, by a mark in front of them. */
+  const isEscaped = (at: number, opener: string) => {
+    const marks = (end: number) => /\\*$/.exec(text.slice(Math.max(end - 80, 0), end))![0].length;
+    return opener === '<'
+      ? marks(at) % 2 === 1
+      : marks(at) % 2 === 1 || marks(text.lastIndexOf('[', at)) % 2 === 1;
+  };
   let left = '';
   let done = 0;
   let again = 0;
@@ -147,7 +155,7 @@ export function withoutLongTargets(text: string, isOpen = false): string {
       : readTarget(text, start, found[0].startsWith(']('), isOpen);
     if (isClosed) {
       for (const cut of cuts) {
-        if (!isCode(cut.start)) {
+        if (!isCode(cut.start) && !isEscaped(found.index, found[0].charAt(0))) {
           left += text.slice(done, cut.start) + cut.value;
           done = cut.end;
         }
