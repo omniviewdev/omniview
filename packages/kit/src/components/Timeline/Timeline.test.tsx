@@ -1454,8 +1454,31 @@ describe('the tip of a row value', () => {
     );
     expect(screen.getByRole('img', { name: 'api: No trace; Upgrades erase traces' })).toBeDefined();
     expect(container.querySelector('[data-ov-part="value"]')?.getAttribute('data-ov-tip')).toBe(
-      'Upgrades erase traces',
+      'No trace · Upgrades erase traces',
     );
   });
 });
 
+describe('a row value with a tip', () => {
+  const value = (row: Partial<TimelineRow>) =>
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[{ id: 'a', label: 'api', value: 'No trace', ...row }]}
+      />,
+    ).container.querySelector('[data-ov-part="value"]')!;
+
+  it('says the value before the tip, so that a clipped value can still be read whole', () => {
+    expect(value({ valueTip: 'Upgrades erase traces' }).getAttribute('data-ov-tip')).toBe(
+      'No trace · Upgrades erase traces',
+    );
+  });
+
+  it('has no tip and no extra words for a blank one', () => {
+    const shown = value({ valueTip: ' ' });
+    expect(shown.hasAttribute('data-ov-tip')).toBe(false);
+    expect(screen.getByRole('img', { name: 'api: No trace' })).toBeDefined();
+  });
+});

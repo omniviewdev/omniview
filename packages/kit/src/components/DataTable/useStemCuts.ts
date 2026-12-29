@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { flushSync } from 'react-dom';
 import { nameEms } from '../MiddleEllipsis/nameWidth';
 import { NO_CUTS, type StemCuts } from '../MiddleEllipsis/stemCuts';
 import type { DataTableColumn } from './types';
@@ -247,6 +246,8 @@ export function useStemCuts<TRow>(
     if (next !== undefined) {
       setCuts((held) => (same(held, next) ? held : next));
     }
+
+    return next;
   };
 
   useLayoutEffect(() => {
@@ -273,10 +274,22 @@ export function useStemCuts<TRow>(
         chrome.current.clear();
       }
 
-      // In the frame that has the new width, so that no frame is painted with the old decision.
-      flushSync(() => {
-        apply(true);
-      });
+      // Written on the names that are there, so that the frame with the new width is painted with the new decision. Nothing is rendered
+      // here: a render inside this callback also runs the effects and updates that wait, which change sizes that are being observed.
+      // The state follows, for the tips and the rows yet to come.
+      const next = apply(true);
+      for (const { id, slot } of latest.current) {
+        const cut = next?.get(id);
+        if (cut === undefined) {
+          continue;
+        }
+
+        for (const name of region.querySelectorAll(
+          `tbody tr[data-ov-index] > td:nth-child(${slot + 1}) [data-ov-stem-decided]`,
+        )) {
+          name.toggleAttribute('data-ov-cut', cut);
+        }
+      }
     });
     for (const { slot } of latest.current) {
       const head = region.querySelector(`thead th:nth-child(${slot + 1})`);
