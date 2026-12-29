@@ -413,6 +413,8 @@ func (b ProblemsBinding) validate() error {
 func (r *reader) organization() Binding {
 	var b OrganizationBinding
 	readText(r, "read", &b.Read)
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "connection", &b.Connection)
 	if _, named := r.members["page"]; named {
 		r.value("page", &b.Page)
 	}
@@ -420,8 +422,26 @@ func (r *reader) organization() Binding {
 }
 
 func (b OrganizationBinding) validate() error {
-	if b.Read != ReadHome {
-		return refuse("read", `must be "`+ReadHome+`"`)
+	switch b.Read {
+	case ReadHome:
+		if b.Plugin != "" {
+			return refuse("plugin", reasonInvalid)
+		}
+		if b.Connection != "" {
+			return refuse("connection", reasonInvalid)
+		}
+	case ReadCard:
+		if err := checkText("plugin", b.Plugin, true); err != nil {
+			return err
+		}
+		if err := checkText("connection", b.Connection, true); err != nil {
+			return err
+		}
+		if b.Page != 0 {
+			return refuse("page", reasonInvalid)
+		}
+	default:
+		return refuse("read", `must be "`+ReadHome+`" or "`+ReadCard+`"`)
 	}
 	if b.Page < 0 {
 		return refuse("page", reasonInvalid)

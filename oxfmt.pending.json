@@ -33,16 +33,5 @@
     "ui-next/plugins/host/panel/portForward.cap.test.ts",
     "ui-next/plugins/host/panel/portForward.ended.test.ts"
   ],
-  "notOnMain": [
-    "ui-next/plugins/host/organization/CardPlace.tsx",
-    "ui-next/plugins/host/organization/CardSheet.test.tsx",
-    "ui-next/plugins/host/organization/CardSheet.tsx",
-    "ui-next/plugins/host/organization/cardDraft.test.ts",
-    "ui-next/plugins/host/organization/cardDraft.ts",
-    "ui-next/plugins/host/organization/cardTesting.ts",
-    "ui-next/plugins/host/organization/cardWords.ts",
-    "ui-next/plugins/host/organization/cards.test.ts",
-    "ui-next/plugins/host/organization/cards.ts",
-    "ui-next/plugins/host/organization/refusal.ts"
-  ]
+  "notOnMain": []
 }

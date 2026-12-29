@@ -12,6 +12,8 @@ import type {
   HostConnections,
 } from '../connections';
 import type { PluginSource } from '../context/contributions';
+import type { Cards } from '../organization/cards';
+import { cardCalls } from '../organization/cardTesting';
 import type { OrganizationStore } from '../organization/store';
 import type { OrganizationState, SaidFolder, SaidHome, SaidRow } from '../organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
@@ -173,7 +175,7 @@ export type FakeOrganization = OrganizationStore & {
   readonly confirm: Mock<OrganizationStore['confirm']>;
   readonly putAway: Mock<OrganizationStore['putAway']>;
   readonly retry: Mock<OrganizationStore['retry']>;
-};
+} & ReturnType<typeof cardCalls>;
 
 /** A host that says what a test has it say. */
 export function organizationStore(
@@ -183,6 +185,7 @@ export function organizationStore(
   let state: OrganizationState = { phase, home };
   const listeners = new Set<() => void>();
   return {
+    ...cardCalls(),
     getSnapshot: () => state,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -208,6 +211,11 @@ export function organizationStore(
 export type FakeHost = HostConnections & {
   readonly store: FakeStore;
   readonly organization: FakeOrganization;
+  readonly cards: Cards & {
+    readonly where: Mock<Cards['where']>;
+    readonly edit: Mock<Cards['edit']>;
+    readonly favourite: Mock<Cards['favourite']>;
+  };
   readonly go: Mock<ConnectionActions['go']>;
   readonly removeFromHome: Mock<NonNullable<HostConnections['removeFromHome']>>;
 };
@@ -216,9 +224,27 @@ export type FakeHost = HostConnections & {
 export function hostConnections(store: FakeStore): FakeHost {
   const worked = async (): Promise<ActionResult> => Promise.resolve({ ok: true });
   const go = vi.fn<ConnectionActions['go']>(worked);
+  const organization = organizationStore();
   return {
     store,
-    organization: organizationStore(),
+    organization,
+    cards: {
+      getSnapshot: () => undefined,
+      subscribe: () => () => undefined,
+      where: vi.fn<Cards['where']>((plugin) => {
+        const { home } = organization.getSnapshot();
+        return home === undefined
+          ? undefined
+          : home.keepers?.includes(plugin) === true
+            ? 'app'
+            : 'here';
+      }),
+      edit: vi.fn<Cards['edit']>(),
+      close: vi.fn<Cards['close']>(),
+      saved: vi.fn<Cards['saved']>(),
+      unsaved: vi.fn(),
+      favourite: vi.fn<Cards['favourite']>(async () => Promise.resolve(true)),
+    },
     removeFromHome: vi.fn<NonNullable<HostConnections['removeFromHome']>>(),
     actions: {
       switchTab: vi.fn<ConnectionActions['switchTab']>(worked),

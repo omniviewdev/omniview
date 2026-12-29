@@ -28,7 +28,9 @@ type Home struct {
 	Apps []App
 	// Unread is what a plugin keeps itself and could not be read.
 	Unread []Unread
-	Rows   []Row
+	// Keepers are the plugins that keep what is said of their connections themselves: nothing is changed of those here.
+	Keepers []string
+	Rows    []Row
 }
 
 // Row is one connection.
@@ -120,6 +122,7 @@ func (s *Service) Home() *Home {
 		return s.home
 	}
 	next := homeOf(snapshot.doc, s.named(k), s.now())
+	next.Keepers = s.options.Keepers
 	s.homeOf, s.homeWith = snapshot, k
 	if s.home != nil {
 		next.Version = s.home.Version
@@ -304,8 +307,10 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 		return marks
 	}
 	marks = m.doc.Marks[rowKey[ThingID]{ID: id, Source: Person}]
-	row.ID, row.Word = id, m.doc.Words[rowKey[WordID]{ID: marks.Environment.Value, Source: Person}].Label
-	row.Word = shortWord(row.Word)
+	row.ID = id
+	if marks.Environment.Set {
+		row.Word = shortWord(cmp.Or(m.doc.wordOf(marks.Environment.Value).Label, unknownWord))
+	}
 	if marks.Environment.Set {
 		row.Doubt = m.doc.Addresses[key].doubtSince(marks.Environment.Stamp.Said)
 	}
@@ -527,6 +532,7 @@ type Blocks struct {
 	Recents    Shelf    `json:"recents"`
 	Apps       []App    `json:"apps"`
 	Unread     []Unread `json:"unread"`
+	Keepers    []string `json:"keepers,omitempty"`
 }
 
 // Page is a part of Home, counted from zero. One that is past the last has no rows.
@@ -549,7 +555,7 @@ func (h *Home) Page(page int) HomePage {
 		out.Rows = h.Rows[start:]
 	}
 	if page == 0 {
-		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread}
+		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers}
 	}
 	return out
 }

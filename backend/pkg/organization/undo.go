@@ -230,13 +230,34 @@ func (m *Marks) newest() Stamp {
 	return stamp
 }
 
-// laterThan refuses an undo and names the change that came after the one to undo.
-func laterThan(stamp Stamp) error {
-	if stamp.Rev == 0 {
-		return RefusalError("This was changed later. Undo that change first.")
+// laterError refuses an undo for the change that came after the one to undo. It has the stamp of that one, or none when nobody knows it.
+type laterError struct{ stamp Stamp }
+
+func (laterError) Error() string { return "This was changed later. Undo that change first." }
+
+func laterThan(stamp Stamp) error { return laterError{stamp} }
+
+// refusal is what a person reads: who changed it and when, in the time of this machine.
+func (e laterError) refusal(now time.Time) RefusalError {
+	if e.stamp.Rev == 0 || e.stamp.At.IsZero() {
+		return RefusalError(e.Error())
 	}
-	return RefusalError(fmt.Sprintf("This was changed later, by %s at %s (change %d). Undo that change first.",
-		stamp.By, stamp.At.UTC().Format("2006-01-02 15:04 UTC"), stamp.Rev))
+	who := string(e.stamp.By)
+	switch e.stamp.By {
+	case "person":
+		who = "You"
+	case hostActor:
+		who = "Omniview"
+	}
+	at, now := e.stamp.At.Local(), now.Local()
+	when := at.Format(time.DateOnly)
+	switch when {
+	case now.Format(time.DateOnly):
+		when = at.Format("today 15:04")
+	case now.AddDate(0, 0, -1).Format(time.DateOnly):
+		when = at.Format("yesterday 15:04")
+	}
+	return RefusalError(who + " changed this again " + when + ". Undo that change first.")
 }
 
 // undo takes back the change of a revision. Each place must still hold what the change wrote, by its stamp: the same value said again is another
@@ -275,7 +296,12 @@ func (d *draft) undo(revision uint64) error {
 func (d *draft) allThere(cells []cell, revision uint64) error {
 	for j := range cells {
 		if table, id := d.missing(&cells[j]); table != "" {
-			return laterThan(d.base.tookAway(table, id, revision))
+			gone := d.base.tookAway(table, id, revision)
+			if table == tableWords && gone.Rev == 0 {
+				d.had[rowOf[ThingID](cells[j].place)] = true
+				continue
+			}
+			return laterThan(gone)
 		}
 	}
 	return nil
@@ -387,6 +413,17 @@ func (d *document) tookAway(table, id string, revision uint64) Stamp {
 		}
 	}
 	return Stamp{Rev: 0, Said: 0, At: time.Time{}, By: "", Unknown: nil}
+}
+
+// tookAwayAt is the stamp of the newest change that took away what was at a place: nothing when it is no longer kept.
+func (d *document) tookAwayAt(at place) Stamp {
+	for i := len(d.Undo) - 1; i >= 0; i-- {
+		if slices.ContainsFunc(d.Undo[i].Cells, func(c cell) bool { return c.Gone && c.place == at }) {
+			return d.Undo[i].stamp()
+		}
+	}
+	var none Stamp
+	return none
 }
 
 func (u *undoable) stamp() Stamp {

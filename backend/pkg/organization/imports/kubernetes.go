@@ -67,10 +67,7 @@ func Read(documents map[string]Document) (organization.Rows, organization.Report
 	r := reading{
 		order: nil, counts: map[string]*organization.Kind{},
 		rows: organization.Rows{
-			Words: []organization.Word{
-				wordOf("production", "Production", true), wordOf("staging", "Staging", false),
-				wordOf("development", "Development", false), wordOf("testing", "Testing", false),
-			},
+			Words: organization.StandardWords(),
 			Marks: map[string]organization.Marks{}, Favourites: nil, Folders: nil, Opened: map[string]time.Time{},
 		},
 	}

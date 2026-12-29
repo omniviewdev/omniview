@@ -15,7 +15,7 @@
 //	read        plugin, action, target, params
 //	schema      plugin, connection, type, path
 //	problems    plugin, filter, limit
-//	organization read, page
+//	organization read, page, plugin, connection
 //	telemetry   reserved
 //
 // The members are:
@@ -35,7 +35,7 @@
 // plugin, which the page or document of a plugin has and nothing else: its rows are those about that plugin. The telemetry source is a name that the format reserves. A
 // binding that uses it is refused as UNSUPPORTED until the signals phase (S4) adds the telemetry arm.
 //
-// The members of organization are: read, home, which is what the first page of the app shows; and page, counted from zero, because a window is told a small answer sooner than a large
+// The members of organization are: read, home, which is what the first page of the app shows, or card, which is what a person said of the one connection that plugin and connection name; and page, of home alone, counted from zero, because a window is told a small answer sooner than a large
 // one. Each answer says how many pages there are and the version of what they are pages of, and a reader puts pages of one version together. Only a window of the host reads it: the UI of
 // a plugin, an agent and an automation are refused.
 //

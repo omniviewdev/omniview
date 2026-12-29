@@ -163,16 +163,22 @@ type ProblemsBinding struct {
 	Limit int
 }
 
-// OrganizationBinding is one page of what the host says of the connections as a person organized them. Only a window of the host reads it.
+// OrganizationBinding is one page of Home, or one card: what the host says of the connections as a person organized them. Only a window of the host reads it.
 type OrganizationBinding struct {
-	// Read names what is read: [ReadHome] is the one read of this version.
+	// Read names what is read: [ReadHome] or [ReadCard].
 	Read string
+	// Plugin and Connection name the connection of a card, and are empty for Home.
+	Plugin, Connection string
 	// Page is counted from zero. The answer says how many there are.
 	Page int
 }
 
-// ReadHome is what the first page of the app shows.
-const ReadHome = "home"
+const (
+	// ReadHome is what the first page of the app shows.
+	ReadHome = "home"
+	// ReadCard is what the person said of one connection.
+	ReadCard = "card"
+)
 
 // ActionTarget is what a read action runs on. It carries the members of an action request's target and no other, so the scope of the action says which are present:
 // an instance action has a route and a reference, a type action a route and a type target, a connection action only a route, and a plugin action nothing.
@@ -297,11 +303,14 @@ type organizationWire struct {
 	Binding string `json:"binding"`
 	Source  Source `json:"source"`
 	Read    string `json:"read"`
-	Page    int    `json:"page,omitzero"`
+
+	Plugin     string `json:"plugin,omitempty"`
+	Connection string `json:"connection,omitempty"`
+	Page       int    `json:"page,omitzero"`
 }
 
 func (b OrganizationBinding) wire() organizationWire {
-	return organizationWire{Binding: BindingVersion, Source: SourceOrganization, Read: b.Read, Page: b.Page}
+	return organizationWire{Binding: BindingVersion, Source: SourceOrganization, Read: b.Read, Plugin: b.Plugin, Connection: b.Connection, Page: b.Page}
 }
 
 func (b ResourcesBinding) wire() resourcesWire {

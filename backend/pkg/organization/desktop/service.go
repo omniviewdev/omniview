@@ -70,3 +70,47 @@ func (s *Service) Confirm(ctx context.Context, noted uint64) error {
 	}
 	return s.service.Confirm(ctx, noted)
 }
+
+// Change makes a change of what the person said, whole or not at all. A conflict is no error: the answer says what is there now.
+func (s *Service) Change(ctx context.Context, change organization.Change) (organization.Result, error) {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		var none organization.Result
+		return none, err
+	}
+	result, err := s.service.Change(ctx, change)
+	return result, told(err)
+}
+
+// Undo takes back the change that made a revision. It is a change with an id of its own.
+func (s *Service) Undo(ctx context.Context, operation string, revision uint64) (organization.Result, error) {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		var none organization.Result
+		return none, err
+	}
+	result, err := s.service.Undo(ctx, operation, revision)
+	return result, told(err)
+}
+
+// Card is what the person said of a connection, with who said each of it and when.
+func (s *Service) Card(ctx context.Context, plugin, connection string) (organization.Card, error) {
+	if _, err := s.admit(ctx); err != nil {
+		var none organization.Card
+		return none, err
+	}
+	return s.service.Card(plugin, connection), nil
+}
+
+// told is an error as a window reads it. A refusal is a sentence, and nothing was written. After anything else nobody knows whether the change is on the disk: the window sends the same one again.
+func told(err error) error {
+	var refusal organization.RefusalError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &refusal):
+		return resourcev2.NewError("INVALID_REQUEST", refusal.Error())
+	default:
+		return resourcev2.NewError("UNAVAILABLE", "It is not known whether this was saved.")
+	}
+}

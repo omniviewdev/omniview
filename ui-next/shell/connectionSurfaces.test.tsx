@@ -44,6 +44,8 @@ import { SignInPrompt } from '../plugins/host/connections/SignInPrompt';
 import { createConnectionVerbs } from '../plugins/host/connections/verbs';
 import { connectionsHostsOf } from '../plugins/host/connections/connectionsHost';
 import { Home } from '../plugins/host/home/Home';
+import { CardSheet } from '../plugins/host/organization/CardSheet';
+import { cardHost } from '../plugins/host/organization/cardTesting';
 import { homeModelOf } from '../plugins/host/home/homeModel';
 import {
   connection,
@@ -232,6 +234,15 @@ const DRAWN: Readonly<Record<string, () => ReactElement>> = {
   'a favorite on Home': () => homeWith('favourites'),
   "a folder's row on Home": () => homeWith('folders'),
   'a row of Recent on Home': () => homeWith('recent'),
+  'the sheet of the details of a connection': () => (
+    <CardSheet
+      target={{ serial: 1, plugin: 'acme', key: 'q-1', name: NAME, app: 'Acme' }}
+      organization={cardHost()}
+      onSaved={quiet}
+      onUnsaved={quiet}
+      onClose={quiet}
+    />
+  ),
   'an entry of the sidebar': () => (
     <Tree
       label="Acme"

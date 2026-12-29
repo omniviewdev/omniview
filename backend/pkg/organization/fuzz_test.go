@@ -26,7 +26,7 @@ func TestWhateverIsDoneTheFileOpensAndIsWhatReadersSaw(t *testing.T) {
 	for seed := range stores {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
 			r := newRig(t)
-			r.must("ann", word("prod", "Production", true), word("dev", "Development", false))
+			r.must("ann", word("prod", "Live", true), word("dev", "Sandbox", false))
 			var writers sync.WaitGroup
 			for w := range 3 {
 				writers.Go(func() { write(t, r, rand.New(rand.NewPCG(uint64(seed), uint64(w))), fmt.Sprint("w", w)) })

@@ -221,7 +221,7 @@ describe('the rows', () => {
     expect(row).toMatchObject({
       mark: 'Production',
       doubted: true,
-      detail: 'north-1 · Production: set before this cluster was replaced',
+      detail: 'north-1 · Production: set before this connection was replaced',
     });
     const [other] = modelOf(
       [acme],
@@ -230,7 +230,7 @@ describe('the rows', () => {
     ).groups[0].rows;
     expect(other).toMatchObject({
       doubted: true,
-      detail: 'north-1 · Production: not confirmed since this cluster changed',
+      detail: 'north-1 · Production: not confirmed since this connection changed',
     });
   });
 

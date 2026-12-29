@@ -201,11 +201,56 @@ export function HomeContent({
         });
       },
     };
+    const where = connections?.cards?.where(row.plugin);
+    const isFavourite = model.favourites.rows.some(({ id }) => id === row.id);
+    const card: readonly MenuItem[] =
+      where === undefined
+        ? []
+        : where === 'app'
+          ? [
+              {
+                kind: 'action',
+                id: 'edit',
+                label: `Edit in ${entries.find((entry) => entry.id === row.plugin)?.name ?? row.plugin}`,
+                onSelect: () => {
+                  onOpenPlugin(row.plugin, undefined);
+                },
+              },
+            ]
+          : [
+              {
+                kind: 'action',
+                id: 'edit',
+                label: 'Edit details…',
+                onSelect: () => {
+                  connections?.cards?.edit(row.plugin, row.key);
+                },
+              },
+              {
+                kind: 'action',
+                id: 'favourite',
+                label: isFavourite ? 'Remove from favorites' : 'Add to favorites',
+                onSelect: () => {
+                  void connections?.cards
+                    ?.favourite(row.plugin, row.key, !isFavourite)
+                    .then((done) => {
+                      if (done) {
+                        tell(
+                          isFavourite
+                            ? `Removed ${row.name} from favorites`
+                            : `Added ${row.name} to favorites`,
+                        );
+                      }
+                    });
+                },
+              },
+            ];
     const remove = row.removable === true ? connections?.removeFromHome : undefined;
     if (row.closed === true) {
       return remove === undefined
-        ? [copy]
+        ? [...card, copy]
         : [
+            ...card,
             copy,
             { kind: 'separator', id: 'remove-separator' },
             {
@@ -247,6 +292,7 @@ export function HomeContent({
               editIdentity(row.plugin, row.key);
             }),
           ]),
+      ...card,
       { kind: 'separator', id: 'copy-separator' },
       copy,
     ];

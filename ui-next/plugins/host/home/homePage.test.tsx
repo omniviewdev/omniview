@@ -204,7 +204,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     }
   });
 
-  it('offers, of a connection that is not listed, its name and to take it off Home, and of one that is not there for now its name alone', async () => {
+  it('offers, of a connection that is not listed, its card, its name and to take it off Home, and of one that is not there for now the first two', async () => {
     const { host } = mount(surface, { connections: [STARTING[0]] });
     act(() => {
       host.organization.say(
@@ -215,15 +215,64 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     });
 
     rightClick(row('sandbox'));
-    expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual(['Copy name']);
+    expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
+      'Edit details…',
+      'Add to favorites',
+      'Copy name',
+    ]);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     rightClick(row('production'));
     expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
+      'Edit details…',
+      'Add to favorites',
       'Copy name',
       'Remove from Home',
     ]);
     fireEvent.click(item('Remove from Home'));
     expect(host.removeFromHome).toHaveBeenCalledWith('acme', 'a2', 'production');
+  });
+
+  it('offers the card and the favourites of a connection where the host keeps them, and the app where that does', async () => {
+    const { host, openPlugin } = mount(surface);
+    const names = () => screen.getAllByRole('menuitem').map((one) => one.textContent);
+    rightClick(row('staging'));
+    expect(names(), 'before the host has said which apps keep their own').toEqual([
+      'Open',
+      'Open in new tab',
+      'Copy name',
+    ]);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    act(() => {
+      host.organization.say({
+        ...saidOf(STARTING, { favourites: [['acme', 'a2']] }),
+        keepers: ['beta'],
+      });
+    });
+
+    rightClick(row('staging'));
+    expect(names()).toEqual([
+      'Open',
+      'Open in new tab',
+      'Edit details…',
+      'Add to favorites',
+      'Copy name',
+    ]);
+    fireEvent.click(item('Edit details…'));
+    expect(host.cards.edit).toHaveBeenCalledWith('acme', 'a1');
+
+    rightClick(row('production'));
+    await act(async () => {
+      fireEvent.click(item('Remove from favorites'));
+      await Promise.resolve();
+    });
+    expect(host.cards.favourite).toHaveBeenCalledWith('acme', 'a2', false);
+    expect(announced()).toBe('Removed production from favorites');
+
+    rightClick(row('sandbox'));
+    expect(names()).toEqual(['Open', 'Open in new tab', 'Edit in Beta', 'Copy name']);
+    fireEvent.click(item('Edit in Beta'));
+    expect(openPlugin).toHaveBeenCalledWith('beta', undefined);
+    expect(host.cards.edit).toHaveBeenCalledTimes(1);
   });
 
   it("lists the connections of every plugin that contributes, by name, with the plugin's own text under it and the state each is in, and follows the store", () => {
@@ -365,7 +414,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(host.organization.retry).toHaveBeenCalledTimes(1);
     });
 
-    it('is drawn before the window has read a connection, and one that cannot be opened now offers its name alone', () => {
+    it('is drawn before the window has read a connection, and one that cannot be opened now offers no way to open it', () => {
       const { host } = mount(surface, { connections: [], loaded: false });
       act(() => {
         host.store.set({ read: new Set() });
@@ -376,7 +425,11 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(host.go).not.toHaveBeenCalled();
 
       rightClick(row('staging'));
-      expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual(['Copy name']);
+      expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual([
+        'Edit details…',
+        'Add to favorites',
+        'Copy name',
+      ]);
     });
 
     it('tells the host that the person knows of a loss', () => {

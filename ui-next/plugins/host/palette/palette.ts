@@ -112,6 +112,7 @@ import {
 import type { TabNavigation } from '../window/useViewNavigation';
 import { DATA_SOURCES_PAGE } from '../../../shell/data-sources-page/route';
 import { labelOf } from '../connections/labels';
+import { clipText } from '../../../page/sectionClip';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
 export type ReportCategory = 'bug' | 'slow';
@@ -1214,6 +1215,12 @@ const GO_CONNECTION = 'host.connection.go';
 /** The command of a connected connection's second row: the question the plugin's page and the picker ask too, and the stop when the person says yes. */
 const DISCONNECT_CONNECTION = 'host.connection.disconnect';
 
+/** The command that edits the card of a connection, or opens the app that keeps it. */
+const EDIT_CARD = 'host.connection.card';
+/** How much of a name the title of a command says, and of its end. */
+const NAME_AT = 32;
+const NAME_END = 12;
+
 const ACTION_UNAVAILABLE: PaletteCommandOutcome = Object.freeze({
   ok: false,
   reason: 'This action is no longer available for the current target.',
@@ -1282,6 +1289,21 @@ function connectionsOf(
           // Found by the whole name, whatever the title cuts of it.
           keywords: wordsOf([entry.label, 'connection', 'disconnect', label]),
           command: { id: DISCONNECT_CONNECTION, arg },
+        });
+      }
+
+      const where = connections.cards?.where(connection.plugin);
+      if (where !== undefined) {
+        const [go] = rows;
+        const name = clipText(label, NAME_AT, NAME_END);
+        rows.push({
+          ...go,
+          id: `card:${connection.plugin}:${connection.key}`,
+          title: where === 'here' ? `Edit details of ${name}` : `Edit ${name} in ${entry.label}`,
+          icon: 'pencil',
+          subject: undefined,
+          keywords: wordsOf(['edit details', label]),
+          command: { id: EDIT_CARD, arg },
         });
       }
 
@@ -1393,6 +1415,31 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       return found.unavailable === undefined
         ? found.run()
         : { ok: false, reason: found.unavailable };
+    }
+
+    if (command.id === EDIT_CARD) {
+      const { plugin, connection } =
+        typeof command.arg === 'object' && command.arg !== null
+          ? (command.arg as Readonly<Record<string, unknown>>)
+          : {};
+      const where = typeof plugin === 'string' ? deps.connections?.cards?.where(plugin) : undefined;
+      if (typeof plugin !== 'string' || typeof connection !== 'string' || where === undefined) {
+        return { ok: false, reason: 'This command is not available.' };
+      }
+
+      if (where === 'here') {
+        deps.connections?.cards?.edit(plugin, connection);
+        return true;
+      }
+
+      const home = contributions.home?.(plugin);
+      const opened =
+        home === undefined
+          ? undefined
+          : tabs.open({ route: home }, { how: 'smart', source: 'command' });
+      return opened !== undefined && opened.status !== 'refused'
+        ? true
+        : { ok: false, reason: opened?.message ?? 'This command is not available.' };
     }
 
     if (command.id === DISCONNECT_CONNECTION) {
