@@ -11,6 +11,8 @@ import {
   CONNECTING,
   detailOf,
   failureOf,
+  isLost,
+  isReading,
   labelsOf,
   LOGGING_IN,
   loginActOf,
@@ -127,6 +129,12 @@ const isChanging = (error: unknown): boolean => {
 };
 
 const CONNECTED: ConnectOutcome = { status: 'connected' };
+
+/** How long after a start whose answer was lost the list is read again while it says nothing yet, each time twice as long, up to the last. */
+const LOST_FIRST_MS = 500;
+const LOST_LAST_MS = 5000;
+/** How many of those reads in a row may say nothing (they fail, or the host is still reading the plugin's first list) before the start is left as the failure that was thrown. */
+const LOST_READS = 30;
 
 // `localeCompare` with these options, made once: a collator that is built for every comparison is most of the cost of sorting.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -264,6 +272,10 @@ export function createConnectionsStore(
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
+  /** The outcomes of starts whose answer was lost: what was thrown says nothing of how they ended. */
+  const unheard = new WeakSet<ConnectOutcome>();
+  /** The starts under way that a person of this window took back. */
+  const takenBack = new Set<string>();
   /** By connection, the last start that took the place of the one under way: it is the answer to all that wait (`finish`). */
   const takeovers = new Map<string, Promise<ConnectOutcome>>();
   /** The running starts that no person pressed for. */
@@ -361,7 +373,7 @@ export function createConnectionsStore(
     publish();
   };
 
-  /** Waits `ms` before the read whose last ask is `number` asks again. False where the wait was ended: a later ask's list has landed, or the window left. */
+  /** Waits `ms` before asking again after the ask `number`. False where the wait was ended: a later ask's list has landed, or the window left. */
   const pause = async (ms: number, number: number): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
       let cancel: (() => void) | undefined;
@@ -608,11 +620,16 @@ export function createConnectionsStore(
     try {
       return outcomeOfStatus(await start(plugin, key));
     } catch (error) {
-      return {
+      const outcome: ConnectOutcome = {
         status: 'failed',
         ...failureOf(error),
         ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}),
       };
+      if (isLost(error)) {
+        unheard.add(outcome);
+      }
+
+      return outcome;
     }
   };
 
@@ -658,6 +675,43 @@ export function createConnectionsStore(
       ? CONNECTED
       : outcome;
 
+  /**
+   * For a start whose answer was lost, after the read that followed it: reads the list again until one that landed after the start says that the host is about it no longer. It ends too where another start took its place, where the window is
+   * gone, and where the reads go on saying nothing.
+   */
+  const awaitList = async (
+    plugin: string,
+    key: string,
+    id: string,
+    since: number,
+    taken: Promise<ConnectOutcome> | undefined,
+  ): Promise<void> => {
+    let unsaid = 0;
+    // A plugin whose first list has not come again (its process was started anew) has no row, which is no word of the start.
+    const atItStill = (): boolean => isReading({ reading, connections: host }, plugin);
+    for (
+      let wait = LOST_FIRST_MS;
+      attached > 0 && takeovers.get(id) === taken && unsaid < LOST_READS;
+      wait = Math.min(wait * 2, LOST_LAST_MS)
+    ) {
+      if (
+        lists > since &&
+        !atItStill() &&
+        host.find((entry) => entry.plugin === plugin && entry.key === key)?.state !== 'connecting'
+      ) {
+        return;
+      }
+
+      // A list asked for later ends the wait, and so does the window that goes: then there is nothing to ask.
+      if (await pause(wait, started)) {
+        const landed = lists;
+        version += 1;
+        await refresh();
+        unsaid = lists > landed && !atItStill() ? 0 : unsaid + 1;
+      }
+    }
+  };
+
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (
     plugin: string,
@@ -687,6 +741,11 @@ export function createConnectionsStore(
       version += 1;
       before = lists;
       await refresh();
+      // The start whose answer this is: the one that was waited for, or the one after a sign-in.
+      if (unheard.has(outcome)) {
+        await awaitList(plugin, key, id, before, takeovers.get(id));
+      }
+
       // A person started over meanwhile: the host ended this start for that one.
       const next: Promise<ConnectOutcome> | undefined = takeovers.get(id);
       runs = next === runs ? undefined : next;
@@ -694,6 +753,10 @@ export function createConnectionsStore(
     } while (runs !== undefined);
 
     takeovers.delete(id);
+    // Taken back by a person, whose word the lost answer could not say.
+    if (takenBack.delete(id) && unheard.has(outcome) && outcome.status === 'failed') {
+      outcome = { ...outcome, cancelled: true };
+    }
 
     // A start keeps its mark until the read has landed, whether it worked or failed: the list says connecting, then what the host says (connected, or FAILED with its error), and never what it said before the start in between.
     kept.delete(id);
@@ -743,6 +806,8 @@ export function createConnectionsStore(
           return outcome;
         });
         takeovers.set(id, next);
+        // What a person took back is the start this one takes the place of, not this one.
+        takenBack.delete(id);
         // A press began it, and is nobody's to wait out.
         unasked.delete(id);
         quiet.delete(id);
@@ -893,10 +958,15 @@ export function createConnectionsStore(
       // The start ends with it, and says so itself: what the connection is then is what the list says.
       const id = idOf(plugin, key);
       kept.delete(id);
+      if (marks.has(id)) {
+        takenBack.add(id);
+      }
+
       publish();
       try {
         await api.cancel?.(plugin, key);
       } catch (error) {
+        takenBack.delete(id);
         if (marks.has(id)) {
           kept.set(
             id,

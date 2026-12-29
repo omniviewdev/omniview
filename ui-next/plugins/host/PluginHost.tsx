@@ -5778,6 +5778,8 @@ export function PluginHost({
     }
 
     if (link.kind === 'extension-view') {
+      // Takes the place of a link that waits: that one's origin is of no later wait.
+      linkFrom.current = undefined;
       opened.publish('link', linkKey);
       openView(link, 'here', 'link');
       return;
