@@ -30,6 +30,7 @@
 //               and both bodies, scrolled to their end, keep 12 px under their content
 //               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
+//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -56,7 +57,7 @@ if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL))
   throw new Error(
     `NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`,
   );
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters or ONLY=frame runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame or ONLY=header runs just that section.
 const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -901,6 +902,44 @@ async function frame(browser, url, where) {
         .locator(`[data-example="ViewFrame/${example}"]`)
         .screenshot({ path: path.join(SHOTS, `${where}-${example}.png`) });
   }
+  await context.close();
+}
+
+// ---- the identity line of a page header where it is too narrow for its plain facts and the `+n` button -------------------------------------------
+async function headerFacts(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=PageHeader`, { waitUntil: 'load' });
+  const example = '[data-example="PageHeader/LinkedFacts"]';
+  await page.waitForSelector(`${example} [data-ov-fact-more]`);
+  await awaitFonts(page);
+  // The header measures on its own resize: two frames pass before it is read.
+  const narrow = (width) =>
+    page.evaluate(
+      async ([selector, to]) => {
+        const header = document.querySelector(`${selector} header`);
+        header.parentElement.style.cssText = `width: ${to}px; max-width: none; flex: none`;
+        for (let frame = 0; frame < 3; frame += 1)
+          await new Promise((done) => requestAnimationFrame(done));
+        const more = header.querySelector('[data-ov-fact-more]');
+        return more === null
+          ? 0
+          : more.getBoundingClientRect().right - more.parentElement.getBoundingClientRect().right;
+      },
+      [example, width],
+    );
+  for (const width of [150, 170, 190]) {
+    const past = await narrow(width);
+    if (past > 0.5)
+      fail(where, `header: at ${width} px the +n button ends ${past} px past its line`);
+  }
+  await narrow(800);
+  await page.locator(`${example} [data-ov-fact] > button`).first().focus();
+  await narrow(230);
+  const focused = await page.evaluate(() =>
+    document.activeElement.hasAttribute('data-ov-fact-more'),
+  );
+  if (!focused) fail(where, 'header: the focus on a Copy that moved into the +n menu is not on +n');
   await context.close();
 }
 
@@ -3851,7 +3890,8 @@ try {
     if (ONLY === undefined || ONLY === 'filters')
       await dockedFilters(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'frame') await frame(browser, partsUrl, engineName);
-    if (ONLY === 'matrix' || ONLY === 'strip' || ONLY === 'filters' || ONLY === 'frame') {
+    if (ONLY === undefined || ONLY === 'header') await headerFacts(browser, partsUrl, engineName);
+    if (['matrix', 'strip', 'filters', 'frame', 'header'].includes(ONLY)) {
       await browser.close();
       continue;
     }

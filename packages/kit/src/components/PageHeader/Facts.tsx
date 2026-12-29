@@ -284,7 +284,9 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
         held.current = event.target;
       }}
       onBlur={(event) => {
-        if (!inMenu(event.relatedTarget)) {
+        // WebKit blurs a button that the line stops drawing: that is no leaving, and the focus is put back after the commit.
+        const hidden = event.relatedTarget === null && event.target.getClientRects().length === 0;
+        if (!hidden && !inMenu(event.relatedTarget)) {
           held.current = null;
         }
       }}

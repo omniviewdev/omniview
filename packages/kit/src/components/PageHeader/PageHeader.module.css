@@ -237,7 +237,8 @@
     min-width: 48px;
   }
 
-  .facts[data-ov-linked] > .fact[data-ov-long]:not([data-ov-link]):has(> button) {
+  .facts[data-ov-linked]:not([data-ov-tight])
+    > .fact[data-ov-long]:not([data-ov-link]):has(> button) {
     min-width: 80px;
   }
 
