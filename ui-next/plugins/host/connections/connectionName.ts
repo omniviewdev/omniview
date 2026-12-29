@@ -44,6 +44,9 @@ export function nameText(value: unknown): string | undefined {
   return text === '' ? undefined : clip(text, NAME_MAX);
 }
 
+/** What the pages of plugins say in the lane where they have no name for their connection. A connection that is called so has its name from the host's list. */
+const WORDS: ReadonlySet<string> = new Set(['Choose connection', 'Loading…', 'None']);
+
 /** A face of a lane as the contract has it (`ShellScopeFace`): a label, a glyph and a text, all text. A plugin's data is not trusted, and a face that is not valid is not the connection, marked or not. */
 type LaneFace = Record<string, unknown> & {
   readonly label: string;
@@ -63,6 +66,7 @@ const isFace = (face: unknown): face is LaneFace =>
 /**
  * The name of the connection a page is read in, from the scope lane it published. The face that says it is the one the plugin MARKED (`role: 'connection'`, whatever its label): the plugin saying which face it is, so its text
  * is the answer, even when it has none yet, and then the lane says there is NO name (`null`: the window does not fall back on a name it learned). A plugin written before the marker is read by the face's label, Connection.
+ * A word that says there is none yet (`WORDS`) is no name either, and the window says the one it learned.
  * The first valid face of its kind wins, and a lane that is not what the contract says names nothing. `undefined`: the lane says nothing of the connection, so another source may.
  */
 export function laneNameOf(lane: unknown): string | null | undefined {
@@ -73,13 +77,14 @@ export function laneNameOf(lane: unknown): string | null | undefined {
   const faces = (lane as readonly unknown[]).filter(isFace);
   const marked = faces.find((face) => face.role === 'connection');
   if (marked !== undefined) {
-    return nameText(marked.text) ?? null;
+    const text = nameText(marked.text);
+    return text !== undefined && WORDS.has(text) ? undefined : (text ?? null);
   }
 
   for (const face of faces) {
     if (face.label.trim().toLowerCase() === FACE_LABEL) {
       const text = nameText(face.text);
-      if (text !== undefined) {
+      if (text !== undefined && !WORDS.has(text)) {
         return text;
       }
     }
@@ -178,6 +183,8 @@ export type ListedConnections = {
   readonly getSnapshot: () => {
     readonly connections: readonly ListedConnection[];
     readonly gone?: readonly ListedConnection[] | undefined;
+    /** The plugins whose list was read. */
+    readonly read?: ReadonlySet<string> | undefined;
   };
   readonly subscribe: (listener: () => void) => () => void;
 };
@@ -222,11 +229,14 @@ export class ConnectionNames {
   private list: ListedConnections | undefined;
   private held: HeldNames | undefined;
 
-  /** The name to say the connection `key` of `plugin` by when the list does not say it: the one the host last gave it, else `lane` (what a page says now), else what a lane said before. `undefined`: none. Of a connection that the list does not have, a lane says what the plugin has in its place ("Loading…", "Choose connection"), which is no name. */
+  /** The name to say the connection `key` of `plugin` by when the list does not say it: the one the host last gave it, else `lane` (what a page says now), else what a lane said before. `undefined`: none, also where the connection is gone (`isGone`). */
   get(plugin: string, key: string, lane?: string): string | undefined {
     const id = JSON.stringify([plugin, key]);
-    const said = lane !== undefined && this.has(plugin, key) ? lane : undefined;
-    return this.given.has(id) ? this.names.get(id) : (said ?? this.names.get(id));
+    if (this.given.has(id)) {
+      return this.names.get(id);
+    }
+
+    return this.isGone(plugin, key) ? undefined : (lane ?? this.names.get(id));
   }
 
   /** The name the host gave the connection: the list's now, else the last it gave (`give`). `undefined`: none, and what a page's lane says is the name. */
@@ -263,23 +273,17 @@ export class ConnectionNames {
         );
   }
 
-  /** Whether the host's list has the connection; also where the window has no list. */
-  has(plugin: string, key: string): boolean {
-    return (
-      this.list === undefined ||
-      this.list.getSnapshot().connections.some((one) => one.plugin === plugin && one.key === key)
-    );
-  }
-
   /** Follows the host's list of connections: `listed` says what it holds from now on, and `onListed` is told when a name in it changed, was added or went. One list at a time. Answers the function that lets it go. */
   follow(list: ListedConnections): () => void {
     this.list = list;
     this.held = readNames(list, undefined);
     let before = this.held.names;
+    this.forgetGone();
     const stop = list.subscribe(() => {
       this.held = readNames(list, this.held);
+      const forgot = this.forgetGone();
       const after = this.held.names;
-      if (sameNames(before, after)) {
+      if (!forgot && sameNames(before, after)) {
         return;
       }
 
@@ -311,10 +315,10 @@ export class ConnectionNames {
     };
   }
 
-  /** Remembers the name a page's lane says (the latest is the one), unless the host has given the connection one or does not list it (`get`). Those who `subscribe` are told when what is remembered changed: a name learned again as it is, once clipped to `NAME_MAX`, is no change. */
+  /** Remembers the name a page's lane says (the latest is the one), unless the host has given the connection one. Those who `subscribe` are told when what is remembered changed: a name learned again as it is, once clipped to `NAME_MAX`, is no change. */
   learn(plugin: string, key: string, name: string): void {
     const id = JSON.stringify([plugin, key]);
-    if (!this.given.has(id) && this.has(plugin, key)) {
+    if (!this.given.has(id) && !this.isGone(plugin, key)) {
       this.remember(id, name);
     }
   }
@@ -341,6 +345,28 @@ export class ConnectionNames {
     return () => {
       this.listeners.delete(subscription);
     };
+  }
+
+  /** Whether the plugin's list was read and does not have the connection, as `resolveConnection` has it. A page may then say the name of another: one that takes the plugin's first connection for a key it does not know. */
+  private isGone(plugin: string, key: string): boolean {
+    const known = this.list?.getSnapshot();
+    return (
+      known?.read?.has(plugin) === true &&
+      !known.connections.some((one) => one.plugin === plugin && one.key === key)
+    );
+  }
+
+  /** Lets go of what pages said of the connections that are gone. Answers whether there was any. */
+  private forgetGone(): boolean {
+    let forgot = false;
+    for (const id of [...this.names.keys()]) {
+      const [plugin = '', key = ''] = JSON.parse(id) as string[];
+      if (!this.given.has(id) && this.isGone(plugin, key)) {
+        forgot = this.names.delete(id);
+      }
+    }
+
+    return forgot;
   }
 
   private remember(id: string, name: string): void {
@@ -407,7 +433,12 @@ export function pathSaid(
   name: string | undefined,
   own?: string,
 ): string[] {
-  if (key === undefined || labels.length < 3 || (labels[1] !== key && labels[1] !== own)) {
+  const second = labels[1] ?? '';
+  if (
+    key === undefined ||
+    labels.length < 3 ||
+    (second !== key && second !== own && !WORDS.has(second))
+  ) {
     return [...labels];
   }
 
@@ -431,6 +462,18 @@ export function restoredFace(saved: Face, route: Route, names: ConnectionNames):
 
   const called =
     face.context?.connection?.id === key ? nameText(face.context.connection.name) : undefined;
+  // The context says only a name that the host gave: the label alone is what a page said.
+  if (
+    face.context?.connection?.id === key &&
+    called === undefined &&
+    scope.label !== '' &&
+    !isScopeKey(scope.label, key) &&
+    names.named(route.plugin, key) === undefined
+  ) {
+    names.learn(route.plugin, key, scope.label);
+    return names.get(route.plugin, key) === undefined ? unnamed(face, scope.label) : face;
+  }
+
   if (called !== undefined || !isScopeKey(scope.label, key)) {
     const held =
       names.named(route.plugin, key) ?? called ?? (scope.label === '' ? undefined : scope.label);
@@ -461,13 +504,15 @@ export function restoredFace(saved: Face, route: Route, names: ConnectionNames):
   });
 }
 
-/** What the pages say where they have no name for their connection: a build before the names were weighed against the list saved it as one. */
-const WORDS: ReadonlySet<string> = new Set(['Choose connection', 'Loading…']);
-
-/** The face without such a word for its connection. One that is a connection's name is there again once the list says it. */
+/** A saved face without a word (`WORDS`) for its connection: a build before they were told from names saved one as the name. One that is a connection's name is there again once the list says it. */
 function withoutWords(face: Face): Face {
   const word = face.scope?.label;
-  if (face.scope === undefined || word === undefined || !WORDS.has(word)) {
+  return word !== undefined && WORDS.has(word) ? unnamed(face, word) : face;
+}
+
+/** The face without `word`, which it has for the name of its connection. */
+function unnamed(face: Face, word: string): Face {
+  if (face.scope === undefined) {
     return face;
   }
 
