@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Markdown, useMarkdownOutline, type MarkdownOutline } from '../Markdown';
+import {
+  Markdown,
+  useMarkdownOutline,
+  type MarkdownHeading,
+  type MarkdownOutline,
+} from '../Markdown';
 import '../Markdown/MarkdownContent';
 import { outlineSource } from '../Markdown/outline';
 import { Outline } from './Outline';
@@ -54,4 +60,40 @@ it('draws nothing without a heading to go to', async () => {
   render(<Page source={'# Manual\n\nWords'} />);
   await screen.findByText('Words');
   expect(screen.queryByRole('navigation')).toBeNull();
+});
+
+/** An outline of so many headings, without the document. */
+function Long({ headings }: { readonly headings: readonly MarkdownHeading[] }) {
+  outline = useMarkdownOutline();
+  useLayoutEffect(() => {
+    outlineSource(outline)!.publish(headings);
+  }, [headings]);
+  return <Outline outline={outline} />;
+}
+
+const many = (count: number, levelAt: (at: number) => MarkdownHeading['level']) =>
+  Array.from({ length: count }, (_, at) => ({ id: `h${at}`, level: levelAt(at), text: `T${at}` }));
+
+it('lists 1,000 of a text that is nothing but headings, and says how many there are', async () => {
+  render(<Long headings={many(98_000, () => 1)} />);
+  expect(await rows()).toHaveLength(1000);
+  expect(screen.getByText('97,000 more')).toBeDefined();
+  act(() => {
+    outlineSource(outline)!.follow('h97999');
+  });
+  expect(document.querySelector('[aria-current]')?.textContent).toBe('T999');
+});
+
+it('leaves out the deepest of too many, and marks the chapter that the heading in view is in', async () => {
+  render(<Long headings={many(4000, (at) => (at % 10 === 0 ? 2 : 3))} />);
+  expect(await rows()).toHaveLength(400);
+  act(() => {
+    outlineSource(outline)!.follow('h3999');
+  });
+  expect(document.querySelector('[aria-current]')?.textContent).toBe('T3990');
+});
+
+it('lists no heading without words', async () => {
+  render(<Page source={'#\n\n## Setup\n\n## Usage'} />);
+  expect(await rows()).toHaveLength(2);
 });

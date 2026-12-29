@@ -33,6 +33,12 @@
     list-style: none;
   }
 
+  .left {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+
   .row {
     --_depth: 0;
 

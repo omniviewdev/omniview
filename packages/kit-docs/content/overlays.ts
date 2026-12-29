@@ -84,6 +84,16 @@ export const entries = {
       'The popover draws in the browser top layer rather than a portal. Text wraps within a 300 px cap or a narrower viewport, and the text body scrolls if height is constrained.',
     ],
   },
+  Outline: {
+    summary:
+      'Outline lists the headings of a Markdown document that is drawn elsewhere on the page, and marks the section in view.',
+    guidance: [
+      'Call useMarkdownOutline in the page, and give its answer to one Markdown and to one Outline.',
+      'Give it a parent with a height: the list scrolls by itself, so that the marked heading stays in sight. A press scrolls the document to a heading.',
+      'A single heading of the first level at the top is left out, as the page has that name already. Of more than 1,000 headings the deepest are left out, and the list says how many.',
+      'Tab enters the list once, and the arrows, Home and End move in it. Nothing is drawn while there is no heading to go to.',
+    ],
+  },
   NavList: {
     summary:
       'NavList is a vertical list of entries that switches one panel, in groups under headings: the master list of a tool window.',
