@@ -105,6 +105,22 @@ export function StructuralHtml() {
   );
 }
 
+/** A table with more in it than the pane is wide: it scrolls, and breaks no word before that. */
+export function WideTable() {
+  return (
+    <Markdown
+      label="Settings"
+      source={[
+        '| Key | Type | Default | Description |',
+        '| --- | --- | --- | --- |',
+        '| server.metrics.enabled | bool | `false` | Whether the numbers of the server are published |',
+        '| server.metrics.port | integer | `8080` | The port they are published on, beside the one for requests |',
+        '| server.autoscaling.targetMemory | string | `""` | The memory that one more worker is started at |',
+      ].join('\n')}
+    />
+  );
+}
+
 /** Relative links are read against the address of the document, and a caller chooses which pictures are loaded. */
 export function AddressesAndImages() {
   return (

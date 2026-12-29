@@ -261,6 +261,8 @@
   .root :is(th, td) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
+    /* A column is as wide as its longest word. The table scrolls before it breaks one. */
+    overflow-wrap: break-word;
   }
   .root [data-ov-align='left'] {
     text-align: left;

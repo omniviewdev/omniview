@@ -32,6 +32,7 @@
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
 //   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
+//   cells       Markdown/WideTable at 480 and 320 wide: no word of a cell is broken, and the table scrolls in its own box
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -58,7 +59,7 @@ if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL))
   throw new Error(
     `NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`,
   );
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header or ONLY=tiles runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header, ONLY=tiles or ONLY=cells runs just that section.
 const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -1005,6 +1006,47 @@ async function tileLines(browser, url, where) {
     }
   }
 
+  await context.close();
+}
+
+// ---- the words of a Markdown table in a narrow pane ---------------------------------------------------------------------------------------------------
+async function tableWords(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=Markdown`, { waitUntil: 'load' });
+  const example = '[data-example="Markdown/WideTable"]';
+  await page.waitForSelector(`${example} td`);
+  await awaitFonts(page);
+  for (const width of [480, 320]) {
+    const { words, broken, out } = await page.evaluate(
+      ([selector, inline]) => {
+        const box = document.querySelector(selector);
+        box.style.inlineSize = `${inline}px`;
+        const found = [];
+        for (const cell of box.querySelectorAll('th, td')) {
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
+            for (const { 0: word, index } of node.data.matchAll(/[\w.]+/g)) {
+              const range = document.createRange();
+              range.setStart(node, index);
+              range.setEnd(node, index + word.length);
+              const tops = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)));
+              found.push([word, tops.size]);
+            }
+          }
+        }
+        return {
+          words: found.length,
+          broken: found.filter(([, lines]) => lines > 1).map(([word]) => word),
+          out: box.scrollWidth - box.clientWidth,
+        };
+      },
+      [example, width],
+    );
+    if (words < 30) fail(where, `cells: ${words} words in the table, not all of them`);
+    if (broken.length > 0) fail(where, `cells: at ${width} px broken: ${broken.join(', ')}`);
+    if (out > 0) fail(where, `cells: at ${width} px the table is ${out} px over its pane`);
+  }
   await context.close();
 }
 
@@ -3957,7 +3999,8 @@ try {
     if (ONLY === undefined || ONLY === 'frame') await frame(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'header') await headerFacts(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'tiles') await tileLines(browser, partsUrl, engineName);
-    if (['matrix', 'strip', 'filters', 'frame', 'header', 'tiles'].includes(ONLY)) {
+    if (ONLY === undefined || ONLY === 'cells') await tableWords(browser, partsUrl, engineName);
+    if (['matrix', 'strip', 'filters', 'frame', 'header', 'tiles', 'cells'].includes(ONLY)) {
       await browser.close();
       continue;
     }
