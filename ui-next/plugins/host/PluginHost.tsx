@@ -6735,10 +6735,14 @@ export function PluginHost({
           plugins,
           connections: hostConnections?.store,
           organization: hostConnections?.organization,
+          environments: hostConnections?.environments,
           panel: host.panel,
           open: (plugin, connection, apart) => {
             if (apart) {
-              void hostConnections?.actions.go(plugin, connection, { how: 'new', source: 'places' });
+              void hostConnections?.actions.go(plugin, connection, {
+                how: 'new',
+                source: 'places',
+              });
             } else {
               host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
             }

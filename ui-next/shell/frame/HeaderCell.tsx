@@ -1,6 +1,7 @@
 import { Avatar, Icon, StatusMark } from '@omniviewdev/kit';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { CutName } from '../CutName';
+import { Plate } from '../Plate';
 import type { ShellLaneFace } from '../registration';
 import { PlaceTile } from './Places';
 import { Switcher } from './Switcher';
@@ -68,17 +69,23 @@ export function HeaderCell({
     : undefined;
   const state = stateOf(face);
   const name = waits ? (face?.text ?? '') : (chosen?.name ?? 'Home');
-  // Its environment first: it is what a person must not miss.
+  // Its environment is what a person must not miss: production has a plate, which stays beside a state; any other word stands in the line.
+  const { environment } = chosen ?? {};
+  const plate =
+    environment === undefined || environment.production === false ? null : (
+      <Plate environment={environment} />
+    );
+  const word = plate === null ? chosen?.word : undefined;
   const app =
     chosen === undefined || chosen.name === chosen.app
       ? undefined
-      : [chosen.word, chosen.app].filter(Boolean).join(' · ');
+      : [word, chosen.app].filter(Boolean).join(' · ');
   return (
     <Switcher
       places={places}
       acts={waits ? [] : (picker?.actions ?? [])}
       name={name}
-      said={state?.word ?? app}
+      said={[environment?.word, state?.word ?? app].filter(Boolean).join(', ') || undefined}
       asked={picker?.asked}
       fill={fill}
     >
@@ -95,10 +102,18 @@ export function HeaderCell({
         name={name}
         under={
           state === undefined ? (
-            app
+            plate === null ? (
+              app
+            ) : (
+              <>
+                <span className={styles.state}>{app}</span>
+                {plate}
+              </>
+            )
           ) : (
             <>
-              {chosen?.word === undefined ? null : `${chosen.word} · `}
+              {plate}
+              {word === undefined ? null : `${word} · `}
               <StatusMark role={state.role} />
               <span className={styles.state}>{state.word}</span>
             </>

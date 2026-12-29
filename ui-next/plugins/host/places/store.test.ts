@@ -10,6 +10,7 @@ import {
   saidOf,
 } from '../home/homeTesting';
 import { staticPanel } from '../../../shell/panel/testing';
+import type { EnvironmentSource } from '../../../shell/organization/contracts';
 import { createPlaces } from './store';
 
 const pods = (cluster: string) => dest('stack', 'services', { connection: cluster });
@@ -34,7 +35,19 @@ function world(phase: 'asked' | 'ready' = 'ready') {
   const connections = connectionStore(eight);
   const panel = staticPanel();
   const open = vi.fn<(plugin: string, key: string) => void>();
+  const followed = new Set<string>();
+  const production = new Map<string, () => void>();
+  const environments: EnvironmentSource = {
+    of: (_plugin, key) =>
+      followed.has(key) && key === 'a' ? { word: 'Production', production: true } : undefined,
+    follow: (_plugin, key, listener) => {
+      followed.add(key);
+      production.set(key, listener);
+      return () => followed.delete(key);
+    },
+  };
   const places = createPlaces({
+    environments,
     tabs,
     plugins,
     connections,
@@ -47,7 +60,19 @@ function world(phase: 'asked' | 'ready' = 'ready') {
   const told = vi.fn<() => void>();
   places.subscribe(told);
   const row = () => places.getSnapshot().units.map(({ places: of }) => of.map(({ name }) => name));
-  return { connections, tabs, said, organization, plugins, open, places, told, row };
+  return {
+    followed,
+    production,
+    connections,
+    tabs,
+    said,
+    organization,
+    plugins,
+    open,
+    places,
+    told,
+    row,
+  };
 }
 
 describe('the places of the window', () => {
@@ -58,6 +83,19 @@ describe('the places of the window', () => {
     tabs.open(pods('b'), { how: 'background' });
     expect(row()).toEqual([['b', 'a'], ['g']]);
     expect(places.getSnapshot().chosen?.name).toBe('a');
+  });
+
+  it('say that the connection on screen is production, and follow no other card', () => {
+    const { tabs, places, followed, production } = world();
+    tabs.open(pods('a'), { how: 'new' });
+    production.get('a')?.();
+    expect(places.getSnapshot().chosen?.environment).toEqual({
+      word: 'Production',
+      production: true,
+    });
+    tabs.open(pods('b'), { how: 'new' });
+    expect(places.getSnapshot().chosen?.environment).toBeUndefined();
+    expect([...followed]).toEqual(['b']);
   });
 
   it('go to the tab of a place that was used last, and open none that has one', () => {

@@ -5,7 +5,7 @@ import type { Place, PlaceMark, PlacesSource, ShellPlaces } from '../../../shell
 import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
 import type { PanelStore } from '../../../shell/core/panel';
 import { TERMINAL_TOOL_ID } from '../../../shell/panel/terminal/tool';
-import type { OrganizationStore } from '../../../shell/organization/contracts';
+import type { EnvironmentSource, OrganizationStore } from '../../../shell/organization/contracts';
 import type { ConnectionsRead } from '../../../shell/connections/types';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { PluginSource } from '../../loader/pluginSource';
@@ -21,6 +21,8 @@ export type PlacesDeps = {
   readonly plugins: PluginSource;
   readonly connections: ConnectionsRead | undefined;
   readonly organization: Pick<OrganizationStore, 'getSnapshot' | 'subscribe'> | undefined;
+  /** Says whether the connection on screen is production. */
+  readonly environments?: EnvironmentSource | undefined;
   /** The sessions of the bottom panel: which place has a terminal. */
   readonly panel: Pick<PanelStore, 'getSnapshot' | 'subscribe'>;
   /** Opens a connection that has no tab, as Home does. */
@@ -33,7 +35,8 @@ const NONE: ShellPlaces = { units: [] };
 
 /** The window's places, for the row at its top: it follows the tabs, the connections and what the host says of them, and holds nothing of its own but the last answer. */
 export function createPlaces(deps: PlacesDeps): PlacesSource {
-  const { tabs, plugins, connections, organization, panel, open, home, itemsOf } = deps;
+  const { tabs, plugins, connections, organization, environments, panel, open, home, itemsOf } =
+    deps;
   const listeners = new Set<() => void>();
   let said = NONE;
   let keys = new Map<AreaKey, { readonly plugin: string; readonly key: string }>();
@@ -155,6 +158,34 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     return state?.phase === 'asked' && !settled ? { ...next, units: NONE.units } : next;
   };
 
+  // The environment of the connection on screen alone is followed.
+  let marked: { readonly id: AreaKey; readonly stop: () => void } | undefined;
+  const follow = (id: AreaKey | undefined): void => {
+    if (marked?.id === id) {
+      return;
+    }
+
+    marked?.stop();
+    const target = id === undefined ? undefined : keys.get(id);
+    marked =
+      id === undefined || target === undefined || environments === undefined
+        ? undefined
+        : {
+            id,
+            stop: environments.follow(target.plugin, target.key, () => {
+              read = [];
+              update();
+            }),
+          };
+  };
+  const withEnvironment = (next: ShellPlaces): ShellPlaces => {
+    const target = next.chosen && keys.get(next.chosen.id);
+    const environment = target && environments?.of(target.plugin, target.key);
+    return next.chosen === undefined || environment === undefined
+      ? next
+      : { ...next, chosen: { ...next.chosen, environment } };
+  };
+
   const update = (): void => {
     const { tabs: all, order, active, left } = tabs.getSnapshot();
     const inputs = [
@@ -172,7 +203,12 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     }
 
     read = inputs;
-    const next = make();
+    const made = make();
+    if (stops.length > 0) {
+      follow(made.chosen?.id);
+    }
+
+    const next = withEnvironment(made);
     if (JSON.stringify(next) !== JSON.stringify(said)) {
       said = next;
       tellAll(listeners);
@@ -208,6 +244,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
           }
 
           stops = [];
+          follow(undefined);
         }
       };
     },

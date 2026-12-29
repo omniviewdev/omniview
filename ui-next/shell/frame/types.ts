@@ -1,3 +1,4 @@
+import type { Environment } from '../organization/types';
 import type { IconName, IdentityRef, MenuItem, StatusRole } from '@omniviewdev/kit';
 import type { AreaKey, TabId } from '../core/tabs';
 
@@ -18,6 +19,8 @@ export type Place = {
   readonly app: string;
   /** The word of its environment, as the person marked it. */
   readonly word?: string | undefined;
+  /** Whether that environment is production, of the place on screen. */
+  readonly environment?: Environment | undefined;
   /** The tile of a connection. */
   readonly identity?: IdentityRef | undefined;
   /** The mark of an app, where the place is not a connection. */
