@@ -32,6 +32,13 @@
     user-select: none;
   }
 
+  /* What went wrong and what a file says are there to be copied. */
+  dialog [role='alert'],
+  dialog pre {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   /* An engine drags a link's address and a picture out of a web page; a desktop window does not. */
   a,
   img {

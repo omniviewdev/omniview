@@ -19,6 +19,10 @@ describe('the base stylesheet', () => {
     expect(said('dialog')).toEqual({ '-webkit-user-select': 'none', 'user-select': 'none' });
   });
 
+  it.each(["dialog [role='alert']", 'dialog pre'])('leaves %s to be copied', (part) => {
+    expect(said(part)['user-select']).toBe('text');
+  });
+
   it('keeps links and pictures from being dragged', () => {
     expect(said('a')['-webkit-user-drag']).toBe('none');
     expect(said('img')['-webkit-user-drag']).toBe('none');
