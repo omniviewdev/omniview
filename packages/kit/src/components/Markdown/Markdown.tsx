@@ -30,7 +30,7 @@ export type MarkdownProps = {
 const Content = /* @__PURE__ */ lazy(async () => import('./MarkdownContent'));
 
 /**
- * Renders CommonMark and GitHub-flavored Markdown: highlighted code with copying, alerts, footnotes, and links to headings. It fills its parent and never scrolls itself; of a long document it mounts only the blocks near the view.
+ * Renders CommonMark and GitHub-flavored Markdown: highlighted code with copying, alerts, footnotes, and links to headings. It fills its parent and never scrolls itself. A document of up to 200 KB of text is mounted whole. Of a longer one, or one of more than about 60,000 elements, only the blocks near the view are mounted: selecting, copying, printing and the browser's own search then reach those alone, while the Tab key, links to headings and the outline reach all of it. A document that is mounted whole stays so while text is added to it, up to that number of elements.
  * @category Text
  * @icon file-text
  */

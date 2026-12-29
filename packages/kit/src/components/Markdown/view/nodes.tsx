@@ -2,7 +2,7 @@
 import type { Blockquote, Image, ImageReference, List, ListItem, Table, TableRow } from 'mdast';
 import { Fragment, memo, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../Icon';
-import { notePlace, type Note, type NotePlace } from '../engine/document';
+import { notePlace, type Block, type Note, type NotePlace } from '../engine/document';
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
 import { identifierOf, isClosed, textOf } from '../engine/parse';
 import styles from '../Markdown.module.css';
@@ -23,8 +23,8 @@ export type Drawing = {
   readonly inLink?: boolean;
   /** Draws the Markdown block that stands between two HTML tags. */
   readonly slot?: ((index: number) => ReactNode) | undefined;
-  /** The number of the first item of a list that is a part of a longer one. */
-  readonly ordinal?: number | undefined;
+  /** The list that the block begins with, when it is a part of a longer one. */
+  readonly part?: Pick<Block, 'ordinal' | 'follows' | 'loose'> | undefined;
 };
 
 const ALERTS: Readonly<Record<MarkdownAlertKind, readonly [title: string, icon: IconName]>> = {
@@ -139,8 +139,13 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
     }
 
     // What a definition holds is drawn where it is used, and the parts of a list or a table with it.
+    case 'footnoteDefinition': {
+      return settings.document.isListed(node) ? null : (
+        <div key={key}>{drawAll(node.children, drawing)}</div>
+      );
+    }
+
     case 'definition':
-    case 'footnoteDefinition':
     case 'html':
     case 'listItem':
     case 'tableCell':
@@ -456,18 +461,30 @@ function drawItem(item: ListItem, loose: boolean, drawing: Drawing, key: number)
 }
 
 function drawList(node: List, drawing: Drawing, key: number): ReactNode {
-  const loose = node.spread === true || node.children.some(({ spread }) => spread === true);
-  const start = drawing.ordinal ?? node.start ?? undefined;
-  const inner = drawing.ordinal === undefined ? drawing : { ...drawing, ordinal: undefined };
+  // Only the first list of a block goes on from another block.
+  const part = key === 0 ? drawing.part : undefined;
+  const loose =
+    part?.loose === true ||
+    node.spread === true ||
+    node.children.some(({ spread }) => spread === true);
+  const start = part?.ordinal ?? node.start ?? undefined;
+  const inner = drawing.part === undefined ? drawing : { ...drawing, part: undefined };
   const content = node.children.map((item, at): ReactNode => drawItem(item, loose, inner, at));
   const ordered = node.ordered === true;
+  const follows = part?.follows === true ? (loose ? 'loose' : 'tight') : undefined;
   return (
     <Fragment key={key}>
       {custom(
         drawing.settings.renderers?.list,
         { ordered, content },
         node,
-        ordered ? <ol start={start}>{content}</ol> : <ul>{content}</ul>,
+        ordered ? (
+          <ol start={start} data-ov-follows={follows}>
+            {content}
+          </ol>
+        ) : (
+          <ul data-ov-follows={follows}>{content}</ul>
+        ),
       )}
     </Fragment>
   );
@@ -488,7 +505,8 @@ const Row = memo(function Row({
   const settings = useSettings();
   const Cell = heading ? 'th' : 'td';
   const drawing: Drawing = { settings, ids: NO_IDS };
-  const width = align?.length ?? row.children.length;
+  // A row that names more cells than the heading keeps them.
+  const width = Math.max(align?.length ?? 0, row.children.length);
   return (
     <tr>
       {Array.from({ length: width }, (_, at) => (

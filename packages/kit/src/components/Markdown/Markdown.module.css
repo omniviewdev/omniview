@@ -75,7 +75,12 @@
     outline-offset: 2px;
   }
 
-  .root :is(.codeBlock, :not(pre) > code, kbd, blockquote, .alert) {
+  /* The parts of a long list are drawn as lists of their own, and read as one. */
+  .root [data-ov-follows='tight'] {
+    margin-block-start: 0;
+  }
+
+  .root :is(:not(pre) > code, kbd, blockquote, .alert) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
@@ -85,20 +90,39 @@
     font-family: var(--ov-font-code);
     font-size: inherit;
   }
+  /* Inside a box of the same colour. */
+  .root :is(blockquote, .alert) :is(:not(pre) > code, kbd) {
+    background-color: var(--ov-bg-editor);
+  }
+  /* The colours of the syntax are checked against this ground. */
   .root .codeBlock {
-    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-editor);
   }
   .root .codeBar {
+    position: relative;
     display: flex;
+    flex: 0 1 auto;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ov-spacing-8);
-    margin-block-end: var(--ov-spacing-4);
-  }
-  .root .codeBar span {
+    gap: var(--ov-spacing-4);
     color: var(--ov-fg-muted);
   }
+  .root .language {
+    overflow: hidden;
+    max-inline-size: 160px;
+    font-family: var(--ov-font-code);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .root .codeBlock > pre {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    padding-block: var(--ov-spacing-2);
     overflow: auto;
     overflow-wrap: normal;
     margin: 0;
@@ -135,6 +159,12 @@
   .root [data-ov-syntax='annotation'] {
     color: var(--ov-syntax-annotation);
   }
+  .root [data-ov-syntax='added'] {
+    color: var(--ov-diff-added-fg);
+  }
+  .root [data-ov-syntax='removed'] {
+    color: var(--ov-diff-removed-fg);
+  }
   .root [data-ov-syntax='function'] {
     color: var(--ov-syntax-function);
   }
@@ -164,8 +194,11 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-6);
-    color: var(--_tone);
     font-weight: 600;
+  }
+
+  .root .alertTitle > svg {
+    color: var(--_tone);
   }
 
   .root summary {

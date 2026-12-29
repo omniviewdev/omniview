@@ -4,7 +4,7 @@
 // takes at least what the first has read, and what a word means is decided by a function when the whole word is read.
 import type { EditorSyntaxRole } from '../../CodeEditor/editorState';
 
-export type Role = EditorSyntaxRole;
+export type Role = EditorSyntaxRole | 'added' | 'removed';
 /** Says what a word is, from the text around it. */
 export type WordRole = (word: string, text: string, start: number, end: number) => Role | undefined;
 export type Rule = readonly [pattern: string, role: Role | WordRole | undefined];
@@ -237,8 +237,8 @@ const settings: readonly Rule[] = [
 const diff: readonly Rule[] = [
   [String.raw`^(?:diff|index|---|\+\+\+)(?=\s)[^\n]*`, 'comment'],
   [String.raw`^@@[^\n]*`, 'annotation'],
-  [String.raw`^\+[^\n]*`, 'string'],
-  [String.raw`^-[^\n]*`, 'keyword'],
+  [String.raw`^\+[^\n]*`, 'added'],
+  [String.raw`^-[^\n]*`, 'removed'],
   [String.raw`[^\n]+`, undefined],
 ];
 

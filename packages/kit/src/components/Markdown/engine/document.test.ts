@@ -83,6 +83,22 @@ describe('the blocks of a document', () => {
     expect(parts.slice(1).every(({ text }) => /^(?:a\n)+$/.test(text))).toBe(true);
   });
 
+  it('goes on with the number and the spacing of a list in its next part', () => {
+    const items = (mark: string) =>
+      Array.from({ length: 200 }, () => `${mark} ${'word '.repeat(12)}`);
+    const tight = blocksOf(read([...items('1)'), ...items('7.')].join('\n')));
+    const starts = tight.map(({ text, ordinal, follows }) => [text.slice(0, 2), ordinal, follows]);
+    expect(starts[0]).toEqual(['1)', 1, false]);
+    expect(starts[1]).toEqual(['1)', 1 + (tight[0]?.text.match(/^1\)/gm)?.length ?? 0), true]);
+    const second = tight.findIndex(({ text }) => text.startsWith('7.'));
+    const before = tight[second - 1]?.text.match(/^7\./gm)?.length ?? 0;
+    expect(tight[second]?.ordinal).toBe(7 + before);
+    expect(tight.some(({ loose }) => loose)).toBe(false);
+    const loose = blocksOf(read(`${items('-').join('\n')}\n\n- last`));
+    expect(loose.length).toBeGreaterThan(1);
+    expect(loose.every((part) => part.loose)).toBe(true);
+  });
+
   it('cuts a list by its marks', () => {
     const list = blocksOf(read('- [a](b) [a](b) [a](b)\n'.repeat(200)));
     expect(list.length).toBeGreaterThan(1);
@@ -189,7 +205,45 @@ describe('a text that grows', () => {
   });
 });
 
+describe('the window of a document', () => {
+  const words = (size: number) => 'word word word word\n\n'.repeat(Math.ceil(size / 21));
+
+  it('is for one that is longer than is mounted whole', () => {
+    expect(read(words(200 * 1024 - 21)).isWindowed).toBe(false);
+    expect(read(words(200 * 1024 + 21)).isWindowed).toBe(true);
+  });
+
+  it('never opens on one that is mounted whole while text is added', () => {
+    const document = new MarkdownDocument();
+    expect(document.read('', true).isWindowed).toBe(false);
+    expect(document.read(words(1000), true).isWindowed).toBe(false);
+    expect(document.read(words(300 * 1024), true).isWindowed).toBe(false);
+    expect(document.read(words(300 * 1024), false).isWindowed).toBe(false);
+    expect(document.read(`x${words(300 * 1024)}`, false).isWindowed).toBe(true);
+  });
+
+  it('opens on a short text that is drawn with more elements than a page can hold', () => {
+    const cells = `${table(100)}\n${'a\n'.repeat(700)}`;
+    expect(read(cells).isWindowed).toBe(true);
+    expect(read(cells.slice(0, 800)).isWindowed).toBe(false);
+  });
+});
+
 describe('the headings of a document', () => {
+  it('have the ids of the whole text when it is written', () => {
+    const source = '# [One][a]\n\ntext\n\n# Onea\n\n[a]: https://a.test\n';
+    const document = new MarkdownDocument();
+    for (let end = 1; end < source.length; end += 1) {
+      document.read(source.slice(0, end), true);
+    }
+
+    const before = document.read(source, true);
+    const { headings, text } = document.read(source, false);
+    expect(headings).toEqual(read(source).headings);
+    expect(headings.map(({ id }) => id)).toEqual(['one', 'onea']);
+    expect(text).toBe(before.text);
+  });
+
   const ids = (source: string) => read(source).headings.map(({ id }) => id);
 
   it('have the ids of GitHub', () => {

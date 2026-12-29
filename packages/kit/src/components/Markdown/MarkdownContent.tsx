@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -9,12 +10,13 @@ import {
   type FocusEvent,
   type ReactNode,
 } from 'react';
-import { MarkdownDocument, type Place, type Snapshot } from './engine/document';
+import { MarkdownDocument, type Group, type Place, type Snapshot } from './engine/document';
 import type { MarkdownProps } from './Markdown';
 import styles from './Markdown.module.css';
 import { outlineSource, type MarkdownOutline } from './outline';
 import { createAddresses } from './view/addresses';
 import { GroupView } from './view/Blocks';
+import { takesFocus } from './view/focusable';
 import { scrollTarget, viewTop } from './view/scroller';
 import { SettingsContext, type Settings } from './view/settings';
 import { useArrival, useWindow, type Controls } from './view/useWindow';
@@ -249,7 +251,19 @@ export default function MarkdownContent({
   const [opened] = useState(() => new Map<string, boolean>());
   const snapshot = document.read(source, streaming);
   const { groups } = snapshot;
-  const { controls, enabled, items, totalSize, measure } = useWindow(root, groups);
+  const addresses = useMemo(
+    () => createAddresses({ baseUrl, resolveLink, resolveImage }),
+    [baseUrl, resolveLink, resolveImage],
+  );
+  const groupTakesFocus = useCallback(
+    (group: Group) => takesFocus(group, document, addresses),
+    [document, addresses],
+  );
+  const { controls, enabled, items, totalSize, measure } = useWindow(
+    root,
+    snapshot,
+    groupTakesFocus,
+  );
   const arrived = useArrival(snapshot);
   const jump = useRef<() => void>(undefined);
   const latest = useRef({ snapshot, enabled, onOpenLink });
@@ -292,10 +306,6 @@ export default function MarkdownContent({
   });
 
   const openLink = onOpenLink === undefined ? undefined : callOpenLink;
-  const addresses = useMemo(
-    () => createAddresses({ baseUrl, resolveLink, resolveImage }),
-    [baseUrl, resolveLink, resolveImage],
-  );
   const settings: Settings = {
     document,
     prefix,

@@ -24,7 +24,7 @@ it.each([
   ['hcl', 'count = 2', 'key<count> operator<=> number<2>'],
   ['python', 'def f(): # x', 'keyword<def> function<f>()operator<:> comment<# x>'],
   ['sql', "select 'it''s'", "keyword<select> string<'it''s'>"],
-  ['diff', '-a\n+b\n c', 'keyword<-a>\nstring<+b>\n c'],
+  ['diff', '-a\n+b\n c', 'removed<-a>\nadded<+b>\n c'],
   ['toml', '[a]\nb = true', 'type<[a]>\nkey<b> operator<=> keyword<true>'],
 ])('colours %s', (language, code, expected) => {
   expect(colour(language, code)).toBe(expected);
@@ -44,6 +44,12 @@ it.each(['json', 'ts', 'go', 'python', 'sql', 'hcl'])(
 it('stops to colour after so many pieces, and loses nothing', () => {
   const code = '1 '.repeat(12_000);
   const runs = scanOf('json')?.read(code) ?? [];
+  const grown = scanOf('json');
+  for (let end = 1000; end < code.length; end += 1000) {
+    grown?.read(`${code.slice(0, end)}\n`);
+  }
+
+  expect(grown?.read(code)).toEqual(runs);
   const tokens = runs.flatMap((run) => run.tokens);
   expect(tokens.map(({ text }) => text).join('')).toBe(code);
   expect(tokens.filter(({ role }) => role !== undefined).length).toBeLessThan(10_100);

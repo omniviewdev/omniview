@@ -199,6 +199,18 @@ export function settle(text: string, kind: BlockKind): string {
   const kept = text.endsWith('\n')
     ? text
     : text.replace(MARKS_ALONE, '$1').replace(BOX, '$1').replace(ALERT, '$1');
+  const line = kept.lastIndexOf('\n') + 1;
+  const definition = /^ {0,3}\[[^\][\n]+\]:[ \t]*(\S*)(.*)$/.exec(kept.slice(line));
+  if (kind === 'paragraph' && definition !== null) {
+    // It draws nothing when it is whole. Until then its title, which makes a paragraph of it, waits.
+    const [whole, address = '', title = ''] = definition;
+    return address === ''
+      ? kept.slice(0, line)
+      : /^[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\))?[ \t]*$/.test(title)
+        ? kept
+        : kept.slice(0, line) + whole.slice(0, whole.length - title.length);
+  }
+
   const table = settleTable(kept);
   if (kind === 'table' || table !== kept) {
     const cell = table.lastIndexOf('|') + 1;

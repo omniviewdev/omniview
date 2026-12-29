@@ -35,7 +35,15 @@ function drawBlock(block: Block, settings: Settings, stamp = ''): ReactNode {
   const nodes = settings.document.nodesOf(block);
   const [first] = nodes;
   if (block.kind === 'table' && first?.type === 'table') {
-    return drawTable(first, block.split, { settings, stamp });
+    const table = drawTable(first, block.split, { settings, stamp });
+    return nodes.length === 1 ? (
+      table
+    ) : (
+      <>
+        {table}
+        {drawAll(nodes.slice(1), { settings, stamp, ids: NO_IDS })}
+      </>
+    );
   }
 
   return drawAll(nodes, {
@@ -45,7 +53,7 @@ function drawBlock(block: Block, settings: Settings, stamp = ''): ReactNode {
       block.slugs.length > 0 || block.text.includes('<')
         ? idsOf(nodes, block.slugs, block.id)
         : NO_IDS,
-    ordinal: block.ordinal,
+    part: block.kind === 'list' ? block : undefined,
   });
 }
 

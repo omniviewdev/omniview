@@ -22,6 +22,14 @@ export const LONGEST_HTML = 128 * 1024;
 export const MOST_TAGS = 6000;
 /** The characters of an address. Browsers and servers refuse longer ones. */
 export const LONGEST_ADDRESS = 8 * 1024;
+/**
+ * A document within these is mounted whole, so that selecting, copying, finding and the Tab key reach all of it. Of a longer one only what is
+ * near the view is mounted. The characters are those a person can count; the elements are a guess that keeps a short text of nothing but
+ * cells from filling the memory.
+ */
+export const MOUNTED_WHOLE = 200 * 1024;
+export const MOST_ELEMENTS = 60_000;
+
 /** The budgets for what is parsed before it is drawn, in the unit of `weightOf`: about a tenth of a second each. */
 export const READ_TITLES = 160 * 1024;
 export const READ_DEFINITIONS = 128 * 1024;

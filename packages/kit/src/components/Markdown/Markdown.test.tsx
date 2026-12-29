@@ -687,9 +687,61 @@ describe('Markdown', () => {
     expect(screen.getByText('The note.', { exact: false })).toBeDefined();
   });
 
+  it('draws every word that has no place where its author put it', async () => {
+    const cases = {
+      'after a table that is never closed':
+        '<table><tr><td>one</td></tr>\n\n## two\n\nthree\n\n- four',
+      'in a tag that ends with the text of its block':
+        '<table>\n<tr><td>one</td></tr>\n</table\n\n## two\n\nthree four',
+      'between cells': '<table>one<tr>two<td>three</td><b>four</b></tr></table>',
+      'in code under a table': '| one | two |\n| - | - |\n    three\n    four',
+      'in cells that have no heading': '| one |\n| - |\n| two | three | four |',
+      'in notes that nothing names, or two of one name':
+        'one[^a]\n\n[^a]: two\n\n[^a]: three\n\n[^b]: four',
+      'in tags out of place': '<li>one</li><td>two</td><summary>three</summary><dd>four</dd>',
+      'in a link that a block ends':
+        '<div><a href="https://a.test">one\n\ntwo\n\nthree</a> four</div>',
+    };
+    for (const [name, source] of Object.entries(cases)) {
+      const { container, unmount } = render(<Markdown source={source} />);
+      await screen.findByText(/four/);
+      const text = container.textContent ?? '';
+      expect(
+        ['one', 'two', 'three', 'four'].filter((word) => !text.includes(word)),
+        name,
+      ).toEqual([]);
+      unmount();
+    }
+  });
+
+  it('numbers each list of a run of lists on its own', async () => {
+    const { container } = render(
+      <Markdown source={'1. a\n2. b\n3) c\n\ntext\n\n1. x\n- y\n5. z'} />,
+    );
+    await screen.findByText('z');
+    expect(Array.from(container.querySelectorAll('ol'), ({ start }) => start)).toEqual([
+      1, 3, 1, 5,
+    ]);
+  });
+
+  it('says that code was copied for that code alone, and keeps the focus while the code ends', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    const source = '```diagram\none';
+    const { rerender } = render(<Markdown source={source} streaming />);
+    const copy = await screen.findByRole('button', { name: 'Copy code' });
+    expect(screen.getByText('diagram')).toBeDefined();
+    copy.focus();
+    fireEvent.click(copy);
+    await screen.findByText('Code copied');
+    rerender(<Markdown source={`${source}\ntwo\n\`\`\``} streaming />);
+    expect(screen.queryByText('Code copied')).toBeNull();
+    rerender(<Markdown source={`${source}\ntwo\n\`\`\`\n\nEnd`} />);
+    expect(screen.getByRole('button', { name: 'Copy code' })).toBe(document.activeElement);
+  });
+
   it('mounts only the blocks near the view of a long document and knows all of its headings', async () => {
     const section = (at: number) =>
-      `## Part ${at}\n\n\`\`\`\n${Array.from({ length: 30 }, () => 'line').join('\n')}\n\`\`\``;
+      `## Part ${at}\n\n\`\`\`\n${Array.from({ length: 30 }, () => 'line '.repeat(40)).join('\n')}\n\`\`\``;
     let outline: MarkdownOutline | undefined;
     function Page() {
       outline = useMarkdownOutline();

@@ -77,9 +77,15 @@ export function scanOf(language: string): Scan | undefined {
         }
       };
 
+      const isFull = () => next.length * RUN >= MOST_TOKENS;
       let at = start;
       pattern.lastIndex = at;
-      for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+      while (!isFull()) {
+        const match = pattern.exec(text);
+        if (match === null) {
+          break;
+        }
+
         const role = roleOf(rules, match, text);
         at = pattern.lastIndex;
         if (role === undefined) {
@@ -89,12 +95,12 @@ export function scanOf(language: string): Scan | undefined {
           tokens.push({ role, text: match[0] });
           if (tokens.length >= RUN) {
             close(at);
-            if (next.length * RUN >= MOST_TOKENS) {
-              plain = text.slice(at);
-              break;
-            }
           }
         }
+      }
+
+      if (isFull()) {
+        plain = text.slice(at);
       }
 
       close(text.length);

@@ -1,13 +1,15 @@
 // A Markdown text as blocks that are parsed when they are drawn. A text that grows at its end is read again from its last block only, and
 // every block before that one is the same object as before, so nothing that shows it renders again.
-import type { FootnoteReference, Table, TableRow } from 'mdast';
+import type { FootnoteDefinition, FootnoteReference, Table, TableRow } from 'mdast';
 import { cutAt, type BlockKind, type Cut, type OpenMark } from './blocks';
 import { elementNamesIn, openAfter, weave, type DocumentNode } from './html';
 import {
   LONGEST,
   LONGEST_ADDRESS,
   marksIn,
+  MOST_ELEMENTS,
   MOST_MARKS,
+  MOUNTED_WHOLE,
   READ_DEFINITIONS,
   READ_TITLES,
   weightOf,
@@ -24,7 +26,7 @@ import {
 } from './parse';
 import type { MarkdownHeading } from '../types';
 import { settle } from './settle';
-import { Slugs } from './slug';
+import { slugOf, Slugs } from './slug';
 
 /** The levels of a heading. */
 type Level = MarkdownHeading['level'];
@@ -41,6 +43,12 @@ export type Block = {
   readonly ordinal: number | undefined;
   /** A part of a table that has others: its columns have the width of theirs. */
   readonly split: boolean;
+  /** A part of a list that goes on from the one before it. */
+  readonly follows: boolean;
+  /** The list has empty lines between its items, in this part or another. */
+  readonly loose: boolean;
+  /** A note whose name another one has. It is drawn where it stands. */
+  isExtra?: boolean;
   /** The ids of its headings, in order. */
   readonly slugs: readonly string[];
   /** The names in brackets that another block may define. One that begins with `^` is that of a note. */
@@ -48,7 +56,7 @@ export type Block = {
   /** What this block was parsed to, and the names that were defined then. */
   parsed?: { readonly key: string; readonly nodes: readonly DocumentNode[] };
   /** The parsed rows of a table, a few at a time, by their text. */
-  rows?: ReadonlyMap<string, Table>;
+  rows?: ReadonlyMap<string, readonly DocumentNode[]>;
 };
 
 /** Blocks that stand inside HTML tags which span them, such as a `<details>`. */
@@ -82,6 +90,8 @@ export type Group = {
 export type Snapshot = {
   /** Another number for another text, and the same one for a text that grew. */
   readonly text: number;
+  /** Only what is near the view is mounted. A document that is mounted whole stays so while it grows. */
+  readonly isWindowed: boolean;
   readonly groups: readonly Group[];
   readonly headings: readonly MarkdownHeading[];
 };
@@ -126,9 +136,9 @@ class Budget {
 
 const COMMENT = /^ {0,3}<!--/;
 /** Whether anything of a block is seen where it stands. */
-const isShown = ({ kind, text, plain, parsed }: Block) =>
+const isShown = ({ kind, text, plain, parsed, isExtra }: Block) =>
   plain ||
-  (kind !== 'note' &&
+  ((kind !== 'note' || isExtra === true) &&
     parsed?.nodes.length !== 0 &&
     !(
       kind === 'html' &&
@@ -350,11 +360,16 @@ export class MarkdownDocument {
   /** For the outline, and for the notes and the links that blocks define. */
   #titles = new Budget(READ_TITLES);
   #definitions = new Budget(READ_DEFINITIONS);
+  /** About how many elements the blocks that no longer change are drawn with. */
+  #elements = 0;
+  #isWindowed: boolean | undefined;
+  /** A heading got other words after it had its id. The ids are given again when the text is whole. */
+  #hasLateTitles = false;
   /** The blocks of the last text that may be parsed for their headings. */
   #titled: ReadonlySet<Block> = new Set();
   /** Headings that were read before a name in them was defined, by that name. */
   readonly #unread = new Map<string, Array<{ readonly block: Block; readonly first: number }>>();
-  #snapshot: Snapshot = { text: 0, groups: [], headings: [] };
+  #snapshot: Snapshot = { text: 0, isWindowed: false, groups: [], headings: [] };
   #references = new Map<FootnoteReference, NotePlace>();
   /** The blocks that hold a reference to a note, by the note and which of its references it is. */
   #referenced = new Map<string, number>();
@@ -388,6 +403,8 @@ export class MarkdownDocument {
     );
     if (!text.startsWith(this.#text)) {
       this.#reset();
+    } else if (this.#live && !live && this.#hasLateTitles) {
+      this.#reset(true);
     }
 
     this.#source = source;
@@ -411,6 +428,13 @@ export class MarkdownDocument {
     }
 
     return [];
+  }
+
+  /** Whether the note is drawn among the notes, and not where it stands. */
+  isListed({ identifier, children }: FootnoteDefinition): boolean {
+    const name = identifierOf(identifier);
+    const block = this.#noteOf(name);
+    return block !== undefined && this.contentOf({ identifier: name, block }) === children;
   }
 
   numberOf(reference: FootnoteReference): NotePlace | undefined {
@@ -516,7 +540,8 @@ export class MarkdownDocument {
     return undefined;
   }
 
-  #reset() {
+  /** Forgets what was read. `isSame`: the text is still that one, and is read again. */
+  #reset(isSame = false) {
     this.#at = 0;
     this.#count = 0;
     this.#before = undefined;
@@ -527,7 +552,17 @@ export class MarkdownDocument {
     this.#unread.clear();
     this.#titles = new Budget(READ_TITLES);
     this.#definitions = new Budget(READ_DEFINITIONS);
-    this.#snapshot = { text: this.#snapshot.text + 1, groups: [], headings: [] };
+    this.#elements = 0;
+    this.#hasLateTitles = false;
+    if (!isSame) {
+      this.#isWindowed = undefined;
+      this.#snapshot = {
+        text: this.#snapshot.text + 1,
+        isWindowed: false,
+        groups: [],
+        headings: [],
+      };
+    }
   }
 
   #advance() {
@@ -539,6 +574,14 @@ export class MarkdownDocument {
       cuts.push(before);
     }
 
+    // What a later part of a list says of all of it holds for those before it.
+    for (let at = cuts.length - 2; at >= 0; at -= 1) {
+      const cut = cuts[at]!;
+      if (cut.continues && cuts[at + 1]!.loose) {
+        cuts[at] = { ...cut, loose: true };
+      }
+    }
+
     // A block is whole when the first line of the next one is: until then that line can still turn out to belong to it.
     let whole = 0;
     while (whole + 1 < cuts.length && text.includes('\n', cuts[whole + 1]!.start)) {
@@ -546,7 +589,12 @@ export class MarkdownDocument {
     }
 
     const drafts = cuts.map((cut, index) =>
-      this.#draft(cut, this.#count + index, index === cuts.length - 1),
+      this.#draft(
+        cut,
+        this.#count + index,
+        index === cuts.length - 1,
+        (cuts[index - 1] ?? this.#before)?.continues === true,
+      ),
     );
     const finished = drafts.slice(0, whole);
     const last = drafts.slice(whole);
@@ -568,6 +616,19 @@ export class MarkdownDocument {
       this.#layout.add(block);
     }
 
+    let elements = this.#elements;
+    for (const [at, cut] of cuts.entries()) {
+      elements += cut.elements;
+      if (at < whole) {
+        this.#elements += cut.elements;
+      }
+    }
+
+    if (text !== '') {
+      this.#isWindowed =
+        elements > MOST_ELEMENTS || (this.#isWindowed ?? text.length > MOUNTED_WHOLE);
+    }
+
     if (whole > 0) {
       const cut = cuts[whole - 1]!;
       this.#count += whole;
@@ -584,11 +645,16 @@ export class MarkdownDocument {
     this.#number();
     groups.push(...groupsOf(this.#notes));
 
-    this.#snapshot = { text: this.#snapshot.text, groups, headings: this.#headings() };
+    this.#snapshot = {
+      text: this.#snapshot.text,
+      isWindowed: this.#isWindowed === true,
+      groups,
+      headings: this.#headings(),
+    };
   }
 
-  #draft(cut: Cut, id: number, isLast: boolean): Draft {
-    const { kind, plain, ordinal, marks, table } = cut;
+  #draft(cut: Cut, id: number, isLast: boolean, follows: boolean): Draft {
+    const { kind, plain, ordinal, loose, marks, table } = cut;
     let text = this.#text.slice(cut.start, cut.end);
     const head = table === undefined || table.start === cut.start ? '' : table.head;
 
@@ -597,14 +663,15 @@ export class MarkdownDocument {
     }
 
     const former = this.#tailBlocks.find((block) => block.id === id);
-    const split = cut.continues || head !== '';
+    const split = kind === 'table' && (cut.continues || follows);
     if (
       former?.text === text &&
       former.head === head &&
       former.kind === kind &&
       former.plain === plain &&
       former.ordinal === ordinal &&
-      former.split === split
+      former.split === split &&
+      former.loose === loose
     ) {
       return former;
     }
@@ -618,6 +685,8 @@ export class MarkdownDocument {
       plain,
       ordinal,
       split,
+      follows,
+      loose,
       slugs: [],
       names: isLiteral(cut) || kind === 'html' ? [] : namesIn(text),
       // The rows that were parsed stay so while the table grows.
@@ -639,6 +708,8 @@ export class MarkdownDocument {
     const note = (name: string, block: Block) => {
       if (this.#noteOf(name) === undefined) {
         index.notes.set(name, block);
+      } else if (block.kind === 'note') {
+        block.isExtra = true;
       }
     };
 
@@ -772,6 +843,7 @@ export class MarkdownDocument {
           const former = headings[first + at];
           if (former !== undefined) {
             headings[first + at] = { id: former.id, level, text };
+            this.#hasLateTitles ||= slugOf(text) !== slugOf(former.text);
           }
         }
       }
@@ -852,6 +924,14 @@ export class MarkdownDocument {
     this.#numbers = numbers;
     const former = this.#notes;
     const notes: Note[] = [];
+    // A note that nothing refers to stands behind the others.
+    for (const name of [...this.#index.notes.keys(), ...this.#tail.notes.keys()]) {
+      if (!counts.has(name)) {
+        counts.set(name, 0);
+        numbers.set(name, counts.size);
+      }
+    }
+
     for (const [identifier, references] of counts) {
       const block = this.#noteOf(identifier);
       if (block !== undefined) {
@@ -912,7 +992,8 @@ export class MarkdownDocument {
     }
 
     const known = block.rows;
-    const parts = new Map<string, Table>();
+    const parts = new Map<string, readonly DocumentNode[]>();
+    const beside: DocumentNode[] = [];
     const rows: TableRow[] = [];
     const headMarks = marksIn(head);
     let table: Table | undefined;
@@ -937,21 +1018,21 @@ export class MarkdownDocument {
 
       const some = head + text.slice(start, end);
       const key = `${names.join('\n')}\n\n${some}`;
-      const part =
-        known?.get(key) ??
-        parseBlock({ kind: 'table', text: some }, names).find((node) => node.type === 'table');
+      const nodes = known?.get(key) ?? parseBlock({ kind: 'table', text: some }, names);
+      const part = nodes.find((node) => node.type === 'table');
       if (part === undefined) {
         return [{ type: 'paragraph', children: [{ type: 'text', value: head + text }] }];
       }
 
-      parts.set(key, part);
+      beside.push(...nodes.filter((node) => node !== part));
+      parts.set(key, nodes);
       rows.push(...(table === undefined ? part.children : part.children.slice(1)));
       table ??= part;
       start = end;
     }
 
     block.rows = parts;
-    return [{ ...table, children: rows }];
+    return [{ ...table, children: rows }, ...beside];
   }
 }
 

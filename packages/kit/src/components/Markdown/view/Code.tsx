@@ -1,5 +1,6 @@
 import { memo, startTransition, useEffect, useState, type ReactNode } from 'react';
-import { Button } from '../../Button';
+import hidden from '../../../shared/visuallyHidden.module.css';
+import { IconButton } from '../../IconButton';
 import type * as Highlighter from '../highlight/scan';
 import styles from '../Markdown.module.css';
 import type { MarkdownCode } from '../types';
@@ -85,48 +86,59 @@ function Highlighted({ language, text }: { readonly language: string; readonly t
   );
 }
 
+type Copying = { readonly of: string; readonly state: 'copying' | 'copied' | 'failed' };
+
 function CopyCode({ text }: { readonly text: string }) {
-  const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
+  const [last, setLast] = useState<Copying>();
+  // What was said about a copy is not true of other code.
+  const state = last?.of === text ? last.state : undefined;
   const copy = async () => {
-    if (state === 'copying') {
+    if (last?.state === 'copying') {
       return;
     }
 
-    setState('copying');
+    setLast({ of: text, state: 'copying' });
     try {
       await navigator.clipboard.writeText(text);
-      setState('copied');
+      setLast({ of: text, state: 'copied' });
     } catch {
-      setState('failed');
+      setLast({ of: text, state: 'failed' });
     }
   };
 
   return (
-    <div className={styles.codeBar}>
-      <Button variant="ghost" size="compact" icon="copy" busy={state === 'copying'} onClick={copy}>
-        Copy code
-      </Button>
-      <span role="status">
+    <>
+      <span role="status" className={state === 'failed' ? undefined : hidden.root}>
         {state === 'copied'
           ? 'Code copied'
           : state === 'failed'
             ? 'Could not copy code. Select the code to copy it manually.'
             : null}
       </span>
-    </div>
+      <IconButton
+        icon={state === 'copied' ? 'check' : 'copy'}
+        label="Copy code"
+        variant="ghost"
+        size="row"
+        busy={state === 'copying'}
+        onClick={copy}
+      />
+    </>
   );
 }
 
-export function CodeBlock({ code: { language, text, complete } }: { readonly code: MarkdownCode }) {
+export function CodeBlock({ code: { language, text } }: { readonly code: MarkdownCode }) {
   return (
     <div className={styles.codeBlock}>
-      {/* What was said about a copy is not true of other code. Code that is still being written keeps its button. */}
-      <CopyCode key={complete ? text : ''} text={text} />
       <pre tabIndex={0} role="group" aria-label="Code" data-ov-scroll-region="">
         <code>
           <Highlighted language={language} text={text} />
         </code>
       </pre>
+      <div className={styles.codeBar}>
+        {language === '' ? null : <span className={styles.language}>{language}</span>}
+        <CopyCode text={text} />
+      </div>
     </div>
   );
 }

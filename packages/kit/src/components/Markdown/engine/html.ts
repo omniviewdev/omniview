@@ -377,6 +377,15 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     }
   };
 
+  /** The nodes among which each element stands. */
+  const places = new Map<DocumentNode, DocumentNode[]>();
+  const put = (node: DocumentNode, siblings: DocumentNode[], at = siblings.length) => {
+    siblings.splice(at, 0, node);
+    if (node.type === 'element') {
+      places.set(node, siblings);
+    }
+  };
+
   /** No link goes on into a block: a control in a link would open the link. The answer: the link that was open. */
   const closeLink = (): HtmlElement | undefined => {
     const index = open.findLastIndex(({ tag }) => tag === 'a');
@@ -389,11 +398,12 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     const { name } = link.attributes;
     if (link.children.every((child) => child.type === 'text' && !/\S/.test(child.value))) {
       // It has no words of its own. Its name can still be where another link leads.
-      const siblings = into();
-      siblings.pop();
-      if (name !== undefined) {
-        siblings.push(elementOf('a', { name }));
-      }
+      const siblings = places.get(link) ?? root;
+      siblings.splice(
+        siblings.lastIndexOf(link),
+        1,
+        ...(name === undefined ? [] : [elementOf('a', { name })]),
+      );
     }
 
     return link;
@@ -405,11 +415,25 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     }
 
     const parent = open.at(-1)?.tag;
-    if (parent !== undefined && TABLE_ONLY.test(parent) && !isPart(node, parent)) {
+    if (parent === undefined || !TABLE_ONLY.test(parent) || isPart(node, parent)) {
+      put(node, into());
       return;
     }
 
-    into().push(node);
+    if (node.type === 'text' && !/\S/.test(node.value)) {
+      return;
+    }
+
+    // What stands between the cells of a table has no place in it, and is never dropped. As in a browser, it goes in front of the table. A
+    // Markdown block that follows is what comes after a table that nobody closed.
+    const table = open.findLastIndex(({ tag }) => tag === 'table');
+    if (node.type === 'element' || isPhrasing(node)) {
+      const siblings = open[table - 1]?.children ?? root;
+      put(node, siblings, siblings.length - 1);
+    } else {
+      closeTo(table);
+      put(node, into());
+    }
   };
 
   const startRow = () => {

@@ -33,11 +33,15 @@ export type Cut = {
   readonly end: number;
   /** The block is past a limit (`limits.ts`) and is shown as it is written. */
   readonly plain: boolean;
-  /** The items this part of a list holds. */
-  readonly count: number;
   /** The number of the first item of a numbered list. A part goes on where the one before it ended. */
   readonly ordinal: number | undefined;
+  /** How a list goes on in the next part: the number of its next item, and the mark that its items have. Another mark begins another list. */
+  readonly next: { readonly ordinal: number | undefined; readonly mark: string } | undefined;
+  /** An empty line stands between items of the list. */
+  readonly loose: boolean;
   readonly marks: number;
+  /** About how many elements it is drawn with. */
+  readonly elements: number;
   /** The table that this is a part of: the text of its heading, which all parts share, and its columns. */
   readonly table:
     | { readonly start: number; readonly head: string; readonly columns: number }
@@ -270,6 +274,9 @@ function columnsBetween(source: string, from: number, to: number): number {
   return columns;
 }
 
+/** The mark that an item shares with the others of its list. */
+const markOf = (item: RegExpExecArray | null) => item?.[2]?.at(-1) ?? '';
+
 const numberOf = (digits: string | undefined) =>
   digits === undefined ? undefined : Number(digits);
 
@@ -411,9 +418,11 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
       start,
       end,
       plain: isPlain(marks),
-      count: 0,
       ordinal: undefined,
+      next: undefined,
+      loose: false,
       marks,
+      elements: kind === 'fence' ? Math.min((end - start) / 4, 10_000) : 1 + marks,
       table: undefined,
       continues: false,
     };
@@ -438,14 +447,12 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
     );
   }
 
-  const ordinal =
-    continued === undefined
-      ? kind === 'list'
-        ? numberOf(matches(ITEM, source, start)?.[3])
-        : undefined
-      : continued.ordinal === undefined
-        ? undefined
-        : continued.ordinal + continued.count;
+  let item = kind === 'list' ? matches(ITEM, source, start) : null;
+  // The list that is read now, which can be another than the one that this part begins with.
+  let itemMark = continued?.next?.mark ?? markOf(item);
+  let itemNumber = continued === undefined ? numberOf(item?.[3]) : continued.next?.ordinal;
+  const ordinal = itemNumber;
+  let isLoose = continued?.loose ?? false;
   let width = kind === 'list' ? Infinity : 4;
   let gap = false;
   let loose = false;
@@ -491,7 +498,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
 
     let isItem = false;
     if (kind === 'list') {
-      const item =
+      item =
         columns < width && matches(RULE, source, at) === null ? matches(ITEM, source, at) : null;
       if (item !== null) {
         if (count > 0 && (at - start >= LIST_PART || marks >= MOST_MARKS / 2)) {
@@ -499,6 +506,14 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
           break;
         }
 
+        const own = markOf(item);
+        if (own !== itemMark) {
+          itemMark = own;
+          itemNumber = numberOf(item[3]);
+        }
+
+        itemNumber = itemNumber === undefined ? undefined : itemNumber + 1;
+        isLoose ||= gap && count > 0;
         isItem = true;
         loose = false;
         width = itemWidth(source, at, item);
@@ -513,7 +528,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
         }
       } else if (inside) {
         // A line that stands in by enough belongs to what is open, whatever it holds.
-      } else if (gap) {
+      } else if (gap || (kind === 'table' && columns > 3)) {
         break;
       } else if (kind === 'paragraph') {
         if (columns < 4) {
@@ -587,9 +602,11 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
     start,
     end: last,
     plain: isTooWide || isPlain,
-    count,
     ordinal,
+    next: kind === 'list' ? { ordinal: itemNumber, mark: itemMark } : undefined,
+    loose: isLoose,
     marks,
+    elements: marks + count * (table?.columns ?? 1) + 1,
     table,
     continues,
   };

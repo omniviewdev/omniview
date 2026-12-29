@@ -1,20 +1,18 @@
 // Which groups of a long document are mounted. The engine is the kit's (TanStack Virtual through the snapshot adapter, as in the timeline):
 // every group is measured, and a group above the view that turns out higher or lower than was thought moves the scroll position by as much,
 // in the same frame. What is added here is that the element that scrolls is not this part's (`scroller.ts`), and that a group which holds the
-// focus stays mounted wherever the view goes.
+// focus stays mounted wherever the view goes, with the nearest ones that the Tab key can go to from there and from the view.
 import {
   measureElement as measuredSize,
   type Range,
   type Virtualizer,
 } from '@tanstack/react-virtual';
-import { startTransition, useEffect, useState, type RefObject } from 'react';
+import { startTransition, useEffect, useMemo, useState, type RefObject } from 'react';
 import { createStepRangeExtractor } from '../../../table/useVirtualRows';
 import { useVirtualizerSnapshot } from '../../../table/useVirtualizerSnapshot';
 import type { Group, Snapshot } from '../engine/document';
 import { offsetIn, scrollerOf, scrollTarget, viewSize } from './scroller';
 
-/** Groups above which a document is windowed: about 30 KB of text. A shorter one is mounted whole, so that the browser's own search finds all of it. */
-export const WINDOW_FROM = 16;
 /** The view until it has a size: more than a page shows. */
 const FALLBACK = 1000;
 /** Without an event for this long, the scrolling has ended. */
@@ -62,8 +60,6 @@ class Controls {
 
   readonly #root: RefObject<HTMLElement | null>;
   readonly #range = createStepRangeExtractor(1);
-  #window: readonly number[] = [];
-  #pinned = -1;
   #answer: number[] = [];
   #engine: Engine | undefined;
   #scroller: Element | null = null;
@@ -153,9 +149,15 @@ class Controls {
       return undefined;
     }
 
-    const observer = new ResizeObserver(measure);
+    // In the next frame, for the reason that is given at the engine's options.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     observer.observe(scroller);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
     };
   };
@@ -172,25 +174,60 @@ class Controls {
     }
   };
 
-  readonly extract = (range: Range): number[] => {
-    const window = this.#range(range);
-    const pinned = this.held < range.count && !window.includes(this.held) ? this.held : -1;
-    // The same array for the same window: that is what keeps a scroll within it from rendering.
-    if (window !== this.#window || pinned !== this.#pinned) {
-      this.#window = window;
-      this.#pinned = pinned;
-      this.#answer =
-        pinned < 0 ? window : pinned < (window[0] ?? 0) ? [pinned, ...window] : [...window, pinned];
+  /** The groups to mount. `takesFocus` tells of a group whether the Tab key stops in it. */
+  readonly extract = (range: Range, takesFocus: (index: number) => boolean): number[] => {
+    const mounted = new Set(this.#range(range));
+    const near = (from: number, step: 1 | -1) => {
+      for (let index = from + step; index >= 0 && index < range.count; index += step) {
+        if (takesFocus(index)) {
+          mounted.add(index);
+          return;
+        }
+      }
+    };
+
+    near(Math.min(...mounted), -1);
+    near(Math.max(...mounted), 1);
+    if (this.held >= 0 && this.held < range.count) {
+      mounted.add(this.held);
+      near(this.held, -1);
+      near(this.held, 1);
+    }
+
+    // The same array for the same groups: that is what keeps a scroll within them from rendering.
+    const answer = [...mounted].sort((one, other) => one - other);
+    if (
+      answer.length !== this.#answer.length ||
+      answer.some((index, at) => index !== this.#answer[at])
+    ) {
+      this.#answer = answer;
     }
 
     return this.#answer;
   };
 }
 
-export function useWindow(root: RefObject<HTMLElement | null>, groups: readonly Group[]) {
+export function useWindow(
+  root: RefObject<HTMLElement | null>,
+  { isWindowed: enabled, groups }: Snapshot,
+  groupTakesFocus: (group: Group) => boolean,
+) {
   const [controls] = useState(() => new Controls(root));
-  const enabled = groups.length > WINDOW_FROM;
   const estimateSize = (index: number) => groups[index]?.height ?? 0;
+  const rangeExtractor = useMemo(() => {
+    const known = new WeakMap<Group, boolean>();
+    return (range: Range) =>
+      controls.extract(range, (index) => {
+        const group = groups[index];
+        if (group === undefined) {
+          return false;
+        }
+
+        const takes = known.get(group) ?? groupTakesFocus(group);
+        known.set(group, takes);
+        return takes;
+      });
+  }, [controls, groups, groupTakesFocus]);
   const { virtualItems, totalSize, measureElement } = useVirtualizerSnapshot<Element, Element>({
     count: enabled ? groups.length : 0,
     // Without a window there is nothing to watch, and to ask for a size costs a layout.
@@ -202,7 +239,7 @@ export function useWindow(root: RefObject<HTMLElement | null>, groups: readonly 
     // group is measured when it is mounted, in the same frame, so only a later change of its height waits.
     useAnimationFrameWithResizeObserver: true,
     initialRect: { width: 0, height: FALLBACK },
-    rangeExtractor: controls.extract,
+    rangeExtractor,
     observeElementOffset: controls.watchOffset,
     observeElementRect: controls.watchSize,
     scrollToFn: controls.scrollTo,
