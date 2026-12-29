@@ -614,12 +614,12 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	// about a connection that was configured otherwise, or is gone. The plugin's file is read before any lock is taken.
 	lastKnown := c.lastKnownOf(pluginID)
 	defer c.notifyInventory()
-	// The name of a connection that is removed goes once the profile lock is let go (deferred calls run in reverse order), so that a disk
+	// The name and the look of a connection that is removed go once the profile lock is let go (deferred calls run in reverse order), so that a disk
 	// that is slow does not hold up the profile changes of the plugin. The removal is recorded before, under the lock, in no time.
 	flushNames := false
 	defer func() {
 		if flushNames {
-			c.names.flush(pluginID)
+			c.identities.flush(pluginID)
 		}
 	}()
 	// The credentials a removed connection was bound to are let go the same way, for the same reason: the host's credential records
@@ -830,10 +830,10 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	committed = true
 	lastKnown.forget(id)
 	if operation == "remove" {
-		// The removal is recorded for the connection's name now, whatever becomes of the publication and of the credential cleanup below.
+		// The removal is recorded for the connection's name and look now, whatever becomes of the publication and of the credential cleanup below.
 		// A rename of the connection once it is back does the removal first and keeps its own name; one that looked at the list before
 		// the change began does not outrank the removal.
-		c.names.forget(pluginID, id)
+		c.identities.forget(pluginID, id, claims)
 		flushNames = true
 		forgetBindings = c.forgettingCredentialBindings(ctx, pluginID, id)
 	}

@@ -134,7 +134,7 @@ func startTerminal(t *testing.T, wrapper *hostexec.ServiceWrapper, argv ...strin
 	path, err := osexec.LookPath(argv[0])
 	require.NoError(t, err)
 	argv[0] = path
-	info, err := wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: argv}, terminal.Launch{Channel: true, Cols: 100, Rows: 30})
+	info, err := wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: argv}, terminal.Launch{Cols: 100, Rows: 30})
 	require.NoError(t, err)
 	require.NotEmpty(t, info.Cap, "a channel terminal is answered its capability")
 	t.Cleanup(func() { _ = wrapper.CloseChannelTerminal(info.Cap) })

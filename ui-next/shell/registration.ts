@@ -2,6 +2,7 @@ import type {
   ColumnChooserColumn,
   DataTableLayout,
   IconName,
+  MenuItem,
   ScopePickerModel,
   StatusRole,
   TreeNode,
@@ -115,6 +116,8 @@ export type ShellScopePicker = ScopePickerModel & {
   readonly onOpen?: (() => void) | undefined;
   /** Follows the requests to open this picker that come from elsewhere in the window, and answers the function that stops it. */
   readonly asked?: ((show: () => void) => () => void) | undefined;
+  /** The items of an option's own menu. Absent: an option has none. */
+  readonly itemsOf?: ((id: string) => readonly MenuItem[]) | undefined;
 };
 
 /** A face as the shell draws it: the plugin's (`ShellScopeFace`) and, for the face the host made a control, its picker. A plugin never supplies one: the host copies the members it reads. */

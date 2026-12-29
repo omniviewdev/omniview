@@ -43,6 +43,10 @@ export function typeVisualKey(provider: string, type: string): VisualKey {
   return `type:${provider}/${type}`;
 }
 
+/**
+ * A connection's key.
+ * @deprecated Use `connectionIdentity`, whose answer goes to the `identity` of the kit's parts: they draw the connection's own letters, colour and picture.
+ */
 export function connectionVisualKey(pluginId: string, connectionId: string): VisualKey {
   return `conn:${pluginId}/${connectionId}`;
 }

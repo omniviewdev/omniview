@@ -5,6 +5,7 @@ import {
   KindTile,
   LinkProvider,
   type DataTableColumn,
+  type IdentityRef,
   type IdentityMark,
   type LinkHandler,
   type PageLinkTarget,
@@ -22,6 +23,7 @@ const hrefOf = (target: PageLinkTarget) => {
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
 const TARGET: PageLinkTarget = { page: 'connections', params: { name: 'connection-a' } };
+const CONNECTION: IdentityRef = { visual: 'conn:acme/a', name: 'Connection A' };
 const PINNED: readonly IdentityMark[] = [{ icon: 'pin', label: 'Pinned' }];
 
 /** Just a name, on one line. */
@@ -49,7 +51,7 @@ export const WithKindTile = () => (
 /** An `Avatar` of 16 px, square, before the name. */
 export const WithAvatar = () => (
   <IdentityCell
-    lead={<Avatar name="Connection A" size={16} shape="square" icon="server" />}
+    lead={<Avatar identity={CONNECTION} size={16} />}
     name="Connection A"
     detail="Platform · production"
   />
@@ -63,7 +65,7 @@ export const LongNameClips = () => (
   <div className={styles.narrow}>
     <LinkProvider handler={QUIET}>
       <IdentityCell
-        lead={<Avatar name="Connection A" size={16} shape="square" icon="server" />}
+        lead={<Avatar identity={CONNECTION} size={16} />}
         name="A connection whose name is longer than the line it is given"
         to={TARGET}
         marks={PINNED}
@@ -104,7 +106,9 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Entry>> = [
     text: (entry) => [{ text: entry.name }, { text: entry.detail, font: 'small' }],
     cell: (entry) => (
       <IdentityCell
-        lead={<Avatar name={entry.name} size={16} shape="square" icon="server" />}
+        lead={
+          <Avatar identity={{ visual: `conn:acme/${entry.name}`, name: entry.name }} size={16} />
+        }
         name={entry.name}
         to={{ page: 'connections', params: { name: entry.key } }}
         marks={entry.pinned ? PINNED : undefined}

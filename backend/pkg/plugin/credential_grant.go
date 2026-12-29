@@ -423,7 +423,9 @@ func (r GrantRequest) targetRows(rows *grantRows) {
 	}
 	name := cmp.Or(grantText(r.ConnectionName, maxGrantLabel), grantText(r.ConnectionID, maxGrantPluginID))
 	if !r.Datasources {
-		rows.add("For", grantValue(name, "connection"))
+		value := grantValue(name, "connection")
+		value.Connection = access.ConnectionRef{Plugin: r.Plugin, Connection: r.ConnectionID}
+		rows.add("For", value)
 		rows.add("Address", grantValue("Not known to Omniview", ""))
 		return
 	}

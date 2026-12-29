@@ -17,7 +17,11 @@ import {
   type ThemeSyntaxStyle,
   type SyntaxRole,
 } from '../../tokens/family.js';
-import { COLOR_ROLE_DEFAULTS, REQUIRED_COLOR_ROLES } from '../../tokens/manifest.js';
+import {
+  COLOR_ROLE_DEFAULTS,
+  isThemeColorRole,
+  REQUIRED_COLOR_ROLES,
+} from '../../tokens/manifest.js';
 import { mixTint, tintPercentage } from './deriveColors.js';
 import { isThemeColor } from './pluginColor.js';
 import {
@@ -493,7 +497,7 @@ export function compileThemeVariant(
     }
 
     for (const [role, input] of Object.entries(colors ?? {})) {
-      if (!isColorRole(role)) {
+      if (!isColorRole(role) || !isThemeColorRole(role)) {
         record({
           code: 'role_unknown',
           role,

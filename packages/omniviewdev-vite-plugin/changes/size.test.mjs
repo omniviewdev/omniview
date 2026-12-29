@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { judge, quoted } from './size.mjs';
+import { judge, pathLines, quoted } from './size.mjs';
 
 const KB = 1024;
 const text = Buffer.from('plain text');
@@ -79,4 +79,13 @@ test('what a message tells to run works for any name', () => {
   assert.equal(quoted('-x.go'), "'-x.go'");
   const [problem] = judge([{ path: 'my proof/a b.png', size: 200 * KB, content: binary }]);
   assert.match(problem, /mv 'my proof\/a b\.png' ~\//);
+});
+
+test('a long list of paths is told by its first ones', () => {
+  const paths = Array.from({ length: 12 }, (_, at) => `a${at}`);
+  assert.equal(pathLines(paths).split('\n').length, 12);
+  const long = pathLines([...paths, 'b', 'c']).split('\n');
+  assert.equal(long.length, 11);
+  assert.equal(long[0], '  a0');
+  assert.equal(long.at(-1), '  and 4 more');
 });

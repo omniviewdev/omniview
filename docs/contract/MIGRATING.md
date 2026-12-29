@@ -30,6 +30,28 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `host/kit@0`, `host/ui-runtime@2`: a connection is drawn by its identity; what drew it otherwise is deprecated
+
+**What changes.** The host makes letters and a colour for every connection and keeps what a person chose for it (letters, a glyph, a picture, a colour). Its `identity` (`ConnectionV1.identity`, or `connectionIdentity({ plugin, key, name })` of `@omniviewdev/runtime/ui/v2`) stands for it, and `Avatar` and the parts that name a connection take it as `identity`. Deprecated: `connectionVisualKey`; and in the kit `avatarColorOf`, `AvatarShape`, `TabTooltipConnection`, and `Avatar` with `name`, `icon`, `image`, `color`, `shape` or `visual`. Nothing breaks: all of them still work. One thing looks different: an `Avatar` that is given no `shape` is a rounded square and no longer a circle.
+
+**Why.** One connection had a different glyph and colour on each surface, and each plugin kept its own.
+
+**What a person sees until a plugin moves.** The host's own surfaces (Home, the scope lane and its picker, the palette, the panel, settings, questions) draw the host's tile. The plugin's pages and its sidebar go on drawing what the plugin gives them, so the colour a person chose in the plugin and the host's colour may differ. Once a person chooses something in the host's editor, the plugin's pages follow that glyph, picture and colour, but not letters.
+
+**What to use instead.**
+
+| Before | Use |
+|---|---|
+| `<Avatar name={c.name} shape="square" icon="server" color={color} visual={connectionVisualKey(plugin, c.key)} />` | `identity={c.identity}` on the part that says the name, with a connection of `context.connections`; or `<Avatar identity={connectionIdentity({ plugin, key: c.key, name: c.name })} />` |
+| `visual: connectionVisualKey(plugin, c.key), tone: avatarColorOf(c.name)` on a sidebar node | `identity: c.identity`, and `connected` for its dot |
+| `<Avatar name={account.name} />` for a person or an account | `<Avatar person={account.name} />` |
+| `connection={{ name, visual }}` of type `TabTooltipConnection` | an `IdentityRef` from `connectionIdentity` |
+| A colour the plugin keeps itself | `connections.offerTone?.(key, tone)` once for each; drop the plugin's own on `{ ok: true }`. The colour stands under every visual rule, and a person's own choice stands over it |
+
+**Plugin changes.** Replace each use as above. `connections.editIdentity?.(key)` opens the host's editor. No date is set for the removal of the deprecated ones: that is a break, and gets an entry of its own.
+
+**First-party plugins.** `omniview-plugin-kubernetes`, in its own pull request.
+
 ### `host/kit@0`: `QuickFilters` is deprecated and goes with 0.39
 
 **What changes.** `QuickFilters` (the strip and its `compact` button), the types `QuickFilter` and `QuickFiltersProps`, and the `quickFilters` prop of `DataView` are deprecated. Nothing breaks in 0.38: they still work. They are removed with 0.39.

@@ -1,4 +1,5 @@
 import {
+  Avatar,
   Button,
   Icon,
   KindTile,
@@ -10,6 +11,7 @@ import {
   type ListRow,
 } from '@omniviewdev/kit';
 import { addressOfKey } from '@omniviewdev/runtime/api';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import { groupBy, tileOf } from './items';
 import styles from './ResourceVisualsPage.module.css';
@@ -43,7 +45,26 @@ const place = (match: VisualMatch): Placed => {
 };
 
 const sameLook = (a: VisualMatch['now'], b: VisualMatch['now']): boolean =>
-  a?.icon === b?.icon && a?.src === b?.src && a?.tone === b?.tone;
+  a?.icon === b?.icon && a?.src === b?.src && a?.tone === b?.tone && a?.letters === b?.letters;
+
+/** A match as it is drawn everywhere: a connection by its tile. */
+function Look({
+  match: { key, name, plugin, connection },
+  look,
+}: {
+  readonly match: VisualMatch;
+  readonly look: VisualMatch['now'];
+}) {
+  const identity =
+    plugin === undefined || connection === undefined
+      ? undefined
+      : connectionIdentity({ plugin, key: connection, name });
+  return identity?.visual === key ? (
+    <Avatar identity={identity} size={20} preview={tileOf(look)} />
+  ) : (
+    <KindTile icon="box" size={20} visual={tileOf(look)} />
+  );
+}
 
 function rowOf({ match, address }: Placed, drafted: boolean): ListRow {
   const { now, next, plugin, connection } = match;
@@ -53,11 +74,11 @@ function rowOf({ match, address }: Placed, drafted: boolean): ListRow {
     title: <MiddleEllipsis>{match.name}</MiddleEllipsis>,
     icon: (
       <span className={styles.looks}>
-        <KindTile icon="box" size={20} visual={tileOf(now)} />
+        <Look match={match} look={now} />
         {changes ? (
           <>
             <Icon name="arrow-right" size={12} />
-            <KindTile icon="box" size={20} visual={tileOf(next)} />
+            <Look match={match} look={next} />
           </>
         ) : null}
       </span>
@@ -151,13 +172,16 @@ export function Matches({
         ) : null}
         {groups.map((group) => {
           const { connection, scope } = group[0];
-          const where = [connection === '' ? '' : called(connection), scope].filter(
-            (word) => word !== '',
-          );
+          const [plugin = '', key = ''] = connection.split('\n');
+          const name = connection === '' ? '' : called(connection);
+          const where = [name, scope].filter((word) => word !== '');
           return (
             <div key={`${connection}\n\n${scope}`}>
               {where.length === 0 ? null : (
                 <div className={styles.where}>
+                  {name === '' ? null : (
+                    <Avatar identity={connectionIdentity({ plugin, key, name })} size={16} />
+                  )}
                   {where.map((word) => (
                     <span key={word} data-ov-clip="">
                       {word}

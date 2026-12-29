@@ -203,6 +203,31 @@ describe('a face whose choice is on its way', () => {
     );
   });
 
+  it('wears the tile of the one it names', () => {
+    const identities = ['north', 'south'].map((name) => ({ visual: `conn:acme/${name}`, name }));
+    const face = waiting(vi.fn());
+    render(
+      <ScopeLane
+        label="Acme scope"
+        faces={[
+          {
+            ...face,
+            identity: identities[0],
+            picker: {
+              ...base,
+              onChoose: vi.fn(),
+              options: options.map((option, at) => ({ ...option, identity: identities[at] })),
+              current: 'k1',
+              pending: { id: 'k2', label: 'south' },
+            },
+          },
+        ]}
+      />,
+    );
+    const [tile] = screen.getByRole('button').querySelectorAll('[data-ov-part="avatar"]');
+    expect(tile.querySelector('[data-ov-letters]')).toHaveAttribute('data-ov-letters', 'S');
+  });
+
   it('lets the person take it back: the list marks the one on its way, and choosing the one the page is in tells the host and closes the list', async () => {
     const user = userEvent.setup();
     const onChoose = vi.fn();

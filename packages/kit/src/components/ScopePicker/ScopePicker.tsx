@@ -8,9 +8,12 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import { dataAttributes } from '../../shared/dataAttributes';
 import { restoreFocus } from '../../shared/restoreFocus';
 import { domId, partsOf, type Range } from '../../shared/textMatch';
+import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
+import { menuTrigger } from '../Menu';
 import { Status } from '../Status';
 import { filterOptions, type Matched } from './core/filter';
 import { offered, toggled } from './core/many';
@@ -182,7 +185,7 @@ function Label({ text, ranges }: { readonly text: string; readonly ranges: reado
  * @category Pickers
  * @icon building-2
  */
-export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopePickerProps) {
+export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: ScopePickerProps) {
   const ids = useId();
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -230,6 +233,8 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   const found = rows.findIndex((row) => row.key === activeId);
   const activeIndex = found >= 0 ? found : rows.length > 0 ? 0 : -1;
   const activeRow = rows[activeIndex];
+  const triggerOf = (row: Row | undefined) =>
+    menu === undefined || row?.kind !== 'option' ? {} : menuTrigger(menu, row.option.id, 'context');
   const listId = `${ids}-list`;
   const hintId = `${ids}-hint`;
   const hinted = picker.note !== undefined && picker.note !== '';
@@ -536,6 +541,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
             setSaid({ text: typedText(picker, typed), counts: true });
           }}
           onKeyDown={onKeyDown}
+          {...dataAttributes(triggerOf(activeRow))}
         />
       </div>
       <div className={styles.heading} aria-hidden="true" data-ov-scope-picker="heading">
@@ -583,6 +589,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                 }
                 data-active={index === activeIndex ? '' : undefined}
                 data-ov-scope-picker={row.kind}
+                {...dataAttributes(triggerOf(row))}
                 onClick={() => {
                   press(row);
                 }}
@@ -604,7 +611,11 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                   </span>
                 )}
                 <span className={styles.icon}>
-                  <Icon name={row.kind === 'action' ? row.action.icon : picker.icon} />
+                  {option?.identity === undefined ? (
+                    <Icon name={row.kind === 'action' ? row.action.icon : picker.icon} />
+                  ) : (
+                    <Avatar identity={option.identity} size={16} />
+                  )}
                 </span>
                 {row.kind === 'option' ? (
                   <>

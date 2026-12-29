@@ -1,4 +1,6 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
+  Avatar,
   BrandMark,
   Button,
   Chip,
@@ -14,6 +16,7 @@ import {
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
+import { ConnectionLabel } from '../ConnectionLabel';
 import { HOST_SCOPES, useColumnLayoutWait, useHostColumnLayout } from '../../page/columnLayout';
 import { filtersOf, pluginChoicesOf, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
@@ -146,7 +149,11 @@ function UsedByCell({ row }: { readonly row: Row }) {
 
   const first = row.usedBy[0];
   if (recipes === 0 && connections === 1 && first !== undefined) {
-    return <Clipped>{first.name}</Clipped>;
+    return (
+      <ConnectionLabel
+        connection={{ plugin: row.plugin, key: first.connection, name: first.name }}
+      />
+    );
   }
 
   const said = [
@@ -157,7 +164,7 @@ function UsedByCell({ row }: { readonly row: Row }) {
         : `${String(connections)} connections`,
     recipes === 0 ? '' : `${String(recipes)} ${recipes === 1 ? 'recipe' : 'recipes'}`,
   ].filter((part) => part !== '');
-  return (
+  const words = (
     <span
       className={styles.line}
       data-ov-clip=""
@@ -169,6 +176,21 @@ function UsedByCell({ row }: { readonly row: Row }) {
     >
       {said.join(', ')}
     </span>
+  );
+  return connections === 1 && first !== undefined ? (
+    <span className={styles.facet}>
+      <Avatar
+        identity={connectionIdentity({
+          plugin: row.plugin,
+          key: first.connection,
+          name: first.name,
+        })}
+        size={16}
+      />
+      {words}
+    </span>
+  ) : (
+    words
   );
 }
 

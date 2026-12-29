@@ -1,5 +1,6 @@
 import {
   COLOR_ROLE_GROUPS,
+  isThemeColorRole,
   THEME_FAMILY_CONTRACT,
   THEME_FAMILY_FORMAT,
   THEME_FAMILY_SCHEMA_ID,
@@ -40,7 +41,10 @@ type ParentLookup = NonNullable<ThemeCompileContext['resolveParent']>;
 
 const paletteName = /^[a-z][a-z0-9-]{0,63}$/;
 
-export const roleGroups = Object.entries(COLOR_ROLE_GROUPS);
+/** What a person can set: the groups that a theme may. */
+export const roleGroups = Object.entries(COLOR_ROLE_GROUPS).filter(([, roles]) =>
+  roles.every(isThemeColorRole),
+);
 
 const pairsByRole = new Map<ColorRole, ContrastPair[]>();
 for (const pair of contrastPairs) {

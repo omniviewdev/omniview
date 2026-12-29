@@ -93,6 +93,9 @@ func TestConfirmationMembersAreTheWindowsMembers(t *testing.T) {
 	kind := reflect.TypeFor[access.Confirmation]()
 	for i := range kind.NumField() {
 		name, options, _ := strings.Cut(kind.Field(i).Tag.Get("json"), ",")
+		if name == "-" {
+			continue // The host's own, which no window is told.
+		}
 		if !strings.Contains(options, "omitempty") && !strings.Contains(options, "omitzero") {
 			required = append(required, name)
 		}

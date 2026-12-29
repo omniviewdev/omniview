@@ -7,8 +7,10 @@ import {
   type ReactNode,
 } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { compactAge } from '../../table/age/formatAge';
 import { useAge } from '../../table/age/useAge';
+import { Avatar } from '../Avatar';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
@@ -75,6 +77,8 @@ export type PageHeaderCommands = {
 /** One part of the path. The last is the page itself. */
 export type PageHeaderCrumb = {
   readonly label: string;
+  /** The connection the part names: its tile stands before the words. */
+  readonly identity?: IdentityRef | undefined;
   /** Makes the part a link (a native button); a part with nowhere to go is text. */
   readonly onSelect?: (() => void) | undefined;
 };
@@ -102,6 +106,8 @@ export type PageHeaderFact = {
   readonly icon?: IconName | undefined;
   /** Makes the text a link (the kit's `Link`), for a count that leads to what it counts. It is as high as the text. Such a fact is not one of the four: every one is drawn, and they come after the others. */
   readonly to?: LinkTarget | undefined;
+  /** The connection the fact names: its tile stands in place of `icon`. */
+  readonly identity?: IdentityRef | undefined;
   /** A Copy button named "Copy <label>", whole when the text is cut. The caller copies: the kit reaches no clipboard. */
   readonly copy?: { readonly label: string; readonly onCopy: () => void } | undefined;
 };
@@ -134,6 +140,8 @@ export type PageHeaderProps = {
         readonly image?: string | undefined;
       }
     | undefined;
+  /** The connection the page is about: its tile stands in place of `tile`, 40 px beside a title with an identity line and 20 px beside a title alone. */
+  readonly identity?: IdentityRef | undefined;
   /**
    * What tells the page's object from another of the same name, in a person's words (the name of the place it is from), for a page whose address says it by an id. The header draws nothing of it: the tab says it where two tabs would read alike,
    * and never in its title. A page's header (level 1) says it to the `PageTileProvider` it is under. Absent: the tab says what the address says, or what a header of this page said before; `''` takes that back.
@@ -490,6 +498,7 @@ export function PageHeader({
   level = 1,
   path,
   tile: named,
+  identity: whose,
   qualifier,
   state,
   facts,
@@ -587,7 +596,7 @@ export function PageHeader({
           chevrons: labelled.filter(hasTargets).length,
           icons,
           titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
-          hasTile: tile !== undefined,
+          hasTile: tile !== undefined || whose !== undefined,
         });
 
   const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
@@ -599,7 +608,8 @@ export function PageHeader({
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
   const hasMeta = identity || plainNote !== undefined;
   // With two lines the tile stands beside both, centred on them (32 px); with the title alone it is the 20 px glyph beside it. Whether there is an identity line is known from the props, so it does not change when the object arrives.
-  const tall = tile !== undefined && hasMeta;
+  const marked = tile !== undefined || whose !== undefined;
+  const tall = marked && hasMeta;
   const declared = operation !== undefined;
   const open = operation !== undefined && operation !== null;
   const slot = declared ? (
@@ -619,6 +629,9 @@ export function PageHeader({
               const last = index === path.length - 1;
               return (
                 <li key={`${String(index)}:${crumb.label}`} className={styles.crumb}>
+                  {crumb.identity === undefined ? null : (
+                    <Avatar identity={crumb.identity} size={16} />
+                  )}
                   {last ? (
                     <span aria-current="page">{crumb.label}</span>
                   ) : crumb.onSelect === undefined ? (
@@ -643,10 +656,12 @@ export function PageHeader({
       <div
         className={styles.row}
         data-ov-row=""
-        data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''}
+        data-ov-tile={marked ? (tall ? 'tall' : '') : undefined}
         data-ov-slot-row={inRow ? '' : undefined}
       >
-        {tile === undefined ? null : tile.image !== undefined || isBrandMarkId(tile.brand) ? (
+        {whose !== undefined ? (
+          <Avatar data-ov-header-tile="" identity={whose} size={tall ? 40 : 20} />
+        ) : tile === undefined ? null : tile.image !== undefined || isBrandMarkId(tile.brand) ? (
           // The mark as a plugin's is drawn: the image, else the brand's mark. It is centred in the tile's width. A brand with no mark is the plain tile.
           <PluginIcon
             data-ov-header-tile=""

@@ -23,6 +23,7 @@ import type { GraphKind } from '@omniviewdev/kit';
 import type { GraphLane } from '@omniviewdev/kit';
 import type { GraphMark } from '@omniviewdev/kit';
 import type { HistoryRow } from '@omniviewdev/kit';
+import type { IdentityRef } from '@omniviewdev/kit';
 import type { isSeverity } from '@omniviewdev/kit';
 import type { isStatusRole } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
@@ -562,6 +563,9 @@ export type ConnectionFindingV1 = {
 };
 
 // @public
+export const connectionIdentity: (input: NamedConnection) => IdentityRef;
+
+// @public
 class ConnectionKey {
     constructor($$source?: Partial<ConnectionKey>);
     static createFrom($$source?: any): ConnectionKey;
@@ -656,7 +660,7 @@ export interface ConnectionReadiness {
 // @public (undocumented)
 export type ConnectionReadinessPhase = 'checking' | 'disconnected' | 'connecting' | 'connected' | 'unauthorized' | 'forbidden' | 'not-found' | 'error';
 
-// @public (undocumented)
+// @public @deprecated
 export function connectionVisualKey(pluginId: string, connectionId: string): VisualKey;
 
 // @public (undocumented)
@@ -2596,6 +2600,13 @@ export type MutedTargetV1 = {
 };
 
 // @public
+export type NamedConnection = {
+    readonly plugin: string;
+    readonly key: string;
+    readonly name: string;
+};
+
+// @public
 export type NamedResource<Resource extends ReadResource> = Resource & {
     readonly reference: ReadReference;
 };
@@ -4309,6 +4320,8 @@ export type VisualStyle = {
     readonly mode?: VisualMode | undefined;
     readonly tone?: VisualTone | undefined;
     readonly identity?: string | undefined;
+    readonly letters?: string | undefined;
+    readonly auto?: boolean | undefined;
     readonly graph?: GraphHints | undefined;
 };
 

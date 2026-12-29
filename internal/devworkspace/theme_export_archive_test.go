@@ -2,9 +2,11 @@ package devworkspace
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,11 +25,14 @@ func TestExportedThemeFolderPackagesAndLints(t *testing.T) {
 	require.NoError(t, err)
 	parsed, err := theme.ParseFamily("arctic", source)
 	require.NoError(t, err)
+	colors := themepack.CacheColors(parsed.Variants[0], nil)
+	// The window leaves these out of what it exports: no theme sets them.
+	maps.DeleteFunc(colors, func(role, _ string) bool { return strings.HasPrefix(role, "identity-") })
 	portable, err := json.Marshal(map[string]any{
 		"schema": "omniview.theme/v1", "contract": 3, "id": "arctic", "name": "Arctic",
 		"variants": []map[string]any{{
 			"id": "night", "name": "Arctic Night", "scheme": "dark", "contrast": "normal",
-			"colors": themepack.CacheColors(parsed.Variants[0], nil),
+			"colors": colors,
 		}},
 	})
 	require.NoError(t, err)

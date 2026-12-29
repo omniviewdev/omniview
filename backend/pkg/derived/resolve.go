@@ -6,6 +6,9 @@ package derived
 //	pack rule → pack rule inherited from a controller ancestor →
 //	release membership → type default → the caller's fallback
 //
+// A connection has two tiers more: what a person chose for it stands over the
+// user rules, and the letters and hue that the host gave it are its default (wear).
+//
 // The logo that an entity's own chart brings stands between the packs' rules
 // and release membership for its icon, and before a pack's rule that goes by
 // the chart's name alone (logoOf).
@@ -228,6 +231,10 @@ type resolved struct {
 	asset    *assetRef
 	tone     visuals.Tone
 	identity string
+	// Only a connection has letters (NamedLook).
+	letters string
+	// Nobody chose anything of the connection, and no rule says anything of it.
+	auto bool
 	// Only a type binding carries graph advice, never an entity or its parts.
 	graph *visuals.GraphHints
 	// above reports a property set by a tier above the type default.

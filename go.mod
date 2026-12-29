@@ -19,7 +19,8 @@ require (
 	github.com/hashicorp/yamux v0.1.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/omniviewdev/plugin-sdk v0.86.0
-	github.com/omniviewdev/registry v0.7.0
+	github.com/omniviewdev/registry v0.7.1-0.20261229075149-168ff3efeb4a
+	github.com/rivo/uniseg v0.4.7
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/srwiley/oksvg v0.0.0-20261206015105-b66d710fef9d

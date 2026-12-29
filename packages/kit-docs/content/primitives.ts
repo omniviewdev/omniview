@@ -210,12 +210,14 @@ export const entries = {
   },
   Avatar: {
     summary:
-      'A small fixed-size box that stands for someone or something: initials, a glyph, or a picture.',
+      'The tile of a connection: a rounded square in its color that holds its letters, a glyph or a picture.',
     guidance: [
-      'Pass name; the initials and, without color, a tint from four hues come from it, so one name looks the same everywhere. Use color for a solid data-palette fill.',
-      'Use icon for a glyph or image for a picture from a data: or blob: URL. Never both. Sizes are 16, 20, 24, and 28; the shape is circle or square.',
-      'Pass visual with the key of a connection or folder to draw the picture or glyph and tone the host resolved for it. Without one, or without a VisualSourceProvider, the avatar keeps its own face.',
+      'Pass identity: that of a connection of context.connections, or one that connectionIdentity of @omniviewdev/runtime/ui/v2 makes. The host makes the letters and the color, keeps what a person chose, and draws the tile again when it changes.',
+      'Most parts that name a connection take identity themselves: a row, a crumb, a fact, a chip, a field, an option, the subject of a question. Use Avatar where none does.',
+      'Sizes are 16 in a row or a line of text, 20 beside a name in a list, 24 on a rail, 28 beside two lines of text and 40 in a page’s header. Give connected only where no word beside the tile says the state.',
       'An avatar is decoration, because the name sits beside it. Pass label only when the avatar alone means something; it then becomes an image.',
+      'An avatar of a person or an account takes person, the name: its initials in a circle.',
+      'name, shape, color, icon, image and visual are deprecated. They still draw a box of a name, a glyph or a picture.',
     ],
   },
   Disclosure: {

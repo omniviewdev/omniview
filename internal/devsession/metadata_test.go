@@ -318,3 +318,34 @@ func TestPrivateLockRejectsSymlinkWithoutFollowingOutsideFile(t *testing.T) {
 		t.Fatalf("outside lock file changed: %v", err)
 	}
 }
+
+// A deadline bounds the wait for another holder. One that passed while the lock file was made ready, as a short one does on a
+// busy machine, takes a free lock from nobody; a caller that gave up takes none.
+func TestAPrivateLockThatNobodyHoldsIsTakenAfterTheDeadline(t *testing.T) {
+	t.Parallel()
+	root, err := EnsurePrivateDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	passed, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	lock, err := AcquirePrivateLock(passed, root, "build.lock")
+	if err != nil {
+		t.Fatalf("a free lock was refused: %v", err)
+	}
+	defer lock.Close()
+	if held, heldErr := AcquirePrivateLock(passed, root, "build.lock"); !errors.Is(heldErr, context.DeadlineExceeded) {
+		if held != nil {
+			held.Close()
+		}
+		t.Fatalf("a held lock: %v", heldErr)
+	}
+	given, giveUp := context.WithCancel(context.Background())
+	giveUp()
+	if taken, takenErr := AcquirePrivateLock(given, root, "other.lock"); !errors.Is(takenErr, context.Canceled) {
+		if taken != nil {
+			taken.Close()
+		}
+		t.Fatalf("a lock for a caller that gave up: %v", takenErr)
+	}
+}

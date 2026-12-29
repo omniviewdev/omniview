@@ -2886,8 +2886,10 @@ async function checkPalette(page, base, engine) {
       'Command: Extensions, Window', // #865
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
+      'Command: Resource Visuals, Window', // #2612
       'Command: Dev plugins, Window', // #1011
       'Command: Activity, Window', // #2045
+      'Command: What’s new, Window', // #2585
       'Command: Relationships: show as Graph, Layout',
       'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
@@ -12828,6 +12830,8 @@ async function settingsWindow(c) {
     await show();
     await press();
     if (how === 'Escape') {
+      // The call of this Escape may still be on its way. The break goes in once the window is gone, or the call would land afterwards and hide the window that the broken Escape is to leave.
+      assert.ok(await shown(false), `${engine}: the window is gone before the break is put in`);
       await asserting(
         'settings-hide',
         async () => {

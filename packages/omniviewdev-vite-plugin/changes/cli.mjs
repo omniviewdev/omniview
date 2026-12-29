@@ -49,7 +49,7 @@ import {
   unfinished,
 } from './release.mjs';
 import { notesFile, picturesFolder, PLUGIN, readProfile } from './profile.mjs';
-import { changedFiles, judge } from './size.mjs';
+import { changedFiles, judge, pathLines } from './size.mjs';
 
 /** How these commands are run in the repository that they work on, for what they tell somebody to run. */
 let CLI = 'node scripts/changes.mjs';
@@ -580,9 +580,7 @@ function readyRelease(root, version) {
     ]),
   ).map((line) => line.slice(3));
   if (open.length > 0) {
-    console.error(
-      `Not committed, so the tag would not have it:\n${open.map((path) => `  ${path}`).join('\n')}`,
-    );
+    console.error(`Not committed, so the tag would not have it:\n${pathLines(open)}`);
     return 1;
   }
   if (releaseOf(dir, version) === undefined) {

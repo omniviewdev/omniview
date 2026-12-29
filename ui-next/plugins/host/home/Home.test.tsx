@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { VisualSourceProvider } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
@@ -18,7 +18,7 @@ const entry = (id: string, label: string, state?: string): HomeEntry => ({ id, l
 /** A connection of the plugin `acme` unless `over` says another. Its id is the plugin and the key: all Home needs of an id is that it is one string for one record. */
 const connection = (key: string, name: string, over: Partial<HomeConnectionRow> = {}): HomeConnectionRow => {
   const plugin = over.plugin ?? 'acme';
-  return { id: `${plugin}/${key}`, plugin, key, name, icon: 'layers', tone: 'green', visual: connectionVisualKey(plugin, key), role: 'healthy', word: 'Connected', ...over };
+  return { id: `${plugin}/${key}`, plugin, key, name, identity: connectionIdentity({ plugin, key, name }), role: 'healthy', word: 'Connected', ...over };
 };
 
 /** The rows are the plugin's: the group says which, and `named` whether its name stands over them. */
@@ -26,7 +26,7 @@ const group = (plugin: string, label: string, rows: readonly HomeConnectionRow[]
   plugin,
   label,
   named,
-  rows: rows.map((row) => ({ ...row, plugin, id: `${plugin}/${row.key}`, visual: connectionVisualKey(plugin, row.key) })),
+  rows: rows.map((row) => ({ ...row, plugin, id: `${plugin}/${row.key}`, identity: connectionIdentity({ plugin, key: row.key, name: row.name }) })),
 });
 /** One connected connection for each name, its key the name. */
 const named = (...names: readonly string[]): HomeConnectionRow[] => names.map((name) => connection(name, name));
@@ -318,7 +318,7 @@ describe('a connection row', () => {
     expect(row.querySelectorAll('button, a, input, select, textarea, summary, [role="button"], [tabindex]')).toHaveLength(0);
   });
 
-  it('wears the plugin\'s tile, then the name in the title weight, the plugin\'s secondary text under it in the muted caption, and the state at the end', () => {
+  it('wears the connection\'s tile, then the name in the title weight, the plugin\'s secondary text under it in the muted caption, and the state at the end', () => {
     mount({ groups: [group('acme', 'Acme', [staging])] });
 
     const row = rowOf('staging managed · north-1 Connected');
@@ -326,8 +326,7 @@ describe('a connection row', () => {
     const tile = row.firstElementChild;
     expect(tile).toHaveAttribute('aria-hidden', 'true');
     expect(tile).toHaveAttribute('data-ov-size', '16');
-    expect(tile).toHaveAttribute('data-ov-tone', 'green');
-    expect(tile?.querySelector('[data-ov-glyph]')).toHaveAttribute('data-ov-glyph', 'layers');
+    expect(tile).toHaveAttribute('data-ov-part', 'avatar');
 
     const [first, second] = [...row.querySelectorAll('[data-ov-clip]')];
     expect(first?.textContent).toBe('staging');
@@ -384,10 +383,10 @@ describe('a connection row', () => {
 });
 
 describe('Recent', () => {
-  const north = connection('n1', 'north', { plugin: 'acme', icon: 'layers', tone: 'green' });
-  const orchard = connection('o1', 'orchard', { plugin: 'beta', icon: 'box', tone: 'blue' });
+  const north = connection('n1', 'north', { plugin: 'acme' });
+  const orchard = connection('o1', 'orchard', { plugin: 'beta' });
 
-  it('is a region under a level 2 heading above the connections, with the rows of the recent connections, each wearing its own plugin\'s tile', () => {
+  it('is a region under a level 2 heading above the connections, with the rows of the recent connections, each with its own tile', () => {
     mount({ recent: [north, orchard], groups: [group('acme', 'Acme', named('staging'), true)] });
 
     const region = recent();
@@ -395,9 +394,8 @@ describe('Recent', () => {
     expect(follows(region, connections())).toBe(true);
     expect(rowsOf(region).map(nameOf)).toEqual(['north', 'orchard']);
     expect(rowsOf(region).map((row) => row.getAttribute('data-home-plugin'))).toEqual(['acme', 'beta']);
-    expect(rowsOf(region).map((row) => row.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph'))).toEqual(['layers', 'box']);
-    expect(rowsOf(region).map((row) => row.firstElementChild?.getAttribute('data-ov-tone'))).toEqual(['green', 'blue']);
-    // The same row as any other: the plugin's tile, the name, the state.
+    expect(rowsOf(region).map((row) => row.querySelector('[data-ov-part="avatar"]')?.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters'))).toEqual(['N', 'O']);
+    // The same row as any other: its tile, the name, the state.
     expect(within(region).getByRole('button', { name: 'north Connected' })).toHaveAttribute('data-home-part', 'connection');
   });
 
@@ -905,11 +903,11 @@ describe('what the page costs', () => {
         </VisualSourceProvider>
       </Profiler>,
     );
-    expect(store.subscribed.mock.calls.map(([key]) => key)).toEqual(many(50).map((row) => connectionVisualKey('acme', row.key)));
+    expect(store.subscribed.mock.calls.map(([key]) => key)).toEqual(many(50).map((row) => `conn:acme/${row.key}`));
     reads.clear();
     onRender.mockClear();
 
-    store.set(connectionVisualKey('acme', 'k7'), { src: '/_visuals/bbbb.png' });
+    store.set('conn:acme/k7', { src: '/_visuals/bbbb.png' });
 
     const pictures = rowsOf(document.body).map((row) => row.querySelector('img')?.getAttribute('src') ?? null);
     expect(pictures.filter((src) => src !== null)).toEqual(['/_visuals/bbbb.png']);
@@ -922,42 +920,27 @@ describe('what the page costs', () => {
 describe('what the connections are drawn as', () => {
   const picture = (row: HTMLElement): string | null => row.querySelector('img')?.getAttribute('src') ?? null;
 
-  it('is the plugin\'s glyph where the window\'s visual store has nothing for the connection, and what the store has where it does: its picture, its glyph and its tone', () => {
+  it('is the tile the host keeps for the connection, its letters, its glyph or its picture in its own colour, and never the plugin\'s glyph', () => {
     const store = fakeVisuals({
-      [connectionVisualKey('acme', 'b')]: { src: '/_visuals/aaaa.png' },
-      [connectionVisualKey('acme', 'c')]: { icon: 'database', tone: 'orange' },
+      'conn:acme/a': { letters: 'AL', tone: 'teal' },
+      'conn:acme/b': { src: '/_visuals/aaaa.png', tone: 'blue' },
+      'conn:acme/c': { icon: 'database', tone: 'orange' },
     });
     render(
       <VisualSourceProvider source={store.source}>
         <Home {...propsOf({ groups: [group('acme', 'Acme', named('a', 'b', 'c'))] })} />
       </VisualSourceProvider>,
     );
-    const rows = rowsOf(document.body);
-    expect(rows.map(picture)).toEqual([null, '/_visuals/aaaa.png', null]);
-    // The tile of a row the store knows nothing of is the plugin's: its colour is the plugin's tone; the store's tone is the tone of the row it names.
-    expect(rows.map((row) => row.querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone'))).toEqual(['green', 'green', 'orange']);
+    const tiles = rowsOf(document.body).map((row) => row.querySelector('[data-ov-part="avatar"]'));
+    expect(tiles.map((tile) => tile?.getAttribute('data-ov-tone'))).toEqual(['teal', 'blue', 'orange']);
+    expect(tiles[0]?.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters')).toBe('AL');
+    expect(rowsOf(document.body).map(picture)).toEqual([null, '/_visuals/aaaa.png', null]);
+    expect(tiles[2]?.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('database');
   });
 
-  it('is the mark of the plugin\'s brand where the plugin is the product of one, until the store has a visual for the connection', () => {
-    const store = fakeVisuals({ [connectionVisualKey('acme', 'c')]: { icon: 'database', tone: 'orange' } });
-    render(
-      <VisualSourceProvider source={store.source}>
-        <Home {...propsOf({ groups: [group('acme', 'Acme', named('a', 'c').map((row) => ({ ...row, brand: 'postgresql' })))] })} />
-      </VisualSourceProvider>,
-    );
-    const [first, second] = rowsOf(document.body);
-    expect(first?.querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
-    const glyphs = (row: HTMLElement | undefined) => [...(row?.querySelectorAll('svg[data-ov-glyph]') ?? [])].map((svg) => svg.getAttribute('data-ov-glyph'));
-    expect(glyphs(first)).toEqual(['status-success']);
-    expect(second?.querySelector('[data-ov-brand]')).toBeNull();
-    expect(glyphs(second)).toEqual(['database', 'status-success']);
-  });
-
-  it('is the plugin\'s glyph in the plugin\'s tone when the window has no store at all', () => {
+  it('is a tile of its own when the window has no store at all', () => {
     mount({ groups: [group('acme', 'Acme', named('a'))] });
-    const [only] = rowsOf(document.body);
-    expect(only?.querySelector('img')).toBeNull();
-    expect(only?.querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone')).toBe('green');
+    expect(rowsOf(document.body)[0]?.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters')).toBe('A');
   });
 });
 

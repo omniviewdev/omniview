@@ -3194,7 +3194,15 @@ describe('what the palette opens with', () => {
           noun: 'plugin',
           icon: 'layers',
         },
-        { kind: 'scope', id: 'north', label: 'north', plugin: 'acme', noun: 'scope', icon: '' },
+        {
+          kind: 'scope',
+          id: 'north',
+          label: 'north',
+          plugin: 'acme',
+          noun: 'scope',
+          icon: '',
+          identity: { visual: 'conn:acme/north', name: 'north' },
+        },
       ],
     });
   });

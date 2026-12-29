@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { FacetLabel, type FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
@@ -16,6 +17,7 @@ type RowProps = {
   readonly description: string | undefined;
   /** What stands before the label: a glyph in a hue, or the identity's own image. */
   readonly visual?: FacetVisual | undefined;
+  readonly identity?: IdentityRef | undefined;
   /** Why the option cannot be chosen: the row is unavailable, says this in its second line in the place of its description, and has it as its tooltip. */
   readonly reason: string | undefined;
   readonly countLabel?: string | undefined;
@@ -38,6 +40,7 @@ export const OptionRow = memo(function OptionRow({
   label,
   description,
   visual,
+  identity,
   reason,
   countLabel,
   checkable,
@@ -69,7 +72,13 @@ export const OptionRow = memo(function OptionRow({
           data-ov-part="option-label"
           data-ov-clip={clip ? '' : undefined}
         >
-          {visual === undefined ? label : <FacetLabel visual={visual}>{label}</FacetLabel>}
+          {visual === undefined && identity === undefined ? (
+            label
+          ) : (
+            <FacetLabel visual={visual} identity={identity}>
+              {label}
+            </FacetLabel>
+          )}
         </span>
         {detail === undefined ? null : (
           <>

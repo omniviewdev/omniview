@@ -52,6 +52,22 @@ function source(initial: Readonly<Record<string, TileVisual>> = {}) {
 const glyphs = (container: HTMLElement) =>
   [...container.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
 
+describe('the default the host made for a connection', () => {
+  it('is no visual of a glyph: it keeps its own glyph and tone, until somebody chose', () => {
+    const store = source({ 'conn:acme/n': { letters: 'NY', tone: 'pink', auto: true } });
+    const { container } = render(
+      <VisualSourceProvider source={store.visuals}>
+        <ResourceGlyph visual="conn:acme/n" fallback="server" tone="red" />
+      </VisualSourceProvider>,
+    );
+    const tone = () => container.querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone');
+    expect(container.querySelector('[data-ov-glyph="server"]')).not.toBeNull();
+    expect(tone()).toBe('red');
+    store.set('conn:acme/n', { letters: 'NY', tone: 'teal' });
+    expect(tone()).toBe('teal');
+  });
+});
+
 describe('ResourceGlyph', () => {
   it("draws its fallback, and its badge's, where no source is provided: no subscription, no error", () => {
     const { container } = render(

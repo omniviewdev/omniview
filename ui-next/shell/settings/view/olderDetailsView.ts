@@ -1,4 +1,4 @@
-import type { ChipTone, IconName } from '@omniviewdev/kit';
+import type { ChipTone, IconName, IdentityRef } from '@omniviewdev/kit';
 import type {
   GraphHistoryOlderDetails as OlderDetails,
   GraphHistoryOlderDetailsState,
@@ -39,8 +39,8 @@ export type RowView = {
   readonly unknown: boolean;
   /** The older details of some types are in the history the connection used before. */
   readonly earlier: boolean;
-  /** The other connections whose history this is, by name. */
-  readonly shared: readonly string[];
+  /** The other connections whose history this is. */
+  readonly shared: readonly IdentityRef[];
   /** How many versions lost their details, so far or in all; zero is a number too, but a row that has not begun says none. */
   readonly removed: number | undefined;
   /** The one time the row shows, and what it is. */
@@ -162,7 +162,7 @@ function markOf(
 export function rowOf(
   state: GraphHistoryOlderDetailsState,
   types: readonly OlderDetails[],
-  shared: readonly string[],
+  shared: readonly IdentityRef[],
 ): RowView {
   const removed = removedIn(types);
   const mark = markOf(state, types, removed);

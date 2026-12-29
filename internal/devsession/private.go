@@ -12,6 +12,9 @@ import (
 	"github.com/gofrs/flock"
 )
 
+// lockRetry is how often a private lock that another holds is tried again.
+const lockRetry = 10 * time.Millisecond
+
 // AcquirePrivateLock acquires a stable-inode private flock in an already ensured
 // dedicated runtime directory. Name must be one portable leaf filename. Never
 // initialize a lock by atomically replacing its path: that can bypass a held
@@ -44,8 +47,16 @@ func AcquirePrivateLock(ctx context.Context, directory, name string) (*flock.Flo
 	if err := restrictPrivateLockFile(file); err != nil {
 		return nil, err
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return nil, ctx.Err()
+	}
 	lock := flock.New(path, flock.SetPermissions(0600))
-	ok, err := lock.TryLockContext(ctx, 10*time.Millisecond)
+	// A deadline bounds the wait for another holder, not the steps above: on a busy machine a short one passes in them, and a free
+	// lock is still taken.
+	ok, err := lock.TryLock()
+	if err == nil && !ok {
+		ok, err = lock.TryLockContext(ctx, lockRetry)
+	}
 	if err != nil {
 		lock.Close()
 		return nil, err

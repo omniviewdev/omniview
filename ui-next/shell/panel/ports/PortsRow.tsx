@@ -1,3 +1,4 @@
+import { ConnectionLabel } from '../../ConnectionLabel';
 import {
   IconButton,
   MiddleEllipsis,
@@ -87,9 +88,9 @@ export const Row = memo(function Row({ row, copied, actions, menu }: RowProps) {
           <MissingValue name={row.kind === 'static' ? 'Not applicable' : 'Not reported'} />
         ) : (
           <span className={styles.fit} data-ports-part="fit">
-            <span className={styles.clipped} data-ov-clip="">
-              {row.connection}
-            </span>
+            <ConnectionLabel
+              connection={{ plugin: row.plugin, key: row.connectionKey, name: row.connection }}
+            />
           </span>
         )}
       </td>

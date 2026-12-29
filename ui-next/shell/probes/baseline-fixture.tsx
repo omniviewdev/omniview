@@ -6,6 +6,7 @@
 //   [data-bl-case]    a part or a page whose own markup the probe reads (baseline-probe.mjs names what it compares in each)
 //
 // `?theme=<id>` sets the theme the window starts in.
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import {
@@ -144,8 +145,8 @@ const GROUPS: readonly HomeConnectionGroup[] = [
     label: 'Orders',
     named: false,
     rows: [
-      { id: 'orders/north', plugin: 'orders', key: 'north', name: 'north', detail: 'north-2', icon: 'box', tone: 'blue', visual: 'conn:orders/north', role: 'healthy', word: 'Connected' },
-      { id: 'orders/south', plugin: 'orders', key: 'south', name: 'south', icon: 'box', tone: 'blue', visual: 'conn:orders/south', role: 'error', word: 'Failed', reason: 'The service did not answer.' },
+      { id: 'orders/north', plugin: 'orders', key: 'north', name: 'north', detail: 'north-2', identity: connectionIdentity({ plugin: 'orders', key: 'north', name: 'north' }), role: 'healthy', word: 'Connected' },
+      { id: 'orders/south', plugin: 'orders', key: 'south', name: 'south', identity: connectionIdentity({ plugin: 'orders', key: 'south', name: 'south' }), role: 'error', word: 'Failed', reason: 'The service did not answer.' },
     ],
   },
 ];

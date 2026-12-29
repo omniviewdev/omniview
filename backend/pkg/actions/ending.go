@@ -119,7 +119,7 @@ func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.pending[reservation]; !ok || reservation.closing {
-		return unavailableAction()
+		return r.noRunLocked()
 	}
 	if err := r.endingLocked(run.plugin, run.owner, run.connection); err != nil {
 		return err
@@ -146,7 +146,7 @@ func (r *Runs) refuses(plugin, owner, connection string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.blocked[plugin] {
-		return unavailableAction()
+		return r.noRunLocked()
 	}
 	return r.endingLocked(plugin, owner, connection)
 }
@@ -1292,7 +1292,8 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 	c.Target.Provider, c.Target.Connection, c.Target.Action = ending.Scope.PluginID, ending.Scope.ConnectionID, "end"
 	c.Operations = make([]access.EndedOperation, len(running))
 	for i, op := range running {
-		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where}
+		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where,
+			Connection: access.ConnectionRef{Plugin: cmp.Or(op.run.owner, op.run.plugin), Connection: op.run.connection}, Tile: nil}
 	}
 	word(&c, running)
 	return c

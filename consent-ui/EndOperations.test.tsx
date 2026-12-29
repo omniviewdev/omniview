@@ -32,7 +32,13 @@ const question = {
     Scope: null,
   },
   operations: [
-    { title: 'Upgrade web', state: 'Running', plugin: 'Charts' },
+    {
+      title: 'Upgrade web',
+      state: 'Running',
+      plugin: 'Charts',
+      where: 'orders',
+      tile: { letters: 'OR', tone: 'teal' },
+    },
     { title: 'Drain \u202enode-1', state: 'Starting', plugin: 'Charts' },
   ],
 };

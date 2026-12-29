@@ -31,6 +31,7 @@
 //               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
 //   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it
+//   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -57,7 +58,7 @@ if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL))
   throw new Error(
     `NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`,
   );
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame or ONLY=header runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header or ONLY=tiles runs just that section.
 const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -940,6 +941,46 @@ async function headerFacts(browser, url, where) {
     document.activeElement.hasAttribute('data-ov-fact-more'),
   );
   if (!focused) fail(where, 'header: the focus on a Copy that moved into the +n menu is not on +n');
+  await context.close();
+}
+
+// ---- the tile of a connection beside its name, in each kind of line ----------------------------------------------------------------------------------
+async function tileLines(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=Avatar`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-tile-line]');
+  await awaitFonts(page);
+  for (const size of ['100', '125']) {
+    const lines = await page.evaluate((text) => {
+      document.documentElement.dataset.ovTextSize = text;
+      return [...document.querySelectorAll('[data-tile-line]')].map((line) => {
+        const tile = line.querySelector('[data-ov-part="avatar"]');
+        const words = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let node = words.nextNode();
+        while (node !== null && !node.textContent.includes('orders')) node = words.nextNode();
+        let box = tile.parentElement;
+        while (!box.contains(node)) box = box.parentElement;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const [name] = range.getClientRects();
+        const [a, b] = [tile, box].map((element) => element.getBoundingClientRect());
+        return {
+          line: line.dataset.tileLine,
+          off: (name.top + name.bottom) / 2 - (a.top + a.bottom) / 2,
+          past: Math.max(b.top - name.top, name.bottom - b.bottom),
+        };
+      });
+    }, size);
+    if (lines.length !== 5) fail(where, `tiles: ${lines.length} lines on the parts page, not 5`);
+    for (const { line, off, past } of lines) {
+      if (Math.abs(off) > 1)
+        fail(where, `tiles: ${line} at ${size}: the name is ${off.toFixed(2)} px off the tile`);
+      // The box of the letters is a little higher than their line in Chromium: a pixel is no letter.
+      if (past > 1) fail(where, `tiles: ${line} at ${size}: the name is ${past.toFixed(2)} px out`);
+    }
+  }
+
   await context.close();
 }
 
@@ -3891,7 +3932,8 @@ try {
       await dockedFilters(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'frame') await frame(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'header') await headerFacts(browser, partsUrl, engineName);
-    if (['matrix', 'strip', 'filters', 'frame', 'header'].includes(ONLY)) {
+    if (ONLY === undefined || ONLY === 'tiles') await tileLines(browser, partsUrl, engineName);
+    if (['matrix', 'strip', 'filters', 'frame', 'header', 'tiles'].includes(ONLY)) {
       await browser.close();
       continue;
     }

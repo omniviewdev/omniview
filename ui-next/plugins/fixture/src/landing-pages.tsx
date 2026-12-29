@@ -1,8 +1,9 @@
 import {
+  Avatar,
   Button,
   CardGrid,
   DataView,
-  KindTile,
+  Line,
   Link,
   Notice,
   PageHeader,
@@ -314,7 +315,7 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
         renderCard={(connection) => (
           <ResourceCard
             title={connection.name}
-            lead={<KindTile icon="server" tone="blue" size={16} />}
+            lead={connection.identity && <Avatar identity={connection.identity} size={28} />}
             status={
               <Status role={connection.busy === undefined ? connection.role : 'progress'}>
                 {connection.busy === undefined ? connection.word : BUSY_WORDS[connection.busy]}
@@ -404,15 +405,18 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
       width: 160,
       text: (row) => row.name,
       cell: (row) => (
-        <Button
-          variant="ghost"
-          size="row"
-          onClick={() => {
-            open(row.key);
-          }}
-        >
-          {row.name}
-        </Button>
+        <Line gap={4}>
+          {row.identity && <Avatar identity={row.identity} size={16} />}
+          <Button
+            variant="ghost"
+            size="row"
+            onClick={() => {
+              open(row.key);
+            }}
+          >
+            {row.name}
+          </Button>
+        </Line>
       ),
     },
     {

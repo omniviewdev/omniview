@@ -58,3 +58,11 @@ func (d *Disk) readSized(id string, side int) ([]byte, bool) {
 	}
 	return small, true
 }
+
+// Small is a stored image with sides of 64 pixels at most, for a page that cannot ask for its address.
+func (d *Disk) Small(id string) ([]byte, bool) {
+	if _, stored := d.Lookup(id); !stored {
+		return nil, false
+	}
+	return d.readSized(id, smallerSides[len(smallerSides)-1])
+}

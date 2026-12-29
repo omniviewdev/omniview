@@ -1,6 +1,7 @@
 import {
   isIconName,
   type IconName,
+  type IdentityRef,
   type InspectorPanelMenu,
   type InspectorPanelNotice,
   type InspectorPanelProps,
@@ -9,6 +10,7 @@ import {
   type PageHeaderState,
   type StatusRole,
 } from '@omniviewdev/kit';
+import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 import { line } from '../../../shell/core/notices/text';
 
 // What a custom page's quick view is admitted as (LH4c, `CustomPageContextV1.inspector.show`; `InspectRecordV1` says the bounds). The record is plugin data, read as such and never trusted to its type: every text goes through the host's text gate; text that is only read is cut at its bound, and what a cut would
@@ -21,6 +23,8 @@ export type AdmittedRecord = {
     InspectorPanelProps,
     'title' | 'icon' | 'meta' | 'status' | 'rows' | 'notice' | 'primary' | 'menu'
   >;
+  /** The connection the record is about: its tile stands in place of the icon. */
+  readonly identity?: IdentityRef | undefined;
   readonly onClose: (() => void) | undefined;
 };
 
@@ -187,6 +191,14 @@ function primaryOf(given: unknown, caught: Caught): NonNullable<InspectorPanelPr
   };
 }
 
+/** What stands for a connection: its key in the window's visual store, which holds the host's own record of it, and its name. */
+function identityOf(given: unknown): IdentityRef {
+  const { visual, name } = objectOf(given, 'the identity');
+  return isVisualKey(visual)
+    ? { visual, name: named(name, LIMITS.title, 'the name of the identity') }
+    : refuse('the identity has no key of the visual store');
+}
+
 function menuOf(given: unknown): InspectorPanelMenu {
   const menu = objectOf(given, 'the menu');
   return {
@@ -225,6 +237,7 @@ export function askedRecord(given: unknown, caught: Caught): RecordAsked {
           primary: optional(record.primary, (primary) => primaryOf(primary, caught)),
           menu: optional(record.menu, menuOf),
         },
+        identity: optional(record.identity, identityOf),
         onClose: optional(record.onClose, (close) =>
           typeof close === 'function'
             ? contained(close as () => void, 'onClose', caught)

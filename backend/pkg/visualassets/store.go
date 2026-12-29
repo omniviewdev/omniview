@@ -29,6 +29,10 @@ const DefaultGrace = 10 * time.Minute
 // rules in effect have retained this root once.
 const UserRoot = "user"
 
+// LooksRoot is UserRoot for the pictures that a person gave connections. The host retains it once it has retained those of
+// every plugin, each under LooksRoot + ":" + the plugin's id.
+const LooksRoot = "looks"
+
 // Asset is a stored PNG. ID is the sha256 hex of its bytes.
 type Asset struct {
 	ID  string `json:"id"`
@@ -61,9 +65,9 @@ type Disk struct {
 
 var _ Store = (*Disk)(nil)
 
-// Open opens (creating) the store in dir. It collects nothing until UserRoot has been retained.
+// Open opens (creating) the store in dir. It collects nothing until UserRoot and LooksRoot have been retained.
 func Open(dir string) (*Disk, error) {
-	return open(dir, DefaultGrace, time.Now, UserRoot)
+	return open(dir, DefaultGrace, time.Now, UserRoot, LooksRoot)
 }
 
 func open(dir string, grace time.Duration, now func() time.Time, await ...string) (*Disk, error) {

@@ -67,11 +67,16 @@ export type CrumbInput =
   | string
   | { readonly label: string; readonly route?: RouteInput | undefined };
 
+/** What stands for a connection (`connectionIdentity`): its key in the window's visual store and its name. */
+export type ContextIdentity = { readonly visual: string; readonly name: string };
+
 /**
  * What a tab or a session is about, for its glyph (the visual engine's surfaces): the key of the resource itself, whose own visual (a rule, a pack, a user's choice) the glyph draws when there is one; the key of its type, whose
  * default stands in when the resource has none; and a glyph of the kit's registry for when the window's visual store has nothing for either. The keys are the host's text and the model never reads them (`subject.ts`).
  */
 export type VisualSubject = {
+  /** The connection it is: its tile is drawn, and none of the other members. */
+  readonly identity?: ContextIdentity | undefined;
   readonly visual?: string | undefined;
   readonly type?: string | undefined;
   readonly fallback?: string | undefined;
@@ -100,13 +105,11 @@ export type ContextPlugin = {
 
 /**
  * The connection a tab is read in: the plugin's own key for it, which tells connections apart and is never drawn, and the NAME a person knows it by (empty while the window knows none: nothing says the key). Where two have one name, the host's name says which. `visual` is its key in the
- * window's visual store (`conn:<plugin>/<key>`), from which it is drawn and, one day, coloured; the host makes it, the model never reads it.
+ * window's visual store (`conn:<plugin>/<key>`), from which its tile is drawn: with the name it is the connection's identity (`connectionIdentity`), which the host makes and the model never reads.
  */
-export type ContextConnection = {
-  readonly id: string;
-  readonly name: string;
-  readonly visual?: string | undefined;
-};
+export type ContextConnection = { readonly id: string; readonly name: string } & Partial<
+  Pick<ContextIdentity, 'visual'>
+>;
 
 /** The resource a tab is about: what kind of thing it is, and its own name. */
 export type ContextResource = { readonly kind: string; readonly name: string };

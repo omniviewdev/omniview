@@ -316,6 +316,92 @@ export const noRawTokenString = {
   },
 };
 
+/** A key of the visual store, and not a sentence that begins with the word. */
+const CONNECTION_KEY = /^conn:(?!\s)/;
+/** What draws a connection in another way than by its identity: kept for the plugins that use it, and for no new code. */
+const DEPRECATED = new Set([
+  'connectionVisualKey',
+  'avatarColorOf',
+  'AvatarShape',
+  'TabTooltipConnection',
+]);
+/** Where the kit's `Avatar` comes from: the package, and inside it the part's own folder. */
+const KIT = /^@omniviewdev\/kit$|(?:^|\/)Avatar$/;
+
+/** What stands for a connection is made in one place, `connectionIdentity`, so that every surface asks the visual store for the same tile. */
+export const noHandMadeIdentity = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Make the identity of a connection with connectionIdentity()' },
+    messages: {
+      handMade:
+        'Use connectionIdentity({ plugin, key, name }) and hand it to the part as `identity`: a key made here can differ from the one the host keeps. An avatar of a person takes `person`.',
+    },
+    schema: [],
+  },
+  create(context) {
+    /** What this file calls the kit's `Avatar`, and the kit as a whole. */
+    const avatars = new Set();
+    const kits = new Set();
+    const report = (node) => context.report({ node, messageId: 'handMade' });
+    const isAvatar = (name) =>
+      name.type === 'JSXIdentifier'
+        ? avatars.has(name.name)
+        : name.type === 'JSXMemberExpression' &&
+          name.object.type === 'JSXIdentifier' &&
+          kits.has(name.object.name) &&
+          name.property.name === 'Avatar';
+    /** `{ visual, name }`, also as one side of a choice. */
+    const isMade = (node) =>
+      node?.type === 'ConditionalExpression'
+        ? isMade(node.consequent) || isMade(node.alternate)
+        : node?.type === 'ObjectExpression' &&
+          ['visual', 'name'].every((key) =>
+            node.properties.some((one) => one.type === 'Property' && one.key.name === key),
+          );
+    return {
+      JSXAttribute(node) {
+        if (node.name.name === 'identity' && isMade(node.value?.expression)) report(node);
+      },
+      Property(node) {
+        if (node.key.name === 'identity' && isMade(node.value)) report(node);
+      },
+      ImportDeclaration(node) {
+        if (!KIT.test(node.source.value)) return;
+        for (const one of node.specifiers) {
+          if (one.type === 'ImportNamespaceSpecifier') kits.add(one.local.name);
+          if (one.type === 'ImportSpecifier' && one.imported.name === 'Avatar')
+            avatars.add(one.local.name);
+        }
+      },
+      ImportSpecifier(node) {
+        if (DEPRECATED.has(node.imported.name)) report(node);
+      },
+      MemberExpression(node) {
+        const { property, computed } = node;
+        if (DEPRECATED.has(computed ? property.value : property.name)) report(node);
+      },
+      Literal(node) {
+        if (typeof node.value === 'string' && CONNECTION_KEY.test(node.value)) report(node);
+      },
+      TemplateLiteral(node) {
+        if (CONNECTION_KEY.test(node.quasis[0].value.raw)) report(node);
+      },
+      JSXOpeningElement(node) {
+        if (!isAvatar(node.name)) return;
+        // What a spread holds is not known here.
+        const isKnown = node.attributes.every((one) => one.type === 'JSXAttribute');
+        const isWhole = node.attributes.some(
+          (one) =>
+            one.type === 'JSXAttribute' &&
+            (one.name.name === 'identity' || one.name.name === 'person'),
+        );
+        if (isKnown && !isWhole) report(node);
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'kit' },
   rules: {
@@ -324,5 +410,6 @@ export default {
     'no-restyle': noRestyle,
     'no-runtime-style-write': noRuntimeStyleWrite,
     'no-raw-token-string': noRawTokenString,
+    'no-hand-made-identity': noHandMadeIdentity,
   },
 };

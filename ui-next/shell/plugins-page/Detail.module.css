@@ -127,6 +127,11 @@
     overflow-wrap: anywhere;
   }
 
+  /* It takes the focus from the button that asked for it, and is no control. */
+  .entry:focus {
+    outline: none;
+  }
+
   .entryHeading,
   .releaseTags {
     display: flex;

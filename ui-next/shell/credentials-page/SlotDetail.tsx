@@ -7,6 +7,7 @@ import {
   type KeyValueRow,
 } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
+import { ConnectionLabel } from '../ConnectionLabel';
 import type { BindMode, Target } from './BindSheet';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
@@ -48,7 +49,14 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
               </span>
             ),
           },
-          { label: SLOTS.facts.connection, value: row.name },
+          {
+            label: SLOTS.facts.connection,
+            value: (
+              <ConnectionLabel
+                connection={{ plugin: row.plugin, key: row.connection, name: row.name }}
+              />
+            ),
+          },
           ...(row.slot === ''
             ? []
             : [

@@ -4,7 +4,7 @@ import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime
 import { unloadedFailure } from '../../loader/failure';
 import { admitOrThrow } from '../../contract/admit';
 import { acme } from '../../testing';
-import { ConnectionNames } from '../connections/connectionName';
+import { ConnectionNames, connectionNameOf } from '../connections/connectionName';
 import {
   askedPage,
   createContributions,
@@ -1354,6 +1354,44 @@ describe("what a page's lane teaches the window of a connection's name", () => {
     });
     frames.publish(routeKey(at('widgets')), lane('north'));
     expect(names.get('acme', 'north-1')).toBe('north');
+  });
+
+  it('is the name of a connection while the list is not read: of the tab, of its other pages, and in what is said without a page', () => {
+    const { contributions, frames, names } = world([ready()]);
+    contributions.subscribe?.(() => undefined);
+    const store = connectionStore([connection('acme', 'south', 'South')]);
+    store.set({ read: new Set() });
+    names.follow(store);
+    frames.publish(routeKey(at('widgets')), lane('north'));
+    expect(contributions.describe(at('widgets'))?.scope).toEqual({ id: 'north-1', label: 'north' });
+    expect(contributions.describe(at('gadgets'))?.scope).toEqual({ id: 'north-1', label: 'north' });
+    expect(names.get('acme', 'north-1')).toBe('north');
+
+    // A word in its place takes the name from nothing.
+    for (const word of ['Loading…', 'None', 'Choose connection']) {
+      frames.publish(routeKey(at('widgets')), lane(word));
+      expect(contributions.describe(at('widgets'))?.scope?.label).toBe('north');
+    }
+
+    // Once the list is read without it, a page may have said the name of another: it is dropped, and is not back while the plugin starts again.
+    store.set({ read: new Set(['acme']) });
+    expect(names.get('acme', 'north-1')).toBeUndefined();
+    frames.publish(routeKey(at('gadgets')), lane('South'));
+    expect(contributions.describe(at('gadgets'))?.scope?.label).toBe('');
+    store.set({ read: new Set() });
+    expect(names.get('acme', 'north-1')).toBeUndefined();
+  });
+
+  it('is no name of the tab either, so that it is not saved with it and given to the connection when the tab comes back', () => {
+    const { contributions, frames, names } = world([ready()]);
+    names.follow(connectionStore([connection('acme', 'south', 'South')]));
+    frames.publish(routeKey(at('widgets')), lane('Choose connection'));
+    const face = contributions.describe(at('widgets'));
+    expect(face?.scope).toEqual({ id: 'north-1', label: '' });
+    expect(face?.facets ?? []).toEqual([]);
+    expect(
+      connectionNameOf(lane('Choose connection').scope, names, 'acme', 'north-1'),
+    ).toBeUndefined();
   });
 
   it('is learned from the page that published, and a name another page says later is not put back by a frame that changed nothing since', () => {

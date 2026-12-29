@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -79,6 +80,10 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	var req access.Confirmation
 	req.MCPName, req.PluginID, req.PluginName = c.tool.MCPName, tool.PluginID, tool.PluginName
 	req.ConnectionID = c.connection
+	// The connection that is acted on may be another plugin's than the one that acts.
+	if c.connection != "" {
+		req.Connection = access.ConnectionRef{Plugin: cmp.Or(tool.ConnectionOwner, tool.PluginID), Connection: c.connection}
+	}
 	req.Kind = string(c.principal.Kind())
 	req.CredentialID, req.SessionID, req.InvocationID = c.credential, c.session, c.id
 	req.PolicyRevision, req.CatalogRevision = c.policy, c.catalog

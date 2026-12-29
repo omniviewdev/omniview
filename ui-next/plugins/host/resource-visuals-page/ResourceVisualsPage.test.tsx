@@ -1,3 +1,4 @@
+import { PATIENCE_MS } from '../within';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -5,12 +6,7 @@ import { installDialog } from '../../../graph/testing';
 import { heldDrafts } from '../../../shell/core/drafts';
 import type { HostConnection } from '../connections';
 import { ResourceVisualsPage } from './ResourceVisualsPage';
-import {
-  PATIENCE_MS,
-  type VisualEngineClient,
-  type VisualPreviewDraft,
-  type VisualRule,
-} from './rules';
+import { type VisualEngineClient, type VisualPreviewDraft, type VisualRule } from './rules';
 import { CATALOG, documentText, hostWith } from './testing';
 
 // The page over an engine and a host in memory: what a press writes, and what stays of a draft. A press acts on the rule the person saw, wherever it stands now, and on nothing when another window changed or deleted it.

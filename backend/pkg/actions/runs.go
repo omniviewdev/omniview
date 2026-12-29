@@ -173,6 +173,16 @@ func (r *Runs) Blocked(provider string) bool {
 	return r.closed || r.blocked[provider]
 }
 
+// blockedRefusal is Blocked with the reason, for a caller that answers with it.
+func (r *Runs) blockedRefusal(provider string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.blocked[provider] {
+		return r.noRunLocked()
+	}
+	return nil
+}
+
 // SetEmitter changes the callback for future public snapshots.
 func (r *Runs) SetEmitter(emit func(string, ActionSnapshot)) {
 	r.mu.Lock()
@@ -190,6 +200,15 @@ func (r *Runs) SetTimerFactory(afterFunc func(time.Duration, func()) *time.Timer
 
 func unavailableAction() error {
 	return apperror.Forbidden("Access denied", "The action handle is not available to this invocation.")
+}
+
+// noRunLocked is why a run that is not had yet, or no longer, is not given. Where the host stops, the send is called off: that
+// refuses nobody, and a record must not say it did. The caller holds r.mu.
+func (r *Runs) noRunLocked() error {
+	if r.closed {
+		return context.Canceled
+	}
+	return unavailableAction()
 }
 
 // reserveAccess counts one provider access call as in flight for the caller, and returns what gives it back, or false when
@@ -268,7 +287,7 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.blocked[provider] {
-		return nil, unavailableAction()
+		return nil, r.noRunLocked()
 	}
 	if err := r.endingLocked(provider, "", request.Target().Connection); err != nil {
 		return nil, err
@@ -330,7 +349,7 @@ func (r *Runs) beginRecord(reservation *actionReservation) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.pending[reservation]; !ok || reservation.closing {
-		return unavailableAction()
+		return r.noRunLocked()
 	}
 	reservation.recordDone = make(chan struct{})
 	return nil

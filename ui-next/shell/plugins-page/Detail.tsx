@@ -36,6 +36,7 @@ import type { PluginsModel, RowView } from './core/model';
 import { SHARED_REGISTRY_ID } from '../registryDirectory';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
 import styles from './Detail.module.css';
+import { Changelog } from './Changelog';
 import { DetailsCard } from './DetailsCard';
 import { ExtensionsCard } from './ExtensionsCard';
 import { Development, type DevelopmentClient } from './Development';
@@ -50,7 +51,6 @@ import {
 } from './registry';
 import {
   ChannelVersions,
-  Changelog,
   InstalledReadme,
   MoreReleases,
   PackageReadme,

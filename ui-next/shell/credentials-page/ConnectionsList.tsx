@@ -1,9 +1,10 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   IconButton,
   IdentityCell,
-  KindTile,
   MissingValue,
   type DataTableColumn,
+  Avatar,
 } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
@@ -38,7 +39,12 @@ function useChoice(): Choice {
 function NameCell({ row }: { readonly row: SlotRow }) {
   return (
     <IdentityCell
-      lead={<KindTile icon="plug" tone="blue" size={16} />}
+      lead={
+        <Avatar
+          identity={connectionIdentity({ plugin: row.plugin, key: row.connection, name: row.name })}
+          size={16}
+        />
+      }
       name={row.name}
       detail={row.pluginName}
     />

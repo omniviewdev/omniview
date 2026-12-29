@@ -1,4 +1,4 @@
-import { InspectorPanel } from '@omniviewdev/kit';
+import { Avatar, InspectorPanel } from '@omniviewdev/kit';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import type { QuickViewHeld } from './inspectors';
@@ -12,7 +12,7 @@ const COPY_FAILED = "Couldn't copy. The clipboard isn't available here.";
  */
 export function QuickView({
   view: {
-    record: { panel },
+    record: { panel, identity },
     close,
     live,
   },
@@ -24,6 +24,7 @@ export function QuickView({
   return (
     <InspectorPanel
       {...panel}
+      lead={identity === undefined ? undefined : <Avatar identity={identity} size={20} />}
       primary={
         primary === undefined
           ? undefined

@@ -1,4 +1,4 @@
-import { Chip, ConfirmDialog, Text } from '@omniviewdev/kit';
+import { Chip, ConfirmDialog, Text, type IdentityRef } from '@omniviewdev/kit';
 import type {
   GraphHistoryConnectionOlderDetails,
   GraphHistoryOlderDetails,
@@ -18,10 +18,9 @@ export type Choice = {
 
 export type OlderDetailsChoiceProps = {
   readonly choice: Choice;
-  /** The name of the connection. */
-  readonly connection: string;
-  /** The other connections whose history this is, by name: a choice is for them too. */
-  readonly shared: readonly string[];
+  readonly connection: IdentityRef;
+  /** The other connections whose history this is: a choice is for them too. */
+  readonly shared: readonly IdentityRef[];
   readonly saving: boolean;
   /** Why the choice could not be saved, in one line. The dialog stays open: the person tries again or leaves. */
   readonly error: string | undefined;
@@ -47,7 +46,12 @@ export function OlderDetailsChoice({
       title={words.title}
       icon={choice.kind === 'remove' ? 'eraser' : 'archive'}
       tone={choice.kind === 'remove' ? 'danger' : 'neutral'}
-      subject={{ name: connection, kind: CHOICE.connection, meta: choice.entry.pluginID }}
+      subject={{
+        name: connection.name,
+        identity: connection,
+        kind: CHOICE.connection,
+        meta: choice.entry.pluginID,
+      }}
       message={words.message}
       details={
         <div className={styles.details}>
@@ -72,9 +76,9 @@ export function OlderDetailsChoice({
               <Text variant="caption" tone="muted">
                 {CHOICE.also}
               </Text>
-              {shared.map((name) => (
-                <Chip key={name} icon="server" tone="muted">
-                  {name}
+              {shared.map((one) => (
+                <Chip key={one.visual} identity={one} tone="muted">
+                  {one.name}
                 </Chip>
               ))}
             </div>

@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   DataTable,
@@ -5,11 +6,11 @@ import {
   IconButton,
   Notice,
   Pending,
-  Select,
   Stack,
   Text,
   Toggle,
   type DataTableColumn,
+  RichSelect,
 } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
@@ -492,9 +493,17 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
       ) : null}
       {connections === undefined || selected === undefined ? null : (
         <Field label="Connection">
-          <Select
+          <RichSelect
             value={selected.key}
-            options={connections.map(({ key, name }) => ({ value: key, label: name }))}
+            options={connections.map((one) => ({
+              value: one.key,
+              label: one.name,
+              identity: connectionIdentity({
+                plugin: one.plugin,
+                key: one.connection,
+                name: one.name,
+              }),
+            }))}
             onValueChange={(key) => {
               setOpen(undefined);
               store.select(key);

@@ -566,7 +566,7 @@ function ObjectPage({
           label: 'Connection',
           role: 'connection' as const,
           icon: 'server' as const,
-          text: connectionName ?? 'Choose connection',
+          text: connectionName ?? '',
         },
       ],
       ...(listRoute === undefined ? {} : { list: listRoute }),

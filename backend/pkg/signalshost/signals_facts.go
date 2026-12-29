@@ -106,7 +106,23 @@ func (f *factList) address(label, origin string, ascii bool) {
 	f.add(label, access.FactValue{Text: origin, Was: "", Note: "", Help: "", Warn: warn, Address: true})
 }
 
-// named is a plugin or a connection by the name that a person knows it by, with its id where it differs.
+// connection is a connection by the name that a person knows it by, which the window draws with its tile.
+func (f *factList) connection(label string, c hubsignals.NamedConnection, note string) {
+	f.add(label, access.FactValue{
+		Text: cmp.Or(c.ConnectionName, c.Connection), Was: "", Note: note, Help: "", Warn: "", Address: false,
+		Connection: access.ConnectionRef{Plugin: c.Plugin, Connection: c.Connection}, Tile: nil,
+	})
+}
+
+// connectionID is what stands beside the name of a connection: its id, where that is another.
+func connectionID(c hubsignals.NamedConnection) string {
+	if c.ConnectionName == "" || c.ConnectionName == c.Connection {
+		return ""
+	}
+	return c.Connection
+}
+
+// named is a plugin by the name that a person knows it by, with its id where it differs.
 func (f *factList) named(label, name, id string) {
 	if name == "" || name == id {
 		f.say(label, id, "")
@@ -128,7 +144,7 @@ func questionFacts(q *hubsignals.ConfigQuestion, bound *boundSignIn) ([]access.F
 	case hubsignals.ConfigDelete:
 		targetFacts(out, q)
 		for _, reader := range q.Stops {
-			out.say("Used by", reader.ConnectionName, "")
+			out.connection("Used by", reader, "")
 		}
 		pluginFacts(out, q)
 	case hubsignals.ConfigSave, hubsignals.ConfigTest, hubsignals.ConfigSendSignIn, hubsignals.ConfigSetUp:
@@ -179,7 +195,7 @@ func targetFacts(out *factList, q *hubsignals.ConfigQuestion) {
 func pluginFacts(out *factList, q *hubsignals.ConfigQuestion) {
 	out.named("Plugin", q.PluginName, q.Plugin)
 	if fixed, ok := fixedConnections()[q.Plugin]; !ok || fixed.ID != q.Connection {
-		out.say("Connection", q.Connection, "")
+		out.connection("Connection", hubsignals.NamedConnection{Plugin: q.Plugin, PluginName: q.PluginName, Connection: q.Connection, ConnectionName: q.Connection}, "")
 	}
 }
 
@@ -309,7 +325,7 @@ func changeFacts(out *factList, q *hubsignals.ConfigQuestion) {
 // shareFacts is which connections a new source is told of, what their queries are sent with and which sharing it ends.
 func shareFacts(out *factList, shares []hubsignals.BindingQuestion) {
 	for _, share := range shares {
-		out.say("Shared with", share.About.ConnectionName, share.About.PluginName)
+		out.connection("Shared with", share.About, share.About.PluginName)
 		for _, value := range share.Values {
 			out.say("Queries sent with", value.Value, value.Name+", for "+share.About.ConnectionName)
 		}
@@ -360,9 +376,9 @@ func readFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) 
 	if q.Receiver != nil && q.Subject != nil {
 		open = append(open, "This resource's name and query go to the plugin below, to run on its access.")
 		out.named("Goes to", q.Receiver.PluginName, q.Receiver.Plugin)
-		out.named("Its connection", q.Receiver.ConnectionName, q.Receiver.Connection)
+		out.connection("Its connection", *q.Receiver, connectionID(*q.Receiver))
 		out.named("Resource of", q.Subject.PluginName, q.Subject.Plugin)
-		out.named("Resource's connection", q.Subject.ConnectionName, q.Subject.Connection)
+		out.connection("Resource's connection", *q.Subject, connectionID(*q.Subject))
 	} else {
 		targetFacts(out, q)
 	}
@@ -394,8 +410,8 @@ func readFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) 
 func bindingFacts(out *factList, q *hubsignals.ConfigQuestion) []string {
 	binding := q.Binding
 	out.named("Told", binding.Told.PluginName, binding.Told.Plugin)
-	out.say("Its connection", binding.Told.ConnectionName, "")
-	out.say("Whose names", binding.About.ConnectionName, binding.About.PluginName)
+	out.connection("Its connection", binding.Told, "")
+	out.connection("Whose names", binding.About, binding.About.PluginName)
 	if q.DatasourceID == "" {
 		out.say("Data source", "Every data source of that connection", "")
 	} else {

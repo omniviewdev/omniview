@@ -104,19 +104,28 @@
   }
 
   /* Why nothing is known stands under the name, which has the whole column. */
+  /* The tile of the connection, and beside it the name over what is not known of it. */
   .connection {
     display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .connection > span:last-child {
+    display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
   }
 
   /* A name is cut in its middle: the end is often what tells two apart. */
-  .connection > bdi {
+  .connection > span > bdi {
     display: flex;
     min-width: 0;
   }
 
-  .connection > small {
+  .connection > span > small {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
   }

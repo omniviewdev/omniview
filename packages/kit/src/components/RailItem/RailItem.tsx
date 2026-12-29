@@ -1,6 +1,8 @@
 import type { MouseEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
+import { Avatar } from '../Avatar';
 import type { IconName } from '../Icon';
 import type { MenuFlyoutTriggerAttributes } from '../Menu';
 import { Count } from '../Count';
@@ -21,6 +23,10 @@ export type RailItemProps = {
    * its fallback. Takes the place of `image` and `brand`.
    */
   readonly visual?: VisualRef | undefined;
+  /** The connection the item stands for: its tile, 24 px, takes the place of `visual`, `image` and `brand`. */
+  readonly identity?: IdentityRef | undefined;
+  /** The connection of `identity` is connected: a dot in the tile's corner, and the word in the item's name. */
+  readonly connected?: boolean | undefined;
   /** When there is no image, draw the theme's brand artwork in the full 28 px box instead of the glyph. */
   readonly brand?: string | undefined;
   /** The item's own image, a path on the window's origin (a plugin's icon), drawn in the same 28 px box. */
@@ -56,6 +62,8 @@ export function RailItem({
   label,
   icon,
   visual,
+  identity,
+  connected,
   brand,
   image,
   status,
@@ -71,7 +79,8 @@ export function RailItem({
 }: RailItemProps) {
   const counted = badge !== undefined && badge.count > 0 ? badge : undefined;
   const role = statusRoleOf(status);
-  const name = counted === undefined ? label : `${label}, ${counted.label}`;
+  const said = connected === true ? `${label}, Connected` : label;
+  const name = counted === undefined ? said : `${said}, ${counted.label}`;
   return (
     <button
       {...dataAttributes({
@@ -89,7 +98,9 @@ export function RailItem({
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
     >
-      {visual === undefined ? (
+      {identity !== undefined ? (
+        <Avatar identity={identity} connected={connected} size={24} />
+      ) : visual === undefined ? (
         <PluginIcon
           src={image}
           fallback={icon}
