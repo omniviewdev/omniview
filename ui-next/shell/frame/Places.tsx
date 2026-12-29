@@ -9,7 +9,7 @@ import {
   useMenu,
   type MenuItem,
 } from '@omniviewdev/kit';
-import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import type { ChromeSeat } from '../chrome/types';
 import { platformOf } from '../core/chords';
 import { CutName } from '../CutName';
@@ -21,6 +21,7 @@ import { fitUnits } from './fit';
 import styles from './Places.module.css';
 import { worstOf } from './marks';
 import type { Place, PlaceMark, PlacesSource, PlaceUnit } from './types';
+import { useSlide } from './useSlide';
 import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
 
 // The metrics of the row, which the stylesheet draws and the fit counts with.
@@ -103,6 +104,7 @@ function Chip({
   place,
   text,
   cut = false,
+  slide,
   chosen,
   menu,
   onChoose,
@@ -112,6 +114,8 @@ function Chip({
   readonly text: number;
   /** There is less room than the name needs. */
   readonly cut?: boolean;
+  /** Its id among what slides in the row (`useSlide`). */
+  readonly slide?: string | undefined;
   readonly chosen: boolean;
   readonly menu: string;
   readonly onChoose: (id: string) => void;
@@ -127,6 +131,7 @@ function Chip({
       aria-current={chosen ? 'true' : undefined}
       aria-label={saidOf(place).join(', ')}
       data-shell-part="place"
+      data-slide={slide}
       data-shell-focus={chosen ? '' : undefined}
       {...tip(saidOf(place).join('\n'))}
       {...menuTrigger(menu, place.id, 'context')}
@@ -140,6 +145,15 @@ function Chip({
       <Mark mark={place.mark} />
     </button>
   );
+}
+
+/** The units as they stood, each place as it is now. */
+function stillOf(held: readonly PlaceUnit[], now: readonly PlaceUnit[]): readonly PlaceUnit[] {
+  const places = new Map(now.flatMap((unit) => unit.places.map((place) => [place.id, place])));
+  return held.map((unit) => ({
+    ...unit,
+    places: unit.places.map((place) => places.get(place.id) ?? place),
+  }));
 }
 
 const itemOf = (place: Place, choose: (id: string) => void): MenuItem => ({
@@ -168,7 +182,10 @@ export type PlacesProps = {
  * the place on screen, where it is not to be seen, stands at the end, so that choosing one moves none. What is free of controls moves the window.
  */
 export function Places({ places, homeMenu, chrome }: PlacesProps) {
-  const { units, chosen } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const { units: now, chosen } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  // While the pointer is over the row what stands there stays: a place that comes or goes does so once the pointer has left.
+  const [held, setHeld] = useState<readonly PlaceUnit[]>();
+  const units = useMemo(() => (held === undefined ? now : stillOf(held, now)), [held, now]);
   const palette = useMaybePalette();
   const settings = useMaybeSettings();
   const row = useRef<HTMLElement>(null);
@@ -203,6 +220,10 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     },
   );
   const { choose } = places;
+  // An open menu is of the places that it was opened on.
+  const which = JSON.stringify(
+    units.map(({ id, places: of }) => [id, of.map((place) => place.id)]),
+  );
   const home = usePress(places.home);
   const ways = useMenu(homeMenu);
   const shown = units.filter(({ id }) => !fit.gone.has(id));
@@ -215,13 +236,13 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
         label: folder?.name,
         items: held.map((place) => itemOf(place, choose)),
       })),
-    gone,
+    which,
   );
   const members = useMenu(
     (key) => units.find(({ id }) => id === key)?.places.map((place) => itemOf(place, choose)),
-    units,
+    which,
   );
-  const actions = useMenu((key) => (key === undefined ? null : places.itemsOf(key)), units);
+  const actions = useMenu((key) => (key === undefined ? null : places.itemsOf(key)), which);
   const seen = shown.some(
     ({ id, places: held }) => !fit.folded.has(id) && held.some((place) => place.id === chosen?.id),
   );
@@ -229,7 +250,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     setHands((now) => new Map(now).set(unit.id, how));
   };
 
-  const chipOf = (place: Place, room = most) => {
+  const chipOf = (place: Place, room = most, slide?: string) => {
     const text = textWidth(place.name);
     return (
       <Chip
@@ -237,6 +258,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
         place={place}
         text={Math.min(room, text)}
         cut={text > room}
+        slide={slide}
         chosen={place.id === chosen?.id}
         menu={actions}
         onChoose={choose}
@@ -244,15 +266,24 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     );
   };
   const lost = worstOf(gone.flatMap(({ places: held }) => held));
+  const nav = useRef<HTMLElement>(null);
+  useSlide(nav, JSON.stringify([shown.map(({ id }) => [id, fit.folded.has(id)]), gone.length > 0]));
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
     <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
       {controls ? <div className={styles.controls} data-shell-part="safeArea" /> : null}
       <nav
+        ref={nav}
         className={styles.places}
         data-shell-part="places"
         data-narrow={narrow ? '' : undefined}
         aria-label="Places"
+        onPointerEnter={() => {
+          setHeld(now);
+        }}
+        onPointerLeave={() => {
+          setHeld(undefined);
+        }}
       >
         <RovingGroup label="Places" gap={6} align="center">
           <div ref={probe} className={styles.home}>
@@ -286,7 +317,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
           {shown.map((unit) => {
             const { id, folder, places: held } = unit;
             if (folder === undefined) {
-              return chipOf(held[0]);
+              return chipOf(held[0], most, id);
             }
 
             const folded = fit.folded.has(id);
@@ -299,6 +330,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                 role="group"
                 aria-label={folder.name}
                 data-shell-part="tray"
+                data-slide={id}
                 data-folded={folded ? '' : undefined}
                 data-holds={holds ? '' : undefined}
               >

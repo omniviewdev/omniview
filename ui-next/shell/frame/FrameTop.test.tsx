@@ -1,5 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TabsProvider } from '../tabs/context';
@@ -164,6 +164,20 @@ describe('the rows at the top of the window', () => {
     await user.pointer({ keys: '[MouseRight]', target: document.activeElement ?? nav });
     await user.click(screen.getByRole('menuitem', { name: 'Close us', hidden: true }));
     expect(app).toHaveBeenCalledTimes(1);
+  });
+
+  it('keep what stands under the pointer until it has left, and say meanwhile what is new of it', () => {
+    const { say, nav, drawn } = mount({ units: [alone('b')] });
+    fireEvent.pointerEnter(nav);
+    say({
+      units: [
+        alone('a'),
+        { id: 'b', places: [{ ...place('b'), mark: { kind: 'failed', word: 'Not responding' } }] },
+      ],
+    });
+    expect(drawn()).toEqual(['b, Cloud, Not responding']);
+    fireEvent.pointerLeave(nav);
+    expect(drawn()).toEqual(['a, Cloud', 'b, Cloud, Not responding']);
   });
 
   it('lead to the apps and the pages of the window from Home', async () => {
