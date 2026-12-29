@@ -91,3 +91,27 @@ export const Micro = () => (
     />
   </div>
 );
+
+/** Many parts over a key of one line: the bar has one height whatever it holds. */
+export const OneLineKey = () => (
+  <div className={styles.frame}>
+    <StackBar
+      label="Changes"
+      legend="line"
+      parts={[
+        { label: 'New', value: 26, tone: 'blue' },
+        { label: 'Improved', value: 3, tone: 'cyan' },
+        { label: 'Changed', value: 8, tone: 'amber' },
+        { label: 'Fixed', value: 5, tone: 'green' },
+        { label: 'Removed', value: 7, tone: 'red' },
+      ]}
+    />
+  </div>
+);
+
+/** Before the parts are read: the empty track and the key's room, as high as the bar will be. */
+export const Reading = () => (
+  <div className={styles.frame}>
+    <StackBar label="Changes" legend="line" parts={[]} pending />
+  </div>
+);

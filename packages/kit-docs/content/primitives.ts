@@ -70,6 +70,27 @@ export const entries = {
       'Use motion="spin" for active work only and "pulse" for a single brief signal. Remove motion on pause, disconnect or completion. Reduced motion keeps the glyph still. Prefer Status for a state word.',
     ],
   },
+  ValueChange: {
+    summary:
+      'One value that becomes another on one line: a version in an update, a revision in a rollback, a setting in a review.',
+    guidance: [
+      'Pass the old value as from and the new one as to, in your own words and units. Without from, or when the two are the same, only the new value is drawn.',
+      'It takes the size, the weight and the line of the words around it, so put it in a heading, a row or a cell without a wrapper. Never type an arrow into a sentence instead: a screen reader reads “0.36.0 to 0.37.0” here.',
+      'Set mono for identifiers. In a narrow place the old value gives way first, and each value that is cut is whole in its tip.',
+      'For the lines that differ between two texts use DiffView. For an amount before and after use BarList, with one row for each.',
+    ],
+  },
+  Picture: {
+    summary:
+      'A picture in a box that has its final size before the picture is there: a screenshot, an attachment, a preview.',
+    guidance: [
+      'Give the picture’s own width and height. The box takes the width it is given and these proportions, so nothing moves while the picture loads, when it fails, or when another of the same size takes its place.',
+      'Say in alt what the picture shows. It is read in place of the picture, and it is what the box says when the picture cannot be loaded.',
+      'Pass crop="wide" for pictures of different sizes in one row: each box is 16 by 10 and shows its picture from the top left.',
+      'Pass onOpen to let a person see it larger. Put markers and controls in children: they stand above that button, placed against the box.',
+      'Only a path on the window’s own origin and a data:image or blob URL are loaded. For a plugin’s icon use PluginIcon, and for a person or an account use Avatar.',
+    ],
+  },
   KindLabel: {
     summary:
       'The kind of a thing in a cell or a line: a small glyph and one compact word, with the whole name as the tip.',

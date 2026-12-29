@@ -87,6 +87,7 @@ import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
 import * as panelBodyModule from '../components/PanelBody/PanelBody.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
+import * as pictureModule from '../components/Picture/Picture.examples';
 import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
 import * as pipelineTreeModule from '../components/PipelineTree/PipelineTree.examples';
 import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
@@ -140,6 +141,7 @@ import * as toolbarModule from '../components/Toolbar/Toolbar.examples';
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
 import * as treeModule from '../components/Tree/Tree.examples';
 import * as treemapModule from '../components/Treemap/Treemap.examples';
+import * as valueChangeModule from '../components/ValueChange/ValueChange.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
 import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
@@ -233,6 +235,7 @@ export const partExamples = {
   PanelBody: panelBodyModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
+  Picture: pictureModule,
   Pipeline: pipelineModule,
   PipelineTree: pipelineTreeModule,
   PluginIcon: pluginIconModule,
@@ -286,6 +289,7 @@ export const partExamples = {
   TooltipHost: tooltipHostModule,
   Tree: treeModule,
   Treemap: treemapModule,
+  ValueChange: valueChangeModule,
   ValuePicker: valuePickerModule,
   ViewFrame: viewFrameModule,
   WizardSteps: wizardStepsModule,

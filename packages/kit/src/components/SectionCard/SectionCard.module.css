@@ -82,8 +82,16 @@
   }
 
   /* Beside an owner's mark the title takes its width first and the owner's name what is left, so that the name is cut first, down to a few letters. The group is the grid of a `Line`. */
-  .lane > [data-ov-part='group']:has(> .mark) {
+  .lane > [data-ov-part='group']:has(> .mark):has(> .meta) {
     grid-template-columns: max-content minmax(0, max-content) minmax(min(7ch, 100%), 1fr);
+  }
+
+  /* A count after the title keeps its own box, and the room that is left stays the owner's name's. */
+  .lane > [data-ov-part='group']:has(> .mark):has(> .meta):has(> [data-ov-part='count-box']) {
+    grid-template-columns: max-content minmax(0, max-content) max-content minmax(
+        min(7ch, 100%),
+        1fr
+      );
   }
 
   /* A panel of a fixed height keeps its heading on one line, so that a command that comes does not make the card higher. */

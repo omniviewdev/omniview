@@ -142,6 +142,51 @@ describe('StackBar', () => {
   });
 });
 
+describe('a StackBar whose height is known', () => {
+  it("keeps the track and the key's line while its parts are read, and says it is busy", () => {
+    const { container, rerender } = render(
+      <StackBar label="Changes" legend="line" parts={ZONES} pending data-testid="bar" />,
+    );
+    expect(screen.getByTestId('bar').getAttribute('aria-busy')).toBe('true');
+    expect(bar().getAttribute('aria-label')).toBe('Changes');
+    expect(segments()).toEqual([]);
+    expect(container.querySelector('[data-ov-part="room"]')).not.toBeNull();
+    rerender(<StackBar label="Changes" legend="line" parts={ZONES} data-testid="bar" />);
+    expect(screen.getByTestId('bar').hasAttribute('aria-busy')).toBe(false);
+    expect(container.querySelector('[data-ov-part="room"]')).toBeNull();
+    expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('line');
+  });
+
+  it("keeps the key's line where there are no parts, and only there", () => {
+    const { container, rerender } = render(<StackBar label="Changes" legend="line" parts={[]} />);
+    expect(container.querySelector('[data-ov-part="room"]')).not.toBeNull();
+    rerender(<StackBar label="Changes" legend="row" parts={[]} />);
+    expect(container.querySelector('[data-ov-part="room"]')).toBeNull();
+  });
+
+  it('hands the choice of a part to its key', () => {
+    const pressed: string[] = [];
+    render(
+      <StackBar
+        label="Changes"
+        legend="line"
+        parts={[
+          { id: 'new', label: 'New', value: 2, tone: 'blue' },
+          { label: 'Fixed', value: 1, tone: 'green' },
+        ]}
+        selected="Fixed"
+        onSelect={(id) => {
+          pressed.push(id);
+        }}
+      />,
+    );
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    buttons[0]?.click();
+    expect(pressed).toEqual(['new']);
+  });
+});
+
 describe('StackBar props', () => {
   it('pass data attributes through but own the part name and the styling', () => {
     const Loose = StackBar as unknown as (props: Record<string, unknown>) => ReactElement;
@@ -207,6 +252,12 @@ describe('the StackBar stylesheet', () => {
       'flex-direction': 'column',
       gap: 'var(--ov-spacing-6)',
       'inline-size': '100%',
+    });
+  });
+
+  it("holds one line of the key's text while it waits", () => {
+    expect(cssRules(css).find((rule) => rule.selector === '.room')?.declarations).toMatchObject({
+      'block-size': 'var(--ov-lh-16)',
     });
   });
 });
