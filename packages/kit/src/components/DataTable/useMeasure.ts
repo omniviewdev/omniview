@@ -46,17 +46,26 @@ function measureOf(fallback: number): Measure {
 // One observer for every measure on the page: what changes together is told in one callback, and so rendered once, however many
 // measures and tables there are. None while nothing is measured.
 let observer: ResizeObserver | undefined;
-const followed = new Map<Element, Set<() => void>>();
+const followed = new Map<Element, Set<() => boolean>>();
+
+function readAll(): boolean {
+  let changed = false;
+  for (const reads of followed.values()) {
+    for (const each of reads) {
+      changed = each() || changed;
+    }
+  }
+  return changed;
+}
 
 /** Calls `read` whenever `element` changes its size, until the answer is called. */
-function follow(element: Element, read: () => void): () => void {
+function follow(element: Element, read: () => boolean): () => void {
   // Every measure is read, not only those of the elements that are named: layout is done and nothing is written between the reads, so
   // each costs a property, and a measure of an element that changes in the same step is told now, in this one render.
+  // That render may bring a scrollbar, which takes room from what was just read: then all are read once more after it, before the paint.
   observer ??= new ResizeObserver(() => {
-    for (const reads of followed.values()) {
-      for (const each of reads) {
-        each();
-      }
+    if (readAll()) {
+      queueMicrotask(readAll);
     }
   });
   const reads = followed.get(element) ?? new Set();
@@ -113,9 +122,11 @@ export function useMeasure(
     }
 
     return follow(element, () => {
-      if (measure.keep(read(element))) {
+      const changed = measure.keep(read(element));
+      if (changed) {
         measure.tell();
       }
+      return changed;
     });
   }, [ref, read, measure]);
   return value;
