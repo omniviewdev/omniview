@@ -23,6 +23,7 @@ import {
 } from '@omniviewdev/kit';
 import { memo, useState, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
 import type { ModifierEvent } from '../../../shell';
+import { AddPlugin } from '../pages/AddPlugin';
 import { useLongStart } from '../pages/longStart';
 import styles from './Home.module.css';
 
@@ -116,6 +117,8 @@ export type HomeProps = {
   readonly announcement?: HomeAnnouncement | undefined;
   /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
   readonly onOpenPlugin: (id: string, event: ModifierEvent | undefined) => void;
+  /** The window has no plugin: the page says so, with the way to one. Absent: it has some, or it is not known yet. */
+  readonly onAddPlugin?: (() => void) | undefined;
   /** A connection was chosen, its plugin and its key, and the click or key that chose it. A failed one is chosen again the same way: that is its retry. The host keeps this function the same between renders, or every row is drawn again. */
   readonly onOpenConnection: (
     plugin: string,
@@ -531,6 +534,7 @@ export function Home({
   menu,
   announcement,
   onOpenPlugin,
+  onAddPlugin,
   onOpenConnection,
   onRetry,
   onSignIn,
@@ -578,6 +582,7 @@ export function Home({
       }
     >
       <div className={styles.home}>
+        {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
         <div ref={gridRef} className={styles.grid}>
           {entries.length === 0 ? null : (
             <div className={styles.main} data-home-part="main">

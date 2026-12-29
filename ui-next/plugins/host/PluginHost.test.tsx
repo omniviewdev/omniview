@@ -792,6 +792,23 @@ describe('with no plugin to show', () => {
     expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('leads to the first plugin from a Home tab too, and says nothing of it before the list is read', async () => {
+    const { user } = mount([], { inventory: 'ready' });
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Home')]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.getByText('Add a plugin')).toBeInTheDocument();
+    await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
+    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
+
+    cleanup();
+    const { user: early } = mount([], { inventory: 'loading' });
+    await early.click(screen.getByRole('button', { name: 'Home' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a plugin')).toBeNull();
+  });
+
   it('says the list could not be read, with a Retry that asks for it again', async () => {
     const { onRetryInventory, user } = mount([], { inventory: 'failed' });
 

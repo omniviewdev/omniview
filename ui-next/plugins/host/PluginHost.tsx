@@ -3962,6 +3962,8 @@ type HostPageProps = {
   readonly connectionsHosts: (plugin: string) => ConnectionsHostV1;
   /** Opens a plugin at its first page, for the Home page's rows. */
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
+  /** Opens the Plugins page at the registry. */
+  readonly onBrowse: () => void;
   readonly canOpenPlugin: (id: string) => boolean;
   /** The window's slot overlay switch, for the Extensions page. */
   readonly slots: SlotSwitch;
@@ -4510,6 +4512,7 @@ function HostPage({
   source,
   connections,
   openPlugin,
+  onBrowse,
   canOpenPlugin,
   slots,
   settings,
@@ -4608,6 +4611,7 @@ function HostPage({
             onRetry={onRetry}
             connections={connections}
             openPlugin={openPlugin}
+            addPlugin={inventory === 'ready' ? onBrowse : undefined}
             canOpenPlugin={canOpenPlugin}
             slots={slots}
             runs={operations}
@@ -6549,6 +6553,13 @@ export function PluginHost({
     }
   };
 
+  const browsePlugins = (): void => {
+    userTabs.open(
+      { route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } },
+      { how: 'smart', source: 'home' },
+    );
+  };
+
   // An entry of the rail's bottom group opens its host page, as the palette's command does: a singleton is shown where it is open.
   const selectRailFooter = (id: string): void => {
     const page = railPages().find((candidate) => candidate.id === id);
@@ -7051,6 +7062,7 @@ export function PluginHost({
                               connectionsHosts={host.connectionsHosts}
                               connections={hostConnections}
                               openPlugin={openPlugin}
+                              onBrowse={browsePlugins}
                               canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
                               source={plugins}
                               slots={host.slots}
@@ -7080,12 +7092,7 @@ export function PluginHost({
                   inventory,
                   onRetryInventory,
                   onOpen: open,
-                  onBrowse: () => {
-                    userTabs.open(
-                      { route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } },
-                      { how: 'smart', source: 'home' },
-                    );
-                  },
+                  onBrowse: browsePlugins,
                   plugins,
                   connections: hostConnections,
                   findings: host.findings,
