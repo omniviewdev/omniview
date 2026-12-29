@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -22,7 +23,8 @@ const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function repository(remote, ui = 'ui') {
-  const root = mkdtempSync(path.join(tmpdir(), 'plugin-'));
+  // The temporary folder of a Mac is a link, and Git names where it leads.
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'plugin-')));
   made.push(root);
   const git = (...args) => {
     const who = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false'];
