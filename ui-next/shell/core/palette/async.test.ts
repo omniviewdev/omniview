@@ -717,6 +717,31 @@ describe('what is in memory first, what is searched below', () => {
     },
   );
 
+  it.each([
+    ['Enter', false, false],
+    ['Mod+Enter', true, false],
+    ['Enter pressed before the index answered', false, true],
+  ])(
+    'runs no command with a kept %s that waited for a searched answer, and runs it with the next one',
+    async (_name, ctrlKey, indexed) => {
+      const searched = (f: Fixture): Provider =>
+        resources(f, {
+          rowsOf: (query) =>
+            query === 'car' ? [resource('car', 'car')] : [command('del', 'Cart: delete all')],
+        });
+      const f = await greyed(
+        indexed ? [(one) => index(one, 5, () => []), searched] : [searched],
+      );
+      f.palette.key({ key: 'Enter', ctrlKey });
+      await f.clock.advance(1000);
+      expect(f.ran).toEqual([]);
+      expect(state(f).open).toBe(true);
+
+      f.palette.key({ key: 'Enter' });
+      expect(f.ran.map(({ id }) => id)).toEqual(['del']);
+    },
+  );
+
   it('keeps an Enter pressed before the index answered, when that leaves greyed rows only', async () => {
     const f = await greyed([(one) => index(one, 5, () => []), resources]);
     expect(state(f).frameCurrent).toBe(false);
