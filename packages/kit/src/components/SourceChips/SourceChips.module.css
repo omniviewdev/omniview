@@ -21,7 +21,7 @@
 
   /* The paint of a chip is three private properties that its state sets and the rules below read, so a state never repeats a colour: the edge, the fill and the text. */
   .chip {
-    --_border: var(--ov-border-rest);
+    --_border: var(--ov-edge);
     --_bg: transparent;
     --_fg: var(--ov-fg-muted);
     --_swatch: transparent;
@@ -100,7 +100,7 @@
   /* On: the selection fill and the raised edge, in the plain text colour. */
   .chip[aria-pressed='true'] {
     --_border: var(--ov-border-raised);
-    --_bg: var(--ov-selection-inactive);
+    --_bg: var(--ov-selection-quiet);
     --_fg: var(--ov-fg);
   }
 
@@ -110,7 +110,7 @@
 
   /* The hover is layered over the fill as a gradient, so a fill stays under it. */
   .chip:hover {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   /* The ring is inside the chip: the box cuts what is outside it. */

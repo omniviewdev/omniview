@@ -30,11 +30,11 @@
   }
 
   .track {
-    fill: var(--ov-bg-inline);
+    fill: var(--ov-fill-quiet);
   }
 
   .now {
-    stroke: var(--ov-fg-secondary);
+    stroke: var(--ov-fg-faint);
     stroke-width: 1;
   }
 
@@ -69,14 +69,14 @@
   }
 
   .gap {
-    fill: var(--ov-bg-island);
+    fill: var(--ov-fill);
     stroke: var(--ov-border-raised);
     stroke-width: 1;
     stroke-dasharray: 2 2;
   }
 
   .wash {
-    fill: var(--ov-hover-row);
+    fill: var(--ov-hover);
   }
 
   .before {

@@ -198,7 +198,7 @@
      no scroll frame restyles. These rules stay below the drag and selection paints. */
   .head,
   .cell[data-ov-pin] {
-    --_rest: var(--_cover-at-rest, var(--ov-surface-content-cover));
+    --_rest: var(--_cover-at-rest, var(--ov-fill));
 
     background-color: var(--_rest);
   }
@@ -208,7 +208,7 @@
   :where(.region[data-ov-scrolled~='inline']) .cell[data-ov-pin],
   .head[data-ov-pin='end'],
   .cell[data-ov-pin='end'] {
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   .head:first-child,
@@ -231,7 +231,7 @@
      where they are and the body does not move. */
   .head[data-ov-sortable-dragging] {
     z-index: 4;
-    background-color: var(--ov-surface-sheet-raised);
+    background-color: var(--ov-fill);
     opacity: 0.8;
   }
 
@@ -438,7 +438,7 @@
   }
 
   .check:not([aria-disabled='true']):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   /* The mark: a 16 px box with the radius of a control, an island fill and the raised edge when off; accent, edge and all, when on or
@@ -450,7 +450,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   .check:checked::before,
@@ -539,7 +539,7 @@
   /* While its menu is open the button keeps the hover ground: with a button on every row, that says which row the menu is of. */
   .menu:hover,
   .menu[aria-expanded='true'] {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .menu:focus-visible {
@@ -563,7 +563,7 @@
   .check[aria-disabled='true']:checked::before,
   .check[aria-disabled='true']:indeterminate::before {
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   .check[aria-disabled='true']::after {
@@ -755,7 +755,6 @@
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-error-control);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-sheet-raised);
     color: var(--ov-error-fg);
     white-space: normal;
   }
@@ -851,12 +850,12 @@
   }
 
   .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   /* A press on a heading folds it, whatever a press on a row does; one with nothing below it does nothing. */
   .row[data-ov-heading][aria-expanded]:not([data-ov-selected]):hover > .cell {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   .table[data-ov-activatable]
@@ -884,12 +883,12 @@
   }
 
   .row[data-ov-selected] > .cell {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-fg);
   }
 
   .region:focus-within .row[data-ov-selected] > .cell {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
@@ -945,22 +944,22 @@
   }
 
   .row[data-ov-selected] > .cell[data-ov-pin] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
   /* The one cell shown elsewhere (`DataTableColumn.chosen`) is filled as a selected row is, pinned or not. */
   .row > .cell[aria-current] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-fg);
   }
 
   .region:focus-within .row > .cell[aria-current] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 

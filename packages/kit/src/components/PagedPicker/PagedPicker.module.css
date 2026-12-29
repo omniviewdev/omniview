@@ -67,7 +67,6 @@
     padding: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-menu);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -165,15 +164,15 @@
   }
 
   .option:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .option[aria-selected='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .list:focus-visible .option[data-ov-active] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
@@ -190,7 +189,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-over-accent);
   }
 

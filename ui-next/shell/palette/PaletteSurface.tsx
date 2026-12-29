@@ -426,6 +426,7 @@ export function PaletteSurface() {
     >
       <div
         className={styles.frame}
+        data-ov-area="floating"
         data-palette-part="frame"
         data-picker={picker === undefined ? undefined : ''}
       >

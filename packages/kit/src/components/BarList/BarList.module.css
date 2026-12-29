@@ -50,7 +50,7 @@
   }
 
   .row > [data-ov-action]:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
     text-decoration: none;
   }
 
@@ -110,7 +110,7 @@
   }
 
   .fill[data-ov-tone='muted'] {
-    --_fill: var(--ov-fg-secondary);
+    --_fill: var(--ov-fg-faint);
   }
 
   .fill[data-ov-tone='neutral'] {

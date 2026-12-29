@@ -1,4 +1,4 @@
-/* The plugin sidebar (ch16 §B R6; ch12 SB1): an island with a 41 px header above the one scrolling tree, or collapsed to a 40 px column of icons. The frame's track is
+/* The plugin sidebar (ch16 §B R6; ch12 SB1): part of the window's own ground, with a 41 px header above the one scrolling tree, or collapsed to a 40 px column of icons. The frame's track is
    `auto`, so the sidebar's own inline size is the track: 244 px by default, or the width the user chose (`--_size`, one custom property on this element), within 180 px and min(480 px, 40% of the
    window). The same expressions as core/panel/sidebar.ts, which is why the separator's `aria-valuenow` is true. A drag writes the inline `inline-size` and nothing else. */
 @layer ov.shell {
@@ -11,8 +11,6 @@
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
-    border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-content);
   }
 
   .sidebar[data-collapsed] {
@@ -122,7 +120,7 @@
   }
 
   .handle:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .handle:focus-visible::after {
@@ -135,7 +133,7 @@
   }
 
   .handle[data-dragging] {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .handle[data-dragging]::after {

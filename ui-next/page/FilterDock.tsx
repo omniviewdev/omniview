@@ -49,7 +49,11 @@ export function FilterDock({
       <div className={styles.collection}>
         <FilterDockTarget.Provider value={target}>{children}</FilterDockTarget.Provider>
       </div>
-      <div className={styles.dock} style={{ '--_width': `${String(width)}px` }}>
+      <div
+        className={styles.dock}
+        data-ov-area="content"
+        style={{ '--_width': `${String(width)}px` }}
+      >
         <div
           className={styles.handle}
           role="separator"

@@ -34,11 +34,11 @@
   }
 
   .row:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .row[aria-selected='true'] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   .row:focus-visible {

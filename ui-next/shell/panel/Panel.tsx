@@ -102,6 +102,7 @@ export function Panel({ platform }: PanelProps) {
         ref={element}
         id={panelId}
         className={styles.panel}
+        data-ov-area="content"
         hidden={!open}
         data-maximized={maximized ? '' : undefined}
         aria-label="Panel"

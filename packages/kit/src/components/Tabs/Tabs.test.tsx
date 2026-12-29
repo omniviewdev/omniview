@@ -816,7 +816,7 @@ const rule = (selector: string) => declarationsOf(css, selector);
 describe('the Tabs stylesheet', () => {
   it('paints the toolbar hover on a face that is not selected, and nothing on the selected one', () => {
     expect(rule('.tab:not([data-ov-selected]):hover')).toEqual({
-      'background-color': 'var(--ov-hover-toolbar)',
+      'background-color': 'var(--ov-hover)',
     });
     expect(css).not.toMatch(/\.tab:hover/);
   });

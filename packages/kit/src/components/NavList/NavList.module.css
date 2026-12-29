@@ -65,20 +65,20 @@
   }
 
   .item:not([data-ov-selected]):hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* A source list's selection, as the tree draws it: a fill with no edge, the active one while the list has the focus, and calm again while the window does not. */
   .item[data-ov-selected='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .root:focus-within .item[data-ov-selected='true'] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   :global([data-window-inactive]) .root:focus-within .item[data-ov-selected='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .item:focus-visible {
@@ -98,7 +98,7 @@
     block-size: 16px;
     border: 1px solid var(--ov-border-control);
     border-radius: 50%;
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;

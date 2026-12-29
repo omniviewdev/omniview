@@ -149,7 +149,7 @@
     block-size: 48px;
     margin-inline-end: var(--ov-spacing-4);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .titles {
@@ -282,7 +282,7 @@
   }
 
   .standing[aria-current] {
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
   }
 

@@ -19,7 +19,7 @@
     padding-inline: var(--ov-spacing-2);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);

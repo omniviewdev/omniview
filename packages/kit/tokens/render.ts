@@ -142,6 +142,11 @@ function areaRules(): string {
     ['fg', 'fg-muted', 'fg-faint', 'icon'].map((ink) => [name(ink), `var(--_${ground}-${ink})`]);
   const rule = (area: string, entries: ReadonlyArray<readonly [string, string]>): string =>
     `  [data-ov-area='${area}'] {\n${declarations(entries, '    ')}\n  }`;
+  // A list gives a name no colour of a link and nothing the code face; what opens inside one has both again.
+  const text: ReadonlyArray<readonly [string, string]> = [
+    [name('link-text'), `var(${name('link')})`],
+    [name('font-code'), 'var(--_font-code)'],
+  ];
   const quiet = `var(${name('fg')})`;
   const chosen = `var(${name('selection-fg')})`;
   return [
@@ -156,13 +161,19 @@ function areaRules(): string {
       [name('fill'), 'var(--_sheet)'],
       ['--_group', 'var(--_sheet-group)'],
       ...inks('sheet'),
+      ...text,
     ]),
     rule('floating', [
       [name('fill'), 'var(--_float)'],
       ['--_group', 'var(--_float-group)'],
       ...inks('sheet'),
+      ...text,
     ]),
     rule('group', [[name('fill'), 'var(--_group)']]),
+    rule('list', [
+      [name('link-text'), `var(${name('fg')})`],
+      [name('font-code'), `var(${name('font-ui')})`],
+    ]),
     '  /* The one look of what is chosen: quiet, and in full where the keyboard is while the window is in front. `focus`: chosen while it has the focus itself (an entry of a menu); `quiet`: never in full. */',
     `  [data-ov-chosen]:not([data-ov-chosen='focus']) {\n${declarations(
       [
@@ -177,6 +188,7 @@ function areaRules(): string {
         [name('chosen-fill'), `var(${name('selection')})`],
         ...CHOSEN_INKS.map((ink): [string, string] => [name(ink), chosen]),
         [name('fg-faint'), chosen],
+        [name('link-text'), chosen],
       ],
       '    ',
     )}\n  }`,
@@ -249,7 +261,8 @@ export function renderTokensCss(
       declarations(
         [
           [name('font-ui'), FONTS.ui],
-          [name('font-code'), FONTS.code],
+          ['--_font-code', FONTS.code],
+          [name('font-code'), 'var(--_font-code)'],
           [name('font-features'), FONTS.features],
           [name('text-scale'), '1'],
           ...FONT_SIZES.map((size): [string, string] => [

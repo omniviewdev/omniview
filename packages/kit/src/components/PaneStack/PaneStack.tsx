@@ -326,7 +326,7 @@ function usePlaces(root: RefObject<HTMLElement | null>, order: string) {
 
 /**
  * Any number of panes one above another in a box of a definite height, each with a header that opens and closes it, and an edge between two open ones that divides their height. A closed pane is its header. A pane that
- * nobody sized is no higher than what is in it. An open body has at least four rows: where that is more than the box, the stack scrolls, the header of the pane in view stays at its top, and there are no edges. Drag an
+ * nobody sized is no higher than what is in it. An open body has at least four rows: where that is more than the box, the stack scrolls, and there are no edges. Drag an
  * edge, or use its arrow keys (Shift for more, Home, End), and double click it or press Enter for the default; a drag that ends far under a pane's least height closes the pane. On a title, Left closes, Right opens, and
  * Up and Down go to the next title. With `onMove`, a header is dragged to another place, or moved with Alt and Up or Down. The caller owns the shares, what is closed and the order. Props are closed: no `className`, no
  * `style`; `data-*` passes through.

@@ -69,7 +69,7 @@
     padding-block: var(--ov-spacing-8);
     /* A border of a collapsed table stays behind when its cell sticks; a shadow comes along. */
     box-shadow: 0 1px 0 var(--ov-border-subtle);
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
     font-weight: 600;
   }
 
@@ -150,12 +150,12 @@
   }
 
   .cell:hover {
-    background: var(--ov-hover-row);
+    background: var(--ov-hover);
   }
 
   .cell[data-level='from'],
   .cell[data-level='own'] {
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
   }
 
   .cell[data-level='current'],

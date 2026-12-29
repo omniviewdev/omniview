@@ -57,7 +57,7 @@
   /* What a person can press fills on hover and when it is open and pressed, as the toggle does; an item that only shows something does neither. */
   button.item:hover,
   .slot > [data-ov-part='popover-trigger']:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
     color: var(--ov-fg);
   }
 
@@ -69,7 +69,7 @@
 
   button.item[aria-expanded='true'],
   .slot > [data-ov-part='popover-trigger'][aria-expanded='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-fg);
   }
 
@@ -105,7 +105,7 @@
   /* What a person can press fills on hover, when it is pressed and while it is open, as Settings does; an item that only shows something does none of it. A tone keeps its colour on the glyph through all of them. */
   button.topItem:hover,
   .topSlot > [data-ov-part='popover-trigger']:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   button.topItem:active,
@@ -115,7 +115,7 @@
 
   button.topItem[aria-expanded='true'],
   .topSlot > [data-ov-part='popover-trigger'][aria-expanded='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .topItem:focus-visible,

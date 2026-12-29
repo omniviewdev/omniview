@@ -87,14 +87,14 @@
 
   .root[data-ov-tone='muted'] {
     --_border: var(--ov-border-subtle);
-    --_bg: var(--ov-bg-inline);
+    --_bg: var(--ov-fill-quiet);
     --_fg: var(--ov-fg-muted);
   }
 
   /* No state: the same quiet edge as a neutral chip, and the text colour of whatever the badge is in. */
   .root[data-ov-tone='neutral'] {
     --_border: var(--ov-border-popup);
-    --_bg: var(--ov-bg-inline);
+    --_bg: var(--ov-fill-quiet);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a muted line the muted one */
     --_fg: currentcolor;
   }
@@ -102,7 +102,7 @@
   /* A step of the severity scale (`SEVERITY_PRESENTATION` names the same inks and fills). The quiet steps recede: trace is a faint glyph with no container, debug a cool tint. The three that ask for attention are the
      status tints, whose glyphs carry their own colours. Fatal is the one solid fill, so that it stands over an error whose fill is soft. */
   .root[data-ov-severity='trace'] {
-    --_fg: var(--ov-fg-secondary);
+    --_fg: var(--ov-fg-faint);
   }
 
   .root[data-ov-severity='debug'] {

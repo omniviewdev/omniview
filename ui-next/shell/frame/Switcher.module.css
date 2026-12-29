@@ -34,7 +34,7 @@
   }
 
   .cell:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .cell[aria-expanded='true'],
@@ -57,7 +57,6 @@
     padding: 0;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-menu);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     overflow: hidden;
@@ -144,7 +143,7 @@
   }
 
   .act:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .act:focus-visible {
@@ -164,7 +163,7 @@
   }
 
   .row[data-active] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   .names {

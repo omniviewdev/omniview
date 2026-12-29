@@ -232,7 +232,7 @@
   }
 
   .toggle:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .toggle:focus-visible {

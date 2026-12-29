@@ -129,6 +129,7 @@ export function GraphKey({ title, entries, time = 'live', ...rest }: GraphKeyPro
     <div
       {...dataAttributes(rest)}
       className={styles.root}
+      data-ov-area="floating"
       role="group"
       aria-label={title}
       data-ov-time={time}

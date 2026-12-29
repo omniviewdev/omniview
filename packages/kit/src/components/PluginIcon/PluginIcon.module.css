@@ -70,7 +70,7 @@
      The plugin's own image is drawn over nothing. */
   .root[data-ov-tint='true'] > .face[data-ov-face='glyph'] {
     /* stylelint-disable-next-line function-disallowed-list -- the tint is the mock's own, 24% of the hue over the island, which the token scale does not carry */
-    --_fill: color-mix(in srgb, var(--_tone) 24%, var(--ov-bg-island));
+    --_fill: color-mix(in srgb, var(--_tone) 24%, var(--ov-fill));
 
     background-color: var(--_fill);
   }

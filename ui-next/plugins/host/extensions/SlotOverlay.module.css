@@ -91,7 +91,6 @@
     display: flex;
     box-sizing: border-box;
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet-raised-cover);
     box-shadow: var(--ov-shadow-popup);
   }
 
@@ -158,7 +157,7 @@
   }
 
   .row[data-ext-active] {
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .row:focus-visible {

@@ -34,19 +34,16 @@
     position: relative;
     z-index: 3;
     cursor: grabbing;
-    background: var(--ov-surface-content);
   }
 
-  /* The header's area is its whole pane, so that it stands at the top of a stack that scrolls for as long as the pane is in view. */
+  /* It paints nothing and stands on the ground of the stack, so nothing scrolls under it. */
   .header {
     --_height: 32px;
 
-    position: sticky;
+    position: relative;
     z-index: 2;
-    grid-row: 1 / -1;
+    grid-row: 1;
     grid-column: 1;
-    align-self: start;
-    inset-block-start: 0;
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-4);
@@ -54,7 +51,6 @@
     min-width: 0;
     height: var(--_height);
     padding-inline: var(--ov-spacing-4) var(--ov-spacing-8);
-    background: var(--ov-surface-content);
   }
 
   .pane + .pane > .header {
@@ -77,8 +73,7 @@
 
   /* The pointer lights all of the row, not a box inside it. */
   .pane[data-ov-press] > .header:hover {
-    background:
-      linear-gradient(var(--ov-hover-row), var(--ov-hover-row)), var(--ov-surface-content);
+    background: var(--ov-hover);
   }
 
   .pane[data-ov-press] .title:hover {
@@ -86,15 +81,15 @@
   }
 
   .pane[data-ov-press] > .header[data-ov-current] {
-    background: var(--ov-selection-inactive);
+    background: var(--ov-selection-quiet);
   }
 
   .pane[data-ov-press] > .header[data-ov-current]:focus-within {
-    background: var(--ov-selection-active);
+    background: var(--ov-selection);
   }
 
   :global([data-window-inactive]) .pane[data-ov-press] > .header[data-ov-current]:focus-within {
-    background: var(--ov-selection-inactive);
+    background: var(--ov-selection-quiet);
   }
 
   .pane[data-ov-press] > .header[data-ov-current]::before {
@@ -133,7 +128,7 @@
   }
 
   .title:hover {
-    background: var(--ov-hover-toolbar);
+    background: var(--ov-hover);
   }
 
   .title:focus-visible {

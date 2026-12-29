@@ -48,6 +48,6 @@
 
   .next {
     block-size: 8px;
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 }

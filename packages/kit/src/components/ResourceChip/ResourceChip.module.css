@@ -23,7 +23,7 @@
   /* The hover of a link chip is the hover of a chip that is a button: the raised edge, and the hover fill layered over the chip's own. */
   a:hover > .root > [data-ov-shape='static'] {
     border-color: var(--ov-border-raised);
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   /* The anchor of a link chip is a box that takes the width its line gives it. A flex item's minimum width is the width of its content, so an anchor in a row (a chip row, a stack) would keep the whole chip's width and a long

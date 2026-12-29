@@ -76,7 +76,7 @@
     inset-block-start: 0;
     block-size: var(--_head-row);
     border-block-end: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   /* Two lines of heads are pinned together: the names under their groups. */
@@ -243,7 +243,7 @@
     position: sticky;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-8);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     text-align: start;
@@ -266,7 +266,7 @@
   .root[data-ov-layout='expanded'][data-ov-controls] thead th {
     padding-block: var(--ov-spacing-4);
     border-block-end: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     vertical-align: middle;
   }
 
@@ -393,14 +393,14 @@
   }
 
   .row:hover > * {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   .rowHeader {
     position: sticky;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-8);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg);
     text-align: start;
   }
@@ -479,7 +479,7 @@
   }
 
   .groupName[aria-expanded]:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .groupName[aria-expanded]:focus-visible {
@@ -570,7 +570,7 @@
 
   .mark[data-ov-detail-trigger]:hover,
   .mark[data-ov-detail-trigger][aria-expanded='true'] {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .mark[data-ov-detail-trigger]:focus-visible {
@@ -596,7 +596,7 @@
   /* No mark and no focus target: an impossible intersection is shaded and hatched, unlike the dash for a possible but
      unmarked relation. The pattern survives the high-contrast themes whose window and inline fills are identical. */
   .cell[data-ov-state='not-applicable'] {
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     background-image: repeating-linear-gradient(
       135deg,
       transparent 0 7px,

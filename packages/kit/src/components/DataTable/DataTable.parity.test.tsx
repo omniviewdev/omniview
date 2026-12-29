@@ -118,7 +118,7 @@ describe('the sticky cells: one surface with the cells beside them', () => {
   it('paints the header and the pins the cover at rest too, so the first scrolled frame hides what passes under them; only a material whose backdrop is unknown may clear it', () => {
     for (const selector of ['.head', '.cell[data-ov-pin]']) {
       expect(rule(selector), selector).toMatchObject({
-        '--_rest': 'var(--_cover-at-rest, var(--ov-surface-content-cover))',
+        '--_rest': 'var(--_cover-at-rest, var(--ov-fill))',
         'background-color': 'var(--_rest)',
       });
     }
@@ -132,7 +132,7 @@ describe('the sticky cells: one surface with the cells beside them', () => {
       ".head[data-ov-pin='end']",
       ".cell[data-ov-pin='end']",
     ]) {
-      expect(paint(selector), selector).toEqual(['var(--ov-surface-content-cover)']);
+      expect(paint(selector), selector).toEqual(['var(--ov-fill)']);
     }
   });
 });
@@ -227,14 +227,14 @@ describe('the selection mark (base.css 1138-1139)', () => {
       height: '16px',
       border: '1px solid var(--ov-border-raised)',
       'border-radius': 'var(--ov-radius-control)',
-      'background-color': 'var(--ov-surface-content-cover)',
+      'background-color': 'var(--ov-fill)',
     });
   });
   it('is painted with the disabled roles, as the Checkbox part paints its own, when the selection cannot be used: no hover, no opacity, and the box keeps its size', () => {
     expect(rule(".check[aria-disabled='true']")).toMatchObject({ cursor: 'default' });
     // One convention, the Checkbox part's: the hover rule leaves the unavailable box out, and nothing overrides it back.
     expect(rule(".check:not([aria-disabled='true']):hover")).toMatchObject({
-      'background-color': 'var(--ov-hover-toolbar)',
+      'background-color': 'var(--ov-hover)',
     });
     expect(
       cssRules(css).filter(
@@ -250,7 +250,7 @@ describe('the selection mark (base.css 1138-1139)', () => {
         state,
       ).toMatchObject({
         'border-color': 'var(--ov-border-disabled)',
-        'background-color': 'var(--ov-surface-content-cover)',
+        'background-color': 'var(--ov-fill)',
       });
     }
 

@@ -6,7 +6,7 @@
     overflow: auto;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);

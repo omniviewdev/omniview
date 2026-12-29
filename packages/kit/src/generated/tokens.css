@@ -3,7 +3,8 @@
   /* Type, geometry and spacing. */
   :root {
     --ov-font-ui: 'Int UI Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --ov-font-code: 'Int UI Mono', monospace;
+    --_font-code: 'Int UI Mono', monospace;
+    --ov-font-code: var(--_font-code);
     --ov-font-features: 'calt' 0;
     --ov-text-scale: 1;
     --ov-fs-12: calc(12px * var(--ov-text-scale));
@@ -298,6 +299,7 @@
     --ov-fill-quiet: #FFFFFF12;
     --ov-fill-raised: #424345;
     --ov-fg-faint: #8D9095;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #FFFFFF17;
     --ov-selection: #2A4371;
     --ov-selection-fg: #FFFFFF;
@@ -507,6 +509,7 @@
     --ov-fill-quiet: #FFFFFF12;
     --ov-fill-raised: #47474A;
     --ov-fg-faint: #8D969B;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #FFFFFF17;
     --ov-selection: #375186;
     --ov-selection-fg: #FFFFFF;
@@ -715,6 +718,7 @@
     --ov-fill-quiet: #0000000D;
     --ov-fill-raised: #FFFFFF;
     --ov-fg-faint: #686A7A;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #00000017;
     --ov-selection: #A0BEF8;
     --ov-selection-fg: #1E1F22;
@@ -923,6 +927,7 @@
     --ov-fill-quiet: #FFFFFF12;
     --ov-fill-raised: #3A3A3B;
     --ov-fg-faint: #838A8E;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #FFFFFF17;
     --ov-selection: #4A3C7D;
     --ov-selection-fg: #FFFFFF;
@@ -1131,6 +1136,7 @@
     --ov-fill-quiet: #FFFFFF12;
     --ov-fill-raised: #45474B;
     --ov-fg-faint: #88939B;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #FFFFFF17;
     --ov-selection: #335980;
     --ov-selection-fg: #FFFFFF;
@@ -1339,6 +1345,7 @@
     --ov-fill-quiet: #FFFFFF12;
     --ov-fill-raised: #244952;
     --ov-fg-faint: #7BA0A5;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #FFFFFF0D;
     --ov-selection: #104864;
     --ov-selection-fg: #FFFFFF;
@@ -1547,6 +1554,7 @@
     --ov-fill-quiet: #0000000D;
     --ov-fill-raised: #FFFFFF;
     --ov-fg-faint: #576C5A;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #0000000F;
     --ov-selection: #B4CEDC;
     --ov-selection-fg: #47575E;
@@ -1755,6 +1763,7 @@
     --ov-fill-quiet: #000000;
     --ov-fill-raised: #000000;
     --ov-fg-faint: #979797;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #FFFFFF17;
     --ov-selection: #294960;
     --ov-selection-fg: #FFFFFF;
@@ -1963,6 +1972,7 @@
     --ov-fill-quiet: #FFFFFF;
     --ov-fill-raised: #FFFFFF;
     --ov-fg-faint: #585858;
+    --ov-link-text: var(--ov-link);
     --ov-hover: #00000017;
     --ov-selection: #93ADC8;
     --ov-selection-fg: #000000;
@@ -2032,6 +2042,8 @@
     --ov-fg-muted: var(--_sheet-fg-muted);
     --ov-fg-faint: var(--_sheet-fg-faint);
     --ov-icon: var(--_sheet-icon);
+    --ov-link-text: var(--ov-link);
+    --ov-font-code: var(--_font-code);
   }
   [data-ov-area='floating'] {
     --ov-fill: var(--_float);
@@ -2040,9 +2052,15 @@
     --ov-fg-muted: var(--_sheet-fg-muted);
     --ov-fg-faint: var(--_sheet-fg-faint);
     --ov-icon: var(--_sheet-icon);
+    --ov-link-text: var(--ov-link);
+    --ov-font-code: var(--_font-code);
   }
   [data-ov-area='group'] {
     --ov-fill: var(--_group);
+  }
+  [data-ov-area='list'] {
+    --ov-link-text: var(--ov-fg);
+    --ov-font-code: var(--ov-font-ui);
   }
   /* The one look of what is chosen: quiet, and in full where the keyboard is while the window is in front. `focus`: chosen while it has the focus itself (an entry of a menu); `quiet`: never in full. */
   [data-ov-chosen]:not([data-ov-chosen='focus']) {
@@ -2075,6 +2093,7 @@
     --ov-status-stopped: var(--ov-selection-fg);
     --ov-status-info: var(--ov-selection-fg);
     --ov-fg-faint: var(--ov-selection-fg);
+    --ov-link-text: var(--ov-selection-fg);
   }
   /* Behind another app the frame steps back. */
   :root[data-window-inactive] {

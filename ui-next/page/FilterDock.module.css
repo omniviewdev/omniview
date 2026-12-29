@@ -20,7 +20,6 @@
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     flex: none;
     inline-size: min(100%, var(--_width, 306px));
-    background: var(--ov-surface-content-cover);
   }
 
   .dock:has(> .target:empty) {

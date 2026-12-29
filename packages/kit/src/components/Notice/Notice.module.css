@@ -63,7 +63,7 @@
   .details {
     display: block;
     margin-block-start: var(--ov-spacing-4);
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .actions {

@@ -412,7 +412,7 @@ const rule = (selector: string) => declarationsOf(css, selector);
 describe('the SectionCard stylesheet', () => {
   it('is a bounded panel: the content cover, a 1 px popup edge and the popup radius, with no padding of its own, no shadow and no clip that would cut a ring in the lane', () => {
     const root = rule('.root');
-    expect(root.background).toBe('var(--ov-surface-content-cover)');
+    expect(root.background).toBe('var(--ov-fill)');
     expect(root.border).toBe('1px solid var(--ov-border-popup)');
     expect(root['border-radius']).toBe('var(--ov-radius-popup)');
     expect(root['min-width']).toBe('0');

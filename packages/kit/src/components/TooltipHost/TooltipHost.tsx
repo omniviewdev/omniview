@@ -23,5 +23,14 @@ export function TooltipHost() {
     return element === null ? undefined : attachTooltips(element);
   }, []);
 
-  return <div ref={host} id={id} role="tooltip" popover="manual" className={styles.root} />;
+  return (
+    <div
+      ref={host}
+      id={id}
+      role="tooltip"
+      popover="manual"
+      className={styles.root}
+      data-ov-area="floating"
+    />
+  );
 }

@@ -1197,12 +1197,8 @@ describe('the Matrix stylesheet', () => {
     });
     expect(declarationsOf(css, '.table')['inline-size']).toBe('max-content');
     expect(declarationsOf(css, '.rowHeader').position).toBe('sticky');
-    expect(declarationsOf(css, '.rowHeader')['background-color']).toBe(
-      'var(--ov-surface-content-cover)',
-    );
-    expect(declarationsOf(css, '.corner')['background-color']).toBe(
-      'var(--ov-surface-content-cover)',
-    );
+    expect(declarationsOf(css, '.rowHeader')['background-color']).toBe('var(--ov-fill)');
+    expect(declarationsOf(css, '.corner')['background-color']).toBe('var(--ov-fill)');
     expect(declarationsOf(css, '.corner').position).toBe('sticky');
   });
   it('turns an upright column name by writing mode, so that its text stays text, and turns nothing else: the glyph stays upright on the same axis as the text', () => {

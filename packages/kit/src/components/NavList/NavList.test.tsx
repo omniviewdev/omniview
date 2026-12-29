@@ -411,10 +411,10 @@ describe('the NavList stylesheet', () => {
       'min-block-size': 'var(--ov-row-height)',
     });
     expect(declarationsOf(css, ".item[data-ov-selected='true']")).toEqual({
-      'background-color': 'var(--ov-selection-inactive)',
+      'background-color': 'var(--ov-selection-quiet)',
     });
     expect(declarationsOf(css, ".root:focus-within .item[data-ov-selected='true']")).toEqual({
-      'background-color': 'var(--ov-selection-active)',
+      'background-color': 'var(--ov-selection)',
     });
     expect(declarationsOf(css, '.item:focus-visible')).toMatchObject({ 'outline-offset': '-2px' });
   });

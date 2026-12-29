@@ -374,6 +374,7 @@ export function LogView({
       {...dataAttributes(rest)}
       ref={rootRef}
       className={styles.root}
+      data-ov-area="content"
       role="group"
       aria-label={`Log, ${label}`}
       data-ov-timestamps={timestamps}

@@ -33,7 +33,7 @@
   }
 
   .button:not([aria-disabled='true']):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .button:not([aria-disabled='true']):active {

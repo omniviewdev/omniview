@@ -74,7 +74,7 @@
   }
 
   .toolTab:not([aria-selected='true']):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .toolTab:active {
@@ -156,7 +156,7 @@
   }
 
   .sessionItem:not([data-selected]):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .sessionItem:not([data-selected]) {
@@ -324,7 +324,7 @@
     padding: 0;
     border: 0;
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg);
     opacity: 0;
     cursor: default;
@@ -336,7 +336,7 @@
   }
 
   .sessionClose:hover {
-    background-image: linear-gradient(var(--ov-hover-toolbar), var(--ov-hover-toolbar));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   .sessionClose:active {

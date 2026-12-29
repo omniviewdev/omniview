@@ -37,7 +37,7 @@ export function readPalette(element: Element, time: GraphTime): GraphPalette {
     ),
     text: read(style, tokenVar('--ov-fg')),
     textMuted: read(style, tokenVar('--ov-fg-muted')),
-    textSecondary: read(style, tokenVar('--ov-fg-secondary')),
+    textSecondary: read(style, tokenVar('--ov-fg-faint')),
     accent: read(style, tokenVar('--ov-graph-selected')),
     ring: read(style, tokenVar('--ov-graph-ring')),
     edge: read(style, tokenVar('--ov-graph-edge')),

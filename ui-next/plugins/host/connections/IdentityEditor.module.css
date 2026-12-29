@@ -22,7 +22,6 @@
 
   .half {
     padding: var(--ov-spacing-12);
-    background-color: var(--ov-surface-content);
     color: var(--ov-fg);
   }
 
@@ -54,7 +53,7 @@
     margin-block-start: var(--ov-spacing-12);
     padding-inline: var(--ov-spacing-4);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .name,
@@ -106,7 +105,6 @@
     border-radius: var(--ov-radius-control);
     padding: 0;
     border: 0;
-    background-color: var(--ov-surface-chrome);
     cursor: move;
     touch-action: none;
   }

@@ -16,7 +16,6 @@
     min-block-size: 0;
     padding: var(--ov-spacing-20) var(--ov-spacing-12) var(--ov-spacing-16);
     overflow: hidden;
-    background-color: var(--ov-surface-backdrop);
     color: var(--ov-fg);
   }
 
@@ -396,7 +395,7 @@
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border-inline-start: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .quote + * {

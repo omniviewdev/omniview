@@ -138,7 +138,7 @@
     min-inline-size: 4ch;
     padding: var(--ov-spacing-2) var(--ov-spacing-6);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-code);
     font-feature-settings: var(--ov-font-features);

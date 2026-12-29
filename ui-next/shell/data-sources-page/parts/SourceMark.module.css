@@ -10,7 +10,7 @@
     height: 32px;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-tab);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .root[data-ov-size='24'] {

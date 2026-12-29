@@ -69,18 +69,23 @@ const buttonOf = (face: HTMLElement): HTMLElement | null =>
 
 /** Scrolls the strip just far enough that a face is whole in it (ch16 S53: the selected tab is always revealed). Nothing to do before layout, or when it already is. */
 function reveal(scroller: HTMLElement, face: HTMLElement): void {
-  const box = scroller.getBoundingClientRect();
-  const at = face.getBoundingClientRect();
-  if (box.width === 0) {
+  const { left, right, width } = scroller.getBoundingClientRect();
+  if (width === 0) {
     return;
   }
 
+  // The tab on screen may be held at the edge of what is scrolled past it: what counts is its place in the row.
+  const { position } = face.style;
+  face.style.position = 'relative';
+  const at = face.getBoundingClientRect();
+  face.style.position = position;
+  const room = Number.parseFloat(getComputedStyle(scroller).scrollPaddingInlineStart) || 0;
   // The end of one that is wider than the strip, where its close control is.
   const delta =
-    at.right > box.right
-      ? at.right - box.right
-      : at.left < box.left
-        ? Math.max(at.left - box.left, at.right - box.right)
+    at.right > right - room
+      ? at.right - right + room
+      : at.left < left + room
+        ? Math.max(at.left - left - room, at.right - right + room)
         : 0;
   if (Math.abs(delta) >= 0.5) {
     scroller.scrollLeft += delta;

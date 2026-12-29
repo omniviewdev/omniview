@@ -48,12 +48,12 @@
   }
 
   .row:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .row[aria-current='true'],
   .row[aria-current='true']:hover {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .row:focus-visible {

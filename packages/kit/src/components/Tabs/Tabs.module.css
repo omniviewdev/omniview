@@ -73,7 +73,7 @@
   }
 
   .tab:not([data-ov-selected]):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   /* The plain strip's selection is the underline of an editor's tool tabs: no fill and no edge, muted text on the others, and a 2 px accent bar across the face's width on the

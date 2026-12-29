@@ -53,7 +53,7 @@
   }
 
   .cell:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .cell[aria-checked='true'] {

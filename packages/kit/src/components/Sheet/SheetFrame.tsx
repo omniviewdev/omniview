@@ -54,7 +54,12 @@ export function SheetFrame({
   const hasMeta = meta !== undefined && meta !== '';
   const hasFooter = footer !== undefined && footer !== null && typeof footer !== 'boolean';
   return (
-    <div className={styles.frame} data-ov-part="frame" data-ov-size={size}>
+    <div
+      className={styles.frame}
+      data-ov-area={size === 'settings' ? 'window' : 'floating'}
+      data-ov-part="frame"
+      data-ov-size={size}
+    >
       <div
         className={styles.header}
         data-ov-part="header"

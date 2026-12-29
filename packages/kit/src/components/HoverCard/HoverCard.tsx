@@ -147,6 +147,7 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
         hidden={content === undefined}
         aria-label={content?.label}
         className={styles.root}
+        data-ov-area="floating"
         data-ov-part="hover-card"
       >
         {card === null || content === undefined ? null : (

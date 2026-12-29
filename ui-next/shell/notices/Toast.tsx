@@ -74,6 +74,7 @@ function Frame({
   return (
     <div
       className={styles.toast}
+      data-ov-area="floating"
       role={item.urgent ? 'alert' : 'status'}
       tabIndex={-1}
       aria-label={toastLabel(severity, title)}

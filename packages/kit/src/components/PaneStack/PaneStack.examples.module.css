@@ -10,6 +10,6 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-island);
-    background: var(--ov-surface-content);
+    background: var(--ov-fill);
   }
 }

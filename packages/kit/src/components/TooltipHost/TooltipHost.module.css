@@ -17,7 +17,6 @@
     overflow: visible;
     border: 1px solid var(--ov-bg-feedback);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-feedback);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -69,7 +68,7 @@
     padding-inline: var(--ov-spacing-4);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the key's line is the box inside the 1 px edges: one line of the scale less the two edges */

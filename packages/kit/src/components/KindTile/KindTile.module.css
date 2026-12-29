@@ -95,9 +95,9 @@
     width: 8px;
     height: 8px;
     overflow: hidden;
-    border: 1px solid var(--ov-surface-content-cover);
+    border: 1px solid var(--ov-fill);
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--_tone);
     pointer-events: none;
   }
@@ -127,7 +127,7 @@
     --_plate: 12px;
     --_glyph: 10px;
     --_fill: var(--ov-accent);
-    --_ring: var(--ov-surface-content-cover);
+    --_ring: var(--ov-fill);
     --_ink: var(--ov-fg-over-accent);
 
     inset-block-end: -4px;

@@ -242,7 +242,7 @@ export function ImageEditor({ picture, codec, onDone, onClose }: ImageEditorProp
             setMode(next === 'crop' ? 'crop' : 'cover');
           }}
         />
-        <div className={styles.stage}>
+        <div className={styles.stage} data-ov-area="window">
           <canvas
             ref={view}
             className={styles.canvas}

@@ -20,7 +20,7 @@
     padding-inline: var(--ov-spacing-6);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-sheet-raised);
+    background-color: var(--ov-fill);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);

@@ -87,17 +87,17 @@
 
   .result:hover,
   .notice:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* A result is selected as a tree's row is: the filled bar, muted until the results hold the focus. */
   .result[data-ov-selected='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .results:focus-within .result[data-ov-selected='true'],
   .notice:focus {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   .result:focus,

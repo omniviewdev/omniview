@@ -40,7 +40,6 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -84,10 +83,6 @@
     box-sizing: border-box;
     min-height: 41px;
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
-  }
-
-  .frame[data-ov-size='settings'] .header {
-    background-color: var(--ov-surface-chrome);
   }
 
   /* A dialog's header is roomier than the settings frame's: 12 px above and at the sides, 8 px under (the mock's `.dlg > .hd`). */

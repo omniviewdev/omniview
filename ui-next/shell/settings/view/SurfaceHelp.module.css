@@ -20,7 +20,7 @@
   }
 
   .sketch [data-part='content'] {
-    fill: var(--ov-bg-island);
+    fill: var(--ov-fill);
   }
 
   .sketch [data-part='menu'] {
@@ -29,7 +29,7 @@
   }
 
   .sketch [data-part='sheet'] {
-    fill: var(--ov-bg-dialog);
+    fill: var(--ov-fill);
     stroke: var(--ov-border-popup);
   }
 

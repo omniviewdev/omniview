@@ -29,12 +29,12 @@
 
   .add[data-ov-applied] {
     --_border: var(--ov-tab-border);
-    --_bg: var(--ov-selection-inactive);
+    --_bg: var(--ov-selection-quiet);
   }
 
   .facet[data-ov-applied] {
     --_border: var(--ov-border-raised);
-    --_bg: var(--ov-selection-inactive);
+    --_bg: var(--ov-selection-quiet);
   }
 
   @container ov-list-filter-lane (width < 12em) {
@@ -85,7 +85,7 @@
     block-size: var(--ov-control-height);
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .chip > .chipButton {
@@ -168,9 +168,9 @@
     box-sizing: border-box;
     max-inline-size: 100%;
     padding-inline: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
   }
 
@@ -286,7 +286,6 @@
     overflow: clip;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-menu);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -369,7 +368,7 @@
   }
 
   .sectionHead:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .sectionHead > .sectionToggle {
@@ -388,7 +387,7 @@
 
   .sectionHead > [data-ov-pinned] {
     --_border: var(--ov-border-raised);
-    --_bg: var(--ov-selection-inactive);
+    --_bg: var(--ov-selection-quiet);
     --_icon: var(--ov-icon-active);
   }
 

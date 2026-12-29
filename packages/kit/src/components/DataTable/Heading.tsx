@@ -263,7 +263,13 @@ function NameField({
         />
       </FieldContext>
       {error === undefined ? null : (
-        <span ref={errorRef} id={context.describedBy} className={styles.fieldError} role="alert">
+        <span
+          ref={errorRef}
+          id={context.describedBy}
+          className={styles.fieldError}
+          data-ov-area="floating"
+          role="alert"
+        >
           {error}
         </span>
       )}

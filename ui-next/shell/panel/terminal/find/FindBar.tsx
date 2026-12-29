@@ -84,6 +84,7 @@ export function FindBar({
       <div
         ref={ref}
         className={styles.bar}
+        data-ov-area="floating"
         role="search"
         aria-label={FIND_LABEL}
         data-shell-part="terminalFind"

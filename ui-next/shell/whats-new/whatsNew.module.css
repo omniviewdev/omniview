@@ -435,11 +435,11 @@
   }
 
   :is(.reel, .areas) button:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   :is(.reel, .areas) button[aria-pressed='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   :is(.reel, .areas) button:focus-visible {
@@ -482,7 +482,7 @@
     padding: var(--ov-spacing-24);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .big .metric {
@@ -523,7 +523,6 @@
     padding: var(--ov-spacing-6) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-sheet-raised);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-size: var(--ov-fs-13);

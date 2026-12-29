@@ -24,9 +24,7 @@ describe('the stylesheet of a field face', () => {
     expect(face(".face[aria-invalid='true']:focus-visible")['--_ring']).toBe(
       'var(--ov-error-control)',
     );
-    expect(face(".face[aria-invalid='true']:focus-visible")['--_border']).toBe(
-      'var(--ov-bg-island)',
-    );
+    expect(face(".face[aria-invalid='true']:focus-visible")['--_border']).toBe('var(--ov-fill)');
     expect(face(".face[data-ov-validation='warning']")['--_border']).toBe(
       'var(--ov-warning-control-inactive)',
     );
@@ -34,7 +32,7 @@ describe('the stylesheet of a field face', () => {
       'var(--ov-warning-control)',
     );
     expect(face(".face[data-ov-validation='warning']:focus-visible")['--_border']).toBe(
-      'var(--ov-bg-island)',
+      'var(--ov-fill)',
     );
   });
 });

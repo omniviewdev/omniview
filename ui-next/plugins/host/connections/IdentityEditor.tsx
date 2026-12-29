@@ -284,7 +284,7 @@ function Tiles({
   readonly theme: string | undefined;
 }) {
   return (
-    <div className={styles.half} data-ov-theme={theme}>
+    <div className={styles.half} data-ov-area="content" data-ov-theme={theme}>
       <div className={styles.sizes}>
         {SIZES.map((size) => (
           <span key={size}>

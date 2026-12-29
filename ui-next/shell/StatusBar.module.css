@@ -80,7 +80,7 @@
   }
 
   .crumbLink:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .crumbLink:focus-visible {
@@ -180,7 +180,7 @@
   }
 
   .activityRow:has(> button:first-child:hover) {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* Two lines of one height: what and where and when, then how it stands. */
@@ -312,7 +312,7 @@
   }
 
   .toggle:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
     color: var(--ov-fg);
   }
 
@@ -322,12 +322,12 @@
   }
 
   .toggle[aria-pressed='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-fg);
   }
 
   .toggle[aria-pressed='true']:hover {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .toggle:focus-visible {

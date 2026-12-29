@@ -93,8 +93,8 @@ export function WorkspaceSample() {
   const resources = tab === 'services' ? services : jobs;
   const detail = resources.find((resource) => resource.role === selectedRole);
   return (
-    <div className={styles.workspace}>
-      <header className={styles.chrome}>
+    <div className={styles.workspace} data-ov-area="content">
+      <header className={styles.chrome} data-ov-area="window">
         <span className={styles.identity}>
           <Icon name="layers" size={16} />
           Workspace <Icon name="chevron-right" size={12} /> Inventory
@@ -103,7 +103,7 @@ export function WorkspaceSample() {
       </header>
       <TabPanel id={id} selected={tab}>
         <div className={styles.workspaceGrid}>
-          <section className={styles.tile} aria-label="Resource table">
+          <section className={styles.tile} data-ov-area="content" aria-label="Resource table">
             <h3 className={styles.heading}>Resource table</h3>
             <DataTable
               label="Example resources"
@@ -122,7 +122,7 @@ export function WorkspaceSample() {
               }}
             />
           </section>
-          <section className={styles.tile} aria-label="Detail panel">
+          <section className={styles.tile} data-ov-area="content" aria-label="Detail panel">
             <h3 className={styles.heading}>Detail panel</h3>
             <div className={styles.detail}>
               {detail ? (
@@ -154,7 +154,7 @@ export function WorkspaceSample() {
               </ul>
             </div>
           </section>
-          <section className={styles.tile} aria-label="Activity">
+          <section className={styles.tile} data-ov-area="content" aria-label="Activity">
             <h3 className={styles.heading}>Activity</h3>
             <div className={styles.detail}>
               <ul className={styles.checks} role="list" aria-label="Check results">

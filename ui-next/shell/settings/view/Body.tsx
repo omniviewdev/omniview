@@ -80,7 +80,13 @@ function KeptPage({ shown, children }: { readonly shown: boolean; readonly child
   useSuspendedModals(surface, shown);
   return (
     // The box stays outside `Activity`, which takes the refs of what it hides.
-    <div ref={surface} className={styles.content} data-settings-part="content" hidden={!shown}>
+    <div
+      ref={surface}
+      className={styles.content}
+      data-ov-area="content"
+      data-settings-part="content"
+      hidden={!shown}
+    >
       <Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity>
     </div>
   );
@@ -395,7 +401,7 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
           </KeptPage>
         ))}
         {page ? null : (
-          <div className={styles.content} data-settings-part="content">
+          <div className={styles.content} data-ov-area="content" data-settings-part="content">
             <div
               className={styles.state}
               role="status"

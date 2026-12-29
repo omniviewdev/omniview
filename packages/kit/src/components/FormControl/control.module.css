@@ -5,7 +5,7 @@
 @layer ov.components {
   .face {
     --_border: var(--ov-border-control);
-    --_bg: var(--ov-bg-island);
+    --_bg: var(--ov-fill);
     --_fg: var(--ov-fg);
     --_ring: var(--ov-focus-ring);
 
@@ -31,7 +31,7 @@
 
   /* Select and RichSelect have a chevron. Plain text fields need the full edge to identify the editable area. */
   .face:where(select, [role='combobox']) {
-    --_border: var(--ov-border-rest);
+    --_border: var(--ov-edge);
   }
 
   .face::placeholder {
@@ -59,7 +59,7 @@
   }
 
   .face[aria-invalid='true']:focus-visible {
-    --_border: var(--ov-bg-island);
+    --_border: var(--ov-fill);
     --_ring: var(--ov-error-control);
   }
 
@@ -69,19 +69,19 @@
   }
 
   .face[data-ov-validation='warning']:focus-visible {
-    --_border: var(--ov-bg-island);
+    --_border: var(--ov-fill);
     --_ring: var(--ov-warning-control);
   }
 
   /* Read-only is a fact (design 14 F-4): selectable and focusable, on the inline surface with a quiet edge, never the disabled paint. */
   .face[readonly]:not([aria-disabled='true']) {
-    --_bg: var(--ov-bg-inline);
+    --_bg: var(--ov-fill-quiet);
     --_border: var(--ov-border-subtle);
   }
 
   /* Unavailable for a reason (design 14 P2): the disabled roles, never opacity. The field stays focusable and selectable. */
   .face[aria-disabled='true'] {
-    --_bg: var(--ov-bg-island);
+    --_bg: var(--ov-fill);
     --_fg: var(--ov-fg-disabled);
     --_border: var(--ov-border-disabled);
 

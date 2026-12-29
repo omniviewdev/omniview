@@ -7,17 +7,21 @@
   .window {
     display: grid;
     grid-template-columns: 5px minmax(0, 1fr) 5px;
-    grid-template-rows: 40px minmax(0, 1fr) 5px auto 32px;
+    --_top: 40px;
+    grid-template-rows: var(--_top) minmax(0, 1fr) 5px auto 32px;
     box-sizing: border-box;
     inline-size: 100%;
     block-size: 100vh;
     /* A window never scrolls: `clip`, unlike `hidden`, makes it no scroll container, so a focus() cannot shift the whole window. */
     overflow: clip;
-    background-color: var(--ov-surface-chrome);
-    color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-16);
+  }
+
+  /* The row of the places over the row of the tabs. */
+  .window[data-rows] {
+    --_top: 72px;
   }
 
   /* The frame's columns: rail, sidebar, the gutter after it, the page island, and the right region with the gutter before it. A region the registration does not declare has no track, and no gutter. */
@@ -66,12 +70,6 @@
     min-block-size: 0;
     overflow: hidden;
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-content);
-  }
-
-  /* Each pane of a split page paints its own island. The gap between them exposes the same chrome as the outer gutters. */
-  .island[data-split] {
-    background-color: transparent;
   }
 
   /* The mock draws no ring on the island (frame__island:focus-visible { outline: 0 }): the page inside is what the focus is for. */

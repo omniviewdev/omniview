@@ -48,7 +48,6 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet-raised);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -129,7 +128,7 @@
     block-size: 28px;
     padding: 0 0 0 var(--ov-spacing-8);
     overflow: clip;
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
@@ -165,7 +164,7 @@
   }
 
   .chipLabel[aria-pressed='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-fg);
   }
 
@@ -193,7 +192,7 @@
   }
 
   .chipRemove:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   /* ---- the kinds (S67): the kit's Tabs in the palette's inset, with the line above them ---- */
@@ -405,7 +404,7 @@
   .row[data-active] {
     --_sub: var(--ov-fg-editor);
 
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -421,9 +420,9 @@
 
   .row[data-state='unavailable'][data-active] {
     --_sub: var(--ov-fg-muted);
-    --_glyph: var(--ov-fg-secondary);
+    --_glyph: var(--ov-fg-faint);
 
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-fg-muted);
   }
 

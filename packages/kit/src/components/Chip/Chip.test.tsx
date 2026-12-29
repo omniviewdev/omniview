@@ -423,7 +423,7 @@ describe('the Chip stylesheet', () => {
     for (const shape of ['action', 'removable']) {
       const declarations = rule(`.root[data-ov-shape='${shape}']`);
       expect(declarations['min-height'], shape).toBe('var(--ov-control-height)');
-      expect(declarations['--_border'], shape).toBe('var(--ov-border-rest)');
+      expect(declarations['--_border'], shape).toBe('var(--ov-edge)');
     }
 
     expect(rule(".root[data-ov-shape='action']")).toMatchObject({
@@ -439,7 +439,7 @@ describe('the Chip stylesheet', () => {
 
   it('layers the hover of a toggle as a gradient, so a tone fill stays under it, and changes nothing else', () => {
     expect(rule(".root[data-ov-shape='action']:hover")).toEqual({
-      'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))',
+      'background-image': 'linear-gradient(var(--ov-hover), var(--ov-hover))',
     });
   });
 
@@ -473,7 +473,7 @@ describe('the Chip stylesheet', () => {
       color: 'var(--ov-icon)',
       cursor: 'default',
     });
-    expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover-toolbar)' });
+    expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover)' });
   });
 
   it('never fades a state with opacity', () => {

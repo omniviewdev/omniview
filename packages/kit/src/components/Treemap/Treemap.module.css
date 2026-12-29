@@ -115,7 +115,7 @@
     container-type: size;
     background: var(--_fill);
     overflow: hidden;
-    outline: 1px solid var(--ov-bg-island);
+    outline: 1px solid var(--ov-fill);
     outline-offset: -1px;
   }
 
@@ -136,7 +136,7 @@
   }
 
   button.row:not([aria-disabled='true']):hover {
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
   }
   button.row:not([aria-disabled='true']):hover .tile {
     outline-color: var(--_key);

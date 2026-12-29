@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useIdentityColor } from '@omniviewdev/kit';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { ChromeSeat } from '../chrome/types';
 import type { TabId, TabsStore } from '../core/tabs';
 import type { ShellLaneFace } from '../registration';
@@ -81,10 +82,17 @@ export function FrameTop({
   chrome,
 }: FrameTopProps) {
   const { connection, others } = partsOf(scope);
+  const { chosen } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const line = useIdentityColor(chosen?.identity);
   return (
     <div className={styles.top}>
       <Places places={places} homeMenu={homeMenu} chrome={chrome} />
-      <div className={styles.row} data-shell-region="tabRow" data-shell-part="tabRow">
+      <div
+        className={styles.row}
+        style={{ '--_line': line }}
+        data-shell-region="tabRow"
+        data-shell-part="tabRow"
+      >
         <HeaderCell places={places} face={connection} />
         <NavButtons />
         <Strip places={places} row={row} prefix={prefix} panelId={panelId} onNewTab={onNewTab} />

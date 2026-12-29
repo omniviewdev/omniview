@@ -200,7 +200,7 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
       data-ext-dock={dock}
     >
       {open ? (
-        <div className={styles.panel}>
+        <div className={styles.panel} data-ov-area="floating">
           <div className={styles.head}>
             <h2 className={styles.title}>{name}</h2>
             <Button

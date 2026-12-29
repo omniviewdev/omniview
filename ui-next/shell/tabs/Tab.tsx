@@ -153,6 +153,8 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   return (
     <div
       className={styles.item}
+      data-ov-area={active ? 'content' : undefined}
+      data-ov-joins={active ? 'below' : undefined}
       data-shell-part="tab"
       data-tab-id={id}
       data-active={active ? '' : undefined}

@@ -77,7 +77,7 @@ const css = await readFile(path.join(import.meta.dirname, 'Count.module.css'), '
 describe('the Count stylesheet', () => {
   it('paints from tokens: a quiet overlay that reads on any surface, the plain text colour, and a subtle edge that the high contrast themes show', () => {
     const rule = declarationsOf(css, '.root');
-    expect(rule['background-color']).toBe('var(--ov-hover-toolbar)');
+    expect(rule['background-color']).toBe('var(--ov-hover)');
     expect(rule.color).toBe('var(--ov-fg)');
     expect(rule.border).toBe('1px solid var(--ov-border-subtle)');
   });

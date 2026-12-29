@@ -411,6 +411,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
     <nav
       ref={nav}
       className={styles.nav}
+      data-ov-area="sidebar"
       aria-label="Settings pages"
       data-settings-part="nav"
       onKeyDown={onSearchKey}

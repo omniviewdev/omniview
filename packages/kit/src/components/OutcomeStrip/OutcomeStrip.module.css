@@ -38,7 +38,7 @@
   }
 
   .bars[data-ov-tone='muted'] {
-    fill: var(--ov-fg-secondary);
+    fill: var(--ov-fg-faint);
   }
 
   .empty {

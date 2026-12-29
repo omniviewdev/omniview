@@ -452,9 +452,9 @@ describe('the SearchField stylesheet', () => {
     expect(input['min-height']).toBe('var(--ov-control-height)');
     expect(input['box-sizing']).toBe('border-box');
     expect(input.border).toBe('1px solid var(--_border)');
-    expect(input['--_border']).toBe('var(--ov-border-rest)');
+    expect(input['--_border']).toBe('var(--ov-edge)');
     expect(input['border-radius']).toBe('var(--ov-radius-control)');
-    expect(input['background-color']).toBe('var(--ov-bg-inline)');
+    expect(input['background-color']).toBe('var(--ov-fill-quiet)');
     expect(input.color).toBe('var(--ov-fg)');
     expect(input['font-size']).toBe('var(--ov-fs-13)');
     expect(input['line-height']).toBe('var(--ov-lh-16)');

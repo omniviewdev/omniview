@@ -3322,6 +3322,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
         <div
           ref={chooser}
           className={styles.bundle}
+          data-ov-area="floating"
           onFocusCapture={() => {
             focusWithin.current = true;
           }}

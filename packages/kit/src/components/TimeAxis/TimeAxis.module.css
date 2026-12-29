@@ -174,7 +174,7 @@
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-island);
     background-color: var(--ov-fg-over-accent);
-    color: var(--ov-bg-island);
+    color: var(--ov-fill);
     font-size: var(--ov-fs-12);
     font-weight: 600;
     line-height: var(--ov-lh-16);
@@ -245,7 +245,7 @@
 
   .between::before,
   .brush::before {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     opacity: var(--_selection-opacity);
   }
 
@@ -270,7 +270,7 @@
     inset-block-end: calc(var(--_height) - var(--_bottom));
     inset-inline-start: var(--_from);
     inline-size: var(--_span);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     opacity: 0.62;
     pointer-events: none;
   }

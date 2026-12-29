@@ -79,11 +79,11 @@
   }
 
   .toggle:hover::before {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .toggle[aria-pressed='true']::before {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .toggle:focus-visible {
@@ -173,7 +173,7 @@
   }
 
   .mark[data-ov-tone='muted'] {
-    --_tone: var(--ov-fg-secondary);
+    --_tone: var(--ov-fg-faint);
   }
 
   .mark[data-ov-tone='neutral'] {

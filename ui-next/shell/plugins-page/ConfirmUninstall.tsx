@@ -47,7 +47,7 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
         onCancel();
       }}
     >
-      <div className={styles.box}>
+      <div className={styles.box} data-ov-area="floating">
         <div className={styles.head}>
           <div className={styles.identity}>
             <div id={titleId}>

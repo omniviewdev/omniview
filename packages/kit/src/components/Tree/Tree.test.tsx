@@ -730,11 +730,11 @@ describe('Tree geometry', () => {
       rules.find((rule) => rule.selector.startsWith(".row[aria-selected='true']"))?.declarations[
         'background-color'
       ],
-    ).toBe('var(--ov-selection-inactive)');
+    ).toBe('var(--ov-selection-quiet)');
     expect(
       rules.find((rule) => rule.selector.startsWith('.root:focus-within .row[aria-selected'))
         ?.declarations['background-color'],
-    ).toBe('var(--ov-selection-active)');
+    ).toBe('var(--ov-selection)');
     expect(selectors.find((selector) => selector.includes(':focus-visible'))).toMatch(
       /:not\(\[aria-selected='true'\]/,
     );

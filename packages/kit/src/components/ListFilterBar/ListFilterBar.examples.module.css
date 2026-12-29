@@ -5,7 +5,7 @@
     block-size: 320px;
     min-inline-size: 0;
     padding: var(--ov-spacing-12);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-fill);
   }
 
   .pane[data-narrow] {
@@ -27,7 +27,7 @@
     inline-size: 0;
     min-block-size: 0;
     overflow: clip;
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-fill);
   }
 
   .dock[data-open] {

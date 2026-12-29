@@ -8,7 +8,6 @@
     min-block-size: 0;
     min-inline-size: 0;
     overflow: hidden;
-    background-color: var(--ov-surface-sheet);
     color: var(--ov-fg);
   }
 
@@ -73,7 +72,7 @@
   }
 
   .size {
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -121,7 +120,6 @@
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-12) var(--ov-spacing-16);
     border-block-start: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-surface-chrome);
   }
 
   .actions {
@@ -218,7 +216,6 @@
     padding: 0;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-chrome);
     cursor: zoom-in;
     overflow: hidden;
   }
@@ -257,7 +254,6 @@
     overflow: auto;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-chrome);
   }
 
   .canvas {
@@ -283,7 +279,7 @@
     list-style: none;
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .receipt {

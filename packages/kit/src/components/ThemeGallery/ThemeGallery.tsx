@@ -34,6 +34,7 @@ export function ThemeGallery({ definition, label = 'Theme gallery', ...rest }: T
       data-ov-theme={id}
       data-ov-part="theme-gallery"
       className={styles.root}
+      data-ov-area="window"
     >
       <style>{paint}</style>
       <WorkspaceSample />

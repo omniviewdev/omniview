@@ -61,7 +61,7 @@
   }
 
   .row:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* The names of the columns, once, over the tracks of their cells: a line of its own, muted as a table's heads are. The words are the stylesheet's, from the cell's data: the cells are named for a screen reader by their groups. Where the cells

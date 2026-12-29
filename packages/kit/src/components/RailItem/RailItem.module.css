@@ -22,7 +22,7 @@
 
   /* Keep the current item transparent even under the pointer. */
   .root:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .root[aria-current='true'] {
@@ -57,7 +57,7 @@
     inset-inline-end: 6px;
     display: flex;
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-chrome-cover);
+    background-color: var(--ov-fill);
     pointer-events: none;
   }
 
@@ -68,7 +68,7 @@
     inset-inline-end: 3px;
     display: flex;
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-chrome-cover);
+    background-color: var(--ov-fill);
     outline: 1px solid var(--ov-status-attention);
     pointer-events: none;
   }

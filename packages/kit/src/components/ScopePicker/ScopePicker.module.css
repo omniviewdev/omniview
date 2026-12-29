@@ -18,7 +18,6 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-menu);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -158,7 +157,7 @@
   .option[data-active] {
     --_sub: var(--ov-fg-editor);
 
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 

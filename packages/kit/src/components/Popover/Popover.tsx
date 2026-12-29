@@ -229,6 +229,7 @@ export function PopoverPanel({
       aria-label={label}
       tabIndex={-1}
       className={styles.panel}
+      data-ov-area="floating"
       // The popover API puts the panel in the top layer, above the page that holds its trigger. An engine without it draws a fixed box.
       popover={
         typeof HTMLElement !== 'undefined' &&

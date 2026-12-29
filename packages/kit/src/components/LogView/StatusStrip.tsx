@@ -94,6 +94,7 @@ export function StatusStrip({
   return (
     <div
       className={floats ? styles.float : styles.strip}
+      data-ov-area={floats ? 'floating' : undefined}
       role="group"
       aria-label="Session status"
       data-ov-shown={

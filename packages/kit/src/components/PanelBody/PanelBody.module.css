@@ -16,7 +16,7 @@
     position: sticky;
     bottom: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
-    background: var(--ov-surface-content-cover);
+    background: var(--ov-fill);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);

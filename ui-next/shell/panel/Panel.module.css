@@ -33,7 +33,7 @@
   }
 
   .handle:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .handle:focus-visible::after {
@@ -47,7 +47,7 @@
   }
 
   :global([data-shell-part='window'][data-resizing='y']) .handle {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   :global([data-shell-part='window'][data-resizing='y']) .handle::after {
@@ -71,7 +71,6 @@
     block-size: clamp(120px, var(--_size, var(--_default)), calc(100vh - 312px));
     overflow: clip;
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-content);
   }
 
   .panel[data-maximized] {

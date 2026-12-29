@@ -56,7 +56,7 @@
   }
 
   .sash:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .sash:focus-visible::after {

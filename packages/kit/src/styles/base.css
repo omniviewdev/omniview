@@ -13,7 +13,7 @@
   :root,
   [data-ov-theme] {
     color: var(--ov-fg);
-    background-color: var(--ov-surface-backdrop);
+    background-color: var(--ov-fill);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
     font-weight: 400;
@@ -26,10 +26,53 @@
     user-select: none;
   }
 
-  /* An area paints the ground and the text that the theme gives it. */
-  [data-ov-area] {
+  /* An area paints the ground and the text that the theme gives it; a list has none of its own. */
+  [data-ov-area]:not([data-ov-area='list']) {
     color: var(--ov-fg);
     background-color: var(--ov-fill);
+  }
+
+  /* In high contrast an area has an edge. It lies outside, so that nothing in it moves. */
+  [data-ov-area='content'],
+  [data-ov-area='group'] {
+    box-shadow: 0 0 0 1px var(--ov-edge);
+  }
+
+  /*
+   * An area that joins the sheet below it is one shape with it: round above, and at its foot, on each side, the curve turned over. Its curves stand outside its box, in the
+   * room of what is beside it, and outside the curve nothing is painted: what is behind shows.
+   */
+  [data-ov-joins='below'] {
+    border: 1px solid var(--ov-edge);
+    border-block-end: 0;
+    border-radius: var(--ov-radius-group) var(--ov-radius-group) 0 0;
+    box-shadow: none;
+  }
+
+  [data-ov-joins='below']::before,
+  [data-ov-joins='below']::after {
+    content: '';
+    position: absolute;
+    inset-block-end: 0;
+    inline-size: var(--ov-radius-group);
+    block-size: var(--ov-radius-group);
+    background-image: radial-gradient(
+      circle at var(--_foot) 0,
+      transparent calc(var(--ov-radius-group) - 1.5px),
+      var(--ov-edge) calc(var(--ov-radius-group) - 1px) var(--ov-radius-group),
+      var(--ov-fill) calc(var(--ov-radius-group) + 0.5px)
+    );
+    pointer-events: none;
+  }
+
+  [data-ov-joins='below']::before {
+    --_foot: 0%;
+    inset-inline-start: calc(-1 * var(--ov-radius-group));
+  }
+
+  [data-ov-joins='below']::after {
+    --_foot: 100%;
+    inset-inline-end: calc(-1 * var(--ov-radius-group));
   }
 
   /* An engine's own rule makes the text of an open modal dialog selectable again. */

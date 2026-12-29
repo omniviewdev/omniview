@@ -19,7 +19,7 @@
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-content);
+    background-color: var(--ov-fill);
   }
 
   .roomy {

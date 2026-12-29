@@ -592,6 +592,7 @@ export type TokenName =
   | '--ov-fill-quiet'
   | '--ov-fill-raised'
   | '--ov-fg-faint'
+  | '--ov-link-text'
   | '--ov-hover'
   | '--ov-selection'
   | '--ov-selection-fg'
@@ -820,6 +821,7 @@ export const TOKEN_NAMES = [
   '--ov-fill-quiet',
   '--ov-fill-raised',
   '--ov-fg-faint',
+  '--ov-link-text',
   '--ov-hover',
   '--ov-selection',
   '--ov-selection-fg',

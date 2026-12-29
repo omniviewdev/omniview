@@ -188,7 +188,7 @@
     padding: var(--ov-spacing-2) var(--ov-spacing-6);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-16);
@@ -280,7 +280,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
     font: inherit;
     cursor: default;
   }
@@ -294,7 +294,7 @@
     content: '·';
     content: '·' / '';
     margin-inline: var(--ov-spacing-8) var(--ov-spacing-4);
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .fact[data-ov-mono] {

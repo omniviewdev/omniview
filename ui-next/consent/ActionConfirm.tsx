@@ -1149,6 +1149,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
     <div
       ref={root}
       className={styles.root}
+      data-ov-area="content"
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={[

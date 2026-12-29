@@ -5,9 +5,9 @@
   .root {
     --_fg: var(--ov-fg);
     --_icon: var(--ov-icon);
-    --_bg: var(--ov-hover-row);
-    --_border: var(--ov-border-rest);
-    --_hover: var(--ov-hover-toolbar);
+    --_bg: var(--ov-hover);
+    --_border: var(--ov-edge);
+    --_hover: var(--ov-hover);
     --_active: var(--ov-pressed);
 
     display: inline-flex;
@@ -67,7 +67,7 @@
   .root:where([data-ov-variant='ghost']) {
     --_bg: transparent;
     --_border: transparent;
-    --_hover: var(--ov-hover-toolbar);
+    --_hover: var(--ov-hover);
     --_active: var(--ov-pressed);
   }
 
@@ -90,9 +90,9 @@
   .root[aria-pressed='true']:not([aria-disabled='true'], [data-ov-variant='primary']) {
     --_fg: var(--ov-fg);
     --_icon: currentcolor;
-    --_bg: var(--ov-selection-inactive);
-    --_hover: var(--ov-selection-inactive);
-    --_active: var(--ov-selection-inactive);
+    --_bg: var(--ov-selection-quiet);
+    --_hover: var(--ov-selection-quiet);
+    --_active: var(--ov-selection-quiet);
   }
 
   /* Compact: the toolbar and lane command. Same height, a tighter side. */
@@ -131,7 +131,7 @@
   .root[aria-disabled='true'] {
     --_fg: var(--ov-fg-disabled);
     --_icon: var(--ov-icon-disabled);
-    --_bg: var(--ov-bg-island);
+    --_bg: var(--ov-fill);
     --_border: var(--ov-border-disabled);
 
     cursor: default;

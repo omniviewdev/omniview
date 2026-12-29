@@ -95,7 +95,7 @@
     max-inline-size: 160px;
     padding-inline-end: var(--ov-spacing-8);
     overflow: hidden;
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -156,7 +156,7 @@
   }
 
   .cell[data-ov-tone='muted'] {
-    background-color: var(--ov-fg-secondary);
+    background-color: var(--ov-fg-faint);
   }
 
   .cell[data-ov-tone='neutral'] {

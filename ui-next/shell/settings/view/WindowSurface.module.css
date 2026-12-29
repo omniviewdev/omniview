@@ -12,7 +12,6 @@
     min-block-size: 0;
     min-inline-size: 0;
     overflow: hidden;
-    background-color: var(--ov-surface-sheet);
     color: var(--ov-fg);
   }
 
@@ -29,7 +28,7 @@
     box-sizing: border-box;
     min-block-size: 41px;
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
-    background-color: var(--ov-surface-chrome);
+    background-color: var(--ov-fill);
   }
 
   .caption button {

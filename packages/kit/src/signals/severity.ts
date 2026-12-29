@@ -37,9 +37,9 @@ export const SEVERITY_PRESENTATION = {
     glyph: 'activity',
     word: 'Trace',
     role: undefined,
-    ink: tokenVar('--ov-fg-secondary'),
+    ink: tokenVar('--ov-fg-faint'),
     fill: undefined,
-    onFill: tokenVar('--ov-fg-secondary'),
+    onFill: tokenVar('--ov-fg-faint'),
   },
   debug: {
     glyph: 'bug',

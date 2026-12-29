@@ -32,7 +32,7 @@
   }
 
   .option:not([aria-disabled='true']):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .option[aria-checked='true'] {

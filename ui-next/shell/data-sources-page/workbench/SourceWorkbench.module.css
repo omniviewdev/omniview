@@ -48,11 +48,11 @@
   }
 
   .row:hover {
-    background: var(--ov-hover-row);
+    background: var(--ov-hover);
   }
 
   .row[aria-current] {
-    background: var(--ov-selection-inactive);
+    background: var(--ov-selection-quiet);
   }
 
   .row:focus-visible {

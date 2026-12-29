@@ -29,7 +29,7 @@
   }
 
   .rowTrigger:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   .rowTrigger[aria-expanded='true'],

@@ -47,7 +47,7 @@
 
   .glyph[data-ov-severity='trace'],
   .swatch[data-ov-severity='trace'] {
-    --_ink: var(--ov-fg-secondary);
+    --_ink: var(--ov-fg-faint);
   }
 
   .glyph[data-ov-severity='debug'],

@@ -34,7 +34,7 @@
   .root[data-ov-surface='bordered'] {
     border: 1px solid var(--ov-border-control);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   .search {
@@ -110,7 +110,7 @@
   }
 
   .row:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .row:focus {

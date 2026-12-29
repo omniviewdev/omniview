@@ -104,6 +104,7 @@ function SelectionMarker({
     <button
       type="button"
       className={styles.marker}
+      data-ov-area="floating"
       data-ov-offscreen={selected.id}
       aria-label={name}
       {...dataAttributes(tip(name))}

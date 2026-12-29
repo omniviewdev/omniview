@@ -7,7 +7,7 @@
     height: 480px;
     min-width: 0;
     padding: var(--ov-spacing-12) var(--ov-spacing-12) 0;
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-fill);
   }
 
   .cell {

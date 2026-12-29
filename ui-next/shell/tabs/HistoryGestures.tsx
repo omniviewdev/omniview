@@ -77,6 +77,7 @@ export function HistoryGestures() {
   return (
     <div
       className={styles.arrow}
+      data-ov-area="floating"
       data-shell-part="swipe"
       data-swipe={swipe.direction}
       data-ready={swipe.progress === 1 ? '' : undefined}

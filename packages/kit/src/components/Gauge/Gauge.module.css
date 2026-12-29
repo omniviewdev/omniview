@@ -61,7 +61,7 @@
   }
 
   .fill[data-ov-tone='muted'] {
-    --_tone: var(--ov-fg-secondary);
+    --_tone: var(--ov-fg-faint);
   }
 
   .fill[data-ov-tone='neutral'] {

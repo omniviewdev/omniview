@@ -196,7 +196,7 @@ describe('the Ports stylesheet: how the columns are sized', () => {
     const cell = declaredFor(css, ".cell[data-column='resource']");
     expect(cell.position).toBe('sticky');
     expect(cell['inset-inline-start']).toBe('0');
-    expect(cell['background-color']).toBe('var(--ov-surface-content-cover)');
+    expect(cell['background-color']).toBe('var(--ov-fill)');
     const head = declaredFor(css, ".head[data-column='resource']");
     expect(head['inset-inline-start']).toBe('0');
     const sticky = rulesOf(css)

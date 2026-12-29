@@ -128,6 +128,7 @@ export function groundProperties(
     ['fill-quiet', quiet],
     ['fill-raised', raised],
     ['fg-faint', colors['fg-secondary']],
+    ['link-text', 'var(--ov-link)'],
     ['hover', colors['hover-toolbar']],
     ['selection', selection],
     ['selection-fg', onSelection],

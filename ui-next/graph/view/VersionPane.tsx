@@ -202,7 +202,12 @@ export function VersionPane({
 }: Props & { readonly pane: DetailsPaneProps }) {
   const { selected } = state.history;
   return (
-    <aside {...pane} className={styles.details} aria-label={LANDMARK.version}>
+    <aside
+      {...pane}
+      className={styles.details}
+      data-ov-area="content"
+      aria-label={LANDMARK.version}
+    >
       {selected === undefined ? (
         <EmptyState compact icon="history" title={HISTORY.pane.empty} />
       ) : (

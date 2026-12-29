@@ -14,7 +14,6 @@
     min-width: 0;
     height: 100%;
     min-height: 0;
-    background-color: var(--ov-surface-content);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -115,7 +114,7 @@
     min-height: var(--ov-control-height);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: 0;
     background-color: transparent;
     color: var(--ov-fg);
@@ -146,7 +145,7 @@
   }
 
   .seg > button:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .seg > button[aria-checked='true'],
@@ -217,7 +216,7 @@
     align-items: center;
     height: var(--ov-table-header-height);
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-muted);
   }
 
@@ -242,7 +241,7 @@
   }
 
   .row:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* A warning and an error mark the start of their row with a 2 px edge, as the mock's first cell does. A fatal line stands over an error: a 4 px edge in the same red and the error tint across the whole row.
@@ -261,15 +260,15 @@
   }
 
   .row[data-ov-level='fatal']:not([aria-selected='true']):hover {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   .row[aria-selected='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .list:focus-visible .row[aria-selected='true'] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -314,11 +313,11 @@
   /* Each level says itself in its own colour as well as its own glyph and word (`SEVERITY_PRESENTATION` names the inks). Info, warning and error draw the status glyphs, which carry their colours; the other three are drawn in the ink of
      their level: trace the faintest, in the colour of secondary text; debug a cool teal on a muted word; fatal the error red, the word in bold. */
   .row[data-ov-level='trace'] .level {
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .row[data-ov-level='trace'] .level > svg {
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .row[data-ov-level='debug'] .level {
@@ -528,7 +527,7 @@
     gap: var(--ov-spacing-8);
     height: var(--_row);
     padding-inline: var(--ov-spacing-12);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -812,7 +811,6 @@
     padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-12);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet-raised-cover);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);

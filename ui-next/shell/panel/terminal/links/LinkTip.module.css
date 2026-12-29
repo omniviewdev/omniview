@@ -17,7 +17,6 @@
     overflow: visible;
     border: 1px solid var(--ov-bg-feedback);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-feedback);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);

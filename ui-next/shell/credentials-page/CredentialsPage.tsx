@@ -157,6 +157,7 @@ function CredentialsPageBody({
         <>
           <div
             className={styles.list}
+            data-ov-area="content"
             data-cu-part="list"
             data-cu-body={body.kind}
             data-cu-notice={notice === undefined ? undefined : ''}

@@ -55,8 +55,8 @@ function Frame({ onNextTheme, onNextDensity, onNextTextSize }: FrameProps) {
   const { activeTheme, density, textSize } = useTheme();
 
   return (
-    <main className={styles.window}>
-      <div className={styles.island}>
+    <main className={styles.window} data-ov-area="window">
+      <div className={styles.island} data-ov-area="content">
         <Stack gap={16}>
           <Stack gap={4}>
             <Text as="h1" variant="heading">

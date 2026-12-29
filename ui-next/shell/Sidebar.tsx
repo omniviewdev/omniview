@@ -233,6 +233,7 @@ function SidebarRegion({
       ref={element}
       id={id}
       className={styles.sidebar}
+      data-ov-area="sidebar"
       data-shell-region={stacked && !collapsed ? undefined : 'sidebar'}
       data-collapsed={collapsed ? '' : undefined}
       aria-label={sidebar?.label ?? 'Loading navigation'}

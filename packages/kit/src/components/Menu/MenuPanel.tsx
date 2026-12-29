@@ -437,6 +437,7 @@ export function MenuPanel({
           : undefined
       }
       className={styles.root}
+      data-ov-area="floating"
       data-ov-menu-popup=""
       data-ov-menu-owner={ownerId}
       data-ov-menu-profile={mode}

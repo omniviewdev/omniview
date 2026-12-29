@@ -442,6 +442,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
       role="dialog"
       aria-label={label}
       className={styles.popup}
+      data-ov-area="floating"
       // The popover API puts the popup in the top layer, above a dialog that holds the picker. An engine without it draws a fixed box.
       popover={
         typeof HTMLElement !== 'undefined' &&

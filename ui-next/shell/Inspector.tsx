@@ -56,6 +56,7 @@ function Inspector({ inspector: { label, content }, opens }: InspectorProps) {
     <aside
       ref={element}
       className={styles.inspector}
+      data-ov-area="content"
       data-shell-region="inspector"
       data-shell-focus=""
       tabIndex={-1}

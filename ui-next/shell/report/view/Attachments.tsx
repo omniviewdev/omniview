@@ -103,6 +103,7 @@ export function Attachments({ attachments, codec, locked }: AttachmentsProps) {
                   type="button"
                   tabIndex={0}
                   className={styles.thumb}
+                  data-ov-area="group"
                   aria-label={`Zoom image ${index + 1}`}
                   onClick={() => {
                     setActual(false);

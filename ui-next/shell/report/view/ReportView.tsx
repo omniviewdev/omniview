@@ -61,7 +61,12 @@ export function ReportView({ report, codec }: ReportViewProps) {
   const crashes = draft?.crashes ?? [];
 
   return (
-    <div className={styles.window} data-report-part="window" data-category={category}>
+    <div
+      className={styles.window}
+      data-ov-area="content"
+      data-report-part="window"
+      data-category={category}
+    >
       <div className={styles.scroll}>
         <PageHeader title="Report a problem" tile={{ icon: 'bug' }} />
         <Text tone="muted">

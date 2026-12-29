@@ -7,9 +7,9 @@
   }
 
   .face[data-ov-narrowing='true'] {
-    --_bg: var(--ov-selection-inactive);
-    --_hover: var(--ov-selection-inactive);
-    --_active: var(--ov-selection-inactive);
+    --_bg: var(--ov-selection-quiet);
+    --_hover: var(--ov-selection-quiet);
+    --_active: var(--ov-selection-quiet);
   }
 
   .text {

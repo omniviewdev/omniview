@@ -40,7 +40,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
         }
       }}
     >
-      <div className={styles.frame}>
+      <div className={styles.frame} data-ov-area="floating">
         <h2 id={titleId} className={styles.title}>
           {`Paste ${count(preview.total)} lines?`}
         </h2>
@@ -48,7 +48,11 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
           {prompt.name}
         </p>
         <div id={bodyId}>
-          <ul className={styles.preview} aria-label="The first lines of the text">
+          <ul
+            className={styles.preview}
+            data-ov-area="group"
+            aria-label="The first lines of the text"
+          >
             {preview.lines.map((line, index) => (
               // The lines are in the order they were pasted and never change while the question is on screen: the position is their identity.
               <li key={index} className={styles.line} data-shell-part="pasteLine" dir="auto">

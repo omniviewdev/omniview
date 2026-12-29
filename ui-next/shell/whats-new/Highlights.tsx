@@ -59,6 +59,7 @@ function Shot({
         {open === undefined ? null : (
           <span
             className={styles.tip}
+            data-ov-area="floating"
             data-end={open.x > 55 ? '' : undefined}
             data-above={open.y > 60 ? '' : undefined}
             style={{ '--_x': open.x, '--_y': open.y }}

@@ -151,6 +151,7 @@ function PageIsland({
   return (
     <main
       className={styles.island}
+      data-ov-area={shown === 'split' ? undefined : 'content'}
       data-shell-region="island"
       data-split={shown === 'split' ? '' : undefined}
       data-shell-focus=""
@@ -214,21 +215,6 @@ export function Shell({
       // The code font stack supplies the fallback. Never block the page on it.
     });
   }, []);
-  // A window the system has taken the focus from calms its selection (the kit's tree and nav list read the mark). `hasFocus` answers,
-  // so that the focus going into a frame of this window is not a loss.
-  useEffect(() => {
-    const sync = () => {
-      root.current?.toggleAttribute('data-window-inactive', !document.hasFocus());
-    };
-
-    sync();
-    window.addEventListener('blur', sync);
-    window.addEventListener('focus', sync);
-    return () => {
-      window.removeEventListener('blur', sync);
-      window.removeEventListener('focus', sync);
-    };
-  }, []);
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
   // The right region needs the window to be wide enough; when it is not, the owner is asked to close it (useInspectorRoom). Escape from inside it is that owner's close (useRegionKeys).
@@ -263,7 +249,13 @@ export function Shell({
   );
   const content = (
     <TabsProvider store={tabs}>
-      <div ref={root} className={styles.window} data-shell-part="window">
+      <div
+        ref={root}
+        className={styles.window}
+        data-ov-area="window"
+        data-shell-part="window"
+        data-rows={NEW_FRAME && placed ? '' : undefined}
+      >
         {NEW_FRAME && placed ? (
           <FrameTop
             places={placed}

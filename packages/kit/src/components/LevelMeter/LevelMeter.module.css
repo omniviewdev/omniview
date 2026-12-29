@@ -29,7 +29,7 @@
   }
 
   .root[data-ov-tone='muted'] {
-    --_fill: var(--ov-fg-secondary);
+    --_fill: var(--ov-fg-faint);
   }
 
   .root[data-ov-tone='neutral'] {

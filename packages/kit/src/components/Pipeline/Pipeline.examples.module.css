@@ -60,7 +60,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-12);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     border-block-start: 1px solid var(--ov-border-subtle);
   }
 
@@ -70,7 +70,7 @@
   }
 
   .preview > .bar:first-child {
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     border-block-end: 1px solid var(--ov-border-subtle);
   }
 
@@ -85,7 +85,7 @@
     align-items: baseline;
     gap: var(--ov-spacing-12);
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     border-block-end: 1px solid var(--ov-border-subtle);
   }
 

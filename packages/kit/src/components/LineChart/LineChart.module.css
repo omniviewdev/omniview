@@ -114,7 +114,7 @@
   }
 
   .series[data-ov-tone='muted'] {
-    --_tone: var(--ov-fg-secondary);
+    --_tone: var(--ov-fg-faint);
   }
 
   .series[data-ov-tone='neutral'] {
@@ -250,7 +250,7 @@
   }
 
   .annotations .halo {
-    stroke: var(--ov-bg-inline);
+    stroke: var(--ov-fill-quiet);
     stroke-width: 4;
   }
 
@@ -267,7 +267,7 @@
     min-block-size: 24px;
     gap: var(--ov-spacing-6);
     padding: 0 var(--ov-spacing-6);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
@@ -328,11 +328,11 @@
   /* Pressed and hovered as an action chip: the outline is the focus ring's alone. */
   .annotation[aria-pressed='true'] {
     border-color: var(--ov-border-raised);
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .annotation:hover {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   /* A layer of its own: WebKit otherwise paints every line of the chart again for each move of the guide. */
@@ -363,7 +363,7 @@
     box-sizing: border-box;
     width: max(1px, calc(var(--_width, 0) * 100%));
     border-inline: 1px solid var(--ov-fg);
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   @media (forced-colors: active) {

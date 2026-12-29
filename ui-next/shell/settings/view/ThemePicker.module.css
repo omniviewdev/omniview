@@ -35,7 +35,7 @@
     gap: var(--ov-spacing-4) var(--ov-spacing-8);
     min-inline-size: 0;
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
   }
@@ -49,12 +49,12 @@
   }
 
   .choice:has(.radio:hover:not(:disabled, :checked)) {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .choice:has(.radio:checked) {
     border-color: var(--ov-tab-border);
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -119,7 +119,7 @@
   }
   /* stylelint-enable declaration-property-value-disallowed-list */
   .editor {
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
   }
   .ink {
     background-color: var(--ov-fg);

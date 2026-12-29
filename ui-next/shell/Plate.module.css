@@ -27,6 +27,6 @@
   .plate[data-production] {
     border-color: var(--ov-fg);
     background-color: var(--ov-fg);
-    color: var(--ov-surface-content-cover);
+    color: var(--ov-fill);
   }
 }

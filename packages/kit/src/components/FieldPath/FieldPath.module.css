@@ -79,7 +79,7 @@
     flex: none;
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
   }

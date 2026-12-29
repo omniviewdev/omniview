@@ -9,7 +9,7 @@
     margin: 0;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background: var(--ov-surface-content-cover);
+    background: var(--ov-fill);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -34,7 +34,7 @@
     border-bottom: 1px solid var(--ov-border-subtle);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
     border-radius: calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px) 0 0;
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   /* A closed section, or one with nothing under its heading, is the lane alone. */

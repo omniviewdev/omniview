@@ -1,54 +1,18 @@
 /* The row of the tabs: 32 px under the places. The tab on screen is joined to the page below it. */
 @layer ov.shell {
-  /* Both rows are the first of the window's own (`Shell.module.css`). */
+  /* Both rows are the first of the window's own (`Shell.module.css`). They lie over the page's edge, so that the tab on screen opens into it. */
   .top {
+    position: relative;
+    z-index: 1;
     grid-column: 1 / -1;
     grid-row: 1;
     min-inline-size: 0;
-  }
-
-  [data-shell-part='window']:has(> .top) {
-    grid-template-rows: 72px minmax(0, 1fr) 5px auto 32px;
-  }
-
-  /* A page that is a line stands right under its tab: the line has its own air. */
-  [data-shell-part='window']:has(> .top) [data-page-slot]:has([data-ov-part='page-line']) {
-    padding-block-start: var(--ov-spacing-2);
-  }
-
-  /* A list of names is text, not a page of links: the underline comes with the pointer. */
-  [data-shell-part='window']:has(> .top) [data-ov-collection-body] a {
-    color: var(--ov-fg);
-  }
-
-  /* Where the desktop shows through the frame it does so through the sidebar too: its island and the heads of its panes have no ground of their own. The page and the panel stay solid. */
-  :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
-    [data-shell-part='window']:has(> .top)
-    nav:is([data-shell-region='sidebar'], :has([data-shell-region='sidebar'])) {
-    background-color: transparent;
-  }
-
-  :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
-    [data-shell-part='window']:has(> .top)
-    nav
-    section
-    > :first-child:not([data-ov-current], :hover) {
-    background: transparent;
-  }
-
-  /* The chosen row there has a veil over its ground, which alone is nearly that of a dark theme over a colorful desktop. */
-  :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
-    [data-shell-part='window']:has(> .top)
-    nav
-    [role='treeitem'][aria-selected='true'] {
-    background-image: linear-gradient(var(--ov-pressed), var(--ov-pressed));
   }
 
   /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited. */
   /* stylelint-disable property-disallowed-list */
   .row {
     --wails-draggable: drag;
-    --_line: var(--ov-accent);
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -116,12 +80,18 @@
     align-items: stretch;
     align-self: stretch;
     min-inline-size: 0;
-    padding-inline: var(--ov-spacing-4) var(--ov-spacing-24);
+    padding-inline-end: var(--ov-spacing-24);
   }
 
   .strip [data-shell-part='tabStrip'],
   .strip [role='tablist'] {
     gap: 0;
+  }
+
+  /* The feet of the first and the last tab have their room inside what scrolls. */
+  .strip [role='tablist'] {
+    padding-inline: var(--ov-spacing-12);
+    scroll-padding-inline: var(--ov-spacing-12);
   }
 
   .strip [data-shell-part='tab'] {
@@ -131,17 +101,11 @@
     max-inline-size: var(--_tab);
     block-size: 29px;
     align-self: end;
-    border-radius: var(--ov-radius-popup) var(--ov-radius-popup) 0 0;
+    isolation: isolate;
   }
 
   .strip [data-shell-part='tab'][data-pinned] + [data-shell-part='tab']:not([data-pinned]) {
     margin-inline-start: 0;
-  }
-
-  .strip [data-shell-part='tab'][data-active],
-  .strip [data-shell-part='tab'][data-active]:hover {
-    background-color: var(--ov-surface-content);
-    box-shadow: none;
   }
 
   .strip [data-shell-part='tab'][data-pinned] {
@@ -149,61 +113,39 @@
     inline-size: 116px;
   }
 
-  /* The line of the tab on screen, inside its corners, has the color of the connection that its page is of, which the tile in the header cell says. */
-  .strip [data-shell-part='tab'][data-active]::after {
+  /* Under the pointer a tab has a fill inside its own room, which never runs into the curves of the one on screen. */
+  .strip [data-shell-part='tab']:not([data-active]):hover {
+    background-color: transparent;
+  }
+
+  .strip [data-shell-part='tab']:not([data-active]):hover::after {
     content: '';
     position: absolute;
-    inset-block-start: 0;
-    inset-inline: var(--ov-spacing-8);
-    block-size: 2px;
-    background-color: var(--_line);
+    z-index: -1;
+    inset: 2px 2px var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-hover);
     pointer-events: none;
+  }
+
+  /* The tab on screen is a part of the sheet (`data-ov-joins`). It stays in sight, whole, where the strip is scrolled past it. Its line has the color of the connection that its page is of, and follows its corners. */
+  .strip [data-shell-part='tab'][data-active],
+  .strip [data-shell-part='tab'][data-active]:hover {
+    position: sticky;
+    z-index: 1;
+    inset-inline: var(--ov-radius-group);
+    background: linear-gradient(var(--_line, transparent), var(--_line, transparent)) top / 100% 2px
+      no-repeat border-box var(--ov-fill);
+    box-shadow: none;
+  }
+
+  /* Where a drop goes is measured by where the tabs are in the row. */
+  :global([data-tab-dragging]) .strip [data-shell-part='tab'][data-active] {
+    position: relative;
   }
 
   .strip [data-shell-part='tab'] > [aria-hidden='true'] {
     inset-block-start: calc(50% - 12px);
-  }
-
-  .row:has(.tile [data-ov-tone='blue'][data-ov-size]) {
-    --_line: var(--ov-identity-blue);
-  }
-
-  .row:has(.tile [data-ov-tone='purple'][data-ov-size]) {
-    --_line: var(--ov-identity-purple);
-  }
-
-  .row:has(.tile [data-ov-tone='teal'][data-ov-size]) {
-    --_line: var(--ov-identity-teal);
-  }
-
-  .row:has(.tile [data-ov-tone='pink'][data-ov-size]) {
-    --_line: var(--ov-identity-pink);
-  }
-
-  .row:has(.tile [data-ov-tone='orange'][data-ov-size]) {
-    --_line: var(--ov-identity-orange);
-  }
-
-  .row:has(.tile [data-ov-tone='green'][data-ov-size]) {
-    --_line: var(--ov-identity-green);
-  }
-
-  .row:has(.tile [data-ov-tone='red'][data-ov-size]) {
-    --_line: var(--ov-identity-red);
-  }
-
-  .row:has(.tile [data-ov-tone='neutral'][data-ov-size]) {
-    --_line: var(--ov-identity-neutral);
-  }
-
-  /* Behind another app the row steps back. */
-  [data-window-inactive] .title [data-ov-tone='default'],
-  [data-window-inactive] .strip [data-shell-part='tab'] [data-ov-tone='default'] {
-    color: var(--ov-fg-muted);
-  }
-
-  [data-window-inactive] .strip [data-shell-part='tab'][data-active]::after {
-    background-color: var(--ov-border-control);
   }
 
   @media (width < 1100px) {

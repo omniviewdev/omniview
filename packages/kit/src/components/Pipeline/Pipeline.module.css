@@ -14,7 +14,7 @@
     overscroll-behavior-inline: contain;
     scrollbar-width: thin;
     scroll-padding-inline: var(--ov-spacing-16);
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
     background-image: radial-gradient(var(--ov-border-popup) 0.8px, transparent 0.9px);
     background-size: 14px 14px;
     background-attachment: local;
@@ -61,7 +61,7 @@
     appearance: none;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);

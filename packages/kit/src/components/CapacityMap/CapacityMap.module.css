@@ -90,7 +90,7 @@
 
   /* What is free stays empty: the panel's own inline fill inside an edge. */
   .tile {
-    --_edge: var(--ov-border-rest);
+    --_edge: var(--ov-edge);
     --_width: 24px;
     --_share: 0;
     --_line: 1px;
@@ -107,7 +107,7 @@
     padding: 0;
     border: 0;
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     box-shadow:
       inset 0 0 0 var(--_line) var(--_edge),
       var(--_ring);
@@ -194,16 +194,12 @@
     inline-size: 14px;
     block-size: 14px;
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--_edge);
   }
 
   .tile[data-ov-unknown] {
-    background-image: repeating-linear-gradient(
-      135deg,
-      transparent 0 4px,
-      var(--ov-border-rest) 4px 5px
-    );
+    background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--ov-edge) 4px 5px);
   }
 
   .root :is(.tile, .part, .swatch) {
@@ -244,7 +240,7 @@
     --_edge: var(--ov-link);
   }
   .tile[data-ov-tone='muted'] {
-    --_edge: var(--ov-fg-secondary);
+    --_edge: var(--ov-fg-faint);
   }
   .tile[data-ov-tone='neutral'] {
     --_edge: var(--ov-fg-muted);
@@ -267,7 +263,7 @@
     inset-block: 0;
     inset-inline-end: 0;
     inline-size: 5px;
-    border-inline-start: 1px solid var(--ov-bg-inline);
+    border-inline-start: 1px solid var(--ov-fill-quiet);
     border-radius: 0 var(--ov-radius-mark) var(--ov-radius-mark) 0;
     background-color: var(--ov-error-fg);
     content: '';
@@ -281,7 +277,7 @@
     inset-inline-end: 12px;
     inline-size: 4px;
     border-inline: 1.5px solid var(--ov-fg-muted);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     transform: skewX(-14deg);
     content: '';
   }
@@ -294,7 +290,7 @@
     overflow: hidden;
     padding-inline: var(--ov-spacing-4);
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);

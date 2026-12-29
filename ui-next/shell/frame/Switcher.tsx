@@ -288,6 +288,7 @@ export function Switcher({
           ref={popup}
           popover="manual"
           className={styles.popup}
+          data-ov-area="floating"
           data-shell-part="switcher"
           onPointerDown={(event) => {
             // What is under the list belongs to its backdrop.

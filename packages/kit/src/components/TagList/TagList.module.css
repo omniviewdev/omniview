@@ -63,7 +63,7 @@
   .key {
     flex: 0 0 auto;
     max-width: 100%;
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
   }
 

@@ -37,7 +37,7 @@
     min-height: var(--ov-control-height);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: 0;
     background-color: transparent;
     color: var(--ov-fg);
@@ -83,7 +83,7 @@
   }
 
   .option:not([aria-disabled='true'], [aria-checked='true']):hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
   }
 
   /* The chosen face sits above its neighbours so its edge shows whole; it is the segment fill, and the focused fill while it holds the focus. */
@@ -111,7 +111,7 @@
   .option[aria-disabled='true'] {
     z-index: 0;
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-disabled);
     cursor: default;
   }

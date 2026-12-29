@@ -35,7 +35,7 @@
     padding: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .end {
@@ -297,7 +297,7 @@
   }
 
   button.same[aria-expanded='true'] {
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   button.same:focus-visible {

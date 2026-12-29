@@ -112,11 +112,11 @@
   }
 
   .list tr:has([data-current]) > td {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .list:focus-within tr:has([data-current]) > td {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   /* The system draws one ground for every row there: a line says which one is shown. */

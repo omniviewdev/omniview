@@ -80,7 +80,7 @@
   }
 
   .item:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* A row without a switch that can still move takes the focus itself (the list's roving group makes it the stop), so that the keys that move it reach it. */
@@ -106,7 +106,7 @@
   /* The row a drag has hold of (useSortable): it follows the pointer over the others, on a fill of its own so that they do not show through it. */
   .item[data-ov-sortable-dragging] {
     position: relative;
-    background-color: var(--ov-surface-sheet-raised);
+    background-color: var(--ov-fill);
     cursor: grabbing;
     opacity: 0.8;
   }

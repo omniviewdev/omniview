@@ -1976,7 +1976,7 @@ describe('the PageHeader stylesheet', () => {
     expect(rule('.fact:last-child').flex).toBe('0 1 auto');
     expect(rule('.fact + .fact::before')).toMatchObject({
       'margin-inline': 'var(--ov-spacing-8) var(--ov-spacing-4)',
-      color: 'var(--ov-fg-secondary)',
+      color: 'var(--ov-fg-faint)',
     });
     expect(rule('.factText')).toMatchObject({
       'min-width': '0',

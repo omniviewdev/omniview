@@ -37,7 +37,6 @@
     padding: var(--ov-spacing-16);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet-raised);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -77,7 +76,6 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-surface-sheet);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-18);

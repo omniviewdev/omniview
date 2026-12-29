@@ -283,6 +283,7 @@ function FacetPopup({
       role="dialog"
       aria-label={dimension.label}
       className={styles.popup}
+      data-ov-area="floating"
       // The popover API puts the popup in the top layer, above the picker that holds it. An engine without it draws a fixed box.
       popover={
         typeof HTMLElement !== 'undefined' &&

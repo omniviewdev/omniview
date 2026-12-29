@@ -105,7 +105,7 @@ describe('RailItem paint', () => {
     const rules = cssRules(css);
     const hover = rules.findIndex((entry) => entry.selector === '.root:hover');
     const open = rules.findIndex((entry) => entry.selector === ".root[aria-current='true']");
-    expect(rule('.root:hover')['background-color']).toBe('var(--ov-hover-toolbar)');
+    expect(rule('.root:hover')['background-color']).toBe('var(--ov-hover)');
     expect(open, 'the open place comes after the hover, so that it wins').toBeGreaterThan(hover);
   });
 

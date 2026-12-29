@@ -34,7 +34,7 @@
     inset-block-start: 0;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-4);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg);
     white-space: nowrap;
     pointer-events: none;
@@ -64,7 +64,7 @@
 
   /* The row the keys of the axis read. */
   :global(tr[data-ov-axis-row]) > :global(td) {
-    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
   .keys:focus-visible {

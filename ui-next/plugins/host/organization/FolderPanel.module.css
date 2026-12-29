@@ -27,7 +27,7 @@
   /* The line that Enter in the field takes. */
   .line[data-marked],
   .line:not([aria-disabled='true']):hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .line:focus-visible {

@@ -256,7 +256,7 @@ describe('the Toggle stylesheet', () => {
   });
   it("paints hover on the target, a ring inside it when it has the keyboard's focus, and nothing for an unavailable switch", () => {
     expect(rule(".root:not([aria-disabled='true']):hover")['background-color']).toBe(
-      'var(--ov-hover-toolbar)',
+      'var(--ov-hover)',
     );
     expect(rule('.root:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
     expect(rule('.root:focus-visible')['outline-offset']).toBe('-2px');

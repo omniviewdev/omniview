@@ -10,7 +10,6 @@
     overflow: hidden;
     container: plugin-detail / inline-size;
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-content);
     color: var(--ov-fg);
   }
 
@@ -44,7 +43,7 @@
     overflow: auto;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
@@ -198,7 +197,7 @@
     margin-block: var(--ov-spacing-12);
     padding: var(--ov-spacing-12);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .choices {

@@ -564,7 +564,7 @@ describe('the InspectorPanel stylesheet', () => {
       'min-height': '0',
       overflow: 'hidden',
     });
-    // The host's region paints the surface (`--ov-surface-content`); a fill of its own would stay solid when the window is translucent.
+    // The host's region paints the surface (`--ov-fill`); a fill of its own would stay solid when the window is translucent.
     expect(rule('.root')['background-color']).toBeUndefined();
     expect(rule('.header').flex).toBe('0 0 auto');
     expect(rule('.footer').flex).toBe('0 0 auto');

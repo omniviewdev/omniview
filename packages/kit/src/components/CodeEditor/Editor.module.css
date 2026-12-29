@@ -6,7 +6,7 @@
     height: 100%;
     min-height: 160px;
     color: var(--ov-fg);
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
   }
 
   .lane {
@@ -17,7 +17,7 @@
     min-width: 0;
     padding-inline: var(--ov-spacing-8);
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   .laneGroup,
@@ -84,7 +84,7 @@
     place-items: center;
     padding: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
   }
 
   .phaseIcon {

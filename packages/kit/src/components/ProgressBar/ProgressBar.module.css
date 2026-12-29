@@ -12,7 +12,7 @@
   }
 
   .root[data-ov-paused='true'] {
-    --_fill: var(--ov-fg-secondary);
+    --_fill: var(--ov-fg-faint);
   }
 
   .fill {

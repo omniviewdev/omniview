@@ -731,6 +731,7 @@ function FilterPanel({
       tabIndex={-1}
       aria-label="Filter fields"
       className={styles.panel}
+      data-ov-area="floating"
       popover={
         typeof HTMLElement !== 'undefined' &&
         typeof HTMLElement.prototype.showPopover === 'function'

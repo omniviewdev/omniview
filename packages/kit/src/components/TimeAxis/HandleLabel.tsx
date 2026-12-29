@@ -30,6 +30,7 @@ export function HandleLabel({
     <span
       {...dataAttributes(rest)}
       className={styles.root}
+      data-ov-area="floating"
       data-ov-part="handle-label"
       data-ov-tone={tone}
     >

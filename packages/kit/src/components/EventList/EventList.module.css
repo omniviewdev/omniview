@@ -47,17 +47,17 @@
   }
 
   .row:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .row[aria-selected='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .scroller:focus-visible [data-ov-active] {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   .time {
@@ -79,7 +79,7 @@
 
   /* The ink of each step of the severity scale (`SEVERITY_PRESENTATION`). */
   .severity[data-ov-severity='trace'] {
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .severity[data-ov-severity='debug'] {

@@ -277,12 +277,12 @@ describe('Popover', () => {
     expect(stilled.animation).toBe('none');
 
     const surface = declarationsOf(css, '.panel');
-    expect(surface['background-color']).toBe('var(--ov-surface-sheet-raised)');
+    expect(surface['background-color']).toBe('var(--ov-fill)');
     expect(surface['border-radius']).toBe('var(--ov-radius-popup)');
     expect(surface['box-shadow']).toBe('var(--ov-shadow-popup)');
     expect(surface.border).toBe('1px solid var(--ov-border-popup)');
     expect(declarationsOf(css, ".trigger[aria-expanded='true']")['--_bg']).toBe(
-      'var(--ov-selection-inactive)',
+      'var(--ov-selection-quiet)',
     );
   });
 

@@ -29,7 +29,12 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
   const unsavedTextSize = useContext(TextSizeFailures);
 
   return (
-    <div className={styles.window} data-visible={visible} data-settings-part="window">
+    <div
+      className={styles.window}
+      data-ov-area="window"
+      data-visible={visible}
+      data-settings-part="window"
+    >
       {/* One row of the window: the caption, and under it what the window has to tell. */}
       <div>
         <header className={styles.caption} data-settings-part="caption">

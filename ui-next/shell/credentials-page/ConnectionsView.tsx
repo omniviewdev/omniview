@@ -48,6 +48,7 @@ export function ConnectionsView({ snapshot, store, memory, onBind, onCredentials
     <>
       <div
         className={styles.list}
+        data-ov-area="content"
         data-cu-part="list"
         data-cu-body="list"
         data-cu-view="connections"

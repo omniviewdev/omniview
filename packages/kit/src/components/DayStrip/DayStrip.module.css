@@ -47,7 +47,7 @@
   /* The failed share is on top of the shade: a line of the ground parts the two, whatever their colours. */
   .fail {
     fill: var(--ov-error-fg);
-    stroke: var(--ov-bg-inline);
+    stroke: var(--ov-fill-quiet);
     stroke-width: 1;
     paint-order: stroke;
   }

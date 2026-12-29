@@ -2,7 +2,7 @@
   .found {
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-popup);
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
   }
 
   .head,

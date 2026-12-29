@@ -140,6 +140,7 @@ function Item({ box, name, label, expansionEnd, children, ...rest }: ItemProps) 
       {...dataAttributes(rest)}
       {...dataAttributes(tip(name))}
       className={styles.item}
+      data-ov-area="group"
       role="img"
       aria-label={label}
       style={{

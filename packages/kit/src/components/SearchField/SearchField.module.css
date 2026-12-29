@@ -35,7 +35,7 @@
      16 px glyph, 4 px gap) and stops before the clear button (24 px, 2 px from the edge, 2 px of air), which is reserved whether or not the
      button is drawn, so the text never reflows when it appears. */
   .input {
-    --_border: var(--ov-border-rest);
+    --_border: var(--ov-edge);
 
     display: block;
     box-sizing: border-box;
@@ -50,7 +50,7 @@
     padding-block: var(--ov-spacing-4);
     border: 1px solid var(--_border);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -89,7 +89,7 @@
   }
 
   .input[aria-invalid='true']:focus-visible {
-    border-color: var(--ov-bg-island);
+    border-color: var(--ov-fill);
     outline-color: var(--ov-error-control);
   }
 
@@ -167,7 +167,7 @@
   }
 
   .clear:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
     color: var(--ov-fg);
   }
 
@@ -236,9 +236,9 @@
     display: flex;
     align-items: center;
     min-height: var(--ov-control-height);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .root[data-ov-modes]:focus-within {
@@ -252,7 +252,7 @@
   }
 
   .root[data-ov-modes]:has(.input[aria-invalid='true']):focus-within {
-    border-color: var(--ov-bg-island);
+    border-color: var(--ov-fill);
     outline-color: var(--ov-error-control);
   }
 
@@ -320,7 +320,7 @@
   }
 
   .mode:hover {
-    background-color: var(--ov-hover-toolbar);
+    background-color: var(--ov-hover);
     color: var(--ov-fg);
   }
 
@@ -333,7 +333,7 @@
   }
 
   .mode[aria-pressed='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
     color: var(--ov-accent);
   }
 }

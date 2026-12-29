@@ -9,7 +9,7 @@
     flex-direction: column;
     min-inline-size: 0;
     min-block-size: 0;
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
   }
 
   .text {

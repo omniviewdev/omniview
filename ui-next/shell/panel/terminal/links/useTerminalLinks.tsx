@@ -159,6 +159,7 @@ function LinkTip({ x, y, words, primary, secondary }: LinkTipProps) {
       aria-live="polite"
       aria-atomic="true"
       className={styles.tip}
+      data-ov-area="floating"
       style={{ '--_x': `${String(x)}px`, '--_y': `${String(y)}px` }}
     >
       <span className={styles.words}>{words}</span>

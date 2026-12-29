@@ -43,7 +43,7 @@
   }
 
   button.face:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   /* The current step holds the focus after a person opened it from a button, and shows the ring the button had. */

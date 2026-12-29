@@ -22,7 +22,7 @@
     padding: var(--ov-spacing-4);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .key > :not(.keyName, .operators) {
@@ -169,15 +169,15 @@
 
   .options > .option:hover,
   .counted:has(> .option:hover) {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .counted:has(> .option[aria-pressed='true']) {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .counted:has(> .option > input:checked) {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -232,9 +232,9 @@
     box-sizing: border-box;
     max-inline-size: 100%;
     padding-inline: var(--ov-spacing-6);
-    border: 1px solid var(--ov-border-rest);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
     font-size: var(--ov-fs-12);
   }
 

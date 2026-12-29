@@ -327,6 +327,7 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
       aria-label="Notifications"
       tabIndex={-1}
       className={styles.centre}
+      data-ov-area="floating"
       data-notices-part="centre"
       data-size="wide"
       style={{

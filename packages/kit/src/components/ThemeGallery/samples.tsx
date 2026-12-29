@@ -23,7 +23,7 @@ import styles from './ThemeGallery.module.css';
 
 function Tile({ title, children }: { readonly title: string; readonly children: ReactNode }) {
   return (
-    <section className={styles.tile} aria-label={title}>
+    <section className={styles.tile} data-ov-area="content" aria-label={title}>
       <h3 className={styles.heading}>{title}</h3>
       {children}
     </section>
@@ -315,7 +315,7 @@ export function OverlaySamples() {
   return (
     <div className={styles.overlays}>
       <Tile title="Menu">
-        <menu className={styles.menu} aria-label="Resource commands">
+        <menu className={styles.menu} data-ov-area="floating" aria-label="Resource commands">
           <li>
             <button
               type="button"
@@ -346,7 +346,7 @@ export function OverlaySamples() {
         </menu>
       </Tile>
       <Tile title="Tooltip">
-        <div className={styles.tooltip} role="tooltip" id={`${id}-tip`}>
+        <div className={styles.tooltip} data-ov-area="floating" role="tooltip" id={`${id}-tip`}>
           <strong>
             <Icon name="info" size={16} />
             Open details
@@ -356,7 +356,7 @@ export function OverlaySamples() {
       </Tile>
       <Tile title="Dialog">
         {result === undefined ? (
-          <dialog open className={styles.dialog} aria-label="Save changes">
+          <dialog open className={styles.dialog} data-ov-area="floating" aria-label="Save changes">
             <strong>Save changes</strong>
             <p>Apply these settings to the resource.</p>
             <div className={styles.actions}>

@@ -52,7 +52,7 @@
     justify-content: space-between;
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-4);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -108,12 +108,12 @@
   }
 
   .item:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .item[aria-selected='true'],
   .item[aria-selected='true']:hover {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   /* While the list has the focus, the active row says so: the stronger selection fill and a ring, as the picker's rows do. */
@@ -123,7 +123,7 @@
   }
 
   .scroller:focus-visible .item[data-ov-active] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -176,7 +176,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: 50%;
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg);
   }
 
@@ -190,7 +190,7 @@
   }
 
   .item[aria-selected='true'] .mark {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .item[data-ov-kind='created'] .mark {
@@ -316,19 +316,11 @@
   }
 
   .gap {
-    background-image: repeating-linear-gradient(
-      135deg,
-      transparent 0 6px,
-      var(--ov-hover-row) 6px 7px
-    );
+    background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--ov-hover) 6px 7px);
   }
 
   .start {
-    background-image: repeating-linear-gradient(
-      45deg,
-      transparent 0 6px,
-      var(--ov-hover-row) 6px 7px
-    );
+    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--ov-hover) 6px 7px);
   }
 
   .gap .mark,

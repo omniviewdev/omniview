@@ -99,7 +99,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
         }
       }}
     >
-      <div className={styles.frame}>
+      <div className={styles.frame} data-ov-area="floating">
         <h2 id={titleId} className={styles.title}>
           {prompt.question.title}
         </h2>

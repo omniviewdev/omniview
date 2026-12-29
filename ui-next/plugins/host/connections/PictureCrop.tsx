@@ -135,6 +135,7 @@ export function PictureCrop({
         ref={square}
         type="button"
         className={styles.crop}
+        data-ov-area="window"
         aria-label="Move the picture"
         data-ov-fit={crop.fit}
         onPointerDown={(event) => {

@@ -93,7 +93,7 @@
   }
   .root :is(:not(pre) > code, kbd, blockquote, .alert) {
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
   }
 
   .root :is(code, kbd, samp, pre) {
@@ -104,7 +104,7 @@
   .root :is(blockquote, .alert) :is(:not(pre) > code, kbd) {
     padding-inline: var(--ov-spacing-2);
     border: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
   }
   /* The colours of the syntax are checked against this ground. */
   .root .codeBlock {
@@ -115,7 +115,7 @@
     padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
   }
   .root .turning {
     display: contents;
@@ -259,7 +259,7 @@
     inline-size: 100%;
   }
   .root th {
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     text-align: start;
   }
   .root :is(th, td) {

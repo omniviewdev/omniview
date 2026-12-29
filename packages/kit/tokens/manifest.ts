@@ -299,14 +299,16 @@ export const SURFACE_FILLS = {
  * - `content`: a page, a panel, an inspector. Always solid.
  * - `group`: a card or a section inside another area.
  * - `floating`: a menu, a popover, a dialog, a tip. It has the text of a sheet wherever it opens.
+ * - `list`: rows of a table, a list or a tree. It has no ground; its names are plain text in the interface face.
  */
-export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating'] as const;
+export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list'] as const;
 
 /**
  * The names whose value follows the ground a part stands on, beside `fg`, `fg-muted` and `icon`. `src/theme/grounds.ts` derives them.
  *
  * - `fill`: the ground itself, opaque but in a sidebar; a sticky part paints it.
  * - `fill-quiet`: a field, a button, a count, a well at rest. `fill-raised`: the chosen part of a well, a knob.
+ * - `link-text`: the word of a link; `link` stays the colour of marks.
  * - `hover`: under the pointer, laid over what is there.
  * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
  * - `chosen-fill`: what an element with `data-ov-chosen` paints; the rules choose between the two.
@@ -317,6 +319,7 @@ export const GROUND_TOKENS = [
   'fill-quiet',
   'fill-raised',
   'fg-faint',
+  'link-text',
   'hover',
   'selection',
   'selection-fg',

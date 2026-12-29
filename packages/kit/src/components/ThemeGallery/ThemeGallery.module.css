@@ -6,7 +6,6 @@
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-chrome);
     color: var(--ov-fg);
   }
 
@@ -15,7 +14,6 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-content);
   }
 
   .chrome {
@@ -25,7 +23,6 @@
     gap: 0 var(--ov-spacing-12);
     padding: 0 var(--ov-spacing-8);
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-surface-chrome);
   }
 
   /* Workspace tabs have a framed resting face; the toolbar tab's own hover and focus remain interactive. */
@@ -81,7 +78,6 @@
     min-width: 0;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-surface-content);
   }
 
   .heading {
@@ -123,7 +119,7 @@
   }
 
   .progressLabel {
-    color: var(--ov-fg-secondary);
+    color: var(--ov-fg-faint);
   }
 
   .editor,
@@ -139,7 +135,7 @@
   }
 
   .editor {
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-editor);
     white-space: pre-wrap;
   }
@@ -303,17 +299,17 @@
 
   .activeSelection,
   .menuSelected {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
     background-image: var(--_ov-selection-indicator, none);
   }
 
   .inactiveSelection {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .focused {
     border: 1px solid var(--ov-focus-ring-inner);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     outline: 2px solid var(--ov-focus-ring);
   }
 
@@ -326,7 +322,6 @@
   }
 
   .menu {
-    background-color: var(--ov-surface-menu);
   }
 
   .menuSelected,
@@ -345,7 +340,7 @@
 
   .menuSelected:hover,
   .menu a:hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .menuSelected:active {
@@ -371,7 +366,6 @@
   .tooltip {
     display: grid;
     gap: var(--ov-spacing-4);
-    background-color: var(--ov-bg-feedback);
     box-shadow: var(--ov-shadow-tooltip);
   }
 
@@ -393,7 +387,6 @@
     position: static;
     width: auto;
     max-width: none;
-    background-color: var(--ov-surface-sheet);
     color: var(--ov-fg);
   }
 

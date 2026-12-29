@@ -482,6 +482,7 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
       ref={root}
       id={id}
       className={styles.popup}
+      data-ov-area="floating"
       popover="auto"
       data-side={placement?.side}
       data-ov-scope-picker="popup"

@@ -215,11 +215,11 @@
 
   button.row:not([data-ov-selected]):hover,
   .row[data-ov-items='true']:not([data-ov-selected]):hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
   }
 
   .row[data-ov-selected='true'] {
-    background-color: var(--ov-selection-active);
+    background-color: var(--ov-selection);
   }
 
   .row[data-ov-selected='true'] .label {
@@ -483,7 +483,7 @@
   }
 
   .lead[data-ov-tone='muted'] {
-    --_lead: var(--ov-fg-secondary);
+    --_lead: var(--ov-fg-faint);
   }
 
   .lead[data-ov-tone='neutral'] {
@@ -556,7 +556,7 @@
   .span[data-ov-shape='hatch'] .plate {
     margin-inline: calc(-1 * var(--ov-spacing-4));
     padding-inline: var(--ov-spacing-4);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   /* The rest of a span that is still going on: the bar fades out toward the end of the axis. */
@@ -595,7 +595,7 @@
 
   .span[data-ov-tone='muted'],
   .tail[data-ov-tone='muted'] {
-    --_fill: var(--ov-fg-secondary);
+    --_fill: var(--ov-fg-faint);
   }
 
   .span[data-ov-tone='neutral'],
@@ -691,8 +691,8 @@
   /* A glyph on a bar stands on a plate: its ink and the bar's colour can be one. */
   .mark[data-ov-plate] > svg {
     border-radius: 50%;
-    background-color: var(--ov-surface-content-cover);
-    box-shadow: 0 0 0 1px var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
+    box-shadow: 0 0 0 1px var(--ov-fill);
   }
 
   .mark[data-ov-tone='success'] {
@@ -712,7 +712,7 @@
   }
 
   .mark[data-ov-tone='muted'] {
-    --_tone: var(--ov-fg-secondary);
+    --_tone: var(--ov-fg-faint);
   }
 
   .mark[data-ov-tone='neutral'] {
@@ -826,7 +826,7 @@
     position: absolute;
     inset-block-start: 2px;
     inline-size: 12px;
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   .now[data-ov-tone='success'] {
@@ -846,7 +846,7 @@
   }
 
   .now[data-ov-tone='muted'] {
-    --_tone: var(--ov-fg-secondary);
+    --_tone: var(--ov-fg-faint);
   }
 
   .now[data-ov-tone='neutral'] {

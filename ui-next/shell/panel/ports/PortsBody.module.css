@@ -71,7 +71,7 @@
     z-index: 1;
     block-size: var(--ov-table-header-height);
     border-block-end: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
     color: var(--ov-fg-muted);
     font-weight: 400;
     text-align: start;
@@ -133,7 +133,7 @@
     inset-inline-start: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's cap of a text cell (`--cell-max`, 240 px) and the insets of this cell: a measure of text, which has no token */
     max-inline-size: calc(240px + var(--ov-spacing-12) + 10px);
-    background-color: var(--ov-surface-content-cover);
+    background-color: var(--ov-fill);
   }
 
   /* The name of a connection is cut where the mock cuts a text cell (240 px), in the box that holds it: a long name does not take the room of the Resource column. */

@@ -41,7 +41,7 @@
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background: var(--ov-bg-inline);
+    background: var(--ov-fill-quiet);
   }
 
   .swatches {

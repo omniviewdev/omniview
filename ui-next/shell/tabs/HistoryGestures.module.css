@@ -12,7 +12,6 @@
     inline-size: 40px;
     block-size: 40px;
     border-radius: 50%;
-    background-color: var(--ov-surface-menu);
     box-shadow: 0 0 0 1px var(--ov-border-popup);
     color: var(--ov-icon);
     opacity: var(--_far);

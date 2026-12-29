@@ -72,7 +72,7 @@
   }
 
   .trigger:hover {
-    background: var(--ov-hover-row);
+    background: var(--ov-hover);
   }
 
   .trigger:focus-visible {

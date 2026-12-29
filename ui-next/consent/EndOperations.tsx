@@ -56,7 +56,13 @@ export function EndOperations({
   }, [stopping, isHeld, onDecision]);
 
   return (
-    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
+    <div
+      ref={root}
+      className={styles.root}
+      data-ov-area="content"
+      role="alertdialog"
+      aria-labelledby={titleId}
+    >
       <header ref={header} className={styles.header}>
         <div id={titleId} className={styles.title}>
           <Text as="h1" variant="heading">

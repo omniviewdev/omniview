@@ -66,7 +66,7 @@
     overflow-x: hidden;
     overflow-y: auto;
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-bg-inline);
+    background-color: var(--ov-fill-quiet);
     outline: 1px solid var(--ov-border-subtle);
     outline-offset: -1px;
     overflow-wrap: anywhere;

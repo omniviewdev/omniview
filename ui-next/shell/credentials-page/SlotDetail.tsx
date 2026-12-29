@@ -71,7 +71,13 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
         ];
 
   return (
-    <aside tabIndex={-1} className={styles.detail} aria-label="Slot details" data-cu-part="detail">
+    <aside
+      tabIndex={-1}
+      className={styles.detail}
+      data-ov-area="content"
+      aria-label="Slot details"
+      data-cu-part="detail"
+    >
       {row === undefined ? (
         <EmptyState compact icon="plug" title={SLOTS.select.title} hint={SLOTS.select.hint} />
       ) : (

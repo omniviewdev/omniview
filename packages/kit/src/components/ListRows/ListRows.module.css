@@ -264,12 +264,12 @@
 
   .row > [data-ov-action]:not([data-ov-action='link']):hover,
   .row > [data-ov-action='link']:has(> .text > [data-ov-stretch]):hover {
-    background-color: var(--ov-hover-row);
+    background-color: var(--ov-hover);
     text-decoration: none;
   }
 
   .row > [data-ov-action][aria-pressed='true'] {
-    background-color: var(--ov-selection-inactive);
+    background-color: var(--ov-selection-quiet);
   }
 
   .row > [data-ov-action]:focus-visible,

@@ -19,6 +19,11 @@
     padding: var(--ov-spacing-12);
   }
 
+  /* A page whose header is a line stands right under its tab: the line has its own air. */
+  .content:has([data-ov-part='page-line']) {
+    padding-block-start: var(--ov-spacing-2);
+  }
+
   /* In pane layout the page owns scrolling and fills the island. Its footer supplies its own bottom inset. */
   .page[data-layout='pane'],
   .page[data-layout='frame'] {
