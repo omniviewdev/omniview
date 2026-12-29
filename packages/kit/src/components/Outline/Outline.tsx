@@ -16,6 +16,8 @@ const AROUND = 2;
 
 /** The most rows. A text can be nothing but headings, and a list of all of them would hold the page. */
 const MOST = 1000;
+/** With fewer than this left, the levels say nothing of the text: then it is the first ones that are listed. */
+const FEWEST = 100;
 
 type Listed = {
   readonly rows: readonly MarkdownHeading[];
@@ -35,7 +37,12 @@ function listed(headings: readonly MarkdownHeading[]): Listed {
   const least = all.reduce((lowest, { level }) => Math.min(lowest, level), 6);
   let rows = all;
   for (let deepest = 5; rows.length > MOST && deepest >= least; deepest -= 1) {
-    rows = rows.filter(({ level }) => level <= deepest);
+    const fewer = rows.filter(({ level }) => level <= deepest);
+    if (fewer.length < FEWEST) {
+      break;
+    }
+
+    rows = fewer;
   }
 
   rows = rows.slice(0, MOST);

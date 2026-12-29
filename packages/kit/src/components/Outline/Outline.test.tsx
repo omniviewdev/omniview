@@ -93,6 +93,11 @@ it('leaves out the deepest of too many, and marks the chapter that the heading i
   expect(document.querySelector('[aria-current]')?.textContent).toBe('T3990');
 });
 
+it('lists the first of too many where hardly any would be left', async () => {
+  render(<Long headings={many(1003, (at) => (at % 600 === 0 ? 1 : 2))} />);
+  expect(await rows()).toHaveLength(1000);
+});
+
 it('lists no heading without words', async () => {
   render(<Page source={'#\n\n## Setup\n\n## Usage'} />);
   expect(await rows()).toHaveLength(2);
