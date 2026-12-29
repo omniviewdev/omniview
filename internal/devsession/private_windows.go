@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 func currentUserSID() (*windows.SID, error) {
@@ -128,15 +130,7 @@ func checkPrivateDescriptor(sd *windows.SECURITY_DESCRIPTOR) error {
 }
 
 func replacePrivateFile(source, destination string) error {
-	from, err := windows.UTF16PtrFromString(source)
-	if err != nil {
-		return err
-	}
-	to, err := windows.UTF16PtrFromString(destination)
-	if err != nil {
-		return err
-	}
-	return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	return devcontract.ReplaceFileWriteThrough(source, destination)
 }
 
 func syncPrivateDirectory(string) error { return nil }

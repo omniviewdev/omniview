@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,7 +42,7 @@ func mergeRecords(dst map[string]any, src any, setting, source string) error {
 	if src != nil && m == nil {
 		return refusal("invalid lock %s records in %s", setting, source)
 	}
-	for _, key := range sortedKeys(m) {
+	for _, key := range slices.Sorted(maps.Keys(m)) {
 		value := m[key]
 		if old, ok := dst[key]; ok && !reflect.DeepEqual(old, value) {
 			return refusal("conflicting lock %s record from %s; resolve source locks before composition", setting, source)
@@ -58,7 +60,7 @@ func mergePackageRecord(left, right, policy map[string]any, source string) (map[
 	for field, v := range left {
 		merged[field] = v
 	}
-	for _, field := range sortedKeys(right) {
+	for _, field := range slices.Sorted(maps.Keys(right)) {
 		v := right[field]
 		prior, present := left[field]
 		if present && reflect.DeepEqual(prior, v) {
@@ -82,7 +84,7 @@ func mergePackageRecord(left, right, policy map[string]any, source string) (map[
 			return nil, refusal("conflicting lock packages %s metadata in %s; reconcile source locks before composition", safeSetting(field), source)
 		}
 	}
-	for _, field := range sortedKeys(left) {
+	for _, field := range slices.Sorted(maps.Keys(left)) {
 		if _, present := right[field]; !present && field != "libc" && field != "deprecated" {
 			return nil, refusal("conflicting lock packages %s metadata in %s; reconcile source locks before composition", safeSetting(field), source)
 		}
@@ -141,7 +143,7 @@ func mergeSnapshotRecord(left, right map[string]any, source string) (map[string]
 	for field, v := range left {
 		merged[field] = v
 	}
-	for _, field := range sortedKeys(right) {
+	for _, field := range slices.Sorted(maps.Keys(right)) {
 		v := right[field]
 		prior, present := left[field]
 		if present && reflect.DeepEqual(prior, v) {
@@ -191,7 +193,7 @@ func mergeSnapshotRecord(left, right map[string]any, source string) (map[string]
 				}
 			}
 			list := make([]any, 0, len(names))
-			for _, name := range sortedKeys(names) {
+			for _, name := range slices.Sorted(maps.Keys(names)) {
 				list = append(list, name)
 			}
 			merged[field] = list
@@ -199,7 +201,7 @@ func mergeSnapshotRecord(left, right map[string]any, source string) (map[string]
 			return nil, refusal("conflicting lock snapshots %s metadata in %s; reconcile source locks before composition", safeSetting(field), source)
 		}
 	}
-	for _, field := range sortedKeys(left) {
+	for _, field := range slices.Sorted(maps.Keys(left)) {
 		if _, present := right[field]; !present {
 			switch field {
 			case "optional":
@@ -233,7 +235,7 @@ func mergeSeedRecords(dst map[string]any, src any, section, source string, owner
 	if src != nil && records == nil {
 		return refusal("invalid lock %s records in %s", section, source)
 	}
-	for _, key := range sortedKeys(records) {
+	for _, key := range slices.Sorted(maps.Keys(records)) {
 		value := records[key]
 		old, exists := dst[key]
 		if !exists {
@@ -274,8 +276,9 @@ func mergeSeedRecords(dst map[string]any, src any, section, source string, owner
 		}
 		plan.Convergence = append(plan.Convergence, LockConvergence{
 			Section: section, PackageKey: reportKey, PreferredSource: owners[key],
-			OtherSource: source, ChangedFields: sortedKeys(changed),
+			OtherSource: source, ChangedFields: slices.AppendSeq([]string{}, maps.Keys(changed)), // Written as a list, also when empty.
 		})
+		slices.Sort(plan.Convergence[len(plan.Convergence)-1].ChangedFields)
 		dst[key] = merged
 	}
 	return nil
@@ -389,7 +392,7 @@ func seedLock(w devcontract.ResolvedWorkspace, sources sourceSet, plan *Plan, po
 		if importers == nil {
 			return nil, nil, refusal("source lock has no importers in %s", source)
 		}
-		for _, key := range sortedKeys(importers) {
+		for _, key := range slices.Sorted(maps.Keys(importers)) {
 			if filepath.IsAbs(key) || !within(filepath.Dir(path), filepath.Join(filepath.Dir(path), key)) {
 				return nil, nil, refusal("source lock importer escapes its workspace in %s", source)
 			}
@@ -691,10 +694,10 @@ func mergeMetadata(dst, src map[string]any, source string) error {
 	return nil
 }
 func validateManifestDependencies(w devcontract.ResolvedWorkspace, p Plan, manifests map[string]map[string]any) error {
-	for _, dir := range sortedKeys(manifests) {
+	for _, dir := range slices.Sorted(maps.Keys(manifests)) {
 		source := relative(w.Root, filepath.Join(dir, "package.json"))
 		for _, section := range []string{"dependencies", "devDependencies", "optionalDependencies"} {
-			for _, name := range sortedKeys(mapping(manifests[dir][section])) {
+			for _, name := range slices.Sorted(maps.Keys(mapping(manifests[dir][section]))) {
 				specifier, ok := mapping(manifests[dir][section])[name].(string)
 				if !ok {
 					continue

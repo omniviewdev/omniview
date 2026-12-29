@@ -3,6 +3,7 @@ package resourcecatalog
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -174,7 +175,7 @@ func (n *normalizer) scanDocument(tree any) ([]string, error) {
 
 func definitionRoots(container string, raw any) []string {
 	entries, _ := raw.(map[string]any)
-	names := sortedKeys(entries)
+	names := slices.Sorted(maps.Keys(entries))
 	roots := make([]string, len(names))
 	for i, name := range names {
 		roots[i] = childPointer(container, name)
@@ -191,7 +192,7 @@ func (n *normalizer) scanDefinitions(container string, raw any, depth int) error
 	if n.defs > n.policy.MaxDefinitions {
 		return limitf("MaxDefinitions", int64(n.policy.MaxDefinitions), container)
 	}
-	for _, name := range sortedKeys(entries) {
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		if err := n.scan(childPointer(container, name), entries[name], depth); err != nil {
 			return err
 		}
@@ -234,7 +235,7 @@ func (n *normalizer) scan(pointer string, raw any, depth int) error {
 		if !ok {
 			return invalidf("schema keyword %q at %q must be an object", keyword, pointer)
 		}
-		for _, name := range sortedKeys(entries) {
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			if err := n.scan(childPointer(pointer, keyword, name), entries[name], depth+1); err != nil {
 				return err
 			}
@@ -410,7 +411,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 	b.annotations(m)
 	var nullable, hasType bool
 	var exclusiveMin, exclusiveMax any
-	for _, keyword := range sortedKeys(m) {
+	for _, keyword := range slices.Sorted(maps.Keys(m)) {
 		value := m[keyword]
 		var err error
 		switch keyword {
@@ -743,7 +744,7 @@ func (b *nodeBuilder) edges() *pointerEdges {
 }
 
 func (b *nodeBuilder) patterns(entries map[string]any) error {
-	for _, pattern := range sortedKeys(entries) {
+	for _, pattern := range slices.Sorted(maps.Keys(entries)) {
 		re, err := regexp.Compile(pattern)
 		if err != nil {
 			// As for pattern, the host cannot evaluate every expression of the source dialect.
@@ -760,7 +761,7 @@ func (b *nodeBuilder) patterns(entries map[string]any) error {
 }
 
 func (b *nodeBuilder) properties(entries map[string]any) error {
-	names := sortedKeys(entries)
+	names := slices.Sorted(maps.Keys(entries))
 	b.node.Properties = make([]Property, len(names))
 	for i, name := range names {
 		id, err := b.n.nodeAt(childPointer(b.pointer, "properties", name))
@@ -1075,13 +1076,4 @@ func retainedValueStrings(value resourcev2.Value) int64 {
 		size += int64(len(key)) + retainedValueStrings(item)
 	}
 	return size
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

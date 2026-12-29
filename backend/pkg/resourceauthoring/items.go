@@ -1,14 +1,15 @@
 package resourceauthoring
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Rank groups: lower sorts first. Within a group, an exact-case prefix match
@@ -487,7 +488,7 @@ func (c *completer) valueItems() {
 			value("null", "null", KindLiteral, rankLiteral, rank)
 		}
 	}
-	for _, name := range sortedNames(c.in.Request.Declarations) {
+	for _, name := range slices.Sorted(maps.Keys(c.in.Request.Declarations)) {
 		typ := c.in.Request.Declarations[name]
 		if !c.compatible(typ) {
 			continue
@@ -526,15 +527,6 @@ func (c *completer) compatible(typ query.BindingType) bool {
 		return c.class.any || c.class.timestamp
 	}
 	return false
-}
-
-func sortedNames(declarations map[string]query.BindingType) []string {
-	names := make([]string, 0, len(declarations))
-	for name := range declarations {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // ---- index position ------------------------------------------------------------
@@ -583,7 +575,7 @@ func (c *completer) expressionItems() {
 			plain(name, KindVariable, "element variable", rankVariable, rank, name)
 		}
 	}
-	for _, name := range sortedNames(c.in.Request.Declarations) {
+	for _, name := range slices.Sorted(maps.Keys(c.in.Request.Declarations)) {
 		if rank, ok := matchRank(name, prefix); ok {
 			item := Item{
 				Label: name, Kind: KindParameter, Detail: bindingLabel(c.in.Request.Declarations[name]),

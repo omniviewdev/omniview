@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/internal/textcut"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
@@ -558,16 +558,5 @@ func slotOf(form *signals.Form, name string) *signals.CredentialSlot {
 }
 
 func questionText(text string) QuestionText {
-	return QuestionText{Text: cutText(text, MaxQuestionTextBytes), Bytes: len(text)}
-}
-
-// cutText is the text, cut between two characters to at most limit bytes.
-func cutText(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	for limit > 0 && !utf8.RuneStart(text[limit]) {
-		limit--
-	}
-	return text[:limit]
+	return QuestionText{Text: textcut.Bytes(text, MaxQuestionTextBytes), Bytes: len(text)}
 }

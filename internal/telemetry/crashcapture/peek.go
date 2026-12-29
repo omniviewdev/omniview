@@ -88,14 +88,15 @@ func copyCrashFiles(src, dst string, total *int64) error {
 			continue
 		}
 		*total += info.Size()
-		if cpErr := copyKeepingTime(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), info.ModTime()); cpErr != nil {
+		if cpErr := CopyKeepingTime(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), info.ModTime()); cpErr != nil {
 			return cpErr
 		}
 	}
 	return nil
 }
 
-func copyKeepingTime(from, to string, mtime time.Time) error {
+// CopyKeepingTime copies a file into one that does not exist yet, of mode 0600, and gives it the time mtime. Nothing is synced.
+func CopyKeepingTime(from, to string, mtime time.Time) error {
 	in, err := os.Open(from)
 	if err != nil {
 		return err

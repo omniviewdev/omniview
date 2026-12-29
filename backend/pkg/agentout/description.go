@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/internal/textcut"
 )
 
 // TooLong is what stands for a description of more than [TextBytes].
@@ -29,7 +31,7 @@ const TooLong = "Description too long to show."
 // or in a later redaction, which reads line by line.
 func Clean(text string, limit int) string {
 	if len(text) > TextBytes {
-		return cutBytes(TooLong, limit)
+		return textcut.Bytes(TooLong, limit)
 	}
 	return cleaned(text, limit, asWritten)
 }
@@ -74,7 +76,7 @@ func cleaned(text string, limit int, layout func(string) string) string {
 		return ""
 	}
 	var r reading
-	return cutBytes(Plain(layout(r.redacted(text))), limit)
+	return textcut.Bytes(Plain(layout(r.redacted(text))), limit)
 }
 
 // dropFormat leaves the format characters of Unicode out.
@@ -100,14 +102,3 @@ func oneLine(text string) string {
 
 // words is the words of a text with one space between each two.
 func words(text string) string { return strings.Join(strings.Fields(text), " ") }
-
-// cutBytes is the first n bytes of text, fewer when n is inside a character.
-func cutBytes(text string, n int) string {
-	if len(text) <= n {
-		return text
-	}
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
-	}
-	return text[:n]
-}

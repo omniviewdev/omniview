@@ -8,11 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
-	"strings"
-
 	"github.com/google/uuid"
+
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -249,25 +249,7 @@ func (t *PIDTracker) CleanupStale(logger logging.Logger) {
 }
 
 func (t *PIDTracker) writeOwnershipFile(data []byte) error {
-	return t.replaceFile(pluginPIDFileName, data)
-}
-
-// replaceFile puts data in the place of target whole and synced, or not at all.
-func (t *PIDTracker) replaceFile(target string, data []byte) error {
-	name := target + "." + uuid.NewString() + ".tmp"
-	file, err := t.stateRoot.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = t.stateRoot.Remove(name) }()
-	if _, err = file.Write(data); err == nil {
-		err = file.Sync()
-	}
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return err
-	}
-	return t.stateRoot.Rename(name, target)
+	return t.stateRoot.ReplaceFile(pluginPIDFileName, data)
 }
 
 // releaseIDFileName holds the id that a release build records its plugins' processes under. It has no workspace, and the id is for the records and for nothing else: it is in no environment.
@@ -287,7 +269,7 @@ func (t *PIDTracker) releaseID() (string, error) {
 		return "", err
 	}
 	id := uuid.NewString()
-	return id, t.replaceFile(releaseIDFileName, []byte(id))
+	return id, t.stateRoot.ReplaceFile(releaseIDFileName, []byte(id))
 }
 
 // releaseOwned says that a record of this workspace id is a release build's own.

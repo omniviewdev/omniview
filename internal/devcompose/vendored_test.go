@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -792,7 +793,7 @@ func placements(p Plan) string {
 		}
 	}
 	var importers strings.Builder
-	for _, key := range sortedKeys(byImporter) {
+	for _, key := range slices.Sorted(maps.Keys(byImporter)) {
 		importers.WriteString("  " + key + ":\n    dependencies:\n" + byImporter[key])
 	}
 	return importers.String()

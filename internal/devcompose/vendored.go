@@ -400,7 +400,7 @@ func readTarballManifest(data []byte) (string, string) {
 		return "", "has a package.json that cannot be read"
 	}
 	known := []string{"name", sectionDependencies, sectionOptional, sectionPeers}
-	for _, key := range sortedKeys(fields) {
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		for _, field := range known {
 			if key != field && strings.EqualFold(key, field) {
 				return "", fmt.Sprintf("has a package.json that spells %q in another case (%q): pnpm reads the exact key", field, key)
@@ -425,7 +425,7 @@ func vetDependencies(group string, raw json.RawMessage) string {
 	if raw != nil && json.Unmarshal(raw, &specifiers) != nil {
 		return fmt.Sprintf("has a package.json whose %s cannot be read", group)
 	}
-	for _, dependency := range sortedKeys(specifiers) {
+	for _, dependency := range slices.Sorted(maps.Keys(specifiers)) {
 		if !registrySpec.MatchString(specifiers[dependency]) {
 			return fmt.Sprintf("asks pnpm for its %s %q as %q, which is not a registry version, range, tag or npm: alias; pnpm would resolve it from the importer's directory, "+
 				"outside the rules for the importer's own package.json", group, dependency, specifiers[dependency])
@@ -471,7 +471,7 @@ func vendoredOfLock(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, l
 	doc := docs[len(docs)-1]
 	importers := mapping(doc["importers"])
 	var found []VendoredTarball
-	for _, key := range sortedKeys(importers) {
+	for _, key := range slices.Sorted(maps.Keys(importers)) {
 		dir := filepath.Join(filepath.Dir(lockPath), filepath.FromSlash(key))
 		manifest, selected := s.manifests[dir]
 		if filepath.IsAbs(key) || !within(filepath.Dir(lockPath), dir) || !selected || nearest[dir] != lockPath {
@@ -493,7 +493,7 @@ func vendoredOfImporter(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Pla
 	var found []VendoredTarball
 	for _, section := range dependencySections() {
 		dependencies := mapping(importer[section])
-		for _, name := range sortedKeys(dependencies) {
+		for _, name := range slices.Sorted(maps.Keys(dependencies)) {
 			entry := mapping(dependencies[name])
 			// A lock entry that package.json no longer declares is not vouched for: pnpm would drop it, and the lock's file: records keep being refused.
 			if version, _ := entry["version"].(string); !strings.HasPrefix(version, fileProtocol) || declaredSpecifier(manifest, name) == "" {
@@ -666,7 +666,7 @@ func lockMismatch(doc map[string]any, name, specifier, integrity string) string 
 
 // overrideFor finds the override of an importer's pnpm-workspace.yaml that turns the declared version of a dependency into the tarball.
 func overrideFor(overrides map[string]any, name, declared, specifier string) string {
-	for _, selector := range sortedKeys(overrides) {
+	for _, selector := range slices.Sorted(maps.Keys(overrides)) {
 		text, _ := overrides[selector].(string)
 		if (selector == name || selector == name+"@"+declared) && sameTarball(text, specifier) {
 			return selector
@@ -713,7 +713,7 @@ func usedElsewhere(w devcontract.ResolvedWorkspace, s *sourceSet, owner, name st
 }
 
 func declaredElsewhere(w devcontract.ResolvedWorkspace, s *sourceSet, owner, name string) string {
-	for _, dir := range sortedKeys(s.manifests) {
+	for _, dir := range slices.Sorted(maps.Keys(s.manifests)) {
 		if ownerOf(*s, dir) == owner {
 			continue
 		}
@@ -738,7 +738,7 @@ func lockedElsewhere(w devcontract.ResolvedWorkspace, s *sourceSet, owner, name 
 		if len(docs) == 0 {
 			continue
 		}
-		for _, key := range sortedKeys(mapping(docs[len(docs)-1][lockPackages])) {
+		for _, key := range slices.Sorted(maps.Keys(mapping(docs[len(docs)-1][lockPackages]))) {
 			if lockedName(key) == name {
 				return relative(w.Root, lockPath), nil
 			}
@@ -848,7 +848,7 @@ func checkPlaced(p Plan, doc map[string]any) error {
 		if !resolvesTo(mapping(importers[v.Importer]), record, v.Name) {
 			return refusal("pnpm did not resolve %q for the importer %q to the vendored tarball %q that was checked; the install is not adopted", v.Name, v.Importer, v.Tarball)
 		}
-		for _, key := range sortedKeys(importers) {
+		for _, key := range slices.Sorted(maps.Keys(importers)) {
 			if key != v.Importer && resolvesTo(mapping(importers[key]), record, "") {
 				return refusal("pnpm resolved a dependency of the importer %q to the vendored tarball %q of the importer %q; the install is not adopted", key, v.Tarball, v.Importer)
 			}
@@ -861,7 +861,7 @@ func checkPlaced(p Plan, doc map[string]any) error {
 func resolvesTo(importer map[string]any, record, name string) bool {
 	for _, section := range dependencySections() {
 		dependencies := mapping(importer[section])
-		for _, dependency := range sortedKeys(dependencies) {
+		for _, dependency := range slices.Sorted(maps.Keys(dependencies)) {
 			version, _ := mapping(dependencies[dependency])["version"].(string)
 			if resolved, _, _ := strings.Cut(version, "("); resolved == record && (name == "" || dependency == name) {
 				return true
@@ -892,7 +892,7 @@ func checkResolved(p Plan, doc map[string]any) error {
 		}
 	}
 	packages := mapping(doc[lockPackages])
-	for _, key := range sortedKeys(packages) {
+	for _, key := range slices.Sorted(maps.Keys(packages)) {
 		if _, directory := mapping(mapping(packages[key])["resolution"])["directory"]; directory {
 			return refusal("pnpm installed %q from a directory, which no vendored tarball may ask for; the install is not adopted", key)
 		}
@@ -903,7 +903,7 @@ func checkResolved(p Plan, doc map[string]any) error {
 // snapshotKeys lists the keys of the snapshots of the package at base: its own and its forms with peers.
 func snapshotKeys(snapshots map[string]any, base string) []string {
 	var keys []string
-	for _, key := range sortedKeys(snapshots) {
+	for _, key := range slices.Sorted(maps.Keys(snapshots)) {
 		if isRecordOf(key, base) {
 			keys = append(keys, key)
 		}
@@ -915,7 +915,7 @@ func snapshotKeys(snapshots map[string]any, base string) []string {
 func unplanned(p Plan, snapshot map[string]any) (string, string) {
 	for _, group := range []string{sectionDependencies, sectionOptional} {
 		resolved := mapping(snapshot[group])
-		for _, dependency := range sortedKeys(resolved) {
+		for _, dependency := range slices.Sorted(maps.Keys(resolved)) {
 			if text, isText := resolved[dependency].(string); !isText || !resolvable(p, dependency, text) {
 				return dependency, fmt.Sprint(resolved[dependency])
 			}
