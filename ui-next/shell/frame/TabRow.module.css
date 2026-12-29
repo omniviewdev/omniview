@@ -21,6 +21,20 @@
     color: var(--ov-fg);
   }
 
+  /* Where the desktop shows through the frame it does so through the sidebar too: its island and the heads of its panes have no ground of their own. The page and the panel stay solid. */
+  :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
+    [data-shell-part='window']:has(> .top)
+    nav:is([data-shell-region='sidebar'], :has([data-shell-region='sidebar'])) {
+    background-color: transparent;
+  }
+
+  :global(:is([data-ov-material='translucent'], [data-ov-material='glass']))
+    [data-shell-part='window']:has(> .top)
+    [data-shell-region='sidebar']
+    > :first-child:not([data-ov-current], :hover) {
+    background: transparent;
+  }
+
   /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited. */
   /* stylelint-disable property-disallowed-list */
   .row {
