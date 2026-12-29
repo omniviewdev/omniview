@@ -149,11 +149,17 @@
     min-inline-size: 0;
   }
 
+  /* The commands of a group stand in the column of its rows' controls. */
   .action {
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
-    padding-block-start: var(--ov-spacing-8);
+    padding-block: var(--ov-spacing-8);
+  }
+
+  .action::before {
+    flex: 0 1 var(--ov-settings-label-col);
+    content: '';
   }
 
   .action > [role='alert'] {

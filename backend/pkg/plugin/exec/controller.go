@@ -19,10 +19,12 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -36,6 +38,10 @@ type Controller interface {
 	ServiceStartup(ctx context.Context, options application.ServiceOptions) error
 	ServiceShutdown() error
 	SetReferenceAdmitter(resource.ReferenceAdmitter)
+	// SetWriteGate gives the gate that every session on a connection is asked of. Without one none is opened.
+	SetWriteGate(gate *writegate.Gate)
+	// WriteGate is the gate that was given, or nil.
+	WriteGate() *writegate.Gate
 	GetPluginHandlers(plugin string) map[string]exec.Handler
 	GetHandlers() map[string]map[string]exec.Handler
 	GetHandler(plugin, resource string) *exec.Handler
@@ -129,6 +135,7 @@ type controller struct {
 
 	resourceClient    resource.ConnectionReader
 	referenceAdmitter resource.ReferenceAdmitter
+	gate              *writegate.Gate
 	terminalManager   *terminal.Manager
 	// revealer shows a file in the system's file manager (package reveal); a test replaces it with one that records what it was asked.
 	revealer       *reveal.Revealer
@@ -165,6 +172,11 @@ type execProviderOutput struct {
 func (c *controller) SetReferenceAdmitter(admit resource.ReferenceAdmitter) {
 	c.referenceAdmitter = admit
 }
+
+// SetWriteGate is configured by native composition before startup.
+func (c *controller) SetWriteGate(gate *writegate.Gate) { c.gate = gate }
+
+func (c *controller) WriteGate() *writegate.Gate { return c.gate }
 
 func (c *controller) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	c.ctx = ctx
@@ -591,6 +603,36 @@ func (c *controller) countResourceShells(pluginID, connectionID string) int {
 // SetMovedConnections keeps the word of the resource controller on which connections moved.
 func (c *controller) SetMovedConnections(moved func(pluginID, connectionID string) string) {
 	c.moved = moved
+}
+
+// notMoved refuses a connection that waits for a person because it reaches another system, in the words that say so.
+func (c *controller) notMoved(pluginID, connectionID string) error {
+	if c.moved == nil {
+		return nil
+	}
+	if words := c.moved(pluginID, connectionID); words != "" {
+		return resourcev2.NewError("CONFLICT", words)
+	}
+	return nil
+}
+
+// closesOf counts how often the shells of a connection were closed for a move.
+func (c *controller) closesOf(pluginID, connectionID string) uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.closes[[2]string{pluginID, connectionID}]
+}
+
+// sameSystem refuses a connection that was found to reach another system since closes was read. A person may have answered that move already.
+func (c *controller) sameSystem(pluginID, connectionID string, closes uint64) error {
+	// Asked first: the host notes a move before it closes the sessions of the connection.
+	if err := c.notMoved(pluginID, connectionID); err != nil {
+		return err
+	}
+	if c.closesOf(pluginID, connectionID) != closes {
+		return resourcev2.NewError("CONFLICT", shellMovedWords)
+	}
+	return nil
 }
 
 // SetEnds keeps what an end of the plugin or its connection has to know and to say.

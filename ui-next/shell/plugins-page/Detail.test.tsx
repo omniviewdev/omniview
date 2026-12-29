@@ -187,7 +187,7 @@ describe('each state of a plugin', () => {
       title: 'Alpha is disabled',
       sentence: SENTENCES.disabled,
       tone: 'neutral',
-      look: 'status-info',
+      look: 'quiet',
       primary: ['Enable'],
       secondary: [],
       progress: false,
@@ -271,6 +271,23 @@ describe('each state of a plugin', () => {
     expect(part('lane')).toHaveAttribute('data-pl-silent', 'true');
     fireEvent.click(within(part('slot-primary')!).getByRole('button', { name: 'Open' }));
     expect(pressed).toHaveBeenCalledOnce();
+  });
+
+  it('draws no box while a plugin is switched off and on: the chip and the button say it, and nothing under them moves', async () => {
+    const { h } = await open([inventoryEntry('alpha')]);
+    const enter = async (enabled: boolean, phase: string) => {
+      h.list.current = [inventoryEntry('alpha', { enabled, phase })];
+      await act(async () => {
+        h.events.emit('plugin/inventory_changed', { pluginID: 'alpha' });
+        await settle();
+      });
+      return [part('head-chip')?.textContent, part('lane')?.getAttribute('data-pl-silent')];
+    };
+
+    expect(await enter(true, 'Stopping')).toEqual(['Stopping', 'true']);
+    expect(await enter(false, 'Installed')).toEqual(['Disabled', 'true']);
+    expect(await enter(true, 'Starting')).toEqual(['Starting', 'true']);
+    expect(await enter(true, 'Running')).toEqual(['Running', 'true']);
   });
 
   it('says a quiet lane in two lines, the title and then the sentence, and no glyph', async () => {
@@ -578,14 +595,14 @@ describe('work under way', () => {
   });
 
   it("keeps the lane quiet while the page's own work is under way, whatever notice the host's state would draw: the progress is the one presenter of the work", async () => {
-    const { h } = await open([inventoryEntry('alpha', { enabled: false, phase: 'Installed' })]);
+    const { h } = await open([inventoryEntry('alpha', { phase: 'Stopped' })]);
     const { promise, resolve: finish } = Promise.withResolvers<void>();
-    h.actions.setEnabled.mockImplementation(async () => {
+    h.actions.reload.mockImplementation(async () => {
       await promise;
     });
     expect(part('lane')?.getAttribute('data-pl-quiet')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
     expect(part('lane')?.getAttribute('data-pl-quiet')).toBe('true');
 

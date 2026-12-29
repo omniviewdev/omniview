@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -46,12 +47,16 @@ type nativePlanFixture struct {
 	failure     error
 	context     *sdktypes.PluginContext
 	labels      map[string]string
+	during      func()
 }
 
 func (p *nativePlanFixture) PlanNativeCommand(pc *sdktypes.PluginContext, opts execsdk.SessionOptions) (*execsdk.NativeCommand, error) {
 	p.calls++
 	p.context = pc
 	p.labels = opts.Labels
+	if p.during != nil {
+		p.during()
+	}
 	return p.plan, p.failure
 }
 
@@ -93,6 +98,7 @@ func nativeSessionController(t *testing.T) (*controller, *nativePlanFixture, *na
 	launcher := &nativeLaunchFixture{supported: true}
 	ctrl.clients = map[string]Provider{"installed-plugin": provider}
 	ctrl.nativeLauncher = launcher
+	ctrl.SetWriteGate(writegate.New())
 	ctrl.referenceAdmitter = func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
 		require.Equal(t, "exec.CreateSession", operation, "native and built-in use the same host admission")
 		require.Equal(t, "installed-plugin", plugin)

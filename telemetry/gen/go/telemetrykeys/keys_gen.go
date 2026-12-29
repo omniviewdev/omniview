@@ -1909,6 +1909,8 @@ const (
 	MetricPluginProcessMemoryRssUnit          = "By"
 	MetricPluginQuarantines                   = "omniview.plugin.quarantines"
 	MetricPluginQuarantinesUnit               = "{quarantine}"
+	MetricPluginSessionsUnreferenced          = "omniview.plugin.sessions.unreferenced"
+	MetricPluginSessionsUnreferencedUnit      = "{session}"
 	MetricPluginStreamEvents                  = "omniview.plugin.stream.events"
 	MetricPluginStreamEventsUnit              = "{event}"
 	MetricProcessCPUUtilization               = "omniview.process.cpu.utilization"
@@ -2045,6 +2047,7 @@ var MetricAttributes = map[string][]attribute.Key{
 	MetricPluginProcessCPUTime:            {AttrPlugin},
 	MetricPluginProcessMemoryRss:          {AttrPlugin},
 	MetricPluginQuarantines:               {AttrPlugin},
+	MetricPluginSessionsUnreferenced:      {AttrPluginID},
 	MetricPluginStreamEvents:              {},
 	MetricProcessCPUUtilization:           {AttrProcessType, AttrAppState},
 	MetricProcessCPUTime:                  {},
