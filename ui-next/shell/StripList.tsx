@@ -1,4 +1,4 @@
-import { Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
+import { Avatar, Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
 import {
   useEffect,
   useLayoutEffect,
@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import type { ContextIdentity } from './core/tabs/types';
 import { useTabLabels } from './labels';
 // Its rules are in the strip's stylesheet: a chunk with one of its own cannot be read again by a window that was offline (WebKit never asks again; Chromium takes the list without its style).
 import styles from './tabs/TabStrip.module.css';
@@ -87,6 +88,8 @@ export type StripRow = {
   readonly glyph: ReactNode;
   readonly title: string;
   readonly where: string;
+  /** The connection that `where` names. */
+  readonly whose?: ContextIdentity | undefined;
   readonly words: ReadonlyArray<string | undefined>;
   readonly unsaved: boolean;
 };
@@ -196,7 +199,7 @@ export function StripRows({
       />
       {rows.length === 0 ? <Text tone="muted">{none}</Text> : null}
       <ul className={styles.allList} aria-label={label}>
-        {rows.map(({ id, name, note, glyph, title, where, unsaved }, at) => (
+        {rows.map(({ id, name, note, glyph, title, where, whose, unsaved }, at) => (
           <li key={id} className={styles.allRow}>
             <button
               type="button"
@@ -217,6 +220,11 @@ export function StripRows({
               </span>
               {where === '' ? null : (
                 <span className={styles.allWhere} dir="auto">
+                  {whose === undefined ? null : (
+                    <>
+                      <Avatar identity={whose} size={16} />{' '}
+                    </>
+                  )}
                   <Text variant="caption" tone="muted">
                     {where}
                   </Text>

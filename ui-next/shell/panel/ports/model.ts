@@ -171,6 +171,8 @@ export type PortRow = {
   readonly plugin: string;
   /** The connection's NAME. Never its id: a connection the window has no name for is empty, and the table draws a dash. Empty for a static target. */
   readonly connection: string;
+  /** The plugin's key for the connection: what its tile is drawn by. Never drawn. Empty for a static target. */
+  readonly connectionKey: string;
   readonly kind: 'resource' | 'static';
   readonly resource: string;
   readonly local: number;
@@ -330,6 +332,7 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     session: facts.session ?? 0,
     plugin: forward.plugin,
     connection: forward.kind === 'static' ? '' : textOf(facts.connectionName),
+    connectionKey: forward.connection,
     kind: forward.kind,
     resource: forward.resource,
     local: forward.local,

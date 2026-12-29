@@ -251,18 +251,11 @@ describe('contrast pair coverage', () => {
     }
 
     const avatar = await componentCss('Avatar/Avatar.module.css');
-    const tinted = declarationsOf(avatar, '.root');
-    const solid = declarationsOf(avatar, ".root[data-ov-fill='solid']");
-    const glyph = declarationsOf(avatar, '.root > svg');
+    const box = declarationsOf(avatar, '.box');
     for (const { selector, declarations } of cssRules(avatar)) {
-      if (declarations['--_hue'] === undefined) {
-        continue;
+      if (declarations['--_fill'] !== undefined) {
+        expectRatio(roleOf(box.color), roleOf(box['background-color'], declarations), selector);
       }
-
-      const tint = roleOf(tinted['background-color'], declarations);
-      expectRatio(roleOf(tinted.color), tint, selector);
-      expectRatio(roleOf(glyph.color, declarations), tint, selector);
-      expectRatio(roleOf(solid.color), roleOf(solid['background-color'], declarations), selector);
     }
 
     const meter = await componentCss('Meter/Meter.module.css');

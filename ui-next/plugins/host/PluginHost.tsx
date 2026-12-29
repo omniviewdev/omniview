@@ -14,7 +14,7 @@ import {
   useGraphBinding,
   WriteFileContent,
 } from '@omniviewdev/runtime/api';
-import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, type ResourceReference, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { ActivityBinding } from '../../shell/ActivityIndicator';
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import {
@@ -269,8 +269,10 @@ import {
   createConnectionActions,
   createConnectionsStore,
   createConnectionVerbs,
+  createIdentityEdits,
   createRecents,
   createSignIns,
+  IdentityEditing,
   pickerOf,
   SignInPrompt,
   usesOf,
@@ -853,6 +855,7 @@ function makeConnections(
       notify,
     }),
     signIns: createSignIns(api),
+    ...(api.looks === undefined ? {} : { identity: createIdentityEdits(api.looks) }),
   };
 }
 
@@ -1399,6 +1402,8 @@ function createHost(
   );
   known.current = connections;
   if (connections !== undefined) {
+    // From before the first page is drawn: what a page of a restored tab says at once is weighed against the list, and a rename describes every tab again.
+    names.follow(connections.store);
     nameTabs(
       tabs,
       plugins,
@@ -5895,12 +5900,6 @@ export function PluginHost({
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);
 
-  // The window says its connections by the host's own list while it is on screen: a rename describes every tab again, with no reload.
-  useEffect(
-    () => (host.connections === undefined ? undefined : host.names.follow(host.connections.store)),
-    [host],
-  );
-
   // What the window's stores cached for a connection the same list drops is let go (SC1); the choice saved for it stays.
   useEffect(
     () =>
@@ -6193,6 +6192,10 @@ export function PluginHost({
     () => (activeId === null ? undefined : hostConnections?.actions.pending.of(activeId)),
   );
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
+  const laneKey = namedOnScreen ?? readIn;
+  const isLaneListed =
+    knownConnections?.loaded !== true ||
+    knownConnections.connections.some((row) => row.plugin === route?.plugin && row.key === laneKey);
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
     hostConnections === undefined ||
@@ -6241,8 +6244,22 @@ export function PluginHost({
             onCancel: (key) => {
               void hostConnections.store.cancel(route.plugin, key);
             },
+            onEdit:
+              hostConnections.identity === undefined
+                ? undefined
+                : (key) => {
+                    hostConnections.identity?.open(route.plugin, key);
+                  },
           }),
-    hostName,
+    route === undefined || laneKey === undefined
+      ? undefined
+      : {
+          name: hostName,
+          // One that is not listed is not chosen: nothing stands for it.
+          identity: isLaneListed
+            ? connectionIdentity({ plugin: route.plugin, key: laneKey, name: hostName ?? '' })
+            : undefined,
+        },
     controls,
   );
   // The values of each dimension whose control the lane on screen draws are followed while it is drawn (SC1, S5b): the host says when the plugin's backend lists them otherwise, so a picker that is open, and what a chosen value that is gone says, follow it with no
@@ -7085,6 +7102,12 @@ export function PluginHost({
           {terminals.prompt}
           {host.verbs === undefined ? null : (
             <ConnectionQuestion questions={host.verbs.questions} />
+          )}
+          {host.verbs === undefined || host.connections?.identity === undefined ? null : (
+            <IdentityEditing
+              edits={host.connections.identity}
+              connections={host.connections.store}
+            />
           )}
           {host.connections?.signIns === undefined ? null : (
             <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />

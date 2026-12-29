@@ -176,7 +176,9 @@ export function SessionCard({ id }: { readonly id: SessionId }) {
             }
       }
       connection={
-        connection === undefined ? undefined : { name: connection.name, visual: connection.visual }
+        connection?.visual === undefined
+          ? undefined
+          : { name: connection.name, visual: connection.visual }
       }
       rows={facts}
       note={card.state.reason}

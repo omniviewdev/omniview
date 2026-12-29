@@ -110,7 +110,8 @@
     grid-row: 1;
     align-self: start;
     min-width: 20px;
-    margin-block-start: var(--ov-spacing-4);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- on the middle of the title's line, which grows with the text size */
+    margin-block-start: calc(var(--ov-spacing-4) + (var(--ov-lh-24) - 24px) / 2);
   }
 
   /* With an identity line the tile is the 32 px one and stands beside both lines, centred on the two: no empty space is left under a glyph that sits on the title row alone. */

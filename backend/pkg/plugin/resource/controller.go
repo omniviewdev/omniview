@@ -456,10 +456,9 @@ type controller struct {
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
 	// leaf lock: take it after pluginsMu and a profile lock, never before them, and never call into the controller while holding it.
 	lastKnown *lastKnownMetadata
-	// names is the names a person gave connections, which windows are told in place of the source's (connection_names.go). Its locks are
-	// its own, and none of them is held across a call into the controller.
-	names     *connectionNames
-	redaction connectionRedaction
+	// identities is what the host keeps of who each connection is, its name and its look (connection_identities.go).
+	identities *connectionIdentities
+	redaction  connectionRedaction
 	// syncMu orders the events that carry a plugin's list of connections, whose payload is built as they are emitted
 	// (emitConnectionSync). Take it before connsMu and the names' locks, and never while holding either.
 	syncMu sync.Mutex
@@ -534,9 +533,7 @@ func NewController(
 		countsArm:           nil,
 	}
 	// The names keep their file in the same store as the profiles: the function is read when it is called.
-	c.names = newConnectionNames(logger.Named("ResourceController"), func(pluginID string) (*appstate.ScopedRoot, error) {
-		return c.pluginStoreFn(pluginID)
-	})
+	c.identities = newConnectionIdentities(c, logger.Named("ResourceController"))
 	c.sources = newSourceCoordinator(c)
 	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
@@ -671,8 +668,8 @@ func (c *controller) onPluginStart(pluginID, release string, backend plugintypes
 	if err != nil {
 		return err
 	}
-	// A plugin that starts has its names read before its connections are listed.
-	c.names.start(pluginID)
+	// A plugin that starts has its names and looks read before its connections are listed.
+	c.identities.start(pluginID)
 	c.rereadTargets(pluginID)
 	c.lifecycleMu.Lock()
 	c.Runs().StopPlugin(pluginID)
@@ -888,9 +885,8 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// What is pending for the plugin is written before the stop returns, and after the lifecycle lock is released: a write that
 	// fired later could hold a file under the plugin's store while the manager moves or removes it.
 	defer c.lastKnown.settle(pluginID)
-	// So are the names a person gave the plugin's connections: a change that is running ends before the stop returns, or is called off
-	// before it touches the file if the disk makes the stop give up waiting, and none begins until the plugin starts again.
-	defer c.names.settle(pluginID)
+	// So are the names and the looks of the plugin's connections.
+	defer c.identities.settle(pluginID)
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStop")

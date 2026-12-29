@@ -417,13 +417,11 @@ describe('the rows', () => {
     expect(target?.querySelector('[data-ov-clip]')?.textContent).toBe('Alpha Cloud');
   });
 
-  it("draws the connection's glyph before the target of a row about a connection, and none before that of a row about a plugin: the Source says which plugin", () => {
+  it("draws the connection's tile before the target of a row about a connection, and none before that of a row about a plugin: the Source says which plugin", () => {
     mount([ERROR, WARNING]);
     const [plugin, connection] = rows().map((row) => cellsOf(row)[2]);
-    expect(plugin?.querySelector('[data-ov-glyph]')).toBeNull();
-    expect(connection?.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(
-      'server',
-    );
+    expect(plugin?.querySelector('[data-ov-part="avatar"]')).toBeNull();
+    expect(connection?.querySelector('[data-ov-part="avatar"]')).not.toBeNull();
     expect(connection?.querySelector('[data-ov-clip]')?.textContent).toBe('north');
   });
 

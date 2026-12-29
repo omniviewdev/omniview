@@ -2052,6 +2052,47 @@ describe('next consent window', () => {
     expect(plugin.prompt.getByText(/U\+2068/)).toBeVisible();
   });
 
+  it('draws the tile that the host sent beside every connection that a question names, and none where it sent none', async () => {
+    const tile = { letters: 'OP', tone: 'pink' };
+    const picture = { letters: 'EU', src: 'data:image/png;base64,iVBORw0KGgo=', tone: 'red' };
+    const lettersIn = (row: HTMLElement) =>
+      row.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters');
+    const { prompt } = await show({
+      connectionTile: tile,
+      facts: [
+        { label: 'Its connection', values: [{ text: 'orders', tile }] },
+        { label: 'Whose names', values: [{ text: 'europe', tile: picture }] },
+        { label: 'Data source', values: [{ text: 'metrics' }] },
+      ],
+    } as Partial<ActionConfirmProps['request']>);
+    const own = factOf(prompt, 'Connection');
+    expect(lettersIn(own)).toBe('OP');
+    expect(own.querySelector('[data-ov-part="avatar"]')).toHaveAttribute('data-ov-tone', 'pink');
+    expect(own.textContent, 'the tile says nothing').toBe('Sample connection');
+    expect(lettersIn(factOf(prompt, 'Its connection'))).toBe('OP');
+    expect(factOf(prompt, 'Whose names').querySelector('img')).toHaveAttribute('src', picture.src);
+    expect(factOf(prompt, 'Data source').querySelector('[data-ov-part="avatar"]')).toBeNull();
+    cleanup();
+
+    const plain = await show({});
+    expect(
+      factOf(plain.prompt, 'Connection').querySelector('[data-ov-part="avatar"]'),
+      'nothing is made up here',
+    ).toBeNull();
+  });
+
+  it.each([
+    { letters: 7 },
+    { letters: 'A', src: 'https://elsewhere.example/a.png' },
+    { letters: 'A', src: 'data:image/svg+xml;base64,AAAA' },
+    { letters: 'A', tone: 'gold' },
+    { letters: 'A', extra: true },
+  ])('shows no question with the tile %j', async (connectionTile) => {
+    privateChannel(Response.json({ request: { ...request, connectionTile }, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available');
+  });
+
   it('says who a page is by its display name and the id that the host knows', async () => {
     const { prompt } = await show({ pageOf: 'omniview.kubernetes', pageName: 'Omniview' });
     expect(factOf(prompt, 'Asked by')).toHaveTextContent('Plugin pageOmniview omniview.kubernetes');

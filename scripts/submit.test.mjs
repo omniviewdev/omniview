@@ -1,4 +1,4 @@
-// The submit command and the hook before an agent's push, in throwaway repositories. Run by Repo guard's `scripts/changes` step: it needs Node and Git only.
+// The submit command and the hook before an agent's push, in throwaway repositories. Run by Repo guard's step for changes: it needs Node and Git only.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -407,7 +407,8 @@ test('the hook runs the script of origin/main, never that of the branch', () => 
   git('checkout', '-q', 'main');
   for (const file of ['submit.mjs', 'changes.mjs'])
     write(`scripts/${file}`, readFileSync(new URL(file, import.meta.url), 'utf8'));
-  cpSync(new URL('changes', import.meta.url), path.join(root, 'scripts/changes'), {
+  const commands = 'packages/omniviewdev-vite-plugin/changes';
+  cpSync(new URL(`../${commands}`, import.meta.url), path.join(root, commands), {
     recursive: true,
   });
   commit('chore: the command');

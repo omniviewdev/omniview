@@ -195,6 +195,7 @@ describe('the row the window draws of a forward', () => {
       session: 0,
       plugin: 'acme',
       connection: 'Staging',
+      connectionKey: 'conn-7f3a',
       kind: 'resource',
       resource: 'web-1',
       local: 8081,
@@ -239,9 +240,9 @@ describe('the row the window draws of a forward', () => {
 
   it("never draws the connection's own id for a name: a connection the window has no name for is an empty name, which the table draws as a dash", () => {
     expect(rowOf(forward({ connection: 'conn-7f3a' }), NOTHING).connection).toBe('');
-    expect(JSON.stringify(rowOf(forward({ connection: 'conn-7f3a' }), NOTHING))).not.toContain(
-      'conn-7f3a',
-    );
+    const { connectionKey, ...drawn } = rowOf(forward({ connection: 'conn-7f3a' }), NOTHING);
+    expect(connectionKey).toBe('conn-7f3a');
+    expect(JSON.stringify(drawn)).not.toContain('conn-7f3a');
     expect(
       rowOf(forward({ connection: 'conn-7f3a' }), facts({ connectionName: '  ' })).connection,
     ).toBe('');

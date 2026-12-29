@@ -473,9 +473,11 @@ export type { SignalSubjectRequest } from '../signals/request';
 export type { SignalLabel } from '../signals/frame';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
-// parts, something that is no resource yet, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
+// parts, something that is no resource yet, a resource type, a folder; a connection is named by its identity (`connectionIdentity`). A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
 // the kit's `ResourceGlyph` draws one through the `VisualSourceProvider` the host mounts with `visualSource`. A key that no open view covers
 // (a tab's resource) is kept current by `useWatchedVisual`.
+export { connectionIdentity } from '../visuals/identity';
+export type { NamedConnection } from '../visuals/identity';
 export {
   connectionVisualKey,
   describedVisualKey,

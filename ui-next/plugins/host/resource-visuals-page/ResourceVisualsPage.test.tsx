@@ -1,3 +1,4 @@
+import { PATIENCE_MS } from '../within';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -5,12 +6,7 @@ import { installDialog } from '../../../graph/testing';
 import { heldDrafts } from '../../../shell/core/drafts';
 import type { HostConnection } from '../connections';
 import { ResourceVisualsPage } from './ResourceVisualsPage';
-import {
-  PATIENCE_MS,
-  type VisualEngineClient,
-  type VisualPreviewDraft,
-  type VisualRule,
-} from './rules';
+import { type VisualEngineClient, type VisualPreviewDraft, type VisualRule } from './rules';
 import { CATALOG, documentText, hostWith } from './testing';
 
 // The page over an engine and a host in memory: what a press writes, and what stays of a draft. A press acts on the rule the person saw, wherever it stands now, and on nothing when another window changed or deleted it.
@@ -599,6 +595,24 @@ describe('the Resource Visuals page', () => {
     expect(within(dialog).getAllByRole('listitem', { hidden: true }).at(-1)?.textContent).toBe(
       'Also discards your unsaved changes in 1 rule',
     );
+  });
+
+  it('writes a reset where it shows no rules: the saved ones may be some that the host cannot read', async () => {
+    const host = await open(documentText(0));
+    const commit = vi.spyOn(host.client, 'commit');
+    fireEvent.click(screen.getByRole('button', { name: /^More/u }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Reset visual/u, hidden: true }));
+    const dialog = await screen.findByRole('dialog', { hidden: true });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset', hidden: true }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
+    });
+    expect(commit.mock.calls.map(([, values]) => values)).toEqual([
+      {
+        'resourceVisuals.configuration': documentText(1),
+        'resourceVisuals.overrides': '{"version":1}',
+      },
+    ]);
   });
 
   /** Presses, and waits until the page gives up on the answer. Answers what lets the host take it. */

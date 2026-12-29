@@ -1,8 +1,9 @@
+import { compareVersions } from './range';
 import type { Change, Kind, Maintenance, Platform, Release } from './types';
 
 // How much there is to show, and in which order. The range decides, never the author: a release with nothing to picture is not drawn as one with gaps.
 
-/** What asks for attention first. */
+/** What asks for attention first, after what breaks. */
 const ORDER: readonly Kind[] = [
   'security',
   'new',
@@ -17,6 +18,7 @@ const ORDER: readonly Kind[] = [
 export const inOrder = (changes: readonly Change[]): readonly Change[] =>
   changes.toSorted(
     (a, b) =>
+      Number(b.breaking ?? false) - Number(a.breaking ?? false) ||
       ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) ||
       Number(b.metric !== undefined) - Number(a.metric !== undefined),
   );
@@ -25,6 +27,34 @@ export const countsOf = (changes: readonly Change[]): ReadonlyArray<readonly [Ki
   ORDER.map(
     (kind) => [kind, changes.filter((change) => change.kind === kind).length] as const,
   ).filter(([, count]) => count > 0);
+
+/** What one release tells on its own, for somebody who comes from the one before it: not a fix of something that is new in it, and not what came and went. Its notes in Markdown leave out the same (`news` of markdown.mjs in the Vite plugin). */
+export function newsOf({ version, changes }: Release): readonly Change[] {
+  const here = new Set(changes.map(({ id }) => id));
+  const gone = new Set(changes.map(({ removes }) => removes));
+  const isHere = (id: string | undefined): boolean => id !== undefined && here.has(id);
+  return changes.filter(
+    ({ id, kind, breaking, since, fixes, removes }) =>
+      !gone.has(id) &&
+      (breaking === true ||
+        kind === 'security' ||
+        (!isHere(removes) &&
+          !isHere(fixes) &&
+          !(kind === 'fixed' && since !== undefined && compareVersions(since, version) >= 0))),
+  );
+}
+
+/** The changes of each area, the one with the most of them first. */
+export const byArea = (
+  changes: readonly Change[],
+): ReadonlyArray<readonly [string, readonly Change[]]> => {
+  const areas = new Map<string, Change[]>();
+  for (const change of changes) {
+    areas.set(change.area, [...(areas.get(change.area) ?? []), change]);
+  }
+
+  return [...areas].sort(([, a], [, b]) => b.length - a.length);
+};
 
 /** Whether a change is about a person on this computer: not one for plugin authors, and not one about another system. */
 export const isFor =

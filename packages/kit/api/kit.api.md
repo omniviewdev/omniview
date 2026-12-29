@@ -70,24 +70,25 @@ export type AgeLabel = {
 export function ageTip(date: Date, now: number): string;
 
 // @public
-export function Avatar(input: AvatarProps): JSX.Element;
+export function Avatar(props: AvatarProps): JSX.Element;
 
-// @public
+// @public @deprecated
 export function avatarColorOf(name: string): DataColor;
 
-// Warning: (ae-forgotten-export) The symbol "Look" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "AvatarFace" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "IdentityAvatarProps" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "PersonAvatarProps" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "NamedAvatarProps" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type AvatarProps = Look & {
+export type AvatarProps = IdentityAvatarProps | PersonAvatarProps | (NamedAvatarProps & {
     readonly visual?: string | undefined;
-} & AvatarFace & DataAttributes;
+});
 
-// @public
+// @public @deprecated
 export type AvatarShape = 'circle' | 'square';
 
 // @public
-export type AvatarSize = 16 | 20 | 24 | 28;
+export type AvatarSize = 16 | 20 | 24 | 28 | 40;
 
 // @public
 export type AxisChange = {
@@ -516,6 +517,7 @@ export type CheckboxProps = {
     readonly checked: boolean | 'mixed';
     readonly onCheckedChange: (checked: boolean) => void;
     readonly label?: string | undefined;
+    readonly identity?: IdentityRef | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
@@ -796,7 +798,7 @@ export type CollectionTotal = {
 };
 
 // @public (undocumented)
-export type ColorRole = 'bg-window' | 'bg-island' | 'bg-editor' | 'bg-dialog' | 'bg-inline' | 'bg-popup' | 'bg-feedback' | 'fg' | 'fg-muted' | 'fg-secondary' | 'fg-disabled' | 'fg-editor' | 'fg-over-accent' | 'fg-on-data' | 'icon' | 'icon-disabled' | 'icon-active' | 'border-subtle' | 'border-popup' | 'border-control' | 'border-disabled' | 'border-raised' | 'accent' | 'link' | 'selection-active' | 'selection-inactive' | 'tab-bg' | 'tab-border' | 'tab-inactive-bg' | 'tab-inactive-border' | 'segment-bg' | 'segment-border' | 'segment-focused-bg' | 'hover-row' | 'hover-toolbar' | 'pressed' | 'success-fg' | 'warning-fg' | 'error-fg' | 'info-bg' | 'info-border' | 'warning-bg' | 'warning-border' | 'error-bg' | 'error-border' | 'success-bg' | 'success-border' | 'error-control' | 'error-control-inactive' | 'warning-control' | 'warning-control-inactive' | 'progress-track' | 'syntax-keyword' | 'syntax-string' | 'syntax-number' | 'syntax-comment' | 'syntax-function' | 'syntax-key' | 'syntax-type' | 'syntax-variable' | 'syntax-annotation' | 'syntax-operator' | 'icon-info' | 'icon-success' | 'icon-warning' | 'icon-warning-mark' | 'icon-error' | 'icon-chevron' | 'icon-help' | 'brand-orange' | 'brand-green' | 'brand-blue' | 'brand-purple' | 'brand-pink' | 'brand-red' | 'brand-teal' | 'tint-blue' | 'tint-green' | 'tint-amber' | 'tint-red' | 'tint-purple' | 'tint-cyan' | 'tint-gray' | 'focus-ring' | 'focus-ring-inner' | 'terminal-bg' | 'terminal-fg' | 'terminal-cursor' | 'terminal-cursor-accent' | 'terminal-selection' | 'terminal-selection-inactive' | 'ansi-black' | 'ansi-red' | 'ansi-green' | 'ansi-yellow' | 'ansi-blue' | 'ansi-magenta' | 'ansi-cyan' | 'ansi-white' | 'ansi-bright-black' | 'ansi-bright-red' | 'ansi-bright-green' | 'ansi-bright-yellow' | 'ansi-bright-blue' | 'ansi-bright-magenta' | 'ansi-bright-cyan' | 'ansi-bright-white' | 'status-healthy' | 'status-healthy-tint' | 'status-running' | 'status-running-tint' | 'status-progress' | 'status-progress-tint' | 'status-attention' | 'status-attention-tint' | 'status-error' | 'status-error-tint' | 'status-stopped' | 'status-stopped-tint' | 'status-info' | 'status-info-tint' | 'data-blue' | 'data-green' | 'data-amber' | 'data-red' | 'data-purple' | 'data-cyan' | 'data-gray' | 'chart-grid' | 'chart-axis' | 'graph-canvas' | 'graph-canvas-past' | 'graph-edge' | 'graph-edge-weak' | 'graph-ring' | 'graph-selected' | 'diff-added-bg' | 'diff-removed-bg' | 'diff-added-fg' | 'diff-removed-fg' | 'shadow-color';
+export type ColorRole = 'bg-window' | 'bg-island' | 'bg-editor' | 'bg-dialog' | 'bg-inline' | 'bg-popup' | 'bg-feedback' | 'fg' | 'fg-muted' | 'fg-secondary' | 'fg-disabled' | 'fg-editor' | 'fg-over-accent' | 'fg-on-data' | 'icon' | 'icon-disabled' | 'icon-active' | 'border-subtle' | 'border-popup' | 'border-control' | 'border-disabled' | 'border-raised' | 'accent' | 'link' | 'selection-active' | 'selection-inactive' | 'tab-bg' | 'tab-border' | 'tab-inactive-bg' | 'tab-inactive-border' | 'segment-bg' | 'segment-border' | 'segment-focused-bg' | 'hover-row' | 'hover-toolbar' | 'pressed' | 'success-fg' | 'warning-fg' | 'error-fg' | 'info-bg' | 'info-border' | 'warning-bg' | 'warning-border' | 'error-bg' | 'error-border' | 'success-bg' | 'success-border' | 'error-control' | 'error-control-inactive' | 'warning-control' | 'warning-control-inactive' | 'progress-track' | 'syntax-keyword' | 'syntax-string' | 'syntax-number' | 'syntax-comment' | 'syntax-function' | 'syntax-key' | 'syntax-type' | 'syntax-variable' | 'syntax-annotation' | 'syntax-operator' | 'icon-info' | 'icon-success' | 'icon-warning' | 'icon-warning-mark' | 'icon-error' | 'icon-chevron' | 'icon-help' | 'brand-orange' | 'brand-green' | 'brand-blue' | 'brand-purple' | 'brand-pink' | 'brand-red' | 'brand-teal' | 'tint-blue' | 'tint-green' | 'tint-amber' | 'tint-red' | 'tint-purple' | 'tint-cyan' | 'tint-gray' | 'focus-ring' | 'focus-ring-inner' | 'terminal-bg' | 'terminal-fg' | 'terminal-cursor' | 'terminal-cursor-accent' | 'terminal-selection' | 'terminal-selection-inactive' | 'ansi-black' | 'ansi-red' | 'ansi-green' | 'ansi-yellow' | 'ansi-blue' | 'ansi-magenta' | 'ansi-cyan' | 'ansi-white' | 'ansi-bright-black' | 'ansi-bright-red' | 'ansi-bright-green' | 'ansi-bright-yellow' | 'ansi-bright-blue' | 'ansi-bright-magenta' | 'ansi-bright-cyan' | 'ansi-bright-white' | 'status-healthy' | 'status-healthy-tint' | 'status-running' | 'status-running-tint' | 'status-progress' | 'status-progress-tint' | 'status-attention' | 'status-attention-tint' | 'status-error' | 'status-error-tint' | 'status-stopped' | 'status-stopped-tint' | 'status-info' | 'status-info-tint' | 'data-blue' | 'data-green' | 'data-amber' | 'data-red' | 'data-purple' | 'data-cyan' | 'data-gray' | 'chart-grid' | 'chart-axis' | 'graph-canvas' | 'graph-canvas-past' | 'graph-edge' | 'graph-edge-weak' | 'graph-ring' | 'graph-selected' | 'diff-added-bg' | 'diff-removed-bg' | 'diff-added-fg' | 'diff-removed-fg' | 'identity-ink' | 'identity-blue' | 'identity-purple' | 'identity-teal' | 'identity-pink' | 'identity-neutral' | 'identity-orange' | 'identity-green' | 'identity-red' | 'shadow-color';
 
 // @public
 export function ColumnChooser(input: ColumnChooserProps): JSX.Element;
@@ -870,6 +872,7 @@ export type ConfirmDialogProps = ConfirmBase & ({
 // @public
 export type ConfirmSubject = {
     readonly name: string;
+    readonly identity?: IdentityRef | undefined;
     readonly kind?: string | undefined;
     readonly meta?: string | undefined;
     readonly status?: {
@@ -1547,6 +1550,7 @@ export function FacetLabel(input: FacetLabelProps): JSX.Element;
 export type FacetLabelProps = {
     readonly children: string;
     readonly visual?: FacetVisual | undefined;
+    readonly identity?: IdentityRef | undefined;
 } & DataAttributes;
 
 // @public
@@ -1616,6 +1620,7 @@ export type FieldPathProps = {
 // @public (undocumented)
 export type FieldProps = {
     readonly label: string;
+    readonly identity?: IdentityRef | undefined;
     readonly children: ReactNode;
     readonly required?: boolean | undefined;
     readonly aside?: string | undefined;
@@ -1839,6 +1844,7 @@ export type GlyphPickerProps = {
     readonly tone?: KindTileTone | undefined;
     readonly search?: string | undefined;
     readonly actions?: ReactNode;
+    readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -2820,6 +2826,12 @@ export type IdentityMark = {
     readonly label: string;
 };
 
+// @public
+export type IdentityRef = {
+    readonly visual: string;
+    readonly name: string;
+};
+
 // @public (undocumented)
 export type IdentityScope = (typeof IDENTITY_SCOPES)[number];
 
@@ -3607,6 +3619,8 @@ export type MenuEntry = {
     readonly label: string;
     readonly icon?: IconName | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly identity?: IdentityRef | undefined;
+    readonly connected?: boolean | undefined;
     readonly brand?: string | undefined;
     readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
     readonly shortcut?: string | undefined;
@@ -4151,6 +4165,7 @@ export type PageHeaderCommands = {
 // @public
 export type PageHeaderCrumb = {
     readonly label: string;
+    readonly identity?: IdentityRef | undefined;
     readonly onSelect?: (() => void) | undefined;
 };
 
@@ -4161,6 +4176,7 @@ export type PageHeaderFact = {
     readonly mono?: boolean | undefined;
     readonly icon?: IconName | undefined;
     readonly to?: LinkTarget | undefined;
+    readonly identity?: IdentityRef | undefined;
     readonly copy?: {
         readonly label: string;
         readonly onCopy: () => void;
@@ -4187,6 +4203,7 @@ export type PageHeaderProps = {
         readonly brand?: string | undefined;
         readonly image?: string | undefined;
     } | undefined;
+    readonly identity?: IdentityRef | undefined;
     readonly qualifier?: string | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
@@ -4689,6 +4706,8 @@ export type RailItemProps = {
     readonly label: string;
     readonly icon: IconName;
     readonly visual?: VisualRef | undefined;
+    readonly identity?: IdentityRef | undefined;
+    readonly connected?: boolean | undefined;
     readonly brand?: string | undefined;
     readonly image?: string | undefined;
     readonly status?: PluginIconProps['status'];
@@ -4896,6 +4915,7 @@ export type RichSelectOption = {
     readonly value: string;
     readonly label: string;
     readonly visual?: FacetVisual | undefined;
+    readonly identity?: IdentityRef | undefined;
     readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
 };
@@ -5121,6 +5141,7 @@ export type ScopePickerModel = {
 export type ScopePickerOption = {
     readonly id: string;
     readonly label: string;
+    readonly identity?: IdentityRef | undefined;
     readonly detail?: string | undefined;
     readonly state: ScopePickerState;
     readonly reason?: string | undefined;
@@ -5134,6 +5155,7 @@ export type ScopePickerProps = {
     readonly anchor: HTMLElement;
     readonly id: string;
     readonly onClose: () => void;
+    readonly menu?: string | undefined;
     readonly onFocusLost?: ((anchor: HTMLElement) => void) | undefined;
 };
 
@@ -5256,6 +5278,7 @@ export type SegmentedControlProps<Value extends string = string> = {
     readonly options: ReadonlyArray<SegmentedOption<Value>>;
     readonly value: Value;
     readonly onValueChange: (value: Value) => void;
+    readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 // Warning: (ae-forgotten-export) The symbol "TextOption" needs to be exported by the entry point index.d.ts
@@ -5329,6 +5352,7 @@ export type SettingsRowLayout = 'aligned' | 'stacked';
 // @public (undocumented)
 export type SettingsRowProps = {
     readonly label: string;
+    readonly identity?: IdentityRef | undefined;
     readonly children: ReactNode;
     readonly help?: string | undefined;
     readonly info?: string | undefined;
@@ -5848,7 +5872,8 @@ export type SwatchPickerProps<Color extends DataColor | KindTileTone = DataColor
         readonly label: string;
         readonly onSelect: () => void;
     } | undefined;
-    readonly palette?: 'data' | 'tone' | undefined;
+    readonly palette?: 'data' | 'tone' | 'identity' | undefined;
+    readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -5891,7 +5916,7 @@ export type TabsVariant = 'plain' | 'segmented';
 // @public
 export function TabTooltip(input: TabTooltipProps): JSX.Element;
 
-// @public
+// @public @deprecated
 export type TabTooltipConnection = {
     readonly name: string;
     readonly visual?: string | undefined;
@@ -5911,7 +5936,7 @@ export type TabTooltipProps = {
     readonly glyph?: ReactNode;
     readonly subject?: ReactNode;
     readonly plugin?: TabTooltipPlugin | undefined;
-    readonly connection?: TabTooltipConnection | undefined;
+    readonly connection?: IdentityRef | TabTooltipConnection | undefined;
     readonly rows?: readonly KeyValueRow[] | undefined;
     readonly path?: readonly string[] | undefined;
     readonly status?: readonly TabTooltipStatus[] | undefined;
@@ -6269,6 +6294,8 @@ export type TileVisual = {
     readonly mode?: TileVisualMode | undefined;
     readonly tone?: KindTileTone | undefined;
     readonly identity?: string | undefined;
+    readonly letters?: string | undefined;
+    readonly auto?: boolean | undefined;
 };
 
 // @public
@@ -6545,7 +6572,7 @@ export type ToggleProps = {
 } & DataAttributes;
 
 // @public (undocumented)
-export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-field-width-short' | '--ov-field-width-normal' | '--ov-field-width-wide' | '--ov-indent-step' | '--ov-disclosure-size' | '--ov-indent-gap' | '--ov-row-inset' | '--ov-glyph-size' | '--ov-settings-label-col' | '--ov-settings-control-max' | '--ov-page-pad' | '--ov-duration-short' | '--ov-duration-exit' | '--ov-duration-move' | '--ov-duration-pulse' | '--ov-easing-standard' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-shadow-color' | '--ov-border-rest' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-chrome-cover' | '--ov-surface-content' | '--ov-surface-content-cover' | '--ov-surface-menu' | '--ov-surface-menu-cover' | '--ov-surface-sheet' | '--ov-surface-sheet-cover' | '--ov-surface-sheet-raised' | '--ov-surface-sheet-raised-cover';
+export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-field-width-short' | '--ov-field-width-normal' | '--ov-field-width-wide' | '--ov-indent-step' | '--ov-disclosure-size' | '--ov-indent-gap' | '--ov-row-inset' | '--ov-glyph-size' | '--ov-settings-label-col' | '--ov-settings-control-max' | '--ov-page-pad' | '--ov-duration-short' | '--ov-duration-exit' | '--ov-duration-move' | '--ov-duration-pulse' | '--ov-easing-standard' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-identity-ink' | '--ov-identity-blue' | '--ov-identity-purple' | '--ov-identity-teal' | '--ov-identity-pink' | '--ov-identity-neutral' | '--ov-identity-orange' | '--ov-identity-green' | '--ov-identity-red' | '--ov-shadow-color' | '--ov-border-rest' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-chrome-cover' | '--ov-surface-content' | '--ov-surface-content-cover' | '--ov-surface-menu' | '--ov-surface-menu-cover' | '--ov-surface-sheet' | '--ov-surface-sheet-cover' | '--ov-surface-sheet-raised' | '--ov-surface-sheet-raised-cover';
 
 // @public
 export function tokenVar<Name extends TokenName>(name: Name): `var(${Name})`;
@@ -6661,6 +6688,8 @@ export type TreeNode = {
     readonly children?: readonly TreeNode[];
     readonly expanded?: boolean | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly identity?: IdentityRef | undefined;
+    readonly connected?: boolean | undefined;
     readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
     readonly note?: string | undefined;
     readonly emphasis?: 'strong' | undefined;
@@ -6822,6 +6851,7 @@ export type ValuePickerOption = {
     readonly label: string;
     readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
+    readonly identity?: IdentityRef | undefined;
 };
 
 // @public (undocumented)
@@ -6938,7 +6968,7 @@ export type ZoneToggleProps = {
 // Warnings were encountered during analysis:
 //
 // dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
-// dist/types/src/components/PageHeader/PageHeader.d.ts:173:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PageHeader/PageHeader.d.ts:180:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:55:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:56:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts

@@ -1,4 +1,4 @@
-// A release as scripts/changes/document.mjs compiles it from the change files. A plugin's and a served one have the same shape.
+// A release as packages/omniviewdev-vite-plugin/changes/document.mjs compiles it from the change files. A plugin's and a served one have the same shape.
 
 export type Kind =
   | 'new'
@@ -75,6 +75,8 @@ export type Release = {
   readonly version: string;
   readonly date?: string;
   readonly headline?: string;
+  /** The first paragraph of its notes. */
+  readonly summary?: string;
   /** What a release is for that changes nothing people notice. */
   readonly why?: string;
   /** The release it was made from, where that is not the one before it by number. */

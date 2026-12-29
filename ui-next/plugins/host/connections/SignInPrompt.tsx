@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { ConfirmDialog, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { signInWords, type SignInsStore } from './signIn';
@@ -32,6 +33,9 @@ export function SignInPrompt({
       icon="log-in"
       subject={{
         name: connection === undefined ? prompt.key : labelOf(connection),
+        identity: connectionIdentity(
+          connection ?? { plugin: prompt.plugin, key: prompt.key, name: prompt.key },
+        ),
         kind: 'Connection',
       }}
       message={words.message}

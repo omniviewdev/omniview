@@ -400,6 +400,32 @@ describe('a face a saved tab comes back with', () => {
     expect(JSON.stringify({ ...restored, scope: undefined })).not.toContain(KEY);
   });
 
+  it('has a name that a page alone said of its connection only until the list is read without it, also where the plugin starts again', () => {
+    const said = keyed({
+      scope: Object.freeze({ id: KEY, label: 'north' }),
+      facets: Object.freeze(['north']),
+      path: Object.freeze([
+        Object.freeze({ label: 'Acme' }),
+        Object.freeze({ label: 'north' }),
+        Object.freeze({ label: 'Widgets' }),
+      ]),
+      context: Object.freeze({
+        plugin: Object.freeze({ id: 'acme', name: 'Acme' }),
+        connection: Object.freeze({ id: KEY, name: '' }),
+      }),
+    });
+    const names = new ConnectionNames();
+    expect(restoredFace(said, at(KEY), names)).toEqual(said);
+    expect(names.named('acme', KEY)).toBeUndefined();
+
+    const store = connectionStore([connection('acme', 'north-1', 'north')]);
+    names.follow(store);
+    const restored = restoredFace(said, at(KEY), names);
+    expect(restored.scope).toEqual({ id: KEY, label: '' });
+    expect(JSON.stringify(restored)).not.toContain('north');
+    expect(names.get('acme', KEY)).toBeUndefined();
+  });
+
   it("keeps a name that is the key: a profile is called by its key, and the tab's context says that it is the name", () => {
     for (const key of ['acme-production', 'acme-production-in-eu-west-one']) {
       const names = new ConnectionNames();
@@ -685,9 +711,12 @@ describe('through the tab model, with a key that is not a name', () => {
       ['Widgets'],
       ['Gadgets'],
     ]);
-    expect(
-      state.order.map((id) => w.tabs.selectors.stripItem(state, id)?.context.connection?.name),
-    ).toEqual([NAME, NAME]);
+    expect(state.order.map((id) => state.tabs[id]?.face.scope?.label)).toEqual([NAME, NAME]);
+    // What is kept of the connection itself says only a name that the host gave.
+    expect(state.order.map((id) => state.tabs[id]?.face.context?.connection?.name)).toEqual([
+      '',
+      '',
+    ]);
   });
 
   it('says nothing of the key while its plugin is loading, for a tab that was just opened at it', () => {
@@ -847,6 +876,9 @@ describe("what a plugin's lane and a saved face can hold that is not a name (C1g
     ]);
     expect(pathSaid(['Acme', KEY, 'Widgets'], KEY, undefined)).toEqual(['Acme', 'Widgets']);
     expect(pathSaid(['Acme', KEY], KEY, NAME)).toEqual(['Acme', KEY]);
+    // A page that has no name yet says a word in its place.
+    expect(pathSaid(['Acme', 'Loading…', 'Widgets'], KEY, NAME)).toEqual(['Acme', NAME, 'Widgets']);
+    expect(pathSaid(['Acme', 'Loading…', 'Widgets'], KEY, undefined)).toEqual(['Acme', 'Widgets']);
     expect(pathSaid(['Acme', 'Widgets'], undefined, NAME)).toEqual(['Acme', 'Widgets']);
     const saved = keyed({
       path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: 'Widgets' })]),
@@ -1120,6 +1152,8 @@ describe('the lane the shell draws', () => {
     expect(laneFor(undefined, () => picker)).toBeUndefined();
   });
 
+  const NAMED = { visual: 'conn:acme/north', name: 'North prod' };
+
   it("says the name the host's list gives in the face that says the connection, and in no other face, and makes the picker from it: a lane that was published before a rename says the new name at once", () => {
     const seen: string[] = [];
     const lane = laneFor(
@@ -1128,16 +1162,21 @@ describe('the lane the shell draws', () => {
         seen.push(made.text);
         return picker;
       },
-      'North prod',
+      { name: 'North prod', identity: NAMED },
     );
+    expect(lane?.map((each) => each.identity)).toEqual([undefined, NAMED]);
 
     expect(lane?.map((each) => each.text)).toEqual(['All zones', 'North prod']);
     expect(seen).toEqual(['North prod']);
     expect(
-      laneFor([face('Connection', NAME)], undefined, 'North prod')?.map((each) => each.text),
+      laneFor([face('Connection', NAME)], undefined, { name: 'North prod' })?.map(
+        (each) => each.text,
+      ),
     ).toEqual(['North prod']);
     expect(
-      laneFor([face('Zone', 'All zones')], undefined, 'North prod')?.map((each) => each.text),
+      laneFor([face('Zone', 'All zones')], undefined, { name: 'North prod' })?.map(
+        (each) => each.text,
+      ),
     ).toEqual(['All zones']);
     expect(
       laneFor([face('Cluster', NAME, 'connection')], undefined, undefined)?.map(

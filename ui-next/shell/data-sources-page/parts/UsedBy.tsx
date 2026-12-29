@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   Checkbox,
@@ -366,6 +367,7 @@ export function UsedBy({
               <span className={styles.name}>
                 <Checkbox
                   label={name}
+                  identity={connectionIdentity({ plugin: about.plugin, key: about.key, name })}
                   checked={binding !== undefined}
                   disabledReason={
                     working ?? (routes === undefined ? 'The bindings are not read.' : undefined)

@@ -1,6 +1,7 @@
 import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
+import type { ContextIdentity } from '../tabs/types';
 import {
   arrange,
   awaitsFirst,
@@ -343,6 +344,8 @@ export type SeedInput = {
   readonly pluginIcon?: string | undefined;
   readonly pluginBrand?: string | undefined;
   readonly scope?: { readonly id: string; readonly label: string } | undefined;
+  /** The connection that the scope is. */
+  readonly scopeIdentity?: ContextIdentity | undefined;
   readonly scopeNoun?: string | undefined;
   readonly scopeIcon?: string | undefined;
   /** False: this plugin does not want the palette narrowed to the tab it is on (ch16 S69). */
@@ -372,6 +375,7 @@ export function seedChips(input: SeedInput): readonly Chip[] {
       plugin: input.plugin,
       noun: input.scopeNoun ?? 'scope',
       icon: input.scopeIcon ?? '',
+      ...(input.scopeIdentity === undefined ? {} : { identity: input.scopeIdentity }),
     }),
   ]);
 }

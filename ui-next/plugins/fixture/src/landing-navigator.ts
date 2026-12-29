@@ -61,6 +61,8 @@ function leafOf(connection: ConnectionV1): SidebarNodeV1 {
     id: `connection-${connection.key}`,
     label: connection.name,
     icon: 'server',
+    identity: connection.identity,
+    ...(connection.state === 'connected' ? { connected: true } : {}),
     tone: TONES[connection.role],
     connection: connection.key,
     ...(needsLook(connection) ? { status: { role: connection.role, label: connection.word } } : {}),

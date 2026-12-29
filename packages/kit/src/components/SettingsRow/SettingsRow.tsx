@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { IdentityRef } from '../../shared/identityRef';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Divider } from '../Divider';
 import { Field, type FieldMessage } from '../Field';
@@ -17,6 +18,8 @@ export type SettingsRowLayout = 'aligned' | 'stacked';
 export type SettingsRowProps = {
   /** The visible name of the setting, a real `<label for>` of its control. A noun phrase in sentence case, without a colon. */
   readonly label: string;
+  /** The connection the row is about, which its label names: its tile stands before the label. */
+  readonly identity?: IdentityRef | undefined;
   /** The control: TextInput, NumberInput, Toggle, Select or SecretInput. It takes its id, its description, its invalid state and its lock from the row. */
   readonly children: ReactNode;
   /** A muted sentence that says what the setting is for, under the control. */
@@ -68,6 +71,7 @@ const RESTART: Readonly<Record<'app' | 'plugin', FieldMessage>> = {
  */
 export function SettingsRow({
   label,
+  identity,
   children,
   help,
   info,
@@ -113,6 +117,7 @@ export function SettingsRow({
       <div className={styles.body}>
         <Field
           label={label}
+          identity={identity}
           help={help}
           info={info}
           readOnly={readOnly}

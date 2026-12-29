@@ -49,9 +49,11 @@ describe('how an update is told', () => {
   });
 });
 
-it('puts security first and counts each kind that is there', () => {
+it('puts what breaks first, then security, and counts each kind that is there', () => {
   const changes = [change('a'), change('b', { kind: 'new' }), change('c', { kind: 'security' })];
   expect(inOrder(changes).map(({ id }) => id)).toEqual(['c', 'b', 'a']);
+  const breaking = change('d', { breaking: true });
+  expect(inOrder([...changes, breaking]).map(({ id }) => id)).toEqual(['d', 'c', 'b', 'a']);
   expect(countsOf(changes)).toEqual([
     ['security', 1],
     ['new', 1],

@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import { BrandMark } from '../BrandMark/BrandMark';
-import { isIconName } from '../Icon';
+import { Icon, isIconName } from '../Icon';
 import { KeyValue, type KeyValueRow } from '../KeyValue';
 import type { KindTileTone } from '../KindTile';
-import { ResourceGlyph } from '../ResourceGlyph';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { Text } from '../Text';
 import styles from './TabTooltip.module.css';
@@ -21,13 +22,19 @@ export type TabTooltipPlugin = {
   readonly brand?: string | undefined;
 };
 
-/** The connection a tab is read in: the name a person knows it by, and its key in the window's visual store. */
+/**
+ * The connection a tab is read in: the name a person knows it by, and its key in the window's visual store.
+ * @deprecated Use `IdentityRef`, which `connectionIdentity` of `@omniviewdev/runtime/ui/v2` makes.
+ */
 export type TabTooltipConnection = {
   /** Empty: the connection's row is not drawn (the window knows no name for it, and a key is never drawn). */
   readonly name: string;
-  /** The key of the connection's visual (`conn:…`): the window's store says its picture or glyph and hue. Absent: the generic server glyph. */
+  /** The key of the connection's visual (`conn:…`): the window's store says what it is drawn as. Absent: the generic server glyph. */
   readonly visual?: string | undefined;
 };
+
+const isIdentity = (connection: IdentityRef | TabTooltipConnection): connection is IdentityRef =>
+  connection.visual !== undefined;
 
 /** One state of the tab, drawn as its role's glyph and its word, so a state is never colour alone. */
 export type TabTooltipStatus = {
@@ -44,7 +51,8 @@ export type TabTooltipProps = {
   /** What the tab is about, in a line of its own under the head: a session's resource, as a link or as text. */
   readonly subject?: ReactNode;
   readonly plugin?: TabTooltipPlugin | undefined;
-  readonly connection?: TabTooltipConnection | undefined;
+  /** The connection the tab is read in. With an empty name its row is not drawn (the window knows no name for it, and a key is never drawn). */
+  readonly connection?: IdentityRef | TabTooltipConnection | undefined;
   /** Facts after the connection and before the path, as the list of facts takes them. */
   readonly rows?: readonly KeyValueRow[] | undefined;
   /** Where the tab sits, root first: the page's path, drawn as a breadcrumb in one row. */
@@ -74,12 +82,11 @@ function rowsOf({
       label: 'Connection',
       value: (
         <span className={styles.connection}>
-          <ResourceGlyph
-            visual={connection.visual}
-            fallback="server"
-            size={16}
-            label={connection.name}
-          />
+          {isIdentity(connection) ? (
+            <Avatar identity={connection} size={16} />
+          ) : (
+            <Icon name="server" />
+          )}
           {connection.name}
         </span>
       ),

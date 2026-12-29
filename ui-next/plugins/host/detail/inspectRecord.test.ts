@@ -34,6 +34,21 @@ const holey = (item: unknown): unknown[] => {
 };
 
 describe('the admission of a quick view record', () => {
+  it('takes the identity of a connection as its key and its name, and refuses a record whose identity is neither', () => {
+    const identity = { visual: 'conn:acme/q-1', name: ' North\u202e ', letters: 'ZZ', src: 'x' };
+    expect(admitted({ title: 'North', identity }).identity).toEqual({
+      visual: 'conn:acme/q-1',
+      name: 'North',
+    });
+    expect(admitted({ title: 'North' }).identity).toBeUndefined();
+    expect(refusedFor({ title: 'North', identity: { visual: 'q-1', name: 'North' } })).toBe(
+      'the identity has no key of the visual store',
+    );
+    expect(refusedFor({ title: 'North', identity: { visual: 'conn:acme/q-1', name: '' } })).toBe(
+      'the name of the identity is empty',
+    );
+  });
+
   it("admits a whole record as the plain data the panel takes, with every text through the host's text gate, and the page's functions as functions of its own", () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();

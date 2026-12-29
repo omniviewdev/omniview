@@ -1,3 +1,4 @@
+import { ConnectionLabel } from '../../ConnectionLabel';
 import {
   type IconName,
   Button,
@@ -397,7 +398,13 @@ function Unsure({
         {rows.map((row) => (
           <li key={row.key}>
             <span className={row.member === true ? styles.member : undefined}>
-              {row.connection === undefined ? row.title : `${row.title} (${row.connection})`}
+              {row.title}
+              {row.connection === undefined ? null : (
+                <>
+                  {' '}
+                  <ConnectionName row={row} name={row.connection} />
+                </>
+              )}
             </span>
             <span className={styles.actions}>
               <FirstButton condition={row} />
@@ -473,6 +480,18 @@ const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ]).slice(1),
 ];
 
+/** The connection of a row, by its tile and its name: the tile where the row's subject says which it is. */
+function ConnectionName({ row, name }: { readonly row: Condition; readonly name: string }) {
+  const { subject } = row;
+  return subject === undefined || !('connection' in subject) ? (
+    <span className={styles.clip} data-ov-clip="">
+      {name}
+    </span>
+  ) : (
+    <ConnectionLabel connection={{ plugin: subject.plugin, key: subject.connection, name }} />
+  );
+}
+
 /** The columns while a row says which connection it is of: a column of its own, so that the name is read whole beside a long target. */
 function withConnection(
   columns: ReadonlyArray<DataTableColumn<Condition>>,
@@ -486,9 +505,7 @@ function withConnection(
       row.connection === undefined ? (
         <MissingValue name={NO_CONNECTION} />
       ) : (
-        <span className={styles.clip} data-ov-clip="">
-          {row.connection}
-        </span>
+        <ConnectionName row={row} name={row.connection} />
       ),
   };
   return [

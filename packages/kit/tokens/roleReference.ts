@@ -242,6 +242,16 @@ export const ROLE_REFERENCE = {
   'diff-added-fg': ['Line text for added content.', diff],
   'diff-removed-fg': ['Line text for removed content.', diff],
 
+  'identity-ink': ['Letters or a glyph on an identity tile.', 'Avatar, SwatchPicker'],
+  'identity-blue': ['Fill of a blue identity tile.', 'Avatar, SwatchPicker'],
+  'identity-purple': ['Fill of a purple identity tile.', 'Avatar, SwatchPicker'],
+  'identity-teal': ['Fill of a teal identity tile.', 'Avatar, SwatchPicker'],
+  'identity-pink': ['Fill of a pink identity tile.', 'Avatar, SwatchPicker'],
+  'identity-neutral': ['Fill of a neutral identity tile.', 'Avatar, SwatchPicker'],
+  'identity-orange': ['Fill of an orange identity tile.', 'Avatar, SwatchPicker'],
+  'identity-green': ['Fill of a green identity tile.', 'Avatar, SwatchPicker'],
+  'identity-red': ['Fill of a red identity tile.', 'Avatar, SwatchPicker'],
+
   'shadow-color': [
     'Ink for popup and tooltip shadows. The kit keeps their size and fade fixed.',
     'Menus, dialogs, tooltips, ThemeGallery',

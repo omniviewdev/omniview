@@ -1455,6 +1455,8 @@ type VisualStyle = {
     readonly mode?: VisualMode | undefined;
     readonly tone?: VisualTone | undefined;
     readonly identity?: string | undefined;
+    readonly letters?: string | undefined;
+    readonly auto?: boolean | undefined;
     readonly graph?: GraphHints | undefined;
 };
 
@@ -1606,8 +1608,8 @@ export function wordyLabels(contribution: unknown, options?: Pick<ProseOptions, 
 // dist/ui-v2/visuals/types.d.ts:49:5 - (ae-forgotten-export) The symbol "GraphLens" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:61:5 - (ae-forgotten-export) The symbol "VisualMode" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:62:5 - (ae-forgotten-export) The symbol "VisualTone" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/visuals/types.d.ts:66:5 - (ae-forgotten-export) The symbol "GraphHints" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/visuals/types.d.ts:70:5 - (ae-forgotten-export) The symbol "VisualStyle" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:70:5 - (ae-forgotten-export) The symbol "GraphHints" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:74:5 - (ae-forgotten-export) The symbol "VisualStyle" needs to be exported by the entry point testing.d.ts
 
 // (No @packageDocumentation comment for this package)
 

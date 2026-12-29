@@ -124,7 +124,7 @@ func TestKeepRunningEndsNothingAndAdmitsRunsAgain(t *testing.T) {
 	question := receiveConsentTest(t, window.shown)
 	require.Equal(t, "Quit and stop 1 running activity?", question.Title)
 	require.Equal(t, "Stop and quit", question.Label)
-	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Plugin: pipelineGuardPlugin, Where: ""}}, question.Operations)
+	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Plugin: pipelineGuardPlugin, Where: "", Connection: access.ConnectionRef{Plugin: pipelineGuardPlugin, Connection: "conn-1"}}}, question.Operations)
 	require.False(t, question.Stopping)
 
 	window.answer <- false

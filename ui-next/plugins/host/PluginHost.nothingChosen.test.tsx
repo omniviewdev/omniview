@@ -21,7 +21,7 @@ import { unusedVerbs } from './home/homeTesting';
 import { iconOfPage } from './context/contributions';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './pages/route';
+import { NO_ROUTE, type HostRoute } from './pages/route';
 
 afterEach(cleanup);
 
@@ -30,20 +30,21 @@ const connected = (id: string, name = id): StateRecord => ({
   readiness: 'CONNECTED',
 });
 
-/** A window that starts again with one tab that was saved at `page`, its route naming `connection` or none. */
+/** A window that starts again with one tab that was saved at `page`, its route naming `connection` or none; or from `text`, what a window before it saved. With no `records` the host has not said the plugin's list. */
 async function reopen(
-  records: readonly StateRecord[],
+  records: readonly StateRecord[] | undefined,
   page: string,
   params: Readonly<Record<string, string>>,
   contribution: ContributionV1 = acme(),
   reading: readonly string[] = [],
+  text?: string,
 ) {
   const entries: readonly PluginEntry[] = [
     { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution },
   ];
   let heard = (): void => undefined;
   let listed: readonly StateRecord[] | undefined = records;
-  let read = records as readonly StateRecord[] | undefined;
+  let read = records;
   let atIt = reading;
   const api: ConnectionsApi = {
     ...unusedVerbs,
@@ -62,45 +63,68 @@ async function reopen(
     },
     onSync: () => () => undefined,
   };
-  const saved = JSON.stringify({
-    version: SESSION_VERSION,
-    tabs: {
-      version: 2,
-      active: 't',
-      tabs: [
-        {
-          id: 't',
-          route: { plugin: 'acme', contribution: page, params },
-          key: `acme:${page}:t`,
-          pinned: false,
-          preview: false,
-        },
-      ],
-    },
-    rail: null,
-    panel: { version: 1 },
-  });
+  const saved =
+    text ??
+    JSON.stringify({
+      version: SESSION_VERSION,
+      tabs: {
+        version: 2,
+        active: 't',
+        tabs: [
+          {
+            id: 't',
+            route: { plugin: 'acme', contribution: page, params },
+            key: `acme:${page}:t`,
+            pinned: false,
+            preview: false,
+          },
+        ],
+      },
+      rail: null,
+      panel: { version: 1 },
+    });
+  let kept = saved;
   const session = openSession(
-    { read: async () => saved, write: async () => undefined, keep: async () => undefined },
+    {
+      read: async () => saved,
+      write: async (written) => {
+        kept = written;
+      },
+      keep: async () => undefined,
+    },
     saved,
   );
   const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const panel = createPanelStore();
+  const client = new QueryClient();
+  const windowAt = (link: HostRoute) => (
+    <QueryClientProvider client={client}>
       <PluginHost
         plugins={plugins}
         inventory="ready"
-        link={NO_ROUTE}
+        link={link}
         session={session}
         onRetry={() => undefined}
         onRetryInventory={() => undefined}
-        panel={createPanelStore()}
+        panel={panel}
         connections={api}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender, unmount } = render(windowAt(NO_ROUTE));
   await act(async () => Promise.resolve());
   return {
+    /** Its address becomes a link to `page` in `connection`. */
+    follow: async (connection: string) => {
+      rerender(windowAt({ plugin: 'acme', page, connection, params: {} }));
+      await act(async () => Promise.resolve());
+    },
+    /** The window goes. Answers what it saved. */
+    close: async () => {
+      unmount();
+      await act(async () => Promise.resolve());
+      return kept;
+    },
     /** The host lists `next`, or says nothing of the plugin's connections. */
     list: async (next: readonly StateRecord[] | undefined) => {
       listed = next;
@@ -259,6 +283,33 @@ const plugin = (): ContributionV1 =>
     },
   });
 
+/** What a window with no tab saved. */
+const NO_TABS = JSON.stringify({
+  version: SESSION_VERSION,
+  tabs: { version: 2, active: null, tabs: [] },
+  rail: null,
+  panel: { version: 1 },
+});
+
+/** The plugin with a `page` that says `text` in its lane whatever connection it is read in: "Choose connection" where it has no name, or the name of another. */
+const sayingOn = (page: string, text = 'Choose connection'): ContributionV1 => {
+  const scope = [{ label: 'Connection', role: 'connection', icon: 'server', text }] as const;
+  const contribution = plugin();
+  const list = widgetPage('Widgets', (context) => {
+    const view = answering(WIDGETS)(context);
+    return { ...view, frame: { ...view.frame, scope } };
+  });
+  const region = contribution.pages.region as OverviewPageV1;
+  const overview: OverviewPageV1 = {
+    ...region,
+    usePage: (context) => ({ ...region.usePage(context), scope }),
+  };
+  return {
+    ...contribution,
+    pages: { ...contribution.pages, [page]: page === 'region' ? overview : list },
+  };
+};
+
 describe('a page of a plugin whose connection the host lists no more', () => {
   afterEach(() => {
     calls.length = 0;
@@ -293,12 +344,61 @@ describe('a page of a plugin whose connection the host lists no more', () => {
     },
   );
 
+  it('draws no tile where the connection of the tab is not listed: nothing is chosen', async () => {
+    await reopen([connected('north')], 'board', { connection: 'south' }, plugin());
+    expect(await screen.findByText('Choose a connection')).toBeVisible();
+    const lane = screen.getByRole('button', { name: /^Connection: Choose connection/ });
+    expect(lane.querySelector('[data-ov-part="avatar"]')).toBeNull();
+  });
+
   it('never calls a hook for a saved tab once the list is read', async () => {
     await reopen([connected('north')], 'board', { connection: 'south' }, plugin());
     calls.length = 0;
     expect(await screen.findByText('Choose a connection')).toBeVisible();
     expect(screen.getByText('This connection is not in the list any more.')).toBeVisible();
     expect(calls).toEqual([]);
+  });
+
+  it.each(['widgets', 'region'])(
+    "is not called by a word of the plugin's lane, in the first window that follows a link to it or in the next: %s",
+    async (page) => {
+      const contribution = sayingOn(page);
+      const first = await reopen([connected('north')], page, {}, contribution, [], NO_TABS);
+      await first.follow('south');
+      await gone('This connection');
+      const saved = await first.close();
+
+      const second = await reopen([connected('north')], page, {}, contribution, [], saved);
+      await second.follow('south');
+      await gone('This connection');
+      expect(screen.queryByRole('tab', { name: /Choose connection/ })).toBeNull();
+    },
+  );
+
+  it.each(['Choose connection', 'north'])(
+    'is not called by what the page said of it before the list was read, also not when the list is read anew: %s',
+    async (text) => {
+      const window = await reopen(undefined, 'widgets', {}, sayingOn('widgets', text), [], NO_TABS);
+      await window.follow('south');
+      await window.list([connected('north')]);
+      await gone('This connection');
+      expect(screen.queryByRole('tab', { name: new RegExp(text) })).toBeNull();
+      await window.list(undefined);
+      await window.list([connected('north'), connected('west')]);
+      await gone('This connection');
+    },
+  );
+
+  it('is not called by the name of another that a page said of it, in the window after one that was closed before the list was read', async () => {
+    const contribution = sayingOn('widgets', 'north');
+    const first = await reopen(undefined, 'widgets', {}, contribution, [], NO_TABS);
+    await first.follow('south');
+    expect(screen.getByRole('tab', { name: /north/ })).toBeVisible();
+    const saved = await first.close();
+
+    const second = await reopen([connected('north')], 'widgets', {}, contribution, [], saved);
+    await gone('This connection');
+    expect(await second.close()).not.toContain('"north');
   });
 
   it('comes back by itself with what was typed in it when the connection is listed again', async () => {

@@ -20,7 +20,7 @@ import { themeBootAsset } from './ui-next/themeBootVite';
 import { tracedWailsCall } from './ui-next/telemetry/tracedWailsCall';
 import { editorPreloadDependencies } from './packages/kit/scripts/editorAssets';
 import { consentConfig } from './vite.consent';
-import { releases } from './scripts/changes/vite.mjs';
+import { releases } from './packages/omniviewdev-vite-plugin/changes/vite.mjs';
 
 // if in ESM context
 const __filename = fileURLToPath(import.meta.url);

@@ -34,7 +34,13 @@ export function TabCard({ store, id }: { readonly store: TabsStore; readonly id:
             }
       }
       connection={
-        connection === undefined ? undefined : { name: connection.name, visual: connection.visual }
+        connection === undefined
+          ? undefined
+          : {
+              // Where only the page says the name, the context has none.
+              name: connection.name === '' ? item.scope : connection.name,
+              visual: connection.visual,
+            }
       }
       path={identity.place}
       status={tabStates(item)}

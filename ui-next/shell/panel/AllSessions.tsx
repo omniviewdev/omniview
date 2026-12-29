@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import type { PanelState, ToolId } from '../core/panel';
+import { normaliseIdentity } from '../core/tabs/subject';
 import { StripList, StripRows, type StripRow } from '../StripList';
 import { useTabs } from '../tabs/context';
 import { askBodyFocus } from './bodyFocus';
@@ -46,6 +47,7 @@ function Rows({
     }
 
     const name = sessionName(item);
+    const { connection } = item.context;
     return [
       {
         id,
@@ -53,7 +55,13 @@ function Rows({
         glyph: <SessionLead item={item} />,
         title: item.head + item.tail,
         where: item.scope,
-        words: [name, item.context.connection?.name],
+        whose:
+          connection !== undefined &&
+          connection.name !== '' &&
+          item.scope.startsWith(connection.name)
+            ? normaliseIdentity(connection)
+            : undefined,
+        words: [name, connection?.name],
         unsaved: false,
       },
     ];

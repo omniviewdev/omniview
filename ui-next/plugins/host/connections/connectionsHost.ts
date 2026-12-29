@@ -1,3 +1,5 @@
+import type { KindTileTone } from '@omniviewdev/kit';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type {
   ConnectionOpenOptionsV1,
   ConnectionOpenResultV1,
@@ -60,6 +62,7 @@ function toldOf(connection: HostConnection): ConnectionV1 {
   const waits = connection.loggingIn === true && connection.state !== 'connected';
   const busy = waits && connection.busy === 'connecting' ? undefined : connection.busy;
   const made: ConnectionV1 = Object.freeze({
+    identity: Object.freeze(connectionIdentity(connection)),
     key: connection.key,
     name: connection.name,
     sourceName: connection.sourceName,
@@ -116,7 +119,7 @@ function viewOf(store: ConnectionsStore, plugin: string): () => ConnectionsViewV
 }
 
 function handleOf(
-  { store, actions }: HostConnections,
+  { store, actions, identity }: HostConnections,
   verbs: ConnectionVerbs,
   openCredentials: (() => void) | undefined,
   plugin: string,
@@ -144,6 +147,14 @@ function handleOf(
     disconnect: async (key: string) => verbs.disconnect(plugin, key),
     remove: async (key: string) => verbs.remove(plugin, key),
     rename: async (key: string, name: string) => verbs.rename(plugin, key, name),
+    ...(identity === undefined
+      ? {}
+      : {
+          editIdentity: (key: string) => {
+            identity.open(plugin, key);
+          },
+          offerTone: async (key: string, tone: KindTileTone) => verbs.offerTone(plugin, key, tone),
+        }),
     ...(openCredentials === undefined ? {} : { openCredentials }),
     refresh: async () => verbs.refresh(plugin),
   });

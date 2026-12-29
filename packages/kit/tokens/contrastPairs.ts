@@ -70,6 +70,8 @@ const fillText = pair('fill-text', text);
 const nonText = pair('non-text', mark);
 // A mark that is new to the inventory: advisory, so that a theme that was admitted before the pair existed is told about it and not refused.
 const advisoryMark = pair('non-text', { normal: warning(3), high: warning(4.5) });
+// As advisoryMark, for the ink of an identity tile.
+const advisoryFillText = pair('fill-text', { normal: warning(4.5), high: warning(7) });
 const selectionText = pair('selection', advisoryText);
 const selectionEdge = pair('selection', { normal: warning(1.5), high: error(3) });
 const status = pair('status', mark);
@@ -104,6 +106,7 @@ type StatusInk = Exclude<(typeof COLOR_ROLE_GROUPS.status)[number], `${string}-t
 const statusInks = COLOR_ROLE_GROUPS.status.filter(
   (role): role is StatusInk => !role.endsWith('-tint'),
 );
+const identityFills = COLOR_ROLE_GROUPS.identity.filter((role) => role !== 'identity-ink');
 const dataInks = DATA_COLORS.map((hue): `data-${typeof hue}` => `data-${hue}`);
 
 // Compare neighboring hues in the categorical order, not brand colors or the chart's grid/axis guides.
@@ -159,7 +162,9 @@ const groups = {
   'fill-text': [
     fillText('fg-over-accent', 'accent', overIsland),
     fillText('fg-over-accent', 'error-control', overIsland), // primary danger Button
-    // Solid Avatar initials are on data hues. KindTile and PluginIcon use brand hues as ink, not as text fills.
+    // Avatar
+    ...identityFills.map((fill) => advisoryFillText('identity-ink', fill, overIsland)),
+    // KindTile and PluginIcon use brand hues as ink, not as text fills.
     ...dataInks.map((ink) => fillText('fg-on-data', ink, overIsland)),
     // The solid Meter segment paints over the track; its other tones can carry a label too.
     ...dataInks.map((ink) => fillText('fg-on-data', ink, overTrack)),
@@ -194,6 +199,7 @@ const groups = {
     // The severity scale (`SEVERITY_PRESENTATION`): debug's glyph on a plain surface, and the solid fill of a fatal badge.
     advisoryMark('data-cyan', 'bg-island', overWindow),
     advisoryMark('error-control', 'bg-island', overWindow),
+    ...identityFills.map((fill) => advisoryMark(fill, 'bg-island', overWindow)), // Avatar
   ],
   selection: [
     ...COLOR_ROLE_GROUPS.selection.flatMap((fill) => [

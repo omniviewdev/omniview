@@ -1,0 +1,18 @@
+/* A connection in a cell (./ConnectionLabel.tsx): its tile, never shrunk, and 8 px before the name, which takes what is left of the cell and is cut there. */
+@layer ov.shell {
+  .root {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    vertical-align: bottom;
+  }
+
+  .name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
