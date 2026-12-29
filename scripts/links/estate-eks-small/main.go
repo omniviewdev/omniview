@@ -17,7 +17,7 @@
 // exchanges of the cluster and of the account.
 //
 // The script needs no Docker, no account and no AWS credentials: every AWS client of the plugin is sent to the local port, and the plugin runs
-// in a home directory of its own. The nightly workflow runs -check on the half of the Kubernetes plugin, at the head of its branch.
+// in a home directory of its own. The CI of each plugin runs -check on its own half, with this script and the captures at the head of `main`.
 //
 // -record is how the exchanges were made: it sends what the plugin asks to an emulator that seed.sh filled, keeps the exchanges, replaces the
 // emulator's values with the fixture's (-scrub) and writes them to the fixture. It refuses an endpoint that is not on this machine.
