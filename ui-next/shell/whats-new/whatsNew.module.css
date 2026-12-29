@@ -254,7 +254,7 @@
   }
 
   /* Under the title of its step, beside the box. */
-  .steps .prose {
+  .steps label + .prose {
     margin-inline-start: var(--ov-spacing-4);
     padding-inline-start: var(--ov-spacing-24);
   }
@@ -269,6 +269,46 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     margin: 0;
+  }
+
+  .when {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  /* The dialog before an update. While the notes are read their room is there. */
+  .offer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  /* It takes the focus from the button that asked for it, and is no control. */
+  .list:focus {
+    outline: none;
+  }
+
+  .film {
+    display: grid;
+    grid-auto-columns: 220px;
+    grid-auto-flow: column;
+    gap: var(--ov-spacing-12);
+    margin: 0;
+    padding: 0 0 var(--ov-spacing-8);
+    overflow: auto hidden;
+    list-style: none;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+  }
+
+  .film li {
+    min-inline-size: 0;
+    scroll-snap-align: start;
+  }
+
+  .film .name {
+    margin-block: var(--ov-spacing-8) var(--ov-spacing-2);
   }
 
   /* The highlights. */

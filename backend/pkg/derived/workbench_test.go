@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -454,4 +455,58 @@ func TestAnEntryThatDoesNotDecodeIsToldInWordsForAPerson(t *testing.T) {
 	if len(issues) != 2 {
 		t.Fatalf("issues %+v", issues)
 	}
+}
+
+// What a person gave a type stays while the document that names it cannot be read: it is kept, and can be repaired.
+func TestThePicturesOfTypesStayWhileTheOverridesCannotBeRead(t *testing.T) {
+	picture := func(letter string) string { return strings.Repeat(letter, 64) }
+	typed := func(asset string) string {
+		return `{"version":1,"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + asset + `"}}]}`
+	}
+	ruled := `{"version":2,"revision":1,"rules":[{"id":"user/a","target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + picture("c") + `"}}]}`
+	kept := func(h *harness) string {
+		h.assets.mu.Lock()
+		defer h.assets.mu.Unlock()
+		ids, told := h.assets.retained[visualassets.UserRoot]
+		if !told {
+			return "not told"
+		}
+		letters := make([]byte, 0, len(ids))
+		for _, id := range slices.Sorted(slices.Values(ids)) {
+			letters = append(letters, id[0])
+		}
+		return string(letters)
+	}
+	expect := func(h *harness, document, overrides, want string) {
+		t.Helper()
+		h.engine.ApplySettings(document, overrides, false)
+		if got := kept(h); got != want {
+			t.Fatalf("overrides %q: kept %q, want %q", overrides, got, want)
+		}
+	}
+	for _, broken := range []string{`{"version":1,"types":[{"tar`, `{"version":2}`} {
+		// Damaged while it runs, also under a change of the rules, then repaired, then replaced.
+		h := newHarness(t)
+		expect(h, noRules, typed(picture("a")), "a")
+		expect(h, noRules, broken, "a")
+		expect(h, ruled, broken, "ac")
+		expect(h, noRules, broken+" ", "a")
+		expect(h, noRules, typed(picture("a")), "a")
+		expect(h, noRules, broken, "a")
+		expect(h, noRules, typed(picture("b")), "b")
+		expect(h, noRules, `{"version":1}`, "")
+
+		// Damaged from the start: nobody knows what it names, so the store is not told, and collects nothing.
+		h = newHarness(t)
+		expect(h, noRules, broken, "not told")
+		expect(h, ruled, broken, "not told")
+		expect(h, ruled, typed(picture("a")), "ac")
+		h = newHarness(t)
+		expect(h, noRules, broken, "not told")
+		expect(h, noRules, `{"version":1}`, "")
+	}
+
+	// One entry that is left out is kept too, and what it names is read from it.
+	h := newHarness(t)
+	expect(h, noRules, `{"version":1,"types":[{"target":7,"style":{"asset":"`+picture("d")+`"}},{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"`+picture("e")+`","tone":"no such"}}]}`, "de")
 }

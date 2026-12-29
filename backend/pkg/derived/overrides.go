@@ -29,6 +29,11 @@ type Overrides struct {
 	issues []Issue
 	// unread says why entries did not decode, for the log.
 	unread []error
+	// unreadable: the document says nothing of what the person has, and is kept.
+	unreadable bool
+	// left are the images that type styles name which are left out: those stay in
+	// the document too.
+	left []string
 }
 
 // TypeRule is the person's own default style of the resource types a target
@@ -148,10 +153,12 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 		Packs   []json.RawMessage `json:"packs"`
 	}
 	if err := strictDecode(doc, &members); err != nil {
+		out.unreadable = true
 		out.issues = []Issue{{Rule: -1, ID: "", Message: "Your changes of types and packs cannot be read."}}
 		return out, out.issues
 	}
 	if members.Version != overridesDocVersion {
+		out.unreadable = true
 		out.issues = []Issue{{Rule: -1, ID: "", Message: "Your changes of types and packs are of another version of Omniview."}}
 		return out, out.issues
 	}
@@ -166,6 +173,9 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 		rule, err := out.typeRule(entry)
 		if err != nil {
 			report(i, "", err)
+			if id := namedAsset(entry); id != "" {
+				out.left = append(out.left, id)
+			}
 			continue
 		}
 		out.types = append(out.types, rule)
@@ -180,6 +190,17 @@ func ParseOverrides(doc []byte) (Overrides, []Issue) {
 	}
 	out.issues = issues
 	return out, issues
+}
+
+// namedAsset is the image that a type style names, also one that is no style.
+func namedAsset(entry json.RawMessage) string {
+	var probe struct {
+		Style struct {
+			Asset string `json:"asset"`
+		} `json:"style"`
+	}
+	_ = json.Unmarshal(entry, &probe) // a member of another form leaves the others read
+	return probe.Style.Asset
 }
 
 func (o Overrides) typeRule(entry json.RawMessage) (TypeRule, error) {

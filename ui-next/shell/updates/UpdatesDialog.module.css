@@ -38,6 +38,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--ov-spacing-8);
+    margin-block-start: var(--ov-spacing-8);
   }
 
   .command {
@@ -54,6 +55,26 @@
 
   .news {
     margin-block-start: var(--ov-spacing-12);
+  }
+
+  /* It scrolls in the room that was kept for it. */
+  .news[data-held] {
+    block-size: var(--_room, min(320px, 40dvh));
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+
+  /* The track, and a line under it. */
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-block-size: calc(4px + var(--ov-spacing-8) + var(--ov-lh-16));
+  }
+
+  /* It takes the focus from the button that asked for it, and is no control. */
+  .changes:focus {
+    outline: none;
   }
 
   .changes li + li {

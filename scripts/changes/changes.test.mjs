@@ -296,6 +296,15 @@ test('text has only what the window and GitHub both draw', () => {
   assert.doesNotMatch(told(`${FRONT}\nkeys: ⌘[, Ctrl+\``).join(), /keys/);
 });
 
+test('a picture has a size that every window can fetch', () => {
+  const media = (bytes) =>
+    told(
+      `${FRONT}\nalt: x\nhighlight: 1\nmedia: a.webp 1500x900 ${bytes} sha256:${'a'.repeat(64)}`,
+    );
+  assert.deepEqual(media(300 * 1024), []);
+  assert.match(media(300 * 1024 + 1).join(), /the picture has 301 KB: 300 at most/);
+});
+
 test('since is a version, and a change does not name itself', () => {
   const fixed = FRONT.replace('new', 'fixed');
   assert.deepEqual(told(`${fixed}\nsince: 0.37.0`), []);

@@ -1,3 +1,5 @@
+import { isNativeWindow } from '../../../shell/core/native';
+
 // What each part's loader has brought.
 const here = new WeakMap<() => Promise<unknown>, unknown>();
 
@@ -47,23 +49,42 @@ export function lazyPart<M>(
 }
 
 /**
+ * Reads parts before they are asked for. Only in the app's own window, which serves its files itself: a browser can be offline, and what a failed part imports is never requested again by WebKit, so a read ahead of its need
+ * could lose a part that would have come later.
+ */
+export function readAhead(parts: ReadonlyArray<() => Promise<unknown>>): void {
+  if (isNativeWindow()) {
+    for (const load of parts) {
+      load().catch(() => undefined);
+    }
+  }
+}
+
+/**
  * The loader that `lazy` draws a part's component by. React holds what follows a fallback back for up to 300 ms, so a part that is already here is handed over in the same call, with no fallback before it.
+ * With no `failed` to draw in its place, a part that cannot be loaded is its boundary's.
  */
 export function componentOf<M, C>(
   load: () => Promise<M>,
   member: (module: M) => C,
-  failed: C,
+  failed?: C,
 ): () => Promise<{ default: C }> {
   const of = (module: M) => ({ default: member(module) });
-  const lost = () => ({ default: failed });
+  const lost = (error: unknown) => {
+    if (failed === undefined) {
+      throw error;
+    }
+
+    return { default: failed };
+  };
   // oxlint-disable-next-line typescript/promise-function-async -- an async function would answer in a later turn, which a part that is here is spared
   return () => {
     if (here.has(load)) {
       let component: { default: C };
       try {
         component = of(here.get(load) as M);
-      } catch {
-        component = lost();
+      } catch (error) {
+        component = lost(error);
       }
 
       // React reads a thenable that answers inside `then` without suspending.
