@@ -1,7 +1,7 @@
 ---
 kind: fixed
 area: palette
-title: Search stays in your connection
+title: Search opens pages in your connection
 since: 0.37.0
 ---
 
