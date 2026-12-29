@@ -211,7 +211,7 @@ export type PluginChoice = {
   readonly state: 'ready' | 'unread' | 'failed';
   /** The keys of the connections the window has read for the plugin. */
   readonly keys: readonly string[];
-  /** The key of the connection the plugin was last shown in, in this window. */
+  /** The key of the connection of the plugin that was opened last, in any window. */
   readonly last: string | undefined;
 };
 

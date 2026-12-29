@@ -33,14 +33,14 @@ func TestWhatWasSaidOfTheSystemThatWasSeenIsNotSaidOfAnother(t *testing.T) {
 		"owner": set("owner", "Ann"), "note": set("note", "x"), "environment": set("environment", "production"), "importance": set("criticality", "critical"),
 		"tag": {Do: AddTag, At: at("c"), Value: raw("x")}, "link": {Do: PutLink, At: at("c"), Value: raw(map[string]string{"title": "x", "address": "https://x.example"})},
 	} {
-		result := ask(name, seen, set("colour", "red"), step)
+		result := ask(name, seen, set("favourite", true), step)
 		require.Len(t, result.Conflicts, 1, name)
 		assert.Equal(t, 1, result.Conflicts[0].Step, name)
 		assert.Equal(t, DoubtReplaced, result.Conflicts[0].Doubt, name)
 		assert.Equal(t, r.Snapshot().Revision(), result.Conflicts[0].Revision, name)
 	}
 	assert.Equal(t, before, asRead(t, r.doc()))
-	assert.Empty(t, ask("look", seen, set("colour", "red"), set("icon", "rocket"), set("favourite", true)).Conflicts, "the look is of the place")
+	assert.Empty(t, ask("look", seen, set("favourite", true)).Conflicts, "the look is of the place")
 	again := ask("again", r.Snapshot().Revision(), set("owner", "Ann"))
 	assert.Empty(t, again.Conflicts, "the person knows now")
 }

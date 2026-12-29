@@ -103,12 +103,6 @@ func (f *Field[T]) size() int {
 // field is a field of a card by its name, and nil for a name that is none.
 func (m *Marks) field(name string) value {
 	switch name {
-	case fieldName:
-		return &m.Name
-	case fieldColour:
-		return &m.Colour
-	case fieldIcon:
-		return &m.Icon
 	case fieldOwner:
 		return &m.Owner
 	case fieldNote:
@@ -124,7 +118,7 @@ func (m *Marks) field(name string) value {
 }
 
 func markFields() []string {
-	return []string{fieldName, fieldColour, fieldIcon, fieldOwner, fieldNote, fieldEnvironment, fieldCriticality, fieldFavourite}
+	return []string{fieldOwner, fieldNote, fieldEnvironment, fieldCriticality, fieldFavourite}
 }
 
 // field is a field of a group by its name, and nil for a name that is none.

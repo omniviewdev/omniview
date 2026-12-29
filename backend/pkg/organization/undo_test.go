@@ -20,7 +20,7 @@ func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
 	}{
 		"A colours a new card, B marks it production": {
 			before: []Step{prod},
-			first:  func(r *rig) Step { return r.sets("c", "colour", "red") },
+			first:  func(r *rig) Step { return r.sets("c", "owner", "red") },
 			later:  func(r *rig) Step { return r.sets("c", "environment", "prod") },
 		},
 		"A makes a folder, B puts a connection in": {
@@ -64,8 +64,8 @@ func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
 		},
 		"B clears what A coloured": {
 			before: []Step{prod},
-			first:  func(r *rig) Step { return r.sets("c", "colour", "red") },
-			later:  func(r *rig) Step { return Step{Do: Clear, At: at("c"), Field: "colour", Was: r.was("c", "colour")} },
+			first:  func(r *rig) Step { return r.sets("c", "owner", "red") },
+			later:  func(r *rig) Step { return Step{Do: Clear, At: at("c"), Field: "owner", Was: r.was("c", "owner")} },
 		},
 		"A takes a connection out of a folder, B deletes the folder": {
 			before: []Step{folder, member},
@@ -137,7 +137,7 @@ func TestAnUndoTakesBackEverythingAndCanBeUndone(t *testing.T) {
 	r := fullRig(t)
 	was := asPerson(r)
 	changed := r.must("ann",
-		r.sets("a", "name", "other"), Step{Do: Clear, At: at("a"), Field: "note", Was: r.was("a", "note")},
+		r.sets("a", "owner", "other"), Step{Do: Clear, At: at("a"), Field: "note", Was: r.was("a", "note")},
 		Step{Do: DropTag, At: at("a"), Value: raw("team red")}, Step{Do: AddTag, At: at("a"), Value: raw("blue")},
 		Step{Do: DropLink, At: at("a"), Field: "wiki"}, Step{Do: DropMember, Group: "eu", At: at("b")},
 		Step{Do: DropView, View: "v"}, Step{Do: CreateGroup, Group: "us", Value: raw(map[string]any{"name": "US"})},
@@ -261,7 +261,7 @@ func TestAnUndoIsMadeOnce(t *testing.T) {
 
 func TestAChangeThatIsTooLargeToKeepSaysSo(t *testing.T) {
 	r := newRig(t)
-	small := r.must("ann", r.sets("c", "colour", "red"))
+	small := r.must("ann", r.sets("c", "owner", "red"))
 	steps := func(text string) []Step {
 		out := make([]Step, 300)
 		for i := range out {

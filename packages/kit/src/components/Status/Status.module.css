@@ -25,6 +25,10 @@
     white-space: nowrap;
   }
 
+  .root[data-ov-tone='muted'] {
+    color: var(--ov-fg-muted);
+  }
+
   /* The glyph is centred on the line, which is the word's: in Inter the capitals are centred in their line. */
   .root > svg {
     align-self: center;

@@ -21,6 +21,7 @@ export {
     HostSourceViewReset,
     OpenRequest,
     Opened,
+    OrganizationPayload,
     Phase,
     PlainRecord,
     ProblemRow,

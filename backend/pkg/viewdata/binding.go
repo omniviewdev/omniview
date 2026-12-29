@@ -32,6 +32,8 @@ const (
 	SourceCounts Source = "counts"
 	// SourceProblems is the rows of the list of problems that a search answers.
 	SourceProblems Source = "problems"
+	// SourceOrganization is what a person organized their connections into: a part of what Home shows.
+	SourceOrganization Source = "organization"
 	// SourceTelemetry is a name that the format reserves for the telemetry arm. A binding that uses it is refused as unsupported until the signals phase adds the arm.
 	SourceTelemetry Source = "telemetry"
 )
@@ -47,7 +49,7 @@ const (
 	UpdatesNone Updates = "none"
 )
 
-// Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding], [SchemaBinding], [CountsBinding] and [ProblemsBinding]. It is
+// Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding], [SchemaBinding], [CountsBinding], [ProblemsBinding] and [OrganizationBinding]. It is
 // plain data, copied by value, and never changed after [Decode] returns it. MarshalJSON writes the canonical wire form, including reader choices. Use it directly
 // or use encoding/json/v2: encoding/json.Marshal adds HTML escaping that can take a binding over its byte cap.
 //
@@ -161,6 +163,17 @@ type ProblemsBinding struct {
 	Limit int
 }
 
+// OrganizationBinding is one page of what the host says of the connections as a person organized them. Only a window of the host reads it.
+type OrganizationBinding struct {
+	// Read names what is read: [ReadHome] is the one read of this version.
+	Read string
+	// Page is counted from zero. The answer says how many there are.
+	Page int
+}
+
+// ReadHome is what the first page of the app shows.
+const ReadHome = "home"
+
 // ActionTarget is what a read action runs on. It carries the members of an action request's target and no other, so the scope of the action says which are present:
 // an instance action has a route and a reference, a type action a route and a type target, a connection action only a route, and a plugin action nothing.
 type ActionTarget struct {
@@ -207,6 +220,9 @@ func (CountsBinding) Source() Source { return SourceCounts }
 
 // Source reports [SourceProblems].
 func (ProblemsBinding) Source() Source { return SourceProblems }
+
+// Source reports [SourceOrganization].
+func (OrganizationBinding) Source() Source { return SourceOrganization }
 
 // The wire forms. A field that a reader chooses for itself is a pointer, so that the key leaves it out and the value writes it.
 
@@ -275,6 +291,17 @@ type problemsWire struct {
 
 func (b ProblemsBinding) wire() problemsWire {
 	return problemsWire{Binding: BindingVersion, Source: SourceProblems, Plugin: b.Plugin, Filter: b.Filter, Limit: b.Limit}
+}
+
+type organizationWire struct {
+	Binding string `json:"binding"`
+	Source  Source `json:"source"`
+	Read    string `json:"read"`
+	Page    int    `json:"page,omitzero"`
+}
+
+func (b OrganizationBinding) wire() organizationWire {
+	return organizationWire{Binding: BindingVersion, Source: SourceOrganization, Read: b.Read, Page: b.Page}
 }
 
 func (b ResourcesBinding) wire() resourcesWire {
@@ -359,6 +386,9 @@ func (b CountsBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) 
 // MarshalJSON writes the canonical wire form, refusing a value that the decoder would refuse.
 func (b ProblemsBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
 
+// MarshalJSON writes the canonical wire form of the binding.
+func (b OrganizationBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
 func marshalBinding(b Binding) ([]byte, error) {
 	_, data, err := b.checked()
 	return data, err
@@ -423,6 +453,13 @@ func (b ProblemsBinding) checked() (Binding, []byte, error) {
 		return nil, nil, err
 	}
 	b.Limit = cmp.Or(b.Limit, DefaultProblemRows)
+	return checkedWire(b, b.wire())
+}
+
+func (b OrganizationBinding) checked() (Binding, []byte, error) {
+	if err := b.validate(); err != nil {
+		return nil, nil, err
+	}
 	return checkedWire(b, b.wire())
 }
 

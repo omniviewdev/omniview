@@ -93,6 +93,8 @@ const (
 	OwnerGraph DataOwner = "graph"
 	// OwnerProblems is the list of problems.
 	OwnerProblems DataOwner = "problems"
+	// OwnerOrganization is what the host keeps of the connections as a person organized them.
+	OwnerOrganization DataOwner = "organization"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page

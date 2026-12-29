@@ -60,6 +60,8 @@ type Service struct {
 	// PluginsSettled is called once the plugin system has loaded or failed every enabled plugin, the plugins_ready startup
 	// phase (plans/06 section 2.3). It is not called when the plugin system itself fails to initialize. Nil does nothing.
 	PluginsSettled func()
+	// PluginsTried is called after both, also when the plugin system failed: no plugin is still to be started. Nil does nothing.
+	PluginsTried func()
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -104,6 +106,9 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		if b.PluginsSettled != nil {
 			b.PluginsSettled()
 		}
+	}
+	if b.PluginsTried != nil {
+		b.PluginsTried()
 	}
 	b.PluginManager.Run(pluginCtx)
 	b.Log.Infow(ctx, "host services started", "durationMs", time.Since(startedAt).Milliseconds())

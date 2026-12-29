@@ -4,23 +4,20 @@ import type { LeftOpen } from '../../../shell/activity/leftopen/model';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
-import {
-  editIdentityItem,
-  type ConnectionsState,
-  type HostConnections,
-  type RecentConnection,
-} from '../connections';
+import { editIdentityItem, type ConnectionsState, type HostConnections } from '../connections';
 import type { PluginSource } from '../context/contributions';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
-import { homeConnectionsOf, homeEntriesOf } from './homeModel';
+import { homeEntriesOf, homeModelOf, rowKeeper } from './homeModel';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
+import type { OrganizationState } from '../organization/types';
 import type { HostProblems } from '../problems/store';
+import { useReadAgain } from './readAgain';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from '../hostPages';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they
-// cannot differ. It reads what the window knows (the plugins, the connections, the ones used last), shapes it for the page (`homeModel.ts`), and decides what a choice means; `Home` draws what it is given. A window with no connection
+// cannot differ. It reads what the window knows (the plugins and the connections), joins it with what the host says of them (`homeModel.ts`), and decides what a choice means; `Home` draws what it is given. A window with no connection
 // API (`connections` absent) lists none and says nothing of them.
 
 /** What a window with no connection API reads: nothing, ever. */
@@ -30,10 +27,13 @@ const NO_CONNECTIONS = {
   getSnapshot: (): ConnectionsState => NONE,
 };
 
-const NO_USES: readonly RecentConnection[] = [];
-const NO_RECENTS = {
+/** What is drawn while the host is asked. */
+const NO_MODEL = homeModelOf([], NONE);
+
+const NOT_SAID: OrganizationState = { phase: 'unread' };
+const NO_ORGANIZATION = {
   subscribe: (): (() => void) => () => undefined,
-  getSnapshot: (): readonly RecentConnection[] => NO_USES,
+  getSnapshot: (): OrganizationState => NOT_SAID,
 };
 
 /** What Home asks of the window's problems, to show what resolved. */
@@ -89,13 +89,31 @@ export function HomeContent({
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const source = connections?.store ?? NO_CONNECTIONS;
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const lately = connections?.recents ?? NO_RECENTS;
-  const used = useSyncExternalStore(lately.subscribe, lately.getSnapshot);
+  const organization = connections?.organization;
+  const { subscribe, getSnapshot } = organization ?? NO_ORGANIZATION;
+  const organized = useSyncExternalStore(subscribe, getSnapshot);
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
+  const [keep] = useState(rowKeeper);
   const model = useMemo(
-    () => homeConnectionsOf(entries, state.connections, used),
-    [entries, state.connections, used],
+    () =>
+      homeModelOf(entries, state, organized.home, keep, undefined, organized.phase !== 'unread'),
+    [entries, state, organized, keep],
   );
+  // The host answers from its memory, before any plugin runs: what it knows is drawn as soon as it is told, and the page is not drawn twice for it.
+  const asked = organization !== undefined && organized.phase === 'asked';
+  // The host lists what the window does not hold: the window reads again, at once for each thing that the host says, and then as for an app that does not answer.
+  const changed = connections?.store.changed;
+  const missed = state.loaded && !state.failed && model.missed;
+  useEffect(() => {
+    if (missed) {
+      void changed?.();
+    }
+  }, [missed, organized.home, changed]);
+  useReadAgain(
+    missed || state.failed || state.connections.some((one) => one.unanswered === true),
+    changed,
+  );
+  const reading = asked || (!state.loaded && model.groups.length === 0);
   const host = problems?.host;
   const some = useSyncExternalStore(
     host?.subscribe ?? unsubscribed,
@@ -160,12 +178,47 @@ export function HomeContent({
   const retry = useCallback((): void => {
     void connections?.store.refresh();
   }, [connections]);
+  const confirm = useCallback(
+    (noted: number): void => {
+      // One that the host refuses leaves the question where it is.
+      organization?.confirm(noted).catch(() => undefined);
+    },
+    [organization],
+  );
   const tell = useCallback((text: string): void => {
     setSaid((before) => ({ serial: (before?.serial ?? 0) + 1, text }));
   }, []);
 
   const editIdentity = connections?.identity?.open;
   const itemsOf = (row: HomeConnectionRow): readonly MenuItem[] => {
+    const copy: MenuItem = {
+      kind: 'action',
+      id: 'copy-name',
+      label: 'Copy name',
+      onSelect: () => {
+        void copyToClipboard(row.given ?? row.name).then((copied) => {
+          tell(copied ? `Copied ${row.given ?? row.name}` : COPY_FAILED);
+        });
+      },
+    };
+    const remove = row.removable === true ? connections?.removeFromHome : undefined;
+    if (row.closed === true) {
+      return remove === undefined
+        ? [copy]
+        : [
+            copy,
+            { kind: 'separator', id: 'remove-separator' },
+            {
+              kind: 'action',
+              id: 'remove',
+              label: 'Remove from Home',
+              onSelect: () => {
+                remove(row.plugin, row.key, row.name);
+              },
+            },
+          ];
+    }
+
     const refused = row.busy === true ? STILL_CONNECTING : false;
     return [
       {
@@ -195,16 +248,7 @@ export function HomeContent({
             }),
           ]),
       { kind: 'separator', id: 'copy-separator' },
-      {
-        kind: 'action',
-        id: 'copy-name',
-        label: 'Copy name',
-        onSelect: () => {
-          void copyToClipboard(row.given ?? row.name).then((copied) => {
-            tell(copied ? `Copied ${row.given ?? row.name}` : COPY_FAILED);
-          });
-        },
-      },
+      copy,
     ];
   };
 
@@ -224,10 +268,14 @@ export function HomeContent({
   return (
     <Home
       entries={offered}
-      recent={model.recent}
-      groups={model.groups}
-      connections={state.loaded ? (state.failed ? 'failed' : 'ready') : 'loading'}
-      reading={state.reading !== undefined}
+      model={asked ? NO_MODEL : model}
+      connections={reading ? 'loading' : state.failed ? 'failed' : 'ready'}
+      unread={organization !== undefined && organized.phase === 'unread'}
+      onConfirm={confirm}
+      onReadAgain={organization?.retry}
+      reading={state.reading
+        ?.map((id) => entries.find((entry) => entry.id === id)?.name ?? id)
+        .join(', ')}
       empty={empty}
       menu={menu}
       announcement={said}

@@ -1,9 +1,12 @@
-import { Text } from '@omniviewdev/kit';
+import { Text, type TextProps } from '@omniviewdev/kit';
 import { PLACE_RULE, splitTitle } from './core/title';
 import styles from './CutName.module.css';
 
 /** The name of a place, cut in its middle where it does not fit (`splitTitle`): two names are often the same but for their end, so the end stays and the beginning gives way with an ellipsis. */
-export function CutName({ text }: { readonly text: string }) {
+export function CutName({
+  text,
+  ...drawn
+}: { readonly text: string } & Pick<TextProps, 'variant' | 'tone'>) {
   const [head, tail] = splitTitle(text, PLACE_RULE);
   return (
     <span className={styles.name} data-shell-part="cutName">
@@ -12,12 +15,12 @@ export function CutName({ text }: { readonly text: string }) {
         data-cut={tail === '' || head.length < 4 ? undefined : ''}
         data-shell-part="cutHead"
       >
-        <Text>{head}</Text>
+        <Text {...drawn}>{head}</Text>
       </span>
       {tail === '' ? null : (
         <span className={styles.tail} data-shell-part="cutTail">
           <span>
-            <Text>{tail}</Text>
+            <Text {...drawn}>{tail}</Text>
           </span>
         </span>
       )}

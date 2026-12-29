@@ -35,7 +35,7 @@ A tab keeps its id through a navigation, a reload, and a close and reopen, and a
 - the action host's foreground (`plugins/host/actions/host.ts`, `readForeground`): the tab, visit and place, and `connection.verified`, the key the leases are taken for. The leases, `document.hidden`, `attached` and the events link stay the action host's. A hidden document admits no action of the page; what the page published is still its evidence for the record, because macOS also hides the document of a window that is only covered.
 - the search's ranking (`observedRankingContext` in `plugins/host/PluginHost.tsx`): the entry, `connection.readIn` while `connection.connected`, `connection.verified` for an extension view, and the one dimension of `PageFacts.scope`. The same object while the facts are.
 - the window's scope controls and the values they follow (`PluginHost.tsx`): `connection.readIn`, none for an extension view.
-- the window's own reads of the route of the page on screen (`PluginHost.tsx`): the connection the plugin was last used in (`recents.touch`), the name the lane says for the connection, and the key the lane's connection picker names, all `connection.named`. Read in the render that the change of the tab on screen already causes: no subscription and no commit is added.
+- the window's own reads of the route of the page on screen (`PluginHost.tsx`): the connection the plugin was last used in (`organization.opened`), the name the lane says for the connection, and the key the lane's connection picker names, all `connection.named`. Read in the render that the change of the tab on screen already causes: no subscription and no commit is added.
 
 ### A connection that is gone
 
@@ -58,7 +58,7 @@ These places work a connection out from the helpers (`connectionOf`, `sidebarSco
   - `resolveConnection` in the warm-up's reach (`reachable`, `resolve`) for the route a click would open; the list, detail, overview and custom contributions, and `HostPage`'s links, for the route they are drawn for.
 - `plugins/host/palette/palette.ts`: the route a page opens from (the page on screen, or the one of its plugin's tab that was used last) and the name of a route's connection.
 - `plugins/host/detail/detailScope.ts` (a detail route's own), `plugins/host/pages/sidebarMount.ts` and `plugins/host/context/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel/panel.ts` (the routes of the panel's sessions).
-- `plugins/host/connections/actions.ts`, `connections/reach.ts` and `connections/recents.ts`: they read the routes of the tabs, not the page on screen.
+- `plugins/host/connections/actions.ts` and `connections/reach.ts`: they read the routes of the tabs, not the page on screen.
 
 `plugins/host/connections/connectionName.test.ts` lists every file that reads the route's connection parameter.
 

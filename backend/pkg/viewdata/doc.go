@@ -15,6 +15,7 @@
 //	read        plugin, action, target, params
 //	schema      plugin, connection, type, path
 //	problems    plugin, filter, limit
+//	organization read, page
 //	telemetry   reserved
 //
 // The members are:
@@ -33,6 +34,11 @@
 // The members of problems are: filter, a search of the list of problems in its own grammar, empty for every problem of it, those snoozed and suppressed among them; limit, the most rows, 50 by default and at most 500; and
 // plugin, which the page or document of a plugin has and nothing else: its rows are those about that plugin. The telemetry source is a name that the format reserves. A
 // binding that uses it is refused as UNSUPPORTED until the signals phase (S4) adds the telemetry arm.
+//
+// The members of organization are: read, home, which is what the first page of the app shows; and page, counted from zero, because a window is told a small answer sooner than a large
+// one. Each answer says how many pages there are and the version of what they are pages of, and a reader puts pages of one version together. Only a window of the host reads it: the UI of
+// a plugin, an agent and an automation are refused.
+//
 // An answer is read again when the list changes and not because time passed: a since or until of a filter is worked out then.
 //
 // # Decoding
