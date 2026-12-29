@@ -116,7 +116,7 @@ export function StackBar({
       aria-busy={pending ? 'true' : undefined}
     >
       <Meter label={label} max={max ?? total} parts={segments} size={size} />
-      {legend === undefined ? null : pending ? (
+      {legend === undefined ? null : pending || (legend === 'line' && parts.length === 0) ? (
         <div className={styles.room} data-ov-part="room" />
       ) : (
         <Legend

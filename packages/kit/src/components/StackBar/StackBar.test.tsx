@@ -157,6 +157,13 @@ describe('a StackBar whose height is known', () => {
     expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('line');
   });
 
+  it("keeps the key's line where there are no parts, and only there", () => {
+    const { container, rerender } = render(<StackBar label="Changes" legend="line" parts={[]} />);
+    expect(container.querySelector('[data-ov-part="room"]')).not.toBeNull();
+    rerender(<StackBar label="Changes" legend="row" parts={[]} />);
+    expect(container.querySelector('[data-ov-part="room"]')).toBeNull();
+  });
+
   it('hands the choice of a part to its key', () => {
     const pressed: string[] = [];
     render(

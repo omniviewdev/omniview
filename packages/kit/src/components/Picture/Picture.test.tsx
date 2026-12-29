@@ -55,7 +55,7 @@ describe('Picture', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe(src);
   });
 
-  it('is a button beside the picture, never around what stands on it, and none when there is nothing to enlarge', () => {
+  it('is a button beside the picture, never around what stands on it, and out of reach when there is nothing to enlarge', () => {
     let opened = 0;
     const open = () => {
       opened += 1;
@@ -71,9 +71,49 @@ describe('Picture', () => {
     expect(enlarge?.contains(mark ?? null)).toBe(false);
     enlarge?.click();
     expect(opened).toBe(1);
+    // Whoever had the focus on it, or comes back to it, still has it.
+    enlarge?.focus();
     rerender(<Picture src="nowhere" alt="A page" width={10} height={10} onOpen={open} />);
-    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.getAllByRole('button')).toEqual([enlarge]);
+    expect(document.activeElement).toBe(enlarge);
+    expect([enlarge?.tabIndex, enlarge?.getAttribute('aria-disabled')]).toEqual([-1, 'true']);
+    enlarge?.click();
+    expect(opened).toBe(1);
   });
+
+  it('draws another picture as another element, and tries one again that failed before', () => {
+    const at = (src: string) => <Picture src={src} alt="A page" width={10} height={10} />;
+    const { container, rerender } = render(at('/a.png'));
+    const first = container.querySelector('img');
+    rerender(at('/b.png'));
+    expect(container.querySelector('img')).not.toBe(first);
+    fireEvent.error(container.querySelector('img') ?? document.body);
+    expect(container.querySelector('img')).toBeNull();
+    rerender(at('/a.png'));
+    rerender(at('/b.png'));
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/b.png');
+  });
+
+  it('says nothing for a picture without words, also where it is missing', () => {
+    const { container, rerender } = render(
+      <Picture src={PNG} alt="" width={10} height={10} onOpen={() => undefined} />,
+    );
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Enlarge');
+    rerender(<Picture src="https://elsewhere" alt="" width={10} height={10} />);
+    const missing = container.querySelector('[data-ov-part="missing"]');
+    expect(missing?.hasAttribute('role')).toBe(false);
+    expect(missing?.hasAttribute('data-ov-tip')).toBe(false);
+    rerender(<Picture src="https://elsewhere" alt="A long story" width={10} height={10} />);
+    expect(missing?.getAttribute('data-ov-tip')).toBe('A long story');
+  });
+
+  it.each(['https://x/data:image/png;base64,a', ' data:image/png', '//x/a.png', 'javascript:0'])(
+    'does not load %s',
+    (src) => {
+      const { container } = render(<Picture src={src} alt="A page" width={10} height={10} />);
+      expect(container.querySelector('img')).toBeNull();
+    },
+  );
 
   it('passes data attributes through but owns the part name and the styling', () => {
     const Loose = Picture as unknown as (props: Record<string, unknown>) => ReactElement;
@@ -135,5 +175,16 @@ describe('the Picture stylesheet', () => {
     expect(
       cssRules(css).find((rule) => rule.selector.includes('.image,'))?.declarations,
     ).toMatchObject({ position: 'absolute', inset: '0' });
+  });
+
+  it('shows the picture whole, or its top left corner; it cannot be squeezed and its words start at the first', () => {
+    expect(declarationsOf(css, '.image')['object-fit']).toBe('contain');
+    expect(declarationsOf(css, ".root[data-ov-crop='wide'] > .image")).toMatchObject({
+      'object-fit': 'cover',
+      'object-position': 'top left',
+    });
+    expect(declarationsOf(css, '.root').overflow).toBe('clip');
+    expect(declarationsOf(css, '.missing')['justify-content']).toBe('safe center');
+    expect(declarationsOf(css, '.open:focus-visible').outline).toContain('2px solid');
   });
 });

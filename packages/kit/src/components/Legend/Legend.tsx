@@ -63,6 +63,10 @@ export function Legend({ items, label, layout = 'row', onSelect, selected, ...re
     >
       {items.map((item, index) => {
         const id = item.id ?? item.label;
+        // By its name, so that the focus stays on it when one before it leaves; two of one name stand in their order.
+        const same = items.slice(0, index).filter((other) => (other.id ?? other.label) === id);
+        // The words that may be cut, whole: anywhere on the item, and where the keyboard is.
+        const whole = layout === 'line' ? tip(item.label) : {};
         const cells = (
           <>
             <span
@@ -72,11 +76,7 @@ export function Legend({ items, label, layout = 'row', onSelect, selected, ...re
               data-ov-mark={item.mark ?? 'square'}
               data-ov-tone={item.tone ?? 'neutral'}
             />
-            <span
-              {...dataAttributes(layout === 'line' ? tip(item.label) : {})}
-              className={styles.label}
-              data-ov-part="label"
-            >
+            <span className={styles.label} data-ov-part="label">
               {item.label}
             </span>
             {item.value === undefined || item.value === '' ? null : (
@@ -88,7 +88,8 @@ export function Legend({ items, label, layout = 'row', onSelect, selected, ...re
         );
         return (
           <li
-            key={index}
+            {...dataAttributes(onSelect === undefined ? whole : {})}
+            key={`${same.length}:${id}`}
             className={styles.item}
             data-ov-part="legend-item"
             data-ov-dimmed={chosen !== null && chosen !== id ? 'true' : undefined}
@@ -97,6 +98,7 @@ export function Legend({ items, label, layout = 'row', onSelect, selected, ...re
               cells
             ) : (
               <button
+                {...dataAttributes(whole)}
                 type="button"
                 tabIndex={0}
                 className={styles.toggle}

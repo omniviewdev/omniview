@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Icon } from '../Icon';
 import { isLocalSource } from '../KindTile/KindTile';
+import { tip } from '../TooltipHost';
 import styles from './Picture.module.css';
 
 export type PictureProps = {
@@ -39,10 +40,14 @@ export function Picture({
   children,
   ...rest
 }: PictureProps) {
-  // The source that failed, and not whether one did: another one is tried.
-  const [failed, setFailed] = useState<string | undefined>(undefined);
+  // A source that failed is tried again when it comes back after another.
+  const [tried, setTried] = useState({ src, failed: false });
+  if (tried.src !== src) {
+    setTried({ src, failed: false });
+  }
+
   const allowed = isLocalSource(src) || PREPARED.test(src);
-  const missing = !allowed || failed === src;
+  const missing = !allowed || (tried.src === src && tried.failed);
   return (
     <div
       {...dataAttributes(rest)}
@@ -53,12 +58,20 @@ export function Picture({
       style={{ '--_width': width, '--_height': height }}
     >
       {missing ? (
-        <span className={styles.missing} role="img" aria-label={alt} data-ov-part="missing">
+        <span
+          {...dataAttributes(tip(alt === '' ? undefined : alt))}
+          className={styles.missing}
+          role={alt === '' ? undefined : 'img'}
+          aria-label={alt === '' ? undefined : alt}
+          data-ov-part="missing"
+        >
           <Icon name="eye-off" />
           <span aria-hidden="true">{alt}</span>
         </span>
       ) : (
         <img
+          // A new element, so that the picture before is never seen under the words of this one.
+          key={src}
           className={styles.image}
           src={src}
           alt={alt}
@@ -67,17 +80,19 @@ export function Picture({
           decoding="async"
           draggable={false}
           onError={() => {
-            setFailed(src);
+            setTried({ src, failed: true });
           }}
         />
       )}
-      {onOpen === undefined || missing ? null : (
+      {onOpen === undefined ? null : (
+        // It stays when the picture fails, out of reach: the focus may be on it, or come back to it from what it opened.
         <button
           type="button"
-          tabIndex={0}
+          tabIndex={missing ? -1 : 0}
           className={styles.open}
-          aria-label={`Enlarge: ${alt}`}
-          onClick={onOpen}
+          aria-label={alt === '' ? 'Enlarge' : `Enlarge: ${alt}`}
+          aria-disabled={missing ? true : undefined}
+          onClick={missing ? undefined : onOpen}
           data-ov-part="open"
         />
       )}

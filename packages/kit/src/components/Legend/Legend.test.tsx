@@ -69,12 +69,27 @@ describe('Legend content', () => {
     expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('column');
   });
 
-  it('on one line, tips the words that may be cut; the figure is never among them', () => {
-    render(<Legend layout="line" items={[{ label: 'Known issues', value: 2 }]} />);
+  it('on one line, tips the words that may be cut on the whole item, where the keyboard finds them too', () => {
+    const key = [{ label: 'Known issues', value: 2 }];
+    const { rerender } = render(<Legend layout="line" items={key} />);
     expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('line');
-    expect(items()[0]?.querySelector('[data-ov-part="label"]')?.getAttribute('data-ov-tip')).toBe(
-      'Known issues',
-    );
+    expect(items()[0]?.getAttribute('data-ov-tip')).toBe('Known issues');
+    rerender(<Legend layout="line" items={key} onSelect={() => undefined} />);
+    expect(screen.getByRole('button').getAttribute('data-ov-tip')).toBe('Known issues');
+    expect(items()[0]?.hasAttribute('data-ov-tip')).toBe(false);
+    rerender(<Legend items={key} />);
+    expect(items()[0]?.hasAttribute('data-ov-tip')).toBe(false);
+  });
+
+  it('keeps the focus on its item when one before it leaves, also with two of one name', () => {
+    const key = ['New', 'Fixed', 'Fixed', 'Removed'].map((label) => ({ label }));
+    const { rerender } = render(<Legend items={key} onSelect={() => undefined} />);
+    const last = screen.getByRole('button', { name: 'Removed' });
+    last.focus();
+    rerender(<Legend items={key.slice(1)} onSelect={() => undefined} />);
+    expect(document.activeElement).toBe(last);
+    expect(last.textContent).toBe('Removed');
+    expect(screen.getAllByRole('button')).toHaveLength(3);
   });
 
   it('is not interactive without onSelect; with it each item is a toggle that reports its id, or its label', () => {
