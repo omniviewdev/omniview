@@ -9,7 +9,22 @@ afterEach(cleanup);
 
 const scope: readonly ShellLaneFace[] = [
   { icon: 'box', label: 'Cluster', text: 'prod-eu', role: 'connection' },
-  { icon: 'package', label: 'Namespace', text: 'web' },
+  {
+    icon: 'package',
+    label: 'Namespace',
+    text: 'web',
+    dimension: 'namespace',
+    picker: {
+      title: 'Namespaces',
+      placeholder: 'Search',
+      empty: 'None',
+      icon: 'package',
+      options: [],
+      current: undefined,
+      onChoose: () => undefined,
+    },
+  },
+  { icon: 'package', label: 'Fixed', text: 'pinned' },
 ];
 
 const List = ({ title }: { readonly title: string }) => (
@@ -31,7 +46,7 @@ function mount() {
   const draw = (page: 'list' | 'bare') => (
     <MenuHost>
       <div data-testid="row">
-        <RowScope seat={seat} label="scope" faces={scope.slice(1)} />
+        <RowScope seat={seat} label="scope" faces={scope.slice(1, 2)} />
       </div>
       <div data-testid="pages">
         <LinedPages seat={seat} label="scope" scope={scope}>
@@ -60,6 +75,7 @@ describe('what a page is read in', () => {
     expect(within(line).getByText('web')).toBeVisible();
     expect(screen.getAllByText('web')).toHaveLength(1);
     expect(screen.queryByText('prod-eu')).toBeNull();
+    expect(screen.queryByText('pinned')).toBeNull();
   });
 
   it('stands in the row of the tabs for a page that has no line, and goes back with the page', () => {

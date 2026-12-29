@@ -35,7 +35,7 @@ export function createScopeSeat(): ScopeSeat {
   };
 }
 
-/** The connection of the page on screen, whose face is the one with a choice that is no dimension's, and what else the page is read in. */
+/** The connection of the page on screen, whose face is the one with a choice that is no dimension's, and what else the person can choose that the page is read in: what the page's own address holds is a fact of what it shows, which the page says. */
 export function partsOf(scope: readonly ShellLaneFace[] | undefined): {
   readonly connection: ShellLaneFace | undefined;
   readonly others: readonly ShellLaneFace[];
@@ -44,7 +44,10 @@ export function partsOf(scope: readonly ShellLaneFace[] | undefined): {
     (face) =>
       face.role === 'connection' || (face.picker !== undefined && face.dimension === undefined),
   );
-  return { connection, others: scope?.filter((face) => face !== connection) ?? [] };
+  return {
+    connection,
+    others: scope?.filter((face) => face !== connection && face.picker !== undefined) ?? [],
+  };
 }
 
 type PageScopeProps = {

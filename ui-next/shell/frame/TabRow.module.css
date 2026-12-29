@@ -11,6 +11,11 @@
     grid-template-rows: 72px minmax(0, 1fr) 5px auto 32px;
   }
 
+  /* A page that is a line stands right under its tab: the line has its own air. */
+  [data-shell-part='window']:has(> .top) [data-page-slot]:has([data-ov-part='page-line']) {
+    padding-block-start: var(--ov-spacing-2);
+  }
+
   /* The Wails runtime reads --wails-draggable to find what moves the window, and it is inherited. */
   /* stylelint-disable property-disallowed-list */
   .row {
