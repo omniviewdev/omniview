@@ -17,7 +17,7 @@ async function mount(host: FakeHost) {
   updates.attach({ main: true });
   updates.request();
   render(<UpdatesDialog updates={updates} onReview={onReview} />);
-  await screen.findByText(/Omniview 1\.0\.0|1\.0\.0 →/);
+  await screen.findAllByText(/^(?:Omniview )?1\.0\.0/);
   return { updates, user: userEvent.setup() };
 }
 
@@ -51,6 +51,7 @@ describe('the Software update dialog', () => {
       }),
     );
     const { user } = await mount(host);
+    await screen.findByText('<b>change 0</b>');
     const list = screen.getByRole('region', { name: 'What’s new' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(12);
     expect(within(list).getByText('<b>change 0</b>')).toBeInTheDocument();
@@ -147,7 +148,7 @@ describe('the Software update dialog', () => {
     const host = fakeHost(available({ state: 'error', error: 'The download was cut off.' }));
     const { user } = await mount(host);
     expect(screen.getByRole('alert')).toHaveTextContent('The download was cut off.');
-    expect(screen.getByText('1.0.0 → 1.1.0')).toBeInTheDocument();
+    expect(screen.getByText('1.1.0')).toBeInTheDocument();
     await user.click(button('Try again'));
     expect(host.client.download).toHaveBeenCalledOnce();
     expect(host.client.check).not.toHaveBeenCalled();
@@ -267,7 +268,7 @@ describe('the Software update dialog', () => {
     const { user } = await mount(host);
     await user.click(button('Restart to update'));
     expect(await screen.findByText('A shell in north')).toBeInTheDocument();
-    expect(screen.queryByText('1.0.0 → 1.1.0')).toBeNull();
+    expect(screen.queryByText('1.1.0')).toBeNull();
     expect(host.client.restart).not.toHaveBeenCalled();
     await user.click(button('Restart anyway'));
     expect(host.client.restart).toHaveBeenCalledExactlyOnceWith(true);

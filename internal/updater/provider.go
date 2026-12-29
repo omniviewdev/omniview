@@ -27,6 +27,10 @@ import (
 var feedBaseURL = "https://updates.omniview.dev" //nolint:gochecknoglobals // -ldflags -X can set only package variables.
 
 const maxEnvelope = 1 << 20
+
+// product is what a signed payload says it is for.
+const product = "omniview"
+
 const defaultDownloadTimeout = 2 * time.Hour
 
 // ErrNoRelease reports a channel without a feed. Its wrapped form is a complete
@@ -231,44 +235,15 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 		return nil, err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxEnvelope+1))
+	payload, err := p.open(resp.Body)
 	if err != nil {
 		return nil, err
-	}
-	if len(data) > maxEnvelope {
-		return nil, fmt.Errorf("update envelope too large")
-	}
-	var env envelope
-	if err = json.Unmarshal(data, &env); err != nil || env.Schema != "omniview-update-envelope/v1" {
-		return nil, fmt.Errorf("invalid update envelope")
-	}
-	payload, err := base64.StdEncoding.Strict().DecodeString(env.Payload)
-	if err != nil {
-		return nil, fmt.Errorf("invalid update payload: %w", err)
-	}
-	verified := false
-	for _, key := range p.keys {
-		hash := sha256.Sum256(key)
-		id := hex.EncodeToString(hash[:8])
-		for _, sig := range env.Signatures {
-			if sig.KeyID != id || sig.Algorithm != "ed25519" {
-				continue
-			}
-			decoded, err := base64.StdEncoding.Strict().DecodeString(sig.Signature)
-			if err == nil && ed25519.Verify(key, payload, decoded) {
-				verified = true
-				break
-			}
-		}
-	}
-	if !verified {
-		return nil, fmt.Errorf("no trusted update signature")
 	}
 	var m manifest
 	if err = json.Unmarshal(payload, &m); err != nil {
 		return nil, fmt.Errorf("invalid update manifest: %w", err)
 	}
-	if m.Schema != "omniview-update-manifest/v1" || m.Product != "omniview" || m.Channel != target || !releasechannel.ValidVersion(target, m.Version) {
+	if m.Schema != "omniview-update-manifest/v1" || m.Product != product || m.Channel != target || !releasechannel.ValidVersion(target, m.Version) {
 		return nil, fmt.Errorf("invalid update manifest identity or version")
 	}
 	if err = checkpoint(ctx, p.root, target, m.Version, false); err != nil {
@@ -327,6 +302,44 @@ func (p *Provider) Check(ctx context.Context, req wails.CheckRequest) (*wails.Re
 		return nil, err
 	}
 	return &wails.Release{Version: m.Version, Channel: m.Channel, Provider: "", Name: "Omniview " + m.Version, Notes: m.Notes, PublishedAt: m.IssuedAt, Artifact: wails.Artifact{Filename: filename, Filetype: "", Size: selected.Size, Platform: req.Platform, Arch: arch}, Verification: &wails.Verification{DigestAlgo: "sha256", Digest: digest, SignatureAlgo: "", Signature: nil}, Metadata: map[string]any{ReleaseDetailsKey: p.details(&m, target, req.Platform, arch)}}, nil
+}
+
+// open reads a signed envelope and returns its payload, once a trusted key vouches for it. What the payload is for is the caller's to check.
+func (p *Provider) open(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, maxEnvelope+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxEnvelope {
+		return nil, errors.New("update envelope too large")
+	}
+	var env envelope
+	if err = json.Unmarshal(data, &env); err != nil || env.Schema != "omniview-update-envelope/v1" {
+		return nil, errors.New("invalid update envelope")
+	}
+	payload, err := base64.StdEncoding.Strict().DecodeString(env.Payload)
+	if err != nil {
+		return nil, fmt.Errorf("invalid update payload: %w", err)
+	}
+	verified := false
+	for _, key := range p.keys {
+		hash := sha256.Sum256(key)
+		id := hex.EncodeToString(hash[:8])
+		for _, sig := range env.Signatures {
+			if sig.KeyID != id || sig.Algorithm != "ed25519" {
+				continue
+			}
+			decoded, invalid := base64.StdEncoding.Strict().DecodeString(sig.Signature)
+			if invalid == nil && ed25519.Verify(key, payload, decoded) {
+				verified = true
+				break
+			}
+		}
+	}
+	if !verified {
+		return nil, errors.New("no trusted update signature")
+	}
+	return payload, nil
 }
 
 func (p *Provider) details(m *manifest, target, platform, arch string) ReleaseDetails {

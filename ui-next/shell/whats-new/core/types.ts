@@ -82,4 +82,6 @@ export type Release = {
   readonly maintenance?: Maintenance;
   readonly areas: Readonly<Record<string, { readonly label: string; readonly icon: string }>>;
   readonly changes: readonly Change[];
+  /** Some of what was written of it could not be read here. */
+  readonly partial?: true;
 };

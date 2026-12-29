@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 
 const PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 
@@ -38,6 +38,26 @@ export function signEnvelope(manifestBytes, seedsHex) {
       signatures,
     }),
   );
+}
+
+/** What an envelope holds, if one of these keys signed it. */
+export function openEnvelope(raw, seedsHex) {
+  const { payload, signatures = [] } = JSON.parse(raw);
+  const bytes = Buffer.from(payload, 'base64');
+  const signed = seedsHex.some((seed) => {
+    const key = createPublicKey(
+      createPrivateKey({
+        key: Buffer.concat([PKCS8_PREFIX, Buffer.from(seed, 'hex')]),
+        format: 'der',
+        type: 'pkcs8',
+      }),
+    );
+    return signatures.some(({ signature }) =>
+      verify(null, bytes, key, Buffer.from(String(signature), 'base64')),
+    );
+  });
+  if (!signed) throw new Error('none of these keys signed the envelope');
+  return bytes;
 }
 
 export function parseBuildOverrides(raw, channel) {

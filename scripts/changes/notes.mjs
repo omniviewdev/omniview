@@ -57,6 +57,8 @@ const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 // The line names a picture by its bytes and never holds one: "time.webp 1500x941 78514 sha256:8b8d…"
 export const MEDIA = /^([\w-]+\.webp) (\d+)x(\d+) (\d+) sha256:([0-9a-f]{64})$/;
+// The apps take none above 512 KB, and fetch each when it is first shown.
+const PICTURE = 300 * 1024;
 const COMMIT_SUBJECT = /^[a-z]+(?:\([^)]*\))?!?:\s/;
 // A title is a heading: two lines in a list of highlights. The text has no length: it says what a person needs.
 const TITLE = 60;
@@ -212,6 +214,11 @@ export function lint(entry, areas, pages) {
   if (entry.kind === 'fixed' && !entry.since && !entry.fixes)
     out.push(
       'fixed needs since: the first release that had the fault. If no release had it, it is no news: it belongs to the change that brought it',
+    );
+  const [, , , , bytes] = MEDIA.exec(entry.media) ?? [];
+  if (Number(bytes) > PICTURE)
+    out.push(
+      `the picture has ${Math.ceil(bytes / 1024)} KB: ${PICTURE / 1024} at most, and 150 for one that does not move`,
     );
   if (MEDIA.test(entry.media) && !entry.alt) out.push('media needs alt: what the picture shows');
   for (const pin of entry.callouts ?? [])
