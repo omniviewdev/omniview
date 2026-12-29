@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -510,7 +512,7 @@ func discoverSources(w devcontract.ResolvedWorkspace, roots []Root, previous *Pl
 	if err := selectRoots(w, roots, previous, selected, excludedRepos, rootMap); err != nil {
 		return sources, err
 	}
-	manifestPaths, configPaths, err := discoverPackageFiles(sortedKeys(selected))
+	manifestPaths, configPaths, err := discoverPackageFiles(slices.Sorted(maps.Keys(selected)))
 	if err != nil {
 		return sources, err
 	}
@@ -529,7 +531,7 @@ func discoverSources(w devcontract.ResolvedWorkspace, roots []Root, previous *Pl
 	if _, err = readInput(w, &sources, w.ManifestPath); err != nil {
 		return sources, err
 	}
-	for _, dir := range sortedKeys(usedDirs) {
+	for _, dir := range slices.Sorted(maps.Keys(usedDirs)) {
 		if err = sources.loadPolicyFiles(w, dir, rootMap); err != nil {
 			return sources, err
 		}
@@ -541,7 +543,7 @@ func discoverSources(w devcontract.ResolvedWorkspace, roots []Root, previous *Pl
 			delete(sources.hashes, relative(w.Root, filepath.Join(dir, workspaceFile)))
 		}
 	}
-	for _, path := range sortedKeys(rootMap) {
+	for _, path := range slices.Sorted(maps.Keys(rootMap)) {
 		sources.roots = append(sources.roots, rootMap[path])
 	}
 	return sources, nil
@@ -729,15 +731,6 @@ func (s *sourceSet) ownsLock(dir string, rootMap map[string]Root) bool {
 	return explicit
 }
 func relative(root, path string) string { r, _ := filepath.Rel(root, path); return filepath.ToSlash(r) }
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 func New(w devcontract.ResolvedWorkspace, roots []Root, targets map[string]string) (Plan, error) {
 	sources, err := discover(w, roots)
 	if err != nil {

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/internal/telemetry/crashcapture"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 )
 
@@ -70,7 +70,7 @@ func (c *collector) crashes() (*Item, error) {
 			continue
 		}
 		total += info.Size()
-		if cpErr := copyWithTime(filepath.Join(src, e.Name()), filepath.Join(tmp, e.Name()), info.ModTime()); cpErr != nil {
+		if cpErr := crashcapture.CopyKeepingTime(filepath.Join(src, e.Name()), filepath.Join(tmp, e.Name()), info.ModTime()); cpErr != nil {
 			return it, cpErr
 		}
 	}
@@ -96,26 +96,6 @@ func (c *collector) crashes() (*Item, error) {
 		it.Note = "no crash reports in the window"
 	}
 	return it, err
-}
-
-func copyWithTime(from, to string, mtime time.Time) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err = io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err = out.Close(); err != nil {
-		return err
-	}
-	return os.Chtimes(to, mtime, mtime)
 }
 
 // sent includes the ledger of what was uploaded, when the app keeps one: every file in

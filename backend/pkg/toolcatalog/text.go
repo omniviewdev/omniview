@@ -3,9 +3,9 @@ package toolcatalog
 import (
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/internal/textcut"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -50,18 +50,7 @@ func keywordList(words []string) []string {
 
 // oneLine is cleaned text as one line with one space between each two words, at most [descriptionBytes] of it.
 func oneLine(cleaned string) string {
-	return strings.TrimSpace(cutBytes(strings.Join(strings.Fields(cleaned), " "), descriptionBytes))
-}
-
-// cutBytes is the first n bytes of text, fewer when n is inside a character.
-func cutBytes(text string, n int) string {
-	if len(text) <= n {
-		return text
-	}
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
-	}
-	return text[:n]
+	return strings.TrimSpace(textcut.Bytes(strings.Join(strings.Fields(cleaned), " "), descriptionBytes))
 }
 
 // cutRunes is s cut to at most n runes.

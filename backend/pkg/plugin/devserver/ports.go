@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -208,7 +207,7 @@ func (pa *PortAllocator) SavePIDs() error {
 	if err != nil {
 		return err
 	}
-	return pa.writeOwnershipFile(b)
+	return pa.stateRoot.ReplaceFile(devserverPIDFileName, b)
 }
 
 func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger logging.Logger) {
@@ -247,7 +246,7 @@ func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger loggi
 		delete(data, key)
 	}
 	if b, err = json.Marshal(data); err == nil {
-		if err = pa.writeOwnershipFile(b); err != nil {
+		if err = pa.stateRoot.ReplaceFile(devserverPIDFileName, b); err != nil {
 			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "persist retained Vite ownership records", err)
 		}
 	}
@@ -260,21 +259,4 @@ func isPortFree(port int) bool {
 	}
 	_ = listener.Close()
 	return true
-}
-
-func (pa *PortAllocator) writeOwnershipFile(data []byte) error {
-	name := devserverPIDFileName + "." + uuid.NewString() + ".tmp"
-	file, err := pa.stateRoot.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = pa.stateRoot.Remove(name) }()
-	if _, err = file.Write(data); err == nil {
-		err = file.Sync()
-	}
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return err
-	}
-	return pa.stateRoot.Rename(name, devserverPIDFileName)
 }

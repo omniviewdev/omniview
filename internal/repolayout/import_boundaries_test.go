@@ -19,6 +19,7 @@ const (
 	sdkImport      = "github.com/omniviewdev/plugin-sdk/pkg/"
 	wailsImport    = "github.com/wailsapp/wails/v3/pkg/application"
 	mcprelayImport = hostImport + "internal/mcprelay"
+	textcutImport  = hostImport + "internal/textcut"
 )
 
 // importBoundary is a rule about what the Go files of one directory may import. It reads direct imports, not the transitive graph.
@@ -151,7 +152,7 @@ func importBoundaries() []importBoundary {
 				sdkImport + "signals/plugin",
 				pkgImport + "access",
 				pkgImport + "invocation",
-				pkgImport + "telemetryutil",
+				pkgImport + "telemetryutil", textcutImport,
 				"go.opentelemetry.io/otel",
 				"go.opentelemetry.io/otel/attribute",
 				"go.opentelemetry.io/otel/trace",
@@ -203,7 +204,7 @@ func importBoundaries() []importBoundary {
 		{
 			dir: "backend/pkg/toolcatalog",
 			allowed: []string{
-				sdkImport, pkgImport + "agentout", pkgImport + "textfold", pkgImport + "querylex",
+				sdkImport, pkgImport + "agentout", pkgImport + "textfold", pkgImport + "querylex", textcutImport,
 			},
 			mustRefuse: []string{pkgImport + "actions", pkgImport + "plugin/resource", hostImport + "internal/telemetry"},
 			why: "The catalog is a leaf that the actions package and the host's families import: the plugin SDK packages, the text rules of " +

@@ -668,7 +668,7 @@ func (w *watch) holdOverflow(environment graphhistory.Environment, at int64) {
 func (r *registry) committed(populations []graphhistory.Population, overflow []graphhistory.Environment, at graphhistory.Instant) {
 	if len(populations) > graphhistory.MaxAllow {
 		// The seam says at most MaxAllow: a notice with more is read as the overflow of the environments it names.
-		overflow = append(slices.Clone(overflow), populationEnvironments(populations)...)
+		overflow = append(slices.Clone(overflow), graphhistory.EnvironmentsOf(populations)...)
 		populations = nil
 	}
 	instant, _ := at.Micros()
@@ -1076,15 +1076,6 @@ func (r *registry) stateChanged(key access.Key, state StateFlags) {
 	if woke {
 		r.signal()
 	}
-}
-
-// populationEnvironments lists the environments of populations, each once.
-func populationEnvironments(populations []graphhistory.Population) []graphhistory.Environment {
-	found := make(map[graphhistory.Environment]struct{})
-	for _, population := range populations {
-		found[population.Environment] = struct{}{}
-	}
-	return slices.Sorted(maps.Keys(found))
 }
 
 // The wake index.
