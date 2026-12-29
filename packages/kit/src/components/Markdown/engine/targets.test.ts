@@ -5,6 +5,8 @@ import { withoutLongTargets } from './targets';
 
 const DATA = `data:image/png;base64,${'iVBORw0KGgo'.repeat(3000)}`;
 
+const SVG = `data:image/svg+xml;utf8,${"%3Cg%20a='translate(1,2)'/%3E".repeat(800)}`;
+
 /** The kinds of the nodes that a text is drawn with, and the longest of its strings. */
 function drawnFrom(document: MarkdownDocument, source: string, live = false) {
   const { groups } = document.read(source, live);
@@ -41,6 +43,9 @@ const SOURCES: ReadonlyArray<readonly [name: string, source: string, picture: st
   ['in a list, beside others', `- a\n- ![Logo](${DATA})\n- b`, 'image'],
   ['in a quote', `> ![Logo](${DATA})`, 'image'],
   ['in a table', `|a|b|\n|-|-|\n|c|![Logo](${DATA})|\n|d|e|`, 'image'],
+  ['with brackets in it', `![Logo](${SVG})`, 'image'],
+  ['as a link around it', `[![Logo](${DATA})](https://a.test/)`, 'image'],
+  ['by a tag with spaces in the data', `Before <img alt="Logo" src='${DATA} b "c"'> after.`, 'img'],
   ['beside code', `Use \`a\` and ![Logo](${DATA}) or \`b\`.`, 'image'],
 ];
 
@@ -96,8 +101,33 @@ it.each([
   expect(block?.kind === 'region' ? '' : block?.text).toContain(DATA);
 });
 
-it('leaves words that only look like an address, and an address with a bracket', () => {
-  for (const source of [DATA, `(${DATA})`, `[a](https://a.test/${'a'.repeat(9000)}(b)c)`]) {
+it('leaves words that only look like an address', () => {
+  for (const source of [DATA, `(${DATA})`, `a]: ${DATA}`]) {
+    expect(withoutLongTargets(source)).toBe(source);
+  }
+});
+
+it('keeps a note whose picture carries its data', () => {
+  const document = new MarkdownDocument();
+  const source = `Text[^1] more.\n\n[^1]: ![Logo](${DATA}) and words.`;
+  const { types } = drawnFrom(document, source);
+  expect(types).toContain('footnoteReference');
+  expect(document.read(source, false).groups.flatMap(({ notes }) => notes ?? [])).toHaveLength(1);
+});
+
+it('does not split a table for the data of its pictures', () => {
+  const { groups } = new MarkdownDocument().read(
+    `|a|b|\n|-|-|\n${`|c|![Logo](${DATA})|\n`.repeat(12)}`,
+    false,
+  );
+  expect(groups.flatMap(({ items }) => items)).toHaveLength(1);
+});
+
+it('cuts a value that is never drawn whole, and no words', () => {
+  const words = 'word '.repeat(4000);
+  const { types } = drawnFrom(new MarkdownDocument(), `See <a title="${words}" href="b">this</a>.`);
+  expect(types).toEqual(['paragraph', 'text', 'a', 'text', 'text']);
+  for (const source of [`src="${words}"`, `src=${DATA}`, `a < b title="${words}"`]) {
     expect(withoutLongTargets(source)).toBe(source);
   }
 });

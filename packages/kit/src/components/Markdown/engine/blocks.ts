@@ -6,6 +6,7 @@
 import {
   DEEPEST,
   LONGEST,
+  LONGEST_ADDRESS,
   LONGEST_HEAD,
   LONGEST_HTML,
   marksIn,
@@ -13,6 +14,7 @@ import {
   MOST_TAGS,
   WIDEST,
 } from './limits';
+import { withoutLongTargets } from './targets';
 
 export type BlockKind =
   | 'paragraph'
@@ -474,6 +476,8 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
   let own = 0;
   let ownStart = start;
   let isPlain = false;
+  /** The characters of the rows that do not count: those of addresses that are too long to be one. */
+  let unread = 0;
   const nesting = new Nesting();
   let defined = kind === 'paragraph' && matches(DEFINITION, source, start) !== null;
   const isDefinitions = defined;
@@ -583,7 +587,7 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
         if (
           table !== undefined &&
           !isTooWide &&
-          (at - start >= TABLE_PART || count >= TABLE_ROWS || marks >= TABLE_MARKS)
+          (at - start - unread >= TABLE_PART || count >= TABLE_ROWS || marks >= TABLE_MARKS)
         ) {
           continues = true;
           break;
@@ -597,6 +601,10 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
       own = 0;
       ownStart = at;
       count += 1;
+    }
+
+    if (kind === 'table' && next - at > LONGEST_ADDRESS) {
+      unread += next - at - withoutLongTargets(source.slice(at, next)).length;
     }
 
     const more = marksIn(source, text, next);
