@@ -1141,15 +1141,8 @@ describe('connect', () => {
     acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), unanswered: true }],
   });
 
-  it('waits on a row that only says its plugin was silent, which is no word of a start whose answer was lost', async () => {
-    expect(await lost([silent(), connected])).toEqual({ status: 'connected' });
-  });
-
-  it('tells what such a row says once thirty reads have said nothing else', async () => {
-    expect(await lost(Array.from({ length: 31 }, silent))).toMatchObject({
-      status: 'failed',
-      state: 'unreachable',
-    });
+  it('is connected where a start whose answer was lost stands beside a row that only says its plugin was silent', async () => {
+    expect(await lost([silent()])).toEqual({ status: 'connected' });
   });
 
   it.each([
@@ -1186,27 +1179,33 @@ describe('connect', () => {
     expect('cancelled' in (outcome.value() ?? {})).toBe(reason === undefined);
   });
 
-  it('stays cancelled where a person took back a start whose answer was lost', async () => {
-    const world = build({}, { cancel: async () => undefined });
-    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
-    world.store.attach();
-    await flush();
-    world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
-    await flush();
-
-    const outcome = watch(world.store.connect('acme', 'main'));
-    void world.store.cancel('acme', 'main');
-    world.starts[0].reject(new TypeError('Failed to fetch'));
-    for (let turn = 0; turn < 4 && !outcome.isDone(); turn += 1) {
+  it.each([
+    ['', (): Answer => ({ acme: [record('main', 'Main', 'DISCONNECTED')] })],
+    [', beside a row that only says its plugin was silent', silent],
+  ])(
+    'stays cancelled where a person took back a start whose answer was lost%s',
+    async (_, after) => {
+      const world = build({}, { cancel: async () => undefined });
+      await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+      world.store.attach();
       await flush();
       world.reads[world.reads.length - 1].resolve({
         acme: [record('main', 'Main', 'DISCONNECTED')],
       });
-    }
+      await flush();
 
-    await flush();
-    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
-  });
+      const outcome = watch(world.store.connect('acme', 'main'));
+      void world.store.cancel('acme', 'main');
+      world.starts[0].reject(new TypeError('Failed to fetch'));
+      for (let turn = 0; turn < 4 && !outcome.isDone(); turn += 1) {
+        await flush();
+        world.reads[world.reads.length - 1].resolve(after());
+      }
+
+      await flush();
+      expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+    },
+  );
 
   it('says that a start connected where the read after it fails, whatever the row said before', async () => {
     const world = build();

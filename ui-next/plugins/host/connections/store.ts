@@ -689,16 +689,18 @@ export function createConnectionsStore(
     taken: Promise<ConnectOutcome> | undefined,
   ): Promise<void> => {
     let unsaid = 0;
-    const row = () => host.find((entry) => entry.plugin === plugin && entry.key === key);
-    // No word of the start: a plugin whose first list has not come again (its process was started anew) has no row, and an `unanswered` row says only that the plugin was silent.
-    const saysNothing = (): boolean =>
-      isReading({ reading, connections: host }, plugin) || row()?.unanswered === true;
+    // A plugin whose first list has not come again (its process was started anew) has no row, which is no word of the start.
+    const atItStill = (): boolean => isReading({ reading, connections: host }, plugin);
     for (
       let wait = LOST_FIRST_MS;
       attached > 0 && takeovers.get(id) === taken && unsaid < LOST_READS;
       wait = Math.min(wait * 2, LOST_LAST_MS)
     ) {
-      if (listedAt > since && !saysNothing() && row()?.state !== 'connecting') {
+      if (
+        listedAt > since &&
+        !atItStill() &&
+        host.find((entry) => entry.plugin === plugin && entry.key === key)?.state !== 'connecting'
+      ) {
         return;
       }
 
@@ -707,7 +709,7 @@ export function createConnectionsStore(
         const asked = started;
         version += 1;
         await refresh();
-        unsaid = listedAt > asked && !saysNothing() ? 0 : unsaid + 1;
+        unsaid = listedAt > asked && !atItStill() ? 0 : unsaid + 1;
       }
     }
   };
@@ -773,10 +775,14 @@ export function createConnectionsStore(
       outcome.cancelled === true &&
       row?.state === prior?.state &&
       row?.reason === prior?.reason;
-    // A start that answered connected stands beside a row that only says that the plugin was silent to the read after it.
+    // A row that only says that its plugin was silent to a read says nothing against a start: the host says that only of a connection whose start ended connected. So a start that answered connected or that a person took back stands beside it, and one whose answer was lost is connected.
+    if (row?.unanswered === true && unheard.has(outcome)) {
+      return CONNECTED;
+    }
+
     return row?.reason === undefined ||
       isOld ||
-      (row.unanswered === true && outcome.status === 'connected')
+      (row.unanswered === true && (outcome.status === 'connected' || outcome.cancelled === true))
       ? settled(outcome, row)
       : {
           status: 'failed',
