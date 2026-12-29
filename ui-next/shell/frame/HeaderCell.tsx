@@ -68,7 +68,11 @@ export function HeaderCell({
     : undefined;
   const state = stateOf(face);
   const name = waits ? (face?.text ?? '') : (chosen?.name ?? 'Home');
-  const app = chosen === undefined || chosen.name === chosen.app ? undefined : chosen.app;
+  // Its environment first: it is what a person must not miss.
+  const app =
+    chosen === undefined || chosen.name === chosen.app
+      ? undefined
+      : [chosen.word, chosen.app].filter(Boolean).join(' · ');
   return (
     <Switcher
       places={places}
@@ -94,6 +98,7 @@ export function HeaderCell({
             app
           ) : (
             <>
+              {chosen?.word === undefined ? null : `${chosen.word} · `}
               <StatusMark role={state.role} />
               <span className={styles.state}>{state.word}</span>
             </>

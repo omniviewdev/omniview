@@ -44,7 +44,7 @@ export function placesOf({ home, connections, open, here, app, markOf }: PlacesI
     shelf.flatMap((at) => rows[at] ?? []);
   const kept = new Set(rowsOf(home?.favourites.rows ?? []).map(areaOf));
   const opened = new Map(open.map((one) => [one.area, one]));
-  const names = new Map(rows.map((row) => [areaOf(row), row.name]));
+  const names = new Map(rows.map((row) => [areaOf(row), row]));
   const all = new Set([
     ...rows.filter((row) => !AWAY.has(row.place)).map(areaOf),
     ...connections.map(areaOf),
@@ -61,11 +61,15 @@ export function placesOf({ home, connections, open, here, app, markOf }: PlacesI
 
     const live = connections.find(({ plugin, key }) => plugin === one.plugin && key === one.key);
     const name =
-      (live && labelOf(live)) ?? names.get(id) ?? opened.get(id)?.name ?? 'Unnamed connection';
+      (live && labelOf(live)) ??
+      names.get(id)?.name ??
+      opened.get(id)?.name ??
+      'Unnamed connection';
     const place: Place = {
       id,
       name,
       app: app(one.plugin).name,
+      word: names.get(id)?.word,
       identity: connectionIdentity({ plugin: one.plugin, key: one.key, name }),
       kept: kept.has(id),
       state: live && faceOf(live),

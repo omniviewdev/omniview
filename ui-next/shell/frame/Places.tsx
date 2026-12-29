@@ -74,8 +74,9 @@ function Mark({ mark }: { readonly mark: PlaceMark | undefined }) {
 }
 
 /** What is read of a place: its name, its app where that is another word, and what it says of itself. */
-const saidOf = ({ name, app, mark }: Place): readonly string[] => [
+const saidOf = ({ name, app, word, mark }: Place): readonly string[] => [
   name,
+  ...(word === undefined ? [] : [word]),
   ...(name === app ? [] : [app]),
   ...(mark === undefined ? [] : [mark.word]),
 ];

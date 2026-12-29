@@ -116,6 +116,18 @@ describe('the places of the row', () => {
     expect(said({ home: home([row('a')]), connections: [live] }).row).toEqual(['main (eu)']);
   });
 
+  it('says the environment of a connection', () => {
+    const { units } = placesOf({
+      home: home([row('a', { word: 'Production' })]),
+      connections: [],
+      open: [],
+      here: 'home',
+      app: () => ({ name: 'Cloud' }),
+      markOf: () => undefined,
+    });
+    expect(units[0].places[0].word).toBe('Production');
+  });
+
   it('names a page of the window by no place', () => {
     expect(said({ home: home(seven), here: 'home' }).chosen).toBeUndefined();
   });

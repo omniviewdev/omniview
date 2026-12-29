@@ -16,6 +16,8 @@ export type Place = {
   readonly name: string;
   /** What it is of: the name of its app. */
   readonly app: string;
+  /** The word of its environment, as the person marked it. */
+  readonly word?: string | undefined;
   /** The tile of a connection. */
   readonly identity?: IdentityRef | undefined;
   /** The mark of an app, where the place is not a connection. */
