@@ -382,7 +382,7 @@ describe('the seats of a frame', () => {
   });
 
   it('have what the host puts there first: before the search of a list, and before the commands of an object', () => {
-    const before = <button type="button">All namespaces</button>;
+    const before = <button type="button">All groups</button>;
     const commands = { utility: command('refresh', 'Refresh') };
     const { rerender } = render(
       <MenuHost>
@@ -393,13 +393,13 @@ describe('the seats of a frame', () => {
       [...part('page-line').querySelectorAll('input, button')].map(
         (stop) => stop.getAttribute('aria-label') ?? stop.textContent,
       );
-    expect(stops()).toEqual(['All namespaces', 'Search items', 'Refresh']);
+    expect(stops()).toEqual(['All groups', 'Search items', 'Refresh']);
     rerender(
       <MenuHost>
         <PageLineProvider before={before}>{object({ commands })}</PageLineProvider>
       </MenuHost>,
     );
-    expect(stops()).toEqual(['Overview', 'Events', 'All namespaces', 'Refresh']);
+    expect(stops()).toEqual(['Overview', 'Events', 'All groups', 'Refresh']);
   });
 
   it('do not say the name that the window says above the page, and still have its heading', () => {

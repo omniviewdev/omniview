@@ -54,7 +54,7 @@ const { PASS_THROUGH, INNER, NOT_PROMISED, clicked, hostile } = vi.hoisted(() =>
   // Exports of a file that names the type, which take no `data-*` themselves.
   const NOT_PROMISED = new Set(
     (
-      'GuideHeading GuideNote GuideRow HiddenValue LinkProvider PageLiveProvider PageTileProvider PopoverPanel SectionPart ToolbarSeparator ' +
+      'GuideHeading GuideNote GuideRow HiddenValue LinkProvider PageLineProvider PageLiveProvider PageTileProvider PopoverPanel SectionPart ToolbarSeparator ' +
       'VisualSourceProvider'
     ).split(' '),
   );

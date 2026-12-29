@@ -48,7 +48,7 @@ export function PageLineProvider({
   said,
   children,
 }: {
-  /** What a list is read in (a choice of namespace): first in the line of a `DataView`, and in another line before the commands. */
+  /** What a list is read in (a choice of group): first in the line of a `DataView`, and in another line before the commands. */
   readonly before?: ReactNode;
   /** What the window says above the page already (the name of the place). A page whose title is this name is not named again: its heading is read and not drawn. */
   readonly said?: string | undefined;

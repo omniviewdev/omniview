@@ -1853,6 +1853,8 @@ describe('the examples of PageHeader', () => {
         'Detail',
         'DetailLong',
         'DisabledReason',
+        'LineOfDetail',
+        'LineOfList',
         'LinkedFacts',
         'List',
         'ListWithCreate',
