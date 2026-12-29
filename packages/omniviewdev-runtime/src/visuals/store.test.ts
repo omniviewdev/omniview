@@ -118,6 +118,20 @@ describe('the visual store', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  // The ids of styles start again with each start of the host, which a window can outlive.
+  it('takes another style of the same id for another where only its letters differ', async () => {
+    const fake = fakeHost({
+      epoch: 'e1',
+      types: { 'conn:k/dev': style(1, { tone: 'teal', letters: 'DE' }) },
+    });
+    const store = new VisualStore(fake.host);
+    store.subscribe('conn:k/dev', vi.fn());
+    await settle();
+    expect(store.get('conn:k/dev')?.letters).toBe('DE');
+    fake.tell({ epoch: 'e1', set: [['conn:k/dev', style(1, { tone: 'teal', letters: 'PR' })]] });
+    expect(store.get('conn:k/dev')?.letters).toBe('PR');
+  });
+
   it("hears the topic before it asks for the defaults, replaces them on each snapshot, and follows the topic's changes", async () => {
     const fake = fakeHost({
       epoch: 'e1',

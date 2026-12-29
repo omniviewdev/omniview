@@ -5571,6 +5571,7 @@ export type SheetProps = {
     readonly size?: SheetSize | undefined;
     readonly icon?: IconName | undefined;
     readonly meta?: string | undefined;
+    readonly identity?: IdentityRef | undefined;
     readonly actions?: ReactNode;
     readonly footer?: ReactNode;
     readonly holdTop?: boolean | undefined;

@@ -1,12 +1,5 @@
-import {
-  Button,
-  Disclosure,
-  EmptyState,
-  KeyValue,
-  ListRows,
-  Notice,
-  Status,
-} from '@omniviewdev/kit';
+import { FailureFacts } from './FailureFacts';
+import { Button, Disclosure, EmptyState, ListRows, Notice, Status } from '@omniviewdev/kit';
 import { useId, type ReactNode } from 'react';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import {
@@ -127,13 +120,7 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
             }
           />
           <Disclosure title={FAILURE.title}>
-            <KeyValue
-              rows={failureRows(state, 'access', name).map((row) => ({
-                label: row.label,
-                value: row.value,
-                mono: row.mono,
-              }))}
-            />
+            <FailureFacts state={state} rows={failureRows(state, 'access', name)} />
           </Disclosure>
         </Screen>
       );

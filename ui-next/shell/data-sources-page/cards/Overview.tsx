@@ -1,3 +1,4 @@
+import { Users } from '../parts/Users';
 import {
   Button,
   CardGrid,
@@ -22,7 +23,6 @@ import {
   productName,
   slotOf,
   typeOf,
-  usersOf,
   type Source,
 } from '../model';
 import type { Page } from '../page';
@@ -231,7 +231,10 @@ export function Overview({
   const shown = page.ordered.filter(
     (source) =>
       needle === '' ||
-      `${source.datasource.name}\n${addressOf(source.form, source.datasource)}\n${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })}\n${page.usersOf(source).join('\n')}`
+      `${source.datasource.name}\n${addressOf(source.form, source.datasource)}\n${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })}\n${page
+        .usersOf(source)
+        .map(({ name }) => name)
+        .join('\n')}`
         .toLocaleLowerCase()
         .includes(needle),
   );
@@ -348,9 +351,11 @@ export function Overview({
                   maker={makerOf(source)}
                   gives={givesOf(type?.kinds ?? claimed)}
                   users={
-                    unsaved(source, state.edits.get(source.key))
-                      ? 'Changes not saved'
-                      : usersOf(page.usersOf(source))
+                    unsaved(source, state.edits.get(source.key)) ? (
+                      'Changes not saved'
+                    ) : (
+                      <Users of={page.usersOf(source)} />
+                    )
                   }
                   onOpen={() => {
                     store.set(() => ({ view: { kind: 'source', key: source.key } }));

@@ -175,7 +175,7 @@ function measure(element: HTMLElement, plain: number): { shown: number; tight: b
 
 /**
  * The facts of the identity line, those that only say first. The linked ones that do not fit are folded into one `+n` menu: they stay drawn, out of sight and out of the flow
- * (`inert`, so no Tab stop is hidden), which keeps their widths to be measured. The line's own box does not depend on what folds, so one `ResizeObserver` on it cannot loop.
+ * (`inert`, so no Tab stop is hidden), which keeps their widths to be measured. The line's own box has a width and a height that do not depend on what folds (the stylesheet), so one `ResizeObserver` on it cannot loop.
  *
  * After every commit the line does two things, in this order: it measures (any prop, and the provider, can change a width), and it puts the focus back if what held it is folded or gone.
  */
@@ -187,9 +187,12 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
   const folds = linked.length > 0;
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
   const [tight, setTight] = useState(false);
+  // What the last reading answered: until it is drawn, what folds in the document is of the reading before.
+  const read = useRef({ shown, tight });
   const fit = useCallback(
     (element: HTMLElement) => {
       const next = measure(element, plain);
+      read.current = next;
       setShown(next.shown);
       setTight(next.tight);
     },
@@ -227,18 +230,30 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
     if (
       element === null ||
       had === null ||
-      (had.isConnected &&
-        had.closest('[data-ov-folded]') === null &&
-        !had.matches('[data-ov-tight] > :not([data-ov-link]) > button'))
+      (folds && (read.current.shown !== shown || read.current.tight !== tight))
     ) {
       return;
     }
 
     const active = document.activeElement;
+    if (
+      had.isConnected &&
+      had.closest('[data-ov-folded]') === null &&
+      !had.matches('[data-ov-linked][data-ov-tight] > :not([data-ov-link]) > button')
+    ) {
+      // Still in the line. A reorder that moves it takes the focus from it all the same.
+      if (active === document.body && had instanceof HTMLElement) {
+        had.focus();
+      }
+
+      return;
+    }
+
     if (active === had || active === document.body || inMenu(active)) {
       (
         element.querySelector<HTMLElement>(':scope > [data-ov-fact-more]') ??
-        [...element.querySelectorAll('a')].at(-1)
+        [...element.querySelectorAll('a')].at(-1) ??
+        [...element.querySelectorAll('button')].at(-1)
       )?.focus();
     }
   });
@@ -291,7 +306,11 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
       }}
       onBlur={(event) => {
         // WebKit blurs a button that the line stops drawing: that is no leaving, and the focus is put back after the commit.
-        const hidden = event.relatedTarget === null && event.target.getClientRects().length === 0;
+        // A line hidden as a whole, with its page, is left: showing it again must not take the focus.
+        const hidden =
+          event.relatedTarget === null &&
+          event.target.getClientRects().length === 0 &&
+          event.currentTarget.getClientRects().length > 0;
         if (!hidden && !inMenu(event.relatedTarget)) {
           held.current = null;
         }

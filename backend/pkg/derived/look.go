@@ -1,6 +1,10 @@
 package derived
 
-import "github.com/omniviewdev/plugin-sdk/pkg/visuals"
+import (
+	"slices"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
+)
 
 // ConnectionLook is what a person chose for how one connection is drawn: letters, a glyph or an image (one of them at most), and a color.
 // What is empty was not chosen. Mask says the image is drawn as a mask, in the color of a glyph.
@@ -125,4 +129,78 @@ func (e *Engine) HasAsset(id string) bool {
 	}
 	_, ok := e.opts.Assets.Lookup(id)
 	return ok
+}
+
+// SetSavedLooks replaces what the host has on file of one plugin's connections. A connection that the plugin does not list, or not yet, is
+// drawn by it, under the person's rules as a listed one is, and under a plugin's packs only while they are loaded, which is while the plugin
+// runs. The file has no labels, and may have no name (""): where a rule asks for what it lacks, no color is said, as a wrong one would name
+// another connection.
+func (e *Engine) SetSavedLooks(plugin string, looks []NamedInput) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	present := make(map[string]bool, len(looks))
+	for _, input := range looks {
+		key := ConnectionKeyPrefix + plugin + "/" + input.ID
+		present[key] = true
+		saved := e.saved[key]
+		if saved == nil {
+			saved = &namedEntity{
+				key: key, kind: visuals.TargetConnection, plugin: plugin, id: input.ID, name: "", labels: nil, look: input.Look, saved: true, user: nil, pack: nil, style: nil,
+			}
+			e.saved[key] = saved
+		} else if saved.name == input.Name && saved.look == input.Look {
+			continue
+		}
+		saved.name, saved.look = input.Name, input.Look
+		e.resolveNamed(saved, true)
+	}
+	for key, saved := range e.saved {
+		if saved.plugin != plugin || present[key] {
+			continue
+		}
+		delete(e.saved, key)
+		if saved.style != nil {
+			e.styles.release(saved.style)
+			e.tellNamed(saved, nil)
+		}
+	}
+}
+
+// tellNamed tells every window how a connection or folder is drawn. A saved look is not told of a connection that is listed (write lock
+// held).
+func (e *Engine) tellNamed(named *namedEntity, style *VisualStyle) {
+	if e.sink != nil && (!named.saved || e.named[named.key] == nil) {
+		e.sink.Changed(sharedChange(named.key, style))
+	}
+}
+
+// savedStyle is the style of a saved look, nil for none.
+func (e *Engine) savedStyle(key string) *VisualStyle {
+	if saved := e.saved[key]; saved != nil {
+		return saved.style
+	}
+	return nil
+}
+
+// unsure says that a rule on a saved look asks for what the file lacks, and would match by all else that it asks.
+func (e *Engine) unsure(saved *namedEntity) bool {
+	for _, b := range []*bucket{e.user.conns[saved.plugin], e.pack.conns[saved.plugin]} {
+		if b != nil && slices.ContainsFunc(b.rules, saved.mayMatch) {
+			return true
+		}
+	}
+	return false
+}
+
+func (n *namedEntity) mayMatch(rule *crule) bool {
+	lacks := false
+	for i := range rule.preds {
+		asked := &rule.preds[i]
+		if asked.ref.field == labelsFact || (asked.ref.field == nameFact && n.name == "") {
+			lacks = true
+		} else if !asked.test(n) {
+			return false
+		}
+	}
+	return lacks
 }

@@ -30,7 +30,7 @@
 //               and both bodies, scrolled to their end, keep 12 px under their content
 //               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
-//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it
+//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -910,6 +910,11 @@ async function frame(browser, url, where) {
 async function headerFacts(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
+  // A `ResizeObserver` whose answer resizes what it watches says so as an error event of the window, not as a thrown one.
+  await page.addInitScript(() => {
+    window.loops = [];
+    window.addEventListener('error', (event) => window.loops.push(event.message));
+  });
   await page.goto(`${url}&part=PageHeader`, { waitUntil: 'load' });
   const example = '[data-example="PageHeader/LinkedFacts"]';
   await page.waitForSelector(`${example} [data-ov-fact-more]`);
@@ -923,20 +928,35 @@ async function headerFacts(browser, url, where) {
         for (let frame = 0; frame < 3; frame += 1)
           await new Promise((done) => requestAnimationFrame(done));
         const more = header.querySelector('[data-ov-fact-more]');
-        return more === null
-          ? 0
-          : more.getBoundingClientRect().right - more.parentElement.getBoundingClientRect().right;
+        if (more === null || more.getBoundingClientRect().width === 0) return null;
+        return (
+          more.getBoundingClientRect().right - more.parentElement.getBoundingClientRect().right
+        );
       },
       [example, width],
     );
   for (const width of [150, 170, 190]) {
     const past = await narrow(width);
-    if (past > 0.5)
+    if (past === null) fail(where, `header: at ${width} px no +n button is drawn`);
+    else if (past > 0.5)
       fail(where, `header: at ${width} px the +n button ends ${past} px past its line`);
   }
+  const height = () =>
+    page.evaluate(
+      (selector) =>
+        document.querySelector(`${selector} [data-ov-fact]`).parentElement.getBoundingClientRect()
+          .height,
+      example,
+    );
   await narrow(800);
+  const wide = await height();
   await page.locator(`${example} [data-ov-fact] > button`).first().focus();
   await narrow(230);
+  const tight = await height();
+  if (tight !== wide)
+    fail(where, `header: the line of facts is ${tight} px high where it is tight, ${wide} px wide`);
+  const loops = await page.evaluate(() => window.loops);
+  if (loops.length > 0) fail(where, `header: ${loops.join('; ')}`);
   const focused = await page.evaluate(() =>
     document.activeElement.hasAttribute('data-ov-fact-more'),
   );
@@ -969,11 +989,15 @@ async function tileLines(browser, url, where) {
           line: line.dataset.tileLine,
           off: (name.top + name.bottom) / 2 - (a.top + a.bottom) / 2,
           past: Math.max(b.top - name.top, name.bottom - b.bottom),
+          // A chip has an edge, which the tile neither covers nor is cut by.
+          over: Math.max(b.top + box.clientTop - a.top, a.bottom - (b.bottom - box.clientTop)),
         };
       });
     }, size);
     if (lines.length !== 5) fail(where, `tiles: ${lines.length} lines on the parts page, not 5`);
-    for (const { line, off, past } of lines) {
+    for (const { line, off, past, over } of lines) {
+      if (line.endsWith('chip') && over > 0.01)
+        fail(where, `tiles: ${line} at ${size}: the tile is ${over.toFixed(2)} px over the edge`);
       if (Math.abs(off) > 1)
         fail(where, `tiles: ${line} at ${size}: the name is ${off.toFixed(2)} px off the tile`);
       // The box of the letters is a little higher than their line in Chromium: a pixel is no letter.

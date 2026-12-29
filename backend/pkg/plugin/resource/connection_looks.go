@@ -56,6 +56,8 @@ const (
 	// maxConnectionLetters is the most letters of a connection, in characters as a person sees them, and maxConnectionLetterRunes in runes.
 	maxConnectionLetters     = 2
 	maxConnectionLetterRunes = 24
+	// maxSavedConnectionName is the longest name kept beside a look, in bytes. Of a longer one no letters are known before the list.
+	maxSavedConnectionName = 512
 	// ownerlessLook is in place of an id in Of: the entry goes to no connection that says it had this one.
 	ownerlessLook = "\x00"
 	// unreadLooksWait is the time between two reads of looks that could not be used. No picture is collected until all of them could.
@@ -79,6 +81,9 @@ type connectionLook struct {
 	Offered visuals.Tone `json:"offered,omitempty"`
 	// Of is the id of the connection that took this entry over, or ownerlessLook. Empty: the entry is of the connection with its own id.
 	Of string `json:"of,omitempty"`
+	// Name is what the connection was called when it was listed last, for its letters and for the rules where its plugin does not list it, or
+	// not yet. Absent in a file that was written before it was kept, and for a name that is not kept (savedName).
+	Name string `json:"name,omitempty"`
 	derived.ConnectionLook
 }
 
@@ -155,8 +160,9 @@ func (use lookUse) take(looks map[string]connectionLook, connectionID string, lo
 		looks[connectionID] = entry
 	}
 	for former := range use.claimer {
+		// It may have another name now.
 		entry := looks[former]
-		entry.Of = ""
+		entry.Of, entry.Name = "", look.Name
 		if use.heir(looks, former) != connectionID || entry != look {
 			continue
 		}
@@ -280,13 +286,14 @@ func decodeConnectionLooks(data []byte, limit int) (map[string]connectionLook, i
 		var given struct {
 			Hue     visuals.Tone `json:"hue"`
 			Offered visuals.Tone `json:"offered"`
+			Name    string       `json:"name"`
 		}
 		err := json.Unmarshal(raw, &look)
 		_ = json.Unmarshal(raw, &given) // the hue is good or not whatever the rest is
 		canonical, refused := canonicalConnectionLook(look.ConnectionLook)
 		if err != nil || refused != nil || canonical != look.ConnectionLook || (given.Hue != "" && !slices.Contains(connectionHues[:], given.Hue)) {
 			leftOut++
-			look = connectionLook{Hue: "", Offered: "", Of: "", ConnectionLook: derived.ConnectionLook{Letters: "", Icon: "", Asset: "", Mask: false, Tone: ""}}
+			look = connectionLook{Hue: "", Offered: "", Of: "", Name: "", ConnectionLook: derived.ConnectionLook{Letters: "", Icon: "", Asset: "", Mask: false, Tone: ""}}
 		}
 		if slices.Contains(connectionHues[:], given.Hue) {
 			look.Hue = given.Hue
@@ -295,6 +302,7 @@ func decodeConnectionLooks(data []byte, limit int) (map[string]connectionLook, i
 		if isLookTone(given.Offered) {
 			look.Offered = given.Offered
 		}
+		look.Name = savedName(given.Name)
 		if look.Hue != "" || look.Offered != "" || !look.IsZero() {
 			looks[id] = look
 		}
@@ -305,6 +313,14 @@ func decodeConnectionLooks(data []byte, limit int) (map[string]connectionLook, i
 func isLookTone(tone visuals.Tone) bool {
 	_, err := canonicalConnectionLook(derived.ConnectionLook{Letters: "", Icon: "", Asset: "", Mask: false, Tone: tone})
 	return tone != "" && err == nil
+}
+
+// savedName is a name as the file has it: none of one that is too long, or that JSON would change.
+func savedName(name string) string {
+	if len(name) > maxSavedConnectionName || !utf8.ValidString(name) {
+		return ""
+	}
+	return name
 }
 
 // canonicalConnectionLook is what a person's choice is kept as, or why it cannot be. Letters, a glyph and an image are one choice: one of
@@ -344,12 +360,25 @@ func canonicalConnectionLook(look derived.ConnectionLook) (derived.ConnectionLoo
 	return look, nil
 }
 
+// entry is what a listed connection is drawn by, and whether that is saved: its own entry, with the proposed hue where it has none, else what
+// is proposed for it.
+func (use lookUse) entry(kept, proposed map[string]connectionLook, connectionID string) (connectionLook, bool) {
+	look, saved := kept[connectionID]
+	proposal := proposed[connectionID]
+	if !saved || use.anew(kept, connectionID) {
+		return proposal, false
+	}
+	look.Hue = cmp.Or(look.Hue, proposal.Hue)
+	return look, true
+}
+
 // worn is how each of the connections that a plugin lists is drawn, in their order. A connection without a hue is given one, or takes over
 // the look of the one former id that it alone claims. It waits for no disk.
 func (l *connectionLooks) worn(pluginID string, displayed []types.Connection, claims formerClaims) []derived.NamedLook {
 	out := make([]derived.NamedLook, len(displayed))
 	faced := make([]facedConnection, len(displayed))
 	offered := make([]visuals.Tone, len(displayed))
+	unsaid := make([]bool, len(displayed)) // the name is not the saved one
 	l.proposing.Lock()
 	defer l.proposing.Unlock()
 	// Read with proposing held: the saver installs what it saved before it takes the proposals away, so one of the two is always seen.
@@ -363,24 +392,17 @@ func (l *connectionLooks) worn(pluginID string, displayed []types.Connection, cl
 	// What is proposed for a connection that is gone is of no use, and ids that come and go would fill the memory.
 	maps.DeleteFunc(proposed, func(id string, _ connectionLook) bool { return !claims.listed[id] })
 	missing := false
-	var none connectionLook
 	for i := range displayed {
 		id := displayed[i].ID
-		look, saved := kept[id]
-		if use.anew(kept, id) {
-			look, saved = none, false
-		}
-		if !saved || look.Hue == "" {
-			if proposal, ok := proposed[id]; ok && !saved {
-				look = proposal
-			} else if ok {
-				look.Hue = proposal.Hue
-			}
-		}
+		look, saved := use.entry(kept, proposed, id)
 		offered[i] = look.Offered
 		faced[i] = facedConnection{id: id, name: displayed[i].Name, hue: look.Hue}
 		out[i] = derived.NamedLook{Chosen: look.ConnectionLook, Letters: connectionLetters(connectionWords(displayed[i].Name)), Hue: look.Hue}
-		missing = missing || look.Hue == ""
+		name := savedName(displayed[i].Name)
+		unsaid[i] = saved && kept[id].Name != name
+		// A proposal may be on its way to the disk with the name before this one, also where the file still has this one.
+		proposal, ok := proposed[id]
+		missing = missing || look.Hue == "" || (ok && proposal.Name != name) || (!ok && unsaid[i])
 	}
 	if missing {
 		if proposed == nil {
@@ -388,6 +410,13 @@ func (l *connectionLooks) worn(pluginID string, displayed []types.Connection, cl
 			l.proposed[pluginID] = proposed
 		}
 		propose(proposed, formerLooks(kept, use), faced, out)
+		for i := range out {
+			if proposal, ok := proposed[faced[i].id]; ok || unsaid[i] {
+				proposal.Hue = cmp.Or(proposal.Hue, out[i].Hue)
+				proposal.Name = savedName(faced[i].name)
+				proposed[faced[i].id] = proposal
+			}
+		}
 	}
 	for i := range out {
 		out[i].Hue = cmp.Or(offered[i], proposed[faced[i].id].Offered, out[i].Hue)
@@ -453,15 +482,26 @@ func formerLooks(kept map[string]connectionLook, use lookUse) map[string]connect
 // saveProposed saves what worn proposed for a plugin, and the entries under former ids, as much of it as there is room for. What is not
 // saved now stays proposed while its connection is listed, and a later list tries again.
 func (l *connectionLooks) saveProposed(pluginID string) {
+	for l.saveProposedOnce(pluginID) {
+	}
+}
+
+// saveProposedOnce saves what is proposed now, and says whether a list proposed something else meanwhile.
+func (l *connectionLooks) saveProposedOnce(pluginID string) (again bool) { //nolint:nonamedreturns // Said where the saving ends.
+	var left unsavedLooks
+	done := false
 	defer func() {
 		l.proposing.Lock()
-		delete(l.saving, pluginID)
-		l.proposing.Unlock()
+		defer l.proposing.Unlock()
+		now, ok := l.unsaved[pluginID]
+		again = done && ok && now.asked != left.asked && len(l.proposed[pluginID]) != 0
+		if !again {
+			delete(l.saving, pluginID)
+		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), l.quitWait)
 	defer cancel()
 	var saved, kept map[string]connectionLook
-	var left unsavedLooks
 	_, err := l.change(ctx, pluginID, func(looks map[string]connectionLook) (map[string]connectionLook, bool, error) {
 		l.proposing.Lock()
 		saved, left = maps.Clone(l.proposed[pluginID]), l.unsaved[pluginID]
@@ -471,8 +511,8 @@ func (l *connectionLooks) saveProposed(pluginID string) {
 			look, had := next[id]
 			if !had || left.use.anew(next, id) {
 				left.use.take(next, id, proposal, had)
-			} else if look.Hue == "" {
-				look.Hue = proposal.Hue
+			} else if look.Hue == "" || look.Name != proposal.Name {
+				look.Hue, look.Name = cmp.Or(look.Hue, proposal.Hue), proposal.Name
 				next[id] = look
 			}
 		}
@@ -486,8 +526,9 @@ func (l *connectionLooks) saveProposed(pluginID string) {
 			l.logger.Warnw(context.Background(), "the colors given to connections could not be saved; they are tried again with the next list",
 				"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 		}
-		return
+		return false
 	}
+	done = true
 	l.proposing.Lock()
 	defer l.proposing.Unlock()
 	all := len(left.use.ownerless(kept)) == 0
@@ -502,6 +543,7 @@ func (l *connectionLooks) saveProposed(pluginID string) {
 		now.full = l.current(pluginID)
 		l.unsaved[pluginID] = now
 	}
+	return false // The deferred look at the proposals says it.
 }
 
 // makeRoom takes entries out of looks until they are few and small enough to save: first the copies under former ids, then the hues of
@@ -543,7 +585,7 @@ func lookSize(id string, look connectionLook) int {
 	size := jsonTextSize(id) + len(`:{},`)
 	fields := 0
 	for _, field := range [...]struct{ name, value string }{
-		{"hue", string(look.Hue)}, {"offered", string(look.Offered)}, {"of", look.Of}, {"letters", look.Letters}, {"icon", look.Icon}, {"asset", look.Asset}, {"tone", string(look.Tone)},
+		{"hue", string(look.Hue)}, {"offered", string(look.Offered)}, {"of", look.Of}, {memberName, look.Name}, {"letters", look.Letters}, {"icon", look.Icon}, {"asset", look.Asset}, {"tone", string(look.Tone)},
 	} {
 		if field.value != "" {
 			size += len(`"":`) + len(field.name) + jsonTextSize(field.value)
@@ -664,6 +706,29 @@ func (l *connectionLooks) erase(pluginID string) error {
 		l.holding(pluginID)
 	}
 	return err
+}
+
+// keep is told every look that the file has, before a change of it and after: the image store keeps their images, and the visual store draws
+// by the last of them the connections that no plugin lists.
+func (i *connectionIdentities) keep(pluginID string, looks ...map[string]connectionLook) {
+	i.holdPictures(pluginID, looks...)
+	if i.c.visuals == nil {
+		return
+	}
+	var saved []derived.NamedInput
+	if len(looks) != 0 {
+		last := looks[len(looks)-1]
+		saved = make([]derived.NamedInput, 0, len(last))
+		for id, look := range last {
+			letters := ""
+			if look.Name != "" {
+				letters = connectionLetters(connectionWords(look.Name))
+			}
+			worn := derived.NamedLook{Chosen: look.ConnectionLook, Letters: letters, Hue: cmp.Or(look.Offered, look.Hue)}
+			saved = append(saved, derived.NamedInput{ID: id, Name: look.Name, Labels: nil, Look: worn})
+		}
+	}
+	i.c.visuals.SetSavedLooks(pluginID, saved)
 }
 
 // holdPictures has the image store keep the images that looks refer to.
