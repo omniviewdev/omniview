@@ -18,6 +18,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+// errPrivateFileLeft says that a private file which was not committed could not be removed either.
+var errPrivateFileLeft = errors.New("connection profiles: cannot remove the unfinished private file")
+
 const profileCredentialPrefix = "connection-credentials-"
 const maxProfileCredentialBytes = 16 << 10
 const maxProfileCredentialStoreBytes = 12*maxProfileCredentialBytes + 4096
@@ -184,8 +187,8 @@ func prepareProfileCredentials(root *appstate.ScopedRoot, previous desiredConnec
 	if err != nil {
 		err = errors.New("connection profiles: cannot persist private credentials")
 		if removeErr := root.Remove(name); removeErr != nil && !os.IsNotExist(removeErr) {
-			// Nothing refers to the file, and the next replay's sweep removes it. The system's error names it, so it is not passed on.
-			err = errors.Join(err, errors.New("connection profiles: cannot remove the unfinished private file"))
+			// Nothing refers to the file, and a later replay that reads the profiles removes it. The system's error names it, so it is not passed on.
+			err = errors.Join(err, errPrivateFileLeft)
 		}
 		return desiredConnectionProfile{}, err
 	}

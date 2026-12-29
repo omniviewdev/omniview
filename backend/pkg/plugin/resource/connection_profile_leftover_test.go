@@ -4,6 +4,7 @@ package resource
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 )
 
 // A private file that could be neither persisted nor removed stays on disk: the caller is told, and the next replay removes it.
@@ -56,4 +59,46 @@ func TestAPrivateCredentialFileThatStaysIsReported(t *testing.T) {
 	require.Len(t, privateFiles(), 1, "precondition: the private file stayed")
 	require.NoError(t, collectProfileCredentialOrphans(root, emptyDesiredConnections()))
 	require.Empty(t, privateFiles())
+}
+
+// The leftover is said once in the log, by the plugin's id alone.
+func TestAChangeThatLeavesAPrivateFileWarns(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a directory without the permission this test takes away")
+	}
+	ctrl, _ := newTestControllerWithEmitter(t)
+	sink := &logtest.RecordingSink{}
+	ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	service := appstate.NewTestService(t)
+	root := service.RootDir()
+	ctrl.pluginStoreFn = func(string) (*appstate.ScopedRoot, error) { return root, nil }
+	registerMockPlugin(ctrl, "plugin", connectionOverlayTestProvider())
+	// The directory cannot be opened to be made durable once the private file is in it.
+	changes := 0
+	service.InterruptChanges(func() error {
+		switch changes++; {
+		case changes == 2:
+			return os.Chmod(root.ResolvePath(""), 0o300)
+		case changes > 2:
+			return errors.New("interrupted")
+		}
+		return nil
+	})
+	t.Cleanup(func() { _ = os.Chmod(root.ResolvePath(""), 0o700) })
+	token := "uncommitted-private-token"
+
+	_, err := ctrl.SaveConnectionProfile(testInvocationContext(), "plugin", profileTestConnection("route", "endpoint"), &ConnectionProfileCredentials{Token: &token})
+
+	require.ErrorIs(t, err, errPrivateFileLeft)
+	var said []string
+	for _, record := range sink.Records() {
+		if record.Level == logging.LevelWarn {
+			said = append(said, record.Message+" "+fmt.Sprint(record.Fields))
+		}
+	}
+	require.Len(t, said, 1)
+	require.Contains(t, said[0], "private file")
+	require.Contains(t, said[0], "plugin")
+	require.NotContains(t, said[0], profileCredentialPrefix)
+	require.NotContains(t, said[0], root.ResolvePath(""))
 }

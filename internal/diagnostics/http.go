@@ -29,6 +29,8 @@ type HTTPServer struct {
 	once      sync.Once
 	closeErr  error
 	done      chan struct{}
+	// failed is set when the endpoint stopped answering on its own.
+	failed atomic.Bool
 	// telemetry is the hub source of the telemetry routes, set once the telemetry service runs.
 	telemetry atomic.Pointer[TelemetrySource]
 	// sentDir is the sent ledger, <state>/telemetry/sent.
@@ -91,7 +93,11 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 	if err != nil {
 		return nil, err
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listen := options.listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	listener, err := listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
@@ -132,13 +138,14 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 // serve answers on listener until the server is closed. An endpoint that fails on its own is closed, which withdraws its advertisement.
 func (s *HTTPServer) serve(listener net.Listener) {
 	if err := s.server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		s.failed.Store(true)
 		_ = s.Close()
 	}
 }
 
-// Address is where the endpoint listens, as host:port; empty for no server (a nil one is the endpoint that could not start).
+// Address is where the endpoint listens, as host:port; empty for no server (a nil one is the endpoint that could not start) and for one that has failed.
 func (s *HTTPServer) Address() string {
-	if s == nil {
+	if s == nil || s.failed.Load() {
 		return ""
 	}
 	return strings.TrimPrefix(s.identity.Endpoint, "http://")
