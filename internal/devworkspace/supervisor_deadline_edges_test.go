@@ -72,7 +72,8 @@ func testSupervisorStalledStatusBody(t *testing.T, complete bool) {
 	default:
 		t.Fatal("client deadline did not exercise the authenticated response body")
 	}
-	observation, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	// The caller gives up once the body has stalled, not after a fixed time: on a busy machine the reads of the workspace before the request can outlast one.
+	observation, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	result := make(chan supervisorEdgeResult, 1)
 	go func() {
@@ -88,8 +89,10 @@ func testSupervisorStalledStatusBody(t *testing.T, complete bool) {
 	}()
 	select {
 	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("inspection did not reach authenticated response body")
+		cancel()
+	case early := <-result:
+		joined = true
+		t.Fatalf("inspection returned before the response body: %v", early.err)
 	}
 	var observed supervisorEdgeResult
 	select {
