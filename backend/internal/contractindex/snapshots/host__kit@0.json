@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 71,
+  "revision": 72,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f6ed40d15a4406a8ba2a608331898c6457a4fdf57cca78b49cc7c4e6a9e99b95",
+  "digest": "sha256:2854383460f5b7b6911e0c11b66d8840bbbccb137da701feb4c29864554aad1d",
   "items": [
     {
       "key": "export:AccessChip",
@@ -842,6 +842,14 @@
       "since": 0
     },
     {
+      "key": "export:FieldPath",
+      "since": 72
+    },
+    {
+      "key": "export:FieldPathProps",
+      "since": 72
+    },
+    {
       "key": "export:FieldProps",
       "since": 0
     },
@@ -940,6 +948,18 @@
     {
       "key": "export:GaugeSize",
       "since": 0
+    },
+    {
+      "key": "export:GlyphChoice",
+      "since": 72
+    },
+    {
+      "key": "export:GlyphPicker",
+      "since": 72
+    },
+    {
+      "key": "export:GlyphPickerProps",
+      "since": 72
     },
     {
       "key": "export:GraphBoundary",
@@ -2998,6 +3018,18 @@
       "since": 0
     },
     {
+      "key": "export:Step",
+      "since": 72
+    },
+    {
+      "key": "export:StepStrip",
+      "since": 72
+    },
+    {
+      "key": "export:StepStripProps",
+      "since": 72
+    },
+    {
       "key": "export:SwatchOption",
       "since": 0
     },
@@ -3520,6 +3552,14 @@
     {
       "key": "export:WizardStepsProps",
       "since": 0
+    },
+    {
+      "key": "export:Workbench",
+      "since": 72
+    },
+    {
+      "key": "export:WorkbenchProps",
+      "since": 72
     },
     {
       "key": "export:WorkspaceToolbar",
@@ -5854,6 +5894,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableColumn.stem",
+      "since": 72
+    },
+    {
       "key": "member:DataTableColumn.text",
       "since": 0
     },
@@ -5896,6 +5940,10 @@
     {
       "key": "member:DataTableProps.columns",
       "since": 0
+    },
+    {
+      "key": "member:DataTableProps.current",
+      "since": 72
     },
     {
       "key": "member:DataTableProps.getRowKey",
@@ -5964,6 +6012,10 @@
     {
       "key": "member:DataTableProps.pending",
       "since": 0
+    },
+    {
+      "key": "member:DataTableProps.pendingRows",
+      "since": 72
     },
     {
       "key": "member:DataTableProps.rowButtons",
@@ -6142,6 +6194,10 @@
       "since": 0
     },
     {
+      "key": "member:DataViewProps.table.current",
+      "since": 72
+    },
+    {
       "key": "member:DataViewProps.table.getRowKey",
       "since": 0
     },
@@ -6204,6 +6260,10 @@
     {
       "key": "member:DataViewProps.table.pending",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.pendingRows",
+      "since": 72
     },
     {
       "key": "member:DataViewProps.table.rowButtons",
@@ -7082,6 +7142,14 @@
       "since": 0
     },
     {
+      "key": "member:FieldPathProps.more",
+      "since": 72
+    },
+    {
+      "key": "member:FieldPathProps.path",
+      "since": 72
+    },
+    {
       "key": "member:FieldProps.aside",
       "since": 0
     },
@@ -7392,6 +7460,58 @@
     {
       "key": "member:GaugeProps.valueText",
       "since": 0
+    },
+    {
+      "key": "member:GlyphChoice.disabledReason",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphChoice.id",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphChoice.label",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphChoice.visual",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.actions",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.choices",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.glyphs",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.label",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.onValueChange",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.search",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.tone",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.trailing",
+      "since": 72
+    },
+    {
+      "key": "member:GlyphPickerProps.value",
+      "since": 72
     },
     {
       "key": "member:GraphBoundary.hue",
@@ -11722,6 +11842,10 @@
       "since": 0
     },
     {
+      "key": "member:MiddleEllipsisProps.stem",
+      "since": 72
+    },
+    {
       "key": "member:MiddleEllipsisProps.tail",
       "since": 0
     },
@@ -11752,6 +11876,10 @@
     {
       "key": "member:NavListGroup.order",
       "since": 0
+    },
+    {
+      "key": "member:NavListItem.count",
+      "since": 72
     },
     {
       "key": "member:NavListItem.detail",
@@ -11788,6 +11916,26 @@
     {
       "key": "member:NavListItem.status.role",
       "since": 0
+    },
+    {
+      "key": "member:NavListItem.toggle",
+      "since": 72
+    },
+    {
+      "key": "member:NavListItem.toggle.checked",
+      "since": 72
+    },
+    {
+      "key": "member:NavListItem.toggle.disabledReason",
+      "since": 72
+    },
+    {
+      "key": "member:NavListItem.toggle.label",
+      "since": 72
+    },
+    {
+      "key": "member:NavListItem.toggle.onCheckedChange",
+      "since": 72
     },
     {
       "key": "member:NavListItem.visual",
@@ -14798,6 +14946,18 @@
       "since": 60
     },
     {
+      "key": "member:SectionCardProps.status",
+      "since": 72
+    },
+    {
+      "key": "member:SectionCardProps.status.label",
+      "since": 72
+    },
+    {
+      "key": "member:SectionCardProps.status.role",
+      "since": 72
+    },
+    {
       "key": "member:SectionCardProps.title",
       "since": 0
     },
@@ -15698,6 +15858,38 @@
       "since": 0
     },
     {
+      "key": "member:Step.count",
+      "since": 72
+    },
+    {
+      "key": "member:Step.icon",
+      "since": 72
+    },
+    {
+      "key": "member:Step.name",
+      "since": 72
+    },
+    {
+      "key": "member:Step.of",
+      "since": 72
+    },
+    {
+      "key": "member:Step.role",
+      "since": 72
+    },
+    {
+      "key": "member:Step.word",
+      "since": 72
+    },
+    {
+      "key": "member:StepStripProps.label",
+      "since": 72
+    },
+    {
+      "key": "member:StepStripProps.steps",
+      "since": 72
+    },
+    {
       "key": "member:SwatchOption.color",
       "since": 0
     },
@@ -15710,6 +15902,22 @@
       "since": 0
     },
     {
+      "key": "member:SwatchPickerProps.auto",
+      "since": 72
+    },
+    {
+      "key": "member:SwatchPickerProps.auto.color",
+      "since": 72
+    },
+    {
+      "key": "member:SwatchPickerProps.auto.label",
+      "since": 72
+    },
+    {
+      "key": "member:SwatchPickerProps.auto.onSelect",
+      "since": 72
+    },
+    {
       "key": "member:SwatchPickerProps.label",
       "since": 0
     },
@@ -15720,6 +15928,10 @@
     {
       "key": "member:SwatchPickerProps.options",
       "since": 0
+    },
+    {
+      "key": "member:SwatchPickerProps.palette",
+      "since": 72
     },
     {
       "key": "member:SwatchPickerProps.value",
@@ -17030,12 +17242,28 @@
       "since": 0
     },
     {
+      "key": "member:TimelineRow.lead",
+      "since": 72
+    },
+    {
+      "key": "member:TimelineRow.lead.icon",
+      "since": 72
+    },
+    {
+      "key": "member:TimelineRow.lead.tone",
+      "since": 72
+    },
+    {
       "key": "member:TimelineRow.marks",
       "since": 0
     },
     {
       "key": "member:TimelineRow.meta",
       "since": 0
+    },
+    {
+      "key": "member:TimelineRow.pending",
+      "since": 72
     },
     {
       "key": "member:TimelineRow.queued",
@@ -17050,8 +17278,16 @@
       "since": 0
     },
     {
+      "key": "member:TimelineRow.stem",
+      "since": 72
+    },
+    {
       "key": "member:TimelineRow.value",
       "since": 0
+    },
+    {
+      "key": "member:TimelineRow.valueTip",
+      "since": 72
     },
     {
       "key": "member:TimelineRow.visual",
@@ -17664,6 +17900,46 @@
     {
       "key": "member:WizardStepsProps.steps",
       "since": 0
+    },
+    {
+      "key": "member:WorkbenchProps.back",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.back.label",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.back.onBack",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.chosen",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.detail",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.grows",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.header",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.list",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.navigation",
+      "since": 72
+    },
+    {
+      "key": "member:WorkbenchProps.panel",
+      "since": 72
     },
     {
       "key": "member:WorkspaceToolbarProps.children",
