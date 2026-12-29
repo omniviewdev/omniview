@@ -82,7 +82,10 @@ export function checksFor(paths, has = () => true, moduleOf = () => undefined) {
     out.push('task check:ui-typecheck');
   }
   if (any(/^packages\/omniviewdev-runtime\/src\//))
-    out.push('pnpm --filter @omniviewdev/runtime run api:check');
+    out.push(
+      'pnpm --filter @omniviewdev/runtime run test',
+      'pnpm --filter @omniviewdev/runtime run api:check',
+    );
   if (any(/\/probes\//)) out.push('task local:probes -- --changed');
   if (any(/^(?:scripts\/ci|\.github\/workflows)\//)) out.push('node --test scripts/ci/*.test.mjs');
   return out;
