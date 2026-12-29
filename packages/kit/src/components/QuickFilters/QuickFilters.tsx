@@ -10,7 +10,7 @@ import styles from './QuickFilters.module.css';
 
 /**
  * One state filter of a strip.
- * @deprecated Goes with 0.38. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view.
+ * @deprecated Goes with 0.39. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view.
  */
 export type QuickFilter = {
   /** Identifies the filter to the caller: `onSelect` reports it, `selected` names it. */
@@ -23,7 +23,7 @@ export type QuickFilter = {
   readonly tone?: ChipTone | undefined;
 };
 
-/** @deprecated Goes with 0.38. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view. */
+/** @deprecated Goes with 0.39. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view. */
 export type QuickFiltersProps = {
   /** The strip's accessible name: what the filters are about ("Item state"). */
   readonly label: string;
@@ -149,7 +149,7 @@ function Compact({
  * the user's words. It is one tab stop (Left and Right move, Home and End go to the ends). With `compact` it is one button instead, which says
  * the filter in force and opens a menu of them (see `compact`). Props are closed: no `className`, no `style`; `data-*` passes through (to the
  * strip, or to the button). The counts are the caller's: the strip prints them as they come and adds nothing up.
- * @deprecated Goes with 0.38. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view.
+ * @deprecated Goes with 0.39. Use `ListFilterInspector` or `ListFilterBar` to filter a list, `Select` for one choice beside other controls, `SegmentedControl` to switch a view.
  * @category Filters
  * @icon zap
  */

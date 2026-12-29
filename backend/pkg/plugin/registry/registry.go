@@ -681,7 +681,7 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 const resourceWireHost = "v0.37.0"
 
 // NoVersionYet is what a person is told of a release built for the plugin format before this host's.
-const NoVersionYet = "No version for Omniview 0.37 yet"
+var NoVersionYet = "No version for Omniview " + strings.TrimPrefix(semver.MajorMinor("v"+version.CompatibilityVersion()), "v") + " yet" //nolint:gochecknoglobals // Fixed for the build.
 
 // RunsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
 // Flux's "tools", was served by a process.
