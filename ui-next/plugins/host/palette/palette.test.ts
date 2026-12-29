@@ -41,7 +41,7 @@ import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
 import { ConnectionNames } from '../../../shell/connections/connectionName';
 import { createContributions, routeKey } from '../context/contributions';
-import { HOME_PAGE } from '../../../shell/hostPage';
+import { HOME_PAGE } from '../../../shell/hostPages';
 import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore, hostConnections } from '../home/homeTesting';
 import type { ChromeBar, ChromeBindings } from '../../../shell/chrome/types';

@@ -4,7 +4,7 @@ import type { TabRoute } from '../../../shell/core/tabs';
 import { savedRoutes } from '../../../shell/session/savedRoutes';
 import { SESSION_SLOT } from '../../../shell/session/window';
 import { connectionOf } from '../context/contributions';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { UNSAVED_SLOT, type WindowService } from '../window/windows';
 
 /** What a disconnect would reach, as far as the window knows it: the tabs open on the connection, and the sessions of the bottom panel that are live and belong to it. */

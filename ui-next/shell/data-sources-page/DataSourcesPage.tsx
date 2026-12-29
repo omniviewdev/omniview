@@ -23,7 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import { type HostPageDefinition, type HostPageProps } from '../hostPages';
-import { HOST_PLUGIN } from '../hostPage';
+import { HOST_PLUGIN } from '../hostPages';
 import { DATA_SOURCES_LAYOUTS } from '../../page/columnLayout/pageLayouts';
 import { usePageLayout } from '../../page/columnLayout/usePageLayout';
 import { BindSheet, type BindMode } from '../credentials-page/BindSheet';

@@ -10,7 +10,7 @@ import {
   type HostPageDefinition,
   type HostPageProps,
 } from '../../shell/hostPages';
-import { HOST_PLUGIN } from '../../shell/hostPage';
+import { HOST_PLUGIN } from '../../shell/hostPages';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

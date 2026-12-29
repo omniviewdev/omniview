@@ -327,7 +327,7 @@ import {
   textParamsOf,
   type PluginChoice,
 } from './context/contributions';
-import { HOME_PAGE } from '../../shell/hostPage';
+import { HOME_PAGE } from '../../shell/hostPages';
 import { type PluginSource } from '../loader/pluginSource';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
@@ -391,7 +391,7 @@ import {
   registerHostPage,
   type RailBadges,
 } from '../../shell/hostPages';
-import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPage';
+import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPages';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';

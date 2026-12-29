@@ -7,7 +7,7 @@ import {
   type PageHeaderState,
 } from '@omniviewdev/kit';
 import { type HostPageDefinition } from '../hostPages';
-import { HOST_PLUGIN } from '../hostPage';
+import { HOST_PLUGIN } from '../hostPages';
 import { Card } from './Card';
 import { headerState } from './core/model';
 import { PAGE } from './core/words';

@@ -10,7 +10,7 @@ import {
   ExtensionAuthority,
   type ExtensionSource,
 } from '../../plugins/host/extensions/extensionAuthority';
-import { ExtensionAuthorityContext } from '../../plugins/host/extensions/extensionAuthorityContext';
+import { ExtensionFactsContext } from './extensionFacts';
 import { inventoryEntry } from './core/testing';
 import { installedOf } from './core/inventory';
 import { DetailsCard } from './DetailsCard';
@@ -85,9 +85,9 @@ const peer = source(
 
 const drawn = (authority: ExtensionAuthority | null, id: string) =>
   render(
-    <ExtensionAuthorityContext.Provider value={authority}>
+    <ExtensionFactsContext.Provider value={authority}>
       <ExtensionsCard id={id} />
-    </ExtensionAuthorityContext.Provider>,
+    </ExtensionFactsContext.Provider>,
   );
 
 const expand = () => {
@@ -318,9 +318,9 @@ describe('the rows of a plugin that shares or reads facts of types', () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([publisher, reader]);
     render(
-      <ExtensionAuthorityContext.Provider value={authority}>
+      <ExtensionFactsContext.Provider value={authority}>
         <DetailsCard plugin={installedOf(inventoryEntry(id))} />
-      </ExtensionAuthorityContext.Provider>,
+      </ExtensionFactsContext.Provider>,
     );
     expect(screen.getByText(label, { selector: 'dt' }).nextElementSibling).toHaveTextContent(words);
     authority.dispose();

@@ -44,6 +44,7 @@ import { readRestoreSession } from './window/restoreSession';
 import { ExtensionAuthority } from './extensions/extensionAuthority';
 import { ExtensionWindow } from './window/extensionWindow';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { ExtensionFactsContext } from '../../shell/plugins-page/extensionFacts';
 import { createHostExtensionSettings } from './extensions/extensionSettings';
 import { ExtensionSettingsContext } from './extensions/extensionSettingsContext';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
@@ -548,63 +549,65 @@ export function PluginHostScreen() {
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
-      <ServesGate authority={authority} />
-      <ExtensionSettingsContext.Provider value={extensionSettings}>
-        <ColumnLayoutsContext.Provider value={layouts}>
-          <ActivityProvider>
-            <ActivityTap control={activity} />
-            {loaded === undefined ? null : (
-              <PluginRoleProvider owners={inventory.roleOwners}>
-                <MountedDocument role="workspace" store={store} inventory={inventory.state} />
-                <PluginHost
-                  plugins={store}
-                  inventory={inventory.state}
-                  installed={inventory.some}
-                  link={link}
-                  onRetry={(id) => {
-                    const plugin = plugins.find((candidate) => candidate.id === id);
-                    if (plugin !== undefined) {
-                      void store.retry(plugin);
-                    }
-                  }}
-                  onRetryInventory={inventory.retry}
-                  onCloseWindow={onCloseWindow}
-                  onQuit={onQuit}
-                  windows={windows}
-                  openSettingsWindow={openSettingsWindow}
-                  openReportWindow={openReportWindow}
-                  session={loaded.session}
-                  savedNotices={loaded.notices}
-                  toastDuration={toastDuration}
-                  scopes={loaded.scopes}
-                  connections={loaded.connections}
-                  problemsService={productionProblemsApi}
-                  resourceSearch={observedResourceTransport}
-                  terminals={loaded.terminals}
-                  activity={activity.feed}
-                  networker={networker}
-                  graph={graphSource}
-                  webviewNotices={webviewNoticeSource}
-                  pressedRuns={pressedRuns}
-                  crashNotices={crashNoticeHost}
-                  sourceChanges={sourceChanges}
-                  leftOpen={leftOpenHost}
-                  unreadSetups={takeUnreadSetups}
-                  earlierTabs={loaded.earlierTabs}
-                  supplied={loaded.supplied}
-                  ranOldInterface={loaded.ranOldInterface}
-                  newsSlot={loaded.newsSlot}
-                  agentAccess={hostAgentAccess}
-                  pageSharing={pageSharing}
-                  rail={rail}
-                  updates={hostUpdateClient}
-                  sourceNeeds={followSources}
-                />
-              </PluginRoleProvider>
-            )}
-          </ActivityProvider>
-        </ColumnLayoutsContext.Provider>
-      </ExtensionSettingsContext.Provider>
+      <ExtensionFactsContext.Provider value={authority}>
+        <ServesGate authority={authority} />
+        <ExtensionSettingsContext.Provider value={extensionSettings}>
+          <ColumnLayoutsContext.Provider value={layouts}>
+            <ActivityProvider>
+              <ActivityTap control={activity} />
+              {loaded === undefined ? null : (
+                <PluginRoleProvider owners={inventory.roleOwners}>
+                  <MountedDocument role="workspace" store={store} inventory={inventory.state} />
+                  <PluginHost
+                    plugins={store}
+                    inventory={inventory.state}
+                    installed={inventory.some}
+                    link={link}
+                    onRetry={(id) => {
+                      const plugin = plugins.find((candidate) => candidate.id === id);
+                      if (plugin !== undefined) {
+                        void store.retry(plugin);
+                      }
+                    }}
+                    onRetryInventory={inventory.retry}
+                    onCloseWindow={onCloseWindow}
+                    onQuit={onQuit}
+                    windows={windows}
+                    openSettingsWindow={openSettingsWindow}
+                    openReportWindow={openReportWindow}
+                    session={loaded.session}
+                    savedNotices={loaded.notices}
+                    toastDuration={toastDuration}
+                    scopes={loaded.scopes}
+                    connections={loaded.connections}
+                    problemsService={productionProblemsApi}
+                    resourceSearch={observedResourceTransport}
+                    terminals={loaded.terminals}
+                    activity={activity.feed}
+                    networker={networker}
+                    graph={graphSource}
+                    webviewNotices={webviewNoticeSource}
+                    pressedRuns={pressedRuns}
+                    crashNotices={crashNoticeHost}
+                    sourceChanges={sourceChanges}
+                    leftOpen={leftOpenHost}
+                    unreadSetups={takeUnreadSetups}
+                    earlierTabs={loaded.earlierTabs}
+                    supplied={loaded.supplied}
+                    ranOldInterface={loaded.ranOldInterface}
+                    newsSlot={loaded.newsSlot}
+                    agentAccess={hostAgentAccess}
+                    pageSharing={pageSharing}
+                    rail={rail}
+                    updates={hostUpdateClient}
+                    sourceNeeds={followSources}
+                  />
+                </PluginRoleProvider>
+              )}
+            </ActivityProvider>
+          </ColumnLayoutsContext.Provider>
+        </ExtensionSettingsContext.Provider>
+      </ExtensionFactsContext.Provider>
     </ExtensionAuthorityContext.Provider>
   );
 }

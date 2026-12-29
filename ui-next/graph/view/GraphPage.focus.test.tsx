@@ -20,7 +20,7 @@ import { createContributions } from '../../plugins/host/context/contributions';
 import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { createPageContext, PageContextSourceContext } from '../../plugins/host/context/context';
 import { registerHostPage, type HostPageDefinition } from '../../shell/hostPages';
-import { HOST_PLUGIN } from '../../shell/hostPage';
+import { HOST_PLUGIN } from '../../shell/hostPages';
 import { createLinkHandler } from '../../plugins/host/pages/links';
 import { Published } from '../../plugins/host/context/published';
 import { createGraphDouble } from '../../testing/graphDouble';

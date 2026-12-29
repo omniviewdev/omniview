@@ -30,9 +30,9 @@ import type { ConnectionActions, ConnectionsStore } from '../../../shell/connect
 import type { HostConnection } from '../../../shell/connections/types';
 import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { HOME_PAGE } from '../../../shell/hostPage';
+import { HOME_PAGE } from '../../../shell/hostPages';
 import { type PluginSource } from '../../loader/pluginSource';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { resourceRoute } from '../pages/resources';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';

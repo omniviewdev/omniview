@@ -53,7 +53,7 @@ import {
   hostConnections,
   unusedVerbs,
 } from '../plugins/host/home/homeTesting';
-import { HOST_PLUGIN } from './hostPage';
+import { HOST_PLUGIN } from './hostPages';
 import { askedRecord } from '../plugins/host/detail/inspectRecord';
 import { QuickView } from '../plugins/host/detail/QuickView';
 import { tabContextOf } from '../plugins/host/pages/tabContext';

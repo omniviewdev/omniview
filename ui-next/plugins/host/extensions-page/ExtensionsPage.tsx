@@ -35,7 +35,7 @@ import { FilterListToolbar } from '../../../page/FilterListToolbar';
 import { compileListFilter } from '../../../page/listFilters';
 import type { TabsStore } from '../../../shell';
 import { type HostPageDefinition, type HostPageProps } from '../../../shell/hostPages';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';

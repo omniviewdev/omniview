@@ -14,8 +14,8 @@ import {
   readsNoConnection,
   textParamsOf,
 } from '../context/contributions';
-import { HOME_PAGE } from '../../../shell/hostPage';
-import { HOST_PLUGIN } from '../../../shell/hostPage';
+import { HOME_PAGE } from '../../../shell/hostPages';
+import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { SelectionCleared } from '../pages/pageSelection';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
