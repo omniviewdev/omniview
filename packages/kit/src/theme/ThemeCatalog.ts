@@ -11,6 +11,7 @@ import {
 import { builtinContrast } from './resolvedPalette';
 import { themeOwnerPrefix, themeVariantOwner, type ThemeOwner } from './themeOwner';
 import { compileDefinition, type ThemeAdmissionIssue, type ThemePaint } from './variants';
+import { addListener } from '../shared/listen';
 
 export type ThemeCatalogTheme = {
   readonly id: string;
@@ -167,12 +168,7 @@ export class ThemeCatalog {
   readonly getDefinition = (id: string): EffectiveThemeDefinition | undefined =>
     this.#entries.get(id)?.definition ?? getBuiltinDefinition(id);
 
-  readonly subscribe = (listener: () => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void) => addListener(this.#listeners, listener);
 
   /** Preserve the saved variant's scheme without admitting its palette. */
   rememberScheme(id: string, scheme: ThemeScheme): void {

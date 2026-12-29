@@ -7,6 +7,8 @@
 //
 // The list holds at most `cap` rows. A page that goes over the cap is cut, and the catalog is said to have more (`capped`): nothing asks for a page after that.
 
+import { addListener } from '../../shared/listen';
+
 /** What a request for one page gives: the items in order, the cursor of the next page (absent on the last) and what the catalog says of itself, which comes with the first page. */
 export type ReaderPage<T, M> = {
   readonly items: readonly T[];
@@ -107,12 +109,8 @@ export class PagedReader<T, Q, M> {
     this.load = load;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void): (() => void) =>
+    addListener(this.listeners, listener);
 
   readonly getSnapshot = (): ReaderSnapshot<T, M> => this.snapshot;
 

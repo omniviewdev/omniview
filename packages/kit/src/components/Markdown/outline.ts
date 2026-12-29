@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { MarkdownHeading } from './types';
+import { addListener } from '../../shared/listen';
 
 /** The outline of the document that a `Markdown` part draws, for a table of contents that stands elsewhere on the page. */
 export type MarkdownOutline = {
@@ -42,10 +43,7 @@ function createOutline(): MarkdownOutline {
     headings: () => headings,
     current: () => current,
     subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     scrollTo(id) {
       scroll?.(id);

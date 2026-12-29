@@ -42,6 +42,7 @@ import type {
 } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
+import { addListener } from '../shared/listen';
 
 /** The most entries a view keeps unless it is told otherwise: the cap of the old viewer (HLT-4, MNR-L2). */
 export const DEFAULT_MAX_LINES = 100_000;
@@ -497,12 +498,8 @@ export class LogViewModel {
 
   // ---- what React reads ----
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void): (() => void) =>
+    addListener(this.listeners, listener);
 
   readonly getSnapshot = (): ViewSnapshot => this.snapshot;
 
@@ -512,12 +509,8 @@ export class LogViewModel {
   }
 
   /** The strip's own subscription: told at most every STATS_INTERVAL_MS, and only when a number changed. */
-  readonly subscribeStats = (listener: () => void): (() => void) => {
-    this.statsListeners.add(listener);
-    return () => {
-      this.statsListeners.delete(listener);
-    };
-  };
+  readonly subscribeStats = (listener: () => void): (() => void) =>
+    addListener(this.statsListeners, listener);
 
   /**
    * The strip's numbers as they were last told: the same object until a tell changed them. A pure read, because React calls it twice around a commit and a store
@@ -530,12 +523,8 @@ export class LogViewModel {
    * The facts a control beside the view reads, told when one changes and not otherwise: the same object until then. It is told in the frame that published the change, and the moment the feed says it paused,
    * resumed, ended or failed, so a control and the strip that read the feed's status are drawn in one commit.
    */
-  readonly subscribeControls = (listener: () => void): (() => void) => {
-    this.controlsListeners.add(listener);
-    return () => {
-      this.controlsListeners.delete(listener);
-    };
-  };
+  readonly subscribeControls = (listener: () => void): (() => void) =>
+    addListener(this.controlsListeners, listener);
 
   readonly getControls = (): LogViewState => this.controls;
 
@@ -543,12 +532,8 @@ export class LogViewModel {
    * Told when the counts of the sources (`sourceCounts`) moved, at the pace of the strip: at most every STATS_INTERVAL_MS, in the frame that tells the strip, and only when a count moved. The picker and the strip of
    * sources read the counts when it says.
    */
-  readonly subscribeCounts = (listener: () => void): (() => void) => {
-    this.countsListeners.add(listener);
-    return () => {
-      this.countsListeners.delete(listener);
-    };
-  };
+  readonly subscribeCounts = (listener: () => void): (() => void) =>
+    addListener(this.countsListeners, listener);
 
   /**
    * The entry at `index` of the list; the index must be inside it. For tests and tools: NEVER read it during a render. A render that reads the model by index is
