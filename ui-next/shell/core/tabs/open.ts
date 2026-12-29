@@ -53,7 +53,7 @@ import type {
   TabsState,
 } from './types';
 
-// The open model (ch16 S26, S28, S63 to S65): where a destination lands. Smart open goes where the page already is, else stays in the plugin it is in, else opens a tab.
+// The open model (ch16 S26, S28, S63 to S65): where a destination lands. Smart open stays on the page that is on screen where only its filters differ, else goes where the page already is, else stays in the plugin it is in, else opens a tab.
 
 /** What a request that names more than a page asks of the page that shows it (ch16 K1). */
 type Ask = { readonly payload: Json | undefined; readonly source: string; readonly how: OpenHow };
@@ -293,7 +293,7 @@ function createTab(
 }
 
 /**
- * Opens a destination (ch16 S64): `smart` (Enter) goes where the page already is (a tab that shows the key, any window for a singleton), else navigates the tab on screen when
+ * Opens a destination (ch16 S64): `smart` (Enter) stays in the tab on screen for another filter of its page (`Context.samePage`), else goes where the page already is (a tab that shows the key, any window for a singleton), else navigates the tab on screen when
  * it is in the same plugin and scope, else opens a tab, a preview one when it came from search results. `here` replaces the page of the tab on screen, `new` opens a tab
  * that is not deduplicated, `background` opens it after the tab on screen and leaves the focus, and `window` is handed back: the model has no windows.
  */
@@ -371,7 +371,14 @@ export function open(
   if (resolved.face.identity !== 'none') {
     const hit = findByKey(state, resolved.key, resolved.route.kind);
     if (hit) {
-      return activateExisting(state, plan, hit);
+      // Another filter of the page on screen is a step of its own tab, so that Back leads to where the person was: another tab that shows just that has a history of its own.
+      const inPage =
+        current !== undefined &&
+        hit !== current &&
+        ctx.samePage?.(current.location.route, resolved.route) === true;
+      return inPage
+        ? navigateTab(state, plan, current, 'push')
+        : activateExisting(state, plan, hit);
     }
 
     const followed = link !== undefined && current?.face.scope === undefined;

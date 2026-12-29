@@ -78,6 +78,8 @@ export type TabsStoreOptions = {
   readonly preferences?: (() => Preferences) | undefined;
   /** Which moves keep the page that is drawn, and so the mark of its forms (`Context.keepsPage`). Default: none. */
   readonly keepsPage?: Context['keepsPage'];
+  /** `Context.samePage`. */
+  readonly samePage?: Context['samePage'];
   /** `Context.holds`. */
   readonly holds?: Context['holds'];
   /** Makes a tab id. Default: a random UUID. */
@@ -209,6 +211,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     newId: options.newId ?? newUuid,
     preferences: options.preferences ?? (() => DEFAULT_PREFERENCES),
     keepsPage: options.keepsPage,
+    samePage: options.samePage,
     holds: options.holds,
   };
   let state = begin(options, ctx);

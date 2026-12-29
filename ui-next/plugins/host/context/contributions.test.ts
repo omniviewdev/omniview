@@ -1435,9 +1435,11 @@ describe("what a page's lane teaches the window of a connection's name", () => {
 });
 
 describe('whether two routes are one page, with other filters at most', () => {
-  const Body = () => null;
   const custom = (patch: Partial<CustomPageV1>): CustomPageV1 =>
-    ({ kind: 'custom', scope: 'connection', title: 'T', icon: 'box', Body, ...patch }) as never;
+    Object.assign<CustomPageV1, Partial<CustomPageV1>>(
+      { kind: 'custom', scope: 'connection', title: 'T', icon: 'box', Body: () => null },
+      patch,
+    );
   const { pages } = acme();
   const plugins: PluginSource = {
     getSnapshot: () => [
@@ -1452,7 +1454,7 @@ describe('whether two routes are one page, with other filters at most', () => {
               tile: { icon: 'box', tone: 'blue' },
               identity: { name: 'name', facets: ['group'] },
             },
-          } as never),
+          }),
         },
       }),
       loading(),

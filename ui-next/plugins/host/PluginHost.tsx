@@ -324,6 +324,7 @@ import {
   pageOf,
   readsNoConnection,
   routeKey,
+  samePage,
   textParamsOf,
   type PluginChoice,
 } from './context/contributions';
@@ -1332,6 +1333,7 @@ function createHost(
       contributions,
       initial: restored?.tabs,
       keepsPage,
+      samePage: (from, to) => samePage(plugins, from, to),
       holds: (id) => tabsWithForms().has(id),
     }),
     store,
