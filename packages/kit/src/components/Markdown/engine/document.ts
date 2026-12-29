@@ -2,7 +2,7 @@
 // every block before that one is the same object as before, so nothing that shows it renders again.
 import type { FootnoteDefinition, FootnoteReference, Table, TableRow } from 'mdast';
 import { cutAt, type BlockKind, type Cut, type OpenMark } from './blocks';
-import { elementNamesIn, openAfter, weave, type DocumentNode } from './html';
+import { decode, elementNamesIn, openAfter, weave, type DocumentNode } from './html';
 import {
   LONGEST,
   LONGEST_ADDRESS,
@@ -1096,10 +1096,11 @@ export function codeOf({ kind, text }: Pick<Block, 'kind' | 'text'>): {
   readonly closed: boolean;
 } {
   if (kind === 'indented') {
-    const lines = text
-      .trimEnd()
+    // The empty lines at the end are none of the code, and the spaces that end its last line are.
+    const last = text.indexOf('\n', text.trimEnd().length);
+    const lines = (last < 0 ? text : text.slice(0, last))
       .split('\n')
-      .map((line) => line.replace(/^(?: {4}| {0,3}\t)/, ''));
+      .map((line) => line.replace(/^(?: {4}| {0,3}\t| {1,3}$)/, ''));
     return { language: '', meta: '', value: lines.join('\n'), closed: true };
   }
 
@@ -1122,7 +1123,7 @@ export function codeOf({ kind, text }: Pick<Block, 'kind' | 'text'>): {
     value = value.replaceAll(new RegExp(`^ {1,${indent.length}}`, 'gm'), '');
   }
 
-  const words = info.trim().replaceAll(/\\([!-/:-@[-`{-~])/g, '$1');
+  const words = decode(info.trim()).replaceAll(/\\([!-/:-@[-`{-~])/g, '$1');
   const space = words.search(/\s/);
   return {
     language: space < 0 ? words : words.slice(0, space),

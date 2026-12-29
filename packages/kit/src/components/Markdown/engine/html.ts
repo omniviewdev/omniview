@@ -239,7 +239,7 @@ export function* elementNamesIn(html: string): Generator<string> {
   }
 }
 
-function decode(text: string): string {
+export function decode(text: string): string {
   return text.includes('&')
     ? text.replace(
         /&(?:#x([\da-f]{1,6})|#(\d{1,7})|([a-z][a-z\d]{1,31}));/gi,

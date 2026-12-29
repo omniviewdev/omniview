@@ -136,7 +136,8 @@ export function CodeBlock({ code: { language, text } }: { readonly code: Markdow
         </code>
       </pre>
       <div className={styles.codeBar}>
-        {language === '' ? null : <span className={styles.language}>{language}</span>}
+        {/* Painted by the stylesheet, so that it is no part of a text that is selected and copied. */}
+        {language === '' ? null : <span className={styles.language} data-ov-language={language} />}
         <CopyCode text={text} />
       </div>
     </div>

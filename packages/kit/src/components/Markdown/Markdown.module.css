@@ -112,6 +112,9 @@
     gap: var(--ov-spacing-4);
     color: var(--ov-fg-muted);
   }
+  .root .language::after {
+    content: attr(data-ov-language);
+  }
   .root .language {
     overflow: hidden;
     max-inline-size: 160px;

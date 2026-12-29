@@ -729,7 +729,7 @@ describe('Markdown', () => {
     const source = '```diagram\none';
     const { rerender } = render(<Markdown source={source} streaming />);
     const copy = await screen.findByRole('button', { name: 'Copy code' });
-    expect(screen.getByText('diagram')).toBeDefined();
+    expect(document.querySelector('[data-ov-language="diagram"]')).not.toBeNull();
     copy.focus();
     fireEvent.click(copy);
     await screen.findByText('Code copied');
