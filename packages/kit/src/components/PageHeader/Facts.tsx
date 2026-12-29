@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { Link, openingOf, useLinkHandler, type LinkHandler, type LinkTarget } from '../Link/Link';
@@ -50,7 +50,7 @@ function More({
 }: {
   readonly facts: readonly LinkedFact[];
   /** The plain facts whose Copy button the line does not draw, each by its key. */
-  readonly copies: readonly (readonly [string, PageHeaderFact])[];
+  readonly copies: ReadonlyArray<readonly [string, PageHeaderFact]>;
   readonly keys: readonly string[];
   readonly handler: LinkHandler | null;
 }) {
@@ -177,16 +177,19 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
   const folds = linked.length > 0;
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
   const [tight, setTight] = useState(false);
-  const fit = (element: HTMLElement) => {
-    const next = measure(element, plain);
-    setShown(next.shown);
-    setTight(next.tight);
-  };
+  const fit = useCallback(
+    (element: HTMLElement) => {
+      const next = measure(element, plain);
+      setShown(next.shown);
+      setTight(next.tight);
+    },
+    [plain],
+  );
   useLayoutEffect(() => {
     if (folds && box.current !== null) {
       fit(box.current);
     }
-  }, [facts, handler, folds, plain]);
+  }, [facts, handler, folds, fit]);
   useLayoutEffect(() => {
     const element = box.current;
     if (!folds || element === null) {
@@ -205,7 +208,7 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
       fonts?.removeEventListener('loadingdone', again);
       observer?.disconnect();
     };
-  }, [folds, plain]);
+  }, [folds, fit]);
   // What has the focus of this line: a link, a Copy, the `+n` button. The menu of that button holds it on the button's behalf.
   const held = useRef<Element | null>(null);
   useLayoutEffect(() => {
