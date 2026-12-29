@@ -222,10 +222,11 @@ export class ConnectionNames {
   private list: ListedConnections | undefined;
   private held: HeldNames | undefined;
 
-  /** The name to say the connection `key` of `plugin` by when the list does not say it: the one the host last gave it, else `lane` (what a page says now), else what a lane said before. `undefined`: none. */
+  /** The name to say the connection `key` of `plugin` by when the list does not say it: the one the host last gave it, else `lane` (what a page says now), else what a lane said before. `undefined`: none. Of a connection that the list does not have, a lane says what the plugin has in its place ("Loading…", "Choose connection"), which is no name. */
   get(plugin: string, key: string, lane?: string): string | undefined {
     const id = JSON.stringify([plugin, key]);
-    return this.given.has(id) ? this.names.get(id) : (lane ?? this.names.get(id));
+    const said = lane !== undefined && this.has(plugin, key) ? lane : undefined;
+    return this.given.has(id) ? this.names.get(id) : (said ?? this.names.get(id));
   }
 
   /** The name the host gave the connection: the list's now, else the last it gave (`give`). `undefined`: none, and what a page's lane says is the name. */
@@ -310,10 +311,10 @@ export class ConnectionNames {
     };
   }
 
-  /** Remembers the name a page's lane says (the latest is the one), unless the host has given the connection one. Those who `subscribe` are told when what is remembered changed: a name learned again as it is, once clipped to `NAME_MAX`, is no change. */
+  /** Remembers the name a page's lane says (the latest is the one), unless the host has given the connection one or does not list it (`get`). Those who `subscribe` are told when what is remembered changed: a name learned again as it is, once clipped to `NAME_MAX`, is no change. */
   learn(plugin: string, key: string, name: string): void {
     const id = JSON.stringify([plugin, key]);
-    if (!this.given.has(id)) {
+    if (!this.given.has(id) && this.has(plugin, key)) {
       this.remember(id, name);
     }
   }
@@ -420,7 +421,8 @@ export function pathSaid(
  * put in its place; `isScopeKey` tells that build, whose scope's label is the key, perhaps clipped, and whose context says no name: a connection may be called by its key (an AWS profile), and then the context says that it is the name. A name the face holds is given to the window and is the host's list's name once the list has the connection, so a tab says the person's name before its page is drawn. The scope's id stays:
  * it tells places apart and is never drawn.
  */
-export function restoredFace(face: Face, route: Route, names: ConnectionNames): Face {
+export function restoredFace(saved: Face, route: Route, names: ConnectionNames): Face {
+  const face = withoutWords(saved);
   const key = typeof route.params.connection === 'string' ? route.params.connection : undefined;
   const { scope } = face;
   if (key === undefined || scope === undefined) {
@@ -456,6 +458,33 @@ export function restoredFace(face: Face, route: Route, names: ConnectionNames): 
     scope: Object.freeze({ id: scope.id, label: clip(name ?? '', LIMITS.scopeLabel) }),
     path: Object.freeze(crumbs),
     facets: Object.freeze(said(face.facets, key, name)),
+  });
+}
+
+/** What the pages say where they have no name for their connection: a build before the names were weighed against the list saved it as one. */
+const WORDS: ReadonlySet<string> = new Set(['Choose connection', 'Loading…']);
+
+/** The face without such a word for its connection. One that is a connection's name is there again once the list says it. */
+function withoutWords(face: Face): Face {
+  const word = face.scope?.label;
+  if (face.scope === undefined || word === undefined || !WORDS.has(word)) {
+    return face;
+  }
+
+  const { context } = face;
+  return Object.freeze({
+    ...face,
+    scope: Object.freeze({ id: face.scope.id, label: '' }),
+    path: Object.freeze(face.path.filter(({ label }, index) => index !== 1 || label !== word)),
+    facets: Object.freeze(face.facets.filter((facet) => facet !== word)),
+    ...(context?.connection === undefined
+      ? {}
+      : {
+          context: Object.freeze({
+            ...context,
+            connection: Object.freeze({ ...context.connection, name: '' }),
+          }),
+        }),
   });
 }
 
