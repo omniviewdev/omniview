@@ -7,10 +7,10 @@ import { staticTabs } from '../testing';
 import { FrameTop } from './FrameTop';
 import type { Place, PlacesSource, PlaceUnit, ShellPlaces } from './types';
 
-// jsdom hides a `[popover]` that no rule shows, and what is hidden takes no focus.
+// jsdom hides a `[popover]` that no rule shows, and what is hidden takes no focus: the setup's stand-in marks one that is shown.
 beforeEach(() => {
   const shown = document.createElement('style');
-  shown.textContent = '[popover] { display: block !important; }';
+  shown.textContent = '[data-test-popover-open] { display: block !important; }';
   document.head.append(shown);
   return () => {
     shown.remove();

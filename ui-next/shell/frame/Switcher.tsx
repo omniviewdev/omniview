@@ -8,7 +8,6 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import { platformOf } from '../core/chords';
 import type { ShellScopePicker } from '../registration';
@@ -93,7 +92,6 @@ function Row({
 function List({
   places,
   acts,
-  popup,
   listId,
   fill,
   onClose,
@@ -101,7 +99,6 @@ function List({
   readonly places: PlacesSource;
   /** What can be done with the connection on screen. */
   readonly acts: readonly Act[];
-  readonly popup: RefObject<HTMLDivElement | null>;
   readonly listId: string;
   readonly fill: Fill | undefined;
   readonly onClose: () => void;
@@ -111,14 +108,7 @@ function List({
   const sections = places.switcher();
   const [query, setQuery] = useState('');
   const [marked, setMarked] = useState<string>();
-  const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  // In the commit that draws it, so that the next letter typed is the first of the search.
-  useLayoutEffect(() => {
-    popup.current?.showPopover();
-    input.current?.focus({ preventScroll: true });
-  }, [popup]);
-
   const typed = query.trim() !== '';
   const drawn: readonly SwitcherSection[] = typed
     ? [{ id: 'found', label: 'Connections', rows: foundIn(sections, query) }]
@@ -163,7 +153,6 @@ function List({
       <div className={styles.field}>
         <Icon name="search" />
         <input
-          ref={input}
           role="combobox"
           aria-label="Go to a connection"
           aria-expanded="true"
@@ -263,6 +252,13 @@ export function Switcher({
       }),
     [asked],
   );
+  // In the commit that draws it, so that the next letter typed is the first of the search.
+  useLayoutEffect(() => {
+    if (open) {
+      popup.current?.showPopover();
+      popup.current?.querySelector('input')?.focus({ preventScroll: true });
+    }
+  }, [open]);
   const close = (): void => {
     trigger.current?.focus({ preventScroll: true });
     setOpen(false);
@@ -300,7 +296,7 @@ export function Switcher({
             }
           }}
         >
-          <List places={places} acts={acts} popup={popup} listId={id} fill={fill} onClose={close} />
+          <List places={places} acts={acts} listId={id} fill={fill} onClose={close} />
         </div>
       ) : null}
     </div>
