@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button, type ButtonTone } from '../Button';
-import { widthOf, useMeasure } from '../DataTable/useMeasure';
+import { widthOf, useMeasure } from '../../shared/useMeasure';
 import type { IconName } from '../Icon';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { CollectionCount, grouped, type CollectionCountProps } from './CollectionCount';

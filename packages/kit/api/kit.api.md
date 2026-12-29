@@ -6924,6 +6924,9 @@ export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;
 export function useTheme(): ThemeState;
 
 // @public
+export function useWidth(ref: RefObject<Element | null>, fallback: number): number;
+
+// @public
 export function ValueChange(input: ValueChangeProps): JSX.Element;
 
 // @public (undocumented)

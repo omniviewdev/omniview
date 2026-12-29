@@ -10,7 +10,7 @@ import {
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { restoreFocus } from '../../shared/restoreFocus';
-import { heightOf } from '../DataTable/useMeasure';
+import { heightOf } from '../../shared/useMeasure';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { usePopup } from '../PagedPicker/usePopup';
 import { tip } from '../TooltipHost/tip';

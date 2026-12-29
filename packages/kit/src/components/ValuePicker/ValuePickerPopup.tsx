@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { isTyping, typeahead, type Typed } from '../../shared/typeahead';
 import { useVirtualRows, type VirtualRow } from '../../table/useVirtualRows';
-import { heightOf, useMeasure } from '../DataTable/useMeasure';
+import { heightOf, useMeasure } from '../../shared/useMeasure';
 import type { FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';

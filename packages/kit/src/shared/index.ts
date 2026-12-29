@@ -19,3 +19,4 @@ export type {
   LabelPart as TextMatchPart,
   Range as TextMatchRange,
 } from './textMatch';
+export { useWidth } from './useMeasure';
