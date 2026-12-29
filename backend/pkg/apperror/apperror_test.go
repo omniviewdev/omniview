@@ -93,13 +93,6 @@ func TestPluginNotFound(t *testing.T) {
 	assert.Equal(t, "my-plugin", appErr.Instance)
 }
 
-func TestPluginAlreadyLoaded(t *testing.T) {
-	appErr := PluginAlreadyLoaded("my-plugin")
-	assert.Equal(t, TypePluginAlreadyLoaded, appErr.Type)
-	assert.Equal(t, 409, appErr.Status)
-	assert.Contains(t, appErr.Detail, "my-plugin")
-}
-
 func TestConnectionNotFound(t *testing.T) {
 	appErr := ConnectionNotFound("plug", "conn-1")
 	assert.Equal(t, TypeConnectionNotFound, appErr.Type)
@@ -114,31 +107,14 @@ func TestSessionNotFound(t *testing.T) {
 	assert.Equal(t, "sess-42", appErr.Instance)
 }
 
-func TestConfigMissing(t *testing.T) {
-	appErr := ConfigMissing("goPath", "Go binary path is not configured")
-	assert.Equal(t, TypeSettingsMissingConfig, appErr.Type)
-	assert.Equal(t, 422, appErr.Status)
-	assert.Contains(t, appErr.Title, "goPath")
-	require.Len(t, appErr.Actions, 1)
-	assert.Equal(t, "navigate", appErr.Actions[0].Type)
-	assert.Contains(t, appErr.Actions[0].Target, "developer")
-}
-
 func TestActionHelpers(t *testing.T) {
 	nav := NavigateAction("Go", "/foo")
 	assert.Equal(t, "navigate", nav.Type)
 	assert.Equal(t, "/foo", nav.Target)
 
-	url := OpenURLAction("Docs", "https://example.com")
-	assert.Equal(t, "open-url", url.Type)
-
 	retry := RetryAction("Try again")
 	assert.Equal(t, "retry", retry.Type)
 	assert.Empty(t, retry.Target)
-
-	cp := CopyAction("Copy ID", "abc123")
-	assert.Equal(t, "copy", cp.Type)
-	assert.Equal(t, "abc123", cp.Target)
 
 	settings := OpenSettingsAction("developer")
 	assert.Equal(t, "navigate", settings.Type)

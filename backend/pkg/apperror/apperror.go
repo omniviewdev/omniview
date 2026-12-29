@@ -201,20 +201,6 @@ func PluginNotFound(pluginID string) *AppError {
 	}
 }
 
-// PluginAlreadyLoaded creates a 409 conflict error for a plugin that is already loaded.
-func PluginAlreadyLoaded(pluginID string) *AppError {
-	return &AppError{
-		Type:        TypePluginAlreadyLoaded,
-		Status:      http.StatusConflict,
-		Title:       "Plugin already loaded",
-		Detail:      fmt.Sprintf("Plugin '%s' is already loaded.", pluginID),
-		Instance:    pluginID,
-		Err:         nil,
-		Suggestions: nil,
-		Actions:     nil,
-	}
-}
-
 // ConnectionNotFound creates a structured error for a missing connection.
 func ConnectionNotFound(pluginID, connectionID string) *AppError {
 	return &AppError{
@@ -240,20 +226,5 @@ func SessionNotFound(sessionID string) *AppError {
 		Err:         nil,
 		Suggestions: nil,
 		Actions:     nil,
-	}
-}
-
-// ConfigMissing creates a 422 error for a missing configuration setting,
-// with an auto-attached "Open Settings" action.
-func ConfigMissing(setting, detail string) *AppError {
-	return &AppError{
-		Type:        TypeSettingsMissingConfig,
-		Status:      http.StatusUnprocessableEntity,
-		Title:       "Missing configuration: " + setting,
-		Detail:      detail,
-		Actions:     []Action{OpenSettingsAction("developer")},
-		Err:         nil,
-		Instance:    "",
-		Suggestions: nil,
 	}
 }

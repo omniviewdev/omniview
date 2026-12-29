@@ -215,7 +215,8 @@ func TestRegisterStateObserver(t *testing.T) {
 	})
 
 	// PhaseStarting → PhaseRunning is a valid transition.
-	err := sm.TransitionTo(lifecycle.PhaseRunning, "test")
+	notice, err := sm.CollectTransition(lifecycle.PhaseRunning, "test")
+	notice.Notify()
 	require.NoError(t, err)
 	assert.True(t, observed)
 }

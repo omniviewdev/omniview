@@ -25,7 +25,7 @@ func TestTransitionLogsDebugAndOmitsFailureReason(t *testing.T) {
 	sink := newRecordingTransitionLogger(t)
 	sm := NewPluginStateMachine("p1", PhaseStopped)
 
-	require.NoError(t, sm.TransitionTo(PhaseStarting, "user requested"))
+	require.NoError(t, transition(sm, PhaseStarting, "user requested"))
 	sm.ForcePhase(PhaseFailed, "token=abc123 secret")
 
 	records := sink.Records()
@@ -44,7 +44,7 @@ func TestRejectedTransitionLogsWarn(t *testing.T) {
 	sink := newRecordingTransitionLogger(t)
 	sm := NewPluginStateMachine("p1", PhaseStopped)
 
-	require.Error(t, sm.TransitionTo(PhaseRunning, "invalid"))
+	require.Error(t, transition(sm, PhaseRunning, "invalid"))
 
 	records := sink.Records()
 	require.Len(t, records, 1)

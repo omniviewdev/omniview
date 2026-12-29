@@ -1,5 +1,5 @@
 {
-  "description": "Hand-written position vectors. Every boundary is [utf8 byte, Unicode scalar, UTF-16 code unit] of the same source position. Offsets that are not listed are not boundaries: a byte offset inside a multi-byte sequence or a UTF-16 offset between surrogate halves has no counterpart and must be rejected, never clamped. Consumed by the Go tests and by the runtime package's TypeScript tests.",
+  "description": "Hand-written position vectors. Every boundary is [utf8 byte, Unicode scalar, UTF-16 code unit] of the same source position. Offsets that are not listed are not boundaries: a byte offset inside a multi-byte sequence or a UTF-16 offset between surrogate halves has no counterpart and must be rejected, never clamped. Consumed by the Go tests.",
   "cases": [
     {"name": "ascii", "source": "abc", "boundaries": [[0, 0, 0], [1, 1, 1], [2, 2, 2], [3, 3, 3]]},
     {"name": "latin1-precomposed", "source": "\u00e9", "boundaries": [[0, 0, 0], [2, 1, 1]]},

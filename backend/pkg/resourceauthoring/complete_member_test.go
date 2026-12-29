@@ -300,9 +300,7 @@ func TestMemberCompletionInTheMiddleOfAnExpression(t *testing.T) {
 	assert.Equal(t, "re", middle.Context.Prefix, "the filter is the text before the cursor")
 	assert.Equal(t, Range{Start: 9, End: 15, Unit: UnitUTF8Byte}, middle.Context.Replace, "the replaced token includes the text after the cursor")
 	source, _ := split(t, `resource.re`+cursorMark+`gion == "us-west-2" && resource.id == "x"`)
-	applied, err := ApplyEdit(source, middle.Items[0].Edit)
-	require.NoError(t, err)
-	assert.Equal(t, `resource.region == "us-west-2" && resource.id == "x"`, applied)
+	assert.Equal(t, `resource.region == "us-west-2" && resource.id == "x"`, mustApply(t, source, middle.Items[0].Edit))
 
 	later := f.completeAt(`resource.id == "x" && resource.ta` + cursorMark + ` || resource.id == "y"`)
 	assert.Equal(t, []string{"tags"}, labels(later.Items))

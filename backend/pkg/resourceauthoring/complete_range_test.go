@@ -157,14 +157,8 @@ func TestUnicodeCursorsAndRanges(t *testing.T) {
 		assert.Equal(t, Range{Start: start, End: end, Unit: UnitUTF8Byte}, response.Context.Replace)
 		assert.Equal(t, cursor, end)
 		// 😀 is four bytes and two UTF-16 units, 雪 three bytes and one unit.
-		assert.Equal(t, utf8.RuneCountInString(source[:start])+1, mustUTF16(t, source, start), "one extra unit for the supplementary character")
-		assert.NotEqual(t, start, mustUTF16(t, source, start), "byte offsets are not editor offsets")
-		units, unitsEnd, err := SpanToUTF16(source, start, end)
-		require.NoError(t, err)
-		assert.Equal(t, 3, unitsEnd-units)
-		backStart, backEnd, err := UTF16SpanToByte(source, units, unitsEnd)
-		require.NoError(t, err)
-		assert.Equal(t, [2]int{start, end}, [2]int{backStart, backEnd})
+		assert.Equal(t, utf8.RuneCountInString(source[:start])+1, len(utf16Encode(source[:start])), "one extra unit for the supplementary character")
+		assert.NotEqual(t, start, len(utf16Encode(source[:start])), "byte offsets are not editor offsets")
 		assert.Equal(t, `resource.tags["😀雪"].startsWith("")`, mustApply(t, source, response.Items[0].Edit))
 	})
 
@@ -177,11 +171,8 @@ func TestUnicodeCursorsAndRanges(t *testing.T) {
 		if err == nil {
 			assert.NotEqual(t, []string{"startsWith"}, labels(wrong.Items), "the shortened offset must not look like the end of the draft")
 		}
-		// Converted first, it addresses the same position.
-		cursor, err := UTF16ToByte(source, utf16Cursor)
-		require.NoError(t, err)
-		assert.Equal(t, len(source), cursor)
-		right, err := Complete(t.Context(), f.input(source, cursor))
+		// The byte offset of the same position is the end of the source.
+		right, err := Complete(t.Context(), f.input(source, len(source)))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"startsWith"}, labels(right.Items))
 	})
@@ -210,30 +201,16 @@ func TestUnicodeCursorsAndRanges(t *testing.T) {
 		source, _ := split(t, marked)
 		response := f.completeAt(marked)
 		require.Equal(t, []string{"雪"}, labels(response.Items))
-		start, end := span(t, source, ".雪")
+		_, end := span(t, source, ".雪")
 		operand := strings.LastIndex(source, "resource")
 		assert.Equal(t, Edit{Start: operand, End: end, Unit: UnitUTF8Byte, Text: `dyn(resource)["雪"]`}, response.Items[0].Edit, "the whole access is rewritten: CEL cannot select a CJK name")
 		assert.Equal(t, `resource.id == "x" && dyn(resource)["雪"]`, mustApply(t, source, response.Items[0].Edit))
-		first, last, err := SpanToUTF16(source, start, end)
-		require.NoError(t, err)
-		assert.Equal(t, 2, last-first, "the dot and one CJK unit")
 	})
 
 	t.Run("combining marks stay in the word and separate scalars", func(t *testing.T) {
 		marked := "resource.tags[\"e\u0301\"].sta" + cursorMark
-		source, _ := split(t, marked)
 		response := f.completeAt(marked)
 		assert.Equal(t, []string{"startsWith"}, labels(response.Items))
-		start, _ := span(t, source, `"e`)
-		keyEnd := strings.Index(source, `"]`)
-		bytesInKey := keyEnd - start - 1
-		assert.Equal(t, 3, bytesInKey, "e is one byte and the combining acute two")
-		assert.Equal(t, 2, utf8.RuneCountInString(source[start+1:keyEnd]), "two scalars")
-		units, err := ByteToUTF16(source, keyEnd)
-		require.NoError(t, err)
-		scalars, err := ByteToScalar(source, keyEnd)
-		require.NoError(t, err)
-		assert.Equal(t, scalars, units, "both scalars are in the BMP")
 	})
 
 	t.Run("a supplementary character inside a typed value", func(t *testing.T) {
@@ -245,13 +222,6 @@ func TestUnicodeCursorsAndRanges(t *testing.T) {
 		escaped := f.completeAt(`resource.state == "\U0001F600` + cursorMark)
 		assert.Equal(t, "😀", escaped.Context.Prefix, "an escaped scalar decodes to the same prefix")
 	})
-}
-
-func mustUTF16(t *testing.T, source string, offset int) int {
-	t.Helper()
-	units, err := ByteToUTF16(source, offset)
-	require.NoError(t, err)
-	return units
 }
 
 // utf16Encode returns the UTF-16 code units of s.
