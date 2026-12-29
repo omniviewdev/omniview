@@ -91,7 +91,7 @@ export type TimelineRow = {
   readonly marks?: readonly TimelineMark[] | undefined;
   /** The value at the end of the row, in the caller's words and unit. The column is drawn only when some row has a value or a status. */
   readonly value?: string | undefined;
-  /** What the value means, where its words are short ("No trace"): its tip, and a part of the row's name. Ignored without `value`. */
+  /** What the value means, where its words are short ("No trace"): the value's tip, after the value, and a part of the row's name. Ignored without `value`, and when blank. */
   readonly valueTip?: string | undefined;
   /** A named, tinted state glyph at the end of the row, after the value if present. */
   readonly status?: StatusRole | undefined;
@@ -235,6 +235,10 @@ const STATUS_WORDS: Readonly<Record<StatusRole, string>> = {
   info: 'Information',
 };
 
+/** A blank tip is none. */
+const valueTipOf = ({ valueTip }: TimelineRow) =>
+  valueTip === undefined || valueTip.trim() === '' ? undefined : valueTip;
+
 /** What a screen reader says for a row: its label and chip, then each thing it draws, then its value, state and duration. */
 function nameOf(row: TimelineRow, status: string | undefined): string {
   const head = row.meta === undefined ? row.label : `${row.label}, ${row.meta}`;
@@ -251,8 +255,9 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
 
   if (row.value !== undefined) {
     words.push(row.value);
-    if (row.valueTip !== undefined) {
-      words.push(row.valueTip);
+    const more = valueTipOf(row);
+    if (more !== undefined) {
+      words.push(more);
     }
   }
 
@@ -379,6 +384,7 @@ const Lane = memo(function Lane({
   const { scale } = axis;
   const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, axis);
   const ends = endsOf(row, scale);
+  const more = valueTipOf(row);
   const status =
     row.status === undefined
       ? undefined
@@ -663,7 +669,8 @@ const Lane = memo(function Lane({
         <span className={styles.valueCell} aria-hidden={items || undefined}>
           {row.value === undefined ? null : (
             <span
-              {...dataAttributes(tip(row.valueTip))}
+              // With the value in front: the tip takes the place of the one a clipped value has by itself.
+              {...dataAttributes(tip(more === undefined ? undefined : `${row.value} · ${more}`))}
               className={styles.value}
               data-ov-part="value"
               data-ov-clip=""
