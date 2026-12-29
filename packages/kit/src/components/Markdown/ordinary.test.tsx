@@ -24,7 +24,7 @@ it.each(Object.entries(TEXTS))('leaves %s as it is', async (_, [sentence, word])
   const paragraph = [
     sentence.repeat(20),
     `⚠️ 1️⃣ 👨‍👩‍👧 👍🏽 ${sentence}⚠️${sentence.repeat(3)}`,
-    `[${word}](${long}) ${sentence}<${long}> \`kubectl get ${word}\``,
+    `[${word}](${long}) ${sentence}<${long}> \`git show ${word}\``,
     `${word.repeat(12)} ${sentence}**${word}**-v1.2.3 (2.0) ${word}/api/${word}.yaml:12`,
   ].join(' ');
   const source = `# ${word}\n\n${paragraph}\n\n- ${paragraph}\n\n> ${paragraph}\n\n| ${word} | b |\n|-|-|\n| ${paragraph} | ✅ |\n\n<p>${paragraph.replaceAll('<', '&lt;')}</p>\n\n\`\`\`yaml\n${sentence}: 1 # ${paragraph}\n\`\`\``;
