@@ -1,7 +1,8 @@
 // The checks that no longer run on a pull request, run where the author is (N34, the owner's order of 2026-11-25): one command each, a thin wrapper over what CI runs at night.
 //
 //   node scripts/ci/local-checks.mjs probes <unit>,<unit> | --changed    the kit probes: the units named (or those the diff against origin/main touches) and the controls of the same probe scripts,
-//                                                                        in WebKit and Chromium: `scripts/ci/probe-shards.mjs run`, which is what a nightly shard runs
+//                                                                        in WebKit and Chromium: `scripts/ci/probe-shards.mjs run`, which is what a nightly shard runs. With --changed, changed UI
+//                                                                        files that no unit is known to draw are named on the last line and the exit is not 0
 //   node scripts/ci/local-checks.mjs seam <unit>,<unit> | --all          the seam: the phases of the units named and the controls of the units named, in WebKit and Chromium, as a nightly shard runs them
 //   --dry                                                                print what would run and run nothing
 //   --no-build                                                           skip the builds (the workspace packages, the ui-next build, the host): they are already there
@@ -19,6 +20,12 @@ import { UNITS_DIRECTORY, loadUnits } from './probe-shards.mjs';
 import { units as seamUnits } from './seam-units.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+// What a person sees of the app, outside the probes directories, and what of those directories is never drawn (tests, benches, what only they use, type declarations, generated bindings).
+const UI_FILE =
+  /^(?:ui-next|consent-ui|packages\/(?:kit|omniviewdev-runtime)\/src)\/.*\.(?:[jt]sx?|css|html|svg)$/;
+const NEVER_DRAWN =
+  /(?:^|\/)(?:probes|e2e|bindings)\/|(?:^|\/)test-setup\.|\.(?:test|spec|bench|corpus)\.|[Ff]ixtures?\.tsx?$|\.d\.ts$|[Tt]esting(?:\/|\.tsx?$)/;
 
 /** The probe units a list of changed files touches: a unit file, the unit of a probe script, and for any other file of a probes directory the units whose script names it (over-included on purpose). `unknown` is what it cannot place. */
 export function probeUnitsOf(files, units, read = () => null) {
@@ -92,7 +99,7 @@ const changedFiles = () => {
   return diff.split('\n').filter((line) => line !== '');
 };
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), { changed = changedFiles } = {}) {
   const [verb, ...rest] = argv;
   const flags = new Set(rest.filter((word) => word.startsWith('--')));
   const names = rest
@@ -104,8 +111,16 @@ export async function main(argv = process.argv.slice(2)) {
   if (verb === 'probes') {
     const { units } = await loadUnits(REPO);
     let ids = names;
+    let undrawn = [];
     if (flags.has('--changed')) {
-      const found = probeUnitsOf(changedFiles(), units, (file) =>
+      const files = changed();
+      // The map knows no source file: every UI file of the diff is one that no unit is known to draw.
+      if (!flags.has('--all'))
+        undrawn = files.filter(
+          (file) =>
+            UI_FILE.test(file) && !NEVER_DRAWN.test(file) && existsSync(path.join(REPO, file)),
+        );
+      const found = probeUnitsOf(files, units, (file) =>
         existsSync(path.join(REPO, file)) ? readFileSync(path.join(REPO, file), 'utf8') : null,
       );
       if (found.unknown.length > 0)
@@ -113,8 +128,28 @@ export async function main(argv = process.argv.slice(2)) {
           `local-checks: not placed in a unit (a shared file: name the units, or every unit with --all): ${found.unknown.join(', ')}\n`,
         );
       ids = found.ids;
+      if (
+        ids.length === 0 &&
+        undrawn.length === 0 &&
+        found.unknown.length === 0 &&
+        !flags.has('--all')
+      ) {
+        process.stdout.write(
+          'local-checks: no unit to run: the diff changes no file that a probe draws\n',
+        );
+        return 0;
+      }
     }
     if (flags.has('--all')) ids = units.map((unit) => unit.id);
+    // The last line, and never exit 0: a green run would read as if these files had been probed.
+    const end = (status) => {
+      if (undrawn.length === 0) return status;
+      process.stderr.write(
+        `local-checks: NOT PROBED, no unit is known to draw these changed UI files: ${undrawn.join(', ')}. Name the units by hand (task local:probes -- <unit>,<unit>); the nightly run runs every unit.\n`,
+      );
+      return status || 1;
+    };
+    if (ids.length === 0 && undrawn.length > 0) return end(1);
     const unknown = ids.filter((id) => !units.some((unit) => unit.id === id));
     if (ids.length === 0 || unknown.length > 0) {
       process.stderr.write(
@@ -128,22 +163,24 @@ export async function main(argv = process.argv.slice(2)) {
       : mkdtempSync(path.join(tmpdir(), 'local-probes-'));
     process.stdout.write(`local-checks: ${run.length} units, both engines: ${run.join(', ')}\n`);
     if (build) {
-      if (sh('task', ['packages'], { dry }) !== 0) return 1;
+      if (sh('task', ['packages'], { dry }) !== 0) return end(1);
       if (
         sh('pnpm', ['exec', 'vite', 'build'], {
           dry,
           env: { OMNIVIEW_BUILD_OUTPUT_DIRECTORY: path.join(temp, 'ui-next-dist') },
         }) !== 0
       )
-        return 1;
+        return end(1);
     }
     // With --no-build nothing was built into the temporary directory: the units read the caller's PROBE_DIST (or their own default).
-    return sh('node', ['scripts/ci/probe-shards.mjs', 'run', 'local', run.join(',')], {
-      dry,
-      env: build
-        ? { RUNNER_TEMP: temp, PROBE_DIST: path.join(temp, 'ui-next-dist') }
-        : { RUNNER_TEMP: temp },
-    });
+    return end(
+      sh('node', ['scripts/ci/probe-shards.mjs', 'run', 'local', run.join(',')], {
+        dry,
+        env: build
+          ? { RUNNER_TEMP: temp, PROBE_DIST: path.join(temp, 'ui-next-dist') }
+          : { RUNNER_TEMP: temp },
+      }),
+    );
   }
 
   if (verb === 'seam') {
