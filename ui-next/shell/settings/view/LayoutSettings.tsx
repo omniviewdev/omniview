@@ -1,10 +1,10 @@
 import {
   Button,
   ConfirmDialog,
+  GroupHeader,
   SegmentedControl,
   SettingsRow,
   Stack,
-  Text,
 } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createColumnLayouts, type PageLayoutStore } from '../../../page/columnLayout';
@@ -23,7 +23,9 @@ import { LAYOUT_DOCUMENT, resetLayout } from '../layoutReset';
 function PageRow({
   page,
   store,
+  divider,
 }: {
+  readonly divider: boolean;
   readonly page: PageWithLayouts;
   readonly store: PageLayoutStore;
 }) {
@@ -36,6 +38,7 @@ function PageRow({
   return (
     <SettingsRow
       label={page.title}
+      divider={divider}
       modified={layout !== undefined && layout !== page.layouts[0].id}
       onReset={() => {
         store.write(page.page, undefined);
@@ -97,12 +100,16 @@ export function LayoutSettings({
 
   return (
     <Stack gap={12}>
-      <Text as={level} variant="title">
-        Page Layouts
-      </Text>
-      {PAGES_WITH_LAYOUTS.map((page) => (
-        <PageRow key={page.page} page={page} store={layouts.pages} />
-      ))}
+      <GroupHeader title="Page Layouts" level={level === 'h3' ? 3 : 4}>
+        {PAGES_WITH_LAYOUTS.map((page, index) => (
+          <PageRow
+            key={page.page}
+            page={page}
+            store={layouts.pages}
+            divider={index < PAGES_WITH_LAYOUTS.length - 1}
+          />
+        ))}
+      </GroupHeader>
       <div>
         <Button
           onClick={() => {

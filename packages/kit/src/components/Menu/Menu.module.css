@@ -71,10 +71,6 @@
     overflow-anchor: none;
   }
 
-  .root[data-ov-menu-profile='context'] .body {
-    padding-block: var(--ov-spacing-4);
-  }
-
   .body[data-ov-mark] {
     --_mark: calc(var(--ov-glyph-size) + var(--ov-indent-gap));
   }
@@ -124,12 +120,6 @@
     text-align: start;
     white-space: nowrap;
     cursor: default;
-  }
-
-  .root[data-ov-menu-profile='context'] .item {
-    min-height: max(calc(var(--ov-row-target) + 2px), calc(var(--ov-lh-16) + var(--ov-spacing-6)));
-    border-block: 1px solid transparent;
-    background-clip: padding-box;
   }
 
   .item[aria-expanded='true'] {

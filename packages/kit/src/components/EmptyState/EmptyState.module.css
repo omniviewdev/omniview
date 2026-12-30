@@ -12,23 +12,14 @@
     white-space: normal;
   }
 
-  .root[data-ov-compact] {
-    gap: var(--ov-spacing-12);
-  }
-
   .icon {
     display: grid;
     flex-shrink: 0;
     place-items: center;
-  }
-
-  .root:not([data-ov-compact]) > .icon {
-    inline-size: 40px;
-    block-size: 40px;
     color: var(--ov-icon);
   }
 
-  .root:not([data-ov-compact]) > [data-ov-part='hint'] {
+  .root > [data-ov-part='hint'] {
     max-inline-size: 64ch;
   }
 }

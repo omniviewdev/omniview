@@ -729,6 +729,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
       tabIndex={rows.length === 0 ? -1 : undefined}
       data-ov-height={height}
       data-ov-surface={surface}
+      data-ov-area={surface === 'bordered' ? 'group' : undefined}
       onMouseDown={onMouseDown}
       onAuxClick={onAuxClick}
       onPointerOver={onPointer('on')}

@@ -60,7 +60,6 @@
   }
 
   .count {
-    min-inline-size: 3.5ch;
     color: var(--ov-fg-muted);
     font-variant-numeric: tabular-nums;
     text-align: start;

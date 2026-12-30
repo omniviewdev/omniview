@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
 import * as examples from './Tabs.examples';
+import { MenuHost } from '../Menu';
 import { SearchField } from '../SearchField';
 import { WorkspaceToolbar } from '../WorkspaceToolbar';
 
@@ -201,16 +202,16 @@ describe('Tabs', () => {
       expect(container.innerHTML).toBe('');
     });
 
-    it('has the elements it says: the strip and one button per tab, plus a span for a count and an svg and a path for an icon', () => {
+    it('has the elements it says: a box, the strip and one button per tab, plus a span for a count and an svg and a path for an icon', () => {
       const select = () => undefined;
       expect(
         count(
           <Tabs id="d" label="L" tabs={TABS.slice(0, 1)} selected="overview" onSelect={select} />,
         ),
-      ).toBe(2);
+      ).toBe(3);
       expect(
         count(<Tabs id="d" label="L" tabs={TABS} selected="overview" onSelect={select} />),
-      ).toBe(1 + 4 + 1);
+      ).toBe(2 + 4 + 1);
       expect(
         count(
           <Tabs
@@ -466,15 +467,6 @@ describe('Tabs', () => {
       await Promise.resolve();
       expect(document.activeElement).toBe(tab('Items 3'));
     });
-
-    it('scrolls the tab that took the focus into view', () => {
-      render(<Harness />);
-      const scroll = vi.fn();
-      tab('Items 3').scrollIntoView = scroll;
-      tab('Overview').focus();
-      press(tab('Overview'), 'ArrowRight');
-      expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
-    });
   });
 
   it('passes data-* attributes through and nothing else, on the strip and on the panel', () => {
@@ -505,8 +497,9 @@ describe('Tabs', () => {
     const strip = screen.getByTestId('strip');
     const panel = screen.getByTestId('panel');
     expect(strip.getAttribute('class')).not.toContain('restyled');
-    expect(strip.getAttribute('role')).toBe('tablist');
-    expect(strip.getAttribute('aria-label')).toBe('Item sections');
+    expect(strip.hasAttribute('role')).toBe(false);
+    expect(within(strip).getByRole('tablist').hasAttribute('data-testid')).toBe(false);
+    expect(within(strip).getByRole('tablist').getAttribute('aria-label')).toBe('Item sections');
     expect(panel.getAttribute('role')).toBe('tabpanel');
     expect(panel.getAttribute('aria-labelledby')).toBe('detail-tab-overview');
     for (const attribute of ['style', 'title']) {
@@ -585,6 +578,77 @@ describe('Tabs', () => {
       panelClass,
       panelNoSelected,
     ]).toHaveLength(13);
+  });
+
+  describe('with too little room', () => {
+    // Each face is 80 px wide, and the box as wide as `room`.
+    let room = 0;
+    beforeEach(() => {
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: Element,
+      ) {
+        const width =
+          this.getAttribute('role') === 'tab'
+            ? 80
+            : this.getAttribute('data-ov-part') === 'tabs-box'
+              ? room
+              : 0;
+        return new DOMRect(0, 0, width, 20);
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function Narrow({ initial = 'overview' }: { readonly initial?: string }) {
+      const [selected, setSelected] = useState(initial);
+      return (
+        <MenuHost>
+          <Tabs id="n" label="Sections" tabs={TABS} selected={selected} onSelect={setSelected} />
+        </MenuHost>
+      );
+    }
+
+    const shown = () =>
+      [...document.querySelectorAll('[role="tab"]:not([data-ov-folded])')].map((face) =>
+        face.id.replace('n-tab-', ''),
+      );
+    const more = () => document.querySelector<HTMLElement>('[data-ov-tabs-more]');
+    const ids = TABS.map((tab) => tab.id);
+
+    it('says how many are in the menu, and shows the selected one wherever it stands', () => {
+      room = 80 + 56 + 84;
+      render(<Narrow initial={ids.at(-1)!} />);
+      expect(shown()).toEqual([ids[0], ids.at(-1)]);
+      expect(more()?.textContent).toBe(`+${String(ids.length - 2)}`);
+      expect(more()?.closest('[role="tablist"]')).toBeNull();
+    });
+
+    it('has no menu where all fit', () => {
+      room = 80 * ids.length + 4 * (ids.length - 1);
+      render(<Narrow />);
+      expect(more()).toBeNull();
+      expect(shown()).toEqual(ids);
+    });
+
+    it('selects from the menu, and the tab is then in the strip', () => {
+      room = 80 + 56;
+      render(<Narrow />);
+      fireEvent.click(more()!);
+      fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${TABS[2]!.label}`) }));
+      expect(shown()).toEqual([ids[2]]);
+    });
+
+    it('goes through every tab with the arrows, the folded ones too, and keeps the focus on the selected one', () => {
+      room = 80 + 56;
+      render(<Narrow />);
+      document.getElementById(`n-tab-${ids[0]!}`)!.focus();
+      for (const id of [...ids.slice(1), ids[0]!]) {
+        fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+        expect(document.activeElement?.id).toBe(`n-tab-${id}`);
+        expect(shown()).toEqual([id]);
+      }
+    });
   });
 
   describe('the segmented variant', () => {

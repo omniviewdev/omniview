@@ -13,7 +13,10 @@ import * as examples from './Field.examples';
 
 const noop = () => undefined;
 /** The props of the two layouts that existed before the row: the trailing slot is the row's alone. */
-type PlainProps = Extract<FieldProps, { readonly layout?: 'aligned' | 'stacked' | undefined }>;
+type PlainProps = Extract<
+  FieldProps,
+  { readonly layout?: 'aligned' | 'stacked' | 'row' | undefined; readonly trailing?: undefined }
+>;
 const input = (props: Partial<Parameters<typeof TextInput>[0]> = {}) => (
   <TextInput value="" onValueChange={noop} {...props} />
 );
@@ -662,18 +665,18 @@ describe('Field layout="row": a title, a description and the message lane on one
     expect(partsOf(root)).toEqual(['text', 'control']);
   });
 
-  it('keeps the title, the description and the lane in the text column, in that order, and the control and then the slot in the control column', () => {
+  it('keeps the title, the description and the lane in the text column, in that order, and the control in the control column', () => {
     const { container } = render(
       row({ help: 'The size of the text.', message: { kind: 'hint', text: 'Whole numbers.' } }),
     );
     expect(partsOf(part(container, 'text'))).toEqual(['label', 'help', 'lane']);
-    expect(partsOf(part(container, 'control'))).toEqual(['input', 'trailing']);
+    expect(partsOf(part(container, 'control'))).toEqual(['input']);
   });
 
-  it('draws only what it has: no description and no lane when there are none, and the slot all the same', () => {
+  it('draws only what it has: no description, no lane and no slot when there are none', () => {
     const { container } = render(row());
     expect(partsOf(part(container, 'text'))).toEqual(['label']);
-    expect(partsOf(part(container, 'control'))).toEqual(['input', 'trailing']);
+    expect(partsOf(part(container, 'control'))).toEqual(['input']);
   });
 
   it('puts the mark that explains the title in one lane with it, and draws no line for the explanation', () => {
@@ -683,7 +686,7 @@ describe('Field layout="row": a title, a description and the message lane on one
     expect(part(container, 'help')).toBeNull();
   });
 
-  it('is the few elements it needs: the root, the two columns, the title, the control and the slot', () => {
+  it('is the few elements it needs: the root, the two columns, the title and the control', () => {
     const count = (props: RowOptions) => {
       const { container, unmount } = render(row(props));
       const total = container.querySelectorAll('*').length;
@@ -692,8 +695,8 @@ describe('Field layout="row": a title, a description and the message lane on one
     };
 
     const bare = count({});
-    // root, text column, label, control column, input, trailing slot
-    expect(bare).toBe(6);
+    // root, text column, label, control column, input
+    expect(bare).toBe(5);
     expect(count({ help: 'Help.' })).toBe(bare + 1);
     expect(count({ lane: true })).toBe(bare + 1);
     expect(count({ required: true })).toBe(bare + 1);
@@ -737,13 +740,6 @@ describe('Field layout="row": a title, a description and the message lane on one
     );
     expect(label?.querySelector('[data-ov-part="aside"]')?.textContent).toBe('optional');
     expect(screen.getByRole('textbox', { name: 'Font size optional' })).toBeTruthy();
-  });
-
-  it('makes the description a clipping element, so that the tooltip host shows all of it while it is cut', () => {
-    const { container } = render(row({ help: 'The size of the text.' }));
-    expect(part(container, 'help')?.hasAttribute('data-ov-clip')).toBe(true);
-    expect(part(container, 'help')?.hasAttribute('data-ov-tip')).toBe(false);
-    expect(part(container, 'help')?.hasAttribute('title')).toBe(false);
   });
 
   describe('the lane', () => {
@@ -801,8 +797,10 @@ describe('Field layout="row": a title, a description and the message lane on one
   });
 
   describe('the trailing slot', () => {
-    it('is in the control column after the control, and empty unless it is given something', () => {
-      const { container } = render(row());
+    it('is in the control column after the control where a row has one, and held, empty, by null', () => {
+      const { container, rerender } = render(row());
+      expect(part(container, 'trailing')).toBeNull();
+      rerender(row({ trailing: null }));
       const slot = part(container, 'trailing');
       expect(slot?.parentElement).toBe(part(container, 'control'));
       expect(slot?.previousElementSibling).toBe(screen.getByRole('textbox'));
@@ -810,7 +808,7 @@ describe('Field layout="row": a title, a description and the message lane on one
     });
 
     it('holds what it is given, and the control is the same element and in the same place with it and without it', () => {
-      const { container, rerender } = render(row());
+      const { container, rerender } = render(row({ trailing: null }));
       const control = screen.getByRole('textbox');
       rerender(row({ trailing: resetButton }));
       const slot = part(container, 'trailing');
@@ -819,7 +817,7 @@ describe('Field layout="row": a title, a description and the message lane on one
       ).toBeTruthy();
       expect(partsOf(part(container, 'control'))).toEqual(['input', 'trailing']);
       expect(screen.getByRole('textbox')).toBe(control);
-      rerender(row());
+      rerender(row({ trailing: null }));
       expect(part(container, 'trailing')?.childNodes.length).toBe(0);
       expect(screen.getByRole('textbox')).toBe(control);
     });
@@ -1077,12 +1075,11 @@ describe('the examples of Field', () => {
       return render(<Example />);
     };
 
-    it('are rows with a trailing slot each, a title that is a label, and a description', () => {
+    it('are rows with a title that is a label, and a description', () => {
       expect(rows.length).toBe(17);
       for (const [name, Example] of rows) {
         const { container, unmount } = render(<Example />);
         expect(container.querySelector('[data-ov-layout="row"]'), name).not.toBeNull();
-        expect(part(container, 'trailing'), name).not.toBeNull();
         expect(part(container, 'text')?.querySelector('label'), name).not.toBeNull();
         expect(part(container, 'help'), name).not.toBeNull();
         unmount();
@@ -1137,7 +1134,7 @@ describe('the examples of Field', () => {
       unmount();
       for (const [name] of rows.filter(([entry]) => entry !== 'RowModified')) {
         const other = drawn(name);
-        expect(part(other.container, 'trailing')?.querySelector('button'), name).toBeNull();
+        expect(other.container.querySelector('[data-ov-part="trailing"] button'), name).toBeNull();
         other.unmount();
       }
     });
@@ -1215,7 +1212,7 @@ const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Field stylesheet', () => {
   it('keeps a legible label when the field cannot change: the control is the dimmed part, and the reason is the lane (design SP-16)', () => {
-    expect(rule(".root[data-ov-unavailable='true'] > .label").color).toBe('var(--ov-fg-muted)');
+    expect(rule(".root[data-ov-unavailable='true'] .label").color).toBe('var(--ov-fg-muted)');
   });
 
   it('reserves the lane: one line of 12/16 muted text with a 16 px glyph slot, clipped to one line', () => {

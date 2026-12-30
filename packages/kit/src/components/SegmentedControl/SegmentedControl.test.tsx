@@ -36,7 +36,7 @@ describe('SegmentedControl', () => {
     expect(screen.getAllByRole('radio').map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
   });
 
-  it('counts what an option stands for, in its name too, and keeps the room of a count that is zero', () => {
+  it('counts what an option stands for, in its name too, and draws none for zero', () => {
     render(
       <SegmentedControl
         label="State"
@@ -51,7 +51,7 @@ describe('SegmentedControl', () => {
     );
     const [all, failed, running] = screen.getAllByRole('radio');
     expect(all?.querySelector('span')).toBeNull();
-    expect(failed?.querySelector('span')?.textContent).toBe('');
+    expect(failed?.querySelector('span')).toBeNull();
     expect(screen.getByRole('radio', { name: 'Failed' })).toBe(failed);
     expect(screen.getByRole('radio', { name: 'Running 1,200' })).toBe(running);
     expect(running?.textContent).toBe('Running99+');

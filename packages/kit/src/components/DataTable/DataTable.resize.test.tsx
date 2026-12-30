@@ -1103,8 +1103,8 @@ describe('the identity column', () => {
     const during = shown(table.container);
     release(handle, 2400);
     const given = defined(widthsOf(table.changes[0])?.name, 'width given');
-    // 700 px, less the 96 px a pinned group leaves, the selection column (28) and the commands that end the row (40): the table scrolls at this width.
-    expect(given).toBe(700 - 96 - 28 - 40);
+    // 700 px, less the 96 px a pinned group leaves, the selection column (30) and the commands that end the row (40): the table scrolls at this width.
+    expect(given).toBe(700 - 96 - 30 - 40);
     expect(during[slotOf('name', true)]).toBe(given);
     expect(pinsOf(table.container).slice(0, 3)).toEqual(before.slice(0, 3));
   });
@@ -1225,10 +1225,10 @@ describe('the identity column, with a column before it that narrowing it would p
     moveTo(handle, 580);
     expect(shown(table.container)[NAME]).toBe(380);
     moveTo(handle, -400);
-    // Half of 900 px holds the selection column, the 60 px column and the identity down to 363 px.
-    expect(shown(table.container)[NAME]).toBe(363);
+    // Half of 900 px holds the selection column, the 60 px column and the identity down to 361 px.
+    expect(shown(table.container)[NAME]).toBe(361);
     release(handle, -400);
-    expect(table.changes.map(widthsOf)).toEqual([{ name: 363 }]);
+    expect(table.changes.map(widthsOf)).toEqual([{ name: 361 }]);
     expect(pinsOf(table.container).slice(0, 4)).toEqual(['0', null, '2', null]);
   });
 });

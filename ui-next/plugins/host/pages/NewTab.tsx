@@ -16,17 +16,17 @@ function NewTab() {
     <ViewFrame
       label="Page content"
       header={
-        <Stack gap={12}>
-          <PageHeader
-            title="New tab"
-            identity={start?.connection}
-            note="The next page you press opens in this tab"
-          />
-          {field}
-        </Stack>
+        <PageHeader
+          title="New tab"
+          identity={start?.connection}
+          note="The next page you press opens in this tab"
+        />
       }
     >
-      {lists}
+      <Stack gap={12}>
+        {field}
+        {lists}
+      </Stack>
     </ViewFrame>
   );
 }

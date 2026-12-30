@@ -21,13 +21,11 @@ describe('SettingsRow', () => {
     );
   });
 
-  it('is aligned by default and stacked as a stacked field', () => {
+  it('is a row of a form by default and stacked as a stacked field', () => {
     const { container, rerender } = render(<SettingsRow label="Name">{control}</SettingsRow>);
     const root = container.firstElementChild!;
     expect(root.getAttribute('data-ov-layout')).toBe('aligned');
-    expect(
-      container.querySelector('[data-ov-layout="aligned"]:not([data-ov-part="settings-row"])'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-ov-layout="row"]')).not.toBeNull();
     rerender(
       <SettingsRow label="Name" layout="stacked">
         {control}

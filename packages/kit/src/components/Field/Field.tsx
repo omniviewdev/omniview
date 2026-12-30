@@ -31,7 +31,7 @@ export type FieldProps = {
   readonly aside?: string | undefined;
   /**
    * A muted line that says what the field is for, always shown; the control is described by it. Keep it to one sentence. Under the control in the other
-   * layouts; in a row it is the description under the title, clamped to two lines, and its whole text is the tooltip while it is cut.
+   * layouts; in a row it is the description under the title.
    */
   readonly help?: string | undefined;
   /**
@@ -61,14 +61,14 @@ export type FieldProps = {
 } & DataAttributes &
   (
     | {
-        readonly layout?: Exclude<FieldLayout, 'row' | 'line'> | undefined;
-        /** Only a row has a trailing slot: with any other layout it is a type error. */
+        readonly layout?: Exclude<FieldLayout, 'line'> | undefined;
+        /** Only a row (below) has a trailing slot: with any other layout it is a type error. */
         readonly trailing?: undefined;
       }
     | {
         readonly layout: 'row';
         /**
-         * What stands at the end of the row, in a slot of 24 by 24 px that is held in every state, empty or not, so that what it comes to hold moves nothing:
+         * What stands at the end of the row, in a slot of 24 by 24 px that is held in every state, so that what it comes to hold moves nothing: give `null` while it holds none, and nothing for a row without a slot. It is for
          * a command for the value, a status. The row says nothing of what it holds and decides nothing about when it shows.
          */
         readonly trailing?: ReactNode;
@@ -91,7 +91,7 @@ export type FieldProps = {
  * together: the label is a real `<label for>`, the control is described by the help and the lane, marked invalid by an error and required
  * when the field is. Aligned, the label is in a track of 96 to 140 px beside the control, 6 px apart; stacked, it is above. A row (design 16
  * S126) is a settings row: the title, the description and the lane in a text column, then the control and its trailing slot in a column of
- * their own, on one line whose height is its content's, a message or a state change never altering it. A line is the label and the control at the two ends of one
+ * their own at the end of the line, as high as the control needs. A line is the label and the control at the two ends of one
  * line, centred, 24 px high at least. The field holds no value and decides
  * nothing: the model says the message, the control says the value. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  * @category Inputs
@@ -209,13 +209,7 @@ export function Field({
     );
   const description =
     help === undefined || help === '' ? null : (
-      // A row clamps its description to two lines, and the tooltip host shows all of it while it is cut.
-      <div
-        id={helpId}
-        className={styles.help}
-        data-ov-part="help"
-        data-ov-clip={row ? '' : undefined}
-      >
+      <div id={helpId} className={styles.help} data-ov-part="help">
         <Highlight text={help} matcher={matcher} />
       </div>
     );
@@ -238,9 +232,11 @@ export function Field({
             </div>
             <div className={styles.control} data-ov-part="control">
               {children}
-              <div className={styles.trailing} data-ov-part="trailing">
-                {trailing}
-              </div>
+              {trailing === undefined ? null : (
+                <div className={styles.trailing} data-ov-part="trailing">
+                  {trailing}
+                </div>
+              )}
             </div>
           </>
         ) : (

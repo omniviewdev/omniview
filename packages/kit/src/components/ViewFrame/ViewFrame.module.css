@@ -18,8 +18,10 @@
     flex: none;
     box-sizing: border-box;
     min-inline-size: 0;
-    /* 20 px at the end: the 12 px inset and the scrollbar's 8 px lane. */
-    padding-inline: var(--ov-spacing-12) var(--ov-spacing-20);
+    padding-inline: var(--ov-spacing-12);
+    /* It keeps the lane that the body under it keeps for its scrollbar, as wide as the system makes it, so that both end at one edge. */
+    overflow: hidden;
+    scrollbar-gutter: stable;
   }
 
   .chrome::after {
@@ -57,12 +59,12 @@
     position: absolute;
   }
 
+  /* The strip is a part of the line. */
   .chrome[data-ov-line] .tabs {
-    flex: 0 1 auto;
+    display: contents;
   }
 
-  /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
-     the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
+  /* The one scroll region. The room of its scrollbar is kept before there is one, so content never shifts when a tab is longer than the viewport. Both keep the 12 px inset the parent does not give.
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own).
      This frame alone owns the space above and under what a view draws: a tab body adds no outer inset.
      It is a scroll region (`data-ov-scroll-region`): a Tab stop that draws no ring. Its padding is the focus gutter: 4 px at the top (under a header the header row gives the other 8 of
@@ -75,8 +77,8 @@
     min-block-size: 0;
     padding-block: var(--ov-spacing-4) var(--ov-spacing-12);
     padding-inline: var(--ov-spacing-12);
-    overflow-x: auto;
-    overflow-y: scroll;
+    overflow: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 
@@ -107,13 +109,12 @@
     pointer-events: none;
   }
 
-  /* A body whose child fills it and decides what scrolls inside it. The child does not clip: a ring at its edge is drawn into the body's padding, and what a child
+  /* A body whose child fills it and decides what scrolls inside it. The lane of the scrollbar is that child's. The child does not clip: a ring at its edge is drawn into the body's padding, and what a child
      with no scroller of its own holds past its end is scrolled by the body. */
   .body[data-ov-fill] {
-    padding-inline-end: var(--ov-spacing-20);
     display: flex;
     flex-direction: column;
-    overflow: auto;
+    scrollbar-gutter: auto;
   }
 
   .body[data-ov-fill] > * {

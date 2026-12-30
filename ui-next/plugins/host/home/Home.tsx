@@ -883,18 +883,12 @@ export function Home({
       label="Home content"
       data-ov-entry-pending={connections === 'loading' ? '' : undefined}
       header={
-        <Stack gap={12}>
-          <PageHeader
-            title="Home"
-            tile={{ icon: 'house' }}
-            commands={commands === undefined ? undefined : { menu: commands }}
-          />
-          {empty ? (
-            <Text as="p" tone="muted">
-              No tabs are open.
-            </Text>
-          ) : null}
-        </Stack>
+        <PageHeader
+          title="Home"
+          note={empty ? 'No tabs are open.' : undefined}
+          tile={{ icon: 'house' }}
+          commands={commands === undefined ? undefined : { menu: commands }}
+        />
       }
     >
       <div className={styles.home}>

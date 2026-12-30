@@ -281,6 +281,7 @@ function Server({
       <GroupHeader title="Agent Server" level={heading}>
         <SettingsRow
           label="Agent server"
+          divider
           disabledReason={held('enabled')}
           message={said.get('enabled') ?? stateOf(state)}
         >

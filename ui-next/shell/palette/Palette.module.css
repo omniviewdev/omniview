@@ -211,6 +211,8 @@
     padding: var(--ov-spacing-4) var(--ov-spacing-8) var(--ov-spacing-8);
     overflow-x: hidden;
     overflow-y: auto;
+    /* The room of the scrollbar is kept, so that no row changes width when it comes. */
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
     border-block-start: 1px solid var(--ov-border-subtle);
   }
@@ -222,9 +224,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* As wide as the frame leaves it, whether or not the list has a scrollbar: its lane (8 px, ../../global.css) fills the padding at the end, and no row changes width when it comes. */
   .list {
-    inline-size: calc(100cqi - var(--ov-spacing-16));
     min-inline-size: 0;
   }
 

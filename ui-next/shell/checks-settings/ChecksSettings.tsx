@@ -2,10 +2,11 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   DataTable,
-  Field,
+  GroupHeader,
   IconButton,
   Notice,
   Pending,
+  SettingsRow,
   Stack,
   Text,
   Toggle,
@@ -147,12 +148,9 @@ function Section({
   readonly children: React.ReactNode;
 }) {
   return (
-    <Stack gap={8}>
-      <Text as={level} variant="title">
-        {title}
-      </Text>
+    <GroupHeader title={title} level={level === 'h3' ? 3 : 4}>
       {children}
-    </Stack>
+    </GroupHeader>
   );
 }
 
@@ -200,19 +198,6 @@ function ConnectionState({
         >
           {why}
         </Notice>
-      )}
-      {checks.unreadable ? null : (
-        <Field label="Check this connection">
-          <Toggle
-            checked={background && !coverage.off}
-            disabledReason={
-              !background ? 'Background checks are off.' : running ? ASKED : undefined
-            }
-            onCheckedChange={(enabled) => {
-              void store.run(ACTIONS.setEnabled, { enabled });
-            }}
-          />
-        </Field>
       )}
     </div>
   );
@@ -492,24 +477,39 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
         <Text as="p">No plugin has a connection, so nothing is checked.</Text>
       ) : null}
       {connections === undefined || selected === undefined ? null : (
-        <Field label="Connection">
-          <RichSelect
-            value={selected.key}
-            options={connections.map((one) => ({
-              value: one.key,
-              label: one.name,
-              identity: connectionIdentity({
-                plugin: one.plugin,
-                key: one.connection,
-                name: one.name,
-              }),
-            }))}
-            onValueChange={(key) => {
-              setOpen(undefined);
-              store.select(key);
-            }}
-          />
-        </Field>
+        <Section level={level} title="Connection checks">
+          <SettingsRow label="Connection" divider={held !== undefined && !held.checks.unreadable}>
+            <RichSelect
+              value={selected.key}
+              options={connections.map((one) => ({
+                value: one.key,
+                label: one.name,
+                identity: connectionIdentity({
+                  plugin: one.plugin,
+                  key: one.connection,
+                  name: one.name,
+                }),
+              }))}
+              onValueChange={(key) => {
+                setOpen(undefined);
+                store.select(key);
+              }}
+            />
+          </SettingsRow>
+          {held === undefined || held.checks.unreadable ? null : (
+            <SettingsRow label="Check this connection">
+              <Toggle
+                checked={background && !held.coverage.off}
+                disabledReason={
+                  !background ? 'Background checks are off.' : running ? ASKED : undefined
+                }
+                onCheckedChange={(enabled) => {
+                  void store.run(ACTIONS.setEnabled, { enabled });
+                }}
+              />
+            </SettingsRow>
+          )}
+        </Section>
       )}
       {failed ? (
         <Notice

@@ -1677,7 +1677,7 @@ export type FieldProps = {
     readonly readOnly?: boolean | undefined;
     readonly matcher?: Matcher | undefined;
 } & DataAttributes & ({
-    readonly layout?: Exclude<FieldLayout, 'row' | 'line'> | undefined;
+    readonly layout?: Exclude<FieldLayout, 'line'> | undefined;
     readonly trailing?: undefined;
 } | {
     readonly layout: 'row';
@@ -5502,7 +5502,6 @@ export type SettingsRowProps = {
     readonly help?: string | undefined;
     readonly info?: string | undefined;
     readonly readOnly?: boolean | undefined;
-    readonly lane?: boolean | undefined;
     readonly layout?: SettingsRowLayout | undefined;
     readonly depth?: 0 | 1 | 2 | undefined;
     readonly modified?: boolean | undefined;

@@ -104,7 +104,6 @@
   .list [data-ov-scroll-region] {
     scroll-padding-block-start: var(--ov-table-header-height);
     scroll-snap-type: y proximity;
-    overflow-y: scroll;
   }
 
   .list tbody > tr {

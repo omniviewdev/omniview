@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { LogViewModel, ViewSnapshot } from '../../log/logViewModel';
 import type { LogTimestamps } from '../../log/types';
+import { useMeasure } from '../../shared/useMeasure';
 import { LogRow } from './LogRow';
 import { LogWrappedRow } from './LogWrappedRow';
 import styles from './LogView.module.css';
@@ -41,6 +42,9 @@ type LogListProps = {
   readonly grows: boolean;
 };
 
+/** The room that the horizontal scrollbar takes: the system says how much, and none where it draws it over the content. */
+const laneOf = (list: Element): number => (list as HTMLElement).offsetHeight - list.clientHeight;
+
 /**
  * The list of lines: one scroller that is one tab stop (the mock's `role="grid"` table with `tabindex=0`), windowed (HLT-1, MNR-L1): the rows in view and the
  * overscan are mounted, in normal flow in one block that is moved to the window's offset, inside a block as high as all the rows. One handler for each kind
@@ -61,6 +65,7 @@ export function LogList({
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
+  const lane = useMeasure(listRef, laneOf, 0);
   // The last scroll command applied, with the model that issued it: each model numbers its commands from 1, so a number means something only with its owner.
   const applied = useRef<{ readonly model: LogViewModel; readonly id: number } | undefined>(
     undefined,
@@ -352,6 +357,7 @@ export function LogList({
       data-ov-part="log-list"
       data-ov-chooser=""
       data-ov-wrap={wrapped ? 'true' : undefined}
+      style={lane === 0 ? undefined : { '--_lane': `${String(lane)}px` }}
       role="grid"
       tabIndex={0}
       data-ov-scroll-region=""

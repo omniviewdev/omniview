@@ -748,6 +748,7 @@ export function ObjectTree({
       data-ov-part="object-tree"
       data-ov-height={height}
       data-ov-surface={surface}
+      data-ov-area={surface === 'bordered' ? 'group' : undefined}
     >
       {search ? (
         <div className={styles.search} data-ov-part="search">

@@ -161,12 +161,11 @@ describe('the page', () => {
     expect(screen.queryByText('No tabs are open.')).toBeNull();
   });
 
-  it('says that no tab is open in a muted line between the title and the sections when the window has none', () => {
+  it('says that no tab is open after the title and before the sections when the window has none', () => {
     mount({ empty: true });
 
     const title = screen.getByRole('heading', { level: 1, name: 'Home' });
     const line = screen.getByText('No tabs are open.');
-    expect(line).toHaveAttribute('data-ov-tone', 'muted');
     expect(follows(title, line)).toBe(true);
     expect(follows(line, screen.getByRole('region', { name: 'Plugins you can open' }))).toBe(true);
   });

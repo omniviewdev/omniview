@@ -110,14 +110,14 @@ describe('which cells clip their text (base.css 1262-1276: only the cells of the
 
 describe('the vertical scrollbar', () => {
   it('has its lane before there is one, so that no column moves when the rows fill the table, and the line under the header goes on over it', () => {
-    expect(rule('.region')).toMatchObject({ overflow: 'auto scroll' });
+    expect(rule('.region')).toMatchObject({ overflow: 'auto', 'scrollbar-gutter': 'stable' });
     expect(rule('.region')['background-image']).toContain('var(--ov-border-subtle)');
   });
 
   it('has none in a card, where a table grows with its rows, but for a table that may only be so high', () => {
     expect(
       rule("[data-ov-part='section-card'] .region:not([style*='--_max-height'])"),
-    ).toMatchObject({ 'overflow-y': 'auto', 'background-image': 'none' });
+    ).toMatchObject({ 'scrollbar-gutter': 'auto', 'background-image': 'none' });
   });
 });
 

@@ -212,8 +212,9 @@ describe('ListFilterInspector', () => {
     { lane: 320, filters: 2, named: 2, more: null },
     { lane: 250, filters: 2, named: 1, more: '+1' },
     { lane: 340, filters: 4, named: 2, more: '+2' },
-    { lane: 100, filters: 2, named: 1, more: '+1' },
-    { lane: 100, filters: 1, named: 1, more: null },
+    // Nothing fits: the count on Filter says it. No "+n" on its own.
+    { lane: 100, filters: 2, named: 0, more: null },
+    { lane: 100, filters: 1, named: 0, more: null },
     { lane: 600, filters: 4, named: 4, more: null },
   ])(
     'names $named of $filters filters in a lane $lane px wide',
@@ -225,7 +226,7 @@ describe('ListFilterInspector', () => {
     },
   );
 
-  it('names more filters when the lane grows, and keeps one when it shrinks to nothing', () => {
+  it('names more filters when the lane grows, and none when it shrinks to nothing', () => {
     let lane = 250;
     let resize = () => undefined as void;
     mockLane(() => lane);
@@ -247,7 +248,7 @@ describe('ListFilterInspector', () => {
     expect([chips().length, overflow()]).toEqual([3, null]);
     lane = 0;
     act(resize);
-    expect([chips().length, overflow()]).toEqual([1, '+2']);
+    expect([chips().length, overflow()]).toEqual([0, null]);
   });
 
   it('fits the chips again when a filter is added to a full lane', () => {
@@ -281,22 +282,18 @@ describe('ListFilterInspector', () => {
     const view = render(<Harness fields={some(0)} startOpen />);
     const toggle = screen.getByRole('button', { name: 'Add filter' });
     const lane = () => screen.getByRole('group', { name: 'Filters bar' });
-    // What decides where the toolbar wraps and how wide its search is: the lane's floor and the parts of the Filter command.
-    const room = () => [
-      lane().hasAttribute('data-ov-open'),
-      lane().querySelector('[data-ov-floor]')?.getAttribute('data-ov-floor') ?? null,
-      toggle.childElementCount,
-    ];
+    // What decides where the toolbar wraps and how wide its search is: the parts of the Filter command.
+    const room = () => [lane().hasAttribute('data-ov-open'), toggle.childElementCount];
     const open = room();
-    expect(open.slice(0, 2)).toEqual([true, null]);
+    expect(open[0]).toBe(true);
     for (const count of [1, 2, 3, 0, 2]) {
       view.rerender(<Harness fields={some(count)} startOpen />);
       expect(room(), `${count} ticked`).toEqual(open);
     }
 
     fireEvent.click(screen.getByRole('button', { name: 'Close filter fields' }));
-    expect(room().slice(0, 2)).toEqual([false, 'more']);
-    expect([chips().length, overflow()]).toEqual([1, '+1']);
+    expect(room()[0]).toBe(false);
+    expect([chips().length, overflow()]).toEqual([0, null]);
   });
 
   it('gives Filter the focus of a chip or "+n" that folds away, and takes no focus from elsewhere', () => {
