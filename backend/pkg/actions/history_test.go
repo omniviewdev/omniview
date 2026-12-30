@@ -458,6 +458,53 @@ func TestRunHistoryBatchLinksOnlyChildrenAndPreservesSkipped(t *testing.T) {
 	require.Empty(t, history.ends)
 }
 
+type testBatchHistory struct {
+	*testRunHistory
+	batches chan string
+}
+
+func (h testBatchHistory) BindActionBatch(_ context.Context, id string) RunObserver {
+	h.batches <- id
+	return testRunObserver{finish: func(outcome sdkaction.Outcome) { h.ends <- testFinishedRun{id: id, outcome: outcome} }}
+}
+
+// A history that asks for it is told of the end of a batch, after the ends of the members that did not go on without it, also behind the joined histories.
+func TestRunHistoryIsToldOfTheEndOfABatchAfterItsMembers(t *testing.T) {
+	for _, joined := range []bool{false, true} {
+		t.Run(map[bool]string{false: "alone", true: "joined"}[joined], func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			descriptor := &fixture.list[0]
+			descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectWrite
+			first := recorderInstanceRequest(fixture, "first", new("first-uid"))
+			second := recorderInstanceRequest(fixture, "second", new("second-uid"))
+			first.ExpectedDescriptor, second.ExpectedDescriptor = descriptor, descriptor
+			told := testBatchHistory{testRunHistory: newTestRunHistory(), batches: make(chan string, 1)}
+			var history RunHistory = told
+			if joined {
+				history = JoinRunHistories(newTestRunHistory(), told)
+			}
+			recorder, ok := NewRecorder(newRecorderTestService(t), nil, history).(*nativeRecorder)
+			require.True(t, ok)
+			parent, children, err := recorder.beginBatch(batchRecorderTestContext(t, first), pipelineGuardPlugin, "Change resources", []resourcev2.ActionRequest{first, second}, nil)
+			require.NoError(t, err)
+			require.Equal(t, parent.ID(), receiveConsentTest(t, told.batches))
+
+			complete := ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}}
+			children[0].Observe(complete)
+			parent.Observe(complete)
+			children[1].Observe(complete) // It went on without its batch.
+			told.requireEnd(t, children[0].ID(), sdkaction.OutcomeSucceeded)
+			told.requireEnd(t, parent.ID(), sdkaction.OutcomeSucceeded)
+			told.requireEnd(t, children[1].ID(), sdkaction.OutcomeSucceeded)
+			if lanes, isJoined := history.(*joinedRunHistory); isJoined {
+				drainJoinedHistory(t, lanes)
+				require.Empty(t, lanes.queues[0].slots)
+				require.Empty(t, lanes.queues[1].slots)
+			}
+		})
+	}
+}
+
 func TestRunHistoryRetryLinksFirstAttemptWithoutReplay(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	descriptor := &fixture.list[0]

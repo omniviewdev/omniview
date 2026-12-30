@@ -119,6 +119,12 @@ type runFinishReserver interface {
 	ReserveFinish(sdkaction.Outcome)
 }
 
+// runBatchHistory is a history that is also told when a batch has ended. The batch is bound before its members, whose
+// ParentID is its id, and ends after each member that did not go on without it.
+type runBatchHistory interface {
+	BindActionBatch(ctx context.Context, id string) RunObserver
+}
+
 type runResultReferenceBinder interface {
 	BindResultReference(resourcev2.ResourceReference)
 }
@@ -270,13 +276,26 @@ func (j *joinedRunHistory) drain(ctx context.Context) error {
 }
 
 func (j *joinedRunHistory) BindActionRun(ctx context.Context, start RunStart) RunObserver {
+	return j.bind(ctx, func(history RunHistory) RunObserver { return history.BindActionRun(ctx, start) })
+}
+
+func (j *joinedRunHistory) BindActionBatch(ctx context.Context, id string) RunObserver {
+	return j.bind(ctx, func(history RunHistory) RunObserver {
+		if batches, ok := history.(runBatchHistory); ok {
+			return batches.BindActionBatch(ctx, id)
+		}
+		return nil
+	})
+}
+
+func (j *joinedRunHistory) bind(ctx context.Context, bindTo func(RunHistory) RunObserver) RunObserver {
 	var bound []queuedRunObserver
 	for i, history := range j.histories {
 		q := &j.queues[i]
 		if !q.reserve(ctx, i) {
 			continue
 		}
-		if observer := history.BindActionRun(ctx, start); observer != nil {
+		if observer := bindTo(history); observer != nil {
 			bound = append(bound, queuedRunObserver{RunObserver: observer, queue: q})
 		} else {
 			q.mu.Lock()

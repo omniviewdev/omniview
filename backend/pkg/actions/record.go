@@ -273,6 +273,11 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		evidence.PluginID, evidence.ActorKind = plugin, runActorPerson
 		evidence.DescriptorDigest = descriptorDigest(&requests[0], nil)
 	}
+	parentRecording := r.recording(ctx, owner, started)
+	parentRecording.diagnostic = diagnostic
+	if batches, told := r.history.(runBatchHistory); told && evidence.DescriptorDigest != "" {
+		parentRecording.observer = batches.BindActionBatch(recordCtx, started.ID)
+	}
 	recordings := make([]Recording, len(startedChildren))
 	for i, child := range startedChildren {
 		recording := r.recording(ctx, owner, child)
@@ -288,8 +293,6 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		}
 		recordings[i] = recording
 	}
-	parentRecording := r.recording(ctx, owner, started)
-	parentRecording.diagnostic = diagnostic
 	return parentRecording, recordings, nil
 }
 
