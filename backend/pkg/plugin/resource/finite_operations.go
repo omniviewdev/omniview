@@ -44,13 +44,13 @@ var (
 
 // operationGeneration joins native plugin ownership to the actual invocation.
 // A target label is never consulted for authorization, lookup, or source access.
-func (c *controller) operationGeneration(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ResourceProvider, *pluginState, context.Context, func(), error) {
-	return c.operationGenerationExpected(ctx, pluginID, route, nil)
+func (g *generations) operationGeneration(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ResourceProvider, *pluginState, context.Context, func(), error) {
+	return g.operationGenerationExpected(ctx, pluginID, route, nil)
 }
 
 // Expected admission is checked under the same lock that captures the new
 // operation epoch. Stale work must never promote itself across a profile reset.
-func (c *controller) operationGenerationExpected(ctx context.Context, pluginID string, route resourcev2.AccessRoute, expected *catalogAdmission) (ResourceProvider, *pluginState, context.Context, func(), error) {
+func (g *generations) operationGenerationExpected(ctx context.Context, pluginID string, route resourcev2.AccessRoute, expected *catalogAdmission) (ResourceProvider, *pluginState, context.Context, func(), error) {
 	if observed, ok := ctx.Value(observationKey{}).(Observation); ok {
 		if observed.plugin != pluginID || observed.route != route {
 			return nil, nil, nil, nil, resourcev2.NewError("RESET_REQUIRED", "Advertised resource route changed.")
@@ -60,25 +60,25 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 		}
 		expected = &observed.admission
 	}
-	c.pluginsMu.RLock()
-	generation := c.plugins[pluginID]
+	g.pluginsMu.RLock()
+	generation := g.plugins[pluginID]
 	if generation == nil || generation.provider == nil || generation.ctx == nil {
-		c.pluginsMu.RUnlock()
+		g.pluginsMu.RUnlock()
 		return nil, nil, nil, nil, apperror.PluginNotFound(pluginID)
 	}
 	if expected != nil && (generation != expected.generation || expected.epoch.Connection != route.Connection || generation.sourceEpoch[route.Connection] != expected.epoch.Epoch) {
-		c.pluginsMu.RUnlock()
+		g.pluginsMu.RUnlock()
 		return nil, nil, nil, nil, resourcev2.NewError("RESET_REQUIRED", "Expected source generation retired before acquisition.")
 	}
 	if generation.sourceTransitioning(route.Connection) {
-		c.pluginsMu.RUnlock()
+		g.pluginsMu.RUnlock()
 		return nil, nil, nil, nil, errRouteChanging
 	}
 	epoch := sourceEpochSnapshot{Connection: route.Connection, Epoch: generation.sourceEpoch[route.Connection]}
 	provider := generation.provider
 	operationCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(generation.ctx, cancel)
-	c.pluginsMu.RUnlock()
+	g.pluginsMu.RUnlock()
 	request, _ := invocation.FromContext(ctx)
 	operationCtx = resourcev2.WithSession(operationCtx, resourcev2.Session{Connection: connectionForRoute(route), PluginConfig: nil, RequestID: request.ID(), RequesterID: string(request.Principal().Kind()), PluginID: pluginID, Values: nil})
 	operationCtx = context.WithValue(operationCtx, sourceEpochKey{}, epoch)
@@ -90,18 +90,18 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 	return provider, generation, operationCtx, cleanup, nil
 }
 
-func (c *controller) currentGeneration(ctx context.Context, pluginID string, generation *pluginState) error {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	return c.currentGenerationLocked(ctx, pluginID, generation)
+func (g *generations) currentGeneration(ctx context.Context, pluginID string, generation *pluginState) error {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	return g.currentGenerationLocked(ctx, pluginID, generation)
 }
 
 // Caller holds pluginsMu at the final mutation fence; never recursively RLock.
-func (c *controller) currentGenerationLocked(ctx context.Context, pluginID string, generation *pluginState) error {
+func (g *generations) currentGenerationLocked(ctx context.Context, pluginID string, generation *pluginState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if generation == nil || c.plugins[pluginID] != generation || generation.provider == nil {
+	if generation == nil || g.plugins[pluginID] != generation || generation.provider == nil {
 		return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
 	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceEpoch[epoch.Connection] != epoch.Epoch {

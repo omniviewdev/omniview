@@ -37,27 +37,27 @@ func (c *controller) BorrowableConnections(pluginID string) []BorrowableConnecti
 
 // captureBorrowableStart pins the owner and explicit lifecycle epoch before I/O.
 // Successful startup may adopt a new catalog binding without a lifecycle reset.
-func (c *controller) captureBorrowableStart(pluginID, connection string) (*pluginState, uint64, error) {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	state := c.plugins[pluginID]
+func (g *generations) captureBorrowableStart(pluginID, connection string) (*pluginState, uint64, error) {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	state := g.plugins[pluginID]
 	if state == nil || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceTransitioning(connection) {
 		return nil, 0, v2.NewError("OWNER_UNAVAILABLE", "The connection owner is unavailable.")
 	}
 	return state, state.connectionLifecycleEpoch[connection], nil
 }
 
-func (c *controller) checkBorrowableStart(ctx context.Context, pluginID, connection string, state *pluginState, epoch uint64) error {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	return c.checkBorrowableStartLocked(ctx, pluginID, connection, state, epoch)
+func (g *generations) checkBorrowableStart(ctx context.Context, pluginID, connection string, state *pluginState, epoch uint64) error {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	return g.checkBorrowableStartLocked(ctx, pluginID, connection, state, epoch)
 }
 
-func (c *controller) checkBorrowableStartLocked(ctx context.Context, pluginID, connection string, state *pluginState, epoch uint64) error {
+func (g *generations) checkBorrowableStartLocked(ctx context.Context, pluginID, connection string, state *pluginState, epoch uint64) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if state == nil || c.plugins[pluginID] != state || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceTransitioning(connection) || state.connectionLifecycleEpoch[connection] != epoch {
+	if state == nil || g.plugins[pluginID] != state || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceTransitioning(connection) || state.connectionLifecycleEpoch[connection] != epoch {
 		return v2.NewError("RESET_REQUIRED", "Connection generation changed during startup.")
 	}
 	return nil
