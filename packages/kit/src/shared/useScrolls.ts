@@ -31,7 +31,7 @@ export function useScrolls(
       childList: true,
       subtree: true,
       // A control that only becomes one, or stops being one, adds and removes nothing.
-      ...(focusable === undefined ? undefined : { attributeFilter: ['tabindex'] }),
+      ...(focusable === undefined ? undefined : { attributeFilter: ['tabindex', 'disabled'] }),
     });
     const observer =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);

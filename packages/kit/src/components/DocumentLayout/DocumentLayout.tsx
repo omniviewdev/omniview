@@ -7,7 +7,7 @@ import { PanelStop } from '../Tabs/panelStop';
 import styles from './DocumentLayout.module.css';
 
 export type DocumentLayoutProps = {
-  /** Names the region that the document scrolls in, which is a Tab stop. */
+  /** Names the region that the document scrolls in, which is a Tab stop. The facts beside it are named `Facts, <label>` while they are one. */
   readonly label: string;
   /** From `useMarkdownOutline`, and given to the `Markdown` among the children. */
   readonly outline: MarkdownOutline;
@@ -62,8 +62,11 @@ function usePane(): readonly [(element: HTMLElement | null) => void, Pane, HTMLE
   return [setElement, { isWide, isShown }, element];
 }
 
-/** What Tab reaches in the app's engine, which passes over a link or a button that says nothing of its place. */
-const TAB_STOPS = '[tabindex]:not([tabindex="-1"]), input, select, textarea';
+/**
+ * What Tab reaches in the app's engine and leaves the keys to the facts: the engine passes over a link, a button, a checkbox or a radio that says nothing of its place, and a box that scrolls by itself keeps the keys for itself.
+ */
+const TAB_STOPS =
+  ':is([tabindex], input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not([tabindex="-1"], :disabled, [data-ov-scroll-region])';
 
 /** The facts beside the text, which scroll by themselves. While they do and hold nothing that takes the focus, they are a Tab stop. */
 function SideFacts({ label, children }: { readonly label: string; readonly children: ReactNode }) {
@@ -76,8 +79,9 @@ function SideFacts({ label, children }: { readonly label: string; readonly child
       className={styles.beside}
       role={isStop ? 'region' : undefined}
       aria-label={isStop ? `Facts, ${label}` : undefined}
-      data-ov-scroll-region={isStop ? '' : undefined}
-      tabIndex={isStop ? 0 : undefined}
+      data-ov-scroll-region=""
+      // Never without a place: WebKit drops the focus of a box that stops taking it, and the keys with it.
+      tabIndex={isStop ? 0 : -1}
     >
       <div ref={content}>{children}</div>
     </div>

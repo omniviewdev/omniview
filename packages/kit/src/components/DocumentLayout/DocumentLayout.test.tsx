@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useMarkdownOutline } from '../Markdown';
 import { TabPanel } from '../Tabs';
@@ -43,45 +43,88 @@ it('makes the facts beside the text no Tab stop where they do not scroll', () =>
   expect(screen.queryByRole('region', { name: 'Facts, Manual' })).toBeNull();
 });
 
-it('makes the facts that scroll a Tab stop while they hold nothing that takes the focus', async () => {
+/** A layout in which everything scrolls, with this fact beside the text; what it answers with is the stop of the facts. */
+function scrolling(fact: ReactElement) {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100);
   vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
-  const control = { show: vi.fn<(isShown: boolean) => void>() };
-  function Fact() {
-    const [isShown, setShown] = useState(false);
-    useEffect(() => {
-      control.show.mockImplementation(setShown);
-    }, []);
-    return isShown ? (
-      <button type="button" tabIndex={0}>
-        Copy
-      </button>
-    ) : (
-      'Version 2.4'
-    );
-  }
-
   function Manual() {
     return (
-      <DocumentLayout label="Manual" outline={useMarkdownOutline()} facts={() => <Fact />}>
+      <DocumentLayout label="Manual" outline={useMarkdownOutline()} facts={() => fact}>
         Words
       </DocumentLayout>
     );
   }
 
   render(<Manual />);
-  const show = async (isShown: boolean) => {
+  return () => screen.queryByRole('region', { name: 'Facts, Manual' });
+}
+
+it.each([
+  [
+    'a button that is disabled',
+    <button type="button" tabIndex={0} disabled key="">
+      Copy
+    </button>,
+  ],
+  ['a box of a task list', <input type="checkbox" disabled key="" />],
+  ['a checkbox that says nothing of its place', <input type="checkbox" key="" />],
+  ['a radio that says nothing of its place', <input type="radio" key="" />],
+  ['a hidden input', <input type="hidden" key="" />],
+  ['an input that is out of the order of Tab', <input type="file" tabIndex={-1} key="" />],
+  [
+    'a box that scrolls by itself',
+    <div tabIndex={0} data-ov-scroll-region="" key="">
+      Rows
+    </div>,
+  ],
+])('keeps the facts a Tab stop beside %s', (_, fact) => {
+  expect(scrolling(fact)()?.tabIndex).toBe(0);
+});
+
+it.each([
+  ['a text field', <input key="" />],
+  ['a checkbox that says its place', <input type="checkbox" tabIndex={0} key="" />],
+])('makes the facts no Tab stop beside %s', (_, fact) => {
+  expect(scrolling(fact)()).toBeNull();
+});
+
+it('makes the facts that scroll a Tab stop while nothing in them takes the focus, and lets the focus stay', async () => {
+  const control = { show: vi.fn<(state: 'none' | 'ready' | 'disabled') => void>() };
+  function Fact() {
+    const [state, setState] = useState<'none' | 'ready' | 'disabled'>('none');
+    useEffect(() => {
+      control.show.mockImplementation(setState);
+    }, []);
+    return state === 'none' ? (
+      'Version 2.4'
+    ) : (
+      <button type="button" tabIndex={0} disabled={state === 'disabled'}>
+        Copy
+      </button>
+    );
+  }
+
+  const stop = scrolling(<Fact />);
+  const show = async (state: 'none' | 'ready' | 'disabled') => {
     await act(async () => {
-      control.show(isShown);
+      control.show(state);
       await Promise.resolve();
     });
   };
-  const stop = () => screen.queryByRole('region', { name: 'Facts, Manual' });
-  expect(stop()?.tabIndex).toBe(0);
-  await show(true);
+  const facts = stop()!;
+  expect(facts.tabIndex).toBe(0);
+  facts.focus();
+  await show('ready');
   expect(stop()).toBeNull();
-  await show(false);
+  // Out of the order of Tab and still able to hold the focus: WebKit drops it from a box that no longer is.
+  expect(facts.getAttribute('tabindex')).toBe('-1');
+  expect(document.activeElement).toBe(facts);
+  await show('disabled');
+  expect(stop()?.tabIndex).toBe(0);
+  await show('ready');
+  expect(stop()).toBeNull();
+  await show('none');
   expect(stop()?.tabIndex).toBe(0);
 });
 
