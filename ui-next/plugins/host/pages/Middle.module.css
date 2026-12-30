@@ -1,0 +1,9 @@
+/* A page that has one state to show and nothing else: the state stands in its middle. It is as tall as what scrolls it, so a long state still scrolls. */
+@layer ov.shell {
+  .root {
+    display: grid;
+    flex: 1 1 auto;
+    place-items: center;
+    min-block-size: 100%;
+  }
+}

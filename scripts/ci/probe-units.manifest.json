@@ -1,7 +1,7 @@
 {
   "packages/kit/probes/area-probe.mjs": {
     "probe": true,
-    "controls": ["opaque-sticky", "clear-page", "painted-corner", "line-under"]
+    "controls": ["opaque-sticky", "clear-page", "painted-corner", "line-under", "covered-edge"]
   },
   "packages/kit/probes/brand-mark-probe.mjs": {
     "probe": true,

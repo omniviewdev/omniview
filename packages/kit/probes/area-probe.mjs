@@ -2,6 +2,7 @@
 //   grounds      in every theme, solid and with the window's glass, over a black and a white desktop: the sidebar is the frame, and a page, a group on it
 //                and what floats are the same over both desktops. With glass the frame is not, but where a theme is solid (high contrast).
 //   one-surface  the sticky header and pinned cell of a table, scrolled over marks, are the color of an ordinary cell.
+//   edge         in high contrast the edge of a group is whole on all four sides, where a scroller ends at the group and what the group holds fills it.
 //   join         what joins the sheet below it (`data-ov-joins`) is one shape with it, at 1x and 2x, in every shape of a theme: no line between the two; at each
 //                side of its foot the corner turned over, which paints the sheet's color inside the curve and nothing outside it.
 // NEGATIVE_CONTROL plants a fault that its check alone must trip; ASSERTION_OFF=<check> leaves the check out (rule 28).
@@ -26,6 +27,7 @@ const CONTROLS = {
     'join',
     "[data-ov-joins='below']::before { background-color: var(--ov-fill); }",
   ],
+  'covered-edge': ['edge', "@layer ov.base { [data-ov-area='group']::after { z-index: -1; } }"],
   'line-under': ['join', "[data-ov-joins='below'] { border-block-end: 1px solid red !important; }"],
 };
 const control = process.env.NEGATIVE_CONTROL;
@@ -53,6 +55,15 @@ body { margin: 0; }
   <tbody><tr class="row">${'<td class="cell"><div class="mark"></div></td>'.repeat(3)}</tr>${'<tr class="row"><td class="cell" data-ov-pin="0" data-id="pinned"></td><td class="cell"><div class="mark"></div></td><td class="cell" data-id="plain"></td></tr>'.repeat(4)}</tbody></table>
 </div></div>
 <div id="content" data-ov-area="content"><div id="group" data-ov-area="group"></div></div><div id="floating" data-ov-area="floating"></div></div></div></html>`;
+
+const GROUP = { left: 20, top: 10, width: 200, height: 80 };
+const edge = `<!doctype html><html>${style}
+body { margin: 0; }
+#page { width: 260px; height: 100px; }
+#scroller { position: absolute; left: ${GROUP.left}px; top: ${GROUP.top}px; width: ${GROUP.width}px; height: ${GROUP.height}px; overflow: hidden; }
+#group { height: 100%; }
+#held { height: 100%; isolation: isolate; background: var(--ov-fill); }
+</style><div id="page" data-ov-area="content"><div id="scroller"><div id="group" data-ov-area="group"><div id="held"></div></div></div></div></html>`;
 
 const TAB = { left: 60, width: 120, top: 10, height: 30 };
 const join = `<!doctype html><html>${style}
@@ -152,6 +163,34 @@ async function areaFindings(page) {
   return findings;
 }
 
+async function edgeFindings(page) {
+  const findings = [];
+  await page.setContent(edge);
+  for (const { id } of THEME_DEFINITIONS.filter((theme) => theme.id.startsWith('high-contrast-'))) {
+    await page.evaluate((theme) => {
+      document.documentElement.setAttribute('data-ov-theme', theme);
+    }, id);
+    const { left, top, width, height } = GROUP;
+    const [x, y] = [left + width / 2, top + height / 2];
+    const [held, ...sides] = await pixels(page, [
+      [x, y],
+      [x, top + 0.5],
+      [left + width - 0.5, y],
+      [x, top + height - 0.5],
+      [left + 0.5, y],
+    ]);
+    sides.forEach((side, index) => {
+      if (!differ(side, held))
+        findings.push([
+          'edge',
+          `${id}: no edge at the ${['top', 'right', 'bottom', 'left'][index]}`,
+        ]);
+    });
+  }
+
+  return findings;
+}
+
 async function joinFindings(page, scale) {
   const findings = [];
   await page.setContent(join);
@@ -229,7 +268,7 @@ for (const engine of [chromium, webkit]) {
         deviceScaleFactor: scale,
       });
       if (scale === 1) findings.push(...(await areaFindings(page)));
-      findings.push(...(await joinFindings(page, scale)));
+      findings.push(...(await edgeFindings(page)), ...(await joinFindings(page, scale)));
       await page.close();
     }
 

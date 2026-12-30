@@ -11,13 +11,6 @@
     padding-inline: var(--ov-spacing-12);
   }
 
-  /* What a new window says stands in the middle of it. */
-  .first {
-    display: grid;
-    flex: 1 1 auto;
-    place-items: center;
-  }
-
   .grid {
     display: grid;
     flex: 1 1 auto;
