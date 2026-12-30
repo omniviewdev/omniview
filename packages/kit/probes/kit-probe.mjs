@@ -34,6 +34,7 @@
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
 //   cells       Markdown/WideTable, and Markdown/LongTable, which is drawn in parts, at 900, 480 and 320 wide: no word of up to 40 characters in a cell is broken, and a table that is wider than its pane scrolls in it
 // Exit code 1 when anything fails.
+import { THEME_DEFINITIONS } from '../tokens/themes.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,9 +79,9 @@ const THEME_CASES = [
   },
   {
     example: 'Button/Primary',
-    rest: { color: '--ov-fg-over-accent', border: '--ov-edge', bg: '--ov-accent' },
-    hover: { bg: '--ov-accent' },
-    active: { bg: '--ov-accent' },
+    rest: { color: '--ov-fg-over-accent', border: '--ov-edge', bg: '--ov-accent-fill' },
+    hover: { bg: '--ov-accent-fill' },
+    active: { bg: '--ov-accent-fill' },
   },
   {
     example: 'Button/Ghost',
@@ -129,7 +130,7 @@ const THEME_CASES = [
     rest: {
       color: '--ov-fg-over-accent',
       border: '--ov-edge',
-      bg: '--ov-accent',
+      bg: '--ov-accent-fill',
       icon: '--ov-fg-over-accent',
     },
     hover: {},
@@ -326,13 +327,13 @@ async function paintOf(page, selector, state) {
 
 async function themes(page, where) {
   let checked = 0;
-  const resolve = (name) => resolveColor(page, name);
   const flip = page.getByRole('button', { name: 'Next theme' });
   const seenThemes = [];
-  for (let step = 0; step < 9; step += 1) {
+  for (let step = 0; step < THEME_DEFINITIONS.length; step += 1) {
     const theme = await page.evaluate(() => document.documentElement.getAttribute('data-ov-theme'));
     seenThemes.push(theme);
     for (const spec of THEME_CASES) {
+      const resolve = (name) => resolveColor(page, name, target(spec.example));
       for (const state of ['rest', 'hover', 'active']) {
         const rules = state === 'rest' ? spec.rest : { bg: spec[state].bg };
         if (Object.keys(rules).length === 0 || (state !== 'rest' && spec[state].bg === undefined))
@@ -371,7 +372,8 @@ async function themes(page, where) {
     await page.mouse.move(1, 1);
   }
 
-  if (new Set(seenThemes).size !== 9) fail(where, `themes visited: ${seenThemes.join(', ')}`);
+  if (new Set(seenThemes).size !== THEME_DEFINITIONS.length)
+    fail(where, `themes visited: ${seenThemes.join(', ')}`);
   return checked;
 }
 
@@ -1366,7 +1368,7 @@ async function commands(browser, url, where) {
       // The room the region shows, inside its scrollbar: WebKit's takes 8 px of it.
       const shown = () => {
         const left = box.getBoundingClientRect().left + box.clientLeft;
-        return { left, right: left + box.clientWidth };
+        return { left, right: left + box.clientWidth, edge: box.getBoundingClientRect().right };
       };
       const pins = () => ({ region: shown(), start: edges(start), end: edges(end) });
       const style = getComputedStyle(box);
@@ -1396,7 +1398,9 @@ async function commands(browser, url, where) {
     });
     const held = (seen) =>
       Math.abs(seen.start.left - seen.region.left) < 0.5 &&
-      Math.abs(seen.end.right - seen.region.right) < 0.5;
+      // In Chromium the pinned end also covers the lane that is kept for a scroll bar while there is none.
+      seen.end.right > seen.region.right - 0.5 &&
+      seen.end.right < seen.region.edge + 0.5;
     const why = !at.pinned
       ? `the identity and the commands are not both pinned: the first row's cells have pins ${at.pins}, in a region ${at.width} wide holding a table ${at.scrolls} wide`
       : !at.overflows
@@ -1865,7 +1869,7 @@ async function chartPaint(page, where, onlyPart) {
       'WizardSteps/Default',
       `[data-ov-state="current"] ${part('marker')}`,
       'background-color',
-      'accent',
+      'accent-fill',
     ],
   ];
   const selected =

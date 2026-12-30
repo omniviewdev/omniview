@@ -30,15 +30,20 @@ export const VIEWPORTS = {
 };
 export const STATES = ['rest', 'hover', 'active', 'focus'];
 
-export const resolveColor = (page, name) =>
-  page.evaluate((token) => {
-    const probe = document.createElement('i');
-    probe.style.cssText = `color: var(${token}); position: fixed; visibility: hidden`;
-    document.body.append(probe);
-    const value = getComputedStyle(probe).color;
-    probe.remove();
-    return value;
-  }, name);
+/** `beside`: a selector of what the token is painted on; a ground gives its names values of its own. Without it the token of the page. */
+export const resolveColor = (page, name, beside) =>
+  page.evaluate(
+    ([token, selector]) => {
+      const probe = document.createElement('i');
+      probe.style.cssText = `color: var(${token}); position: fixed; visibility: hidden`;
+      const place = selector === undefined ? null : document.querySelector(selector)?.parentElement;
+      (place ?? document.body).append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    },
+    [name, beside],
+  );
 
 // A `color-mix()` computes to `color(srgb r g b)`, which is the same paint as the `rgb()` of its channels: compare paints in that one form.
 export const channels = (css) =>
