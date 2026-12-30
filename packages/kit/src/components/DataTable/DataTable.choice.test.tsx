@@ -178,6 +178,23 @@ describe('the keys', () => {
     expect(chosen()).toEqual(['item-0']);
   });
 
+  it('go over a row that only names the ones below it, and Tab and a press choose none', async () => {
+    show({ isSection: ({ key }) => key === 'item-0' || key === 'item-3' });
+    await userEvent.dblClick(state(0));
+    expect(chosen()).toEqual([]);
+    expect(opened).not.toHaveBeenCalled();
+    expect(state(0).closest('tr')?.hasAttribute('tabindex')).toBe(false);
+    await userEvent.click(state(2));
+    await userEvent.keyboard('{ArrowDown}');
+    expect(chosen()).toEqual(['item-4']);
+    await userEvent.keyboard('{ArrowUp}');
+    expect(chosen()).toEqual(['item-2']);
+    await userEvent.keyboard('{Home}');
+    expect(chosen()).toEqual(['item-1']);
+    await userEvent.keyboard('{ArrowUp}');
+    expect(chosen()).toEqual(['item-1']);
+  });
+
   it('go from a row to its controls and back', async () => {
     show();
     await userEvent.click(state(1));

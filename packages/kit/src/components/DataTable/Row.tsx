@@ -54,6 +54,8 @@ type RowProps<TRow> = {
   readonly menuKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
   readonly start: boolean;
+  /** It only names the rows below it (`isSection`). */
+  readonly section: boolean;
   /** Every second row of the list has the quiet band. */
   readonly band: boolean;
   /** A chosen row that stands beside other chosen ones makes one shape with them. */
@@ -130,6 +132,7 @@ function RowImpl<TRow>({
   rowKey,
   menuKey,
   start,
+  section,
   band,
   joins,
   level,
@@ -276,13 +279,14 @@ function RowImpl<TRow>({
       data-ov-group={group}
       data-ov-band={band ? '' : undefined}
       data-ov-touches={joins}
-      tabIndex={-1}
+      tabIndex={section ? undefined : -1}
+      data-ov-section={section ? '' : undefined}
       data-ov-nest={level === undefined ? undefined : ''}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={choice === true}
+      aria-selected={section ? undefined : choice === true}
     >
       {cells}
     </tr>
@@ -296,13 +300,14 @@ function RowImpl<TRow>({
       data-ov-group={group}
       data-ov-band={band ? '' : undefined}
       data-ov-touches={joins}
-      tabIndex={-1}
+      tabIndex={section ? undefined : -1}
+      data-ov-section={section ? '' : undefined}
       data-ov-nest={level === undefined ? undefined : ''}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={choice === true}
+      aria-selected={section ? undefined : choice === true}
       {...menuTrigger(menu, menuKey, 'context')}
       // The menu has one name, whichever way it is opened.
       data-ov-menu-label={menuLabel}

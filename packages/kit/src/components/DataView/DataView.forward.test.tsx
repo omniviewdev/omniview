@@ -76,6 +76,7 @@ const table = {
   pendingRows: 8,
   current: 'a',
   groupStart: (row: Item) => row.key === 'b',
+  isSection: (row: Item) => row.key === 'c',
   onDrawnRows: () => undefined,
   handle: { current: null },
   layout,

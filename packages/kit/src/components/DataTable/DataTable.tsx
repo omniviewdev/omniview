@@ -268,6 +268,7 @@ export function DataTable<TRow>({
   current,
   rowGlyph,
   groupStart,
+  isSection,
   nest,
   onDrawnRows,
   handle,
@@ -336,6 +337,7 @@ export function DataTable<TRow>({
     rowHeight,
     choice,
     choose,
+    passes: isSection,
   });
   const { keysRef, scrollTopRef } = useNestView(regionRef, nested, {
     rowHeight,
@@ -744,14 +746,15 @@ export function DataTable<TRow>({
         original === undefined ||
         (control !== null && control !== element && element.contains(control)) ||
         target.closest(`${BOX_PLACE}, [data-ov-toggle], ${SELECTABLE}`) !== null ||
-        below?.heading(original) !== undefined
+        below?.heading(original) !== undefined ||
+        isSection?.(original) === true
       ) {
         return;
       }
 
       activate(original, event, element);
     },
-    [sorted, activate, pressTicks, below],
+    [sorted, activate, pressTicks, below, isSection],
   );
 
   const { totalSize } = windowed;
@@ -786,6 +789,7 @@ export function DataTable<TRow>({
         sharesMenu={sharesMenu}
         buttons={buttons}
         groupStart={sort === undefined ? groupStart : undefined}
+        isSection={isSection}
         span={fitted.length}
         placeholder={placeholder}
         placeholderRows={pendingRows}
@@ -822,6 +826,7 @@ export function DataTable<TRow>({
       buttons,
       sort,
       groupStart,
+      isSection,
       fitted.length,
       placeholder,
       pendingRows,
@@ -926,7 +931,7 @@ export function DataTable<TRow>({
           row?.parentElement?.parentElement?.parentElement === region
             ? sorted[Number(row.getAttribute('data-ov-index'))]
             : undefined;
-        if (line !== undefined) {
+        if (line !== undefined && isSection?.(line.original) !== true) {
           choose(line.id);
         }
 

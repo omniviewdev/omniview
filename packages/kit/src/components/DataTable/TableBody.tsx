@@ -48,6 +48,7 @@ type BodyProps<TRow> = {
   readonly buttons: DataTableRowButtons<TRow> | undefined;
   /** Whether a row is the first of a group: it draws a rule above itself. Undefined when the rows are not grouped (or are sorted, which scatters the groups). */
   readonly groupStart: ((row: TRow) => boolean) | undefined;
+  readonly isSection: ((row: TRow) => boolean) | undefined;
   /** The count of cell slots: the columns, and the selection column when there is one. */
   readonly span: number;
   /** Draw placeholder rows in place of rows (`DataTableProps.pending`). */
@@ -93,6 +94,7 @@ export function TableBody<TRow>({
   sharesMenu,
   buttons,
   groupStart,
+  isSection,
   span,
   placeholder,
   placeholderRows = PLACEHOLDER_ROWS,
@@ -271,6 +273,7 @@ export function TableBody<TRow>({
         buttonRowName={buttons?.rowName(row.original)}
         rowKey={row.id}
         // The first row of the table has the header above it: the rule is for the rows that follow a row of another group.
+        section={isSection?.(row.original) === true}
         start={index > 0 && groupStart?.(row.original) === true}
         band={isBand(places, index)}
         joins={joinsOf(index)}

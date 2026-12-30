@@ -28,17 +28,20 @@ export function useChoice(current: string | undefined) {
 }
 
 /** The keys of the focused row of a flat table, and of the region while that row is not mounted. */
-export function useFlatKeys(
+export function useFlatKeys<TRow>(
   regionRef: RefObject<HTMLElement | null>,
-  rows: ReadonlyArray<{ readonly id: string }> | undefined,
+  rows: ReadonlyArray<{ readonly id: string; readonly original: TRow }> | undefined,
   {
     rowHeight,
     choice,
     choose,
+    passes,
   }: {
     readonly rowHeight: number;
     readonly choice: string | undefined;
     readonly choose: (key: string) => void;
+    /** Whether the keys go over a row. */
+    readonly passes: ((row: TRow) => boolean) | undefined;
   },
 ): RefObject<RowKeys | undefined> {
   const keys = useRef<RowKeys | undefined>(undefined);
@@ -88,8 +91,14 @@ export function useFlatKeys(
     /** Whether the table has a use for the key on the row at `at` (-1: no row is chosen). */
     const act = (key: string, at: number): boolean => {
       const row = at < 0 ? null : rowAt(region, at);
-      const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[key];
+      let to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[key];
       if (to !== undefined) {
+        const step = key === 'ArrowUp' || key === 'End' ? -1 : 1;
+        for (let row = rows[to]; row !== undefined && passes?.(row.original) === true; ) {
+          to += step;
+          row = rows[to];
+        }
+
         // A key that moves nothing is left to what stands around the table.
         if (to === at || rows[to] === undefined) {
           return false;

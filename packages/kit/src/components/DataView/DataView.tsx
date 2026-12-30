@@ -132,6 +132,7 @@ function TableOf<TRow>({
       current={table.current}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
+      isSection={table.isSection}
       onDrawnRows={table.onDrawnRows}
       handle={table.handle}
     />

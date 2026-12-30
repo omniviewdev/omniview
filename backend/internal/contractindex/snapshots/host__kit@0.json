@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 91,
+  "revision": 92,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:09eed048e2ea1b802aa15231a860be026d85de8223fda94b87313d4a2147469a",
+  "digest": "sha256:04d21c62a01f30d9dc40f73aef0143faf9e1524508ae83c3715ed0b612781d85",
   "items": [
     {
       "key": "export:AccessChip",
@@ -6178,6 +6178,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.isSection",
+      "since": 92
+    },
+    {
       "key": "member:DataTableProps.label",
       "since": 0
     },
@@ -6456,6 +6460,10 @@
     {
       "key": "member:DataViewProps.table.initialFit.width",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.isSection",
+      "since": 92
     },
     {
       "key": "member:DataViewProps.table.layout",

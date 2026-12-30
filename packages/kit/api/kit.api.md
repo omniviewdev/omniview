@@ -1052,6 +1052,7 @@ export type DataTableProps<TRow> = {
     readonly pendingRows?: number | undefined;
     readonly current?: string | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
+    readonly isSection?: ((row: TRow) => boolean) | undefined;
     readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
     readonly handle?: Ref<DataTableHandle> | undefined;
 } & DataAttributes;

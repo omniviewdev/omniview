@@ -4,7 +4,8 @@ import { applyStop } from '../RovingGroup/roving';
 // The rows of a table and their controls as one Tab stop. A list of a hundred rows would else be some hundreds of stops, and nothing after it could be reached by Tab. It writes `tabindex` and nothing else, and React is told of none of it; the keys
 // that move between the controls are `useRowArrows`.
 
-const CONTROLS = 'tbody tr[data-ov-index], td :is(a[href],button,input,select,textarea,[tabindex])';
+const CONTROLS =
+  'tbody tr[data-ov-index]:not([data-ov-section]), td :is(a[href],button,input,select,textarea,[tabindex])';
 
 /**
  * `nested`: the stop is a row and its own controls, so that Tab goes through them and then leaves the table; the arrows move between rows.

@@ -1008,6 +1008,7 @@ export function OperationsBody({
                 table={{
                   rows,
                   getRowKey: keyOf,
+                  isSection,
                   current: shown?.id,
                   columns: drawn,
                   layout: columns.layout,

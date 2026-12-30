@@ -361,6 +361,11 @@ export type DataTableProps<TRow> = {
    */
   readonly groupStart?: ((row: TRow) => boolean) | undefined;
   /**
+   * In a flat table: whether a row only names the ones below it. It is not chosen or opened, and Tab and the arrows go over it. What it says is what its cells draw. A nested table has headings of its own (`DataTableNest.heading`).
+   * Keep one function.
+   */
+  readonly isSection?: ((row: TRow) => boolean) | undefined;
+  /**
    * Told the keys (`getRowKey`) of the rows that are mounted, in the order they are drawn: after the first commit that draws rows, and after each commit that draws other rows or the same ones in another order. A commit that leaves
    * them as they are (a patch of a row, a selection, a width, a scroll inside the window already mounted) says nothing. The rows mounted are those in view and a few on each side. What reads a value for the rows on screen asks by these.
    * A table that goes says an empty list.
