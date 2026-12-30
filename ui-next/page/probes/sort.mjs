@@ -493,7 +493,7 @@ export async function perfStage(report, browser, engine, viewportName, viewport,
   const mountedAtRest = await page.evaluate(
     () => document.querySelectorAll('table tbody tr[data-ov-index]').length,
   );
-  // A first press of a column reads every key once; Name's keys were read when the list opened in its default sort.
+  // A first press of a column reads every key once; Name's keys were read when the list opened in its default sort, and Status's when its column of words was measured.
   const plan = [
     ['Restarts', 'first'],
     ['Restarts', 'again'],
@@ -503,7 +503,7 @@ export async function perfStage(report, browser, engine, viewportName, viewport,
     ['Name', 'again'],
     ['Ready', 'first'],
     ['Ready', 'again'],
-    ['Status', 'first'],
+    ['Status', 'again'],
     ['Status', 'again'],
     ['Restarts', 'again'],
     ['Age', 'again'],
