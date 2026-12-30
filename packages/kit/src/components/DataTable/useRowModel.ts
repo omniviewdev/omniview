@@ -87,8 +87,12 @@ function flatRows<F extends TableFeatures, T extends RowData>(table: Table<F, T>
 // TanStack wants rows to be objects; the kit takes any row type and holds TanStack to the two members it reads back.
 type Data = Record<string, unknown>;
 
-/** A row of the sorted order: the caller's row and its key. */
-export type SortedRow<TRow> = { readonly id: string; readonly original: TRow };
+/** A row of the sorted order: the caller's row and its key. A flat table's row keeps each sort key it has read (`getValue`), a nested one's does not. */
+export type SortedRow<TRow> = {
+  readonly id: string;
+  readonly original: TRow;
+  readonly getValue?: (column: string) => unknown;
+};
 
 function columnDef<TRow>(
   column: DataTableColumn<TRow>,
