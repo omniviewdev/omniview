@@ -7,11 +7,13 @@ import { pathToFileURL } from 'node:url';
 
 const USAGE = 'Usage: node scripts/ci/action-budgets.mjs BASELINE CANDIDATE REQUIRED_BENCHMARKS';
 const MCP_PROJECTION = 'github.com/omniviewdev/omniview/internal/mcprelay BenchmarkMCPProjection';
-// A row fails when its median is more than 10% above the baseline's AND its samples differ from the baseline's at the level
-// benchstat calls significant (its Mann-Whitney U test at alpha 0.05): five samples on a shared runner can move a median
-// by much more than 10% with nothing changed. Logs rows allow no regression at all, not +10%: logs v2 is deleted only
-// when signals is no slower on any of them (docs/signals/budgets.md), so a logs row that is significantly slower fails
-// however small the difference. A row the baseline does not have yet (main as it was a day before) is new and not compared.
+// A row fails when its median is more than 10% above the baseline's AND every one of its samples is slower than every
+// sample of the baseline: five samples on a shared runner can move a median by much more than 10% with nothing changed,
+// and among some ninety rows overlapping samples reach benchstat's p < 0.05 by chance on many nights (p = 0.016 to 0.048;
+// samples that do not overlap give p = 0.008). Logs rows allow no regression at all, not +10%: logs v2 is deleted only
+// when signals is no slower on any of them (docs/signals/budgets.md), so a logs row that is significantly slower (the
+// Mann-Whitney U test at alpha 0.05) fails however small the difference. A row the baseline does not have yet (main as it
+// was a day before) is new and not compared.
 const LOGS_PACKAGES = [
   'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2',
   'github.com/omniviewdev/plugin-sdk/pkg/v2/logs',
@@ -186,7 +188,7 @@ function readMedians(file, required, mayLack = false) {
 function relativeFailure(key, baseline, candidate, baselineSamples, candidateSamples) {
   const before = baseline.numerator * candidate.denominator;
   const after = candidate.numerator * baseline.denominator;
-  if (after * 10n <= before * 11n || mannWhitneyP(baselineSamples, candidateSamples) >= ALPHA)
+  if (after * 10n <= before * 11n || Math.min(...candidateSamples) <= Math.max(...baselineSamples))
     return;
 
   const scaled = (after - before) * 10_000n;

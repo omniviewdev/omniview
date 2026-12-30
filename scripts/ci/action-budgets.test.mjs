@@ -399,9 +399,19 @@ test('a run measured once for both snapshots has no regression to report on a lo
   assert.equal(result.status, 0, result.stderr);
 });
 
+// The samples of the nightly run 52725922168: one candidate sample of five is within the baseline's (p=0.032), and the
+// code gave no such change when measured again.
+test('a median above +10% passes where the two sets of five samples overlap', (t) => {
+  const result = invocation(t, {
+    baseline: output({ host: ['9038738', '9053784', '9178657', '9237607', '9061950'] }),
+    candidate: output({ host: ['11365336', '9606365', '10404917', '9170694', '11282340'] }),
+  })();
+  assert.equal(result.status, 0, result.stderr);
+});
+
 // The samples of the nightly run 52088400629, where six medians were more than 10% up: three of them by the spread of the
 // runner alone (benchstat: p=0.55, 0.15, 0.69), and one by the eleven actions that the Kubernetes plugin gained (p=0.008).
-test('a median above +10% fails only where the five samples are significantly apart', (t) => {
+test('a median above +10% fails only where every sample is slower than every baseline sample', (t) => {
   const SIGNALS = 'github.com/omniviewdev/plugin-sdk/pkg/signals';
   const RESOURCE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource';
   const names = {
