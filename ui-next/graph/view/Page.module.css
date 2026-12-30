@@ -1,5 +1,5 @@
-/* The Graph page's frame: the pane to find and filter, the graph with its time axis, and the details, side by side, each an island over the window's colour (`layout: 'split'`: the shell paints no island of its own). The shell insets every page 12 px
-   inside its island; this page takes the inset back, as the Plugins page does (`PluginsPage.module.css`), so each pane keeps its own padding and the details run to the frame. The 5 px gutters are tracks, as the shell's own gutters are. With
+/* The Graph page's frame: the pane to find and filter, the graph with its time axis, and the details, side by side on the page's one sheet, parted by lines. The shell insets every page 12 px
+   inside its island; this page takes the inset back, as the Plugins page does (`PluginsPage.module.css`), so each pane keeps its own padding and the details run to the frame. With
    no graph to draw (the history is off, nothing is recorded, a connection is to be chosen) the page is two panes: the connection beside the state. */
 @layer ov.shell {
   .page {
@@ -10,7 +10,7 @@
     flex: none;
     /* The side panes give way to the graph on a narrow page, and are their full width from 1280 px. */
     --_explorer: clamp(200px, 25%, 320px);
-    grid-template-columns: var(--_explorer) 5px minmax(0, 1fr);
+    grid-template-columns: var(--_explorer) minmax(0, 1fr);
     box-sizing: border-box;
     inline-size: calc(100% + 2 * var(--ov-spacing-12));
     block-size: calc(100% + var(--ov-spacing-12));
@@ -19,7 +19,7 @@
   }
 
   .page[data-panes='three'] {
-    grid-template-columns: var(--_explorer) 5px minmax(0, 1fr) 5px clamp(240px, 30%, 360px);
+    grid-template-columns: var(--_explorer) minmax(0, 1fr) clamp(240px, 30%, 360px);
   }
 
   .page > :first-child {
@@ -27,14 +27,17 @@
   }
 
   .page > :nth-child(2) {
-    grid-column: 3;
+    grid-column: 2;
   }
 
   .page > :nth-child(3) {
-    grid-column: 5;
+    grid-column: 3;
   }
 
-  /* A pane is an island: the window's content colour, the island's radius, and its own scroll. */
+  .page:not([data-stacked]) > :nth-child(n + 2) {
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
   .explorer,
   .centre,
   .details {
@@ -43,7 +46,6 @@
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 0;
-    border-radius: var(--ov-radius-sheet);
     color: var(--ov-fg);
   }
 
@@ -604,8 +606,11 @@
   .page[data-stacked] {
     display: flex;
     flex-direction: column;
-    gap: var(--ov-spacing-4);
     overflow-y: auto;
+  }
+
+  .page[data-stacked] > :nth-child(n + 2) {
+    border-block-start: 1px solid var(--ov-border-subtle);
   }
 
   /* The pane scrolls whole: a list that scrolled alone would have no height under the connection. */

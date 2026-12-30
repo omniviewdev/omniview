@@ -157,7 +157,6 @@ function CredentialsPageBody({
         <>
           <div
             className={styles.list}
-            data-ov-area="content"
             data-cu-part="list"
             data-cu-body={body.kind}
             data-cu-notice={notice === undefined ? undefined : ''}
@@ -311,7 +310,7 @@ export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefini
     id: CREDENTIALS_PAGE,
     title: PAGE.title,
     icon: 'key-round',
-    layout: 'split',
+    layout: 'pane',
     // The rail's bottom group (CU7): the page is one click from every window.
     // The count of what needs a person, made for the window and not from the page's store: the rail is on screen when the page is not (`railBadge.ts`).
     rail: {

@@ -155,7 +155,7 @@ async function openWindowPart(env) {
       { viewport: WINDOW_SIZES.preferred, init: [script(commitWalker)], fonts: 'none' },
     );
     try {
-      await page.waitForSelector('[data-settings-part="window"] [data-settings-state="loading"]', {
+      await page.waitForSelector('[data-window-part="settings"] [data-settings-state="loading"]', {
         timeout: WAIT,
       });
       await sleep(200);
@@ -163,7 +163,7 @@ async function openWindowPart(env) {
       samples.push(
         await page.evaluate(OPEN_SAMPLE, [
           AFTER,
-          '[data-settings-part="window"] [data-settings-row]',
+          '[data-window-part="settings"] [data-settings-row]',
         ]),
       );
     } finally {
@@ -201,7 +201,7 @@ const SHOW_SAMPLE = async (settle) => {
   const arrived = new Promise((resolve) => {
     const observer = new MutationObserver(() => {
       if (
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'true'
       ) {
         observer.disconnect();
@@ -235,7 +235,7 @@ async function showPart(env) {
   );
   try {
     await page.waitForSelector(
-      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
       { timeout: WAIT },
     );
     await sleep(500);
@@ -251,7 +251,7 @@ async function showPart(env) {
       );
       await page.waitForFunction(
         () =>
-          document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+          document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
           'false',
         null,
         { timeout: WAIT },
@@ -502,14 +502,14 @@ async function idlePart(env) {
   const size = WINDOW_SIZES.preferred;
   const request = enc({ requestId: 1, target: '/settings?category=appearance', visible: true });
   await idleOf(env, 'window shown', `case=window&request=${request}`, size, {
-    selector: '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+    selector: '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
   });
   await idleOf(
     env,
     'window hidden',
     `case=window&request=${request}`,
     size,
-    { selector: '[data-settings-part="window"][data-visible="true"] [data-settings-row]' },
+    { selector: '[data-window-part="settings"][data-visible="true"] [data-settings-row]' },
     async (page) => {
       await page.evaluate(() =>
         window.__windows.emit({
@@ -520,7 +520,7 @@ async function idlePart(env) {
       );
       await page.waitForFunction(
         () =>
-          document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+          document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
           'false',
         null,
         { timeout: WAIT },

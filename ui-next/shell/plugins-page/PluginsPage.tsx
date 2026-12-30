@@ -949,7 +949,7 @@ export function createPluginsPage(deps: PluginsPageDeps): HostPageDefinition {
     id: PLUGINS_PAGE,
     title: 'Plugins',
     icon: 'puzzle',
-    layout: 'split',
+    layout: 'pane',
     followsRoute: true,
     opened: (tabs, id) => {
       const route = tabs.selectors.location(tabs.getSnapshot(), id)?.route;

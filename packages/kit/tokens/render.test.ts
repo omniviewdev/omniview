@@ -9,6 +9,7 @@ import { AREAS, COLOR_ROLES, GROUND_TOKENS, SPACING } from './manifest.ts';
 import { renderThemePalettes, renderTokenNames, renderTokensCss, tokenNames } from './render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from './themes.ts';
 import { validateThemeDefinitions } from './validate.ts';
+import { groundProperties } from '../src/theme/grounds.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const generated = async (file: string): Promise<string> => readFile(path.join(root, file), 'utf8');
@@ -102,6 +103,27 @@ describe('the generated token files', () => {
       expect(block, theme.id).toMatch(/--_sheet: #[\dA-F]{6};/);
       expect(block, theme.id).toMatch(/--_float: #[\dA-F]{6};/);
     }
+  });
+
+  it('parts what floats from a group under it, in every theme', () => {
+    for (const theme of THEME_DEFINITIONS.filter(({ id }) => !id.startsWith('high-contrast-'))) {
+      const grounds = new Map(groundProperties(theme));
+      const float = grounds.get('--_float') ?? '';
+      if (theme.scheme === 'dark') {
+        const group = grounds.get('--_sheet-group') ?? '';
+        // The muted text of Solarized reads just well enough on its own ground, so it bears no lighter one.
+        const least = theme.id === 'solarized-dark' ? 1.02 : 1.06;
+        expect(contrastRatio(float, group), theme.id).toBeGreaterThanOrEqual(least);
+      } else {
+        expect(float, theme.id).toBe(grounds.get('--_sheet'));
+      }
+    }
+  });
+
+  it('takes the ground of a state from the row that is chosen in full', () => {
+    const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
+    const chosen = css.split("[data-ov-chosen='focus']:focus) {")[1]?.split('}')[0];
+    expect(chosen).toContain('--ov-status-running-tint: var(--ov-selection);');
   });
 
   it('has one rule for each area, for every theme', () => {

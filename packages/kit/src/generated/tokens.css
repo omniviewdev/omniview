@@ -338,8 +338,8 @@
     --_sheet-fg-muted: #A6A6A6;
     --_sheet-fg-faint: #959595;
     --_sheet-icon: #CECECE;
-    --_float: #2A2A2A;
-    --_float-group: #353535;
+    --_float: #303030;
+    --_float-group: #3A3A3A;
     --_group: var(--_sheet-group);
   }
 
@@ -530,8 +530,8 @@
     --_sheet-fg-muted: #626262;
     --_sheet-fg-faint: #6B6B6B;
     --_sheet-icon: #353535;
-    --_float: #F6F6F6;
-    --_float-group: #EFEFEF;
+    --_float: #FFFFFF;
+    --_float-group: #F7F7F7;
     --_group: var(--_sheet-group);
   }
 
@@ -722,8 +722,8 @@
     --_sheet-fg-muted: #9FA2A8;
     --_sheet-fg-faint: #8D9095;
     --_sheet-icon: #C3C5CB;
-    --_float: #26282C;
-    --_float-group: #313337;
+    --_float: #313337;
+    --_float-group: #3B3D41;
     --_group: var(--_sheet-group);
   }
 
@@ -914,8 +914,8 @@
     --_sheet-fg-muted: #A3A6AC;
     --_sheet-fg-faint: #8D969B;
     --_sheet-icon: #CCCED2;
-    --_float: #2B2D30;
-    --_float-group: #36383A;
+    --_float: #2D2F32;
+    --_float-group: #38393C;
     --_group: var(--_sheet-group);
   }
 
@@ -1106,8 +1106,8 @@
     --_sheet-fg-muted: #5F6269;
     --_sheet-fg-faint: #686A7A;
     --_sheet-icon: #343538;
-    --_float: #EDEEF0;
-    --_float-group: #E6E7E9;
+    --_float: #FFFFFF;
+    --_float-group: #F7F7F7;
     --_group: var(--_sheet-group);
   }
 
@@ -1298,8 +1298,8 @@
     --_sheet-fg-muted: #929399;
     --_sheet-fg-faint: #838A8E;
     --_sheet-icon: #C3C3C7;
-    --_float: #1D1D20;
-    --_float-group: #28282B;
+    --_float: #28282B;
+    --_float-group: #333336;
     --_group: var(--_sheet-group);
   }
 
@@ -1490,8 +1490,8 @@
     --_sheet-fg-muted: #99A2AF;
     --_sheet-fg-faint: #88939B;
     --_sheet-icon: #C3C6CD;
-    --_float: #262A31;
-    --_float-group: #31353B;
+    --_float: #2D3037;
+    --_float-group: #383A41;
     --_group: var(--_sheet-group);
   }
 
@@ -1682,8 +1682,8 @@
     --_sheet-fg-muted: #9BA4A6;
     --_sheet-fg-faint: #7BA0A5;
     --_sheet-icon: #849596;
-    --_float: #073642;
-    --_float-group: #13404B;
+    --_float: #093844;
+    --_float-group: #15424D;
     --_group: var(--_sheet-group);
   }
 
@@ -1874,8 +1874,8 @@
     --_sheet-fg-muted: #55636B;
     --_sheet-fg-faint: #576C5A;
     --_sheet-icon: #66797D;
-    --_float: #EEE8D5;
-    --_float-group: #E7E1CF;
+    --_float: #FDF6E3;
+    --_float-group: #F5EFDC;
     --_group: var(--_sheet-group);
   }
 
@@ -2364,6 +2364,13 @@
     --ov-fg-faint: var(--ov-selection-fg);
     --ov-link-text: var(--ov-selection-fg);
     --ov-icon-mark: var(--ov-selection);
+    --ov-status-healthy-tint: var(--ov-selection);
+    --ov-status-running-tint: var(--ov-selection);
+    --ov-status-progress-tint: var(--ov-selection);
+    --ov-status-attention-tint: var(--ov-selection);
+    --ov-status-error-tint: var(--ov-selection);
+    --ov-status-stopped-tint: var(--ov-selection);
+    --ov-status-info-tint: var(--ov-selection);
     --ov-icon-warning-mark: var(--ov-selection);
   }
   /* The system shows the desktop through the window: its ground is a tint, and nothing is painted under it. The host says so, never the page (`data-ov-glass`). */

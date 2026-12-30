@@ -96,12 +96,7 @@ function Details({
 
   if (state.request.compare !== undefined) {
     return (
-      <aside
-        {...pane}
-        className={styles.details}
-        data-ov-area="content"
-        aria-label={LANDMARK.inspector}
-      >
+      <aside {...pane} className={styles.details} aria-label={LANDMARK.inspector}>
         <ComparePane model={model} state={state} timeZone={timeZone} />
       </aside>
     );

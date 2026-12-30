@@ -968,7 +968,7 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     return <i data-place={name} />;
   }
 
-  type Layout = 'document' | 'pane' | 'frame' | 'split';
+  type Layout = 'document' | 'pane' | 'frame';
   type HoldOptions = {
     readonly pageKey?: Parameters<typeof Shell>[0]['pageKey'];
     readonly layout?: Layout;
@@ -1322,24 +1322,6 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(slotOfMoving()).toHaveAttribute('data-layout', 'pane');
     expect(region).toHaveAttribute('data-layout', 'pane');
     expect(region).not.toHaveAttribute('tabindex');
-  });
-
-  it('keeps the island clear while it holds a page that draws its own islands, and only while it does', () => {
-    const { h, id } = hold(
-      { beta: undefined, gamma: undefined },
-      { layouts: { alpha: 'pane', beta: 'pane', gamma: 'split', other: 'pane' } },
-    );
-    const island = screen.getByRole('main');
-    go(h, id, 'gamma');
-    expect(island).not.toHaveAttribute('data-split');
-    wait(PAGE_HOLD_MS);
-    expect(island).toHaveAttribute('data-split');
-
-    go(h, id, 'beta');
-    expect(layer('held')).toContainElement(probe('gamma'));
-    expect(island).toHaveAttribute('data-split');
-    wait(PAGE_HOLD_MS);
-    expect(island).not.toHaveAttribute('data-split');
   });
 
   it('keeps no layer of its own for the page that is not held: one page, one element, as the page host always drew it', () => {

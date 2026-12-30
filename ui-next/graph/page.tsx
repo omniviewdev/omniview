@@ -40,7 +40,7 @@ export function graphPageOf(
     title: PAGE,
     icon: 'network',
     singleton: false,
-    layout: 'split',
+    layout: 'pane',
     followsRoute: true,
     titleOf,
     unavailable,

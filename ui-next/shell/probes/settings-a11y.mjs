@@ -21,7 +21,7 @@ import {
   wants,
 } from './settings-lib.mjs';
 
-const ROOTS = { sheet: 'dialog[open]', window: '[data-settings-part="window"]' };
+const ROOTS = { sheet: 'dialog[open]', window: '[data-window-part="settings"]' };
 const REFERENCE_THEMES = ['void', 'light'];
 
 async function axeOf(page, axe, selector) {

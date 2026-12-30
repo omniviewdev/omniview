@@ -147,13 +147,11 @@ function PageIsland({
 }) {
   const { plugin, layout = 'document' } = registration;
   const hold = usePageHold(tabs, layout, pageKey);
-  const shown = hold.held?.layout ?? layout;
   return (
     <main
       className={styles.island}
-      data-ov-area={shown === 'split' ? undefined : 'content'}
+      data-ov-area="content"
       data-shell-region="island"
-      data-split={shown === 'split' ? '' : undefined}
       data-shell-focus=""
       tabIndex={-1}
       aria-label={`${plugin.name} workspace`}

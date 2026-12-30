@@ -599,13 +599,7 @@ export function List({
   ] as const;
 
   return (
-    <section
-      className={styles.list}
-      data-ov-chooser=""
-      data-ov-area="content"
-      aria-label={label}
-      data-pl-part="list"
-    >
+    <section className={styles.list} data-ov-chooser="" aria-label={label} data-pl-part="list">
       <div className={styles.head} data-pl-part="list-head">
         <SegmentedControl
           label="Plugin source"

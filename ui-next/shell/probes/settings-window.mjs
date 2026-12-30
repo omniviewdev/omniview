@@ -55,8 +55,8 @@ const READ_CONTAINER = () => {
     };
   };
   const q = (selector, root = document) => root.querySelector(selector);
-  const window_ = q('[data-settings-part="window"]');
-  const caption = q('[data-settings-part="caption"]');
+  const window_ = q('[data-window-part="settings"]');
+  const caption = q('[data-window-part="caption"]');
   const nav = q('[data-settings-part="nav"]');
   const items = [
     ...document.querySelectorAll('[data-settings-part="nav"] [role="treeitem"][data-ov-id]'),
@@ -272,7 +272,7 @@ async function oldPart(env) {
   const { page, context, errors } = await openFixture(env, `${GENERAL}&plugins=installed`);
   try {
     await page.waitForSelector(
-      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
       { timeout: 10_000 },
     );
     await page.locator('[data-settings-part="nav"] [data-ov-id="plugin/acme"]').waitFor();
@@ -294,14 +294,14 @@ async function barePart(env) {
     const { page, context } = await openFixture(env, GENERAL, { viewport: size });
     try {
       await page.waitForSelector(
-        '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+        '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
         { timeout: 10_000 },
       );
       await plant(env, page);
       await sleep(150);
       const got = await page.evaluate(() => {
         const q = (selector, root = document) => root.querySelector(selector);
-        const caption = q('[data-settings-part="caption"]');
+        const caption = q('[data-window-part="caption"]');
         const content = q('[data-settings-part="content"]');
         const box = (element) => {
           const rect = element?.getBoundingClientRect();
@@ -334,7 +334,7 @@ async function barePart(env) {
           navs: document.querySelectorAll('nav').length,
           scroll: [document.scrollingElement.scrollWidth, document.scrollingElement.scrollHeight],
           view: [innerWidth, innerHeight],
-          window: box(q('[data-settings-part="window"]')),
+          window: box(q('[data-window-part="settings"]')),
           caption: box(caption),
           content: box(content),
           form: box(q('[data-settings-part="page"] > header')),
@@ -428,13 +428,13 @@ async function dragPart(env) {
   const { page, context } = await openFixture(env, GENERAL);
   try {
     await page.waitForSelector(
-      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
     );
     await plant(env, page);
     const got = await page.evaluate(() => {
       const value = (element) =>
         getComputedStyle(element).getPropertyValue('--wails-draggable').trim();
-      const caption = document.querySelector('[data-settings-part="caption"]');
+      const caption = document.querySelector('[data-window-part="caption"]');
       // The caption's own children inherit its drag (the title and, since #1907, its glyph).
       const dragging = [...document.querySelectorAll('*')]
         .filter((element) => value(element) === 'drag' && !caption.contains(element))
@@ -476,8 +476,8 @@ async function dragPart(env) {
 const hides = (page) => page.evaluate(() => window.__windows.calls.hide);
 const draw = (page) =>
   page.evaluate(() => ({
-    visible: document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible'),
-    hiddenPaint: getComputedStyle(document.querySelector('[data-settings-part="window"]'))
+    visible: document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible'),
+    hiddenPaint: getComputedStyle(document.querySelector('[data-window-part="settings"]'))
       .contentVisibility,
   }));
 const current = (page) =>
@@ -493,7 +493,7 @@ async function keysPart(env) {
   const { page, context } = await openFixture(env, TERMINAL);
   try {
     await page.waitForSelector(
-      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
     );
     await plant(env, page);
     const start = await page.evaluate(WHO);
@@ -533,7 +533,7 @@ async function keysPart(env) {
       'window.keys',
       `${other} hid the window: the chord of the other platform is not this one's`,
     );
-    await page.locator('[data-settings-part="caption"] button').click();
+    await page.locator('[data-window-part="caption"] button').click();
     check(
       (await hides(page)) === 3,
       where,
@@ -579,7 +579,7 @@ async function requestPart(env) {
   try {
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'false',
       null,
       { timeout: 5000 },
@@ -691,7 +691,7 @@ async function requestPart(env) {
     );
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'false',
     );
     const hidden = await draw(page);
@@ -715,7 +715,7 @@ async function requestPart(env) {
     );
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'true',
     );
     await sleep(250);
@@ -745,7 +745,7 @@ async function requestPart(env) {
     );
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'false',
     );
     await sleep(200);
@@ -754,7 +754,7 @@ async function requestPart(env) {
     );
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'true',
     );
     await sleep(250);
@@ -776,7 +776,7 @@ async function syncPart(env) {
   const { page, context } = await openFixture(env, TERMINAL);
   try {
     await page.waitForSelector(
-      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
     );
     await plant(env, page);
     const size = page.getByRole('spinbutton', { name: 'Font Size' });

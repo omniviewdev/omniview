@@ -55,15 +55,10 @@ type PageHostProps = {
   readonly hold: PageHold;
 };
 
-/** How the region and a slot lay a page out: a page that draws its own islands (`split`) is a pane to them. */
-type Box = 'document' | 'pane' | 'frame';
-
-const boxOf = (layout: PageLayout): Box => (layout === 'split' ? 'pane' : layout);
-
 type Slot = {
   readonly id: TabId;
   readonly visible: boolean;
-  readonly layout: Box;
+  readonly layout: PageLayout;
   /** The page the tab keeps on screen while the one it moved to loads: only the tab on screen holds one. */
   readonly held: Held | null;
   readonly release: () => void;
@@ -307,7 +302,7 @@ function Layer({
     /** The key the slot draws this page under. */
     readonly drawnKey: string;
     /** The layout of a page that waits; none for a page the slot lays out. */
-    readonly layout?: Box | undefined;
+    readonly layout?: PageLayout | undefined;
     /** The key of the page the tab is at now. */
     readonly keyNow: () => string | undefined;
   }) {
@@ -367,7 +362,7 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
     return now === undefined ? undefined : keyOfPage(latestPageKey.current, { id, location: now });
   }, [store, id]);
   // A page that is held keeps the layout it was drawn in; the page that waits is laid out in its own (`Layer`).
-  const shown = held === null ? layout : boxOf(held.layout);
+  const shown = held === null ? layout : held.layout;
   // The offset of the region is the offset of the page on screen: the old page does not jump while it is held.
   const root = useDocumentScroll(store, id, held?.location ?? location, visible, shown);
   // What the scrollers of each page of the tab's history were left at. The place in the history is part of it: two pages can draw scrollers that look alike (two lists), and what one was at is never put into the other, nor into the same page opened anew.
@@ -460,8 +455,7 @@ export function PageHost({
   const mounted = useMountedIds(store);
   const active = useActiveId(store);
   // The region is laid out for the page on screen: while the tab on screen holds the page it left, for that page.
-  const shown = boxOf(hold.held?.layout ?? layout);
-  const box = boxOf(layout);
+  const shown = hold.held?.layout ?? layout;
 
   // With no tab on screen (`TabsState.left`) the mounted pages stay behind the empty one, with what is typed in them.
   const hosted = active !== null && mounted.length > 0;
@@ -488,7 +482,7 @@ export function PageHost({
               <PageSlot
                 id={id}
                 visible={id === active}
-                layout={box}
+                layout={layout}
                 held={id === active ? hold.held : null}
                 release={hold.release}
                 renderPage={renderPage}
@@ -499,7 +493,7 @@ export function PageHost({
         />,
       )}
       {hosted ? null : (
-        <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
+        <div ref={emptyEntry} className={styles.content} data-layout={layout} data-page-empty="">
           <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>
             {empty}
           </SearchShortcutProvider>

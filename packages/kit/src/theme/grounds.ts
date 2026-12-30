@@ -52,6 +52,8 @@ const SELECTED_HIGH = 25;
 const ALTERNATE = { dark: 5, light: 4 } as const;
 const SEPARATOR = 10;
 const RAISED = 18;
+/** What floats stands off the groups of a dark page by a step of its own; on a light page it is as light as the page, and its shadow parts them. */
+const FLOATS = 5;
 const SCRIM = { dark: 36, light: 20 } as const;
 const READABLE = 4.5;
 /** The first text of the frame, over any desktop, and every other one: a real window is a little lighter or darker than the recorded materials. */
@@ -101,7 +103,6 @@ export function groundProperties(
   const pole = mode === 'dark' ? '#FFFFFF' : '#000000';
   const frame = colors['bg-window'].slice(0, 7);
   const sheet = over(colors['bg-island'], frame, 100);
-  const float = over(colors['bg-popup'], frame, 100);
   const tint = TINTS[mode];
   const quiet = high ? colors['bg-inline'] : veil(pole, QUIET[mode]);
   // In high contrast what is chosen has to be seen without the keyboard being there: a gray at 2 : 1, beside its line.
@@ -139,6 +140,19 @@ export function groundProperties(
     colors['warning-fg'],
     colors['error-fg'],
   ].filter((ink) => contrastRatio(ink, sheet) >= READABLE);
+  const popup = over(colors['bg-popup'], frame, 100);
+  let float = high ? popup : mode === 'light' ? sheet : over(pole, popup, FLOATS);
+  for (
+    let share = FLOATS;
+    share > 0 &&
+    !high &&
+    mode === 'dark' &&
+    texts.some((ink) => contrastRatio(ink, float) < READABLE);
+  ) {
+    share--;
+    float = over(pole, popup, share);
+  }
+
   const under = (fill: string, share: number): number => {
     let most = share;
     while (

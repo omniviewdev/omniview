@@ -127,7 +127,7 @@ export async function openFixture(
   await page.waitForSelector(
     ready ??
       (query.includes('case=window')
-        ? '[data-settings-part="window"]'
+        ? '[data-window-part="settings"]'
         : '[data-shell-part="window"]'),
     { timeout: 10_000 },
   );
@@ -167,7 +167,7 @@ export async function openSettings(env, container, params = {}) {
   if (container === 'sheet') await openSheet(opened.page);
   else
     await opened.page.waitForSelector(
-      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
       { timeout: 10_000 },
     );
   return opened;
@@ -190,7 +190,7 @@ export async function showWindow(page, target = '/settings?category=terminal', r
     [target, requestId],
   );
   await page.waitForSelector(
-    '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+    '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
     { timeout: 10_000 },
   );
 }

@@ -286,12 +286,7 @@ export function Inspector({
 }: Props & { readonly pane?: DetailsPaneProps }) {
   const { inspector, schema } = state;
   return (
-    <aside
-      {...pane}
-      className={styles.details}
-      data-ov-area="content"
-      aria-label={LANDMARK.inspector}
-    >
+    <aside {...pane} className={styles.details} aria-label={LANDMARK.inspector}>
       {schema.shown ? (
         <SchemaCards model={model} state={state} say={say} />
       ) : inspector === undefined ? (

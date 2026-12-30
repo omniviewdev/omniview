@@ -382,6 +382,11 @@ export const CHOSEN_INKS: readonly ColorRole[] = [
   ...coreColorRoleGroups.brand,
 ];
 
+/** What lies under a state's glyph takes the row's own fill there, as the glyph takes its ink. */
+export const CHOSEN_GROUNDS: readonly ColorRole[] = roleKeys(colorSources.status).filter((role) =>
+  role.endsWith('-tint'),
+);
+
 /**
  * Font families. On a Mac the system's own, which only WebKit there knows by these names; elsewhere the faces that the kit ships under its aliases (`Int UI Inter` 400
  * and 600, `Int UI Mono` 400), so that a name has the same shape on every other system.

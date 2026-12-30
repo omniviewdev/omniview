@@ -1,5 +1,6 @@
 import { isSystemTheme } from '../src/theme/systemThemes.ts';
 import {
+  CHOSEN_GROUNDS,
   CHOSEN_INKS,
   COLOR_DERIVATIONS,
   COLOR_ROLES,
@@ -231,6 +232,10 @@ function areaRules(): string {
         [name('fg-faint'), chosen],
         [name('link-text'), chosen],
         [name('icon-mark'), `var(${name('selection')})`],
+        ...CHOSEN_GROUNDS.map((ground): [string, string] => [
+          name(ground),
+          `var(${name('selection')})`,
+        ]),
         [name('icon-warning-mark'), `var(${name('selection')})`],
       ],
       '    ',

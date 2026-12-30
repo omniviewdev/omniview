@@ -413,7 +413,6 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
       ref={detailRef}
       tabIndex={-1}
       className={styles.detail}
-      data-ov-area="content"
       aria-label="Credential details"
       data-cu-part="detail"
     >

@@ -54,7 +54,7 @@ const BASE_URL = process.env.BASE_URL?.replace(/\/$/, '');
 
 // The Settings window: in a browser `/?screen=settings-window` stays hidden until the host shows the native window, so it is walked in the settings probe's fixture (a host in memory), told to
 // show one of its pages. A page is `ready` when the given selector is in the document.
-const SETTINGS_READY = '[data-settings-part="window"][data-visible="true"] [data-settings-row]';
+const SETTINGS_READY = '[data-window-part="settings"][data-visible="true"] [data-settings-row]';
 const settingsPages = (origin) =>
   ['appearance', 'general', 'editor', 'terminal', 'telemetry', 'developer'].map((category) => ({
     name: `settings-${category}`,

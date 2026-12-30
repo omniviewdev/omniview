@@ -12720,7 +12720,7 @@ async function settingsWindow(c) {
     if (calledMethod(request, 'host') === SETTINGS_CALLS.snapshot) asked += 1;
   });
   await page.goto(`${base}/?screen=settings-window`, { waitUntil: 'load' });
-  const frame = page.locator('[data-settings-part="window"]');
+  const frame = page.locator('[data-window-part="settings"]');
   const state = async () => c.call(WINDOW_SERVICE, 'GetSettingsState');
   const shown = async (want) =>
     c.until(10_000, async () => (await frame.getAttribute('data-visible')) === String(want));
@@ -12728,7 +12728,7 @@ async function settingsWindow(c) {
     frame.evaluate((element) => getComputedStyle(element).contentVisibility);
   const read = async () =>
     page.evaluate(() => {
-      const caption = document.querySelector('[data-settings-part="caption"]');
+      const caption = document.querySelector('[data-window-part="caption"]');
       const close = caption?.querySelector('button');
       return {
         shell: document.querySelectorAll('[data-shell-part="window"]').length,
@@ -12758,7 +12758,7 @@ async function settingsWindow(c) {
   const onPage = async (id) =>
     page.waitForFunction(
       ([wanted, row]) =>
-        document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+        document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
           'true' &&
         document.querySelector(row)?.getAttribute('data-ov-id') === wanted &&
         document.querySelectorAll('[data-settings-row]').length > 0,
@@ -12997,7 +12997,7 @@ async function settingsTruth(c) {
   await c.show('/settings?category=terminal');
   await windowPage.waitForFunction(
     (row) =>
-      document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ===
+      document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ===
         'true' &&
       document.querySelector(row)?.getAttribute('data-ov-id') === 'terminal' &&
       document.querySelectorAll('[data-settings-row]').length > 0,

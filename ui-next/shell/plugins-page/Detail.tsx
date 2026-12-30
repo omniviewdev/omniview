@@ -611,13 +611,7 @@ function DetailPane({
   }
 
   return (
-    <section
-      className={styles.pane}
-      data-ov-area="content"
-      aria-label={name}
-      tabIndex={-1}
-      data-pl-part="detail"
-    >
+    <section className={styles.pane} aria-label={name} tabIndex={-1} data-pl-part="detail">
       {row !== undefined && !browse ? (
         <Header
           row={row}
@@ -789,7 +783,6 @@ export function Detail(props: DetailProps) {
   return (
     <section
       className={styles.pane}
-      data-ov-area="content"
       aria-label="Plugin details"
       tabIndex={-1}
       data-pl-part="detail"

@@ -217,7 +217,7 @@ const CONTROLS = {
     scenes: ['filled'],
     named: 'layout.detail',
     allowed: ['layout.detail'],
-    plant: style('[data-cu-page] { grid-template-columns: minmax(0, 1fr) 5px 420px !important; }'),
+    plant: style('[data-cu-page] { grid-template-columns: minmax(0, 1fr) 420px !important; }'),
   },
   'list-overflow': {
     section: 'scenes',

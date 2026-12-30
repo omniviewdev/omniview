@@ -261,7 +261,7 @@ const MARK = (rootSelector) => {
 
 async function reachPart(env, container) {
   const where = whereOf(env, container);
-  const root = container === 'sheet' ? 'dialog[open]' : '[data-settings-part="window"]';
+  const root = container === 'sheet' ? 'dialog[open]' : '[data-window-part="settings"]';
   // Tab into the plugins' own tree selects its page (pages follow focus), so the host's pages are walked in a window without installed plugins and the plugin's page in one with it, from its tree item on.
   let controls = 0;
   for (const plugin of [false, true]) {
@@ -334,7 +334,7 @@ async function reachPart(env, container) {
           (selector) =>
             (selector === 'dialog[open]'
               ? document.querySelector('dialog [data-ov-part="close"]')
-              : document.querySelector('[data-settings-part="caption"] button')
+              : document.querySelector('[data-window-part="caption"] button')
             ).focus(),
           root,
         );

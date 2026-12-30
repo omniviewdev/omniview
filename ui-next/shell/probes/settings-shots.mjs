@@ -56,7 +56,7 @@ export async function shotsSection(env) {
     { viewport: WINDOW_SIZES.preferred, fonts: 'none' },
   );
   await win.page.waitForSelector(
-    '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+    '[data-window-part="settings"][data-visible="true"] [data-settings-row]',
   );
   await win.page.locator('[data-ov-id="plugin/acme"]').waitFor();
   await still(win.page);

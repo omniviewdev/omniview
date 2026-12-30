@@ -41,7 +41,7 @@ export const PERTURBATIONS = {
     says: /^window\.old\.decided /,
     fault:
       "the caption is 56 px high, as the original window's brand row was, which nobody decided",
-    plant: { css: '[data-settings-part="caption"] { min-block-size: 56px !important; }' },
+    plant: { css: '[data-window-part="caption"] { min-block-size: 56px !important; }' },
   },
   'win-shell': {
     section: 'window',
@@ -58,7 +58,7 @@ export const PERTURBATIONS = {
     parts: ['drag'],
     says: /^window\.drag /,
     fault: 'Close takes the drag of its caption, so a press on it would move the window',
-    plant: { css: '[data-settings-part="caption"] button { --wails-draggable: drag !important; }' },
+    plant: { css: '[data-window-part="caption"] button { --wails-draggable: drag !important; }' },
   },
   'win-escape': {
     section: 'window',
@@ -80,7 +80,7 @@ export const PERTURBATIONS = {
     says: /^window\.request /,
     fault: 'a hidden window is still laid out and painted',
     plant: {
-      css: '[data-settings-part="window"][data-visible="false"] { content-visibility: visible !important; }',
+      css: '[data-window-part="settings"][data-visible="false"] { content-visibility: visible !important; }',
     },
   },
   'win-sync-dropped': {
@@ -580,7 +580,7 @@ export const PERTURBATIONS = {
     plant: {
       js: () => {
         document
-          .querySelector('dialog [data-ov-part="close"], [data-settings-part="caption"] button')
+          .querySelector('dialog [data-ov-part="close"], [data-window-part="caption"] button')
           .removeAttribute('aria-label');
       },
     },

@@ -845,7 +845,7 @@ async function scrollPart(env) {
           navTop: document.querySelector('[data-settings-part="tree-scroll"]').scrollTop,
           header: rect(
             document.querySelector('dialog [data-ov-part="header"]') ??
-              document.querySelector('[data-settings-part="caption"]'),
+              document.querySelector('[data-window-part="caption"]'),
           ),
           heading: rect(document.querySelector('[data-settings-part="page"] > header')),
           lastRow: rect(rows[rows.length - 1]),
@@ -979,7 +979,7 @@ const READ_STATE = () => {
   const container =
     pane ??
     document.querySelector('dialog [data-ov-part="body"]') ??
-    document.querySelector('[data-settings-part="window"]');
+    document.querySelector('[data-window-part="settings"]');
   const kids = state === null ? [] : [...state.children];
   const stops = [
     ...document.querySelectorAll('dialog button, dialog input, dialog select, dialog [tabindex]'),
@@ -1251,10 +1251,10 @@ const READ_TOKENS = () => {
   const subtitle = getComputedStyle(q('[data-settings-part="page"] > header > p'));
   const rows = [...document.querySelectorAll('[data-settings-row]')];
   const frame = getComputedStyle(
-    q('dialog [data-ov-part="frame"]') ?? q('[data-settings-part="window"]'),
+    q('dialog [data-ov-part="frame"]') ?? q('[data-window-part="settings"]'),
   );
   const caption = getComputedStyle(
-    q('dialog [data-ov-part="header"]') ?? q('[data-settings-part="caption"]'),
+    q('dialog [data-ov-part="header"]') ?? q('[data-window-part="caption"]'),
   );
   const nav = getComputedStyle(q('[data-settings-part="nav"]'));
   const content = getComputedStyle(q('[data-settings-part="content"]'));

@@ -8,7 +8,7 @@ import styles from './FindBar.module.css';
 import { INITIAL_FIND } from './findModel';
 
 // The bar's width is decided in its stylesheet, and jsdom has no layout, no cascade layers and no second engine to tell WebKit from Chromium: what is checked here is the stylesheet as TEXT (as the Settings window's is,
-// `WindowSurface.css.test.ts`), the rules the bar's width rests on. What the widths come to in each engine is the probe's (`find.open`, in WebKit and in Chromium): that is the proof, and this is the guard that keeps the cause out.
+// `WindowFrame.css.test.ts`), the rules the bar's width rests on. What the widths come to in each engine is the probe's (`find.open`, in WebKit and in Chromium): that is the proof, and this is the guard that keeps the cause out.
 //
 // The cause: WebKit sizes a box that is positioned absolutely, as the bar is, from the PREFERRED widths of its parts. A part with a width has it; a part with none has its content's widest line; a flex basis is not read there.
 // The field's box held the kit's field (an input and a count lane of 100 px, wider than the box) and said only `flex: 0 1 280px`, so the bar was 562 px in WebKit where its parts add up to 482, with 80 px of empty bar after

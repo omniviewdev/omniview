@@ -113,6 +113,12 @@
     inline-size: 116px;
   }
 
+  /* Clear of the foot of a neighbour that is on screen, which runs into the tab's own room. */
+  .strip [data-shell-part='tab'] > [role='tab'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as wide as the foot is, whatever the theme's shape */
+    padding-inline-start: calc(var(--ov-radius-group) + var(--ov-spacing-4));
+  }
+
   /* Under the pointer a tab has a fill inside its own room, which never runs into the curves of the one on screen. */
   .strip [data-shell-part='tab']:not([data-active]):hover {
     background-color: transparent;
