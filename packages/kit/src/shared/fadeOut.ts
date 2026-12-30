@@ -12,9 +12,9 @@ const LAYERS: ReadonlySet<string> = new Set(['menu', 'listbox', 'dialog', 'alert
 
 /**
  * What floats is gone at once for the page, and its picture fades. Call it where the layer leaves (the cleanup of a layout effect, while the element is still in the document): nothing waits for the fade, and a layer that was only
- * drawn anew, or that goes with a `parent` that stays, leaves no picture. The picture is inert, has no id and no role, and is no dialog, so that nothing takes it for a layer that is open.
+ * drawn anew leaves no picture. The picture is inert, has no id and no role, and is no dialog, so that nothing takes it for a layer that is open.
  */
-export function fadeOut(layer: HTMLElement, parent?: Element | null): void {
+export function fadeOut(layer: HTMLElement): void {
   const time = timeOf(layer);
   if (time === 0 || typeof layer.animate !== 'function' || !layer.isConnected) {
     return;
@@ -37,7 +37,7 @@ export function fadeOut(layer: HTMLElement, parent?: Element | null): void {
   }
 
   queueMicrotask(() => {
-    if (layer.isConnected || parent?.isConnected === true) {
+    if (layer.isConnected) {
       return;
     }
 

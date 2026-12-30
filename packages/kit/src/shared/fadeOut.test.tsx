@@ -42,12 +42,9 @@ it('leaves a picture that nothing takes for an open menu, until it has faded', a
   });
 });
 
-it('leaves none where motion is reduced, of a layer that stays, or of one that goes beside its menu', async () => {
+it('leaves none where motion is reduced, or of a layer that stays', async () => {
   const staying = menu();
   fadeOut(staying);
-  const flyout = menu();
-  fadeOut(flyout, staying);
-  flyout.remove();
   await Promise.resolve();
   expect(pictures()).toHaveLength(0);
 

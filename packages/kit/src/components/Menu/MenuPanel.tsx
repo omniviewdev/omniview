@@ -19,7 +19,6 @@ import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
 import { keepMenu, placeMenu, type MenuPlacement, type MenuPosition } from './placement';
-import { fadeOut } from '../../shared/fadeOut';
 import styles from './Menu.module.css';
 
 /** The room beside a menu that a tip of a sentence's length takes. */
@@ -344,18 +343,6 @@ export function MenuPanel({
 
     return controller.attachPanel(level, popup);
   }, [controller, level]);
-
-  // The whole menu fades. A submenu that closes beside a menu that stays is gone at once, as the pointer goes on.
-  const root = view.levels[0]?.id;
-  useLayoutEffect(() => {
-    const popup = ref.current;
-    return () => {
-      if (popup !== null) {
-        const menu = root === undefined ? null : popup.ownerDocument.getElementById(root);
-        fadeOut(popup, menu === popup ? null : menu);
-      }
-    };
-  }, [root]);
 
   useLayoutEffect(() => {
     const popup = ref.current;
