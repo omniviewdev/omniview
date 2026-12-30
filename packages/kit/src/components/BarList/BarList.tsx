@@ -49,6 +49,8 @@ export type BarListProps = {
   readonly rows: readonly BarListRow[];
   /** The value of a full track: a row at or above it fills the track. Default: the largest value, so that the longest bar fills it. Lists that are compared pass the same. */
   readonly max?: number | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name is text. */
+  readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 /** Thousands are grouped with a comma, as the kit's counts are, the same in every locale of the window. */

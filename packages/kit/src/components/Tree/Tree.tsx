@@ -65,6 +65,8 @@ export type TreeNode = {
   readonly connected?: boolean | undefined;
   /** Whose the row is, where it is another's than the tree's: that owner's mark in the glyph's slot, in place of `visual`. Decoration: the label says what the row is. */
   readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a row's glyph has the ink of icons. */
+  readonly tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'cyan' | 'gray' | undefined;
   /** What the row's name does not say of it (whose it is): its tip, and its description for assistive technology. */
   readonly note?: string | undefined;
   /** `strong`: a top-level entry of a navigation, in semibold (the settings navigation's categories). */
@@ -105,6 +107,8 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
   /** The ids of the groups that are open. Controlled: the tree reports each change and draws what it is given. */
   readonly open: ReadonlySet<string>;
   readonly onOpenChange: (open: ReadonlySet<string>) => void;
+  /** @deprecated Since 0.39 nothing is drawn for it: a row's glyph has the ink of icons. */
+  readonly accent?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' | undefined;
   /** The selected row. Absent, no row is selected and none says `aria-selected`. */
   readonly selected?: string | undefined;
   /** A row was chosen: a click, or Enter or Space on the focused row. Not called again for the row that is selected. A tree without it is not selectable. */

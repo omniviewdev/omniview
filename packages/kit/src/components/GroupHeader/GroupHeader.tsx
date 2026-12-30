@@ -11,6 +11,8 @@ export type GroupHeaderProps = {
   readonly title: string;
   /** The heading's level: 3 below the title of a page, whose rows lie on a card of their own; 4 for a group inside such a card. Default 3. */
   readonly level?: 3 | 4 | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a group stands on a card, or inside one. */
+  readonly bleed?: 'none' | 'end' | undefined;
   /** The group can fold: a chevron in the disclosure slot, the title is its trigger, the body is mounted only while open. Without it the body is always there. Default false. */
   readonly collapsible?: boolean | undefined;
   /** How many of the rows of the group changed, in the count box of the kit after the title. Drawn only while the group is folded, where the rows cannot show it. Zero draws nothing. */

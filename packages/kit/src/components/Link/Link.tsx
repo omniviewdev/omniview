@@ -165,6 +165,8 @@ export type LinkProps = {
   /** Where it goes. A row that the host named by a handle opens from a person's press alone. */
   readonly to: LinkTarget | LinkedRowLinkTarget;
   readonly children: ReactNode;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name is text. */
+  readonly mono?: boolean | undefined;
   /** The accessible name, when the content does not say all of it (a chip whose kind is a word for a screen reader and whose tip says more): a tip that is the same words is then not read a second time as the description. */
   readonly label?: string | undefined;
 } & DataAttributes;

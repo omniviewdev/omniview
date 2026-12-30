@@ -10,6 +10,8 @@ export type RecordedFact = {
   readonly id: string;
   readonly label: string;
   readonly value: string | undefined;
+  /** @deprecated Always `false`: a recorded value is drawn as text. It stays for plugins built before 0.39. */
+  readonly mono: boolean;
   readonly items?: readonly string[];
   readonly moreItems?: number;
 };
@@ -110,11 +112,12 @@ export function attributeFacts(
     facts: entries.slice(0, MOST_DETAILS).map(([key, value]) => {
       const list = listItems(value);
       return list === undefined
-        ? { id: key, label: key, value: valueText(value) }
+        ? { id: key, label: key, value: valueText(value), mono: false }
         : {
             id: key,
             label: key,
             value: list.items.join(', '),
+            mono: false,
             items: list.items,
             moreItems: list.more,
           };

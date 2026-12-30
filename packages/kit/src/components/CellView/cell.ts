@@ -20,6 +20,8 @@ export type TextCell = {
   readonly text: string;
   /** The text is code, or is compared letter by letter: a command, an expression, a hash, an ARN. The code face, except in a list, which has none. A name, a number, an address, a port and a version are words. */
   readonly code?: boolean;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name, a number, an address and a version are text. Say `code` for a command, an expression or a hash. */
+  readonly mono?: boolean;
   readonly tip?: string;
 };
 

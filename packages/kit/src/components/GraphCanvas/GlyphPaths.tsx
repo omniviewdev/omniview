@@ -1,13 +1,13 @@
 import { GLYPHS, STROKE, type GlyphPaint, type IconName } from '../Icon/glyphs';
 
-/** The paint a presentation attribute carries: ink is the text colour of the context; a literal is part of the artwork; a role is the stylesheet's. */
+/** The paint a presentation attribute carries: ink is the text colour of the context; a role is the stylesheet's. */
 function attributePaint(paint: GlyphPaint | undefined): string | undefined {
-  return paint === 'ink' ? 'currentColor' : paint?.startsWith('#') ? paint : undefined;
+  return paint === 'ink' ? 'currentColor' : undefined;
 }
 
 /** The role a stylesheet rule resolves to a theme token. */
 function rolePaint(paint: GlyphPaint | undefined): string | undefined {
-  return paint === 'ink' || paint?.startsWith('#') ? undefined : paint;
+  return paint === 'ink' ? undefined : paint;
 }
 
 /**

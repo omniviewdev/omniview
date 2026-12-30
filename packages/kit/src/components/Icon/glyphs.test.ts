@@ -84,7 +84,7 @@ describe('the glyph registry', () => {
     expect(filled.sort()).toEqual([...FILLED].sort());
   });
 
-  it('paints in ink, a role of the stylesheet or the white of a status mark', () => {
+  it('paints in ink or a role of the stylesheet', () => {
     const paints = [
       'ink',
       'chevron',
@@ -94,7 +94,7 @@ describe('the glyph registry', () => {
       'info',
       'warning',
       'warning-mark',
-      '#FFFFFF',
+      'mark',
     ];
     for (const name of names) {
       for (const layer of GLYPHS[name].layers) {

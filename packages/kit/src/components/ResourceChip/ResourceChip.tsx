@@ -30,6 +30,8 @@ export type ResourceChipProps = {
   readonly tail?: number | undefined;
   /** Where a name longer than the room gives way: in the middle (default), so its end stays whole, which is right for an identifier; or at its end, for a phrase, whose end is not what tells it apart. */
   readonly cut?: 'end' | 'middle' | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name is text. */
+  readonly mono?: boolean | undefined;
   /** More than the kind and the name, in words ("Audience vault"). The tip always says the whole name: a tip that leaves it out gets it in front. */
   readonly tip?: string | undefined;
 } & DataAttributes;

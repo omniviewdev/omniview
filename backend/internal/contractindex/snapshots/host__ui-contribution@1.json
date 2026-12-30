@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 30,
+  "revision": 31,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:561d8b2428008678190118a4339b35e479bfecd2b5ef0f80a80e859f7edd1ebc",
+  "digest": "sha256:256d6e5802c35d2be2569d9b7b3f9117494ca6548b1ad6dff55e0edbcd69c6f2",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -1897,6 +1897,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.meta[kind=text].code",
+      "since": 31
+    },
+    {
       "key": "member:DetailListRow.meta[kind=text].kind",
       "since": 0
     },
@@ -3339,6 +3343,10 @@
     {
       "key": "member:InspectRecordV1.title",
       "since": 0
+    },
+    {
+      "key": "member:InspectRowV1.code",
+      "since": 31
     },
     {
       "key": "member:InspectRowV1.copy",

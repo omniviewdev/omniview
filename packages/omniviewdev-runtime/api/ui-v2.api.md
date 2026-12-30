@@ -3084,6 +3084,7 @@ export type RecordedFact = {
     readonly id: string;
     readonly label: string;
     readonly value: string | undefined;
+    readonly mono: boolean;
     readonly items?: readonly string[];
     readonly moreItems?: number;
 };

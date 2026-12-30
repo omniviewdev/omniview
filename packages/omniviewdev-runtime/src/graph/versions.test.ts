@@ -434,11 +434,18 @@ describe('what was recorded of a version', () => {
       }),
     ).toEqual({
       facts: [
-        { id: 'phase', label: 'phase', value: 'Running' },
-        { id: 'restarts', label: 'restarts', value: '1' },
-        { id: 'ready', label: 'ready', value: 'false' },
-        { id: 'owner', label: 'owner', value: undefined },
-        { id: 'ports', label: 'ports', value: '80, 443', items: ['80', '443'], moreItems: 0 },
+        { id: 'phase', label: 'phase', value: 'Running', mono: false },
+        { id: 'restarts', label: 'restarts', value: '1', mono: false },
+        { id: 'ready', label: 'ready', value: 'false', mono: false },
+        { id: 'owner', label: 'owner', value: undefined, mono: false },
+        {
+          id: 'ports',
+          label: 'ports',
+          value: '80, 443',
+          mono: false,
+          items: ['80', '443'],
+          moreItems: 0,
+        },
       ],
       more: 0,
     });
@@ -476,13 +483,14 @@ describe('what was recorded of a version', () => {
       id: 'images',
       label: 'images',
       value: 'docker.io/library/busybox, sidecar:1',
+      mono: false,
       items: ['docker.io/library/busybox', 'sidecar:1'],
       moreItems: 0,
     });
     expect(facts?.slice(1)).toEqual([
-      { id: 'limits', label: 'limits', value: '{"cpu":"1"}' },
-      { id: 'mixed', label: 'mixed', value: '[1,{"a":2}]' },
-      { id: 'none', label: 'none', value: '[]' },
+      { id: 'limits', label: 'limits', value: '{"cpu":"1"}', mono: false },
+      { id: 'mixed', label: 'mixed', value: '[1,{"a":2}]', mono: false },
+      { id: 'none', label: 'none', value: '[]', mono: false },
     ]);
   });
 

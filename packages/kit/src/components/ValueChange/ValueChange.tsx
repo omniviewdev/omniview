@@ -10,6 +10,8 @@ export type ValueChangeProps = {
   readonly to: string;
   /** The values are compared letter by letter (a hash): the code face. */
   readonly code?: boolean | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name, a number, an address and a version are text. Say `code` for a command, an expression or a hash. */
+  readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 /**

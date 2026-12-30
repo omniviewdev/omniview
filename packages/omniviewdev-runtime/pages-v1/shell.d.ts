@@ -1,4 +1,4 @@
-import type { IconName, IdentityRef, StatusRole } from '@omniviewdev/kit';
+import type { DataColor, IconName, IdentityRef, StatusRole } from '@omniviewdev/kit';
 
 /**
  * A count that is only about right: the number of entries the source estimates there are (the API's own count of a collection it did not read to the end). It is drawn with a tilde before its
@@ -42,6 +42,8 @@ export type ShellTreeNode = {
   readonly count?: ShellCount | null | undefined;
   /** A badge at the end of the row, after the count: the state the entry is in (KL5; `ShellRowStatus`). At most one. Absent: none. */
   readonly status?: ShellRowStatus | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a row's glyph has the ink of icons, and a color there says a state. */
+  readonly tone?: DataColor | undefined;
   /**
    * A group that starts open (KL7): the tree opens it once, the first time it has the group on screen (when it mounts, when the group arrives with a later answer of the plugin, or when it comes into view inside a group that was closed), and from then on what the person did with it is theirs: a group
    * they closed is not opened again by a later answer, nor by the tree coming back (the window's memory of its trees). Initial state only; a leaf has no use for it. Absent: the group starts closed, unless the host opens it or it holds the current entry.

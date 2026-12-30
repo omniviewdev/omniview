@@ -121,7 +121,7 @@ describe('Icon', () => {
     expect(success[0]?.getAttribute('data-ov-fill')).toBe('success');
     expect(success[0]?.getAttribute('data-ov-stroke')).toBe('success');
     expect(success[0]?.hasAttribute('fill')).toBe(false);
-    expect(success[1]?.getAttribute('stroke')).toBe('#FFFFFF');
+    expect(success[1]?.getAttribute('data-ov-stroke')).toBe('mark');
 
     const screen = render(<Icon name="square-terminal" />).container.querySelectorAll('path');
     expect(screen).toHaveLength(1);

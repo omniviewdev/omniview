@@ -357,6 +357,10 @@
     stroke: var(--ov-status-attention);
   }
 
+  .glyph path[data-ov-stroke='mark'] {
+    stroke: var(--ov-icon-mark);
+  }
+
   .glyph path[data-ov-stroke='warning-mark'] {
     stroke: var(--ov-icon-warning-mark);
   }
