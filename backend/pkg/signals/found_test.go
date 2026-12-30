@@ -9,6 +9,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 
@@ -116,14 +120,54 @@ func TestOnlyAWindowThatMayReadTheConnectionIsToldAndAnUnknownIsNotNone(t *testi
 	assert.Empty(t, plugin.asked, "the plugin was asked for a caller that may not read the connection")
 
 	plugin.err = grpcstatus.Error(codes.Unavailable, "not read yet")
-	_, err := h.FindSources(context.Background(), window(), alphaKey())
-	assert.Equal(t, hub.ClassUnavailable, hub.ClassOf(err), "what is not known is an error and never an empty list")
+	found, err := h.FindSources(context.Background(), window(), alphaKey())
+	require.NoError(t, err)
+	assert.True(t, found.Served)
+	assert.False(t, found.Known, "what is not known is said, and is never that there is none")
+
+	for _, failure := range []struct {
+		code  codes.Code
+		class hub.Class
+	}{{codes.Internal, hub.ClassFailed}, {codes.DeadlineExceeded, hub.ClassDeadline}, {codes.PermissionDenied, hub.ClassDenied}} {
+		plugin.err = grpcstatus.Error(failure.code, "no")
+		_, err = h.FindSources(context.Background(), window(), alphaKey())
+		assert.Equal(t, failure.class, hub.ClassOf(err), failure.code.String())
+	}
+
+	// The SDK's client of a plugin that finds nothing of its kind has the method, and is answered so.
+	plugin.err = grpcstatus.Error(codes.Unimplemented, "no")
+	found, err = h.FindSources(context.Background(), window(), alphaKey())
+	require.NoError(t, err)
+	assert.False(t, found.Served)
 
 	without, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: hubtest.NewFake()}, Policy: hubtest.Policy(nil)})
 	require.NoError(t, err)
 	t.Cleanup(without.Close)
-	_, err = without.FindSources(context.Background(), window(), alphaKey())
-	assert.Equal(t, hub.ClassUnsupported, hub.ClassOf(err))
+	found, err = without.FindSources(context.Background(), window(), alphaKey())
+	require.NoError(t, err)
+	assert.False(t, found.Served)
+}
+
+// That a plugin could not say is an answer to the window, and the trace still says why: its process may have died.
+func TestAFinderThatCannotSayIsSeenInTheTrace(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	defer otel.SetTracerProvider(previous)
+
+	plugin := &finder{Fake: hubtest.NewFake()}
+	h := foundHub(t, plugin, memoryStore{})
+	for code, status := range map[codes.Code]otelcodes.Code{codes.Unavailable: otelcodes.Error, codes.Unimplemented: otelcodes.Unset} { //nolint:exhaustive // The two answers.
+		recorder.Reset()
+		plugin.err = grpcstatus.Error(code, "gone")
+		_, err := h.FindSources(context.Background(), window(), alphaKey())
+		require.NoError(t, err)
+		got := map[string]otelcodes.Code{}
+		for _, span := range recorder.Ended() {
+			got[span.Name()] = span.Status().Code
+		}
+		assert.Equal(t, map[string]otelcodes.Code{"signals.find": otelcodes.Unset, "signals.find.call": status}, got, code.String())
+	}
 }
 
 func TestWhatAPersonHidStaysHiddenForItsConnectionUntilThePluginGoes(t *testing.T) {

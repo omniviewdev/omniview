@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { datasourcesClient } from './service';
 
-const host = vi.hoisted(() => ({ asked: [] as string[] }));
+const host = vi.hoisted(() => ({
+  asked: [] as string[],
+  settings: undefined as unknown,
+  found: undefined as unknown,
+}));
 vi.mock('@omniviewdev/runtime/api', () => ({
   PluginManager: {
     ListPlugins: async () => [
@@ -52,6 +56,8 @@ vi.mock(
       host.asked.push(request);
       return null;
     },
+    Settings: async () => host.settings,
+    FoundSources: async () => host.found,
     AddBinding: async (request: string) => {
       host.asked.push(request);
     },
@@ -75,6 +81,27 @@ describe('the signals of a connection', () => {
       failures: [],
     });
     expect(host.asked).toEqual(['{"pluginId":"beta","connection":"b-1"}']);
+  });
+});
+
+describe('a plugin without data sources', () => {
+  const target = { plugin: 'beta', connection: 'b-1' };
+
+  it('is told from one whose form is empty', async () => {
+    host.settings = { takesSources: false, fields: [], credentialSlots: [], types: [] };
+    expect(await datasourcesClient.settings(target)).toBeUndefined();
+    host.settings = { takesSources: true, fields: [], credentialSlots: [], types: [] };
+    expect(await datasourcesClient.settings(target)).toMatchObject({ fields: [] });
+  });
+
+  it('is told from one that finds nothing, and from one that does not know', async () => {
+    const answer = { sources: [], more: false, hidden: 0 };
+    host.found = { ...answer, served: false, known: false };
+    expect(await datasourcesClient.found(target)).toBe('unserved');
+    host.found = { ...answer, served: true, known: false };
+    expect(await datasourcesClient.found(target)).toBe('unknown');
+    host.found = { ...answer, served: true, known: true };
+    expect(await datasourcesClient.found(target)).toMatchObject(answer);
   });
 });
 

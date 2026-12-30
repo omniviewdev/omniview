@@ -33,8 +33,14 @@ async function givenUp<T>(call: Promise<T>, signal: AbortSignal | undefined): Pr
 
 export const datasourcesClient: DatasourcesClient = {
   saved: async () => (await SignalService.ListSaved()) ?? { bindings: [], preferences: [] },
-  found: async (target) =>
-    (await SignalService.FoundSources(request(target))) ?? { sources: [], more: false, hidden: 0 },
+  found: async (target) => {
+    const answer = await SignalService.FoundSources(request(target));
+    if (answer?.served !== true) {
+      return 'unserved';
+    }
+
+    return answer.known ? answer : 'unknown';
+  },
   hideFound: async (target, found) => {
     await SignalService.HideFound(request(target, { found }));
   },
@@ -81,8 +87,10 @@ export const datasourcesClient: DatasourcesClient = {
           ) === true,
       )
       .map(({ id, metadata }) => ({ plugin: id, name: metadata.name })),
-  settings: async (target) =>
-    (await SignalService.Settings(request(target))) ?? { fields: [], credentialSlots: [] },
+  settings: async (target) => {
+    const answer = await SignalService.Settings(request(target));
+    return answer?.takesSources === true ? answer : undefined;
+  },
   list: async (target) =>
     (await SignalService.ListDatasources(request(target))) ?? { datasources: [], droppedValues: 0 },
   save: async (target, datasource: Datasource) => {

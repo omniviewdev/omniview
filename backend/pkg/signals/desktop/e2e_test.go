@@ -126,3 +126,20 @@ func TestAKilledPluginEndsTheSessionAsRestarted(t *testing.T) {
 
 	assert.JSONEq(t, `{"seq":2,"type":"event","event":{"kind":"ended","cause":"restarted"}}`, w.next(t, "event"))
 }
+
+// What the SDK's client and server say of a plugin that has neither half is an answer to the window, and what it is told to do is refused.
+func TestARealPluginWithoutDataSourcesSaysSo(t *testing.T) {
+	w := newWire(t)
+	of := `{"pluginId":"` + minimal.PluginID + `","connection":"a"`
+
+	form, err := w.service.Settings(w.window, of+`}`)
+	require.NoError(t, err)
+	assert.False(t, form.TakesSources)
+	found, err := w.service.FoundSources(w.window, of+`}`)
+	require.NoError(t, err)
+	assert.False(t, found.Served)
+
+	_, err = w.service.ListDatasources(w.window, of+`}`)
+	code, _ := problem(t, err)
+	assert.Equal(t, "UNSUPPORTED", code)
+}

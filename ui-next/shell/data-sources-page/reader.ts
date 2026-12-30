@@ -167,8 +167,11 @@ export function createReader(client: DatasourcesClient): Reader {
     tellAll(listeners);
   };
 
+  /** Keeps what a connection answered, unless it went meanwhile. */
   const put = (kept: Kept): void => {
-    set({ kept: new Map(snapshot.kept).set(keyOf(kept.keeper.target), kept) });
+    if (snapshot.kept.has(keyOf(kept.keeper.target))) {
+      set({ kept: new Map(snapshot.kept).set(keyOf(kept.keeper.target), kept) });
+    }
   };
 
   const sourcesOf = (
@@ -209,21 +212,25 @@ export function createReader(client: DatasourcesClient): Reader {
   };
 
   const read = async (keeper: Keeper): Promise<void> => {
-    let form: Form;
+    let form: Form | undefined;
     try {
       form = await client.settings(keeper.target);
     } catch (error) {
-      // Only a plugin that serves no datasources has none: every other failure may pass, and a form that was answered before stays.
+      // A failure may pass: a form that was answered before stays.
       const before = snapshot.kept.get(keyOf(keeper.target));
-      const none = parseAppError(error).code === 'UNSUPPORTED';
       put({
         keeper,
-        kind: none ? 'none' : 'failed',
+        kind: 'failed',
         form: before?.form,
-        sources: none ? [] : (before?.sources ?? []),
+        sources: before?.sources ?? [],
         droppedValues: 0,
-        unread: none ? undefined : sentenceOf(error),
+        unread: sentenceOf(error),
       });
+      return;
+    }
+
+    if (form === undefined) {
+      put({ keeper, kind: 'none', sources: [], droppedValues: 0 });
       return;
     }
 
