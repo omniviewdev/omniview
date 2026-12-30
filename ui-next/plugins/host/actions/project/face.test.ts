@@ -1,6 +1,6 @@
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { expect, it } from 'vitest';
-import { actionFace } from './face';
+import { actionFace, previewLabel } from './face';
 
 const action = (more: Partial<ActionDescriptor>): ActionDescriptor => ({
   id: 'one',
@@ -32,4 +32,9 @@ it('says with "…" that a form follows, once, and is red only where nothing is 
   });
   const none = { type: 'object', additionalProperties: false } as const;
   expect(actionFace(action({ paramsSchema: none })).label).toBe('Scale');
+});
+
+it('names a preview in sentence case, and leaves an abbreviation alone', () => {
+  expect(previewLabel('Pause rollout')).toBe('Preview pause rollout');
+  expect(previewLabel('DNS flush')).toBe('Preview DNS flush');
 });

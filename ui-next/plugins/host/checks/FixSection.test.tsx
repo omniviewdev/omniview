@@ -130,7 +130,7 @@ describe('what is offered', () => {
     expect(fixes).toHaveTextContent('To be done by hand.');
     expect(within(fixes).getAllByRole('button', { name: /^Preview/ })).toHaveLength(1);
     expect(
-      within(fixes).getByRole('button', { name: 'Preview Set one replica' }),
+      within(fixes).getByRole('button', { name: 'Preview set one replica' }),
     ).toBeInTheDocument();
   });
 
@@ -207,7 +207,7 @@ describe('what is offered', () => {
 async function previewed(findings = fakeFindingService(fixed())) {
   const mounted = mount(findings);
   findingsCalls = findings.calls;
-  await mounted.user.click(await screen.findByRole('button', { name: 'Preview Set one replica' }));
+  await mounted.user.click(await screen.findByRole('button', { name: 'Preview set one replica' }));
   await screen.findByRole('region', { name: 'Preview' });
   return mounted;
 }
@@ -411,14 +411,14 @@ describe('a preview and its apply', () => {
     expect(fixes.querySelector('b')).toBeNull();
 
     findings.previews({ ...answered, projected: 'still-fires', opens: [] });
-    await user.click(inSheet('Preview Set one replica')!);
+    await user.click(inSheet('Preview set one replica')!);
     await waitFor(() => {
       expect(fixes).toHaveTextContent('Projected to still fire');
     });
     expect(fixes).not.toHaveTextContent('Would open');
 
     findings.previews({ ...answered, projected: 'not-projected', opens: [] });
-    await user.click(inSheet('Preview Set one replica')!);
+    await user.click(inSheet('Preview set one replica')!);
     await waitFor(() => {
       expect(fixes).not.toHaveTextContent('Projected');
     });
@@ -484,7 +484,7 @@ describe('a preview and its apply', () => {
     });
     const { user } = mount(findings);
     findingsCalls = findings.calls;
-    const press = await screen.findByRole('button', { name: 'Preview Set one replica' });
+    const press = await screen.findByRole('button', { name: 'Preview set one replica' });
     // What undoes the fix changed, which changes nothing that the host says of the finding.
     findings.offers({ state: 'fires', fixes: [offerOf({ offer: 'hash-2' })] });
 
@@ -509,7 +509,7 @@ describe('a preview and its apply', () => {
     const mounted = mount(findings);
 
     await mounted.user.click(
-      await screen.findByRole('button', { name: 'Preview Set one replica' }),
+      await screen.findByRole('button', { name: 'Preview set one replica' }),
     );
 
     expect(
@@ -523,7 +523,7 @@ describe('a preview and its apply', () => {
     findings.previews(hostError('TIMEOUT', 'The cluster did not answer in time.'));
     const { user } = mount(findings);
 
-    await user.click(await screen.findByRole('button', { name: 'Preview Set one replica' }));
+    await user.click(await screen.findByRole('button', { name: 'Preview set one replica' }));
     expect(await screen.findByText('The cluster did not answer in time.')).toBeInTheDocument();
     expect(inSheet(/^Apply/)).toBeNull();
 
@@ -531,7 +531,7 @@ describe('a preview and its apply', () => {
     findings.applies(
       hostError('DECLINED', 'Nobody answered the question in time, so nothing was run.'),
     );
-    await user.click(inSheet('Preview Set one replica')!);
+    await user.click(inSheet('Preview set one replica')!);
     await user.click(await screen.findByRole('button', { name: 'Apply Set one replica' }));
 
     expect(
@@ -544,11 +544,11 @@ describe('a preview and its apply', () => {
     const restart = offerOf({ id: 'restart', title: 'Restart the widget', offer: 'hash-r' });
     findings.offers({ state: 'fires', fixes: [offerOf(), restart] });
     const { user } = mount(findings);
-    await screen.findByRole('button', { name: 'Preview Set one replica' });
+    await screen.findByRole('button', { name: 'Preview set one replica' });
     const done = findings.waits();
-    await user.click(inSheet('Preview Set one replica')!);
+    await user.click(inSheet('Preview set one replica')!);
     findings.previews({ fix: restart, changes: [], warnings: [], blockers: [], opens: [] });
-    await user.click(inSheet('Preview Restart the widget')!);
+    await user.click(inSheet('Preview restart the widget')!);
     await screen.findByRole('button', { name: 'Apply Restart the widget' });
 
     await act(async () => {
@@ -609,7 +609,7 @@ describe('a preview and its apply', () => {
     const { user } = await previewed();
     const apply = inSheet('Apply Set one replica')!;
 
-    screen.getByRole('button', { name: 'Preview Set one replica' }).focus();
+    screen.getByRole('button', { name: 'Preview set one replica' }).focus();
     for (let step = 0; step < 8 && document.activeElement !== apply; step += 1) {
       await user.tab();
     }
@@ -703,7 +703,7 @@ describe('a preview whose outcome was lost', () => {
     const { user } = mount(findings);
     const fixes = await section();
 
-    await user.click(await within(fixes).findByRole('button', { name: 'Preview Set one replica' }));
+    await user.click(await within(fixes).findByRole('button', { name: 'Preview set one replica' }));
 
     expect(await within(fixes).findByRole('alert')).toHaveTextContent(
       "The preview's outcome is unknown. Check the target before trying again.",
@@ -1035,7 +1035,7 @@ describe('a refused change', () => {
 
     const said = await screen.findByRole('alert');
     expect(said).toHaveTextContent('The offer changed, so nothing was run. Preview it again.');
-    expect(inSheet('Preview Set one replica')!.closest('li')).toContainElement(said);
+    expect(inSheet('Preview set one replica')!.closest('li')).toContainElement(said);
   });
 
   it('is said beside the Roll back that was refused', async () => {

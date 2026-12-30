@@ -2,7 +2,7 @@ import { isIconName, type MenuItem } from '@omniviewdev/kit';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import type { OfferedRowButton } from '../../../../page/rowButtons';
 import { needsParameters } from '../../../../shell/core/actions/parameters';
-import { actionFace } from './face';
+import { actionFace, previewLabel } from './face';
 import { canPreview, isListedAction, isOfferedToPeople, type ActionItemV1 } from '../types';
 
 type RowMenuSections = {
@@ -80,7 +80,7 @@ export function projectRowMenu(
       section.push({
         kind: 'action',
         id: `${PREFIX}:preview:${id}`,
-        label: `Preview ${label}`,
+        label: previewLabel(label),
         icon: 'eye',
         destructive: false,
         disabled: disabledReason,

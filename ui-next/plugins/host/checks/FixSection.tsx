@@ -4,6 +4,7 @@ import type {
   FixOffer,
   FixRun,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import { previewLabel } from '../actions/project/face';
 import { ActionPreviewResult, previewBlock } from '../actions/ActionPreview';
 import styles from './FindingDetail.module.css';
 import type { FindingSnapshot, FindingView, FixesRead, FixPreview, Said } from './store';
@@ -134,7 +135,7 @@ function Offer({
               void view.preview(offer.id);
             }}
           >
-            {`Preview ${offer.title}`}
+            {previewLabel(offer.title)}
           </Button>
         </div>
       )}
