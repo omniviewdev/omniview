@@ -580,7 +580,8 @@
   .strip[data-joined] .item[data-active]:hover {
     position: sticky;
     z-index: 1;
-    inset-inline: var(--ov-radius-group);
+    /* Its foot has its room in what is around the tabs, which a held one keeps by itself. */
+    inset-inline: 0;
     background-color: transparent;
     box-shadow: none;
   }

@@ -7109,6 +7109,12 @@ export type VisualSourceProviderProps = {
 };
 
 // @public
+export function whenUsedElsewhere(doc: Document, holds: (node: Node) => boolean, away: () => void): () => void;
+
+// @public
+export function whenWindowLeft(win: Window | null, away: () => void): () => void;
+
+// @public
 export function withheldMenuItems(items: readonly MenuItem[], reason: string): readonly MenuItem[];
 
 // @public (undocumented)

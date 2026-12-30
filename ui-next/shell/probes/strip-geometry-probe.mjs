@@ -154,8 +154,9 @@ for (const engine of engines) {
         await page.waitForTimeout(250);
         const read = await page.evaluate((tab) => {
           const face = document.querySelector(`${tab}[data-active]`);
-          // Its place in the row, not the edge that holds it in sight.
-          face.style.position = 'static';
+          // Of a strip that is scrolled its place in the row, not the edge that holds it in sight.
+          const scrolls = face.parentElement.scrollWidth > face.parentElement.clientWidth;
+          if (scrolls) face.style.position = 'static';
           const tabs = [...document.querySelectorAll(tab)].map((one) =>
             one.getBoundingClientRect(),
           );
