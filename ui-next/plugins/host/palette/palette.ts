@@ -77,7 +77,7 @@ import { disconnectLabel } from '../connections/picker';
 import type { ConnectionVerbs } from '../connections';
 import type { HostConnections } from '../../../shell/connections/contracts';
 import type { HostConnection } from '../../../shell/connections/types';
-import { faceOf } from '../../../shell/connections/words';
+import { canDisconnect, faceOf } from '../../../shell/connections/words';
 import { newTabPlace } from '../pages/newTabRoute';
 import {
   areaConnectionOf,
@@ -1236,7 +1236,7 @@ function paletteRoute(route: TabRoute | undefined): Route | undefined {
 
 /** The command a connection's row runs: the plugin and the connection's key are its argument. */
 const GO_CONNECTION = 'host.connection.go';
-/** The command of a connected connection's second row: the question the plugin's page and the picker ask too, and the stop when the person says yes. */
+/** The command of the second row of a connection that runs: the question the plugin's page and the picker ask too, and the stop when the person says yes. */
 const DISCONNECT_CONNECTION = 'host.connection.disconnect';
 
 /** The command that edits the card of a connection, or opens the app that keeps it. */
@@ -1257,7 +1257,7 @@ const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({
 /**
  * A row for each connection of each plugin that is ready (HM1): found by its NAME, saying the plugin and the state it is in, and by the words "connection" and "switch". Choosing one runs `host.connection.go`: the tab on screen goes to it when
  * the tab is the plugin's, else a tab opens at the plugin's first page in it, and a connection that is not connected is started first, with the palette saying why when it cannot be. A palette narrowed to one connection lists none: they are
- * what that chip chose from. A connected connection has a second row, which disconnects it: that one is listed for the connection a palette is narrowed to as well.
+ * what that chip chose from. A connection that runs, failed or not (`canDisconnect`), has a second row, which disconnects it: that one is listed for the connection a palette is narrowed to as well.
  */
 function connectionsOf(
   { plugins, connections, verbs }: HostPaletteDeps,
@@ -1298,11 +1298,7 @@ function connectionsOf(
           order,
         },
       ];
-      if (
-        verbs !== undefined &&
-        connection.state === 'connected' &&
-        connection.busy === undefined
-      ) {
+      if (verbs !== undefined && canDisconnect(connection)) {
         const [go] = rows;
         rows.push({
           ...go,

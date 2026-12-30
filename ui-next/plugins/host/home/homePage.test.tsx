@@ -271,6 +271,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(names(), 'before the host has said which apps keep their own').toEqual([
       'Open',
       'Open in new tab',
+      'Disconnect',
       'Copy name',
     ]);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -285,6 +286,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     expect(names()).toEqual([
       'Open',
       'Open in new tab',
+      'Disconnect',
       'Edit details…',
       'Add to favorites',
       'Add to folder…',
@@ -312,6 +314,24 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     fireEvent.click(item('Edit in Beta'));
     expect(openPlugin).toHaveBeenCalledWith('beta', undefined);
     expect(host.cards.edit).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Disconnect in the menu of a failed connection that still runs, and not of a start that failed', () => {
+    const { host } = mount(surface, {
+      connections: [
+        { ...connection('acme', 'a1', 'staging', 'unreachable'), since: 1 },
+        connection('acme', 'a2', 'production', 'unreachable'),
+      ],
+    });
+    rightClick(row('production'));
+    expect(screen.queryByRole('menuitem', { name: 'Disconnect' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    rightClick(row('staging'));
+    // A press that slips off Open in new tab does not land on it.
+    expect(item('Disconnect').previousElementSibling).toHaveAttribute('role', 'separator');
+    fireEvent.click(item('Disconnect'));
+    expect(host.disconnect).toHaveBeenCalledExactlyOnceWith('acme', 'a1');
+    expect(host.go).not.toHaveBeenCalled();
   });
 
   it("lists the connections of every plugin that contributes, by name, with the plugin's own text under it and the state each is in, and follows the store", () => {
@@ -907,7 +927,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(menu('staging actions')).toBeInTheDocument();
       expect(
         screen.getAllByRole('menuitem').map((each) => each.getAttribute('aria-label')),
-      ).toEqual(['Open', 'Open in new tab', 'Copy name']);
+      ).toEqual(['Open', 'Open in new tab', 'Disconnect', 'Copy name']);
     });
 
     it('opens on the Menu key and on Shift+F10 with the focus on the row, and gives the focus back to the row when it closes', () => {

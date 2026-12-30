@@ -2036,6 +2036,9 @@ func (read connectionRead) failed(ctx context.Context, pluginID string, conn typ
 	if refused := c.LoginRefused(pluginID, conn.ID); refused != nil {
 		state.ReadinessError = refused
 	}
+	if c.lastStartFailure(pluginID, conn.ID) != nil && !c.connectionStarted(pluginID, conn.ID) {
+		state.Unanswered = false // The start failed, whatever the plugin would say: nothing of it runs.
+	}
 	// A loss that is known says more than the error.
 	if c.connectionStarted(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID) {
 		running := ConnectionState{Connection: conn, Readiness: types.ConnectionStatusConnected} //nolint:exhaustruct // Only its health is asked.

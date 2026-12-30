@@ -7,6 +7,7 @@ import { connectionSentence } from '../../../packages/omniviewdev-runtime/src/co
 import { NAME_MAX } from './connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
 import {
+  canDisconnect,
   DETAIL_MAX,
   detailOf,
   faceOf,
@@ -698,6 +699,34 @@ describe('labelsOf', () => {
     expect(Object.keys(labelsOf({ labels: { b: '1', a: '2' } }) ?? {})).toEqual(['b', 'a']);
     for (const none of [null, undefined, {}, { replicas: 3 }, ['text'], 'text']) {
       expect(labelsOf({ labels: none }), JSON.stringify(none)).toBeUndefined();
+    }
+  });
+});
+
+describe('canDisconnect', () => {
+  const FAILED = ['unauthorized', 'forbidden', 'certificate', 'unreachable', 'failed'] as const;
+
+  it('is so of what runs, whatever its state, and of no start that failed or goes on', () => {
+    expect(canDisconnect({ state: 'connected' })).toBe(true);
+    for (const state of ['connecting', 'disconnected', ...FAILED] as const) {
+      expect(canDisconnect({ state }), state).toBe(false);
+    }
+
+    for (const state of FAILED) {
+      expect(canDisconnect({ state, since: 1 }), state).toBe(true);
+      expect(canDisconnect({ state, unanswered: true }), state).toBe(true);
+      // A person disconnected it, and its plugin goes on answering nothing.
+      expect(canDisconnect({ state, unanswered: true, held: true }), state).toBe(false);
+    }
+
+    expect(canDisconnect({ state: 'failed', code: 'CONFLICT' })).toBe(true);
+    expect(canDisconnect({ state: 'connecting', busy: 'connecting', since: 1 })).toBe(false);
+  });
+
+  it('is not so while a verb holds the connection', () => {
+    for (const busy of ['checking', 'disconnecting', 'removing'] as const) {
+      expect(canDisconnect({ state: 'connected', busy }), busy).toBe(false);
+      expect(canDisconnect({ state: 'unreachable', since: 1, busy }), busy).toBe(false);
     }
   });
 });

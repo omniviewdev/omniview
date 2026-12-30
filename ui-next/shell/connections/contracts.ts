@@ -315,6 +315,8 @@ export type HostConnections = {
   readonly environments?: EnvironmentSource | undefined;
   /** Takes a connection that is not listed off Home, and tells the person, who can undo it. */
   readonly removeFromHome?: ((plugin: string, key: string, name: string) => void) | undefined;
+  /** Asks the person, and then disconnects the connection. Absent: nothing here can. */
+  readonly disconnect?: ((plugin: string, key: string) => void) | undefined;
   /** What the person says of each connection, and where it is edited. Absent: nothing can be said. */
   readonly cards?: Cards | undefined;
   /** What the person does to the folders of the host. Absent: nothing can be done. */

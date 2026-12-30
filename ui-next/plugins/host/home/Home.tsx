@@ -82,6 +82,8 @@ export type HomeConnectionRow = {
   readonly reason?: string | undefined;
   /** A start is under way: the row says so, and is not started again. */
   readonly busy?: boolean | undefined;
+  /** It can be disconnected (`canDisconnect`): its menu offers it. */
+  readonly runs?: boolean | undefined;
   /** Its login was refused, or is not done yet: what the button beside the row says. It signs in, and opens nothing. */
   readonly signIn?: string | undefined;
   /** Its environment. A label: nothing asks or blocks because of it. */
