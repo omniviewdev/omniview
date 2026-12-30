@@ -23,6 +23,7 @@ import {
   near,
   note,
   openFixture,
+  runPart,
   openSheet,
   PAGES,
   plant,
@@ -39,9 +40,6 @@ const mockOf = (env, theme) => MOCK[env.engine][env.viewportName][theme];
 const REFERENCE_THEMES = ['void', 'light'];
 
 /** The sheet open on a page of the fixture, the keyboard and the pointer away from it, as a reading of the page at rest wants. */
-// Concise rows that still say a line of help, with no message lane reserved under it (`helpLine`).
-const HELP_LINE = new Set(['appearance.glass']);
-
 async function openOn(env, pageId, { theme, query = 'case=sheet' } = {}) {
   const opened = await openFixture(env, query, { theme });
   await openSheet(opened.page);
@@ -74,6 +72,19 @@ const sameStyle = (where, id, what, mock, shell, name, keys) => {
   }
 };
 
+/** The words of a state are in an ink of the sheet. */
+const inkIs = async (page, where, what, color, token) => {
+  const wanted = await page.evaluate((name) => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    document.querySelector('[data-settings-state]').append(probe);
+    const ink = getComputedStyle(probe).color;
+    probe.remove();
+    return ink;
+  }, token);
+  check(color === wanted, where, 'page.states.type', `${what} is ${color}, ${token} is ${wanted}`);
+};
+
 // ---------------------------------------------------------------------------------------------------------------------------
 async function navPart(env) {
   for (const theme of REFERENCE_THEMES) {
@@ -97,24 +108,14 @@ async function navPart(env) {
         continue;
       }
       if (theme === 'void') {
+        // A row of every sidebar: 26 px, one under the other.
         check(
-          near(first[3], mFirst[3]),
+          [first, second, third].every((row) => near(row[3], 26)) &&
+            near(second[1] - first[1], 26) &&
+            near(third[1] - second[1], 26),
           where,
           'page.nav',
-          `a page's row is ${first[3]} px high, the mock's tree row ${mFirst[3]}`,
-        );
-        check(
-          near(second[3], mSecond[3]) && near(third[3], mThird[3]),
-          where,
-          'page.nav',
-          `the rows are ${second[3]} and ${third[3]} px high, the mock's ${mSecond[3]} and ${mThird[3]}`,
-        );
-        check(
-          near(second[1] - first[1], mSecond[1] - mFirst[1]) &&
-            near(third[1] - second[1], mThird[1] - mSecond[1]),
-          where,
-          'page.nav',
-          `two rows are ${round(second[1] - first[1])} px apart, the mock's ${mSecond[1] - mFirst[1]}`,
+          `the rows are ${first[3]}, ${second[3]} and ${third[3]} px high and ${round(second[1] - first[1])} and ${round(third[1] - second[1])} px apart, wanted 26`,
         );
         const navBox = box(shell, 'nav');
         const mNav = box(mock, 'nav');
@@ -124,12 +125,12 @@ async function navPart(env) {
           'page.nav',
           `the sidebar is ${navBox[2]} px wide, the mock's ${mNav[2]}`,
         );
-        // The selection fills the pane edge to edge: a row has no side track, so it starts on the navigation's edge and is as wide as it.
+        // What is chosen is a rounded shape inside the navigation, 6 px from each edge.
         check(
-          near(first[0] - navBox[0], 0) && near(first[2], navBox[2]),
+          near(first[0] - navBox[0], 6) && near(first[2], navBox[2] - 12),
           where,
           'page.nav',
-          `a row starts ${round(first[0] - navBox[0])} px inside the navigation and is ${first[2]} px wide, wanted the edge and the navigation's ${navBox[2]} (selection is full bleed)`,
+          `a row starts ${round(first[0] - navBox[0])} px inside the navigation and is ${first[2]} px wide, wanted 6 and ${navBox[2] - 12}`,
         );
       }
       sameStyle(where, 'page.nav', "a page's row", mock, shell, 'navFirst', [
@@ -140,14 +141,14 @@ async function navPart(env) {
         'paddingBottom',
         'backgroundColor',
       ]);
-      // A top-level row is square (the selection is a bar to the pane's edges), bold and inset by `--ov-row-inset`.
+      // A page's row has the corner of every row, plain words and the inset `--ov-row-inset`.
       check(
-        style(shell, 'navFirst', 'borderTopLeftRadius') === '0px' &&
-          style(shell, 'navFirst', 'fontWeight') === '600' &&
+        style(shell, 'navFirst', 'borderTopLeftRadius') === '6px' &&
+          style(shell, 'navFirst', 'fontWeight') === '400' &&
           style(shell, 'navFirst', 'paddingLeft') === '8px',
         where,
         'page.nav',
-        `a page's row has radius ${style(shell, 'navFirst', 'borderTopLeftRadius')}, weight ${style(shell, 'navFirst', 'fontWeight')} and inset ${style(shell, 'navFirst', 'paddingLeft')}, wanted 0px, 600 and 8px`,
+        `a page's row has radius ${style(shell, 'navFirst', 'borderTopLeftRadius')}, weight ${style(shell, 'navFirst', 'fontWeight')} and inset ${style(shell, 'navFirst', 'paddingLeft')}, wanted 6px, 400 and 8px`,
       );
     } finally {
       await context.close();
@@ -186,23 +187,23 @@ async function navStatesPart(env) {
             );
           for (const key of ['fill', 'color'])
             check(
-              was[key] === now[key],
+              now[key] === now.look[key],
               where,
               'page.navstates',
-              `${target.name} ${state} ${key}: the mock's is ${was[key]}, the shell's ${now[key]}`,
+              `${target.name} ${state} ${key}: the look's is ${now.look[key]}, the shell's ${now[key]}`,
             );
-          // The row is square, and a page follows focus: the row that is focused is the selected one, drawn as the filled bar, with no ring over it.
+          // A page follows the focus: the row that has it is the chosen one, in the full color, with no ring over it.
           check(
-            now.radius === '0px',
+            now.radius === '6px',
             where,
             'page.navstates',
-            `${target.name} ${state} radius: the shell's is ${now.radius}, wanted 0px`,
+            `${target.name} ${state} radius: the shell's is ${now.radius}, wanted 6px`,
           );
           check(
             now.outline === 'none',
             where,
             'page.navstates',
-            `${target.name} ${state} outline: the shell's is ${now.outline}, wanted none (the filled bar is the focus mark)`,
+            `${target.name} ${state} outline: the shell's is ${now.outline}, wanted none (the fill is the focus mark)`,
           );
         }
       }
@@ -442,11 +443,9 @@ const READ_ROWS = () => {
     section: rect(group),
     bar: rect(group.querySelector(':scope > [data-ov-part="bar"]')),
     heading: rect(group.querySelector(':scope > [data-ov-part="bar"] > [data-ov-part="heading"]')),
+    open: group.getAttribute('data-ov-open') !== 'false',
     folds: group.querySelector(':scope > [data-ov-part="bar"] button[aria-expanded]') !== null,
-    line: rect(group.querySelector(':scope > [data-ov-part="bar"] > [data-ov-part="line"]')),
-    lineFill: getComputedStyle(
-      group.querySelector(':scope > [data-ov-part="bar"] > [data-ov-part="line"]'),
-    ).backgroundColor,
+    card: rect(group.querySelector(':scope > [data-ov-area="group"]')),
     rows: rect(group.querySelector(':scope > [data-ov-part="body"] > [data-settings-part="rows"]')),
   }));
   const rows = [...document.querySelectorAll('[data-settings-row]')].map((row) => {
@@ -490,7 +489,9 @@ const READ_ROWS = () => {
 
 /** One indentation step: the rows of a group start this far in from the group's title, and a nested group's title this far in from its parent's (`--ov-indent-step`). */
 const STEP = 20;
-/** The height a row's content makes it: 2 px over and under the tallest of the control, the help, the message lane and the 24 px slot with its 2 px margins, and the divider's one pixel unless it is the last of its group. */
+/** What the rows of a card stand inside its edge. */
+const CARD = 12;
+/** The height a row's content makes it: the lowest of the control, the help, the message lane and the 24 px slot with its 2 px margins, the room under them (6 px, 8 under a field above its control), and the divider. */
 const rowWants = (row, divider) => {
   const top = row.row[1];
   const bottoms = [
@@ -501,10 +502,10 @@ const rowWants = (row, divider) => {
   ]
     .filter((box) => box !== null && box[3] > 1)
     .map((box) => box[1] + box[3] - top);
-  return Math.max(...bottoms) + 2 + (divider ? 1 : 0);
+  return Math.max(...bottoms) + (row.layout === 'aligned' ? 6 : 8) + (divider ? 1 : 0);
 };
 
-/** The rows and groups read from the page against the design's measures: the one indentation scale, the full-bleed line and divider, 32 px at the least, the reset slots in one column. */
+/** The rows and groups read from the page against the design's measures: the one indentation scale, the card, its rows and their dividers, 40 px at the least, the controls that end in one line. */
 function checkGeometry(page_, read, where, id) {
   const { groups, rows, titleX, paneRight, headerBottom } = read;
   check(rows.length > 0, where, 'page.rows.order', 'the page draws no rows');
@@ -537,24 +538,19 @@ function checkGeometry(page_, read, where, id) {
       `group ${group.name}: its title is at ${group.heading?.slice(0, 1)}, ${group.heading?.[3]} px high, wanted the bar's start and ${group.folds ? '28 (the trigger)' : 16} px`,
     );
     check(
-      group.line !== null &&
-        near(group.line[3], 1) &&
-        near(group.line[0], group.heading[0] + group.heading[2] + 8),
+      (group.card !== null) === (group.levels === 0 && group.open) &&
+        (group.card === null ||
+          (near(group.card[0], titleX) &&
+            near(group.card[0] + group.card[2], paneRight - (titleX - read.paneLeft)))),
       where,
       'page.list.start',
-      `group ${group.name}: its line is ${group.line?.[3]} px thick and starts at ${group.line?.[0]}, wanted 1 px, 8 px after the title`,
+      `group ${group.name}: its card is ${JSON.stringify(group.card)}, wanted ${group.levels === 0 && group.open ? `one from the title (${titleX}) to the same distance before the pane's edge ${paneRight}` : 'none: it is folded, or inside the card of another'}`,
     );
     check(
-      group.line !== null && near(group.line[0] + group.line[2], paneRight, 1.01),
+      group.rows === null || near(group.rows[0], barX + (group.levels === 0 ? CARD : STEP)),
       where,
       'page.list.start',
-      `group ${group.name}: its line ends at ${group.line === null ? '?' : round(group.line[0] + group.line[2])}, wanted the pane's edge ${paneRight} (full bleed)`,
-    );
-    check(
-      group.rows === null || near(group.rows[0], barX + STEP),
-      where,
-      'page.list.start',
-      `group ${group.name}: its rows start at ${group.rows?.[0]}, wanted ${barX + STEP}, one step in from its title`,
+      `group ${group.name}: its rows start at ${group.rows?.[0]}, wanted ${barX + (group.levels === 0 ? CARD : STEP)}`,
     );
     const next = groups[index + 1];
     if (next !== undefined && next.levels === group.levels)
@@ -565,33 +561,23 @@ function checkGeometry(page_, read, where, id) {
         `group ${next.name} starts ${round(next.section[1] - group.section[1] - group.section[3])} px under ${group.name}, wanted none`,
       );
   }
-  const slotsAt = new Map();
   rows.forEach((row, index) => {
     const here_ = `${where} ${id}`;
-    const wantX = titleX + row.levels * STEP;
+    const wantX = titleX + (row.levels === 0 ? 0 : CARD + (row.levels - 1) * STEP);
     const siblings = rows.filter((other) => other.group === row.group);
     const last = siblings[siblings.length - 1] === row;
     check(
       near(row.row[0], wantX),
       here_,
       'page.rows.column',
-      `${row.id} starts at ${row.row[0]}, wanted ${wantX}: ${row.group === null ? 'the title' : 'the title'} plus one step in per group it is in`,
+      `${row.id} starts at ${row.row[0]}, wanted ${wantX}: the title, the inset of the card, and one step for each group inside it`,
     );
-    const concise =
-      (row.lane === null || row.lane[3] <= 1) && (row.help === null || HELP_LINE.has(row.id));
-    if (!concise)
-      check(
-        row.lane !== null && near(row.lane[3], 16),
-        here_,
-        'page.rows.height',
-        `${row.id} has no 16 px lane reserved (${JSON.stringify(row.lane)})`,
-      );
-    const want = Math.max(32 + (last ? 0 : 1), rowWants(row, !last));
+    const want = Math.max(40 + (last ? 0 : 1), rowWants(row, !last));
     check(
       near(row.row[3], want),
       here_,
       'page.rows.height',
-      `${row.id} is ${row.row[3]} px high, its content makes it ${want} (32 px at the least)`,
+      `${row.id} is ${row.row[3]} px high, its content makes it ${want} (40 px at the least)`,
     );
     check(
       last
@@ -606,10 +592,10 @@ function checkGeometry(page_, read, where, id) {
     );
     if (row.divider !== null)
       check(
-        near(row.divider[0] + row.divider[2], paneRight, 1.01),
+        near(row.divider[2], row.row[2]),
         here_,
         'page.rows.separator',
-        `${row.id}'s divider ends at ${round(row.divider[0] + row.divider[2])}, wanted the pane's edge ${paneRight}`,
+        `${row.id}'s divider is ${row.divider[2]} px wide, wanted the row's ${row.row[2]}`,
       );
     if (row.divider !== null)
       check(
@@ -630,10 +616,6 @@ function checkGeometry(page_, read, where, id) {
       'page.rows.column',
       `${row.id} has a slot of ${JSON.stringify(row.slot?.slice(2))} for its Reset, wanted 24 x 24 in every row`,
     );
-    if (row.slot !== null) {
-      const key = `${row.levels}:${row.layout}`;
-      slotsAt.set(key, new Set([...(slotsAt.get(key) ?? []), round(row.slot[0] - row.row[0])]));
-    }
     if (index > 0 && rows[index - 1].group === row.group)
       check(
         near(row.row[1], rows[index - 1].row[1] + rows[index - 1].row[3]),
@@ -643,10 +625,10 @@ function checkGeometry(page_, read, where, id) {
       );
     if (row.layout === 'aligned') {
       check(
-        row.control !== null && near(row.start - row.row[0], 208),
+        row.control !== null && near(row.control[0] + row.control[2], row.row[0] + row.row[2]),
         here_,
         'page.rows.column',
-        `${row.id}'s control starts ${row.control === null ? '?' : round(row.start - row.row[0])} px in, wanted 208 (the 200 px label column and 8)`,
+        `${row.id}'s control ends at ${row.control === null ? '?' : round(row.control[0] + row.control[2])}, wanted the row's end ${row.row[0] + row.row[2]}`,
       );
       check(
         row.control !== null && row.control[2] <= 420.01,
@@ -656,13 +638,6 @@ function checkGeometry(page_, read, where, id) {
       );
     }
   });
-  for (const [key, set] of slotsAt)
-    check(
-      set.size === 1,
-      `${where} ${id}`,
-      'page.rows.column',
-      `the reset slots of the rows at ${key} stand in ${set.size} columns (${[...set].join(', ')}): one column was wanted`,
-    );
 }
 
 /** Reads the page's rows and what they are measured against: the divider token resolved in the page. */
@@ -681,9 +656,10 @@ async function readGeometry(page) {
 
 /** The rows each host page draws, in the order its sections declare them (the fixture's six host categories). */
 const ROW_ORDER = {
-  appearance: 'themeMode,theme,density,textSize,tabLabels,glass,motion,reduceTransparency'
-    .split(',')
-    .map((key) => `appearance.${key}`),
+  appearance:
+    'themeMode,themeDark,themeLight,density,textSize,tabLabels,glass,motion,reduceTransparency'
+      .split(',')
+      .map((key) => `appearance.${key}`),
   general: 'language,restoreSession,update_mode,check_interval_hours,whats_new,live_metrics'
     .split(',')
     .map((key) => `general.${key}`),
@@ -706,7 +682,7 @@ async function listPart(env) {
   const where = `${env.engine}@${env.viewportName} void`;
   const { page, context } = await openOn(env, 'terminal');
   try {
-    // Every page: the host's order, the height each row's content makes it (32 px at the least), no gap between two rows, the divider of each row but a group's last, the column the reset slots end in, the one indentation scale.
+    // Every page: the host's order, the height each row's content makes it (40 px at the least), no gap between two rows, the divider of each row but a group's last, the column the reset slots end in, the one indentation scale.
     for (const entry of PAGES) {
       await goToPage(page, entry.id);
       await plant(env, page, 'rows');
@@ -740,35 +716,51 @@ async function listPart(env) {
           'page.rows.order',
           `the groups are ${JSON.stringify(names)}, wanted ${JSON.stringify(expected)}`,
         );
-        const picker = await page
-          .locator('[data-settings-row="appearance.theme"] [role="radiogroup"]')
-          .evaluate((grid) => {
-            const previews = [...grid.querySelectorAll('[data-ov-theme]')];
-            const cards = [...grid.querySelectorAll('label')].map((label) =>
-              label.getBoundingClientRect(),
-            );
-            return {
-              themes: previews.map((preview) => preview.dataset.ovTheme).sort(),
-              swatches: previews.every(
-                (preview) =>
-                  preview.children.length === 5 &&
-                  preview.getBoundingClientRect().width > 0 &&
-                  preview.getBoundingClientRect().height > 0,
-              ),
-              width: grid.getBoundingClientRect().width,
-              columns: new Set(cards.map((box) => box.x)).size,
-              rows: new Set(cards.map((box) => box.y)).size,
-            };
-          });
+        // The window follows the system at first: a picker for each scheme, each with the themes of its own.
+        const pickers = await page
+          .locator(
+            ':is([data-settings-row="appearance.themeDark"], [data-settings-row="appearance.themeLight"]) [role="radiogroup"]',
+          )
+          .evaluateAll((grids) =>
+            grids.map((grid) => {
+              const previews = [...grid.querySelectorAll('[data-ov-theme]')];
+              const cards = [...grid.querySelectorAll('label')].map((label) =>
+                label.getBoundingClientRect(),
+              );
+              const box = grid.getBoundingClientRect();
+              return {
+                row: grid.closest('[data-settings-row]').getAttribute('data-settings-row'),
+                themes: previews.map((preview) => preview.dataset.ovTheme),
+                swatches: previews.every(
+                  (preview) =>
+                    preview.children.length === 5 &&
+                    preview.getBoundingClientRect().width > 0 &&
+                    preview.getBoundingClientRect().height > 0,
+                ),
+                widths: new Set(cards.map((card) => Math.round(card.width))).size,
+                columns: new Set(cards.map((card) => Math.round(card.x))).size,
+                inside: cards.every(
+                  (card) => card.left >= box.left - 0.5 && card.right <= box.right + 0.5,
+                ),
+              };
+            }),
+          );
         check(
-          JSON.stringify(picker.themes) === JSON.stringify([...THEMES].sort()) &&
-            picker.swatches &&
-            near(picker.width, 420) &&
-            picker.columns === 2 &&
-            picker.rows === 5,
+          JSON.stringify(pickers.map((picker) => picker.row)) ===
+            JSON.stringify(['appearance.themeDark', 'appearance.themeLight']) &&
+            JSON.stringify(pickers.flatMap((picker) => picker.themes).sort()) ===
+              JSON.stringify([...THEMES].sort()) &&
+            pickers.every(
+              (picker, at) =>
+                picker.themes.every((id) => /light/.test(id) === (at === 1)) &&
+                picker.swatches &&
+                picker.widths === 1 &&
+                picker.columns > 2 &&
+                picker.inside,
+            ),
           here_,
           'page.list.start',
-          `the desktop picker is not the 2 × 5 grid of theme swatches in the 420 px control column: ${JSON.stringify(picker)}`,
+          `the pickers are not one of dark and one of light themes, in cards of one width that stand in the picker: ${JSON.stringify(pickers)}`,
         );
       }
       // A folded group holds its rows back: opened, its rows must stand where the geometry says, and its title stays on the bar's start.
@@ -795,7 +787,7 @@ async function listPart(env) {
 }
 
 async function listLightPart(env) {
-  // The divider's and the line's colour in Light, the other theme: the token of the theme, not the Void's.
+  // The divider's colour in Light, the other theme: the token of the theme, not the Void's.
   const where = `${env.engine}@${env.viewportName} light`;
   const { page, context } = await openOn(env, 'terminal', { theme: 'light' });
   try {
@@ -806,12 +798,6 @@ async function listLightPart(env) {
       where,
       'page.rows.separator',
       `the divider is ${divider?.dividerFill}, the token --ov-border-subtle is ${read.dividerToken}`,
-    );
-    check(
-      read.groups.length > 0 && read.groups.every((group) => group.lineFill === read.dividerToken),
-      where,
-      'page.rows.separator',
-      `a group's line is ${read.groups.map((group) => group.lineFill).join(' ')}, the token --ov-border-subtle is ${read.dividerToken}`,
     );
   } finally {
     await context.close();
@@ -913,7 +899,7 @@ async function scrollPart(env) {
       'page.scroll.wheel',
       'the header moved with the page',
     );
-    // To the end: the last row stands the page's 16 px inset above the pane's edge.
+    // To the end: the last card stands the page's 16 px inset and its own 12 px above the pane's edge, and the last row 4 px inside the card.
     await page.evaluate(() => {
       const content = document.querySelector('[data-settings-part="content"]');
       content.scrollTop = content.scrollHeight;
@@ -921,10 +907,10 @@ async function scrollPart(env) {
     await sleep(120);
     const end = await read();
     check(
-      near(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]), 16, 1.01),
+      near(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]), 32, 1.01),
       where,
       'page.scroll.end',
-      `the last row ends ${round(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]))} px above the pane's edge, wanted the page's 16 px inset`,
+      `the last row ends ${round(end.content[1] + end.content[3] - (end.lastRow[1] + end.lastRow[3]))} px above the pane's edge, wanted 32: the inset of the page, the room under a card and in it`,
     );
     // A new page starts at the top, as the mock's does (a page opened from a scrolled one is not left where the last one was). Editor is the page on
     // screen, and the body does nothing for the page that is already open, so the check leaves it for General and comes back.
@@ -991,7 +977,8 @@ const READ_STATE = () => {
     role: state?.getAttribute('role') ?? null,
     text: state?.textContent ?? null,
     state: rect(state),
-    container: rect(container),
+    // Without the lane of its scroll bar.
+    container: ((box) => [box[0], box[1], container.clientWidth, box[3]])(rect(container)),
     inPane: Boolean(pane),
     kids: kids.map((kid) => ({
       tag: kid.tagName.toLowerCase(),
@@ -1131,14 +1118,14 @@ async function statesPart(env) {
       const mTitle = box(mock, 'stateTitle');
       const mText = box(mock, 'stateText');
       const mButton = box(mock, 'stateButton');
+      await inkIs(page, where, 'the title', style(shell, 'stateTitle', 'color'), '--ov-fg');
       sameStyle(where, 'page.states.type', 'the title', mock, shell, 'stateTitle', [
-        'color',
         'fontSize',
         'fontWeight',
         'lineHeight',
       ]);
+      await inkIs(page, where, 'the sentence', style(shell, 'stateText', 'color'), '--ov-fg-muted');
       sameStyle(where, 'page.states.type', 'the sentence', mock, shell, 'stateText', [
-        'color',
         'fontSize',
         'fontWeight',
         'lineHeight',
@@ -1233,56 +1220,59 @@ async function statesPart(env) {
  * compared with the token each is made of (a probe element resolves the token in the same place). Runs in the page; `theme` is flipped on <html> first.
  */
 const READ_TOKENS = () => {
-  const dialog = document.querySelector('dialog[open]') ?? document.body;
-  const probe = document.createElement('div');
-  dialog.append(probe);
-  const resolve = (property, value) => {
-    probe.style.cssText = `${property}: ${value}`;
-    return getComputedStyle(probe)[property];
-  };
   const q = (selector) => document.querySelector(selector);
-  const selected = getComputedStyle(
-    q('[data-settings-part="nav"] [data-ov-id][aria-selected="true"]'),
-  );
-  const group = getComputedStyle(q('[data-settings-group] [data-ov-part="heading"]'));
-  const line = getComputedStyle(q('[data-settings-group] [data-ov-part="line"]'));
-  const divider = q('[data-settings-row] [data-ov-part="divider"]');
-  const title = getComputedStyle(q('[data-settings-part="page"] > header > :first-child'));
-  const subtitle = getComputedStyle(q('[data-settings-part="page"] > header > p'));
-  const rows = [...document.querySelectorAll('[data-settings-row]')];
-  const frame = getComputedStyle(
-    q('dialog [data-ov-part="frame"]') ?? q('[data-window-part="settings"]'),
-  );
-  const caption = getComputedStyle(
-    q('dialog [data-ov-part="header"]') ?? q('[data-window-part="caption"]'),
-  );
-  const nav = getComputedStyle(q('[data-settings-part="nav"]'));
-  const content = getComputedStyle(q('[data-settings-part="content"]'));
-  const chrome = resolve('background-color', 'var(--ov-surface-chrome)');
-  const clear = resolve('background-color', 'transparent');
-  const result = {
-    selectedFill: [
-      selected.backgroundColor,
-      resolve('background-color', 'var(--ov-selection-inactive)'),
-    ],
-    title: [title.color, resolve('color', 'var(--ov-fg)')],
-    subtitle: [subtitle.color, resolve('color', 'var(--ov-fg-muted)')],
-    group: [group.color, resolve('color', 'var(--ov-fg)')],
-    separator: [
-      divider === null ? 'none' : getComputedStyle(divider).backgroundColor,
-      resolve('background-color', 'var(--ov-border-subtle)'),
-    ],
-    groupLine: [line.backgroundColor, resolve('background-color', 'var(--ov-border-subtle)')],
-    frame: [frame.backgroundColor, resolve('background-color', 'var(--ov-surface-sheet)')],
-    caption: [caption.backgroundColor, chrome],
-    navGutter: [nav.boxShadow.includes(chrome), true],
-    contentGutter: [content.boxShadow.includes(chrome), true],
-    // Each pane sees the one sheet fill; a second fill over it is a second plane.
-    navSurface: [nav.backgroundColor, clear],
-    contentSurface: [content.backgroundColor, clear],
+  /** The value has where the part stands: a ground gives its names values of its own. */
+  const resolve = (where, property, value) => {
+    const probe = document.createElement('i');
+    probe.style.cssText = `${property}: ${value}`;
+    where.append(probe);
+    const got = getComputedStyle(probe).getPropertyValue(property);
+    probe.remove();
+    return got;
   };
-  probe.remove();
-  return result;
+  const beside = (element, property, value) => [
+    getComputedStyle(element)[property],
+    resolve(
+      element.parentElement,
+      property === 'backgroundColor' ? 'background-color' : property,
+      value,
+    ),
+  ];
+  const on = (element, value) => [
+    getComputedStyle(element).backgroundColor,
+    resolve(element, 'background-color', value),
+  ];
+  const divider = q('[data-settings-row] [data-ov-part="divider"]');
+  return {
+    selectedFill: beside(
+      q('[data-settings-part="nav"] [data-ov-id][aria-selected="true"]'),
+      'backgroundColor',
+      'var(--ov-selection-quiet)',
+    ),
+    title: beside(
+      q('[data-settings-part="page"] > header > :first-child'),
+      'color',
+      'var(--ov-fg)',
+    ),
+    subtitle: beside(q('[data-settings-part="page"] > header > p'), 'color', 'var(--ov-fg-muted)'),
+    group: beside(q('[data-settings-group] [data-ov-part="heading"]'), 'color', 'var(--ov-fg)'),
+    separator:
+      divider === null
+        ? ['none', 'a divider']
+        : beside(divider, 'backgroundColor', 'var(--ov-border-subtle)'),
+    // The sheet is a frame: its bar and its navigation stand on the frame's ground, the page on its own, a group on a fill of the page.
+    frame: on(
+      q('dialog [data-ov-part="frame"]') ?? q('[data-window-part="settings"]'),
+      'var(--ov-fill)',
+    ),
+    caption: on(
+      q('dialog [data-ov-part="header"]') ?? q('[data-window-part="caption"]'),
+      'transparent',
+    ),
+    navSurface: on(q('[data-settings-part="nav"]'), 'transparent'),
+    contentSurface: on(q('[data-settings-part="content"]'), 'var(--ov-fill)'),
+    card: on(q('[data-settings-group] > [data-ov-area="group"]'), 'var(--ov-fill)'),
+  };
 };
 
 async function paintPart(env) {
@@ -1313,7 +1303,7 @@ async function paintPart(env) {
 export async function pageSection(env) {
   const timed = async (part, run) => {
     const from = Date.now();
-    await run(env);
+    await runPart(`${env.engine}@${env.viewportName}`, part, async () => run(env));
     note(
       'page',
       `seconds ${env.engine}@${env.viewportName} ${part}`,

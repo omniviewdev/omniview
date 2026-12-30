@@ -22,6 +22,7 @@ import {
   note,
   observerCounter,
   openFixture,
+  runPart,
   openSheet,
   plant,
   round,
@@ -680,7 +681,7 @@ async function closedPart(env) {
 export async function perfSection(env) {
   const timed = async (part, run) => {
     const from = Date.now();
-    await run(env);
+    await runPart(`${env.engine}@${env.viewportName}`, part, async () => run(env));
     note(
       'perf',
       `seconds ${env.engine}@${env.viewportName} ${part}`,

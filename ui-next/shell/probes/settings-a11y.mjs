@@ -12,6 +12,7 @@ import {
   goToPage,
   note,
   openFixture,
+  runPart,
   openSettings,
   PAGES,
   plant,
@@ -198,7 +199,7 @@ async function statesPart(env) {
 export async function a11ySection(env) {
   const timed = async (part, run) => {
     const from = Date.now();
-    await run();
+    await runPart(`${env.engine}@${env.viewportName}`, part, async () => run());
     note(
       'a11y',
       `seconds ${env.engine}@${env.viewportName} ${part}`,

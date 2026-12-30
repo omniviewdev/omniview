@@ -14,6 +14,7 @@ import {
   note,
   openSettings,
   round,
+  runPart,
   sleep,
   WHO,
   wants,
@@ -29,10 +30,7 @@ const CONTAINERS = ['sheet', 'window'];
 
 const whereOf = (env, container) =>
   `${env.engine}@${container === 'window' ? 'preferred' : env.viewportName} ${container}`;
-const selectAll = async (page) =>
-  page.keyboard.press(
-    (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+a' : 'Control+a',
-  );
+const selectAll = async (page) => page.keyboard.press('ControlOrMeta+a');
 const commits = (page) => page.evaluate(() => window.__host.calls.commit);
 const waitCommits = (page, count) =>
   page
@@ -672,7 +670,7 @@ async function draftPart(env) {
 export async function keysSection(env) {
   const timed = async (part, run) => {
     const from = Date.now();
-    await run();
+    await runPart(`${env.engine}@${env.viewportName}`, part, async () => run());
     note(
       'keys',
       `seconds ${env.engine}@${env.viewportName} ${part}`,

@@ -90,6 +90,26 @@ describe('the grounds of a theme', () => {
     }
   });
 
+  it.each(themes.filter(({ contrast }) => contrast !== 'high'))(
+    '$id: a quiet ink reads on a control in a group, on the sheet and on what floats',
+    (theme) => {
+      const ground = of(theme);
+      const at = (name: string) => ground.get(name) ?? '';
+      const quiet = at('fill-quiet');
+      for (const place of ['sheet', 'float']) {
+        const group = at(`--_${place}-group`);
+        for (const ink of ['fg-muted', 'success-fg', 'warning-fg', 'error-fg']) {
+          for (const under of [at(`--_${place}`), group, mix(quiet, group, share(quiet))]) {
+            expect(
+              contrastRatio(at(`--_${place}-${ink}`), under),
+              `${ink} on ${place}`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    },
+  );
+
   it.each(themes)('$id: text reads on a row under the pointer and on every second one', (theme) => {
     const ground = of(theme);
     const sheet = ground.get('fill') ?? '';

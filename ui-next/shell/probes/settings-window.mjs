@@ -20,6 +20,7 @@ import {
   near,
   note,
   openFixture,
+  runPart,
   plant,
   round,
   showWindow,
@@ -79,6 +80,7 @@ const READ_CONTAINER = () => {
     items: items.map(rect),
     itemType: type(items[0]),
     content: rect(q('[data-settings-part="content"]')),
+    contentClient: q('[data-settings-part="content"]').clientWidth,
     page: rect(page),
     heading: rect(q('header > :first-child', page ?? document)),
     headingType: type(q('header > :first-child > :is(h1, h2, h3)', page ?? document)),
@@ -126,9 +128,9 @@ function judgeOld(env, got) {
   decided(
     'page item x',
     old.navFirst[0],
-    5,
+    11,
     got.items[0]?.[0] ?? 0,
-    "the 5 px outer track: the selection runs edge to edge of the sidebar, without the original's 10 px of side inset",
+    'the 5 px outer track and the 6 px that what is chosen stands inside the sidebar',
   );
   match(
     'page text size of a nav item',
@@ -168,16 +170,16 @@ function judgeOld(env, got) {
   decided(
     'caption height',
     old.brand[3],
-    41,
+    40,
     got.caption?.[3] ?? 0,
-    "the sheet's header, 41 px, as the mock's .sheet > .hd; the original had a 56 px brand row in the sidebar only",
+    'the bar of every window of the app, 40 px; the original had a 56 px brand row in the sidebar only',
   );
   decided(
     'Close y',
     old.close[1],
-    8.5,
+    8,
     got.close?.[1] ?? 0,
-    'centred in the 41 px caption, (41 - 24) / 2; the original put it 8 px from the top',
+    'centred in the 40 px caption, (40 - 24) / 2; the original put it 8 px from the top',
   );
   decided(
     'title size',
@@ -189,23 +191,23 @@ function judgeOld(env, got) {
   decided(
     'sidebar top',
     old.sidebar[1],
-    41,
+    40,
     got.nav?.[1] ?? 0,
     'the caption spans both columns, so the sidebar starts under it',
   );
   decided(
     'page item height',
     old.navFirst[3],
-    24,
+    26,
     got.items[0]?.[3] ?? 0,
-    "the mock's tree row is 24 px (S124); the original's rows were 34 px",
+    "a row of every sidebar is 26 px; the original's rows were 34 px",
   );
   decided(
     'page item radius',
     Number.parseFloat(old.type.navItem.borderRadius),
-    0,
+    6,
     Number.parseFloat(got.itemType?.radius ?? '0'),
-    "the tree's rows are square: the selection is a bar to the pane's edges",
+    'the corner of every row',
   );
   decided(
     'number of pages',
@@ -232,14 +234,14 @@ function judgeOld(env, got) {
   decided(
     'form width',
     old.row[2],
-    got.content[2] - 48 - 20,
+    got.contentClient - 48 - 24,
     got.row?.[2] ?? 0,
-    'equal 24 px insets and one indentation step (20 px) for the group the row is in',
+    'equal 24 px insets and the 12 px inset of the card on each side',
   );
   decided(
     'row height',
     old.row[3],
-    41,
+    40,
     got.row?.[3] ?? 0,
     "a row is 6 px over and under its 28 px control and the 1 px divider, as the system's settings have it; the original's row held a key line and was 74 px",
   );
@@ -390,10 +392,10 @@ async function barePart(env) {
         `the window\'s content is ${JSON.stringify(got.window)}, not the whole ${size.width} x ${size.height}`,
       );
       check(
-        got.caption !== null && near(got.caption[3], 41) && near(got.caption[2], size.width),
+        got.caption !== null && near(got.caption[3], 40) && near(got.caption[2], size.width),
         where,
         'window.bare',
-        `the caption is ${JSON.stringify(got.caption)}, wanted ${size.width} x 41 at the top`,
+        `the caption is ${JSON.stringify(got.caption)}, wanted ${size.width} x 40 at the top`,
       );
       check(
         got.contentOverflowX <= 0,
@@ -856,7 +858,7 @@ async function syncPart(env) {
 export async function windowSection(env) {
   const timed = async (part, run) => {
     const from = Date.now();
-    await run(env);
+    await runPart(`${env.engine}@${env.viewportName}`, part, async () => run(env));
     note('window', `seconds ${env.engine} ${part}`, round((Date.now() - from) / 1000));
   };
   if (wants(env, 'old')) await timed('old', oldPart);

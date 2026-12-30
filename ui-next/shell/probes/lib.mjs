@@ -33,6 +33,7 @@ export async function readSide(page, side) {
       props: style?.props ?? [],
       path: style?.path ?? null,
       sharedFill: style?.sharedFill === true,
+      look: side === 'shell' ? (style?.look ?? {}) : {},
     };
   });
   return page.evaluate((specs) => {
@@ -69,7 +70,16 @@ export async function readSide(page, side) {
         const path = element.querySelector('path');
         style[spec.path] = path === null ? '' : getComputedStyle(path)[spec.path];
       }
+      const look = {};
+      for (const [prop, value] of Object.entries(spec.look)) {
+        const sample = document.createElement('i');
+        sample.style[prop] = value;
+        element.append(sample);
+        look[prop] = getComputedStyle(sample)[prop];
+        sample.remove();
+      }
       out[spec.name] = {
+        look,
         rect: [round(box.x), round(box.y), round(box.width), round(box.height)],
         style,
       };
@@ -124,8 +134,12 @@ export function compare(reference, got, { tolerance = 1, stylesOnly = false, chr
     const shell = got[entry.name]?.style;
     if (mock === undefined || shell === undefined) continue;
     for (const [prop, value] of Object.entries(mock)) {
-      if (!entry.own?.includes(prop) && shell[prop] !== value)
-        problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
+      const rule = entry.look?.[prop];
+      const wanted = rule === undefined ? value : got[entry.name].look[prop];
+      if (!entry.own?.includes(prop) && shell[prop] !== wanted)
+        problems.push(
+          `${entry.name} ${prop}: ${rule === undefined ? 'mock' : `the look (${rule})`} ${wanted} shell ${shell[prop]}`,
+        );
     }
   }
   return { problems, worst };
@@ -160,7 +174,7 @@ export async function readStates(page, side) {
       }
       await sleep(150);
       out[target.name][state] = await handle.evaluate(
-        (element, fill) => {
+        (element, [fill, wanted]) => {
           const matches = {
             hover: element.matches(':hover'),
             focus: document.activeElement === element,
@@ -170,14 +184,24 @@ export async function readStates(page, side) {
             fill === null ? element : (element.closest(fill) ?? element),
           );
           const ring = getComputedStyle(element);
+          const sample = document.createElement('i');
+          if (wanted !== null) {
+            sample.style.outline = `${wanted.width} solid ${wanted.color}`;
+            element.append(sample);
+          }
+
+          const rule = getComputedStyle(sample);
+          const look = `solid ${rule.outlineWidth} ${rule.outlineColor}`;
+          sample.remove();
           return {
             matches,
+            look: wanted === null ? undefined : look,
             fill: paint.backgroundColor,
             outline:
               `${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineStyle === 'none' ? '' : ring.outlineColor}`.trim(),
           };
         },
-        target[`${side}Fill`] ?? null,
+        [target[`${side}Fill`] ?? null, side === 'shell' ? (target.ring ?? null) : null],
       );
     }
   }
@@ -201,8 +225,12 @@ export function compareStates(reference, got) {
       if (state === 'focus' && !(shell.matches.focus && shell.matches.focusVisible))
         problems.push(`${target.name} focus: not really focus-visible`);
       for (const key of target.compare ?? ['fill', 'outline']) {
-        if (mock[key] !== shell[key])
-          problems.push(`${target.name} ${state} ${key}: mock ${mock[key]} shell ${shell[key]}`);
+        const wanted =
+          key === 'outline' && state === 'focus' ? (shell.look ?? mock[key]) : mock[key];
+        if (wanted !== shell[key])
+          problems.push(
+            `${target.name} ${state} ${key}: wanted ${wanted} (the mock's ${mock[key]}) shell ${shell[key]}`,
+          );
       }
     }
   }

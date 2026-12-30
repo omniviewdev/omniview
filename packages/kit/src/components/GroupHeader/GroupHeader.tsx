@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Count } from '../Count';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
@@ -9,7 +9,7 @@ import styles from './GroupHeader.module.css';
 export type GroupHeaderProps = {
   /** The group's name, in Title Case, four words at most. */
   readonly title: string;
-  /** The heading's level: 3 below the title of a page, whose rows lie on a card of their own; 4 for a group inside such a card. Default 3. */
+  /** The heading's level: 3 below the title of a page (the default), 4 for a group inside another or below a title that is an `h3` itself. */
   readonly level?: 3 | 4 | undefined;
   /** @deprecated Since 0.39 nothing is drawn for it: a group stands on a card, or inside one. */
   readonly bleed?: 'none' | 'end' | undefined;
@@ -28,9 +28,12 @@ export type GroupHeaderProps = {
 const drawn = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== '';
 
+/** Whether a group stands in the body of another. */
+const InGroup = createContext(false);
+
 /**
  * A titled group of rows: a heading (one line, cut in its middle where the lane has no room, so that what follows it stays; optionally the trigger that folds the group, with its chevron in the disclosure slot) over a card that holds the
- * rows. The card alone says where the group ends: there is no line. A group nested in the body (`level={4}`) has no card in the card; its rows start one indentation step in. Controlled (`open` and `onOpenChange`) or uncontrolled
+ * rows. The card alone says where the group ends: there is no line. A group nested in the body of another has no card in the card; its rows start one indentation step in. The level says only which heading it is. Controlled (`open` and `onOpenChange`) or uncontrolled
  * (`defaultOpen`; a collapsible group starts folded unless told). Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Layout
  * @icon chevron-right
@@ -54,6 +57,7 @@ export function GroupHeader({
     bodyId,
   } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const titleId = useId();
+  const nested = useContext(InGroup);
   const Heading = level === 4 ? 'h4' : 'h3';
   const open = !collapsible || expanded;
   const hasBody = open && drawn(children);
@@ -101,13 +105,13 @@ export function GroupHeader({
       {hasBody ? (
         <div
           id={collapsible ? bodyId : undefined}
-          className={level === 3 ? styles.card : styles.body}
-          data-ov-area={level === 3 ? 'group' : undefined}
+          className={nested ? styles.body : styles.card}
+          data-ov-area={nested ? undefined : 'group'}
           role={collapsible ? 'region' : undefined}
           aria-labelledby={collapsible ? triggerId : undefined}
           data-ov-part="body"
         >
-          {children}
+          <InGroup value>{children}</InGroup>
         </div>
       ) : null}
     </section>

@@ -5,7 +5,7 @@
 //   closed   at load nothing of Settings is in the document but the gear and the chord's listener: no dialog, no node of the sheet                                                                 sheet.closed
 //   open     the platform's chord, the web chord and the gear each open ONE modal dialog named Settings; the chord with Shift does not; asking again while it is open does nothing                  sheet.open
 //   modal    the dialog is modal (`:modal`), the keyboard is inside it on the page on screen, and the page behind refuses the focus                                                                sheet.modal
-//   frame    the dialog covers the window; the centred frame prefers 1280 x 800, with a 41 px header, 24 px Close, and the mock's two islands, gutter and form width                               sheet.frame
+//   frame    the dialog covers the window; the centred frame prefers 1280 x 800, with a 40 px header, 24 px Close, and the mock's two islands, gutter and form width                               sheet.frame
 //   clamp    the browser always leaves at least 24 px on each side; narrower pages fit their pane and the narrowest layout stacks navigation above content                                          sheet.clamp
 //   paint    the frame's fill, edge, text, shadow and radius are the tokens they name, nothing is drawn over the page (no veil), nothing moves                                                   sheet.paint
 //   trap     Tab and Shift+Tab cycle through the controls of the page in the order of the document and never leave the dialog                                                                    sheet.trap
@@ -23,6 +23,7 @@ import {
   near,
   note,
   openFixture,
+  runPart,
   openSheet,
   plant,
   round,
@@ -318,10 +319,10 @@ async function framePart(env) {
       `the frame is at ${f.frame.x},${f.frame.y}, not centred at ${want.x},${want.y}`,
     );
     check(
-      near(f.header.h, 41),
+      near(f.header.h, 40),
       where,
       'sheet.frame',
-      `the header is ${f.header.h} px high, not 41`,
+      `the header is ${f.header.h} px high, not 40`,
     );
     check(
       near(f.close.w, 24) && near(f.close.h, 24),
@@ -366,10 +367,10 @@ async function framePart(env) {
       `content pane ${JSON.stringify(f.content)} does not fill the remaining space between 5 px tracks`,
     );
     check(
-      f.radius.every((radius) => radius === '10px'),
+      f.radius[0] === '0px' && f.radius[1] === '12px',
       where,
       'sheet.frame',
-      `the pane radii are ${f.radius.join(', ')}, not the mock's 10 px`,
+      `the pane radii are ${f.radius.join(', ')}: the navigation stands on the frame (0) and the page has the corner of every page (12 px)`,
     );
     check(
       near(f.form.x, f.content.x + 24) &&
@@ -511,18 +512,19 @@ async function paintPart(env) {
       const frame = dialog.querySelector('[data-ov-part="frame"]');
       const title = dialog.querySelector('[data-ov-part="title"]');
       const probe = document.createElement('div');
-      dialog.append(probe);
+      frame.append(probe);
       const resolve = (property, value) => {
         probe.style.cssText = `${property}: ${value}`;
         return getComputedStyle(probe)[property];
       };
       const fs = getComputedStyle(frame);
       const result = {
-        fill: [fs.backgroundColor, resolve('background-color', 'var(--ov-bg-dialog)')],
+        fill: [fs.backgroundColor, resolve('background-color', 'var(--ov-fill)')],
         edge: [fs.borderTopColor, resolve('border-top-color', 'var(--ov-border-popup)')],
         text: [getComputedStyle(title).color, resolve('color', 'var(--ov-fg)')],
         shadow: [fs.boxShadow, resolve('box-shadow', 'var(--ov-shadow-popup)')],
         radius: [fs.borderTopLeftRadius, resolve('border-radius', 'var(--ov-radius-floating)')],
+        scrim: resolve('background-color', 'var(--ov-scrim)'),
         edgeWidth: fs.borderTopWidth,
         veil: {
           dialog: getComputedStyle(dialog).backgroundColor,
@@ -551,10 +553,10 @@ async function paintPart(env) {
       `the edge is ${paint.edgeWidth}, not 1px`,
     );
     check(
-      paint.veil.dialog === 'rgba(0, 0, 0, 0)' && paint.veil.backdrop === 'rgba(0, 0, 0, 0)',
+      paint.veil.dialog === 'rgba(0, 0, 0, 0)' && paint.veil.backdrop === paint.scrim,
       where,
       'sheet.paint',
-      `a veil: dialog ${paint.veil.dialog}, backdrop ${paint.veil.backdrop}`,
+      `what lies behind the sheet: dialog ${paint.veil.dialog}, wanted none, backdrop ${paint.veil.backdrop}, wanted the scrim ${paint.scrim}`,
     );
     check(
       ['none', 'normal'].includes(paint.veil.before) &&
@@ -940,7 +942,7 @@ async function tipPart(env) {
 export async function sheetSection(env) {
   const timed = async (part, run) => {
     const from = Date.now();
-    await run(env);
+    await runPart(`${env.engine}@${env.viewportName}`, part, async () => run(env));
     note(
       'sheet',
       `seconds ${env.engine}@${env.viewportName} ${part}`,

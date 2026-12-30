@@ -114,12 +114,19 @@ describe('GroupHeader', () => {
       container.querySelector('[data-ov-part="body"]')?.getAttribute('data-ov-area') ?? null;
     expect(container.firstElementChild!.getAttribute('data-ov-open')).toBe('true');
     expect(area()).toBe('group');
+    // Whatever heading it is: under a dialog's title the groups of a page are `h4`.
     rerender(
       <GroupHeader title="Opacity" level={4}>
-        <p>row</p>
+        <GroupHeader title="Shade" level={4}>
+          <p>row</p>
+        </GroupHeader>
       </GroupHeader>,
     );
-    expect(area()).toBeNull();
+    expect(
+      [...container.querySelectorAll('[data-ov-part="body"]')].map((body) =>
+        body.getAttribute('data-ov-area'),
+      ),
+    ).toEqual(['group', null]);
   });
 
   it('titles every example in Title Case, four words at most, and renders them all', () => {

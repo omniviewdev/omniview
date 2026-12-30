@@ -510,8 +510,9 @@ async function perf({ browser, engine, origin, report }) {
           node instanceof Element
             ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}`
             : `#${node.nodeName}`;
-        // What says how many there are, where a row stands among them and how wide a column is changes with the list.
+        // What says how many there are, where a row stands among them and how wide a column is changes with the list. So does the table's word for whether it has headings (a search has none), and the bands of the room under a short list.
         const isTold = (node) =>
+          node.matches('[role="region"]:has(> table), [data-ov-part="bands"]') ||
           node.matches('table, colgroup, col, tbody, tr') ||
           node.closest('[data-ov-part="footer"]') !== null;
         const rowOf = (node) =>
@@ -534,7 +535,9 @@ async function perf({ browser, engine, origin, report }) {
                 for (const node of nodes) {
                   const row = rowOf(node);
                   changed.push(
-                    row === null && target.matches('tbody')
+                    row === null &&
+                      (target.matches('tbody') ||
+                        (node instanceof Element && node.matches('[data-ov-part="bands"]')))
                       ? { kind: 'field' }
                       : row === null
                         ? {

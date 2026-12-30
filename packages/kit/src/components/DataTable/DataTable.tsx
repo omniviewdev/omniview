@@ -1019,6 +1019,7 @@ export function DataTable<TRow>({
       {bandsBelow.length === 0 ? null : (
         <div
           className={styles.below}
+          data-ov-part="bands"
           aria-hidden="true"
           style={{ '--_rows': sorted.length, '--_table-width': `${plan.total}px` }}
         >

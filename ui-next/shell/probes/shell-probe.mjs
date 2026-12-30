@@ -155,12 +155,10 @@ async function parity(browser, engine, viewportName, viewport, origins) {
   }
 }
 
-/** The roles whose colour is no longer the mock's, by theme, and where the mock's reading has that role: the text of the audited palettes (#1078: muted in Obsidian and Carbon, plain in Solarized) and Obsidian's lighter window (#1816). */
-const MUTED = { '--ov-fg-muted': ['statusBar', 'color'] };
+/** The roles whose colour is no longer the mock's, by theme, and where the mock's reading has that role: the text of the audited palettes (#1078: plain in Solarized) and Obsidian's lighter window (#1816). */
 const TEXT = { '--ov-fg': ['tabTitle', 'color'] };
 const OWN_ROLES = {
-  obsidian: { ...MUTED, '--ov-bg-window': ['window', 'backgroundColor'] },
-  carbon: MUTED,
+  obsidian: { '--ov-bg-window': ['window', 'backgroundColor'] },
   'solarized-dark': TEXT,
   'solarized-light': TEXT,
 };

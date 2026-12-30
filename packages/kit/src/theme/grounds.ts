@@ -208,9 +208,18 @@ export function groundProperties(
   const accent = markOn(accentFill, page);
   const floatAccent = markOn(accent, [float, group(float)]);
 
-  const floatGrounds = [float, group(float), over(quiet, group(float), 100)];
-  const onFloat = (ink: string) =>
-    high ? ink : lift(over(ink, float, 100), pole, floatGrounds, READABLE);
+  // On the sheet and on what floats a quiet ink is also read on a control's fill in a group.
+  const readOn = (ground: string) => (ink: string) =>
+    high
+      ? ink
+      : lift(
+          over(ink, ground, 100),
+          pole,
+          [ground, group(ground), over(quiet, group(ground), 100)],
+          READABLE,
+        );
+  const onSheet = readOn(sheet);
+  const onFloat = readOn(float);
 
   const cards = Array.from({ length: CARD[mode] }, (_, step) =>
     over(pole, sheet, CARD[mode] - step),
@@ -275,12 +284,12 @@ export function groundProperties(
     ['--_sheet-group', group(sheet)],
     ['--_band', band === 0 ? 'transparent' : veil(pole, band)],
     ['--_sheet-fg', colors.fg],
-    ['--_sheet-fg-muted', colors['fg-muted']],
+    ['--_sheet-fg-muted', onSheet(colors['fg-muted'])],
     ['--_sheet-fg-faint', colors['fg-secondary']],
     ['--_sheet-icon', colors.icon],
-    ['--_sheet-success-fg', colors['success-fg']],
-    ['--_sheet-warning-fg', colors['warning-fg']],
-    ['--_sheet-error-fg', colors['error-fg']],
+    ['--_sheet-success-fg', onSheet(colors['success-fg'])],
+    ['--_sheet-warning-fg', onSheet(colors['warning-fg'])],
+    ['--_sheet-error-fg', onSheet(colors['error-fg'])],
     ['--_float', float],
     ['--_float-accent', floatAccent],
     ['--_float-fg', colors.fg],

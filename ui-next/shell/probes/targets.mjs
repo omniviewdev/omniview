@@ -172,26 +172,34 @@ export const TARGETS = [
 const text = ['color', 'fontSize', 'fontWeight', 'lineHeight'];
 const surface = ['backgroundColor', 'borderTopLeftRadius'];
 
-/** Computed style that must be equal. `edge` is the colour of a 1 px edge: a border in the mock, an inset shadow in the shell. `own` is read and not held to the mock. */
+/** Computed style that must be equal. `edge` is the colour of a 1 px edge: a border in the mock, an inset shadow in the shell. `own` is read and not held to the mock. `look` is where the look of the window left the mock by a rule of the theme (packages/kit/src/theme/grounds.ts): the part is held to that rule instead, as the value has it at the part itself. */
 export const STYLES = [
   { name: 'window', props: ['backgroundColor'] },
   { name: 'topRow', props: ['backgroundColor'], sharedFill: true },
   // The fill and the edge of the tab on screen are the shell's own (decision A33), not the mock's: strip-probe.mjs holds them to their tokens.
   { name: 'tab', props: [...surface, 'edge'], own: ['backgroundColor', 'edge'] },
   { name: 'tabTitle', props: text },
-  { name: 'sidebar', props: surface },
-  { name: 'sidebarTitle', props: text },
-  { name: 'island', props: surface },
-  { name: 'face1Label', props: text },
-  { name: 'face2Label', props: text },
-  { name: 'face1Icon', props: ['color'] },
+  // One ground for the whole frame: the sidebar stands on it and is no box of its own.
+  {
+    name: 'sidebar',
+    props: surface,
+    look: { backgroundColor: 'transparent', borderTopLeftRadius: '0px' },
+  },
+  // The inks of the frame are lifted until they read on its ground over any desktop.
+  { name: 'sidebarTitle', props: text, look: { color: 'var(--ov-fg)' } },
+  // The corner of the page nests in the corner of the window.
+  { name: 'island', props: surface, look: { borderTopLeftRadius: '12px' } },
+  { name: 'face1Label', props: text, look: { color: 'var(--ov-fg)' } },
+  { name: 'face2Label', props: text, look: { color: 'var(--ov-fg)' } },
+  { name: 'face1Icon', props: ['color'], look: { color: 'var(--ov-icon)' } },
   {
     name: 'statusBar',
     props: ['backgroundColor', 'color', 'fontSize', 'lineHeight'],
     sharedFill: true,
+    look: { color: 'var(--ov-fg-muted)' },
   },
-  { name: 'crumb1', props: text },
-  { name: 'crumb3', props: text },
+  { name: 'crumb1', props: text, look: { color: 'var(--ov-fg-muted)' } },
+  { name: 'crumb3', props: text, look: { color: 'var(--ov-fg)' } },
   { name: 'chevron1', props: [], path: 'stroke' },
 ];
 
@@ -224,5 +232,7 @@ export const STATE_TARGETS = [
     shell: `${tab} > [role="tab"]`,
     shellFill: tab,
     compare: ['outline'],
+    // The one ring of the kit: as wide as the system's, in the theme's color as far as it is seen on every ground.
+    ring: { width: 'var(--ov-focus-ring-width)', color: 'var(--ov-focus-ring)' },
   },
 ];

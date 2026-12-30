@@ -352,7 +352,7 @@
     --_sheet-fg-muted: #A6A6A6;
     --_sheet-fg-faint: #959595;
     --_sheet-icon: #CECECE;
-    --_sheet-success-fg: #62A579;
+    --_sheet-success-fg: #72AE86;
     --_sheet-warning-fg: #D59637;
     --_sheet-error-fg: #F57E84;
     --_float: #303030;
@@ -569,7 +569,7 @@
     --_sheet-fg-muted: #626262;
     --_sheet-fg-faint: #6B6B6B;
     --_sheet-icon: #353535;
-    --_sheet-success-fg: #1F7A3A;
+    --_sheet-success-fg: #1F7939;
     --_sheet-warning-fg: #925E00;
     --_sheet-error-fg: #C21937;
     --_float: #FFFFFF;
@@ -1003,7 +1003,7 @@
     --_sheet-fg-muted: #A3A6AC;
     --_sheet-fg-faint: #8D969B;
     --_sheet-icon: #CCCED2;
-    --_sheet-success-fg: #62A579;
+    --_sheet-success-fg: #73AF88;
     --_sheet-warning-fg: #D59637;
     --_sheet-error-fg: #F57E84;
     --_float: #2D2F32;
@@ -1220,7 +1220,7 @@
     --_sheet-fg-muted: #5F6269;
     --_sheet-fg-faint: #686A7A;
     --_sheet-icon: #343538;
-    --_sheet-success-fg: #1F7A3A;
+    --_sheet-success-fg: #1F7939;
     --_sheet-warning-fg: #925E00;
     --_sheet-error-fg: #C21937;
     --_float: #FFFFFF;
@@ -1651,10 +1651,10 @@
     --_sheet-group: #272A2F;
     --_band: #FFFFFF0D;
     --_sheet-fg: #D5D9E0;
-    --_sheet-fg-muted: #99A2AF;
+    --_sheet-fg-muted: #9AA3B0;
     --_sheet-fg-faint: #88939B;
     --_sheet-icon: #C3C6CD;
-    --_sheet-success-fg: #62A579;
+    --_sheet-success-fg: #73AF88;
     --_sheet-warning-fg: #D59637;
     --_sheet-error-fg: #F57E84;
     --_float: #2D3037;
@@ -1868,12 +1868,12 @@
     --_sheet-group: #0D3640;
     --_band: #FFFFFF0D;
     --_sheet-fg: #AAB2B2;
-    --_sheet-fg-muted: #9BA4A6;
+    --_sheet-fg-muted: #A3ABAD;
     --_sheet-fg-faint: #7BA0A5;
     --_sheet-icon: #849596;
-    --_sheet-success-fg: #6FA981;
-    --_sheet-warning-fg: #D59637;
-    --_sheet-error-fg: #F57E84;
+    --_sheet-success-fg: #83B593;
+    --_sheet-warning-fg: #D99F49;
+    --_sheet-error-fg: #F68B90;
     --_float: #093844;
     --_float-accent: #3F8CC4;
     --_float-fg: #AAB2B2;

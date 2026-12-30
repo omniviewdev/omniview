@@ -273,7 +273,24 @@ export async function readNavStates(page, side) {
       await sleep(150);
       out[target.name][state] = await handle.evaluate((element) => {
         const cs = getComputedStyle(element);
+        // What the look has for it: what is chosen has the quiet fill, the full one with the focus, and any other row the one fill of a pointer.
+        const chosen = element.getAttribute('aria-selected') === 'true';
+        const [fill, ink] =
+          document.activeElement === element
+            ? ['--ov-selection', '--ov-selection-fg']
+            : chosen
+              ? ['--ov-selection-quiet', '--ov-fg']
+              : element.matches(':hover')
+                ? ['--ov-hover', '--ov-fg']
+                : ['', '--ov-fg'];
+        const sample = document.createElement('i');
+        sample.style.cssText = `background-color: ${fill === '' ? 'transparent' : `var(${fill})`}; color: var(${ink})`;
+        element.parentElement.append(sample);
+        const { backgroundColor, color } = getComputedStyle(sample);
+        const look = { fill: backgroundColor, color };
+        sample.remove();
         return {
+          look,
           matches: {
             hover: element.matches(':hover'),
             focus: document.activeElement === element,

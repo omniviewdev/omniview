@@ -11,6 +11,8 @@ export const repo = path.resolve(here, '../../..');
 
 /** The nine themes the host persists (the kit's ids). */
 export const THEMES = [
+  'system-dark',
+  'system-light',
   'void',
   'dark',
   'light',
@@ -62,6 +64,19 @@ export function fail(where, id, message) {
 export function check(ok, where, id, message) {
   state.checks += 1;
   if (!ok) fail(where, id, message);
+}
+
+/** One part of a section: a step of it that cannot be done is a failure of that part, and the parts after it still run. */
+export async function runPart(where, part, run) {
+  try {
+    await run();
+  } catch (error) {
+    fail(
+      where,
+      'part',
+      `${part} did not run to its end: ${String(error.message).split('\n')[0]}${/\((?:[^()]*\/)?(settings-[^()]*)\)/.exec(error.stack ?? '')?.[1] ?? ''}`,
+    );
+  }
 }
 
 /** What a section tells the report: `note('<section>', key, value)`. */
@@ -119,6 +134,11 @@ export async function openFixture(
     )
       errors.push(`${response.status()} ${response.url()}`);
   });
+  // The Settings window as it is where the system draws no buttons, whatever this runs on: there it has a Close of its own.
+  if (query.includes('case=window'))
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' });
+    });
   for (const script of init) await page.addInitScript(script);
   const themed = theme === undefined ? '' : `&theme=${theme}`;
   await page.goto(`${env.origin}/shell/probes/settings-fixture.html?${query}${themed}`, {
