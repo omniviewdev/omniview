@@ -73,10 +73,28 @@ export function DocumentLayout({ label, outline, facts, children, ...rest }: Doc
   // Only where it is all of the panel. Beside other things it is not what the page scrolls, and WebKit has no key then that scrolls the page from inside of it.
   useLayoutEffect(() => {
     const panel = element?.parentElement;
-    return panel?.dataset.ovPart === 'tab-panel' && panel.childElementCount === 1
-      ? takeStop?.()
-      : undefined;
-  });
+    if (takeStop === undefined || panel?.dataset.ovPart !== 'tab-panel') {
+      return undefined;
+    }
+
+    let giveBack: (() => void) | undefined;
+    const look = () => {
+      if (panel.childNodes.length !== 1) {
+        giveBack?.();
+        giveBack = undefined;
+      } else {
+        giveBack ??= takeStop();
+      }
+    };
+
+    look();
+    const observer = new MutationObserver(look);
+    observer.observe(panel, { childList: true });
+    return () => {
+      observer.disconnect();
+      giveBack?.();
+    };
+  }, [element, takeStop]);
   const side = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const [isRoomy, decide] = useState<boolean>();
