@@ -17,7 +17,8 @@
     min-inline-size: 0;
     padding-block-end: var(--ov-spacing-24);
     padding-inline-end: var(--ov-spacing-8);
-    overflow-y: auto;
+    /* The lane of the scrollbar is there before it is needed, so that a text that grows keeps its width. Not `scrollbar-gutter`: WebKit keeps no room by it on a Mac whose scrollbars are drawn over the page. */
+    overflow-y: scroll;
   }
   .text > .facts {
     padding-block-end: var(--ov-spacing-16);
