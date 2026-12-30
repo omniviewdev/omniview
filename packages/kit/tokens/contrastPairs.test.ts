@@ -264,7 +264,7 @@ describe('contrast pair coverage', () => {
 
     const meter = await componentCss('Meter/Meter.module.css');
     const part = declarationsOf(meter, '.part');
-    const track = roleOf(declarationsOf(meter, '.rail')['background-color']);
+    const track = 'progress-track';
     for (const { selector, declarations } of cssRules(meter)) {
       if (declarations['--_fill'] === undefined) {
         continue;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contrastRatio } from '../../tokens/contrast';
 import { THEME_DEFINITIONS } from '../../tokens/themes';
 import { accentProperties } from './accent';
+import { groundProperties } from './grounds';
 
 const themeOf = (id: string) => THEME_DEFINITIONS.find((theme) => theme.id === id)!;
 /** The colors a Mac offers for its accent, in what it draws behind a chosen row. */
@@ -17,14 +18,62 @@ const ACCENTS = [
   '#808080',
 ];
 
+/** A color with some of the ground in it, as it is painted. */
+const painted = (color: string, ground: string): string => {
+  const part = color.length === 9 ? Number.parseInt(color.slice(7), 16) / 255 : 1;
+  return `#${[1, 3, 5]
+    .map((at) => {
+      const value = (hex: string) => Number.parseInt(hex.slice(at, at + 2), 16);
+      return Math.round(value(color) * part + value(ground) * (1 - part))
+        .toString(16)
+        .padStart(2, '0');
+    })
+    .join('')}`;
+};
+
+it('stands off the page and its groups in every theme, as the focus ring does', () => {
+  for (const theme of THEME_DEFINITIONS.filter(({ id }) => !id.startsWith('high-contrast-'))) {
+    const got = new Map(groundProperties(theme));
+    for (const ground of ['--_sheet', '--_sheet-group']) {
+      const under = got.get(ground) ?? '';
+      // On a group, the accent of Solarized goes as far as the text on it lets it.
+      const least = ground === '--_sheet' ? 3 : 2.8;
+      expect(contrastRatio(got.get('accent') ?? '', under), theme.id).toBeGreaterThanOrEqual(least);
+      expect(
+        contrastRatio(painted(got.get('focus-ring') ?? '', under), under),
+        theme.id,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
 describe('the accent of the system', () => {
   it.each(ACCENTS)('%s: what is chosen has it, and its text reads', (accent) => {
     for (const id of ['system-dark', 'system-light']) {
       const got = accentProperties(id, themeOf(id), accent);
       const fill = got.get('--ov-selection') ?? '';
-      expect(got.get('--ov-accent')).toBe(fill);
       expect(contrastRatio(themeOf(id).colors['fg-over-accent'], fill)).toBeGreaterThanOrEqual(4.5);
       expect(got.has('--ov-fg')).toBe(false);
+      const grounds = new Map(groundProperties(themeOf(id)));
+      const mark = got.get('--ov-accent') ?? '';
+      expect(contrastRatio(themeOf(id).colors['fg-over-accent'], mark)).toBeGreaterThanOrEqual(4.5);
+      for (const ground of ['--_sheet', '--_sheet-group']) {
+        expect(contrastRatio(mark, grounds.get(ground) ?? ''), `${id} mark`).toBeGreaterThanOrEqual(
+          3,
+        );
+      }
+
+      const ring = got.get('--ov-focus-ring') ?? '';
+      for (const ground of [
+        '--_sheet',
+        '--_sheet-group',
+        '--_float',
+        '--_float-group',
+        '--_frame',
+      ]) {
+        const under = grounds.get(ground) ?? '';
+        expect(contrastRatio(painted(ring, under), under), `${id} ring`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 

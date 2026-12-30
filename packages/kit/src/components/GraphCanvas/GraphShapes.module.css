@@ -80,11 +80,7 @@
 
   /* A muted line is faded as a whole already. */
   .edge[data-ov-quiet='true']:not([data-ov-muted='true']) :is(.line, .arrow) {
-    opacity: var(--_quiet, 0.72);
-  }
-
-  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .edge {
-    --_quiet: 1;
+    opacity: var(--_quiet, var(--_line-quiet));
   }
 
   @media (prefers-contrast: more), (forced-colors: active) {

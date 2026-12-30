@@ -12,6 +12,7 @@ import { tabCommands, TAB_MENU_GROUPS, WINDOW_GROUP } from './commands';
 import { TabAddressContext, useTabs } from './context';
 import { useActiveId, useTabIds } from './hooks';
 import { Tab } from './Tab';
+import { NEW_FRAME } from '../newFrame';
 import styles from './TabStrip.module.css';
 
 // The list of all tabs and its button, read once there are tabs that could be out of view.
@@ -156,7 +157,11 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
   }, ids);
 
   return (
-    <div className={styles.strip} data-shell-part="tabStrip">
+    <div
+      className={styles.strip}
+      data-shell-part="tabStrip"
+      data-joined={NEW_FRAME ? '' : undefined}
+    >
       <div
         ref={ref}
         className={styles.scroller}

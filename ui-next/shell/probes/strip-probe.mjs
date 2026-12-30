@@ -511,12 +511,13 @@ async function states(browser, engine, viewportName, viewport, origin) {
   };
   // The ring and the corner of a control are the look's: 3 px in the theme's ring colour, and the corner of its area.
   const ring = { width: '3px', color: await token('--ov-focus-ring') };
-  const look = (measured) =>
+  const look = (measured, name) =>
     Object.fromEntries(
       Object.entries(measured).map(([key, value]) => {
         if (key === 'outline') return [key, value.style === 'none' ? value : { ...value, ...ring }];
-        if (key === 'borderRadius' && value === '4px') return [key, '6px'];
-        return [key, typeof value === 'object' && value !== null ? look(value) : value];
+        if (key === 'borderRadius' && value === '4px' && name !== 'activeClose')
+          return [key, '6px'];
+        return [key, typeof value === 'object' && value !== null ? look(value, name) : value];
       }),
     );
   report.states[`${engine} ${viewportName}`] = mine;
@@ -525,7 +526,8 @@ async function states(browser, engine, viewportName, viewport, origin) {
     for (const [state, entry] of Object.entries(byState)) {
       const measured = mock[name]?.[state];
       if (measured === undefined || measured === null) continue;
-      const wanted = name === 'activeTab' ? { ...look(measured), ...activeFace } : look(measured);
+      const wanted =
+        name === 'activeTab' ? { ...look(measured, name), ...activeFace } : look(measured, name);
       const where = `states ${engine} ${viewportName} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(where, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible))

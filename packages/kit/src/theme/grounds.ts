@@ -141,17 +141,9 @@ export function groundProperties(
     colors['error-fg'],
   ].filter((ink) => contrastRatio(ink, sheet) >= READABLE);
   const popup = over(colors['bg-popup'], frame, 100);
-  let float = high ? popup : mode === 'light' ? sheet : over(pole, popup, FLOATS);
-  for (
-    let share = FLOATS;
-    share > 0 &&
-    !high &&
-    mode === 'dark' &&
-    texts.some((ink) => contrastRatio(ink, float) < READABLE);
-  ) {
-    share--;
-    float = over(pole, popup, share);
-  }
+  const raisedFloat = Array.from({ length: FLOATS }, (_, step) => over(pole, popup, FLOATS - step));
+  const reads = (ground: string) => texts.every((ink) => contrastRatio(ink, ground) >= READABLE);
+  const float = high ? popup : mode === 'light' ? sheet : (raisedFloat.find(reads) ?? popup);
 
   const under = (fill: string, share: number): number => {
     let most = share;
@@ -169,16 +161,39 @@ export function groundProperties(
   const wanted = colors['hover-toolbar'];
   const hover = high ? wanted : veil(wanted, under(wanted, Math.round(alphaOf(wanted) * 100)));
 
-  // The ring is as light as it can be and still stand off the sheet.
+  const group = (ground: string) => (high ? ground : over(pole, ground, GROUP[mode]));
+  // The ring stands off every ground that a control can lie on; where it may, it is as light as that allows.
+  const under3 = [sheet, group(sheet), float, group(float), ...grounds];
   let ring = colors['focus-ring'];
-  for (let share = 50; !high && ring.length === 7 && share < 100; share++) {
-    if (contrastRatio(over(ring, sheet, share), sheet) >= MARK) {
-      ring = veil(ring, share);
-    }
+  if (!high) {
+    ring = lift(ring.slice(0, 7), pole, under3, MARK);
+    const solidRing = ring;
+    const shares = Array.from({ length: 50 }, (_, step) => 50 + step);
+    const least = shares.find((share) =>
+      under3.every((ground) => contrastRatio(over(solidRing, ground, share), ground) >= MARK),
+    );
+    ring = least === undefined ? solidRing : veil(solidRing, least);
   }
 
-  const group = (ground: string) => (high ? ground : over(pole, ground, GROUP[mode]));
+  // The accent as a mark (a tick, a line under a tab, a bar) is seen on the page and its groups, as far as its text still reads. A theme's own that is seen stays as it is.
+  let accent = colors.accent;
+  for (let share = 1; share <= 100 && !high; share++) {
+    const lighter = over(pole, colors.accent, share);
+    const seen = [sheet, group(sheet)].every((ground) => contrastRatio(accent, ground) >= MARK);
+    if (seen || contrastRatio(colors['fg-over-accent'], lighter) < READABLE) {
+      break;
+    }
+
+    accent = lighter;
+  }
+
+  const floatGrounds = [float, group(float), over(quiet, group(float), 100)];
+  const onFloat = (ink: string) =>
+    high ? ink : lift(over(ink, float, 100), pole, floatGrounds, READABLE);
+
   return [
+    ['accent', accent],
+    ['graph-selected', high ? colors.accent : accent],
     ['fill', sheet],
     ['fill-quiet', quiet],
     ['fill-raised', raised],
@@ -194,6 +209,12 @@ export function groundProperties(
     ['border-subtle', high ? colors['border-subtle'] : veil(pole, SEPARATOR)],
     ['edge', high ? colors['border-control'] : 'transparent'],
     ['focus-ring', ring],
+    // What a part draws otherwise by the scheme or in high contrast, as values, so that no part asks which theme there is.
+    ['--_on-dark', mode === 'dark' ? 'block' : 'none'],
+    ['--_on-light', mode === 'light' ? 'block' : 'none'],
+    ['--_line-quiet', high ? '1' : '0.72'],
+    ['--_rail', high ? 'transparent' : tokenVar('--ov-progress-track')],
+    ['--_rail-edge', high ? tokenVar('--ov-progress-track') : 'transparent'],
     ['scrim', veil('#000000', SCRIM[mode])],
     ['focus-ring-width', high ? '2px' : '3px'],
     ['--_frame', frame],
@@ -201,10 +222,15 @@ export function groundProperties(
     ['--_frame-tinted', opaque ? frame : veil(frame, tint)],
     ['--_backdrop', 'var(--_frame)'],
     ['--_frame-group', high ? frame : veil(pole, GROUP[mode])],
-    ['--_frame-fg', onFrame(onFrame(colors.fg, GLASSY, rows), CLEAR)],
+    ['--_frame-fg', 'var(--_frame-fg-full)'],
+    ['--_frame-fg-full', onFrame(onFrame(colors.fg, GLASSY, rows), CLEAR)],
+    ['--_full', 'var(--_sheet-fg)'],
     ['--_frame-fg-muted', onFrame(colors['fg-muted'], GLASSY)],
     ['--_frame-fg-faint', onFrame(colors['fg-secondary'], MARK)],
     ['--_frame-icon', onFrame(colors.icon, GLASSY)],
+    ['--_frame-success-fg', onFrame(colors['success-fg'], GLASSY)],
+    ['--_frame-warning-fg', onFrame(colors['warning-fg'], GLASSY)],
+    ['--_frame-error-fg', onFrame(colors['error-fg'], GLASSY)],
     ['--_sheet', sheet],
     ['--_sheet-group', group(sheet)],
     ['--_band', band === 0 ? 'transparent' : veil(pole, band)],
@@ -212,11 +238,26 @@ export function groundProperties(
     ['--_sheet-fg-muted', colors['fg-muted']],
     ['--_sheet-fg-faint', colors['fg-secondary']],
     ['--_sheet-icon', colors.icon],
+    ['--_sheet-success-fg', colors['success-fg']],
+    ['--_sheet-warning-fg', colors['warning-fg']],
+    ['--_sheet-error-fg', colors['error-fg']],
     ['--_float', float],
+    ['--_float-fg', colors.fg],
+    ['--_float-fg-muted', onFloat(colors['fg-muted'])],
+    ['--_float-fg-faint', colors['fg-secondary']],
+    ['--_float-icon', colors.icon],
+    ['--_float-success-fg', onFloat(colors['success-fg'])],
+    ['--_float-warning-fg', onFloat(colors['warning-fg'])],
+    ['--_float-error-fg', onFloat(colors['error-fg'])],
     ['--_float-group', group(float)],
     ['--_group', 'var(--_sheet-group)'],
   ];
 }
 
 /** The names that `groundProperties` gives a value of its own instead of the palette's literal. */
-export const GROUND_ROLES: ReadonlySet<string> = new Set(['border-subtle', 'focus-ring']);
+export const GROUND_ROLES: ReadonlySet<string> = new Set([
+  'accent',
+  'border-subtle',
+  'focus-ring',
+  'graph-selected',
+]);

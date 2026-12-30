@@ -539,4 +539,87 @@
   .allWhere:has([data-ov-part='avatar']) {
     min-inline-size: calc(var(--ov-spacing-20) + 8ch);
   }
+
+  /* The strip whose tab on screen opens into the page under it. A tab gives way from its widest to its least, and then the strip scrolls. */
+  .strip[data-joined] {
+    --_most: 156px;
+  }
+
+  .strip[data-joined],
+  .strip[data-joined] > .scroller {
+    gap: 0;
+  }
+
+  /* The feet of the first and the last tab have their room inside what scrolls. */
+  .strip[data-joined] > .scroller {
+    padding-inline: var(--ov-spacing-12);
+    scroll-padding-inline: var(--ov-spacing-12);
+  }
+
+  .strip[data-joined] .item {
+    flex: 0 1 var(--_tab, var(--_most));
+    inline-size: var(--_tab, var(--_most));
+    min-inline-size: 116px;
+    max-inline-size: var(--_tab, var(--_most));
+    block-size: 29px;
+    align-self: end;
+    isolation: isolate;
+  }
+
+  .strip[data-joined] .item[data-pinned] + .item:not([data-pinned]) {
+    margin-inline-start: 0;
+  }
+
+  .strip[data-joined] .item[data-pinned] {
+    flex: 0 0 116px;
+    inline-size: 116px;
+  }
+
+  /* Clear of the foot of a neighbour that is on screen, which runs into the tab's own room. */
+  .strip[data-joined] .tab {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as wide as the foot is, whatever the theme's shape */
+    padding-inline-start: calc(var(--ov-radius-group) + var(--ov-spacing-4));
+  }
+
+  /* Under the pointer a tab has a fill inside its own room, which never runs into the curves of the one on screen. */
+  .strip[data-joined] .item:not([data-active]):hover {
+    background-color: transparent;
+  }
+
+  .strip[data-joined] .item:not([data-active]):hover::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 2px 2px var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-hover);
+    pointer-events: none;
+  }
+
+  /* The tab on screen is a part of the sheet (`data-ov-joins`). It stays in sight, whole, where the strip is scrolled past it. */
+  .strip[data-joined] .item[data-active],
+  .strip[data-joined] .item[data-active]:hover {
+    position: sticky;
+    z-index: 1;
+    inset-inline: var(--ov-radius-group);
+    /* The shape is the area's, not the strip's. */
+    border-radius: revert-layer;
+    background-color: var(--ov-fill);
+    box-shadow: none;
+  }
+
+  /* Where a drop goes is measured by where the tabs are in the row. */
+  :global([data-tab-dragging]) .strip[data-joined] .item[data-active] {
+    position: relative;
+  }
+
+  .strip[data-joined] .item > [aria-hidden='true'] {
+    inset-block-start: calc(50% - 12px);
+  }
+
+  @media (width < 1100px) {
+    .strip[data-joined] {
+      --_most: 136px;
+    }
+  }
 }

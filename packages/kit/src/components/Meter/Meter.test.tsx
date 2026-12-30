@@ -4,7 +4,9 @@ import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
+import { groundProperties } from '../../theme/grounds';
 import { Meter, usageScale, type MeterProps, type MeterReference } from './Meter';
 import * as examples from './Meter.examples';
 
@@ -502,10 +504,17 @@ describe('the Meter stylesheet', () => {
 
   it('draws a usage above zero at least one pixel long, and outlines the empty track where its colour would read as full', () => {
     expect(declarationsOf(css, '.part')).toMatchObject({ 'min-inline-size': '1px' });
-    // `declarationsOf` splits a selector at its commas, so the rule with `:is(a, b)` is read as text.
-    expect(css).toMatch(
-      /\[data-ov-theme='high-contrast-light'\]\)\)\s+\.root:not\(\[data-ov-end='none'\]\)\s+>\s+\.track\s+>\s+\.rail\s+\{\s*background-color:\s+transparent;\s*box-shadow:\s+inset\s+0\s+0\s+0\s+1px\s+var\(--ov-progress-track\);/,
-    );
+    expect(declarationsOf(css, '.rail')).toMatchObject({
+      'background-color': 'var(--_rail)',
+      'box-shadow': 'inset 0 0 0 1px var(--_rail-edge)',
+    });
+    for (const theme of THEME_DEFINITIONS) {
+      const contrast = theme.id.startsWith('high-contrast-') ? 'high' : 'normal';
+      const grounds = new Map(groundProperties({ ...theme, contrast }));
+      const filled = grounds.get('--_rail') !== 'transparent';
+      expect(filled, theme.id).toBe(contrast === 'normal');
+      expect(grounds.get('--_rail-edge') === 'transparent', theme.id).toBe(filled);
+    }
   });
 
   it('uses the blue of data until a tone selects a fill, with the ink that reads on every one', () => {

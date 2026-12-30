@@ -34,32 +34,12 @@
     object-fit: contain;
   }
 
-  /* The owner's one-colour version for a dark surface is the default; the version for a light surface takes over in the themes whose colour scheme is light (a test holds this list to the themes). */
+  /* The owner's one-colour version for the ground of the theme, dark or light. */
   .onLight {
-    display: none;
+    display: var(--_on-light);
   }
 
-  :global(
-      :is(
-        [data-ov-theme='light'],
-        [data-ov-theme='system-light'],
-        [data-ov-theme='solarized-light'],
-        [data-ov-theme='high-contrast-light']
-      )
-    )
-    .onDark {
-    display: none;
-  }
-
-  :global(
-      :is(
-        [data-ov-theme='light'],
-        [data-ov-theme='system-light'],
-        [data-ov-theme='solarized-light'],
-        [data-ov-theme='high-contrast-light']
-      )
-    )
-    .onLight {
-    display: block;
+  .onDark {
+    display: var(--_on-dark);
   }
 }

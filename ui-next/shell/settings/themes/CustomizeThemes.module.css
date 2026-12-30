@@ -131,13 +131,9 @@
     color: var(--ov-error-fg);
   }
 
-  :root:is([data-ov-theme-contrast='high'], [data-ov-theme^='high-contrast-'])
-    .role[aria-expanded='true']
-    .marker,
-  :root:is([data-ov-theme-contrast='high'], [data-ov-theme^='high-contrast-'])
-    .role[aria-expanded='true']
-    .marker
-    [data-theme-editor-level] {
+  /* On the fill of the role that is open its marks are text. */
+  .role[aria-expanded='true'] .marker,
+  .role[aria-expanded='true'] .marker [data-theme-editor-level] {
     color: var(--ov-fg);
   }
 

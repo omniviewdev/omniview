@@ -33,10 +33,12 @@ describe('the grounds of a theme', () => {
       for (const material of MATERIAL[theme.scheme]) {
         const under = mix(tinted, material, share(tinted));
         const row = mix(quiet, under, share(quiet));
-        for (const ink of ['--_frame-fg', '--_frame-fg-muted', '--_frame-icon']) {
+        for (const ink of ['--_frame-fg-full', '--_frame-fg-muted', '--_frame-icon']) {
           expect(contrastRatio(ground.get(ink) ?? '', under), ink).toBeGreaterThanOrEqual(4.45);
         }
-        expect(contrastRatio(ground.get('--_frame-fg') ?? '', row)).toBeGreaterThanOrEqual(4.45);
+        expect(contrastRatio(ground.get('--_frame-fg-full') ?? '', row)).toBeGreaterThanOrEqual(
+          4.45,
+        );
       }
     },
   );

@@ -32,7 +32,7 @@ const disallowedValues = (entries) => [entries, { message: leavingMessage }];
 
 // What a window is made of is the theme's to know. A part reads the names of the area it stands in, and asks for no material, no theme and no state of the window.
 const WINDOW_QUESTION =
-  '/\\[data-(?:ov-(?:area|glass|joins|material|chooser)|window-inactive)(?![\\w-])/';
+  '/\\[data-(?:ov-(?:area|glass|joins|material|chooser|theme(?:-base|-contrast)?)|window-inactive)(?![\\w-])/';
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 // The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
 const layoutName =

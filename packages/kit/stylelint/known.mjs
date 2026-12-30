@@ -120,12 +120,12 @@ export const HEIGHTS_BY_HAND = {
   'ui-next/shell/data-sources-page/workbench/SourceWorkbench.module.css': 1,
   'ui-next/shell/frame/Places.module.css': 4,
   'ui-next/shell/frame/Switcher.module.css': 5,
-  'ui-next/shell/frame/TabRow.module.css': 2,
+  'ui-next/shell/frame/TabRow.module.css': 1,
   'ui-next/shell/notices/Centre.module.css': 1,
   'ui-next/shell/palette/Palette.module.css': 1,
   'ui-next/shell/panel/Header.module.css': 4,
   'ui-next/shell/panel/terminal/TerminalBody.module.css': 1,
-  'ui-next/shell/tabs/TabStrip.module.css': 3,
+  'ui-next/shell/tabs/TabStrip.module.css': 4,
 };
 
 /** Small and muted text written by hand (`ov/small-muted`): heads, counts and notes for the most part. */

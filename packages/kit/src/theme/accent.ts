@@ -14,18 +14,19 @@ export function accentProperties(
   }
 
   const own = new Map(groundProperties(theme));
-  const taken = new Map(
-    groundProperties({ ...theme, colors: { ...theme.colors, accent, 'focus-ring': accent } }),
-  );
+  const wearing = (fill: string) =>
+    new Map(
+      groundProperties({
+        ...theme,
+        colors: { ...theme.colors, accent: fill, 'focus-ring': accent },
+      }),
+    );
+  // A fill of the accent carries the same text as what is chosen.
+  const taken = wearing(wearing(accent).get('selection') ?? accent);
   for (const [name, value] of taken) {
     if (own.get(name) !== value) {
       changed.set(name.startsWith('--') ? name : THEME_TOKEN_PREFIX + name, value);
     }
-  }
-
-  // A fill of the accent carries the same text as what is chosen.
-  for (const name of ['accent', 'graph-selected']) {
-    changed.set(THEME_TOKEN_PREFIX + name, taken.get('selection') ?? accent);
   }
 
   return changed;

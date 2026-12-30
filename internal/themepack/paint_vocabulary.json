@@ -5453,24 +5453,6 @@
       ]
     },
     {
-      "id": "level-separation:fg-secondary/status-info@bg-island>bg-window",
-      "foreground": "fg-secondary",
-      "background": "status-info",
-      "normal": {
-        "level": "warning",
-        "min": 10
-      },
-      "high": {
-        "level": "warning",
-        "min": 10
-      },
-      "kind": "distance",
-      "backdrop": [
-        "bg-island",
-        "bg-window"
-      ]
-    },
-    {
       "id": "level-separation:fg-secondary/status-attention@bg-island>bg-window",
       "foreground": "fg-secondary",
       "background": "status-attention",
@@ -5507,26 +5489,8 @@
       ]
     },
     {
-      "id": "level-separation:data-cyan/status-info@bg-island>bg-window",
-      "foreground": "data-cyan",
-      "background": "status-info",
-      "normal": {
-        "level": "warning",
-        "min": 10
-      },
-      "high": {
-        "level": "warning",
-        "min": 10
-      },
-      "kind": "distance",
-      "backdrop": [
-        "bg-island",
-        "bg-window"
-      ]
-    },
-    {
-      "id": "level-separation:data-cyan/status-attention@bg-island>bg-window",
-      "foreground": "data-cyan",
+      "id": "level-separation:fg-muted/status-attention@bg-island>bg-window",
+      "foreground": "fg-muted",
       "background": "status-attention",
       "normal": {
         "level": "warning",
@@ -5543,8 +5507,44 @@
       ]
     },
     {
-      "id": "level-separation:data-cyan/status-error@bg-island>bg-window",
-      "foreground": "data-cyan",
+      "id": "level-separation:fg-muted/status-error@bg-island>bg-window",
+      "foreground": "fg-muted",
+      "background": "status-error",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:icon/status-attention@bg-island>bg-window",
+      "foreground": "icon",
+      "background": "status-attention",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:icon/status-error@bg-island>bg-window",
+      "foreground": "icon",
       "background": "status-error",
       "normal": {
         "level": "warning",

@@ -6,6 +6,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../generated/tokenNames';
 import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
+import { groundProperties } from '../../theme/grounds';
 import { BrandMark } from './BrandMark';
 import * as examples from './BrandMark.examples';
 import {
@@ -443,15 +444,15 @@ describe('the artwork', () => {
 });
 
 describe('the themes', () => {
-  it('show the version for a light surface in exactly the themes whose colour scheme is light', async () => {
+  it('show the version for the ground of the theme, in every theme', async () => {
     const css = await read(path.join(here, 'BrandMark.module.css'));
-    const shown = new Set(
-      [...css.matchAll(/\[data-ov-theme='([a-z-]+)'\]/g)].map((match) => match[1]),
-    );
-    expect([...shown].sort()).toEqual(
-      THEMES.filter((theme) => theme.scheme === 'light')
-        .map((theme) => theme.id)
-        .sort(),
-    );
+    expect(css).toMatch(/\.onLight \{\s*display: var\(--_on-light\);/);
+    expect(css).toMatch(/\.onDark \{\s*display: var\(--_on-dark\);/);
+    for (const theme of THEME_DEFINITIONS) {
+      const grounds = new Map(groundProperties(theme));
+      const light = theme.scheme === 'light';
+      expect(grounds.get('--_on-light'), theme.id).toBe(light ? 'block' : 'none');
+      expect(grounds.get('--_on-dark'), theme.id).toBe(light ? 'none' : 'block');
+    }
   });
 });

@@ -48,7 +48,9 @@
     position: absolute;
     inset: 0;
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-progress-track);
+    /* A fill, and an outline in high contrast, where the track's colour is the strongest there is and a filled one reads as a full bar. */
+    background-color: var(--_rail);
+    box-shadow: inset 0 0 0 1px var(--_rail-edge);
   }
 
   .root[data-ov-end='open'] > .track > .rail {
@@ -91,18 +93,10 @@
       inset-inline-start var(--ov-duration-short) var(--ov-easing-standard);
   }
 
-  /* In the high-contrast themes the track's colour is the strongest there is, and a filled empty track reads as a full bar: it is an outline there. */
-  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light']))
-    .root:not([data-ov-end='none'])
-    > .track
-    > .rail {
-    background-color: transparent;
-    box-shadow: inset 0 0 0 1px var(--ov-progress-track);
-  }
-
   /* No scale: the empty track is dashed, so that it is not read as an amount of zero or as one still to come. */
   .root[data-ov-end='none'] > .track > .rail {
     background-color: transparent;
+    box-shadow: none;
     background-image: repeating-linear-gradient(
       90deg,
       var(--ov-progress-track) 0 3px,
