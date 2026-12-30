@@ -357,7 +357,7 @@ export function LogList({
       data-ov-part="log-list"
       data-ov-chooser=""
       data-ov-wrap={wrapped ? 'true' : undefined}
-      style={lane === 0 ? undefined : { '--_lane': `${String(lane)}px` }}
+      style={{ '--_lane': lane === 0 ? undefined : `${String(lane)}px` }}
       role="grid"
       tabIndex={0}
       data-ov-scroll-region=""

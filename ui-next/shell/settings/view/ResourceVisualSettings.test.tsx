@@ -9,7 +9,7 @@ it('asks the workspace for the page', () => {
   const open = vi.fn();
   render(
     <WorkspacePagesContext value={open}>
-      <ResourceVisualSettings />
+      <ResourceVisualSettings level="h3" />
     </WorkspacePagesContext>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Open Resource Visuals' }));
@@ -17,6 +17,6 @@ it('asks the workspace for the page', () => {
 });
 
 it('draws no way to a page where there is no workspace', () => {
-  const { container } = render(<ResourceVisualSettings />);
+  const { container } = render(<ResourceVisualSettings level="h3" />);
   expect(container.childElementCount).toBe(0);
 });

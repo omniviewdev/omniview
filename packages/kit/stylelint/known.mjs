@@ -46,7 +46,7 @@ export const CLOSED_LINES = {
   'ui-next/shell/settings/view/ThemePicker.module.css': 1,
   'ui-next/shell/stripDrag.module.css': 2,
   'ui-next/shell/tabs/HistoryGestures.module.css': 2,
-  'ui-next/shell/tabs/TabStrip.module.css': 3,
+  'ui-next/shell/tabs/TabStrip.module.css': 2,
   'ui-next/shell/whats-new/whatsNew.module.css': 1,
 };
 

@@ -1050,7 +1050,7 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   check(
     "the tab is painted as one that is not on screen, and the ghost on the popup's plane",
     d.sourceFill === (await paint('--ov-selection-quiet')) &&
-      channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')),
+      channels(d.layer?.ghostFill) === channels(await paint('--_float')),
     [d.sourceFill, d.layer?.ghostFill],
   );
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');

@@ -228,6 +228,9 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
     }
 
     ghost.dataset.shellPart = 'tabGhost';
+    // It floats, whatever its face stood on.
+    ghost.dataset.ovArea = 'floating';
+    delete ghost.dataset.ovJoins;
     ghost.style.inlineSize = `${String(pressed.face.getBoundingClientRect().width)}px`;
     const staged = stage(pressed.home, ghost);
     const own = kind.begin(pressed, staged);
