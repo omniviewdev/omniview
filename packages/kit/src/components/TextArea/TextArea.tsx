@@ -139,6 +139,7 @@ export function TextArea({
         className={`${faceStyles.face} ${styles.area}`}
         value={value}
         rows={rows}
+        style={{ '--_rows': rows }}
         placeholder={placeholder}
         readOnly={control.locked}
         required={control.required}

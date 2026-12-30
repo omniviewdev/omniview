@@ -59,6 +59,8 @@
   }
 
   .screen :global(.xterm .xterm-viewport) {
+    /* The emulator asks for a scrollbar at all times: there is one when there is something above. */
+    overflow-y: auto;
     background-color: transparent;
   }
 

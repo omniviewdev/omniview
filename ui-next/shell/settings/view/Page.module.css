@@ -80,9 +80,13 @@
     color: var(--ov-fg-muted);
   }
 
-  /* What a slot draws sits off the divider and the first group by one step. */
+  /* What stands first under the title's line sits off it by one step, whatever it is. */
+  .header + * + * {
+    padding-block-start: var(--ov-spacing-12);
+  }
+
   .slot {
-    padding-block: var(--ov-spacing-8);
+    padding-block-end: var(--ov-spacing-8);
   }
 
   /* A slot that replaces the page's rows owns the rest of the pane's height, so a list in it can fill it and scroll by itself. */

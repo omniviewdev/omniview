@@ -71,7 +71,7 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
       <div className={styles.actions} data-shell-part="panelActions">
         <RovingGroup label="Panel actions" gap={4}>
           <IconButton
-            icon={maximized ? 'copy' : 'external-link'}
+            icon={maximized ? 'minimize-2' : 'maximize-2'}
             label="Maximize panel"
             pressed={maximized}
             variant="ghost"

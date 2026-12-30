@@ -131,7 +131,9 @@ export type IconName =
   | 'map-pin'
   | 'map-pinned'
   | 'memory-stick'
+  | 'maximize-2'
   | 'message-square'
+  | 'minimize-2'
   | 'minus'
   | 'mouse-pointer-click'
   | 'network'
@@ -1418,6 +1420,20 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
         cap: 'round',
         join: 'round',
       },
+    ],
+  },
+  /* Lucide maximize-2 (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). */
+  'maximize-2': {
+    box: 24,
+    layers: [
+      { d: 'M15 3h6v6M21 3l-7 7M3 21l7-7M9 21H3v-6', stroke: 'ink', cap: 'round', join: 'round' },
+    ],
+  },
+  /* Lucide minimize-2 (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). */
+  'minimize-2': {
+    box: 24,
+    layers: [
+      { d: 'M14 10l7-7M20 10h-6V4M3 21l7-7M4 14h6v6', stroke: 'ink', cap: 'round', join: 'round' },
     ],
   },
   /* Lucide message-square (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuMessageSquare. */

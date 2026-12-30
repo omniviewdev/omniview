@@ -99,6 +99,49 @@ function overflows(target: Element): boolean {
     : target.scrollWidth > target.clientWidth;
 }
 
+let ruler: CanvasRenderingContext2D | null | undefined;
+/** On a cut name: what is drawn of it, as one string. */
+const FIT = 'data-ov-fit';
+
+/**
+ * As much of the head as fits before the tail, the ellipsis and the tail, as one string. The halves keep the room of the whole name, so that a name whose box is as wide as its text grows again. An engine that cuts the head by itself leaves what its last letter did not fill as a hole before the tail. Undefined where the halves are not measured: a name that is not in two halves or stands upright, or an engine without a ruler.
+ */
+function fitOf(name: Element): string | undefined {
+  const [head, tail] = [name.children[0], name.children[1]];
+  const style = getComputedStyle(name);
+  if (
+    name.getAttribute('data-ov-shape') !== 'split' ||
+    head === undefined ||
+    tail === undefined ||
+    style.writingMode.startsWith('vertical')
+  ) {
+    return undefined;
+  }
+
+  ruler ??= name.ownerDocument.createElement('canvas').getContext('2d');
+  if (ruler === null) {
+    return undefined;
+  }
+
+  ruler.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const end = tail.getAttribute('data-ov-text') ?? '';
+  const characters = Array.from(head.getAttribute('data-ov-text') ?? '');
+  let fits = 0;
+  let over = characters.length + 1;
+  while (over - fits > 1) {
+    const middle = (fits + over) >> 1;
+    if (
+      ruler.measureText(`${characters.slice(0, middle).join('')}…${end}`).width <= name.clientWidth
+    ) {
+      fits = middle;
+    } else {
+      over = middle;
+    }
+  }
+
+  return `${characters.slice(0, fits).join('')}…${end}`;
+}
+
 /** The room a name stands in: its table cell or its timeline label, else the box around it. A name in a part that sizes it to its text (`ResourceRef`, a chip) says nothing of the room. */
 const roomOf = (name: Element): number =>
   (name.closest('td, th, [data-ov-part="label"]') ?? name.parentElement ?? name).clientWidth;
@@ -117,7 +160,7 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
   requestAnimationFrame(() => {
     // The columns to judge in each group; `undefined` for all of them.
     const groups = new Map<Element, Set<number> | undefined>();
-    const writes: Array<readonly [Element, boolean]> = [];
+    const writes: Array<readonly [Element, boolean, (string | undefined)?]> = [];
     for (const { target } of entries) {
       // Its column was decided from the data after this measurement was asked for.
       if (target.hasAttribute('data-ov-stem-decided')) {
@@ -130,7 +173,8 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
           ? null
           : target.closest('[data-ov-stem-group]');
       if (group === null) {
-        writes.push([target, overflows(target)]);
+        const cut = overflows(target);
+        writes.push([target, cut, cut ? fitOf(target) : undefined]);
       } else if (!stemmed) {
         // The group itself or one of its column heads changed size.
         groups.set(group, undefined);
@@ -172,8 +216,14 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
       }
     }
 
-    for (const [target, cut] of writes) {
+    for (const [target, cut, fit] of writes) {
       target.toggleAttribute(CUT, cut);
+      if (fit === undefined) {
+        target.removeAttribute(FIT);
+      } else {
+        target.setAttribute(FIT, fit);
+      }
+
       // A stem that gave way for its group leaves a box that is not clipped, so the whole name is its tip in so many words.
       if (target.hasAttribute('data-ov-stem-tip')) {
         if (cut) {
@@ -258,6 +308,8 @@ export function EllipsisName({
       return undefined;
     }
 
+    // What fitted of the name before says nothing of this one.
+    element.removeAttribute(FIT);
     const released = [element, ...(stemmed === undefined ? [] : roomsOf(element))].map(observe);
     return () => {
       for (const release of released) {

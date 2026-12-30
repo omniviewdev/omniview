@@ -32,6 +32,29 @@ export function tryFocus(root: Element, selector: string): boolean {
   return false;
 }
 
+/** On what has the focus by a press elsewhere: it draws no ring (`styles/base.css`) until the next key. */
+const QUIET = 'data-ov-entered';
+
+function keyed(element: Element | null): boolean {
+  try {
+    return element?.matches(':focus-visible') === true;
+  } catch {
+    return false;
+  }
+}
+
+function enterQuietly(element: Element): void {
+  const end = () => {
+    element.removeAttribute(QUIET);
+    element.removeEventListener('keydown', end, true);
+    element.removeEventListener('blur', end, true);
+  };
+
+  element.setAttribute(QUIET, '');
+  element.addEventListener('keydown', end, true);
+  element.addEventListener('blur', end, true);
+}
+
 /** Enter a page now or when its content appears. Return the cleanup for the owning layout effect. Any user interaction cancels pending entry. */
 export function requestEntry(root: Element): (() => void) | undefined {
   return requestFocus(root, focusEntry);
@@ -41,13 +64,24 @@ export function requestFocus(
   root: Element,
   enter: (surface: Element) => boolean,
 ): (() => void) | undefined {
-  if (enter(root)) {
+  const doc = root.ownerDocument;
+  // A press brought the person here: the field that waits for their words has a caret, and a ring only once they use a key.
+  const byKey = keyed(doc.activeElement);
+  const go = () => {
+    const there = enter(root);
+    if (there && !byKey && doc.activeElement !== null) {
+      enterQuietly(doc.activeElement);
+    }
+
+    return there;
+  };
+
+  if (go()) {
     return undefined;
   }
 
-  const doc = root.ownerDocument;
   const observer = new MutationObserver(() => {
-    if (enter(root)) {
+    if (go()) {
       stop();
     }
   });

@@ -98,9 +98,13 @@
     }
   }
 
-  /* The one focus ring of every control and row, around it. A part whose box is cut draws it inside (`outline-offset`), and an element that draws none says so. */
+  /* The one focus ring of every control and row, around it. A part whose box is cut draws it inside (`outline-offset`), and an element that draws none says so. What a press elsewhere gave the focus has none until a key (`data-ov-entered`). */
   :focus-visible {
     outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+  }
+
+  [data-ov-entered]:focus-visible {
+    outline: none;
   }
 
   /* An engine's own rule makes the text of an open modal dialog selectable again. */

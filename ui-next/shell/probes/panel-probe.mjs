@@ -338,7 +338,11 @@ const TABS = () =>
 const TAB_WORDS = () =>
   [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map((item) => {
     const words = (name) => item.querySelector(`[data-shell-part="${name}"]`)?.textContent ?? null;
-    return { head: words('sessionHead'), tail: words('sessionTail'), scope: words('sessionScope') };
+    // The reference draws the end of a name in a part of its own; the shell draws the name as one.
+    return {
+      name: `${words('sessionHead') ?? ''}${words('sessionTail') ?? ''}`,
+      scope: words('sessionScope'),
+    };
   });
 
 async function twins(browser, engine, viewportName, viewport, origin) {

@@ -18,6 +18,19 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* The tabs are under the name there (`ViewFrame`), which has the rest of its line. The chrome around the line is as wide as it is. */
+  @container (max-width: 440px) {
+    .line:has(> [data-ov-part='view-frame-tabs']) {
+      flex-wrap: wrap;
+      height: auto;
+      padding-block-start: var(--ov-spacing-4);
+    }
+
+    .line:has(> [data-ov-part='view-frame-tabs']) .title {
+      flex: 1000 1 0;
+    }
+  }
+
   /* The element that the header's parts are in: the frame's place is the box. */
   .seat {
     display: contents;
@@ -82,12 +95,8 @@
     text-overflow: ellipsis;
   }
 
-  .title:has([data-ov-cut]) {
+  .title:has([data-ov-shape='split']) {
     min-width: clamp(0px, 100cqi - 360px, 20ch);
-  }
-
-  .tail {
-    flex: none;
   }
 
   .unseen {

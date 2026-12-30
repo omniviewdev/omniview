@@ -1,4 +1,4 @@
-import { Button, Text, focusEntry } from '@omniviewdev/kit';
+import { Button, Text, requestEntry } from '@omniviewdev/kit';
 import {
   Activity,
   useContext,
@@ -282,7 +282,7 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
   // The same search opens both the native window and the sheet, even before plugin discovery finishes, and again at each new native request. A window that was hidden has lost its focus: it goes there when it is shown.
   useEffect(() => {
     if (!shown) {
-      return;
+      return undefined;
     }
 
     const root = layout.current;
@@ -296,8 +296,10 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
         active === caption ||
         active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))
     ) {
-      focusEntry(root);
+      return requestEntry(root);
     }
+
+    return undefined;
   }, [request, shown]);
 
   // A fresh Body, or a new native request, cannot inherit a secret from an input that no longer exists.

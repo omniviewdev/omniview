@@ -111,10 +111,12 @@ describe('the title of a tab about a resource', () => {
     const tab = screen.getByRole('tab');
     expect(tab.textContent).toBe(`${name} · Worker`);
     const [ofName, ofKind] = tab.querySelectorAll('[dir="auto"] > *');
-    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual([
-      'orders-worker-7d9f8b6c5-x',
-      '2kqp',
-    ]);
+    expect(ofName?.textContent).toBe('orders-worker-7d9f8b6c5-x2kqp');
+    expect(
+      Array.from(ofName?.querySelectorAll('[data-ov-text]') ?? [], (part) =>
+        part.getAttribute('data-ov-text'),
+      ),
+    ).toEqual(['orders-worker-7d9f8b6c5-x', '2kqp']);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
 
@@ -133,10 +135,12 @@ describe('the title of a tab about a resource', () => {
       />,
     );
     const [ofName, ofKind] = screen.getByRole('tab').querySelectorAll('[dir="auto"] > *');
-    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual([
-      'orders-worker-7d9f8b6c5-x',
-      '2kqp',
-    ]);
+    expect(ofName?.textContent).toBe('orders-worker-7d9f8b6c5-x2kqp');
+    expect(
+      Array.from(ofName?.querySelectorAll('[data-ov-text]') ?? [], (part) =>
+        part.getAttribute('data-ov-text'),
+      ),
+    ).toEqual(['orders-worker-7d9f8b6c5-x', '2kqp']);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
 

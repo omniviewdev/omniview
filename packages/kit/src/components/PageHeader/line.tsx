@@ -18,6 +18,7 @@ import { useMeasure } from '../../shared/useMeasure';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { menuTrigger, useMenu } from '../Menu';
+import { EllipsisName } from '../MiddleEllipsis/MiddleEllipsis';
 import { StatusMark } from '../Status';
 import type { PageHeaderCrumb, PageHeaderState } from './PageHeader';
 import styles from './line.module.css';
@@ -219,23 +220,12 @@ const roomOf = (element: Element): number =>
 
 /** The end of a name that stays when the name is cut: two names are often the same but for their end. */
 const TAIL = 8;
-const characters = new Intl.Segmenter();
 
 function Name({ title }: { readonly title: string }) {
-  // Between two characters as a person sees them: one can be many code units.
-  const starts = Array.from(characters.segment(title), ({ index }) => index);
-  if (starts.length <= TAIL * 2) {
-    return <span className={styles.head}>{title}</span>;
-  }
-
-  const cut = starts.at(-TAIL);
-  return (
-    <>
-      <span className={styles.head} data-ov-cut="">
-        {title.slice(0, cut)}
-      </span>
-      <span className={styles.tail}>{title.slice(cut)}</span>
-    </>
+  return Array.from(title).length <= TAIL * 2 ? (
+    <span className={styles.head}>{title}</span>
+  ) : (
+    <EllipsisName tail={TAIL}>{title}</EllipsisName>
   );
 }
 

@@ -157,6 +157,25 @@ function isCut(element: Element): boolean {
   );
 }
 
+/** Whether the words of a tip stand on the trigger already, drawn and whole. Words that are there for assistive technology alone are a pixel wide. */
+function isWritten(element: Element, text: string): boolean {
+  for (const part of [element, ...element.querySelectorAll('*')]) {
+    if (part.childElementCount === 0 && part.textContent.trim() === text) {
+      for (let box: Element | null = part; box !== null; box = box.parentElement) {
+        if (box.getBoundingClientRect().width < 2 || isCut(box)) {
+          return false;
+        }
+
+        if (box === element) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 /** A covering row's own tip and then what is cut under it that the tip does not already say. */
 function coveredText(element: Element): string {
   // A part is said once: only a whole line that is the same is a repeat, never a word that stands inside another.
@@ -290,7 +309,11 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
 
     const said = candidate(element);
-    return said !== null && (!said.clip || !measure || isCut(element)) ? said : null;
+    if (said === null || !measure) {
+      return said;
+    }
+
+    return (said.clip ? isCut(element) : !isWritten(element, said.text)) ? said : null;
   };
 
   const cancel = () => {

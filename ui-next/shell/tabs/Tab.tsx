@@ -1,5 +1,6 @@
 import {
   Icon,
+  MiddleEllipsis,
   PluginIcon,
   Text,
   hoverCard,
@@ -75,13 +76,17 @@ function TitleParts({
   readonly tail: string;
   readonly named: boolean;
 }) {
+  if (named && tail !== '') {
+    return <MiddleEllipsis tail={Array.from(tail).length}>{head + tail}</MiddleEllipsis>;
+  }
+
   return (
     <>
       <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
         <Text>{head}</Text>
       </span>
       {tail === '' ? null : (
-        <span className={styles.tail} data-named={named ? '' : undefined}>
+        <span className={styles.tail}>
           <span>
             <Text>{tail}</Text>
           </span>

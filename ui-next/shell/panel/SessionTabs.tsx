@@ -2,6 +2,7 @@ import {
   Avatar,
   Icon,
   IconButton,
+  MiddleEllipsis,
   Text,
   hoverCard,
   hoverCardAnchor,
@@ -177,14 +178,15 @@ function SessionTab({
         {labels === 'icon' ? null : (
           <span className={styles.sessionLabel} data-shell-part="sessionLabel" dir="auto">
             <span className={styles.sessionTitle}>
-              <span className={styles.sessionHead} data-shell-part="sessionHead">
-                <Text>
-                  {item.short === undefined ? item.head : <CutParts parts={item.short} />}
-                </Text>
-              </span>
-              {item.short !== undefined || item.tail === '' ? null : (
-                <span className={styles.sessionTail} data-shell-part="sessionTail">
-                  <Text>{item.tail}</Text>
+              {item.short === undefined && item.tail !== '' ? (
+                <MiddleEllipsis tail={Array.from(item.tail).length} data-shell-part="sessionHead">
+                  {item.head + item.tail}
+                </MiddleEllipsis>
+              ) : (
+                <span className={styles.sessionHead} data-shell-part="sessionHead">
+                  <Text>
+                    {item.short === undefined ? item.head : <CutParts parts={item.short} />}
+                  </Text>
                 </span>
               )}
             </span>

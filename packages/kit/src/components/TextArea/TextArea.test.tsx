@@ -535,10 +535,10 @@ describe('the examples of TextArea', () => {
   });
 
   for (const [name, Example] of entries) {
-    it(`renders ${name} with a named textarea, no title and no inline style`, () => {
+    it(`renders ${name} with a named textarea, no title and no inline style but the count of its rows`, () => {
       const { container } = render(<Example />);
       expect(screen.getByRole('textbox', { name: /./ })).toBeTruthy();
-      expect(container.querySelector('[title], [style]')).toBeNull();
+      expect(container.querySelector('[title], [style]:not([style^="--_rows"])')).toBeNull();
     });
   }
 

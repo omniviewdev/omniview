@@ -57,6 +57,20 @@
     content: attr(data-ov-text);
   }
 
+  /* What fits is measured and drawn as one string over the halves, which keep their room. Without it the engine cuts the head, and leaves a hole where the next letter did not fit. */
+  .root[data-ov-cut][data-ov-fit]::before {
+    content: attr(data-ov-fit);
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    white-space: pre;
+    pointer-events: none;
+  }
+
+  .root[data-ov-cut][data-ov-fit] > [aria-hidden] {
+    visibility: hidden;
+  }
+
   /* A name with a stem its siblings share: the stem is quiet and gives way first, whole, to one ellipsis; what differs then has the room.
      The hidden copy of the whole name lies in flow under the painted pieces, so the box asks for the whole name's width whichever is drawn. */
   .root[data-ov-shape='stem'] {

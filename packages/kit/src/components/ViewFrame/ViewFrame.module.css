@@ -14,6 +14,7 @@
   /* The chrome. Its edge is the last pixel of its own bottom air, drawn over it and out of the flow (a pseudo-element): transparent while the body is at its start, the subtle border colour while it is
      scrolled, so that the chrome never changes size and the geometry of the page is the mock's. */
   .chrome {
+    container-type: inline-size;
     position: relative;
     flex: none;
     box-sizing: border-box;
@@ -65,6 +66,15 @@
   /* The strip is a part of the line. */
   .chrome[data-ov-line] .tabs {
     display: contents;
+  }
+
+  /* With no room for the name beside them the tabs have a line of their own under it. */
+  @container (max-width: 440px) {
+    .chrome[data-ov-line] .tabs {
+      display: block;
+      flex: 0 0 100%;
+      order: 1;
+    }
   }
 
   /* The one scroll region. The room of its scrollbar is kept before there is one, so content never shifts when a tab is longer than the viewport. Both keep the 12 px inset the parent does not give.

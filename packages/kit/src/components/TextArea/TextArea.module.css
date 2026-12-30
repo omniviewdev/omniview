@@ -31,16 +31,22 @@
     justify-self: start;
   }
 
-  /* The face's height is a single line's; the rows set the rest. The person may pull the lower edge, never the width. */
+  /* The face's height is a single line's; the rows set the rest. It has no grip: it grows with its text, up to three times its rows, and then scrolls. */
   .area {
+    --_rows: 1;
+    --_more: calc(2 * var(--_rows) * var(--ov-lh-16));
+
     display: block;
     width: 100%;
-    resize: vertical;
+    resize: none;
   }
 
-  /* A field of one line has nothing to pull: the grip would make it read as a text of several. */
-  .area[rows='1'] {
-    resize: none;
+  @supports (field-sizing: content) {
+    .area {
+      field-sizing: content;
+      min-height: calc(var(--_rows) * var(--ov-lh-16) + 2 * var(--ov-spacing-6));
+      max-height: calc(var(--_rows) * var(--ov-lh-16) + 2 * var(--ov-spacing-6) + var(--_more));
+    }
   }
 
   .size {

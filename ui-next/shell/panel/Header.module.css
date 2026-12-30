@@ -288,10 +288,6 @@
     text-overflow: ellipsis;
   }
 
-  .sessionTail {
-    flex: 0 0 auto;
-  }
-
   .sessionScope {
     flex: 0 1 auto;
     min-inline-size: 3ch;

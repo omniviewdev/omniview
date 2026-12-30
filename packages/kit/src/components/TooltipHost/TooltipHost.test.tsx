@@ -794,6 +794,27 @@ describe('TooltipHost', () => {
   // a trigger scrolled out of the window), and a scroll that leaves it where it was (a header that sticks, a control that is fixed) leaves the tip alone. Rows that DO move under a resting pointer are other triggers:
   // the tip of the row that went goes with it, and the row now under the pointer gets its own after the usual delay, which the engine's own hover update starts (a `pointerover` after each step in Chromium, once the
   // scrolling has settled in WebKit). No tip ever points at a row that is gone, and while no tip is shown or waiting a scroll costs nothing.
+  it('says nothing that the trigger says itself, but where its words are cut', () => {
+    mount(
+      <button type="button" {...tip('Refresh list')}>
+        <span>Refresh list</span>
+      </button>,
+    );
+    const trigger = document.querySelector('button')!;
+    const word = document.querySelector('span')!;
+    for (const element of [trigger, word]) {
+      layout(element, { left: 100, top: 100, width: 80, height: 24 });
+    }
+
+    hover(trigger, 1000);
+    expect(isOpen()).toBe(false);
+    leave(trigger);
+    word.style.overflow = 'hidden';
+    vi.spyOn(word, 'scrollWidth', 'get').mockReturnValue(200);
+    hover(trigger, 1000);
+    expect(isOpen()).toBe(true);
+  });
+
   describe('scrolling', () => {
     const scrolled = (target: Element | Document | null) => {
       act(() => {
@@ -808,7 +829,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -831,7 +852,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -853,7 +874,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -871,7 +892,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -888,7 +909,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -907,7 +928,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -924,7 +945,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );
@@ -953,7 +974,7 @@ describe('TooltipHost', () => {
         <>
           <div id="list">
             <button type="button" {...tip('Time')}>
-              Time
+              T
             </button>
           </div>
           <div id="elsewhere" />
@@ -1099,7 +1120,7 @@ describe('TooltipHost', () => {
       mount(
         <div id="list">
           <button type="button" {...tip('Time')}>
-            Time
+            T
           </button>
         </div>,
       );

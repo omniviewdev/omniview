@@ -93,6 +93,8 @@ const ALL: readonly IconName[] = [
   'eraser',
   'ethernet-port',
   'external-link',
+  'maximize-2',
+  'minimize-2',
   'eye',
   'eye-off',
   'file-code',

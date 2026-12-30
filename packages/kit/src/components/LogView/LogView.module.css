@@ -128,10 +128,7 @@
     isolation: isolate;
     min-width: 0;
     min-height: 0;
-    /* The lane of the horizontal scrollbar is always there: the mounted rows say how wide the content is, so a long line would otherwise take that room from the rows as it enters the window and give them back
-       as it leaves, and a followed log would move with it. A list that wraps has none (below). */
-    overflow-x: scroll;
-    overflow-y: auto;
+    overflow: auto;
     overscroll-behavior: contain;
   }
 
@@ -780,7 +777,7 @@
     inset-block-start: 0;
   }
 
-  /* Whole lines only: what is left of the height is under the last one, so that the first is not cut while the list stands at its end. `--_lane` is the room of the scrollbar that is always there (`LogList`): the system says how much, and none where it draws them over the content. */
+  /* Whole lines only: what is left of the height is under the last one, so that the first is not cut while the list stands at its end. `--_lane` is the room of the scrollbar under the lines (`LogList`): the system says how much, and none where it draws them over the content. */
   .root[data-ov-one-row] .list:not([data-ov-wrap='true']) {
     flex: 0 1 auto;
     height: calc(round(down, 100% - var(--_lane), var(--_row)) + var(--_lane));

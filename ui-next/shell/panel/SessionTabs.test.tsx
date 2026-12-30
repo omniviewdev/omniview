@@ -70,27 +70,23 @@ const part = (root: ParentNode, name: string): HTMLElement | null =>
 afterEach(cleanup);
 
 describe('the name of a session tab: the head gives way, the tail stays whole', () => {
-  it('draws the ordinal of a twin in an element of its own, after the head, in the title that holds both', () => {
+  /** The end that stays whole where the name is cut. */
+  const kept = (tab: HTMLElement) =>
+    [...(part(tab, 'sessionHead')?.querySelectorAll('[data-ov-text]') ?? [])]
+      .at(-1)
+      ?.getAttribute('data-ov-text');
+
+  it('says the ordinal of a twin with the name, and none of one that has none', () => {
     mount([session('zsh'), session('zsh')]);
-    const [, twin] = [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"]')];
-    const head = part(twin, 'sessionHead');
-    const tail = part(twin, 'sessionTail');
-    expect(head?.textContent).toBe('zsh');
-    expect(tail?.textContent).toBe(' (2)');
-    expect(head?.parentElement).toBe(tail?.parentElement);
-    expect(head?.nextElementSibling).toBe(tail);
+    const tabs = [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"]')];
+    expect(tabs.map((tab) => part(tab, 'sessionHead')?.textContent)).toEqual(['zsh', 'zsh (2)']);
   });
 
-  it('draws no tail on a name that has none', () => {
-    mount([session('zsh')]);
-    expect(part(document, 'sessionTail')).toBeNull();
-  });
-
-  it('keeps a long name apart from its generated suffix and its ordinal: the head is the part that is cut', () => {
+  it('keeps the generated suffix of a long name and its ordinal whole: the head is the part that is cut', () => {
     mount([session('build-runner-7d8c6f49b-f8q4m'), session('build-runner-7d8c6f49b-f8q4m')]);
     const [, twin] = [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"]')];
-    expect(part(twin, 'sessionHead')?.textContent).toBe('build-runner-7d8c6f49b');
-    expect(part(twin, 'sessionTail')?.textContent).toBe('-f8q4m (2)');
+    expect(part(twin, 'sessionHead')?.textContent).toBe('build-runner-7d8c6f49b-f8q4m (2)');
+    expect(kept(twin)).toBe('-f8q4m (2)');
   });
 
   it('draws the tile of the connection for its name, and the name of one that has none', () => {
@@ -151,8 +147,7 @@ describe('the name of a session tab: the head gives way, the tail stays whole', 
     expect(tabs.map((tab) => part(tab, 'sessionLabel')?.textContent)).toEqual(titles);
   });
 
-  it('never shrinks the tail, and gives way with an ellipsis in the head', () => {
-    expect(rule('.sessionTail')).toMatchObject({ flex: '0 0 auto' });
+  it('gives way with an ellipsis in the head', () => {
     expect(rule('.sessionHead')).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis' });
     expect(rule('.sessionHead').flex).toBe('0 1 auto');
   });
