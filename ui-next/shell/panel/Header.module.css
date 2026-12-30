@@ -2,6 +2,7 @@
    sits in ov.shell. */
 @layer ov.shell {
   .header {
+    container-type: inline-size;
     display: flex;
     flex: 0 0 34px;
     align-items: center;
@@ -99,9 +100,9 @@
     text-overflow: ellipsis;
   }
 
-  /* In a narrow window the word of a tool that is not in the first line of work goes: the glyph and the number stay, and the tip and the name say the word. */
-  @media (max-width: 1099px) {
-    .toolLabel[data-yields] {
+  /* Where the bar, or the header, has no room for the words of all its tools none is drawn: the glyph and the number stay, and the tip and the name say the word. In `em`, as the words grow with the text size. */
+  @container (max-width: 62em) {
+    .toolLabel {
       display: none;
     }
   }

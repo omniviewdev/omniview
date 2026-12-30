@@ -1,25 +1,8 @@
-/* The badge of a tool tab (ch16 S114; the mock's tool header, measured by probes/mock-problems-operations-measure.mjs). A count is plain text after the label, one 4 px gap away like every part of the tab (`Problems 2`), in a room of one width,
+/* The badge of a tool tab (ch16 S114; the mock's tool header, measured by probes/mock-problems-operations-measure.mjs). A count is plain text after the label, one 4 px gap away like every part of the tab (`Problems 2`),
    muted, or in the state role of its tone; a dot is 6 px, 5 px in from the tab's top and end edges (measured from the tab's border box, so 4 px from its padding box, where an absolute box is placed), in the state roles `--ov-error-fg` and `--ov-warning-fg` (S83: a mark that is not a glyph uses the state roles), never a number. Host composition, so every rule sits in ov.shell. */
 @layer ov.shell {
-  .room {
-    display: inline-grid;
-    flex: 0 0 auto;
-    justify-items: start;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .room > *,
-  .room::after {
-    grid-area: 1 / 1;
-  }
-
-  /* As wide as the widest count, whatever is counted: the tabs after this one stay where they are. */
-  .room::after {
-    content: '99+';
-    visibility: hidden;
-  }
-
   .count {
+    font-variant-numeric: tabular-nums;
     color: var(--ov-fg-muted);
   }
 

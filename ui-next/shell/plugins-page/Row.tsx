@@ -42,12 +42,11 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
         : waitsSentence(owner.plugin.name, state.needsOmniview, state.ownerLacks);
 
   return (
-    <div className={styles.frame} data-pl-row-frame="">
+    <div className={styles.frame} data-pl-row-frame="" data-ov-chosen={selected ? '' : undefined}>
       <button
         type="button"
         className={styles.row}
         aria-current={selected ? 'true' : undefined}
-        data-ov-chosen={selected ? '' : undefined}
         aria-busy={isBusy ? 'true' : undefined}
         data-pl-part="row"
         data-pl-id={id}

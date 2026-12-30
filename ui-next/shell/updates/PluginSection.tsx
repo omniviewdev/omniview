@@ -135,19 +135,21 @@ export default function PluginSection({
             Omniview downloads and checks each package before it replaces the installed one. A
             plugin may run code: update only plugins you trust.
           </Text>
-          <Button
-            icon="download"
-            variant={main ? 'primary' : 'secondary'}
-            busy={updating}
-            onClick={() => {
-              pressed.current = true;
-              void updates.updateAll();
-            }}
-          >
-            {updating
-              ? 'Updating plugins…'
-              : `Update ${together} ${together === 1 ? 'plugin' : 'plugins'}`}
-          </Button>
+          <div className={styles.links}>
+            <Button
+              icon="download"
+              variant={main ? 'primary' : 'secondary'}
+              busy={updating}
+              onClick={() => {
+                pressed.current = true;
+                void updates.updateAll();
+              }}
+            >
+              {updating
+                ? 'Updating plugins…'
+                : `Update ${together} ${together === 1 ? 'plugin' : 'plugins'}`}
+            </Button>
+          </div>
         </>
       )}
       <p ref={end} className={styles.line} role="status" tabIndex={-1}>

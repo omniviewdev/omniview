@@ -110,11 +110,9 @@ function Name({
   };
   const words =
     row.given === undefined ? (
-      <Text variant="title" tone={row.closed === true ? 'muted' : undefined}>
-        {row.name}
-      </Text>
+      <Text tone={row.closed === true ? 'muted' : undefined}>{row.name}</Text>
     ) : (
-      <CutName text={row.name} variant="title" tone={row.closed === true ? 'muted' : undefined} />
+      <CutName text={row.name} tone={row.closed === true ? 'muted' : undefined} />
     );
   return opensNow(row) ? (
     <button
@@ -570,7 +568,6 @@ export function HomeList({
           rowMenu: menu,
           rowMenuKey: menuKeyOf,
           rowMenuLabel: menuLabelOf,
-          rowMenuShown: 'near',
         }}
       />
     </div>

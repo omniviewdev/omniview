@@ -1960,10 +1960,12 @@ describe('the PageHeader stylesheet', () => {
     expect(rule(".meta[data-ov-line='plain']")['min-height']).toBe('var(--ov-lh-16)');
     expect(rule('.row[data-ov-tile] .meta')['grid-column']).toBe('2 / -1');
   });
-  it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
+  it('deals the room out evenly up to what each fact needs, so that the longest gives way first, and draws the dot between them, so a fact never loses its separator', () => {
     expect(rule('.facts')).toMatchObject({
-      display: 'flex',
-      flex: '0 1 auto',
+      display: 'grid',
+      'grid-auto-columns': 'minmax(auto, max-content)',
+      'grid-auto-flow': 'column',
+      'justify-content': 'start',
       'min-width': '0',
       overflow: 'clip',
     });
@@ -1972,11 +1974,10 @@ describe('the PageHeader stylesheet', () => {
     });
     expect(rule('.fact')).toMatchObject({
       display: 'inline-flex',
-      flex: 'none',
       gap: 'var(--ov-spacing-4)',
       'min-width': '0',
     });
-    expect(rule('.fact:last-child').flex).toBe('0 1 auto');
+    expect(rule('.fact[data-ov-link]')['min-width']).toBe('max-content');
     expect(rule('.fact + .fact::before')).toMatchObject({
       'margin-inline': 'var(--ov-spacing-8) var(--ov-spacing-4)',
       color: 'var(--ov-fg-faint)',
@@ -2514,39 +2515,5 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     link.blur();
     rerender(facts());
     expect(document.activeElement).toBe(document.body);
-  });
-
-  it('reads a cut fact as free, so that one update after another answers the same', () => {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
-      this: Element,
-    ) {
-      // A fact that may be cut is squeezed by its neighbours, under its least.
-      const width = this.hasAttribute('data-ov-long') ? 40 : 100;
-      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? width : 260);
-    });
-    const facts = () => [{ text: 'production-east' }, ...three];
-    const { rerender } = render(provided(facts()));
-    const fact = screen.getByText('production-east').closest('[data-ov-fact]')!;
-    expect(fact.hasAttribute('data-ov-long')).toBe(true);
-    rerender(provided(facts()));
-    expect(fact.hasAttribute('data-ov-long')).toBe(true);
-  });
-
-  it('lets only a fact longer than the least it can be cut to give way', () => {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
-      this: Element,
-    ) {
-      return new DOMRect(0, 0, this.textContent === 'eu' ? 14 : 200);
-    });
-    render(
-      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
-        {header({
-          facts: [{ text: 'eu' }, { text: 'production' }, { text: 'x', to: { page: 'x' } }],
-        })}
-      </LinkProvider>,
-    );
-    const long = (text: string) =>
-      screen.getByText(text).closest('[data-ov-fact]')?.hasAttribute('data-ov-long');
-    expect([long('eu'), long('production')]).toEqual([false, true]);
   });
 });

@@ -1,6 +1,7 @@
 /* The status bar (ch16 §F R10; S90): one 32 px row for the panel toggle, the active tab's path, host items, background activity and the notification bell. */
 @layer ov.shell {
   .statusBar {
+    container-type: inline-size;
     grid-column: 1 / -1;
     grid-row: 5;
     display: flex;
@@ -41,16 +42,18 @@
   }
 
   .path {
-    display: flex;
     flex: 1 1 0;
-    align-items: center;
     min-inline-size: 0;
     overflow: hidden;
+    container-type: inline-size;
   }
 
+  /* As the facts of a header: room is dealt out evenly, so a short crumb is whole and the longest gives way. */
   .crumbs {
-    display: flex;
-    flex: 1 1 0;
+    display: grid;
+    grid-auto-columns: minmax(0, max-content);
+    grid-auto-flow: column;
+    justify-content: start;
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
@@ -63,10 +66,16 @@
   /* A crumb and the chevron after it. Only the text gives way: it is clipped with an ellipsis, the chevron keeps its 12 px. */
   .crumb {
     display: flex;
-    flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
+  }
+
+  /* No room for all of them: what is on screen stays, and the way to it leaves whole. */
+  @container (max-width: 14em) {
+    .crumb:not(:last-child) {
+      display: none;
+    }
   }
 
   .text,

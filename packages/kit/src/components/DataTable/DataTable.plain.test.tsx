@@ -1,4 +1,4 @@
-// A table that asks for none of the parts of a grouped list (`nest.heading`, `boxes`, `keys`, `press`, `rowMenuShown`) draws what it drew before they were there: `DataTable.plain.txt` was written by the table without them.
+// A table that asks for none of the parts of a grouped list (`nest.heading`, `boxes`, `keys`, `press`) draws what it drew before they were there: `DataTable.plain.txt` was written by the table without them.
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { MenuHost } from '../Menu';

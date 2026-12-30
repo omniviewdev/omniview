@@ -298,6 +298,7 @@ function Found({
           ref={news}
           className={styles.news}
           data-held={held && !all ? '' : undefined}
+          data-reading={read === 'reading' && !all ? '' : undefined}
           style={{ '--_room': room === undefined ? undefined : `${room}px` }}
           aria-label="What’s new"
         >
@@ -319,6 +320,7 @@ function Found({
           ref={news}
           className={styles.news}
           data-held={held && !all ? '' : undefined}
+          data-reading={read === 'reading' && !all ? '' : undefined}
           style={{ '--_room': room === undefined ? undefined : `${room}px` }}
           aria-label="What’s new"
         >

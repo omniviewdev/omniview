@@ -20,7 +20,8 @@ import { IconButton } from '../IconButton';
 import { menuTrigger, useMenu } from '../Menu';
 import { EllipsisName } from '../MiddleEllipsis/MiddleEllipsis';
 import { StatusMark } from '../Status';
-import type { PageHeaderCrumb, PageHeaderState } from './PageHeader';
+import { Facts } from './Facts';
+import type { PageHeaderCrumb, PageHeaderFact, PageHeaderState } from './PageHeader';
 import styles from './line.module.css';
 
 type SeatName = 'start' | 'facts' | 'end' | 'lead';
@@ -317,7 +318,7 @@ export type HeaderLineProps = {
   readonly note: string | undefined;
   readonly path: readonly PageHeaderCrumb[] | undefined;
   readonly state: PageHeaderState | undefined;
-  readonly facts: ReactNode;
+  readonly facts: readonly PageHeaderFact[];
   /** The commands, and what stands with them. */
   readonly end: ReactNode;
   /** The outcome of an operation that the person must see. */
@@ -333,7 +334,7 @@ export function HeaderLine({
   note,
   path,
   state,
-  facts,
+  facts: said,
   end: commands,
   outcome,
 }: HeaderLineProps) {
@@ -364,7 +365,10 @@ export function HeaderLine({
         <StatusMark role={state.role} />
       </span>
     );
-  const inLine = named && room >= FACTS_ROOM;
+  // Facts are never cut to nothing: with less room than they ask for all of them are under the line.
+  const [ask, setAsk] = useState(FACTS_ROOM);
+  const facts = said.length === 0 ? null : <Facts facts={said} onAsk={setAsk} />;
+  const inLine = named && room >= Math.max(FACTS_ROOM, ask);
   // A place that is empty is none and takes no room: one whose facts are under the line says that it is still measured.
   const waits = facts === null ? null : <span hidden />;
   const words = [subtitle, note].filter((text) => text !== undefined && text.trim() !== '');

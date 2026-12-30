@@ -1209,7 +1209,6 @@ export const GroupedList = () => {
               ? `Actions for ${row.name}`
               : `Actions for ${row.name} in ${folder.name}`
           }
-          rowMenuShown="near"
         />
         <span data-example-wide="">
           {last}. {selected.size} selected.

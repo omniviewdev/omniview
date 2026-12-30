@@ -189,10 +189,13 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The facts keep their size; only the last one gives way (its text ends in an ellipsis, a Copy button beside it stays whole). A separator belongs to
+  /* Room is dealt out evenly up to what each fact needs: a short one is whole, and the longest gives way first (its text ends in an ellipsis, a Copy button beside it stays whole). A separator belongs to
      the fact it leads, so it is never left behind. */
   .facts {
-    display: flex;
+    display: grid;
+    grid-auto-columns: minmax(auto, max-content);
+    grid-auto-flow: column;
+    justify-content: start;
     flex: 0 1 auto;
     align-items: center;
     min-width: 0;
@@ -218,29 +221,13 @@
 
   .fact {
     display: inline-flex;
-    flex: none;
     align-items: center;
     gap: var(--ov-spacing-4);
     min-width: 0;
   }
 
-  .fact:last-child {
-    flex: 0 1 auto;
-  }
-
-  .facts[data-ov-linked] > .fact:not([data-ov-link]) {
-    flex: none;
-  }
-
-  /* One longer than the least gives way, down to it (measured and set: `Facts.tsx`). */
-  .facts[data-ov-linked] > .fact[data-ov-long]:not([data-ov-link]) {
-    flex: 0 1 auto;
-  }
-
   /* Where even their least would push the `+n` button out of the line, the plain facts give way past it, each clipped to what it keeps. */
   .facts[data-ov-linked][data-ov-tight] > .fact:not([data-ov-link]) {
-    flex: 0 1 auto;
-    min-width: 0;
     overflow: clip;
   }
 
@@ -249,9 +236,8 @@
     display: none;
   }
 
-  .fact[data-ov-link],
-  .fact[data-ov-link]:last-child {
-    flex: none;
+  .fact[data-ov-link] {
+    min-width: max-content;
   }
 
   /* Folded into the `+n` menu: out of the flow and out of sight, as wide as it is, so that it can be measured. */
@@ -262,7 +248,6 @@
   }
 
   .more {
-    flex: none;
     margin: 0;
     margin-inline-start: var(--ov-spacing-8);
     padding: 0 var(--ov-spacing-4);

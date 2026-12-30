@@ -2,7 +2,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from 'react';
 import type { DataTableHandle } from './types';
 import type { RowKeys } from './useNestView';
-import { bringIntoView, controlsOf, rowAt } from './useRowArrows';
+import { bringIntoView, rowAt } from './useRowArrows';
 
 /** Whether the box of `element` is inside the view of everything that clips it, to the pixel. */
 function isInView(element: Element, region: Element): boolean {
@@ -43,7 +43,7 @@ export function useReveal(
     const row = rowAt(regionRef.current!, index);
     if (row !== null) {
       wanted.current = undefined;
-      controlsOf(row)[0]?.focus({ preventScroll: true });
+      row.focus({ preventScroll: true });
     }
   };
 

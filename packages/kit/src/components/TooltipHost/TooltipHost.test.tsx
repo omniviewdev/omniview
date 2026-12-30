@@ -122,7 +122,8 @@ const key = (name: string, init: KeyboardEventInit = {}) => {
   return event;
 };
 
-const focus = async (element: HTMLElement | undefined) => {
+const focus = async (element: HTMLElement | undefined, key = 'Tab') => {
+  fireEvent.keyDown(document.body, { key });
   act(() => {
     defined(element).focus();
   });
@@ -434,6 +435,39 @@ describe('TooltipHost', () => {
       expect(isOpen()).toBe(false);
     });
 
+    it('does not open for focus that is handed back, as a palette does when Escape closes it', async () => {
+      render(
+        <>
+          <TooltipHost />
+          <button type="button" {...tip('Search')}>
+            S
+          </button>
+        </>,
+      );
+      await focus(document.querySelector('button')!, 'Escape');
+      expect(shown.has(host())).toBe(false);
+    });
+
+    it('does not open for a cut name in the trigger of a card, which has the whole of it', async () => {
+      render(
+        <>
+          <TooltipHost />
+          <button type="button" data-ov-card="session">
+            <span data-ov-clip="">a long name</span>
+          </button>
+        </>,
+      );
+      const name = document.querySelector<HTMLElement>('[data-ov-clip]')!;
+      Object.defineProperty(name, 'scrollWidth', { value: 200 });
+      Object.defineProperty(name, 'clientWidth', { value: 50 });
+      Object.defineProperty(name, 'offsetWidth', { value: 50 });
+      fireEvent.pointerOver(name, { pointerType: 'mouse' });
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(shown.has(host())).toBe(false);
+    });
+
     it('does not open for focus that is not :focus-visible (a click gave it)', async () => {
       mount(
         <button type="button" {...tip('Refresh list')}>
@@ -497,8 +531,8 @@ describe('TooltipHost', () => {
         </button>,
       );
       const behind = vi.fn((event: Event) => ({ prevented: event.defaultPrevented }));
-      document.addEventListener('keydown', behind);
       await focus(document.querySelector('button')!);
+      document.addEventListener('keydown', behind);
       expect(isOpen()).toBe(true);
       const event = key('Escape');
       expect(isOpen()).toBe(false);

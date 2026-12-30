@@ -57,9 +57,13 @@
     margin-block-start: var(--ov-spacing-12);
   }
 
-  /* It scrolls in the room that was kept for it. */
+  /* Room for notes on their way, and no more than that once they are there: they scroll in it. */
+  .news[data-reading] {
+    min-block-size: var(--_room, min(320px, 40dvh));
+  }
+
   .news[data-held] {
-    block-size: var(--_room, min(320px, 40dvh));
+    max-block-size: var(--_room, min(320px, 40dvh));
     overflow: hidden auto;
     scrollbar-width: thin;
   }

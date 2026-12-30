@@ -1,3 +1,4 @@
+import { CARD_ATTRIBUTE } from '../HoverCard/card';
 import { place, type Side } from './placement';
 import {
   CLIP_ATTRIBUTE,
@@ -17,7 +18,7 @@ import { keyCaps, keyJoiner, keyboardPlatform } from '../../shared/keys';
  * with `data-ov-tip`, or a clipping element (`data-ov-clip`) while its text is cut. This is the mock's disclosure layer for the tooltip
  * (core.js, `disclosure`), kept in what it does and rewritten as plain functions over one small state:
  *
- *   open     500 ms after the pointer reaches a trigger (`data-ov-tip-delay="0"`: at once); at once on keyboard `:focus-visible`
+ *   open     500 ms after the pointer reaches a trigger (`data-ov-tip-delay="0"`: at once); at once on keyboard `:focus-visible` that Tab or an arrow moved
  *   persist  while the trigger is focused, or the trigger or the tooltip is hovered; the stylesheet bridges the gap between them
  *   close    Escape, a press or click of the trigger, a scroll that MOVES the trigger (see below), a resize, the window losing focus,
  *            the trigger leaving the page or changing what it says, or opening a popup of its own
@@ -491,6 +492,14 @@ export function attachTooltips(host: HTMLElement): () => void {
   /** The trigger a target stands in. Under a covering row, a part that only clips is not one of its own: the row says it with the rest, wherever the pointer rests on it. */
   const triggerOf = (target: Element): Element | null => {
     const near = target.closest(TRIGGER);
+    // The card of a trigger has its whole name: a cut one in it needs no tip beside the card.
+    if (
+      near?.hasAttribute(TIP_ATTRIBUTE) === false &&
+      near.closest(`[${CARD_ATTRIBUTE}]`) !== null
+    ) {
+      return null;
+    }
+
     const cover =
       near === null ||
       near.hasAttribute(TIP_ATTRIBUTE) ||
@@ -552,9 +561,11 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
   };
 
+  // Focus says a tip only where the person moved it. What a palette or a dialog hands back as it closes was not asked for.
+  let moving = false;
   const onFocusIn = (event: FocusEvent) => {
     const target = elementOf(event);
-    if (target === null || !matches(target, ':focus-visible')) {
+    if (!moving || target === null || !matches(target, ':focus-visible')) {
       return;
     }
 
@@ -614,6 +625,7 @@ export function attachTooltips(host: HTMLElement): () => void {
    * the same press. Safari reports the Escape that ends an input-method composition as keyCode 229 with isComposing already false.
    */
   const onKeyDown = (event: KeyboardEvent) => {
+    moving = event.key === 'Tab' || event.key.startsWith('Arrow');
     if (
       event.key !== 'Escape' ||
       event.defaultPrevented ||

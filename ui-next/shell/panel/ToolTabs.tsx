@@ -4,7 +4,7 @@ import { useTablist } from '../tablist';
 import { askShownBodyFocus } from './bodyFocus';
 import { hidePanel, showPanel } from './focus';
 import { usePanel } from './context';
-import { useActiveTool, useToolBadge, useToolCounts, useToolIds, useToolItem } from './hooks';
+import { useActiveTool, useToolBadge, useToolIds, useToolItem } from './hooks';
 import styles from './Header.module.css';
 import { NOT_ALL_READ, type ToolBadge } from './badge';
 import { isQuiet, tabName, ToolBadgeMark } from './ToolBadge';
@@ -13,43 +13,31 @@ import { toolTabId } from './words';
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
 const FALLBACK_GLYPH = 'box';
 
-/** The tools whose word stays in a narrow window. Of the others the glyph and the number stay. */
-const WORDS_STAY: ReadonlySet<string> = new Set(['terminal', 'logs', 'problems']);
-
 /** A plugin's tool comes when its plugin does, which may be late: in the status bar it is its glyph, for which there is room, so that nothing after it moves. */
 const isOfPlugin = (id: ToolId): boolean => id.includes(':');
 
-const tipOf = (id: ToolId, item: ToolItem, badge: ToolBadge | undefined): string | undefined => {
-  const quiet = badge !== undefined && isQuiet(badge) ? NOT_ALL_READ : undefined;
-  return WORDS_STAY.has(id) ? quiet : [item.label, quiet].filter(Boolean).join('\n');
-};
+const tipOf = (item: ToolItem, badge: ToolBadge | undefined): string =>
+  badge !== undefined && isQuiet(badge) ? `${item.label}\n${NOT_ALL_READ}` : item.label;
 
 function ToolFace({
-  id,
   item,
   badge,
   bare = false,
 }: {
-  readonly id: ToolId;
   readonly item: ToolItem;
   readonly badge: ToolBadge | undefined;
   /** The glyph stands for the word, which the tip and the name say. */
   readonly bare?: boolean;
 }) {
-  const counts = useToolCounts(id);
   return (
     <>
       <Icon name={isIconName(item.icon) ? item.icon : FALLBACK_GLYPH} />
       {bare ? null : (
-        <span
-          className={styles.toolLabel}
-          data-yields={WORDS_STAY.has(id) ? undefined : ''}
-          dir="auto"
-        >
+        <span className={styles.toolLabel} dir="auto">
           <Text>{item.label}</Text>
         </span>
       )}
-      <ToolBadgeMark badge={badge} counts={counts} />
+      <ToolBadgeMark badge={badge} />
     </>
   );
 }
@@ -84,7 +72,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       id={toolTabId(prefix, id)}
       className={styles.toolTab}
       aria-label={tabName(item.label, badge)}
-      {...tip(tipOf(id, item, badge))}
+      {...tip(tipOf(item, badge))}
       aria-selected={selected}
       aria-controls={controls}
       tabIndex={stop ? 0 : -1}
@@ -106,7 +94,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
         askShownBodyFocus(store);
       }}
     >
-      <ToolFace id={id} item={item} badge={badge} />
+      <ToolFace item={item} badge={badge} />
     </button>
   );
 }
@@ -173,12 +161,12 @@ function ToolWord({
       aria-keyshortcuts={active ? chord : undefined}
       data-tool-id={id}
       data-shell-part={active ? 'panelToggle' : undefined}
-      {...tip(tipOf(id, item, badge))}
+      {...tip(tipOf(item, badge))}
       onClick={() => {
         showPanel(store, { tool: id });
       }}
     >
-      <ToolFace id={id} item={item} badge={badge} bare={isOfPlugin(id)} />
+      <ToolFace item={item} badge={badge} bare={isOfPlugin(id)} />
     </button>
   );
 }

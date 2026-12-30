@@ -718,7 +718,7 @@ export function PageHeader({
         note={plainNote}
         path={path}
         state={state}
-        facts={shownFacts.length === 0 ? null : <Facts facts={shownFacts} />}
+        facts={shownFacts}
         outcome={failed ? <PageOperationView operation={operation} /> : null}
         end={
           some ? (

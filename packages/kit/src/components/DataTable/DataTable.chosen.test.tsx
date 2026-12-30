@@ -79,7 +79,7 @@ describe('a chosen cell', () => {
     );
     expect(current()).toEqual(['TD true worker staging']);
     expect(
-      document.querySelector('[aria-current]')!.closest('tr')!.getAttribute('aria-selected'),
-    ).toBe('true');
+      document.querySelector('[aria-current]')!.closest('tr')!.getAttribute('data-ov-chosen'),
+    ).toBe('');
   });
 });

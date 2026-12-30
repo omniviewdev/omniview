@@ -36,7 +36,6 @@ function forestOf(
   pages: readonly PageView[],
   modified: ReadonlySet<string>,
   byTitle: boolean,
-  strong: boolean,
 ): readonly NavNode[] {
   const ids = new Set(pages.map((page) => page.id));
   const kids = new Map<string, PageView[]>();
@@ -67,7 +66,6 @@ function forestOf(
     return {
       id: page.id,
       label: page.title,
-      ...(strong && depth === 0 ? { emphasis: 'strong' as const } : {}),
       ...(modified.has(page.id) ? { modified: true } : {}),
       ...(children !== undefined && children.length > 0 ? { children } : {}),
     };
@@ -303,7 +301,6 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
         pages.filter((page) => page.branch === 'core'),
         modified,
         false,
-        true,
       ),
     [pages, modified],
   );
@@ -312,7 +309,6 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
       forestOf(
         pages.filter((page) => page.branch === 'plugins'),
         modified,
-        true,
         true,
       ),
     [pages, modified],

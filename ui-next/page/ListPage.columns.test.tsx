@@ -343,7 +343,8 @@ describe('ListPage: sizing a column moves no column', () => {
             { id: 'name' },
             { id: 'note', width: 88 },
             { id: 'count', hidden: true },
-            { id: 'state', width: 128 },
+            // The last column has what the name leaves, and is sized from there.
+            { id: 'state', width: 405 },
           ],
         },
         [OTHER]: { columns: [{ id: 'x' }] },

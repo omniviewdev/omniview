@@ -1161,7 +1161,7 @@ describe('a table whose identity is its only text column', () => {
     press(handle, 600);
     moveTo(handle, 300);
     const during = shown(table.container);
-    expect(during).toEqual([(start[0] ?? 0) - 300, 72, 80 + 300, 40]);
+    expect(during).toEqual([(start[0] ?? 0) - 300, 72, (start[2] ?? 0) + 300, 40]);
     expect(sum(during)).toBe(1117);
     expect(tableOf(table.container).hasAttribute('data-ov-drag-overflow')).toBe(false);
     release(handle, 300);

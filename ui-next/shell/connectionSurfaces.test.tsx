@@ -187,7 +187,9 @@ function untiled(root: HTMLElement): string[] {
   }
 
   // What is a tile alone, in a narrow column, says the name to assistive technology.
-  for (const control of root.querySelectorAll(`[aria-label="${NAME}"]:not([role="region"])`)) {
+  for (const control of root.querySelectorAll(
+    `[aria-label="${NAME}"]:not([role="region"], [role="grid"], [role="treegrid"])`,
+  )) {
     if (!control.textContent.includes(NAME)) {
       said += 1;
       if (control.querySelector(TILE) === null) {

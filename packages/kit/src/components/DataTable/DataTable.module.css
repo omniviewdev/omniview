@@ -623,6 +623,11 @@
     padding-block: 0;
   }
 
+  /* The box of a row that is chosen and not ticked is a line on the row's fill. */
+  .row[data-ov-chosen] .check:not(:checked, :indeterminate)::before {
+    background-color: transparent;
+  }
+
   .nest {
     display: flex;
     align-items: center;
@@ -648,6 +653,10 @@
     );
   }
 
+  .row[data-ov-chosen] .indent {
+    background-image: none;
+  }
+
   .disclosure {
     display: grid;
     flex: none;
@@ -670,7 +679,7 @@
 
   /* A heading (`nest.heading`): one cell over all columns, whose content stays in view while the columns scroll sideways. Its box stands in the selection column, its chevron where the rows of its level have theirs
      (the first column, when that is the identity), and its last button over theirs. */
-  .cell[data-ov-kind='heading'] {
+  .row > .cell[data-ov-kind='heading']:first-child {
     padding: 0;
   }
 
@@ -678,15 +687,17 @@
     display: flex;
     box-sizing: border-box;
     align-items: center;
-    width: var(--_heading-width, 100%);
+    width: calc(var(--_heading-width, 100%) - var(--_heading-inset, 0px));
     height: var(--_row-height);
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge inset of the first and last cell (design 13) */
-    padding-inline: 12px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- what the border of its cell leaves of the 12 px edge inset */
+    padding-inline: 6px;
   }
 
   .table:not([data-ov-fits]) .across {
+    --_heading-inset: calc(2 * var(--ov-spacing-6));
+
     position: sticky;
-    inset-inline-start: 0;
+    inset-inline-start: var(--ov-spacing-6);
   }
 
   .across > .commands {
@@ -851,6 +862,16 @@
     }
   }
 
+  /* A row that is only chosen has no box, until the pointer is where the box is or a row is ticked: an empty one says that the row is not chosen. */
+  @media (hover: hover) {
+    .region:not([data-ov-ticked])
+      .row[data-ov-chosen='']
+      > [data-ov-kind='select']:not(:hover)
+      > .check:not(:focus-visible)::before {
+      visibility: hidden;
+    }
+  }
+
   /* The box of the header comes with the first box of a row: the pointer or the keyboard is in the table. */
   .region[data-ov-boxes='near']:is(:hover, :focus-within) .head .check::before,
   .region[data-ov-boxes='near'] .row:is(:hover, :focus-within) .check::before,
@@ -871,9 +892,30 @@
     color: var(--ov-fg);
   }
 
+  /* Among rows that are ticked the one with the keyboard is told apart by a line inside its fill, a pixel from its edge: on the edge it would run into the ground beside it. */
+  .region[data-ov-ticked] .row[data-ov-chosen]:focus-visible > .cell {
+    --_side: 0px;
+
+    box-shadow:
+      inset 0 1px var(--ov-chosen-fill),
+      inset 0 -1px var(--ov-chosen-fill),
+      inset var(--_side) 0 var(--ov-chosen-fill),
+      inset 0 2px var(--ov-fg),
+      inset 0 -2px var(--ov-fg),
+      inset calc(2 * var(--_side)) 0 var(--ov-fg);
+  }
+
+  .region[data-ov-ticked] .row[data-ov-chosen]:focus-visible > .cell:first-child {
+    --_side: 1px;
+  }
+
+  .region[data-ov-ticked] .row[data-ov-chosen]:focus-visible > .cell:last-child {
+    --_side: -1px;
+  }
+
   /* stylelint-disable ov/single-corner -- a `tr` has no corner of its own: its end cells make it */
   /* The fill of a row stands 6 px off both edges of the table, with the corners of a row: the two end cells keep those 6 px as a border that nothing paints. */
-  .row > .cell:not([data-ov-kind='heading']):first-child {
+  .row > .cell:first-child {
     border-inline-start: var(--ov-spacing-6) solid transparent;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the corner of the padding box is that of a row: the border's width is added on its side */
     border-start-start-radius: calc(var(--ov-radius-row) + var(--ov-spacing-6)) var(--ov-radius-row);
@@ -889,7 +931,7 @@
     padding-inline-start: 0;
   }
 
-  .row > .cell:not([data-ov-kind='heading']):last-child {
+  .row > .cell:last-child {
     border-inline-end: var(--ov-spacing-6) solid transparent;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- as above */
     border-start-end-radius: calc(var(--ov-radius-row) + var(--ov-spacing-6)) var(--ov-radius-row);
@@ -902,13 +944,13 @@
 
   /* Chosen rows that touch are one shape, round at its outer corners alone. */
   .row:is([data-ov-touches='before'], [data-ov-touches='both'])
-    > .cell:is(:first-child, :last-child):not([data-ov-kind='heading']) {
+    > .cell:is(:first-child, :last-child) {
     border-start-start-radius: 0;
     border-start-end-radius: 0;
   }
 
   .row:is([data-ov-touches='after'], [data-ov-touches='both'])
-    > .cell:is(:first-child, :last-child):not([data-ov-kind='heading']) {
+    > .cell:is(:first-child, :last-child) {
     border-end-start-radius: 0;
     border-end-end-radius: 0;
   }

@@ -47,9 +47,9 @@ const narrow = [
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
 describe('the identity column takes the remainder', () => {
-  it('1440 wide: 678, as the mock fits it', () => {
+  it('1440 wide: 640 and no more, and the last column has the rest', () => {
     const plan = planFit(narrow, 1117);
-    expect(plan.widths).toEqual([46, 678, 59, 157, 72, 59, 46]);
+    expect(plan.widths).toEqual([46, 640, 59, 157, 72, 59, 84]);
     expect(plan.scroll).toBe(false);
     expect(plan.total).toBe(1117);
   });
@@ -76,8 +76,8 @@ describe('the identity column takes the remainder', () => {
     expect(planFit(wide, 1117).widths).toEqual([46, 282, 59, 157, 72, 198, 198, 59, 46]);
   });
 
-  it('fixed columns never move, whatever the width', () => {
-    for (const available of [400, 620, 707, 900, 1117, 1600, 2400]) {
+  it('fixed columns never move while the identity takes the room', () => {
+    for (const available of [400, 620, 707, 900, 1079]) {
       const widths = planFit(narrow, available).widths;
       expect([widths[0], widths[2], widths[3], widths[4], widths[5], widths[6]]).toEqual([
         46, 59, 157, 72, 59, 46,
@@ -123,10 +123,14 @@ describe('floors', () => {
 describe('deficit and extra width', () => {
   it('extra width goes to the flexible columns in proportion to their natural widths', () => {
     const columns = [fixed('select', 46, true), text('node', 100), identity(300), fixed('age', 59)];
-    // natural 46 + 100 + 300 + 59 = 505; 1095 px extra: a quarter to the node column, three quarters to the identity.
-    const plan = planFit(columns, 1600);
-    expect(plan.widths).toEqual([46, 374, 1121, 59]);
-    expect(plan.total).toBe(1600);
+    // natural 46 + 100 + 300 + 59 = 505; 395 px extra: a quarter to the node column, three quarters to the identity.
+    const plan = planFit(columns, 900);
+    expect(plan.widths).toEqual([46, 199, 596, 59]);
+    expect(plan.total).toBe(900);
+    // The identity stops at its most, and the other text column has the rest.
+    expect(planFit(columns, 1600).widths).toEqual([46, 855, 640, 59]);
+    // One whose names need more has what it needs.
+    expect(planFit([identity(800), fixed('age', 59)], 1000).widths).toEqual([800, 200]);
   });
 
   it('a deficit comes from the text columns first, then from the identity column', () => {
@@ -299,7 +303,7 @@ describe('a width the person gave', () => {
     );
     expect(plan.pinned).toEqual([true, true, false, false]);
     expect(plan.widths[2]).toBe(150);
-    expect(plan.widths[1]).toBe(1000 - 46 - 150 - 59);
+    expect(plan.widths[1]).toBe(640);
   });
 });
 

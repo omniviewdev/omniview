@@ -332,13 +332,13 @@ export type DataTableProps<TRow> = {
    */
   readonly rowMenuKey?: ((row: TRow, parent: TRow | undefined) => string) | undefined;
   /**
-   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). Every row draws it, it is a Tab stop, and its column
+   * With `rowMenu`: each row ends in a button that opens the row's menu, named by what this says of the row ("Actions for web-1"). It is a Tab stop of every row, and its column
    * stays at the end edge while the table scrolls sideways. `parent` is that of `rowMenuKey`.
    */
   readonly rowMenuLabel?: ((row: TRow, parent: TRow | undefined) => string) | undefined;
   /**
-   * With `rowMenuLabel`: when a row draws its button and its `rowButtons`. `always` (default), or `near`: under the pointer, with the focus in its row, while the row is selected and while its menu is open; always on a heading
-   * and on a screen without a pointer. The place is kept, and the buttons are always there for the keyboard and assistive technology.
+   * With `rowMenuLabel`: when a row draws its button and its `rowButtons`. `near` (default): under the pointer, with the focus in its row, while the row is chosen and while its menu is open; always on a heading
+   * and on a screen without a pointer. The place is kept, and the buttons are always there for the keyboard and assistive technology. `always`: in every row.
    */
   readonly rowMenuShown?: 'always' | 'near' | undefined;
   /** With `rowMenuLabel`: buttons before the menu's, in the same column, which takes its width from how many there are and never from a row. */

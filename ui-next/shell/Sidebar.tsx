@@ -263,9 +263,7 @@ function SidebarRegion({
       data-collapsed={collapsed ? '' : undefined}
       aria-label={sidebar?.label ?? 'Loading navigation'}
       aria-busy={sidebar === undefined ? 'true' : undefined}
-      style={{
-        '--_size': layout?.width == null ? undefined : `${String(layout.width)}px`,
-      }}
+      style={{ '--_size': layout?.width == null ? undefined : `${String(layout.width)}px` }}
       onFocus={
         onFocusWithin === undefined
           ? undefined

@@ -113,7 +113,7 @@ describe('the pages', () => {
     expect(screen.queryByText(/Only backgrounds change|Active (here|in this window)/i)).toBeNull();
   });
 
-  it('has no Core node: core pages are top-level and semibold, and Plugins is a caption, not a row', async () => {
+  it('has no Core node: core pages are top-level, and Plugins is a caption, not a row', async () => {
     await mount();
     expect(screen.queryByRole('treeitem', { name: 'Core' })).toBeNull();
     expect(screen.queryByRole('treeitem', { name: 'Plugins' })).toBeNull();
@@ -126,9 +126,6 @@ describe('the pages', () => {
       '1',
       '1',
     ]);
-    expect(pageItems().map((item) => item.getAttribute('data-ov-emphasis'))).toEqual(
-      Array<string>(6).fill('strong'),
-    );
   });
 
   it('accepts a search without a click when the sheet is ready', async () => {

@@ -2,10 +2,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
-import type { DataTableColumn, DataTableProps } from './types';
+import type { DataTableColumn, DataTableHandle, DataTableProps } from './types';
 
 afterEach(cleanup);
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -113,9 +113,9 @@ const show = (props: Parameters<typeof Items>[0] = {}) => {
 
 const region = () => screen.getByRole('region', { name: 'Items' });
 const state = (index: number) => screen.getByText(`state of item-${String(index)}`);
-/** The chosen row, and those that are ticked behind it. */
+/** The chosen row, as it is said. */
 const chosen = () =>
-  Array.from(document.querySelectorAll('tr[data-ov-chosen=""] a'), (name) => name.textContent);
+  Array.from(document.querySelectorAll('tr[aria-selected="true"] a'), (name) => name.textContent);
 const ticked = () =>
   screen
     .getAllByRole<HTMLInputElement>('checkbox')
@@ -318,10 +318,27 @@ it('follows the row that is shown beside the table, and says each to assistive t
   await userEvent.click(state(3));
   expect(chosen()).toEqual(['item-3']);
   expect(state(1).closest('tr')?.getAttribute('data-ov-chosen')).toBe('quiet');
+  const grid = screen.getByRole('grid', { name: 'Items' });
+  const said = () => grid.querySelectorAll('tr[aria-selected="true"]');
+  expect(said()).toHaveLength(1);
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select item-0' }));
+  // A tick is the box's to say, and its row has the fill of the chosen one.
+  expect(said()).toHaveLength(1);
+  expect(state(0).closest('tr')?.getAttribute('data-ov-chosen')).toBe('');
   view.rerender(<Items current="item-0" ticks />);
   expect(chosen()).toEqual(['item-0']);
   const { violations } = await axe.run(view.container, {
     rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
   });
   expect(violations.map(({ id }) => id)).toEqual([]);
+});
+
+it('is the row that is brought into view with the focus, which stays off the controls in it', () => {
+  const handle = createRef<DataTableHandle>();
+  show({ handle });
+  act(() => {
+    handle.current!.reveal('item-2', { focus: true });
+  });
+  expect(document.activeElement).toBe(state(2).closest('tr'));
+  expect(chosen()).toEqual(['item-2']);
 });

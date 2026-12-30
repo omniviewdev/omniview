@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { RailItem } from './RailItem';
 import * as examples from './RailItem.examples';
 
@@ -82,31 +82,10 @@ describe('RailItem paint', () => {
     expect(root['block-size']).toBe('var(--ov-height-40)');
     expect(root['place-items']).toBe('center');
   });
-  it('paints the item whose place is shown in the accent, with no condition on the focus', () => {
-    const open = cssRules(css).filter((entry) => entry.selector.includes("[aria-current='true']"));
-    expect(open.length).toBeGreaterThan(0);
-    for (const entry of open) {
-      expect(
-        entry.selector,
-        'the open place is the same whether the rail has the focus or not',
-      ).not.toMatch(/:focus(?!-visible)|focus-within/);
-    }
-
-    expect(rule(".root[aria-current='true']")['background-color']).toBe('transparent');
-    expect(rule(".root[aria-current='true']::before")).toMatchObject({
-      'background-color': 'var(--ov-accent)',
-      'inset-inline-start': '0',
-      'inset-block': '0',
-      width: '2px',
-    });
-  });
-
-  it('keeps the open place transparent under the pointer', () => {
-    const rules = cssRules(css);
-    const hover = rules.findIndex((entry) => entry.selector === '.root:hover');
-    const open = rules.findIndex((entry) => entry.selector === ".root[aria-current='true']");
-    expect(rule('.root:hover')['background-color']).toBe('var(--ov-hover)');
-    expect(open, 'the open place comes after the hover, so that it wins').toBeGreaterThan(hover);
+  it('fills the item whose place is shown as a chosen row is, whatever has the focus', () => {
+    render(<RailItem icon="box" label="Boxes" current />);
+    expect(screen.getByRole('button').getAttribute('data-ov-chosen')).toBe('quiet');
+    expect(rule('.root[data-ov-chosen]')['background-color']).toBe('var(--ov-chosen-fill)');
   });
 
   it('draws the ring inside the cell so the rail never cuts it off', () => {
