@@ -7,6 +7,8 @@ import { createNoticesAnnouncer, type NoticesBindings } from './notices/host';
 import { staticPanel } from './panel/testing';
 import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
+import { StatusBar } from './StatusBar';
+import { TabsProvider } from './tabs/context';
 import userEvent from '@testing-library/user-event';
 import { StaticShell, staticTabs } from './testing';
 
@@ -55,6 +57,45 @@ const partsOf = (bar: HTMLElement): readonly string[] =>
   [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the status bar', () => {
+  it('keeps what tells a long name of the path from another place, and leaves one alone whole to its end', () => {
+    const west = 'harbor-production-payments-west-primary';
+    const east = 'harbor-production-payments-east-primary';
+    const ends = (...names: string[]) => {
+      const units = names.map((name) => ({
+        id: name,
+        places: [{ id: name, name, app: 'Acme', kept: false }],
+      }));
+      const said = { units, chosen: undefined };
+      const { container, unmount } = render(
+        <TabsProvider
+          store={staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', west, 'Widgets'] }])}
+        >
+          <StatusBar
+            platform="mac"
+            places={{
+              getSnapshot: () => said,
+              subscribe: () => () => undefined,
+              of: () => 'home',
+              here: () => 'home',
+              choose: () => undefined,
+              home: () => undefined,
+              switcher: () => [],
+              itemsOf: () => [],
+            }}
+          />
+        </TabsProvider>,
+      );
+      expect(container.querySelector('nav')).toHaveTextContent(west);
+      const kept = [...container.querySelectorAll('nav li:nth-child(2) [data-ov-text]')].map(
+        (part) => part.getAttribute('data-ov-text'),
+      );
+      unmount();
+      return kept;
+    };
+    expect(ends(west, east)).toContain('west-primary');
+    expect(ends(west)).not.toContain('west-primary');
+  });
+
   it('draws the panel toggle, the place of the session, the path, the items the host seats and the bell, in that order', () => {
     const bar = mount();
 

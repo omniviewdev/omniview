@@ -5,6 +5,8 @@ import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { openExternal } from '../../../shell/openExternal';
 import { organizationHost } from '../organization/api';
+import { togetherHost } from '../together/api';
+import type { TogetherApi } from '../together/list';
 import type { OrganizationApi } from '../../../shell/organization/contracts';
 import type { ConnectionLooksApi } from '../../../shell/connections/contracts';
 import { productionLooks } from './looksApi';
@@ -94,6 +96,8 @@ export type ConnectionsApi = SignInSource & {
   /** What the host says of the connections as a person organized them. Absent: it says nothing. */
   readonly organization?: OrganizationApi | undefined;
   readonly seenMoves?: SeenMoves | undefined;
+  /** Opens one list over several connections. Absent: the window offers none. */
+  readonly together?: TogetherApi | undefined;
   /**
    * Signs a connection in through its plugin's issuer that signs in its connections (`CredentialService.SignInConnection`): the host opens the sign-in page in the browser and tells every window the code (`signIn.ts`). Resolves when the host tells
    * that the sign-in is over (`signInThrough`), and never rejects. Absent: the host offers no sign-in.
@@ -163,6 +167,7 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionApi: ConnectionsApi = {
   organization: organizationHost,
+  together: togetherHost,
   states: async () => ResourceClient.GetAllConnectionStates(),
   reading: async () => ResourceClient.ReadingConnections(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),

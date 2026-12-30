@@ -762,6 +762,14 @@ export type CollectionFooterProps = {
     readonly hiddenColumns?: {
         readonly names: readonly string[];
     } | undefined;
+    readonly coverage?: {
+        readonly text: string;
+        readonly mark?: StatusRole | undefined;
+        readonly action?: CollectionFooterStatusAction | {
+            readonly label: string;
+            readonly menu: string;
+        } | undefined;
+    } | undefined;
     readonly status?: {
         readonly text: string;
         readonly busy?: boolean | undefined;
@@ -1055,6 +1063,7 @@ export type DataTableProps<TRow> = {
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
     readonly isSection?: ((row: TRow) => boolean) | undefined;
     readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
+    readonly keepTop?: number | undefined;
     readonly handle?: Ref<DataTableHandle> | undefined;
 } & DataAttributes;
 

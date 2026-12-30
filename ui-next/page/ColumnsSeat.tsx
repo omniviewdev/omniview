@@ -34,6 +34,14 @@ export type ColumnsSeatState = {
   readonly available: () => readonly ColumnChooserColumn[];
   /** What columns of other owners were last called, by id: one that is no longer declared is still said by its name. */
   readonly names?: Readonly<Record<string, string>> | undefined;
+  /** Columns of the page that this list cannot have, under a heading that says so, and why. */
+  readonly without?:
+    | {
+        readonly heading: string;
+        readonly reason: string;
+        readonly columns: readonly ColumnChooserColumn[];
+      }
+    | undefined;
   /** Why a choice cannot be kept now; `undefined` when it can. */
   readonly reason: string | undefined;
 };
@@ -119,7 +127,18 @@ export function ColumnsSeat() {
           }
           disabledReason={seat.reason}
           below={
-            offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : (
+            seat.without !== undefined && seat.without.columns.length > 0 ? (
+              <ChooserPanel
+                label={seat.without.heading}
+                noun="columns"
+                columns={seat.without.columns.map((column) => ({
+                  ...column,
+                  group: seat.without?.heading,
+                }))}
+                disabledReason={seat.without.reason}
+                onLayoutChange={NOTHING}
+              />
+            ) : offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : (
               <RowButtons seat={seat} offered={offered} />
             )
           }

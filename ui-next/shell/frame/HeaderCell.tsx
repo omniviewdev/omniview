@@ -1,6 +1,8 @@
-import { Avatar, Icon, StatusMark } from '@omniviewdev/kit';
+import { Avatar, Icon, StatusMark, tip } from '@omniviewdev/kit';
 import { useSyncExternalStore, type ReactNode } from 'react';
+import { placeEnds } from '../core/title';
 import { CutName } from '../CutName';
+import { saidOf } from '../doubt';
 import { Plate } from '../Plate';
 import type { ShellLaneFace } from '../registration';
 import { HOME } from './PageScope';
@@ -8,22 +10,50 @@ import { PlaceTile } from './Places';
 import { Switcher } from './Switcher';
 import styles from './TabRow.module.css';
 import type { PlacesSource, SwitcherRow } from './types';
+import { useStillCuts } from './useStillCuts';
+
+/** There may be no room for the one that a list is named by: its end gives way then, and it has one ellipsis, not two. The first stays where the name without it is another's. */
+function onceCut(name: string, rest: string, others: readonly string[]): string {
+  const bare = name.replace(/^…/, '');
+  return others.includes(bare.slice(0, -rest.length)) ? name : bare;
+}
 
 function Inside({
   tile,
+  several = false,
   name,
+  parts,
+  rest,
+  full,
+  others = [],
   under,
 }: {
   readonly tile: ReactNode;
+  /** The tile is two. */
+  readonly several?: boolean;
   readonly name: string;
+  /** Its cut beside one of the places that it would look like (`CutName`). */
+  readonly parts?: readonly string[] | undefined;
+  /** How many more there are than the one it names (`Place.several`), and the names of all. */
+  readonly rest?: string | undefined;
+  readonly full?: string | undefined;
+  /** The names of the places. */
+  readonly others?: readonly string[] | undefined;
   readonly under?: ReactNode;
 }) {
   return (
     <>
-      <span className={styles.tile}>{tile}</span>
+      <span className={styles.tile} data-several={several ? '' : undefined}>
+        {tile}
+      </span>
       <span className={styles.words}>
-        <span className={styles.title}>
-          <CutName text={name} variant="title" />
+        <span className={styles.title} {...(rest === undefined ? {} : tip(full ?? name))}>
+          <CutName
+            text={rest === undefined ? name : onceCut(name, rest, others)}
+            parts={parts}
+            rest={rest}
+            variant="title"
+          />
         </span>
         {under === undefined ? null : <span className={styles.under}>{under}</span>}
       </span>
@@ -44,6 +74,9 @@ function stateOf(face: ShellLaneFace | undefined) {
     : state;
 }
 
+/** The most characters of a name that the header has room for. */
+const HEADED = 20;
+
 /** What heads the tabs: the place that they are of, and the way to any other. */
 export function HeaderCell({
   places,
@@ -53,11 +86,16 @@ export function HeaderCell({
   /** The connection as the page on screen says it, with what can be done with it. Absent: the page is read in none, or has not said it. */
   readonly face: ShellLaneFace | undefined;
 }) {
-  const { chosen } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const { chosen, units } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const all = units.flatMap((unit) => unit.places.map((place) => place.name));
+  const { cuts, hold, free } = useStillCuts(all, HEADED, placeEnds);
   const { picker } = face ?? {};
   // A page that waits for a choice stands in the place of its app, says that nothing is chosen, and the choice fills it.
   const waits =
-    picker?.many === undefined && picker !== undefined && chosen?.identity === undefined;
+    picker?.many === undefined &&
+    picker !== undefined &&
+    chosen?.identity === undefined &&
+    chosen?.several === undefined;
   const fill = waits
     ? ({ key }: SwitcherRow): boolean => {
         if (picker.options.some(({ id }) => id === key)) {
@@ -71,22 +109,46 @@ export function HeaderCell({
   const state = stateOf(face);
   const name = waits ? (face?.text ?? '') : (chosen?.name ?? HOME);
   // Its environment is what a person must not miss: production has a plate, which stays beside a state; any other word stands in the line.
-  const { environment } = chosen ?? {};
+  const { environment, several } = chosen ?? {};
+  const marked = several?.marked;
+  const says = saidOf(marked?.environment);
+  const part =
+    marked === undefined || several === undefined || marked.count === several.count
+      ? undefined
+      : `${String(marked.count)} of ${String(several.count)}`;
   const plate =
-    environment === undefined || environment.production === false ? null : (
+    marked !== undefined ? (
+      <Plate environment={marked.environment} of={part} />
+    ) : environment === undefined || environment.production === false ? null : (
       <Plate environment={environment} />
     );
   const word = plate === null ? chosen?.word : undefined;
-  const chosenApp = chosen === undefined || chosen.name === chosen.app ? undefined : chosen.app;
+  // Beside `2 of 3` there is no room for it.
+  const chosenApp =
+    chosen === undefined || chosen.name === chosen.app || part !== undefined
+      ? undefined
+      : chosen.app;
   const app = chosenApp && [word, chosenApp].filter(Boolean).join(' · ');
   return (
     <Switcher
+      onOver={(over) => {
+        (over ? hold : free)();
+      }}
       places={places}
       acts={waits ? [] : (picker?.actions ?? [])}
       name={name}
       said={
-        [environment?.word ?? word, state?.word ?? chosenApp].filter(Boolean).join(', ') ||
-        undefined
+        [
+          environment?.word ?? word,
+          marked && `${says?.word ?? ''} ${String(marked.count)} of ${String(several?.count ?? 0)}`,
+          marked && says?.doubt,
+          ...(several?.tiles ?? []).map(
+            ({ identity, mark }) => mark && `${identity.name}: ${mark.word}`,
+          ),
+          state?.word ?? chosenApp,
+        ]
+          .filter(Boolean)
+          .join(', ') || undefined
       }
       asked={picker?.asked}
       fill={fill}
@@ -101,7 +163,12 @@ export function HeaderCell({
             <PlaceTile place={chosen} size={24} />
           )
         }
+        several={several !== undefined && several.tiles.length > 1}
         name={name}
+        parts={cuts.get(name)}
+        rest={several?.rest}
+        full={chosen?.full}
+        others={all}
         under={
           state === undefined ? (
             plate === null ? (

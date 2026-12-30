@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   codeOf,
   cutNames,
-  cutPlaces,
+  cutAlike,
   drawnText,
+  placeEnds,
+  shortNames,
+  tabEnds,
+  cutPlaces,
   SESSION_RULE,
   splitName,
   splitTitle,
@@ -314,6 +318,54 @@ describe('cutNames', () => {
           .slice(next(3));
       }
     }
+  });
+});
+
+describe('cutAlike and shortNames', () => {
+  const west = 'harbor-production-payments-west-primary';
+  const east = 'harbor-production-payments-east-primary';
+  const keyed = (...names: string[]) => new Map(names.map((name) => [name, name]));
+
+  it('cuts two that the usual cut would draw alike by what differs, and leaves one alone to it', () => {
+    expect(cutAlike(keyed(west, 'lab'), 20, placeEnds).size).toBe(0);
+    const cut = cutAlike(keyed(west, east, 'analytics-of-the-north-region', 'lab'), 20, placeEnds);
+    expect([...cut.keys()]).toEqual([west, east]);
+    expect(drawnText(cut.get(west) ?? [])).toContain('west');
+    expect(drawnText(cut.get(east) ?? [])).toContain('east');
+    expect(cut.get(west)?.join('')).toBe(west);
+  });
+
+  it('says names as a text that are told apart', () => {
+    const said = shortNames(keyed(west, east, 'lab'), 20);
+    expect(said.get('lab')).toBe('lab');
+    expect(new Set(said.values()).size).toBe(3);
+    expect([...said.values()].every((text) => text.length <= 20)).toBe(true);
+    expect(shortNames(keyed(west), 20).get(west)).toBe('harbor-pr…st-primary');
+  });
+
+  it('gives no two names of a list one text', () => {
+    let seed = 7;
+    const next = (below: number): number => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % below;
+    };
+
+    for (let round = 0; round < 3000; round += 1) {
+      const names = new Set(
+        Array.from({ length: 2 + next(5) }, () =>
+          Array.from({ length: 8 + next(24) }, () => 'ab-1'[next(4)]).join(''),
+        ),
+      );
+      const said = shortNames(keyed(...names), 12);
+      expect(new Set(said.values()).size, [...names].join(' ')).toBe(names.size);
+    }
+  });
+
+  it('knows which names a tab would draw alike', () => {
+    const worker = (where: string) => `checkout-service-production-${where}`;
+    expect(tabEnds(worker('westerly-1'))).not.toBe(tabEnds(worker('westerly-2')));
+    const names = keyed(`${worker('west')}-reconciler`, `${worker('east')}-reconciler`);
+    expect(cutAlike(names, 18, tabEnds).size).toBe(2);
   });
 });
 

@@ -26,6 +26,7 @@ const PHASE = {
   panel: 'document-capture',
   regions: 'document-bubble',
   tabs: 'document-bubble',
+  places: 'document-bubble',
   'settings-window': 'document-bubble',
   'slots-escape': 'window-bubble',
   actions: 'window-bubble',
@@ -71,6 +72,18 @@ const WIDGET = `input, select, [role="textbox"], [role="searchbox"], [role="comb
 
 /** A code editor: the application's own chords are its even here (`Keymap.takesFromEditor`). */
 const EDITOR = '[data-ov-editor-input], [data-ov-editor-diff], .monaco-editor, .cm-editor';
+
+/** Where every key that is no host chord is typed. */
+const TYPED = `${EDITOR}, .xterm, [data-shell-part="terminalBody"], [data-shell-part="terminalScreen"]`;
+
+/** ⌥⌘A of a Mac, the key of the list in which several places are ticked: of the new frame alone, so it is in no keymap, and what a person bound to it comes first. */
+export const isSeveralKey = (event: KeyboardEvent, scope: Window): boolean =>
+  event.code === 'KeyA' &&
+  event.metaKey &&
+  event.altKey &&
+  !event.ctrlKey &&
+  !event.shiftKey &&
+  platformOf(scope.navigator) === 'mac';
 
 /** The event originates inside this widget, possibly below a shadow boundary. */
 export function withinChordTarget(target: Element | null, selector: string): boolean {
@@ -158,7 +171,9 @@ function createRouter(scope: Window): Register {
 
       // A key that nothing in the window is bound to, with the modifiers it is pressed with, is no route's: it costs one lookup, with no path to read and no document to query.
       const keymap = keymapOf(scope);
-      if (!keymap.binds(event) && !isPageSearchKey(event)) {
+      const bound = keymap.binds(event);
+      const several = !bound && routes.has('places') && isSeveralKey(event, scope);
+      if (!bound && !several && !isPageSearchKey(event)) {
         return;
       }
 
@@ -196,6 +211,7 @@ function createRouter(scope: Window): Register {
       // A field of one line on the page keeps all but Back and Forward (`Keymap.takesFromField`).
       const widgetKeys =
         inWidget &&
+        !(several && !withinChordTarget(target, TYPED)) &&
         !isHostChord(chordFromEvent(event, platform) ?? '') &&
         !(withinChordTarget(target, EDITOR) && keymap.takesFromEditor(event)) &&
         !(

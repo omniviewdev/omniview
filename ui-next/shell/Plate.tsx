@@ -9,18 +9,28 @@ const isProduction = ({ word, production }: Environment): boolean =>
 
 type PlateProps = { readonly environment: Environment | undefined };
 
+type OfSome = {
+  /** Of how many it is said, where that is not all of them ("2 of 3"). */
+  readonly of?: string | undefined;
+};
+
 /** The word of a connection's environment, beside its name: in capitals on a plate where the environment is production, with an edge alone where nobody says that it is and its word is another. A word that is certainly harmless is not drawn. */
-export function Plate({ environment }: PlateProps) {
+export function Plate({ environment, of }: PlateProps & OfSome) {
   const said = saidOf(environment);
-  return environment === undefined || said === undefined ? null : (
+  if (environment === undefined || said === undefined) {
+    return null;
+  }
+
+  const word = of === undefined ? said.word : `${said.word} ${of}`;
+  return (
     <span
       className={styles.plate}
       data-shell-part="plate"
       data-production={isProduction(environment) ? '' : undefined}
       data-ov-clip=""
-      {...doubtTip(said)}
+      {...doubtTip({ ...said, word })}
     >
-      {said.word}
+      {word}
     </span>
   );
 }

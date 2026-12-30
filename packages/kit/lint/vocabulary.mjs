@@ -79,7 +79,18 @@ export const CATALOG_ALLOWANCE = Object.freeze({
   words: ['kubernetes', 'k8s', 'kubectl', 'kubeconfig'],
 });
 
-const ALLOWANCES = [BRAND_MARK_ALLOWANCE, BRAND_KIND_ALLOWANCE, CATALOG_ALLOWANCE];
+/** The lists that may be drawn over several connections (`together/proven.ts`): the ids of the types whose records were proven, as data. The host reads the private member `records` of no other, and the code that draws the list stays neutral. */
+export const PROVEN_LISTS_ALLOWANCE = Object.freeze({
+  files: ['ui-next/plugins/host/together/proven.ts'],
+  words: ['kubernetes', 'k8s', 'pods', 'namespaces'],
+});
+
+const ALLOWANCES = [
+  BRAND_MARK_ALLOWANCE,
+  BRAND_KIND_ALLOWANCE,
+  CATALOG_ALLOWANCE,
+  PROVEN_LISTS_ALLOWANCE,
+];
 
 /** `usePods` -> `use Pods`, `KubernetesClient` -> `Kubernetes Client`, `HTMLPod` -> `HTML Pod`: so `\b` sees the words inside identifiers. */
 const splitCase = (token) =>

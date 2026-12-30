@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseE
 import type { ChromeSeat } from '../chrome/types';
 import { platformOf } from '../core/chords';
 import { isFramelessWindow } from '../core/native';
+import { cutAlike, drawnText, placeEnds } from '../core/title';
 import { CutName } from '../CutName';
 import { useMaybePalette } from '../palette/context';
 import { Search } from '../palette/Search';
@@ -45,6 +46,8 @@ const CHIP = 52;
 const TRAY = 32;
 const FOLDED = 106;
 const MORE = 92;
+/** What the second tile of a list over several connections adds to a chip. */
+const SECOND = 20;
 
 export function PlaceTile({
   place,
@@ -53,6 +56,23 @@ export function PlaceTile({
   readonly place: Place;
   readonly size?: 16 | 24;
 }) {
+  if (place.several !== undefined) {
+    return (
+      <span className={styles.several}>
+        {place.several.tiles.map(({ identity, mark }) => (
+          <span key={identity.visual} className={styles.one}>
+            <Avatar identity={identity} size={size} />
+            {size === 16 || mark === undefined ? null : (
+              <span className={styles.corner} {...tip(`${identity.name}: ${mark.word}`)}>
+                <StatusMark role={mark.role} />
+              </span>
+            )}
+          </span>
+        ))}
+      </span>
+    );
+  }
+
   return place.identity === undefined ? (
     <PluginIcon
       src={place.image}
@@ -80,8 +100,8 @@ function Mark({ mark }: { readonly mark: PlaceMark | undefined }) {
 }
 
 /** What is read of a place: its name, its app where that is another word, and what it says of itself. */
-const saidOf = ({ name, app, word, mark }: Place): readonly string[] => [
-  name,
+const saidOf = ({ name, full = name, app, word, mark }: Place): readonly string[] => [
+  full,
   ...(word === undefined ? [] : [word]),
   ...(name === app ? [] : [app]),
   ...(mark === undefined ? [] : [mark.word]),
@@ -114,6 +134,7 @@ function Chip({
   place,
   text,
   cut = false,
+  parts,
   slide,
   chosen,
   menu,
@@ -124,6 +145,8 @@ function Chip({
   readonly text: number;
   /** There is less room than the name needs. */
   readonly cut?: boolean;
+  /** Its cut beside one that it would look like (`CutName`). */
+  readonly parts?: readonly string[] | undefined;
   /** Its id among what slides in the row (`useSlide`). */
   readonly slide?: string | undefined;
   readonly chosen: boolean;
@@ -151,7 +174,7 @@ function Chip({
     >
       <PlaceTile place={place} />
       <span className={styles.name} style={{ '--_name': `${String(text)}px` }}>
-        {cut ? <CutName text={place.name} /> : place.name}
+        {cut ? <CutName text={place.name} parts={parts} /> : place.name}
       </span>
       <Mark mark={place.mark} />
     </button>
@@ -273,22 +296,57 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
 
   const narrow = width < NARROW;
   const most = narrow ? 112 : 140;
-  const nameOf = (place: Place): number => Math.min(most, textWidth(place.name));
+  // Of the units that are held, so that the cut stays as they do.
+  const cuts = useMemo(
+    () =>
+      cutAlike(
+        new Map(units.flatMap((unit) => unit.places.map(({ id, name }) => [name, id]))),
+        narrow ? 14 : 18,
+        placeEnds,
+      ),
+    [units, narrow],
+  );
+  const roomOf = ({ name, several }: Place, room: number) => {
+    const text = textWidth(name);
+    if (several?.rest !== undefined) {
+      return { cut: false, parts: undefined, text };
+    }
+
+    const parts = text > room ? cuts.get(name) : undefined;
+    return {
+      cut: text > room,
+      parts,
+      // One that is cut to what differs has room for all of that: the layout may cut nothing more of it. The parts are drawn one by one, which takes a little more than the text in one.
+      text: parts === undefined ? Math.min(room, text) : textWidth(drawnText(parts)) + 2,
+    };
+  };
   const fit = fitUnits(
     units.map(({ id, folder, places: held }) => ({
       id,
       open:
-        held.reduce((sum, place) => sum + CHIP + nameOf(place), 0) +
-        (folder === undefined ? 0 : TRAY + textWidth(folder.name, true) + GAP * held.length),
+        held.reduce(
+          (sum, place) =>
+            sum + CHIP + (place.several === undefined ? 0 : SECOND) + roomOf(place, most).text,
+          0,
+        ) + (folder === undefined ? 0 : TRAY + textWidth(folder.name, true) + GAP * held.length),
       ...(folder === undefined ? {} : { shut: FOLDED + textWidth(folder.name, true) }),
       hand: hands.get(id),
       kept: held.some(({ kept }) => kept),
+      last: held.some(({ several }) => several !== undefined),
     })),
     {
       width: width - (controls ? CONTROLS : EDGE) - (frameless ? CAPTION : 0) - own - TOOLS - DRAG,
       gap: GAP,
       more: MORE,
-      slot: narrow ? 158 : 192,
+      // One that left is drawn in its slot as wide as it is.
+      slot: Math.max(
+        narrow ? 158 : 192,
+        ...units.flatMap((unit) =>
+          unit.places
+            .filter(({ several }) => several !== undefined)
+            .map((place) => CHIP + SECOND + roomOf(place, narrow ? 104 : 138).text),
+        ),
+      ),
     },
   );
   const { choose } = places;
@@ -305,6 +363,15 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
     which,
   );
   const actions = useMenu((key) => (key === undefined ? null : places.itemsOf(key)), which);
+  const { folderItems } = places;
+  const trayMenu = useMenu((key) => (key === undefined ? null : folderItems?.(key)), which);
+  const trayTrigger = (folder: { readonly name: string; readonly id?: string | undefined }) =>
+    folderItems === undefined || folder.id === undefined
+      ? {}
+      : {
+          ...menuTrigger(trayMenu, folder.id, 'context'),
+          'data-ov-menu-label': `Actions for ${folder.name}`,
+        };
   const seen = shown.some(
     ({ id, places: held }) => !fit.folded.has(id) && held.some((place) => place.id === chosen?.id),
   );
@@ -313,13 +380,11 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   };
 
   const chipOf = (place: Place, room = most, slide?: string) => {
-    const text = textWidth(place.name);
     return (
       <Chip
         key={place.id}
         place={place}
-        text={Math.min(room, text)}
-        cut={text > room}
+        {...roomOf(place, room)}
         slide={slide}
         chosen={place.id === chosen?.id}
         menu={actions}
@@ -431,6 +496,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                   aria-expanded={!folded}
                   aria-label={folder.name}
                   {...tip(folded ? `Unfold ${folder.name}` : `Fold ${folder.name}`)}
+                  {...trayTrigger(folder)}
                   onClick={() => {
                     fold(unit, folded ? 'unfolded' : 'folded');
                   }}

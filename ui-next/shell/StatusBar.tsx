@@ -1,9 +1,12 @@
-import { Icon, Text } from '@omniviewdev/kit';
-import { useRef, type MouseEvent } from 'react';
+import { Icon, MiddleEllipsis, Text } from '@omniviewdev/kit';
+import { useRef, useSyncExternalStore, type MouseEvent } from 'react';
 import { ActivityIndicator, type ActivityBinding } from './ActivityIndicator';
 import type { ChromeSeat } from './chrome/types';
 import type { Platform } from './core/chords';
 import { dispositionOf, type Route } from './core/tabs';
+import { placeEnds } from './core/title';
+import type { PlacesSource, ShellPlaces } from './frame/types';
+import { useStillCuts } from './frame/useStillCuts';
 import { Bell } from './notices/Bell';
 import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
@@ -13,13 +16,35 @@ import { useTabs } from './tabs/context';
 import { useBreadcrumb } from './tabs/hooks';
 import styles from './StatusBar.module.css';
 
+/** The most characters of a crumb of which what differs is kept. */
+const CRUMB = 20;
+const NO_PLACES = { units: [] };
+const quiet = () => () => undefined;
+
+/** The words of a crumb. The name of a place that another would look like where it is cut (`parts`) keeps all from where they differ, and its beginning gives way first. */
+function CrumbText({
+  label,
+  parts,
+}: {
+  readonly label: string;
+  readonly parts: readonly string[] | undefined;
+}) {
+  return parts === undefined ? (
+    label
+  ) : (
+    <MiddleEllipsis tail={Array.from(parts.slice(2).join('')).length}>{label}</MiddleEllipsis>
+  );
+}
+
 /** A parent provided by the tab's description. Open the route itself, including its parameters, never the displayed label. */
 function ParentCrumb({
   label,
+  parts,
   route,
   platform,
 }: {
   readonly label: string;
+  readonly parts: readonly string[] | undefined;
   readonly route: Route;
   readonly platform: Platform;
 }) {
@@ -42,7 +67,7 @@ function ParentCrumb({
       onClick={open}
       onAuxClick={open}
     >
-      {label}
+      <CrumbText label={label} parts={parts} />
     </button>
   );
 }
@@ -56,13 +81,25 @@ export function StatusBar({
   platform,
   chrome,
   activity,
+  places,
 }: {
   readonly platform: Platform;
   readonly chrome?: ChromeSeat | undefined;
   readonly activity?: ActivityBinding | undefined;
+  /** The places of the window, whose names the path says too. */
+  readonly places?: PlacesSource | undefined;
 }) {
   const store = useTabs();
   const crumbs = useBreadcrumb(store)?.crumbs ?? [];
+  const { units } = useSyncExternalStore<Pick<ShellPlaces, 'units'>>(
+    places?.subscribe ?? quiet,
+    places?.getSnapshot ?? (() => NO_PLACES),
+  );
+  const { cuts, hold, free } = useStillCuts(
+    units.flatMap((unit) => unit.places.map(({ name }) => name)),
+    CRUMB,
+    placeEnds,
+  );
   const panel = useMaybePanel();
   const centre = useMaybeNotices()?.centre;
   const footer = useRef<HTMLElement>(null);
@@ -80,7 +117,13 @@ export function StatusBar({
           <StatusSeat />
         </div>
       )}
-      <nav ref={path} className={styles.path} aria-label="Current resource">
+      <nav
+        ref={path}
+        className={styles.path}
+        aria-label="Current resource"
+        onPointerEnter={hold}
+        onPointerLeave={free}
+      >
         <ol className={styles.crumbs}>
           {crumbs.map((crumb, index) => {
             const isLast = index === crumbs.length - 1;
@@ -91,11 +134,16 @@ export function StatusBar({
                 aria-current={isLast ? 'page' : undefined}
               >
                 {!isLast && crumb.route !== undefined ? (
-                  <ParentCrumb label={crumb.label} route={crumb.route} platform={platform} />
+                  <ParentCrumb
+                    label={crumb.label}
+                    parts={cuts.get(crumb.label)}
+                    route={crumb.route}
+                    platform={platform}
+                  />
                 ) : (
                   <span className={styles.text}>
                     <Text variant="caption" tone={isLast ? 'default' : 'muted'}>
-                      {crumb.label}
+                      <CrumbText label={crumb.label} parts={cuts.get(crumb.label)} />
                     </Text>
                   </span>
                 )}

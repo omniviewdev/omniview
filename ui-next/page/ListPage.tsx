@@ -164,7 +164,23 @@ type ListMenus<TRow> = {
   readonly onSelected?: ((selected: SelectedRows<TRow>) => void) | undefined;
 };
 
+/** What a list over several connections says that a list of one does not: whose its rows are, and who gives none. */
+export type SeveralSaid = {
+  /** What the count is of ("Item from north"). Absent: no connection has answered, and there is nothing to count. */
+  readonly count?: { readonly one: string; readonly other: string } | undefined;
+  readonly coverage?: CollectionFooterProps['coverage'];
+  readonly status?: CollectionFooterProps['status'];
+  /** What stands in place of the rows where the list has none. */
+  readonly state?: DataViewState | undefined;
+  /** `DataTableProps.keepTop`. */
+  readonly keepTop: number;
+};
+
 type ListShellProps<TRow> = ListMenus<TRow> & {
+  /** Host-only: absent for a list of one connection. */
+  readonly several?: SeveralSaid | undefined;
+  /** Host-only: the columns that a list of one connection has and this one cannot, for the Columns command. */
+  readonly without?: ColumnsSeatState['without'];
   /** The connection that the title names: its tile stands in place of the definition's. */
   readonly identity?: IdentityRef | undefined;
   /** The tab's applied view, sort and scroll. Drafts and results are never written to it. */
@@ -853,6 +869,7 @@ function FilterList<TRow>({
 }
 
 type CollectionProps<TRow> = ListMenus<TRow> & {
+  readonly several?: SeveralSaid | undefined;
   readonly identity?: IdentityRef | undefined;
   readonly definition: ListPageDefinition<TRow>;
   readonly state: DataViewState;
@@ -951,6 +968,7 @@ function ListLayout<TRow>({
   withMenus,
   columnLayout,
   linked,
+  without,
   ...given
 }: ListLayoutProps<TRow>) {
   // A skeleton that has begun to show stays for its fade, so rows that come just after it do not make it blink: until then the list is one that loads, for the table, its scroll and what may be done to its rows.
@@ -1000,9 +1018,10 @@ function ListLayout<TRow>({
             onLayoutChange,
             available,
             names,
+            without,
             reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined,
           },
-    [columnLayout, listed, layout, onLayoutChange, available, names, unreadable],
+    [columnLayout, listed, layout, onLayoutChange, available, names, unreadable, without],
   );
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
@@ -1214,6 +1233,7 @@ function ListCollection<TRow>({
   rowMenusWait,
   onDrawnRows,
   identity,
+  several,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -1481,7 +1501,8 @@ function ListCollection<TRow>({
   // `rowLabel` is asked of rows that are drawn only where their checkboxes ask it already; a page without them asks it when a menu opens.
   const rowMenuLabel = (row: TRow) => {
     const name =
-      (drawn ? rowName(definition.rowLabel, row) : undefined) ?? identityName(nameColumn, row);
+      (drawn || several !== undefined ? rowName(definition.rowLabel, row) : undefined) ??
+      identityName(nameColumn, row);
     return name === undefined ? 'Row actions' : `Actions for ${name}`;
   };
 
@@ -1835,6 +1856,7 @@ function ListCollection<TRow>({
             layout: laned(layout, columns[0]?.id),
             onLayoutChange,
             onDrawnRows,
+            keepTop: several?.keepTop,
             lines: definition.lines,
             rowGlyph: definition.rowGlyph,
             sort,
@@ -1871,9 +1893,11 @@ function ListCollection<TRow>({
             rowButtons: chosen === undefined ? undefined : rowButtons,
           }}
           footer={{
-            ...(footer ?? HIDDEN_COUNT),
-            noun: definition.nouns.one,
-            plural: definition.nouns.other,
+            ...((several === undefined || several.count !== undefined ? footer : undefined) ??
+              HIDDEN_COUNT),
+            noun: several?.count?.one ?? definition.nouns.one,
+            plural: several?.count?.other ?? definition.nouns.other,
+            coverage: several?.coverage,
             selection: selectionFooter,
             // Rows that are there stay while the login is not done, and say so quietly. Beside a refused one they are read again only after a sign-in.
             status:
@@ -1884,7 +1908,8 @@ function ListCollection<TRow>({
                       text: 'Load failed',
                       action: { label: signIn.label, onSelect: signIn.onSelect },
                     }
-                  : (footer?.status ??
+                  : (several?.status ??
+                    footer?.status ??
                     (selectionStatus === undefined
                       ? undefined
                       : {
@@ -1905,8 +1930,11 @@ function ListCollection<TRow>({
                                 },
                         })),
           }}
-          hideFooter={footer === undefined}
-          state={withSignIn(state, signIn)}
+          hideFooter={footer === undefined && several === undefined}
+          state={withSignIn(
+            (allRows.length === 0 && state.kind !== 'error' ? several?.state : undefined) ?? state,
+            signIn,
+          )}
         />
         {chosen === undefined ? null : (
           <Suspense fallback={null}>

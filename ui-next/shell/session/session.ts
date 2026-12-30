@@ -52,6 +52,13 @@ export type AttachOptions = {
   readonly panel: Pick<PanelStore, 'getSnapshot' | 'subscribe'>;
   /** Whether the Terminal tool exposes its output to a screen reader: the host's choice, saved with the rest. */
   readonly terminalScreenReader: FlagSource;
+  /** What tabs name by an id and is saved with them (`PersistedSession.sets`). */
+  readonly sets?:
+    | {
+        readonly getSnapshot: () => readonly unknown[];
+        readonly subscribe: (listener: () => void) => () => void;
+      }
+    | undefined;
   /** Quiet time after the last change before the write. Default: the saver's, 400 ms. */
   readonly delay?: number | undefined;
   /** When the page is hidden or going away, what is pending is written at once. Default: the browser's. */
@@ -61,6 +68,8 @@ export type AttachOptions = {
 export type LoadedSession = {
   /** A window has run here before: something was saved, usable or not. Undefined: the place could not be read. */
   readonly saved: boolean | undefined;
+  /** What was saved as `PersistedSession.sets`, for its owner to read before the tabs come back. */
+  readonly sets?: unknown;
   /** The window's two models' states and the Terminal's screen reader choice, from what was saved. Said and kept aside once, however often it is asked. */
   readonly restore: (options: RestoreOptions) => Restored;
   /** Starts saving the three. Returns the function that stops it, after writing what is pending. A window whose session could not be read saves none. */
@@ -190,6 +199,7 @@ export function openSession(
   let reported = false;
   return {
     saved: text !== undefined,
+    sets: saved.kind === 'saved' ? saved.sets : undefined,
     restore: ({ contributions, keepAlive, onError }) => {
       if (saved.kind !== 'saved') {
         return NOTHING;
@@ -247,7 +257,14 @@ export function openSession(
 
       return { tabs, panel, terminalScreenReader: saved.terminalScreenReader };
     },
-    attach: ({ tabs, panel, terminalScreenReader, delay, lifecycle = browserLifecycle() }) => {
+    attach: ({
+      tabs,
+      panel,
+      terminalScreenReader,
+      sets,
+      delay,
+      lifecycle = browserLifecycle(),
+    }) => {
       // A text that was put aside, or tried to be: nothing is written until it is safe, and none if it could not be.
       const ready = keeper.outcome() ?? Promise.resolve(true);
       const writer = createWriter(storage, log, ready);
@@ -256,12 +273,14 @@ export function openSession(
           tabs,
           panel: panel.getSnapshot(),
           terminalScreenReader: terminalScreenReader.getSnapshot(),
+          sets: sets?.getSnapshot(),
         }),
         subscribe: (listener: () => void) => {
           const stops = [
             tabs.subscribe(listener),
             panel.subscribe(listener),
             terminalScreenReader.subscribe(listener),
+            ...(sets === undefined ? [] : [sets.subscribe(listener)]),
           ];
           return () => {
             for (const stop of stops) {

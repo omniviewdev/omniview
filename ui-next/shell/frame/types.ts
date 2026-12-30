@@ -15,6 +15,8 @@ export type Place = {
   /** The area of its tabs (`AreaKey`): what a press says. */
   readonly id: AreaKey;
   readonly name: string;
+  /** All of the name, where `name` says less: the tip says it. */
+  readonly full?: string | undefined;
   /** What it is of: the name of its app. */
   readonly app: string;
   /** The word of its environment, as the person marked it. */
@@ -23,6 +25,20 @@ export type Place = {
   readonly environment?: Environment | undefined;
   /** The tile of a connection. */
   readonly identity?: IdentityRef | undefined;
+  /** Of a list over several connections: how many it has, and the tiles of the first two, each with what is to be said of it. */
+  readonly several?:
+    | {
+        readonly count: number;
+        readonly tiles: ReadonlyArray<{
+          readonly identity: IdentityRef;
+          readonly mark?: { readonly role: StatusRole; readonly word: string } | undefined;
+        }>;
+        /** The end of the name that says how many more there are, which is never cut. The rest is short already. */
+        readonly rest?: string | undefined;
+        /** The environment that must not be missed, and how many of them are said to have it: production, else one whose word may not hold. */
+        readonly marked?: { readonly environment: Environment; readonly count: number } | undefined;
+      }
+    | undefined;
   /** The mark of an app, where the place is not a connection. */
   readonly icon?: IconName | undefined;
   readonly image?: string | undefined;
@@ -42,6 +58,8 @@ export type PlaceUnit = {
   readonly folder?:
     | {
         readonly name: string;
+        /** Its key on Home, whoever keeps it. */
+        readonly id?: string | undefined;
         /** The folder is the person's own: a place can be put into it. */
         readonly key?: string | undefined;
       }
@@ -79,6 +97,58 @@ export type SwitcherSection = {
   readonly rows: readonly SwitcherRow[];
 };
 
+/** A connection that can be ticked. */
+export type TickRow = {
+  readonly id: string;
+  readonly name: string;
+  /** The name as the row draws it, where it is long: what tells it from the others stays. */
+  readonly short?: string | undefined;
+  readonly identity: IdentityRef;
+  readonly environment?: Environment | undefined;
+  readonly detail?: string | undefined;
+  readonly state: { readonly role: StatusRole; readonly word: string };
+  /** The button would start it. */
+  readonly down: boolean;
+};
+
+export type TickSection = {
+  readonly id: string;
+  readonly label: string;
+  readonly rows: readonly TickRow[];
+  /** It can be ticked whole. */
+  readonly whole: boolean;
+};
+
+/** The list in which the connections of one list are ticked, in the words of the host. */
+export type TickList = {
+  readonly title: string;
+  readonly find: string;
+  readonly empty: string;
+  readonly sections: readonly TickSection[];
+  /** Those that are ticked when it opens. */
+  readonly ticked: readonly string[];
+  readonly most: number;
+  /** Why no more can be ticked. */
+  readonly full: string;
+  readonly button: (chosen: ReadonlyArray<Pick<TickRow, 'name' | 'down'>>) => {
+    readonly label: string;
+    readonly off?: string | undefined;
+  };
+  readonly apply: (ids: readonly string[]) => void;
+};
+
+/** The way from a page to a list over several connections. */
+export type SeveralWay = {
+  /** The words of the way. Absent: the page on screen has none. */
+  readonly label: () => string | undefined;
+  readonly shortcut?: (() => string | undefined) | undefined;
+  readonly list: () => TickList | undefined;
+  /** Opens the list, as its key and the search do. */
+  readonly open: () => void;
+  /** Follows the requests to open the list that come from elsewhere in the window (a key, the search). */
+  readonly asked: (show: () => void) => () => void;
+};
+
 export type ShellPlaces = {
   readonly units: readonly PlaceUnit[];
   /** The place on screen. Absent: a page of the window itself, or none. */
@@ -99,6 +169,10 @@ export type PlacesSource = {
   readonly move?: ((place: AreaKey, to: PlaceDrop) => void) | undefined;
   /** Every connection there is to go to, the nearest first. */
   readonly switcher: () => readonly SwitcherSection[];
+  /** Absent: the window has no lists over several connections. */
+  readonly several?: SeveralWay | undefined;
+  /** What can be done with a folder of the row. */
+  readonly folderItems?: ((folder: string) => readonly MenuItem[]) | undefined;
   readonly home: () => void;
   /** What can be done with a place, as it is when its menu opens. */
   readonly itemsOf: (place: AreaKey) => readonly MenuItem[];

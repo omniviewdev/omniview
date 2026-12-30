@@ -562,11 +562,11 @@ export interface ViewOpen {
   readonly readAction?: boolean;
   /** The connection the view reads through: a view that holds a target issues roots for it, once it follows its source. */
   readonly connection?: string;
-  /** A view that the host opened already, for a list of several connections, which owns it: it is opened once and not again. `lost` says that it is gone, and `arriving` how many rows of a snapshot have come whose end has not. */
+  /** A view that the host opened already, for a list of several connections, which owns it: it is opened once and not again. `lost` says that it is gone, and `arriving` the rows of a snapshot that have come whose end has not: the reader's own map, which grows, or none where they were let go. */
   readonly given?: {
     readonly opened: ViewDataOpened;
     readonly lost: () => void;
-    readonly arriving: (rows: number) => void;
+    readonly arriving: (rows: ReadonlyMap<string, HostRecord>) => void;
   };
 }
 
@@ -873,7 +873,7 @@ async function startView(
   function fail(message: string, cause?: unknown, code = sourceSyncFailure) {
     if (closed || failed) return;
     failed = true;
-    staging = undefined;
+    discard();
     const span = pending ?? beginSync('snapshot', 'other');
     pending = undefined;
     span.end(undefined, { ...(cause === undefined ? { code } : rejection(cause)), terminal: true });
@@ -893,9 +893,15 @@ async function startView(
     );
   }
 
+  /** The rows of a snapshot that did not come to its end are of no use, and may be of what may not be read any more. */
+  function discard() {
+    staging = undefined;
+    given?.arriving(emptyMembers);
+  }
+
   function resync(reason: SyncReason = 'sequence_gap') {
     if (closed || failed || !unsubscribe) return;
-    staging = undefined;
+    discard();
     awaitingGeneration = true;
     witnessedGeneration = undefined;
     if (snapshot.readableGeneration !== undefined) update({ readableGeneration: undefined });
@@ -1058,7 +1064,7 @@ async function startView(
         void reopen().catch(() => {});
         return;
       }
-      staging = undefined;
+      discard();
       awaitingGeneration = true;
       if (event.reset?.reason === 'closed') {
         // Closing can mean a plugin restart, not a denial. Only a committed snapshot can survive the close.
@@ -1133,7 +1139,7 @@ async function startView(
       event.state?.source.owner === 'actions' &&
       event.state.phase === 'denied'
     ) {
-      staging = undefined;
+      discard();
       hostState = event.state;
       update({ status: event.status });
       return;
@@ -1183,7 +1189,7 @@ async function startView(
           staging.set(record.key, shared);
           shareVisuals(shared, held);
         }
-        given?.arriving(staging.size);
+        given?.arriving(staging);
         // Rows that carry a status are of a source that is still read, and are shown at once. The list is drawn once more when the snapshot ends, not at each chunk.
         // After a failure of the sync only that end shows rows again.
         if (event.status && !snapshot.complete && !membershipFailure) {

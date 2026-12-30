@@ -121,6 +121,7 @@ function TableOf<TRow>({
       onRowFocus={table.onRowFocus}
       rowsAreImmutable={table.rowsAreImmutable}
       initialFit={table.initialFit}
+      keepTop={table.keepTop}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
       rowMenuKey={table.rowMenuKey}
@@ -356,6 +357,7 @@ export function DataView<TRow>({
           selection={footer.selection}
           hiddenColumns={footer.hiddenColumns}
           status={footer.status}
+          coverage={footer.coverage}
         />
       )}
     </div>

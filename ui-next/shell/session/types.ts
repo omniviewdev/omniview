@@ -15,6 +15,8 @@ export type PersistedSession = {
   readonly panel: PersistedPanel;
   /** Whether the Terminal tool exposes its output to a screen reader (the emulator's screen reader mode), as the person chose it. Off until they do. */
   readonly terminalScreenReader: boolean;
+  /** The sets of connections that tabs name by an id (`plugins/host/together/sets.ts`, which reads them). Absent: none. A build that does not know them saves the session without them, and then none of those tabs comes back. */
+  readonly sets?: readonly unknown[] | undefined;
 };
 
 /** A yes or no the window holds that no model owns, in the shape `useSyncExternalStore` takes (the models' stores have it too): the host sets it and the session listens to it. */

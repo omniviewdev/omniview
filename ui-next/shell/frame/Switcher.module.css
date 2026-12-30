@@ -15,7 +15,7 @@
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     inline-size: 100%;
-    min-block-size: 32px;
+    min-block-size: var(--ov-height-32);
     margin: 0;
     padding-block: 0;
     padding-inline: var(--ov-spacing-8);
@@ -79,7 +79,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
-    block-size: 40px;
+    block-size: var(--ov-height-40);
     padding-inline: var(--ov-spacing-12);
     border-block-end: 1px solid var(--ov-border-subtle);
     color: var(--ov-icon);
@@ -112,7 +112,7 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-4);
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
     padding-inline: var(--ov-spacing-8);
   }
 
@@ -122,7 +122,7 @@
 
   .act {
     box-sizing: border-box;
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
     margin: 0;
     padding-block: 0;
     padding-inline: var(--ov-spacing-8);
@@ -148,7 +148,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
-    min-block-size: 40px;
+    min-block-size: var(--ov-height-40);
     padding-block: var(--ov-spacing-4);
     padding-inline: var(--ov-spacing-8);
     border-radius: var(--ov-radius-row);
@@ -184,5 +184,86 @@
   .none {
     margin: 0;
     padding: var(--ov-spacing-12);
+  }
+
+  /* The last row of the switcher: a line of its own under the connections. */
+  .several {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-block-size: var(--ov-height-32);
+    margin-block-start: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-8);
+    border-radius: var(--ov-radius-row);
+    box-shadow: 0 -4px 0 -3px var(--ov-border-subtle);
+    color: var(--ov-icon);
+  }
+
+  .several[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
+  }
+
+  .several > :nth-child(2) {
+    flex: 1 1 auto;
+    color: var(--ov-fg);
+  }
+
+  .head {
+    flex: none;
+    padding-block: var(--ov-spacing-12) var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-12);
+  }
+
+  .box {
+    display: grid;
+    flex: 0 0 24px;
+    place-items: center;
+  }
+
+  .ticked {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* The letters of a plate are of the ground, which here is the fill of the chosen row: an edge and the row's own letters can be read on any. */
+  .row[data-ov-chosen] [data-production] {
+    background-color: transparent;
+    color: var(--ov-fg);
+  }
+
+  .row[aria-disabled] {
+    color: var(--ov-fg-muted);
+  }
+
+  .foot {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .hint {
+    display: flex;
+    flex: 0 0 100%;
+  }
+
+  .said {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

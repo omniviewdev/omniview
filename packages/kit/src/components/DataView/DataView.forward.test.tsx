@@ -81,6 +81,7 @@ const table = {
   handle: { current: null },
   layout,
   onLayoutChange: () => undefined,
+  keepTop: 0,
 } as const satisfies Required<Pick<DataTableProps<Item>, Forwarded>>;
 
 describe('DataView hands its table to the DataTable', () => {

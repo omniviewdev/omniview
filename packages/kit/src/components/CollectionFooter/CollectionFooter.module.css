@@ -91,6 +91,28 @@
     font-size: var(--ov-fs-12);
   }
 
+  /* What the count leaves out: one line whatever it says, so that a state that changes moves nothing. The words give way, the count and the button do not. */
+  .root[data-ov-covering] {
+    flex-wrap: nowrap;
+  }
+
+  .root[data-ov-covering] > .start {
+    flex: 1 1 auto;
+    gap: var(--ov-spacing-8);
+  }
+
+  .root[data-ov-covering] > .cluster {
+    flex: 0 1 auto;
+  }
+
+  .coverage {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    color: var(--ov-fg);
+  }
+
   .count {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

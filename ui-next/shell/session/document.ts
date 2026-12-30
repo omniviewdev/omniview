@@ -19,6 +19,8 @@ export type SessionParts = {
   readonly tabs: Pick<TabsStore, 'serialise'>;
   readonly panel: PanelState;
   readonly terminalScreenReader: boolean;
+  /** `PersistedSession.sets`. */
+  readonly sets?: readonly unknown[] | undefined;
 };
 
 /** What the window saves: the two models' own snapshots and the choice no model owns (the Terminal's screen reader mode). Nothing that means "now" (the models leave out page state, flags and the output of a session). */
@@ -26,12 +28,14 @@ export function serialiseSession({
   tabs,
   panel,
   terminalScreenReader,
+  sets,
 }: SessionParts): PersistedSession {
   return {
     version: SESSION_VERSION,
     tabs: tabs.serialise(),
     panel: serialisePanel(panel),
     terminalScreenReader,
+    ...(sets === undefined || sets.length === 0 ? {} : { sets }),
   };
 }
 
@@ -50,6 +54,7 @@ export type ReadResult =
       readonly tabs: unknown;
       readonly panel: unknown;
       readonly terminalScreenReader: boolean;
+      readonly sets: unknown;
     }
   /** A text that is not a session this build can use: not JSON, not a document, no whole-number version, a version it cannot reach, a part that is not a document. */
   | {
@@ -85,7 +90,7 @@ export function readSession(text: string | undefined, options: ReadOptions = {})
       : { kind: 'unusable', reason: migrated.reason, detail: migrated.detail };
   }
 
-  const { tabs, panel, terminalScreenReader } = migrated.value;
+  const { tabs, panel, terminalScreenReader, sets } = migrated.value;
   for (const [name, part] of [
     ['tabs', tabs],
     ['panel', panel],
@@ -100,5 +105,5 @@ export function readSession(text: string | undefined, options: ReadOptions = {})
   }
 
   // A value that is not a yes or a no is the default, off: it is one choice, and no reason to refuse the tabs and the panel that came with it.
-  return { kind: 'saved', tabs, panel, terminalScreenReader: terminalScreenReader === true };
+  return { kind: 'saved', tabs, panel, terminalScreenReader: terminalScreenReader === true, sets };
 }

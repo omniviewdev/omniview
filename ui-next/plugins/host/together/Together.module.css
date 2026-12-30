@@ -1,0 +1,42 @@
+@layer ov.shell {
+  /* The cell of a plugin fills the cell of the table, as it does in the plugin's own list. */
+  .cell {
+    display: contents;
+  }
+
+  /* Of a connection that does not answer: the rows are from before. */
+  .cell[data-stale] > * {
+    opacity: 0.75;
+  }
+
+  /* Its state was so then: without the color of what is so now. */
+  .cell[data-stale='value'] > * {
+    filter: grayscale(1);
+  }
+
+  .owner {
+    display: block;
+    min-inline-size: 0;
+  }
+
+  .name {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .own {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+
+  .page {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+    block-size: 100%;
+  }
+}

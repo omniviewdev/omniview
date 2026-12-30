@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
+import { useKeepTop } from './useKeepTop';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
 import { ColumnWidths } from './columnWidth';
 import { toggled } from '../../tree/tree';
@@ -289,6 +290,7 @@ export function DataTable<TRow>({
   pendingRows,
   current,
   rowGlyph,
+  keepTop,
   groupStart,
   isSection,
   nest,
@@ -354,6 +356,7 @@ export function DataTable<TRow>({
     anticipate: true,
   });
   const items = small ? undefined : windowed.items;
+  useKeepTop(regionRef, nested === undefined ? sorted : undefined, rowHeight, keepTop);
   const { choice, choose } = useChoice(current);
   const flatKeys = useFlatKeys(regionRef, nested === undefined ? sorted : undefined, {
     rowHeight,

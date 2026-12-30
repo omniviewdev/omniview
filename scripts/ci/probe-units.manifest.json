@@ -716,6 +716,10 @@
   "ui-next/shell/probes/terminal-settings-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/terminal-urls-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/terminal-where-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/together-probe.mjs": {
+    "probe": true,
+    "controls": ["hidden-owner", "row-jumps"]
+  },
   "ui-next/shell/probes/tour-probe.mjs": {
     "probe": true,
     "controls": [

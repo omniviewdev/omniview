@@ -183,6 +183,27 @@ describe('how: window in a native window', () => {
     expect(h.state()).toBe(before);
   });
 
+  it('sends what a tab names by an id with it, to a new window and to one that is open', async () => {
+    const { h, panel, service, events } = world();
+    const set = { id: 'all', plugin: 'cloud', connections: ['east', 'west'] };
+    const page = cloudPage('buckets', { together: 'all' });
+    const of = ({ route }: { readonly route: unknown }) =>
+      JSON.stringify(route).includes('together') ? set : undefined;
+    const taken = vi.fn<(set: unknown) => void>();
+    const tabs = withWindows(h.store, panel, service, { of, take: taken });
+    tabs.open(page, { how: 'window' });
+    expect(JSON.parse(service.open.mock.calls[0]?.[0] ?? '')).toMatchObject({ sets: [set] });
+    tabs.open(cloudPage('buckets'), { how: 'window' });
+    expect(JSON.parse(service.open.mock.calls[1]?.[0] ?? '')).not.toHaveProperty('sets');
+
+    const other = world('window-2', createPanelStore(), events);
+    withWindows(other.h.store, other.panel, other.service, { of, take: taken });
+    const moved = h.open(page, { how: 'new' });
+    tabs.windows?.moveTo('window-2', moved);
+    await settled();
+    expect(taken).toHaveBeenCalledWith(set);
+  });
+
   it('starts a fresh window with only the mounted locator, not a copy of the source history or authority', () => {
     const { h, service, tabs } = world();
     const source = h.state();
