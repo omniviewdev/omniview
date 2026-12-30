@@ -133,7 +133,7 @@ type Following = {
 export function followSize(
   element: HTMLElement,
   report: (rect: { width: number; height: number }) => void,
-): () => void {
+): (() => void) | undefined {
   let width = -1;
   let height = -1;
   const read = () => {
@@ -147,7 +147,7 @@ export function followSize(
     return true;
   };
   read();
-  return typeof ResizeObserver === 'undefined' ? () => {} : follow(element, read);
+  return typeof ResizeObserver === 'undefined' ? undefined : follow(element, read);
 }
 
 /**
