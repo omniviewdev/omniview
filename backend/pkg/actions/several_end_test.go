@@ -511,6 +511,38 @@ func TestAStopWhileTheSecondSendIsAskedSendsNothing(t *testing.T) {
 	}
 }
 
+// An end that has its yes holds its scope before it asks what runs there to stop. One that is there already when the gate has answered for a second
+// send: nothing goes out, and what did not was stopped.
+func TestAnEndThatHoldsItsScopeWhileTheSecondSendIsAskedSendsNothing(t *testing.T) {
+	stale := resourcev2.WriteRefused(resourcev2.NewError(actionResetRequired, "The accepted catalog revision is no longer current."))
+	refusedThenEnding := func(t *testing.T, members int, stream bool) (bulkTestFixture, *testWindows, *atomic.Int32) {
+		t.Helper()
+		f, windows := newBulkTestFixture(t, members, stream, nil), newTestWindows(t)
+		f.approve()
+		calls := refusesAsItsCatalogMoves(f, func(*registryFixture) {}, stale, false)
+		f.hub.WriteGate().Use(&gateAt{at: 2, during: func() {
+			f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: f.input.Requests[0].Route.Connection})
+		}})
+		return f, windows, calls
+	}
+	for _, stream := range []bool{false, true} {
+		t.Run("of several, stream "+strconv.FormatBool(stream), func(t *testing.T) {
+			f, windows, calls := refusedThenEnding(t, 2, stream)
+			result := receiveConsentTest(t, f.start(windows.caller(1)))
+			require.NoError(t, result.err)
+			ended := f.terminal(t, result.record)
+			require.EqualValues(t, 1, calls.Load())
+			require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State, ended.Presentation.Message)
+		})
+	}
+	t.Run("of one", func(t *testing.T) {
+		f, windows, calls := refusedThenEnding(t, 1, false)
+		_, err := f.hub.Action(windows.caller(1), pipelineGuardPlugin, f.input.Requests[0])
+		require.ErrorContains(t, err, "Nothing was changed.")
+		require.EqualValues(t, 1, calls.Load())
+	})
+}
+
 // Where what was asked about is another by the time of the yes nothing is sent, and the record says why, not only how many were left.
 func TestABatchThatIsRefusedAfterItsYesSaysWhy(t *testing.T) {
 	f := newBulkTestFixture(t, 3, false, nil)
