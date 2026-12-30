@@ -149,7 +149,7 @@ export function WorkspaceSample() {
               <ul className={styles.sources} role="list" aria-label="Connected sources">
                 {sources.map(([name, glyph, tone]) => (
                   <li key={name}>
-                    <PluginIcon fallback={glyph} tone={tone} size={16} />
+                    <PluginIcon fallback={glyph} tone={tone} size={24} />
                     {name}
                   </li>
                 ))}
