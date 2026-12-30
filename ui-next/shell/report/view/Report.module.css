@@ -1,12 +1,15 @@
-/* The Report a problem window: a form on the left of a column and the include list under it, the destinations at the foot. The window is a native one with its own frame, so nothing here draws a caption. */
+/* The Report a problem window: a form in one column on the window's sheet, the include list under it, and at the foot what sends or saves it. */
 @layer ov.shell {
-  .window {
+  .sheet {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     box-sizing: border-box;
-    block-size: 100dvh;
     min-block-size: 0;
     min-inline-size: 0;
+    /* The window shows round its sheet as round the page of the main one. */
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 5 px that the main window's gutters have */
+    margin: 0 5px 5px;
+    border-radius: var(--ov-radius-sheet);
     overflow: hidden;
     color: var(--ov-fg);
   }
@@ -128,6 +131,19 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--ov-spacing-8);
+  }
+
+  /* What ends the window's work stands at its end, the one that sends last. */
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+  }
+
+  .foot > :first-child {
+    margin-inline-end: auto;
   }
 
   /* The replacement markers of a preview: what the scrubber put where the text was. */

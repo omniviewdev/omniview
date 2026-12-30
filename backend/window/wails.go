@@ -155,9 +155,9 @@ func (h *wailsWindowHost) optionsOf(spec windowSpec) application.WebviewWindowOp
 	if spec.Kind == KindReport {
 		options.Title = "Report a problem"
 		options.EnableFileDrop = false
-		// Unlike the shell, the report form has no custom title bar or drag region.
+		// The page draws a caption behind the system's buttons on a Mac, as Settings does; elsewhere the window has the system's own frame.
 		options.Frameless = false
-		options.Mac.TitleBar = application.MacTitleBarDefault
+		options.Mac.TitleBar = MacTitleBar()
 	}
 	if spec.Kind == KindSettings {
 		options.Title = "Settings"

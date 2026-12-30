@@ -6,8 +6,8 @@ import { platformOf } from '../../core/chords';
 import type { PageMemory } from '../host';
 import type { SettingsSession } from '../model/session';
 import { useSettingsWindowChord } from '../useSettingsChords';
+import { WindowFrame } from '../../window/WindowFrame';
 import { Body } from './Body';
-import styles from './WindowSurface.module.css';
 
 export type WindowSurfaceProps = {
   readonly session: SettingsSession;
@@ -31,33 +31,25 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
   const [mac] = useState(() => platformOf(navigator) === 'mac');
 
   return (
-    <div
-      className={styles.window}
-      data-ov-area="window"
-      data-visible={visible}
-      data-settings-part="window"
-    >
-      {/* One row of the window: the caption, and under it what the window has to tell. */}
-      <div>
-        <header
-          className={styles.caption}
-          data-native-controls={mac ? '' : undefined}
-          data-settings-part="caption"
-        >
-          <h1 className={styles.title}>Settings</h1>
-          {mac ? null : (
-            <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
-          )}
-        </header>
-        {unsavedTextSize === 0 ? null : (
+    <WindowFrame
+      title="Settings"
+      part="settings"
+      nativeControls={mac}
+      visible={visible}
+      end={
+        mac ? undefined : (
+          <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
+        )
+      }
+      notice={
+        unsavedTextSize === 0 ? undefined : (
           <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />
-        )}
-      </div>
-      <div className={styles.body}>
-        <SettingsWindowShown value={visible}>
-          <Body request={request} session={session} page={page} headingLevel="h2" />
-        </SettingsWindowShown>
-      </div>
-    </div>
+        )
+      }
+    >
+      <SettingsWindowShown value={visible}>
+        <Body request={request} session={session} page={page} headingLevel="h2" />
+      </SettingsWindowShown>
+    </WindowFrame>
   );
 }

@@ -147,7 +147,19 @@ export function Delivery({ report, busy }: DeliveryProps) {
           Cancelled.
         </Notice>
       ) : null}
-      <div className={styles.actions}>
+      <div className={styles.foot}>
+        <Text variant="caption" tone="muted">
+          {draft === undefined ? '' : `About ${formatBytes(total)} in all.`}
+        </Text>
+        <Button
+          busy={busy === 'save'}
+          disabledReason={saveReason ?? (locked ? 'The report is being sent.' : undefined)}
+          onClick={() => {
+            void report.save();
+          }}
+        >
+          Save bundle…
+        </Button>
         {send.phase === 'preparing' ? (
           <Button
             variant="secondary"
@@ -168,18 +180,6 @@ export function Delivery({ report, busy }: DeliveryProps) {
             Review
           </Button>
         )}
-        <Button
-          busy={busy === 'save'}
-          disabledReason={saveReason ?? (locked ? 'The report is being sent.' : undefined)}
-          onClick={() => {
-            void report.save();
-          }}
-        >
-          Save bundle…
-        </Button>
-        <Text variant="caption" tone="muted">
-          {draft === undefined ? '' : `About ${formatBytes(total)} in all.`}
-        </Text>
       </div>
     </div>
   );

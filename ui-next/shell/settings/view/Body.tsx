@@ -283,8 +283,8 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
     const root = layout.current;
     const active = document.activeElement;
     const caption = root
-      ?.closest('[data-settings-part="window"]')
-      ?.querySelector('[data-settings-part="caption"] button');
+      ?.closest('[data-window-part="settings"]')
+      ?.querySelector('[data-window-part="caption"] button');
     if (
       root &&
       (active === document.body ||

@@ -158,7 +158,7 @@ describe('the window', () => {
     });
     await settle();
     expect(host.calls.snapshot).toBe(1);
-    expect(document.querySelector('[data-settings-part="window"]')).toHaveAttribute(
+    expect(document.querySelector('[data-window-part="settings"]')).toHaveAttribute(
       'data-visible',
       'false',
     );
@@ -167,7 +167,7 @@ describe('the window', () => {
     });
     await settle();
     expect(host.calls.snapshot).toBe(2);
-    expect(document.querySelector('[data-settings-part="window"]')).toHaveAttribute(
+    expect(document.querySelector('[data-window-part="settings"]')).toHaveAttribute(
       'data-visible',
       'true',
     );
@@ -234,7 +234,7 @@ describe('saying a request is drawn', () => {
           requestId,
           page: selectedPage(),
           shown:
-            document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ??
+            document.querySelector('[data-window-part="settings"]')?.getAttribute('data-visible') ??
             null,
         });
       },
