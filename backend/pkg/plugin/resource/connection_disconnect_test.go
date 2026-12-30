@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -87,6 +88,82 @@ func TestADisconnectOfAPluginThatIsGoneIsRefusedAndHoldsNothing(t *testing.T) {
 	require.Zero(t, stops)
 	require.False(t, h.ctrl.connectionHeld(failurePlugin, "c1"))
 	require.NotContains(t, h.states(), "c1")
+}
+
+// holdTelling tells of each hold once it stands.
+type holdTelling struct {
+	Controller
+	holds chan struct{}
+}
+
+func (s holdTelling) HoldConnection(pluginID, connectionID string) func() {
+	undo := s.Controller.HoldConnection(pluginID, connectionID)
+	s.holds <- struct{}{}
+	return undo
+}
+
+// Two disconnects of one connection overlap, and the stop of the first fails: the second one's hold is not the first one's to take back.
+func TestADisconnectThatFailsTakesNoHoldOfALaterOne(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("c1", "One", "e1"))
+	require.NoError(t, h.startErr("c1"))
+	holds := make(chan struct{})
+	begun, fail := make(chan struct{}), make(chan struct{})
+	var stops atomic.Int32
+	h.base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		if stops.Add(1) == 1 {
+			close(begun)
+			<-fail
+			return types.Connection{}, resourcev2.NewError("PROVIDER_ERROR", "")
+		}
+		h.setReadiness(types.ConnectionStatusDisconnected)
+		return h.connection(id), nil
+	}
+	w := &ServiceWrapper{Ctrl: holdTelling{h.ctrl, holds}, Realm: invocation.NewScope(invocation.KindWindow)}
+	disconnect := func() <-chan error {
+		ended := make(chan error, 1)
+		go func() {
+			_, err := w.DisconnectConnection(context.Background(), failurePlugin, "c1", false)
+			ended <- err
+		}()
+		<-holds
+		return ended
+	}
+	first := disconnect()
+	<-begun
+	second := disconnect()
+	close(fail)
+	require.Error(t, <-first)
+	require.NoError(t, <-second)
+
+	require.True(t, h.state("c1").Held)
+	_, err := w.StartConnection(context.Background(), failurePlugin, "c1")
+	require.ErrorContains(t, err, "The connection is disconnected.")
+}
+
+func TestAHoldStandsWhileOneDisconnectHoldsIt(t *testing.T) {
+	ctrl, emitter, _ := lifecycleCallFixture(t)
+	hold := func() func() { return ctrl.HoldConnection("p1", "p1-native") }
+	held := func() bool { return ctrl.connectionHeld("p1", "p1-native") }
+
+	first, second := hold(), hold()
+	second()
+	require.True(t, held(), "the first one still holds it")
+	first()
+	require.False(t, held(), "both failed")
+
+	stale := hold()
+	ctrl.ReleaseConnection("p1", "p1-native") // A person connected it meanwhile.
+	hold()
+	stale()
+	require.True(t, held(), "the disconnect after the connect holds it")
+
+	var said []bool
+	for _, event := range emitter.EventsWithKey(EventConnectionHeld) {
+		payload, ok := event.Data[0].(ConnectionHeldPayload)
+		require.True(t, ok)
+		said = append(said, payload.Held)
+	}
+	require.Equal(t, []bool{true, false, true, true}, said)
 }
 
 // The host knows itself why the start failed: that the plugin does not say how the connection stands is no word of a client that runs.

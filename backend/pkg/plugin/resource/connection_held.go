@@ -3,6 +3,7 @@ package resource
 import (
 	"cmp"
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,18 +18,69 @@ import (
 
 type heldConnection struct{ plugin, connection string }
 
+// connectionHolds are the connections that are held, each with how many disconnects hold it: two can overlap, and one whose stop fails takes
+// back its own hold alone. Its zero value works.
+type connectionHolds struct {
+	mu sync.RWMutex
+	by map[heldConnection]*int
+}
+
+// add holds the connection once more. The second result says that nothing held it before.
+func (h *connectionHolds) add(key heldConnection) (*int, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	count, before := h.by[key]
+	if !before {
+		if h.by == nil {
+			h.by = make(map[heldConnection]*int)
+		}
+		count = new(int)
+		h.by[key] = count
+	}
+	*count++
+	return count, !before
+}
+
+// takeBack ends one hold of count, and says whether it was the last. A count that a person's connect ended holds nothing.
+func (h *connectionHolds) takeBack(key heldConnection, count *int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.by[key] != count {
+		return false
+	}
+	*count--
+	if *count > 0 {
+		return false
+	}
+	delete(h.by, key)
+	return true
+}
+
+func (h *connectionHolds) release(key heldConnection) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.by, key)
+}
+
+func (h *connectionHolds) has(key heldConnection) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.by[key] != nil
+}
+
 // HoldConnection holds the connection, and answers the function that takes this hold back, for a disconnect that failed.
 func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 	key := heldConnection{pluginID, connectionID}
 	c.cameBack(pluginID, connectionID)
-	if _, before := c.held.LoadOrStore(key, struct{}{}); before {
-		return func() {}
+	count, first := c.held.add(key)
+	if first {
+		c.emitHeld(key, true)
+		c.tellStopped(pluginID, connectionID)
 	}
-	c.emitHeld(key, true)
-	c.tellStopped(pluginID, connectionID)
 	return func() {
-		c.held.Delete(key)
-		c.emitHeld(key, false)
+		if c.held.takeBack(key, count) {
+			c.emitHeld(key, false)
+		}
 	}
 }
 
@@ -40,7 +92,7 @@ func (c *controller) emitHeld(key heldConnection, held bool) {
 
 // ReleaseConnection lets the connection be started again.
 func (c *controller) ReleaseConnection(pluginID, connectionID string) {
-	c.held.Delete(heldConnection{pluginID, connectionID})
+	c.held.release(heldConnection{pluginID, connectionID})
 }
 
 // CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
@@ -203,8 +255,7 @@ func (c *controller) tellStarting(pluginID, connectionID string) {
 }
 
 func (c *controller) connectionHeld(pluginID, connectionID string) bool {
-	_, held := c.held.Load(heldConnection{pluginID, connectionID})
-	return held
+	return c.held.has(heldConnection{pluginID, connectionID})
 }
 
 // ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where

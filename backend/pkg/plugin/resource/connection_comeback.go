@@ -264,8 +264,8 @@ func (c *controller) comingBack(pluginID string, generation *pluginState) ([]ret
 		if noted.deaths > len(pauses) {
 			clear(noted.on)
 			return nil, slices.DeleteFunc(ids, func(id string) bool {
-				_, before := c.held.LoadOrStore(heldConnection{pluginID, id}, struct{}{})
-				return before // A person disconnected it while the host waited.
+				_, first := c.held.add(heldConnection{pluginID, id})
+				return !first // A person disconnected it while the host waited.
 			}), 0
 		}
 		pause = pauses[noted.deaths-1]

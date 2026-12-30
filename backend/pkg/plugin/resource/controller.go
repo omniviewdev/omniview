@@ -415,7 +415,7 @@ type controller struct {
 	calls connectionCalls
 
 	// held are the connections a person disconnected (connection_held.go).
-	held sync.Map
+	held connectionHolds
 	// expected holds each connection whose start follows and did not begin yet, by its connectionCallKey (ExpectStart).
 	expected sync.Map
 	// starting holds each start that runs (runningStart), by its connectionCallKey.
