@@ -65,12 +65,6 @@
     display: flex;
   }
 
-  /* A press outside closes the list and does nothing else. */
-  .popup::backdrop {
-    background-color: transparent;
-    pointer-events: auto;
-  }
-
   .body {
     display: flex;
     flex: 1 1 auto;

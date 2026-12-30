@@ -65,24 +65,13 @@
     box-shadow: inset 0 0 0 1px var(--ov-border-popup);
   }
 
-  /* The tab being dragged keeps its place, painted as a tab that is not on screen with its text muted (S56). Its ghost (S57), which `stripDrag.ts` places at the pointer, is the face again on the popup's plane, with no close control. */
-  .item[data-dragging],
-  .item[data-dragging]:hover {
-    background-color: var(--ov-selection-quiet);
-    box-shadow: inset 0 0 0 1px var(--ov-border-control);
-  }
-
-  .item[data-shell-part='tabGhost'] .close {
-    display: none;
-  }
-
   /* A faint divider in the gap between two resting neighbours, never beside the tab on screen, a hovered face or the tab dragged. It is paint: no target, no stop. */
   .item:not([data-active], [data-dragging], :hover)
     + .item:not([data-active], [data-dragging], :hover)::before {
     content: '';
     position: absolute;
     inset-block-start: 8px;
-    inset-inline-start: -2px;
+    inset-inline-start: var(--_line, -2px);
     inline-size: 1px;
     block-size: 16px;
     background-color: var(--ov-border-subtle);
@@ -99,7 +88,7 @@
     content: '';
     position: absolute;
     inset-block-start: 8px;
-    inset-inline-start: -5px;
+    inset-inline-start: var(--_line, -5px);
     inline-size: 1px;
     block-size: 16px;
     background-color: var(--ov-border-subtle);
@@ -113,11 +102,6 @@
     inline-size: 16px;
     block-size: 16px;
     color: var(--ov-icon);
-  }
-
-  /* The title of the tab being dragged steps back as one: a color would also paint what a cut name keeps unseen. */
-  .item[data-dragging] .title {
-    opacity: 0.7;
   }
 
   /* The button fills the face and its text stays clear of the close control. The mock rings it inside its face, 1 px in from the edge. */
@@ -531,17 +515,22 @@
   /* The strip whose tab on screen opens into the page under it. A tab gives way from its widest to its least, and then the strip scrolls. */
   .strip[data-joined] {
     --_most: 156px;
-  }
-
-  .strip[data-joined],
-  .strip[data-joined] > .scroller {
+    /* The room beside every tab, whichever is on screen: a foot of that one stands in it, and nothing else. What a tab draws it draws inside its own box. */
+    --_room: var(--ov-radius-group);
+    --_inset: var(--ov-spacing-2);
+    --_face: 29px;
+    /* The line between two tabs that rest, in the middle of their room. */
+    --_line: calc(-0.5 * (var(--_room) + 1px));
     gap: 0;
   }
 
-  /* The feet of the first and the last tab have their room inside what scrolls. */
+  /* The same room at both ends, inside what scrolls. */
   .strip[data-joined] > .scroller {
-    padding-inline: var(--ov-spacing-12);
-    scroll-padding-inline: var(--ov-spacing-12);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as wide as the foot is, whatever the theme's shape */
+    gap: var(--_room);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the same room at both ends */
+    padding-inline: var(--_room);
+    scroll-padding-inline: var(--_room);
   }
 
   .strip[data-joined] .item {
@@ -549,7 +538,7 @@
     inline-size: var(--_tab, var(--_most));
     min-inline-size: 116px;
     max-inline-size: var(--_tab, var(--_most));
-    block-size: 29px;
+    block-size: var(--_face);
     align-self: end;
     isolation: isolate;
   }
@@ -563,13 +552,7 @@
     inline-size: 116px;
   }
 
-  /* Clear of the foot of a neighbour that is on screen, which runs into the tab's own room. */
-  .strip[data-joined] .tab {
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as wide as the foot is, whatever the theme's shape */
-    padding-inline-start: calc(var(--ov-radius-group) + var(--ov-spacing-4));
-  }
-
-  /* Under the pointer a tab has a fill inside its own room, which never runs into the curves of the one on screen. */
+  /* Under the pointer a tab has a face as wide as the one on screen, and clear of the page under it. */
   .strip[data-joined] .item:not([data-active]):hover {
     background-color: transparent;
   }
@@ -578,31 +561,49 @@
     content: '';
     position: absolute;
     z-index: -1;
-    inset: 2px 2px var(--ov-spacing-4);
+    inset: var(--_inset) 0;
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-hover);
     pointer-events: none;
   }
 
-  /* The tab on screen is a part of the sheet (`data-ov-joins`). It stays in sight, whole, where the strip is scrolled past it. */
+  /* The tab on screen lies on a part of the sheet (`data-ov-joins`), which stretches by itself while the tab gets another width. */
+  .face {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  /* It stays in sight, whole, where the strip is scrolled past it. */
   .strip[data-joined] .item[data-active],
   .strip[data-joined] .item[data-active]:hover {
     position: sticky;
     z-index: 1;
-    inset-inline: var(--ov-radius-group);
-    /* The shape is the area's, not the strip's. */
-    border-radius: revert-layer;
-    background-color: var(--ov-fill);
+    /* Its foot has its room in what is around the tabs, which a held one keeps by itself. */
+    inset-inline: 0;
+    background-color: transparent;
     box-shadow: none;
   }
 
-  /* Where a drop goes is measured by where the tabs are in the row. */
-  :global([data-tab-dragging]) .strip[data-joined] .item[data-active] {
+  /* A tab rides from its place in the row, not from the edge that holds it in sight. */
+  :global([data-tab-dragging]) .strip[data-joined] .item[data-active],
+  :global([data-tab-dragging]) .strip[data-joined] .item[data-active]:hover {
     position: relative;
+    inset: auto;
   }
 
   .strip[data-joined] .item > [aria-hidden='true'] {
     inset-block-start: calc(50% - 12px);
+  }
+
+  /* The new-tab control has the face of a tab under the pointer: its height, on the same line. */
+  .strip[data-joined] > .new {
+    align-self: end;
+    block-size: calc(var(--_face) - 2 * var(--_inset));
+    min-block-size: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- a step of the scale, by the name that the faces share */
+    margin-block-end: var(--_inset);
   }
 
   @media (width < 1100px) {

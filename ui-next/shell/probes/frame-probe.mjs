@@ -9,68 +9,24 @@
 //   quiet   a tab beside it has no line towards it, and under the pointer a fill that keeps clear of the feet
 //   page    no error on the page
 // NEGATIVE_CONTROL=round-foot gives the tab four round corners, as the strip's own faces have; `cut-foot` cuts what stands outside its box.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { launch } from '../../../packages/kit/probes/probe-lib.mjs';
+import { serveFrame } from './frame-build.mjs';
 
-process.env.OMNIVIEW_NEW_FRAME = '1';
-const { build, loadConfigFromFile, mergeConfig } = await import('vite');
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repo = path.resolve(here, '../../..');
 const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
 const ACTIVE = '[data-shell-part="tab"][data-active]';
+const GROUND = `${ACTIVE} [data-ov-joins]`;
 const CONTROLS = {
-  'round-foot': `${ACTIVE} { border-radius: 6px !important; }`,
-  'cut-foot': `${ACTIVE} { overflow: clip !important; }`,
+  'round-foot': `${GROUND} { border-radius: 6px !important; }`,
+  'cut-foot': `${GROUND} { overflow: clip !important; }`,
 };
 const control = process.env.NEGATIVE_CONTROL;
 if (control && !Object.hasOwn(CONTROLS, control)) throw new Error(`Unknown control ${control}`);
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const dist = mkdtempSync(path.join(os.tmpdir(), 'frame-'));
-const loaded = await loadConfigFromFile(
-  { command: 'build', mode: 'production' },
-  path.join(repo, 'vite.config.ts'),
-);
-await build(
-  mergeConfig(loaded.config, {
-    configFile: false,
-    logLevel: 'warn',
-    mode: 'production',
-    build: {
-      outDir: dist,
-      emptyOutDir: true,
-      rollupOptions: { input: [path.join(here, 'frame-fixture.html')] },
-    },
-  }),
-);
-const TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.woff2': 'font/woff2',
-};
-const server = http.createServer((request, response) => {
-  try {
-    const file = path.join(dist, path.normalize(new URL(request.url, 'http://x').pathname));
-    const body = readFileSync(file);
-    response.writeHead(200, {
-      'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
-    });
-    response.end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-await new Promise((resolve) => {
-  server.listen(0, '127.0.0.1', resolve);
-});
-const base = `http://127.0.0.1:${server.address().port}/shell/probes/frame-fixture.html`;
+const { base, stop } = await serveFrame();
 
 /** A picture of a part of the page (whole CSS pixels) as a function from a place in the page to its color. */
 async function picture(page, scale, clip) {
@@ -144,7 +100,7 @@ for (const engine of engines) {
                 requestAnimationFrame(() => requestAnimationFrame(done));
               });
               const { left, right, bottom, height } = face.getBoundingClientRect();
-              const style = getComputedStyle(face, '::before');
+              const style = getComputedStyle(face.querySelector('[data-ov-joins]'), '::before');
               return { left, right, bottom, height, foot: Number.parseFloat(style.width) };
             },
             [ACTIVE, scroll],
@@ -193,16 +149,24 @@ for (const engine of engines) {
         await page.setViewportSize({ width: 1440, height: 500 });
         await page.locator('[data-shell-part="tab"] [role="tab"]').nth(1).click();
         await page.locator('[data-shell-part="tab"]').nth(2).hover();
-        const quiet = await page.evaluate(() => {
+        const quiet = await page.evaluate((active) => {
           const next = document.querySelectorAll('[data-shell-part="tab"]')[2];
           const fill = getComputedStyle(next, '::after');
+          const joined = document.querySelector(active);
+          const foot = Number.parseFloat(
+            getComputedStyle(joined.querySelector('[data-ov-joins]'), '::before').width,
+          );
           return {
             own: getComputedStyle(next).backgroundColor,
-            inset: Number.parseFloat(fill.left),
+            clear:
+              next.getBoundingClientRect().left +
+              Number.parseFloat(fill.left) -
+              joined.getBoundingClientRect().right -
+              foot,
             line: getComputedStyle(next).borderInlineStartWidth,
           };
-        });
-        if (quiet.own !== 'rgba(0, 0, 0, 0)' || !(quiet.inset >= 2) || quiet.line !== '0px')
+        }, ACTIVE);
+        if (quiet.own !== 'rgba(0, 0, 0, 0)' || !(quiet.clear > -0.6) || quiet.line !== '0px')
           problems.push(`quiet: ${engine} ${theme}: ${JSON.stringify(quiet)}`);
         await page.close();
       }
@@ -212,8 +176,7 @@ for (const engine of engines) {
   }
 }
 
-server.close();
-rmSync(dist, { recursive: true, force: true });
+stop();
 if (control) {
   const found = problems.filter((text) => /^(?:seam|feet)/.test(text));
   console.log(

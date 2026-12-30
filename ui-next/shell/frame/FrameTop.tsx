@@ -3,7 +3,7 @@ import type { ChromeSeat } from '../chrome/types';
 import type { TabId, TabsStore } from '../core/tabs';
 import type { ShellLaneFace } from '../registration';
 import { TabsProvider } from '../tabs/context';
-import { useTabIds } from '../tabs/hooks';
+import { useTabIds, useTabsSelector } from '../tabs/hooks';
 import { NavButtons } from '../tabs/NavButtons';
 import { TabStrip } from '../tabs/TabStrip';
 import { HeaderCell } from './HeaderCell';
@@ -36,14 +36,18 @@ function Strip({
 }: Pick<FrameTopProps, 'places' | 'row' | 'prefix' | 'panelId' | 'onNewTab'>) {
   const seat = useRef<HTMLDivElement>(null);
   const ids = useTabIds(row);
+  const pinned = useTabsSelector(
+    row,
+    ({ order, tabs }) => order.filter((id) => tabs[id]?.flags.pinned).length,
+  );
+  // While the pointer is over the strip a tab keeps its width, so that after a close the next tab's close button is where the last one was. They take their width once it leaves.
+  const [width, setWidth] = useState<number>();
   useSlide(seat, {
-    items: '[data-shell-part="tab"]',
-    nameOf: (item) => item.dataset.tabId,
-    arrangement: ids.join(' '),
+    items: '[data-shell-part="tab"], [data-slide]',
+    nameOf: (item) => item.dataset.tabId ?? item.dataset.slide,
+    arrangement: `${ids.join(' ')} ${String(pinned)} ${String(width)}`,
     group: places.here(),
   });
-  // While the pointer is over the strip a tab keeps its width, so that after a close the next tab's close button is where the last one was.
-  const [width, setWidth] = useState<number>();
   return (
     <div
       ref={seat}

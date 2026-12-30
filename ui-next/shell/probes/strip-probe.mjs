@@ -15,8 +15,8 @@
 //              outline, colour, radius) of the tab on screen, a tab at rest, the close control, the new-tab control and Back, at rest, hovered and focused
 //   keyboard   with real key presses: Tab lands on the tab on screen, the arrows move the focus and select nothing, Home and End, Enter and Space select, Delete closes and moves the focus to the neighbour,
 //              the chords (close, jump to a tab, the last tab), a middle click and the close control close, the new-tab control opens a tab, the page region is labelled by the selected tab
-//   drag       with a real pointer (S45, S56 to S59): a press moved past the threshold is a drag, the window and the face are marked and <html> is not, the marker and the ghost are in the top layer on the strip and at the pointer, the
-//              tab is painted as one that is not on screen and its ghost on the popup's plane, the order is the model's own until the release; a release on the pinned side of the separator pins, on the other side unpins; Escape and a
+//   drag       with a real pointer (S45, S56 to S59): a press moved past the threshold is a drag, the window and the face are marked and <html> is not, the tab itself goes with the pointer, as wide as it was,
+//              and those that it passes make room, with no copy and no marker; out of the strip a picture of its size goes with the pointer; the order is the model's own until the release; a release on the pinned side of the separator pins, on the other side unpins; Escape and a
 //              release 40 px below the row put the tab back
 //   a11y       axe-core on the strip with 3 and with 30 tabs and on the host
 //   counts     the DOM nodes of a tab (exact), and the commits one tab switch costs (React development build, React's profiler): exact
@@ -1003,10 +1003,8 @@ async function drag(browser, engine, viewportName, viewport, origin) {
             ? null
             : {
                 open: layer.matches(':popover-open'),
-                marker: box(layer.firstElementChild),
-                hidden: layer.firstElementChild.hidden,
-                ghost: box(ghost),
-                ghostFill: getComputedStyle(ghost).backgroundColor,
+                marker: !layer.querySelector('[data-shell-part="tabMarker"]').hidden,
+                picture: ghost && !ghost.hidden ? box(ghost) : null,
               },
       };
     });
@@ -1022,45 +1020,45 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   const rest = 'Page 1*, Page 2*, Page 3, Page 4, Page 5';
   let r = await faces();
   const y = r[0].y + r[0].height / 2;
-  // Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the marker is in that gap, the order is still the model's own, and the faces have not moved.
+  // The middle of Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the tab itself is there, the order is still the model's own, and Page 3 and Page 4 have made room.
   // A whole pixel: the engine gives the pointer's place in whole pixels, and the faces' edges need not be on one.
   const gap = Math.ceil(r[1].right) + 1;
+  const before = await page.evaluate(
+    () => getComputedStyle(document.querySelectorAll('[data-shell-part="tab"]')[4]).backgroundColor,
+  );
   let d = await take(4, gap, y);
-  const marker = d.layer?.marker;
   check(
     'a press moved past the threshold is a drag: the window and the face are marked, <html> is not',
     d.window && !d.root && d.source === 'Page 5',
     d,
   );
   check(
-    "the marker and the ghost are in the top layer, and the order is the model's own",
-    d.layer?.open === true && (await order()) === rest,
-    [d.layer?.open, await order()],
+    "the layer is in the top layer with no copy of the tab and no marker, and the order is the model's own",
+    d.layer?.open === true &&
+      d.layer.picture === null &&
+      !d.layer.marker &&
+      (await order()) === rest,
+    [d.layer, await order()],
   );
+  await page.waitForTimeout(250);
+  const now = await faces();
+  const held = gap - (r[4].x + r[4].width / 2);
   check(
-    'the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip',
-    marker &&
-      Math.abs(marker.width - 2) < 0.1 &&
-      Math.abs(marker.height - FACE_HEIGHT) < 0.1 &&
-      Math.abs(marker.x - (r[1].right + 1)) < 0.6 &&
-      Math.abs(marker.y - r[0].y) < 0.6,
-    { marker, page2: r[1] },
+    'the tab goes with the pointer that holds it, as wide as it was',
+    Math.abs(now[4].x - r[4].x - held) < 1.1 && Math.abs(now[4].width - r[4].width) < 0.1,
+    [now[4], r[4], held],
   );
+  const step = r[4].x - r[3].x;
   check(
-    'the ghost is a face wide, 12 px from the pointer',
-    d.layer?.ghost &&
-      Math.abs(d.layer.ghost.width - r[4].width) < 0.6 &&
-      Math.abs(d.layer.ghost.x - (gap + 12)) < 0.6 &&
-      Math.abs(d.layer.ghost.y - (y + 12)) < 0.6,
-    d.layer?.ghost,
+    'those that it passed have made room, and no other moved',
+    [0, 0, step, step].every((by, at) => Math.abs(now[at].x - r[at].x - by) < 0.6),
+    now.map(({ x }, at) => x - r[at].x),
   );
-  check(
-    "the tab is painted as one that is not on screen, and the ghost on the popup's plane",
-    d.sourceFill === (await paint('--ov-selection-quiet')) &&
-      channels(d.layer?.ghostFill) === channels(await paint('--_float')),
-    [d.sourceFill, d.layer?.ghostFill],
-  );
-  check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
+  // The press put it on screen, which is all that it is painted by.
+  check('the tab looks as it did', typeof before === 'string' && d.sourceFill !== null, [
+    before,
+    d.sourceFill,
+  ]);
   await page.mouse.up();
   d = await drawn();
   check(
@@ -1080,7 +1078,8 @@ async function drag(browser, engine, viewportName, viewport, origin) {
     (await order()) === 'Page 1*, Page 2*, Page 5, Page 3, Page 4',
     await order(),
   );
-  // Escape puts the tab back, and the release that follows does nothing; so does a release 40 px below the row, where the marker is gone.
+  await page.waitForTimeout(250);
+  // Escape puts the tab back, and the release that follows does nothing; so does a release 40 px below the row, where a picture of it goes with the pointer.
   r = await faces();
   await take(4, r[0].x + 4, y);
   await page.keyboard.press('Escape');
@@ -1095,7 +1094,13 @@ async function drag(browser, engine, viewportName, viewport, origin) {
     [await order(), d],
   );
   d = await take(4, r[0].x + 4, r[0].y + r[0].height + 40);
-  check('past the band below the row the marker is gone', d.layer?.hidden === true, d.layer);
+  check(
+    'past the band below the row a picture as big as the tab goes with the pointer',
+    Math.abs((d.layer?.picture?.width ?? 0) - r[4].width) < 0.6 &&
+      Math.abs(d.layer.picture.height - r[4].height) < 0.6 &&
+      Math.abs(d.layer.picture.y - (r[0].y + r[0].height + 40 - r[4].height / 2)) < 1.1,
+    d.layer,
+  );
   await page.mouse.up();
   check(
     'a release there puts the tab back',

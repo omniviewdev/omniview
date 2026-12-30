@@ -1,4 +1,11 @@
-import { Avatar, Icon, StatusMark, Text } from '@omniviewdev/kit';
+import {
+  Avatar,
+  Icon,
+  StatusMark,
+  Text,
+  whenUsedElsewhere,
+  whenWindowLeft,
+} from '@omniviewdev/kit';
 import {
   useEffect,
   useId,
@@ -266,6 +273,23 @@ export function Switcher({
       popup.current?.querySelector('input')?.focus({ preventScroll: true });
     }
   }, [open]);
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+
+    const leave = (): void => {
+      setOpen(false);
+    };
+    const holds = (node: Node): boolean =>
+      popup.current?.contains(node) === true || trigger.current?.contains(node) === true;
+    const stops = [whenUsedElsewhere(document, holds, leave), whenWindowLeft(window, leave)];
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [open]);
   const close = (): void => {
     trigger.current?.focus({ preventScroll: true });
     setOpen(false);
@@ -297,12 +321,6 @@ export function Switcher({
           className={styles.popup}
           data-ov-area="floating"
           data-shell-part="switcher"
-          onPointerDown={(event) => {
-            // What is under the list belongs to its backdrop.
-            if (event.target === popup.current) {
-              close();
-            }
-          }}
         >
           <List places={places} acts={acts} listId={id} fill={fill} onClose={close} />
         </div>

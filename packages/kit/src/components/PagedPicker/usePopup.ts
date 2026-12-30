@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { focusSearch } from '../../shared/entry';
 import { fadeOut } from '../../shared/fadeOut';
+import { whenUsedElsewhere } from '../../shared/usedElsewhere';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';
 
 export type PopupPlacement = MenuPlacement & { readonly width: number };
@@ -116,13 +117,6 @@ export function usePopup({
       return undefined;
     }
 
-    const outside = (event: Event) => {
-      const { target } = event;
-      if (!(target instanceof Node && (element.contains(target) || trigger.contains(target)))) {
-        away();
-      }
-    };
-
     const scroll = (event: Event) => {
       // The scroll of a list inside the popup moves nothing; a scroll of the page, or of what holds the anchor, moves the anchor.
       if (
@@ -137,15 +131,19 @@ export function usePopup({
       place();
     };
 
-    win.addEventListener('pointerdown', outside, true);
+    const stop = whenUsedElsewhere(
+      doc,
+      (node) => element.contains(node) || trigger.contains(node),
+      () => {
+        away();
+      },
+    );
     win.addEventListener('scroll', scroll, true);
     win.addEventListener('resize', resize);
-    doc.addEventListener('focusin', outside);
     return () => {
-      win.removeEventListener('pointerdown', outside, true);
+      stop();
       win.removeEventListener('scroll', scroll, true);
       win.removeEventListener('resize', resize);
-      doc.removeEventListener('focusin', outside);
     };
   }, [anchor]);
 

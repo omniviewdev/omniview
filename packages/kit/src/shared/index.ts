@@ -21,3 +21,4 @@ export type {
   Range as TextMatchRange,
 } from './textMatch';
 export { useWidth } from './useMeasure';
+export { whenUsedElsewhere, whenWindowLeft } from './usedElsewhere';

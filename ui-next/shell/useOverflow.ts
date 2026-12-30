@@ -1,6 +1,23 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
+import { drawnBy, slides } from './frame/useSlide';
 import type { TabLabels } from './labels';
 import { revealCurrent } from './tablist';
+
+/** The width that what is in a strip takes. What it could scroll says it, but for a while in which a face slides: one that is drawn where it does not stand counts there too, and a strip that is on its way itself counts without the room at its end. So then the widths are added up. */
+function needed(scroller: HTMLElement): number {
+  const faces = [...scroller.children];
+  if (faces.every((face) => drawnBy(face).by === 0) && !slides(scroller)) {
+    return scroller.scrollWidth;
+  }
+
+  const number = (text: string): number => Number.parseFloat(text) || 0;
+  const { columnGap, paddingLeft, paddingRight } = getComputedStyle(scroller);
+  return faces.reduce(
+    (sum, face) =>
+      sum + face.getBoundingClientRect().width + number(getComputedStyle(face).marginInlineStart),
+    Math.max(0, faces.length - 1) * number(columnGap) + number(paddingLeft) + number(paddingRight),
+  );
+}
 
 /**
  * Whether some face of the strip would be out of view in the room the strip has WITHOUT the button: the button's own room is counted back in, so its coming cannot send it away again. Read again when the
@@ -19,10 +36,12 @@ export function useOverflow(
     }
 
     const read = () => {
-      // The button's width and the strip's 4 px gap before it.
-      const button = element.parentElement?.querySelector<HTMLElement>('[data-all-tabs]');
+      // The button's width and the strip's gap before it.
+      const strip = element.parentElement;
+      const button = strip?.querySelector<HTMLElement>('[data-all-tabs]');
+      const gap = strip === null ? 0 : Number.parseFloat(getComputedStyle(strip).columnGap) || 0;
       setOverflows(
-        element.scrollWidth > element.clientWidth + (button ? button.offsetWidth + 4 : 0) + 1,
+        needed(element) > element.clientWidth + (button ? button.offsetWidth + gap : 0) + 1,
       );
     };
 

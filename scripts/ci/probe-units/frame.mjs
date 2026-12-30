@@ -1,4 +1,5 @@
 const script = 'ui-next/shell/probes/frame-probe.mjs';
+const rows = 'ui-next/shell/probes/strip-geometry-probe.mjs';
 
 export const units = [
   {
@@ -15,5 +16,20 @@ export const units = [
     env: { ENGINES: 'webkit' },
     plants: 'page',
     seconds: 140,
+  },
+  {
+    id: 'frame-rows',
+    name: 'Probe the room, the drag and the motion of the two rows of the window, and what closes the list of the header cell, in WebKit and Chromium',
+    script: rows,
+    seconds: 200,
+  },
+  {
+    id: 'frame-rows-controls',
+    name: 'Detect tabs without room, one that shrinks as it is dragged and one part that moves at a pace of its own',
+    script: rows,
+    controls: ['no-room', 'copy', 'two-speeds'],
+    env: { ENGINES: 'webkit' },
+    plants: 'page',
+    seconds: 240,
   },
 ];

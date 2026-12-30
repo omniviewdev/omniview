@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { isTyping, typeahead, type Typed } from '../../shared/typeahead';
 import { useVirtualRows, type VirtualRow } from '../../table/useVirtualRows';
+import { whenUsedElsewhere } from '../../shared/usedElsewhere';
 import { heightOf, useMeasure } from '../../shared/useMeasure';
 import type { FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
@@ -408,13 +409,6 @@ export function ValuePickerPopup({
       return;
     }
 
-    const away = (event: Event) => {
-      const { target } = event;
-      if (!(target instanceof Node && (element.contains(target) || anchor()?.contains(target)))) {
-        dismiss('outside');
-      }
-    };
-
     const scroll = (event: Event) => {
       const trigger = anchor();
       if (
@@ -429,18 +423,22 @@ export function ValuePickerPopup({
       dismiss('anchor-moved');
     };
 
-    win.addEventListener('pointerdown', away, true);
+    const stop = whenUsedElsewhere(
+      doc,
+      (node) => element.contains(node) || anchor()?.contains(node) === true,
+      () => {
+        dismiss('outside');
+      },
+    );
     if (!withinLane) {
       win.addEventListener('scroll', scroll, true);
       win.addEventListener('resize', resize);
     }
 
-    doc.addEventListener('focusin', away);
     return () => {
-      win.removeEventListener('pointerdown', away, true);
+      stop();
       win.removeEventListener('scroll', scroll, true);
       win.removeEventListener('resize', resize);
-      doc.removeEventListener('focusin', away);
     };
   }, [anchor, withinLane, dismiss]);
 

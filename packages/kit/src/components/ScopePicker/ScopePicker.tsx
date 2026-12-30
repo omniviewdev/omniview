@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { restoreFocus } from '../../shared/restoreFocus';
+import { whenUsedElsewhere, whenWindowLeft } from '../../shared/usedElsewhere';
 import { domId, partsOf, type Range } from '../../shared/textMatch';
 import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
@@ -322,9 +323,22 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
       onClose();
     };
 
+    // The browser closes an `auto` popover with the release of a press outside it, which never comes where the press moves the window.
+    const stops = [
+      whenUsedElsewhere(
+        doc,
+        (node) => root.current?.contains(node) === true || anchor.contains(node),
+        onClose,
+      ),
+      whenWindowLeft(view, onClose),
+    ];
     doc.addEventListener('scroll', onScroll, true);
     view?.addEventListener('resize', onClose);
     return () => {
+      for (const stop of stops) {
+        stop();
+      }
+
       view?.removeEventListener('resize', onClose);
       doc.removeEventListener('scroll', onScroll, true);
     };
@@ -502,7 +516,7 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
         }
       }}
       onBlur={(event) => {
-        // The focus went to another control (F6, a script): the popup closes and the focus stays where it went. The face is not another control, and a focus that went nowhere (the window lost it) leaves the popup open.
+        // The focus went to another control (F6, a script): the popup closes and the focus stays where it went. The face is not another control.
         const next = event.relatedTarget;
         if (next instanceof Node && !event.currentTarget.contains(next) && !anchor.contains(next)) {
           onClose();

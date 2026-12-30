@@ -39,7 +39,7 @@ const DRAG = 40;
 const GAP = 6;
 const CHIP = 52;
 const TRAY = 32;
-const FOLDED = 100;
+const FOLDED = 106;
 const MORE = 92;
 
 export function PlaceTile({
@@ -274,7 +274,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
       id,
       open:
         held.reduce((sum, place) => sum + CHIP + nameOf(place), 0) +
-        (folder === undefined ? 0 : TRAY + textWidth(folder.name, true)),
+        (folder === undefined ? 0 : TRAY + textWidth(folder.name, true) + GAP * held.length),
       ...(folder === undefined ? {} : { shut: FOLDED + textWidth(folder.name, true) }),
       hand: hands.get(id),
       kept: held.some(({ kept }) => kept),
@@ -327,7 +327,11 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   useSlide(nav, {
     items: '[data-slide]',
     nameOf: (item) => item.dataset.slide,
-    arrangement: JSON.stringify([shown.map(({ id }) => [id, fit.folded.has(id)]), gone.length > 0]),
+    arrangement: JSON.stringify([
+      shown.map(({ id, places: held }) => [id, fit.folded.has(id), held.map((place) => place.id)]),
+      gone.length > 0,
+      most,
+    ]),
   });
   const { move } = places;
   useEffect(() => {
@@ -406,7 +410,9 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                 data-slide={id}
                 data-folded={folded ? '' : undefined}
                 data-holds={holds ? '' : undefined}
+                data-slide-part="body"
               >
+                <span className={styles.ground} data-slide-part="ground" />
                 <button
                   type="button"
                   tabIndex={0}
@@ -446,7 +452,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                     </span>
                   </button>
                 ) : (
-                  held.map((place) => chipOf(place))
+                  held.map((place) => chipOf(place, most, place.id))
                 )}
               </div>
             );

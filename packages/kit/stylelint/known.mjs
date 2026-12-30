@@ -46,7 +46,7 @@ export const CLOSED_LINES = {
   'ui-next/shell/settings/view/ThemePicker.module.css': 1,
   'ui-next/shell/stripDrag.module.css': 2,
   'ui-next/shell/tabs/HistoryGestures.module.css': 2,
-  'ui-next/shell/tabs/TabStrip.module.css': 2,
+  'ui-next/shell/tabs/TabStrip.module.css': 1,
   'ui-next/shell/whats-new/whatsNew.module.css': 1,
 };
 
@@ -123,7 +123,7 @@ export const HEIGHTS_BY_HAND = {
   'ui-next/shell/notices/Centre.module.css': 1,
   'ui-next/shell/palette/Palette.module.css': 1,
   'ui-next/shell/panel/Header.module.css': 4,
-  'ui-next/shell/tabs/TabStrip.module.css': 4,
+  'ui-next/shell/tabs/TabStrip.module.css': 3,
 };
 
 /** Small and muted text written by hand (`ov/small-muted`): heads, counts and notes for the most part. */

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 88,
+  "revision": 89,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
+  "digest": "sha256:f5664f9ebb2cfa5af84a5aa192683942ab03bfbe5073ca34f022ed21bd754f71",
   "items": [
     {
       "key": "export:AccessChip",
@@ -3442,6 +3442,10 @@
       "since": 0
     },
     {
+      "key": "export:TimeTextStyle",
+      "since": 89
+    },
+    {
       "key": "export:TimeTicks",
       "since": 0
     },
@@ -3774,6 +3778,10 @@
       "since": 0
     },
     {
+      "key": "export:fadeOut",
+      "since": 89
+    },
+    {
       "key": "export:fieldColumn",
       "since": 0
     },
@@ -3966,6 +3974,10 @@
       "since": 0
     },
     {
+      "key": "export:timeText",
+      "since": 89
+    },
+    {
       "key": "export:tip",
       "since": 0
     },
@@ -4044,6 +4056,14 @@
     {
       "key": "export:useWidth",
       "since": 81
+    },
+    {
+      "key": "export:whenUsedElsewhere",
+      "since": 89
+    },
+    {
+      "key": "export:whenWindowLeft",
+      "since": 89
     },
     {
       "key": "export:withheldMenuItems",
@@ -4796,6 +4816,10 @@
     {
       "key": "member:Cell.at",
       "since": 0
+    },
+    {
+      "key": "member:Cell.code",
+      "since": 89
     },
     {
       "key": "member:Cell.count",
@@ -6174,6 +6198,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.isSection",
+      "since": 89
+    },
+    {
       "key": "member:DataTableProps.label",
       "since": 0
     },
@@ -6452,6 +6480,10 @@
     {
       "key": "member:DataViewProps.table.initialFit.width",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.isSection",
+      "since": 89
     },
     {
       "key": "member:DataViewProps.table.layout",
@@ -8004,6 +8036,10 @@
     {
       "key": "member:GraphCanvasReady.viewport",
       "since": 0
+    },
+    {
+      "key": "member:GraphCanvasReady.wheel",
+      "since": 89
     },
     {
       "key": "member:GraphChip.icon",
@@ -10090,6 +10126,10 @@
       "since": 0
     },
     {
+      "key": "member:InspectorPanelRow.code",
+      "since": 89
+    },
+    {
       "key": "member:InspectorPanelRow.copyLabel",
       "since": 0
     },
@@ -10132,6 +10172,10 @@
     {
       "key": "member:KeyValueProps.rows",
       "since": 0
+    },
+    {
+      "key": "member:KeyValueRow.code",
+      "since": 89
     },
     {
       "key": "member:KeyValueRow.id",
@@ -12872,6 +12916,10 @@
     {
       "key": "member:PageHeaderCrumb.onSelect",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderFact.code",
+      "since": 89
     },
     {
       "key": "member:PageHeaderFact.copy",
@@ -15746,6 +15794,10 @@
       "since": 0
     },
     {
+      "key": "member:SensitiveValueProps.code",
+      "since": 89
+    },
+    {
       "key": "member:SensitiveValueProps.encoding",
       "since": 0
     },
@@ -16678,6 +16730,10 @@
       "since": 0
     },
     {
+      "key": "member:THEMES.10",
+      "since": 89
+    },
+    {
       "key": "member:THEMES.2",
       "since": 0
     },
@@ -16704,6 +16760,10 @@
     {
       "key": "member:THEMES.8",
       "since": 0
+    },
+    {
+      "key": "member:THEMES.9",
+      "since": 89
     },
     {
       "key": "member:THEMES.id",
@@ -16984,6 +17044,10 @@
     {
       "key": "member:TextAreaProps.width",
       "since": 0
+    },
+    {
+      "key": "member:TextCell.code",
+      "since": 89
     },
     {
       "key": "member:TextCell.kind",
@@ -17360,6 +17424,18 @@
     {
       "key": "member:ThemeOwner.kind",
       "since": 0
+    },
+    {
+      "key": "member:ThemeProviderProps.accent",
+      "since": 89
+    },
+    {
+      "key": "member:ThemeProviderProps.accent.dark",
+      "since": 89
+    },
+    {
+      "key": "member:ThemeProviderProps.accent.light",
+      "since": 89
     },
     {
       "key": "member:ThemeProviderProps.catalog",
@@ -18506,6 +18582,10 @@
       "since": 0
     },
     {
+      "key": "member:ValueChangeProps.code",
+      "since": 89
+    },
+    {
       "key": "member:ValueChangeProps.from",
       "since": 72
     },
@@ -18780,6 +18860,14 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
+    },
+    {
+      "key": "member:timeText.(2).now",
+      "since": 89
+    },
+    {
+      "key": "member:timeText.(2).zone",
+      "since": 89
     },
     {
       "key": "member:usageScale.().cap",

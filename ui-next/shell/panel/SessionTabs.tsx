@@ -19,6 +19,7 @@ import { connectionGroup } from '../core/tabs/context';
 import { normaliseIdentity } from '../core/tabs/subject';
 import { useTabLabels } from '../labels';
 import { useMaybeNotices } from '../notices/context';
+import { useSlide } from '../frame/useSlide';
 import { useTablist } from '../tablist';
 import { askBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
@@ -390,6 +391,12 @@ export function SessionTabs({ tool, prefix, controls, scroller }: SessionTabsPro
 
   const { ref, stop, handlers } = useTablist({ ids, selected: active, onClose: close, onMove });
   useImperativeHandle(scroller, () => ref.current!);
+  useSlide(ref, {
+    items: '[data-shell-part="sessionTab"]',
+    nameOf: (item) => item.dataset.tabId,
+    arrangement: ids.join(' '),
+    group: tool,
+  });
   const groups = usePanelSelector((state) =>
     ids
       .map((id) => connectionGroup(store.selectors.session(state, id)?.context ?? {}) ?? '')

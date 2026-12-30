@@ -396,6 +396,7 @@ describe('delegated row menu work', () => {
             .map((entry) => entry.slice(0, entry.lastIndexOf(':'))),
         ).toEqual([
           'document:focusin:false',
+          'window:blur:false',
           'window:pointerdown:true',
           'window:resize:false',
           'window:scroll:true',

@@ -1,12 +1,12 @@
 {
   "id": "host/css-tokens@1",
   "native": "--ov-* custom properties",
-  "revision": 4,
+  "revision": 5,
   "kind": [
     "css"
   ],
   "direction": "provided",
-  "digest": "sha256:3ffd7253f705d4694fb7fe1dd956b38c89716f03a99d6f0bbc9e4d1978e9ad86",
+  "digest": "sha256:d0f37f2fcfbd687eaa5811d8cfbd04247cbd94f0149e73dd5e55d63ba012664d",
   "items": [
     {
       "key": "layer:ov.plugin",
@@ -637,6 +637,18 @@
       "since": 2
     },
     {
+      "key": "token:--ov-scroll-lane",
+      "since": 5
+    },
+    {
+      "key": "token:--ov-scroll-lane-narrow",
+      "since": 5
+    },
+    {
+      "key": "token:--ov-scroll-lane-wide",
+      "since": 5
+    },
+    {
       "key": "token:--ov-segment-bg",
       "since": 0
     },
@@ -955,6 +967,14 @@
     {
       "key": "token:--ov-tint-red",
       "since": 0
+    },
+    {
+      "key": "token:--ov-view-inset",
+      "since": 5
+    },
+    {
+      "key": "token:--ov-view-inset-end",
+      "since": 5
     },
     {
       "key": "token:--ov-warning-bg",

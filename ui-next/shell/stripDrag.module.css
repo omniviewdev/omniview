@@ -1,4 +1,4 @@
-/* The pointer's drag of a tab (ch16 S56 to S58; stripDrag.ts): the marker of the place a drop lands, the ghost of the tab and the zone a release outside the strip takes it to, in one popover, so that the top layer holds them over the window without a z-index. */
+/* The pointer's drag of a tab (ch16 S56 to S58; stripDrag.ts). In its strip the tab itself rides, over the others, which make room. In one popover, so that the top layer holds them over the window without a z-index: its picture out of the strip, the zone a release there takes it to, and the marker of the place where what comes from another row lands. */
 @layer ov.shell {
   /* A point at the window's corner: the marker, the ghost and the zone are placed from it by `translate`, in the window's own pixels. It draws nothing and takes no pointer. */
   .layer {
@@ -22,11 +22,43 @@
     background-color: var(--ov-accent);
   }
 
-  /* The ghost of what is dragged, a tab or a place: its face on a ground of its own. */
-  .layer > [data-shell-part='tabGhost'] {
+  .marker[hidden] {
+    display: none;
+  }
+
+  /* The picture of what is dragged, a tab or a place: its face on a ground of its own. */
+  .layer [data-shell-part='tabGhost'] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    margin: 0;
     border-radius: var(--ov-radius-control);
+    outline: 1px solid var(--ov-edge);
+    outline-offset: -1px;
     background-color: var(--ov-fill);
     box-shadow: var(--ov-shadow-popup);
+  }
+
+  .layer [data-shell-part='tabGhost'][hidden] {
+    display: none;
+  }
+
+  /* What rides goes over the others, and its room is empty while its picture is out. */
+  :global([data-tab-dragging] [data-dragging]) {
+    position: relative;
+    z-index: 2;
+  }
+
+  :global([data-dragging][data-away]) {
+    visibility: hidden;
+  }
+
+  :global([data-tab-dragging] [data-yields]) {
+    transition: translate var(--ov-duration-short) var(--ov-easing-standard);
+  }
+
+  /* Nothing else answers the pointer that holds it. */
+  :global([data-tab-dragging] [data-yields]) > * {
+    pointer-events: none;
   }
 
   /* The page, outlined where it is while the pointer is out of the strip (S58, "New window"), and named on a chip so that the name stays clear of the page's rows. Its place and size are set once, when the drag begins. */
