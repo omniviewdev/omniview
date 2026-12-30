@@ -127,7 +127,9 @@ export function useSlide(
       const moves = items.map((item) => {
         const name = nameOf(item) ?? '';
         const parts = (of: string): HTMLElement[] => [
-          ...item.querySelectorAll<HTMLElement>(`[data-slide-part='${of}']`),
+          ...[...item.querySelectorAll<HTMLElement>(`[data-slide-part='${of}']`)].filter(
+            (part) => part.closest(selector) === item,
+          ),
           ...(item.dataset.slidePart === of ? [item] : []),
         ];
         const [ground, end, body] = ['ground', 'end', 'body'].map(parts);
@@ -207,6 +209,17 @@ export function useSlide(
           play(end, [{ transform: px(-short) }, { transform: 'none' }]);
           if (short > 0) {
             play(body, [{ clipPath: seen(short) }, { clipPath: seen(0) }]);
+          } else if (
+            // What still slides in from beyond its new end is seen, where all of it has room.
+            items.every((other) => {
+              const inner =
+                other !== item && item.contains(other) ? at.get(nameOf(other) ?? '') : undefined;
+              return (
+                inner === undefined || inner.start + inner.width <= now.start + now.width + 0.5
+              );
+            })
+          ) {
+            play(body, [{ overflow: 'visible' }, { overflow: 'visible' }]);
           }
         }
       }

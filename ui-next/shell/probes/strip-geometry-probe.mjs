@@ -59,8 +59,17 @@ const record = (ms) => {
       at.new = document.querySelector('[data-slide="new"]').getBoundingClientRect().left;
       const row = document.querySelector('[data-slide="scroller"]');
       const cut = /^inset\(\S+ (-?[\d.]+)px/.exec(getComputedStyle(row).clipPath);
-      at.edge = row.getBoundingClientRect().right - Math.max(0, Number(cut?.[1] ?? 0));
-      frames.push({ time: now - start, at });
+      // The end of the last tab, where the row cuts it off.
+      const last = [...document.querySelectorAll('[data-shell-part="tab"]')]
+        .at(-1)
+        .getBoundingClientRect();
+      const of = { new: at.new };
+      of.cut =
+        getComputedStyle(row).overflowX === 'visible'
+          ? 0
+          : last.right - row.getBoundingClientRect().right;
+      of.edge = row.getBoundingClientRect().right - Math.max(0, Number(cut?.[1] ?? 0));
+      frames.push({ time: now - start, at, row: of });
       if (now - start < ms) requestAnimationFrame(after);
       else done(frames);
     };
@@ -111,11 +120,15 @@ function faults(frames) {
     }
   }
 
-  const over = frames.find(({ at }) => at.edge > at.new + 1);
+  const over = frames.find(({ row }) => row.edge > row.new + 1);
   if (over)
     found.push(
-      `the row reaches ${(over.at.edge - over.at.new).toFixed(0)} px under the new-tab control`,
+      `the row reaches ${(over.row.edge - over.row.new).toFixed(0)} px under the new-tab control`,
     );
+  // A row in which all have room at the end cuts none of them on the way.
+  const cut = Math.max(...frames.map(({ row }) => row.cut));
+  if (frames.at(-1).row.cut < 1 && frames[0].row.cut < 1 && cut > 1)
+    found.push(`the row cuts ${cut.toFixed(0)} px off its last tab`);
   const [first] = shares.keys();
   for (const [name, share] of shares) {
     const apart = Math.max(...share.map((value, at) => Math.abs(value - shares.get(first)[at])));
