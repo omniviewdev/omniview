@@ -128,7 +128,8 @@
     isolation: isolate;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    /* The lane of the bar at its foot is there whether or not a line needs it: a long line that goes by in a stream takes no height from the rows. */
+    overflow: scroll auto;
     overscroll-behavior: contain;
   }
 
