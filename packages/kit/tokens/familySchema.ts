@@ -1,3 +1,4 @@
+import { isSystemTheme } from '../src/theme/systemThemes.ts';
 import {
   THEME_CONTRASTS,
   THEME_FAMILY_CONTRACT,
@@ -28,7 +29,9 @@ export function renderThemeVocabulary(themes: readonly ThemeDefinition[]): strin
       schema: THEME_FAMILY_FORMAT,
       schemaURL: THEME_FAMILY_SCHEMA_ID,
       currentContract: THEME_FAMILY_CONTRACT,
-      bases: Object.fromEntries(themes.map(({ id, scheme }) => [id, scheme])),
+      bases: Object.fromEntries(
+        themes.filter(({ id }) => !isSystemTheme(id)).map(({ id, scheme }) => [id, scheme]),
+      ),
       currentRoles: THEME_COLOR_ROLES,
       additiveRoles: THEME_COLOR_ROLES.filter((role) => Object.hasOwn(COLOR_ROLE_DEFAULTS, role)),
       authorURLPattern,
@@ -45,7 +48,7 @@ export function renderThemeVocabulary(themes: readonly ThemeDefinition[]): strin
 
 export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
   const builtins: Record<ThemeScheme, string[]> = { dark: [], light: [] };
-  for (const theme of themes) {
+  for (const theme of themes.filter(({ id }) => !isSystemTheme(id))) {
     builtins[theme.scheme].push(`builtin:${theme.id}`);
   }
 

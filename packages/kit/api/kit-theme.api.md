@@ -139,6 +139,9 @@ export function inspectContrastPair(theme: ContrastTheme, pair: ContrastPair, ad
 } | undefined;
 
 // @public (undocumented)
+export const isSystemTheme: (id: string) => boolean;
+
+// @public (undocumented)
 export function isThemeColor(value: unknown): value is string;
 
 // @public

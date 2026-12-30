@@ -33,7 +33,7 @@
   /* The room of the system's three buttons, as in the main window. */
   .caption[data-native-controls]::before {
     content: '';
-    flex: 0 0 56px;
+    flex: 0 0 72px;
   }
 
   .caption button {

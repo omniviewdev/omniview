@@ -1,4 +1,4 @@
-import { Icon, IconButton, Notice } from '@omniviewdev/kit';
+import { IconButton, Notice } from '@omniviewdev/kit';
 import { useContext, useState } from 'react';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../../textSizeFailures';
 import { SettingsWindowShown } from '../context';
@@ -44,10 +44,7 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
           data-native-controls={mac ? '' : undefined}
           data-settings-part="caption"
         >
-          <h1 className={styles.title}>
-            <Icon name="settings" />
-            Settings
-          </h1>
+          <h1 className={styles.title}>Settings</h1>
           {mac ? null : (
             <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
           )}

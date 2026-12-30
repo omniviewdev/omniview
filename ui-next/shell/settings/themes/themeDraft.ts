@@ -1,5 +1,6 @@
 import {
   COLOR_ROLE_GROUPS,
+  isSystemTheme,
   isThemeColorRole,
   THEME_FAMILY_CONTRACT,
   THEME_FAMILY_FORMAT,
@@ -79,16 +80,21 @@ export function newFamily(
   }
 
   const variantID = base.contrast === 'high' ? `hc-${base.scheme}` : base.scheme;
-  const parent =
-    base.owner.kind === 'plugin' ? `theme:${base.id}` : `builtin:${base.base ?? base.id}`;
+  // A copy of the system's look has its colors written out over the first theme of its scheme.
+  const system = isSystemTheme(base.id);
+  const builtin = system ? (base.scheme === 'light' ? 'light' : 'void') : (base.base ?? base.id);
+  const parent = base.owner.kind === 'plugin' ? `theme:${base.id}` : `builtin:${builtin}`;
   const variant = {
     id: variantID,
     name: base.name,
     scheme: base.scheme,
     contrast: base.contrast,
     extends: parent,
-    ...(base.owner.kind === 'user' && {
-      colors: base.colors,
+    ...((system || base.owner.kind === 'user') && {
+      // The colors that a family may name: those of a connection's tile are the same in every theme.
+      colors: Object.fromEntries(
+        Object.entries(base.colors).filter(([role]) => isThemeColorRole(role)),
+      ),
       syntaxStyle: base.syntaxStyle,
       presets: base.presets,
       material: base.material,

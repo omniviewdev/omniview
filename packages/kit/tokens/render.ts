@@ -1,3 +1,4 @@
+import { isSystemTheme } from '../src/theme/systemThemes.ts';
 import {
   CHOSEN_INKS,
   COLOR_DERIVATIONS,
@@ -91,17 +92,20 @@ function densityEntries(density: Density): Array<[string, string]> {
 }
 
 export function renderThemePalettes(themes: readonly ThemeDefinition[]): string {
-  const palettes = themes.map(({ id, scheme, colors }) =>
-    [
-      '  {',
-      `    id: ${quote(id)},`,
-      `    scheme: ${quote(scheme)},`,
-      '    colors: {',
-      ...Object.entries(colors).map(([role, color]) => `      ${quote(role)}: ${quote(color)},`),
-      '    },',
-      '  },',
-    ].join('\n'),
-  );
+  const palettes = (of: readonly ThemeDefinition[]): string[] =>
+    of.map(({ id, scheme, colors }) =>
+      [
+        '  {',
+        `    id: ${quote(id)},`,
+        `    scheme: ${quote(scheme)},`,
+        '    colors: {',
+        ...Object.entries(colors).map(([role, color]) => `      ${quote(role)}: ${quote(color)},`),
+        '    },',
+        '  },',
+      ].join('\n'),
+    );
+  const own = themes.filter(({ id }) => !isSystemTheme(id));
+  const system = themes.filter(({ id }) => isSystemTheme(id));
   const derivations = COLOR_DERIVATIONS.map(
     ([target, source, operation]) =>
       `  [${quote(target)}, ${quote(source)}${operation === undefined ? '' : `, ${quote(operation)}`}],`,
@@ -112,8 +116,13 @@ export function renderThemePalettes(themes: readonly ThemeDefinition[]): string 
   );
   return [
     `// ${BANNER}`,
+    '/** The palettes that a theme family can extend. */',
     'export const THEME_PALETTES = [',
-    ...palettes,
+    ...palettes(own),
+    '] as const;',
+    '/** The pair that follows the system. */',
+    'export const SYSTEM_PALETTES = [',
+    ...palettes(system),
     '] as const;',
     'export const THEME_COLOR_DERIVATIONS = [',
     ...derivations,

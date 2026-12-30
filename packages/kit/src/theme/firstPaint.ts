@@ -1,6 +1,6 @@
 import { THEME_FAMILY_CONTRACT } from '../../tokens/family';
 import { COLOR_ROLES, DEFAULT_THEME_ID, type ThemeScheme } from '../generated/tokenNames';
-import { THEME_PALETTES } from '../generated/themePalettes';
+import { SYSTEM_PALETTES, THEME_PALETTES } from '../generated/themePalettes';
 import type { CompiledThemeDefinition, PluginColorRole } from './compiler';
 import { isThemeColor } from './pluginColor';
 import { isColorRole } from './resolvedPalette';
@@ -129,8 +129,8 @@ function originalPaint(target: Document, input: FirstThemePaintInput) {
   const { id, scheme, owner } = catalog.resolve(input.id, input.scheme, input.highContrast);
   const palette =
     (owner === undefined ? undefined : catalog.getDefinition(id)) ??
-    THEME_PALETTES.find((theme) => theme.id === id) ??
-    THEME_PALETTES[0];
+    [...SYSTEM_PALETTES, ...THEME_PALETTES].find((theme) => theme.id === id) ??
+    SYSTEM_PALETTES[0];
   return {
     id,
     scheme,

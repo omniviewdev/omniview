@@ -1,5 +1,5 @@
 import { COLOR_ROLES, THEMES, type ColorRole, type ThemeScheme } from '../generated/tokenNames.js';
-import { THEME_PALETTES } from '../generated/themePalettes.js';
+import { SYSTEM_PALETTES, THEME_PALETTES } from '../generated/themePalettes.js';
 import {
   checkColorVision,
   type ContrastFinding,
@@ -221,7 +221,7 @@ export function getBuiltinDefinition(id: string): BuiltinThemeDefinition | undef
     return prior;
   }
 
-  const palette = THEME_PALETTES.find((theme) => theme.id === id);
+  const palette = [...SYSTEM_PALETTES, ...THEME_PALETTES].find((theme) => theme.id === id);
   if (!palette) {
     return undefined;
   }

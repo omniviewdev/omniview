@@ -98,6 +98,23 @@ function galleryColor(role: string, color: string) {
 }
 
 describe('Customize theme', () => {
+  it('writes the colors of the system pair out in a copy, which no family can extend', async () => {
+    const catalog = detachedCatalog();
+    const editor = await customize(catalog, 'system-light');
+    host.SaveUserTheme.mockImplementation(async (json) => {
+      const family = JSON.parse(json) as CompileThemeFamily;
+      return { id: family.id, revision: 'saved-1', family };
+    });
+    input('Theme name', 'My own look');
+    fireEvent.click(editor.getByRole('button', { name: 'Save theme' }));
+    await editor.findByText('Theme saved. Find it under Yours in Appearance.');
+    const { variants } = JSON.parse(host.SaveUserTheme.mock.calls[0][0]) as CompileThemeFamily;
+    expect(variants[0]).toMatchObject({
+      extends: 'builtin:light',
+      colors: { 'bg-window': catalog.getDefinition('system-light')?.colors['bg-window'] },
+    });
+  });
+
   it('edits a personal child of an installed theme, fans palette edits out live, and saves without changing the parent', async () => {
     const catalog = detachedCatalog();
     catalog.replace('demo', [installed]);

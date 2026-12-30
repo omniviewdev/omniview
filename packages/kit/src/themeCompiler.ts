@@ -20,6 +20,7 @@ export {
 } from '../tokens/family.js';
 export { COLOR_ROLE_GROUPS, isThemeColorRole } from '../tokens/manifest.js';
 export { isThemeColor } from './theme/pluginColor.js';
+export { isSystemTheme } from './theme/systemThemes.js';
 export type {
   SyntaxRole,
   ThemeColorInput,
