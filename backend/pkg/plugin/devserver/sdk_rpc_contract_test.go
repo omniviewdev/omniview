@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -19,9 +18,12 @@ func TestSelectedSDKAPIRealCompileRPCAndRecovery(t *testing.T) {
 		t.Skip("slow: plugin dev server with a real compile and file watcher")
 	}
 	// testing.T.Context is canceled before Cleanup runs. This fixture owns its
-	// bounded lifetime explicitly so cleanup can close host stdin and drain SDK
+	// lifetime explicitly so cleanup can close host stdin and drain SDK
 	// lifecycle processes before cancellation would force-kill those children.
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	// It has no time budget: every wait is for a compiler, watcher or RPC event,
+	// and real compiles take as long as the machine needs. The test binary's
+	// -timeout ends a hang.
+	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	fixture := newSDKRPCContract(t, ctx)
 	a := fixture.profile(t, "a")

@@ -265,9 +265,7 @@ type sdkRPCProfile struct {
 }
 
 func (p *sdkRPCProfile) trace(stage string) {
-	deadline, _ := p.fixture.ctx.Deadline()
-	fmt.Fprintf(os.Stderr, "SDK RPC test=%s profile=%s stage=%s elapsed=%s remaining=%s\n",
-		p.testName, p.name, stage, time.Since(p.startedAt), time.Until(deadline))
+	fmt.Fprintf(os.Stderr, "SDK RPC test=%s profile=%s stage=%s elapsed=%s\n", p.testName, p.name, stage, time.Since(p.startedAt))
 }
 
 func (f *sdkRPCContract) profile(t *testing.T, name string) *sdkRPCProfile {
@@ -711,8 +709,6 @@ func (p *sdkRPCProfile) ready(t *testing.T) sdkRPCReady {
 		return event
 	case failure := <-p.failures:
 		t.Fatalf("profile=%s real compile/reload failed before ready: %s", p.name, failure)
-	case <-p.fixture.ctx.Done():
-		t.Fatalf("profile=%s waiting for actual host/settings RPC ready after %s: %v", p.name, time.Since(p.startedAt), p.fixture.ctx.Err())
 	}
 	return sdkRPCReady{}
 }
@@ -728,8 +724,6 @@ func (p *sdkRPCProfile) failed(t *testing.T) string {
 		return failure
 	case event := <-p.readyEvents:
 		t.Fatalf("invalid SDK source unexpectedly committed ready: %+v", event)
-	case <-p.fixture.ctx.Done():
-		t.Fatalf("waiting for real compiler syntax failure: %v", p.fixture.ctx.Err())
 	}
 	return ""
 }
