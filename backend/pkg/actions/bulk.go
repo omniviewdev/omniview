@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -64,18 +65,37 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		diagnostic.finish(ctx, "admission", retErr)
 	}()
 
-	var pin bulkPin
-	var release func()
-	var displayName string
-	admitted, pin, displayName, release, err = h.checkBulkSet(ctx, pluginID, requests, pin)
+	if approved(ctx) {
+		if ctx, err = h.admitBulkChild(ctx, pluginID, first); err != nil {
+			return sdkactivity.Record{}, err
+		}
+	}
+	ctx, done, err := h.confirmedInDialog(ctx, group, requests)
 	if err != nil {
 		return sdkactivity.Record{}, err
+	}
+	defer done()
+	var record sdkactivity.Record
+	admitted, record, err = h.confirmBulk(ctx, pluginID, group, requests, digest)
+	if err != nil && record.ID == "" {
+		h.recordUnseenRefusal(ctx, requests, err)
+	}
+	return record, err
+}
+
+// confirmBulk checks a batch, has it confirmed and starts it. The context it answers is the one that was admitted.
+func (h *Hub) confirmBulk(ctx context.Context, pluginID string, group invocation.Target, requests []resourcev2.ActionRequest, digest string) (context.Context, sdkactivity.Record, error) {
+	first := requests[0]
+	var pin bulkPin
+	admitted, pin, displayName, release, err := h.checkBulkSet(ctx, pluginID, requests, pin)
+	if err != nil {
+		return admitted, sdkactivity.Record{}, err
 	}
 	defer release()
 	// Before the batch's question: every armed child is put to the provider in one bounded pass, and a denial of any of
 	// them refuses the whole batch. Nobody is asked to confirm a batch that the provider says its credential cannot do.
 	if err = h.checkBulkProviderAccess(admitted, pluginID, requests, pin.ActionObservation); err != nil {
-		return sdkactivity.Record{}, err
+		return admitted, sdkactivity.Record{}, err
 	}
 	var evidence []TargetEvidence
 	// Nothing is counted for a yes that stands: the count is a courtesy of a question, and none follows.
@@ -95,24 +115,29 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	}
 	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests, evidence)
 	if err != nil {
-		return sdkactivity.Record{}, err
+		return admitted, sdkactivity.Record{}, err
 	}
 	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
 	if hasDialog(admitted) {
 		if admitted, err = h.askBatchInDialog(admitted, stamp, first.ExpectedDescriptor, confirmation, evidence); err != nil {
-			return sdkactivity.Record{}, err
+			return admitted, sdkactivity.Record{}, err
+		}
+		if !approved(admitted) {
+			var leave context.CancelFunc
+			admitted, leave = followAgain(admitted)
+			defer leave()
 		}
 	}
 	parent, children, approval, err := h.confirmBatch(admitted, pin.key.stamp.Generation, confirmation, requests, nil)
 	if err != nil {
 		if parent == nil {
-			return sdkactivity.Record{}, err
+			return admitted, sdkactivity.Record{}, err
 		}
-		return parent.Current(), err
+		return admitted, parent.Current(), err
 	}
 
-	// The original window owns the entire question until every target passes
-	// post-consent validation. No transport detachment is possible before this gate.
+	approval.outliveWindow(requests)
+	// Every target passes validation again before the first is sent.
 	_, _, _, _, err = h.checkBulkSet(approval.ctx, pluginID, requests, pin)
 	var runCtx context.Context
 	if err == nil {
@@ -121,7 +146,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	if err != nil {
 		finishBatchRefusal(approval.ctx, parent, children, err)
 		approval.end()
-		return parent.Current(), err
+		return admitted, parent.Current(), err
 	}
 
 	parent.Observe(ActionSnapshot{
@@ -130,7 +155,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	})
 	accepted := parent.Current()
 	go h.runBulkChildren(runCtx, pluginID, requests, pin, approval, parent, children, accepted.Presentation.Title)
-	return accepted, nil
+	return admitted, accepted, nil
 }
 
 func ownBulkRequests(ctx context.Context, input []resourcev2.ActionRequest) ([]resourcev2.ActionRequest, string, error) {
@@ -920,6 +945,28 @@ func markBatchSkipped(child Recording) {
 	skipBatchRecording(child, presentation)
 }
 
+// windowClosed is why a batch ended that nobody had said yes to.
+const windowClosed = "The window that asked was closed or reloaded."
+
+// notAskedAgain is why a batch ended whose yes did not hold, with nobody left to ask.
+const notAskedAgain = "It had to be asked again, and the window that asked was closed or reloaded."
+
+// recordUnseenRefusal records a batch that was said yes to in its window's dialog and refused before it had a record, where that window is closed
+// or its call is over, as at a reload: nobody is left to tell.
+func (h *Hub) recordUnseenRefusal(ctx context.Context, requests []resourcev2.ActionRequest, err error) {
+	request, ok := invocation.FromContext(ctx)
+	recorder, records := h.recorder.(batchRecorder)
+	if err == nil || !ok || !records || !approved(ctx) || !askerIsGone(ctx, windowOf(ctx)) {
+		return
+	}
+	confirmation := access.Confirmation{Title: actionRecordTitle(&requests[0])} //nolint:exhaustruct // Only the record's title is made of it.
+	title := batchRecordTitle(confirmation, &requests[0], len(requests))
+	parent, children, began := recorder.beginBatch(context.WithoutCancel(ctx), request.Target().Provider, title, requests, nil)
+	if began == nil {
+		finishBatchRefusal(ctx, parent, children, err)
+	}
+}
+
 func finishBatchRefusal(ctx context.Context, parent Recording, children []Recording, err error) {
 	if endRefused(err) {
 		err = context.Canceled // The person who allowed the end is not told that the batch failed.
@@ -929,6 +976,14 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 		markBatchSkipped(child)
 	}
 	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, own: false, reason: ""}
+	if errors.Is(err, errWindowClosed) || errors.Is(context.Cause(ctx), errWindowClosed) {
+		err = context.Canceled
+		tally.said = []string{windowClosed}
+	}
+	if errors.Is(err, errAsked) {
+		err = context.Canceled
+		tally.said = []string{notAskedAgain}
+	}
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())
 	if problem := snapshot.Event.Error; problem != nil && snapshot.Event.Type == sdkaction.EventError {

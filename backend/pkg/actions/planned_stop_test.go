@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -397,14 +398,25 @@ func TestOnlyTheWindowThatPressedStopsItsPress(t *testing.T) {
 	require.Len(t, r.store.writes(), 1)
 }
 
+// A plan is its plugin's to make again as it is written, on the connection of another: it does not go on without the person.
 func TestAWindowThatClosesWhileItWritesSendsNoMore(t *testing.T) {
 	r, token := newStopRig(t, "a", "b"), uuid.NewString()
-	r.store.sending = func(string) { r.windows.closeWindow(1) }
-	done := r.call(r.windows.caller(1), t, token, "a", "b")
+	activity := newRecorderTestService(t)
+	r.hub.SetRecorder(NewRecorder(activity, nil, nil))
+	call, leave := context.WithCancel(r.windows.caller(1))
+	r.store.sending = func(string) {
+		r.windows.closeWindow(1)
+		leave()
+	}
+	done := r.call(call, t, token, "a", "b")
 	reached(t, r.person.asked, done)
 	r.person.answer <- true
 	<-done
 	require.Len(t, r.store.writes(), 1)
+	records := activity.Snapshot().Records
+	parent := records[slices.IndexFunc(records, func(record hostactivity.Record) bool { return record.ParentID == "" })]
+	require.Equal(t, string(sdkaction.OutcomeCancelled), parent.Task.State)
+	require.Equal(t, "1 succeeded, 1 skipped. The window that asked was closed or reloaded, so the rest were not written.", parent.Presentation.Message)
 }
 
 func TestAStopIsRefusedForWhatIsNoToken(t *testing.T) {
