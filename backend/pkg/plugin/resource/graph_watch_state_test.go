@@ -748,7 +748,7 @@ func TestGraphWatchStateARefusalCannotDropAPendingWatchesBaseline(t *testing.T) 
 func TestGraphWatchStateAJoiningFollowerHasItsOwnBaseline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newStateRig(t)
-		rig.connect("north", map[string][]string{"widgets": {""}})
+		sources := rig.connect("north", map[string][]string{"widgets": {""}})
 		first := rig.follow(rig.a, "north", false)
 		rig.ingest.stateChanged()
 		synctest.Wait()
@@ -757,6 +757,12 @@ func TestGraphWatchStateAJoiningFollowerHasItsOwnBaseline(t *testing.T) {
 		second := rig.follow(rig.b, "north", false)
 		require.False(t, rig.settings.Enabled(statePlugin, "north"))
 		synctest.Wait()
+		// The switch ended the sources. This rig has no planner, which would follow the connection again: they stand in for the new ones.
+		for _, source := range sources {
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			source.ctx, source.cancel = ctx, cancel
+		}
 		rig.settings.enabled.Store(true)
 		rig.ingest.SettingsChanged()
 		synctest.Wait()

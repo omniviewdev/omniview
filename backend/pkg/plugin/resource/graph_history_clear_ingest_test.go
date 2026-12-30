@@ -292,6 +292,27 @@ func TestADecisionThatPlannedBeforeTheChoiceRegistersNoSourceForTheHistoryWhenIt
 	assert.Empty(t, held.running(), "a source of a history that is being cleared is not registered, so that nothing can write into it")
 }
 
+// The switch is what counts, not when the decision was begun: one that planned while the connection was recorded, and waited for its
+// plugin until the person turned the recording off, registers nothing.
+func TestADecisionThatPlannedBeforeTheRecordingWasTurnedOffRegistersNoSource(t *testing.T) {
+	rig := newClearReachRig(t, appstate.NewTestService(t).RootDir())
+	rig.recordFull(t)
+	rig.observes(t, reachFull, "pods")
+	held := rig.ingest.connection("p1", reachFull)
+	require.NotNil(t, held)
+	held.mu.Lock()
+	plan, handles := held.plan, held.handles
+	held.mu.Unlock()
+	require.NotEmpty(t, plan.types)
+	rig.settings.enabled.Store(false)
+	rig.ingest.SettingsChanged()
+	require.Eventually(t, func() bool { return len(held.running()) == 0 }, 10*time.Second, time.Millisecond, "the switch ended every source")
+
+	held.sync(plan, handles)
+
+	assert.Empty(t, held.running())
+}
+
 func TestRecordingTurnedOffWhileTheHistoryIsBeingClearedStaysOffWhenItIsCleared(t *testing.T) {
 	rig := newClearReachRig(t, appstate.NewTestService(t).RootDir())
 	rig.recordFull(t)

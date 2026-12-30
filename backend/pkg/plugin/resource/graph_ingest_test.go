@@ -855,6 +855,42 @@ func TestIngestHoldsNoInterestWhileRecordingIsOffAndFollowsTheSetting(t *testing
 	}
 }
 
+// A decision waits for the plugin for as long as the plugin takes. Turning the recording off does not wait for it.
+func TestTurningRecordingOffEndsTheSourcesWhileADecisionWaitsForThePlugin(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	var held atomic.Bool
+	asked, answer := make(chan struct{}, 1), make(chan struct{})
+	relationships := rig.provider.GetRelationshipsFunc
+	rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if held.Load() {
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+			<-answer
+		}
+		return relationships(ctx, route, typ)
+	}
+	ingestBaselineOfBoth(t, rig)
+	held.Store(true)
+	defer close(answer)
+	rig.ingest.decideAgain()
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no decision asked the plugin")
+	}
+
+	rig.settings.enabled.Store(false)
+	rig.ingest.SettingsChanged()
+
+	// A source that has reset what it wrote has ended: it writes nothing more.
+	rig.waitFrames(t, "both types reset while the plugin has not answered", func(sink *ingestSink) bool {
+		return len(sink.of("reset", "pods")) == 1 && len(sink.of("reset", "nodes")) == 1
+	})
+	assert.Equal(t, graphhistory.ResetStopped, rig.sink.of("reset", "pods")[0].reason)
+}
+
 func TestIngestResetsWhatItWroteWhenTheConnectionStopsOrTheHostShutsDown(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	ingestBaselineOfBoth(t, rig)

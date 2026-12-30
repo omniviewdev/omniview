@@ -313,15 +313,21 @@ func (s *ingestSource) alive() bool {
 	}
 }
 
-// stop ends the source, with the reason its units are reset for, and waits until it has reset them. The keys it fed are forgotten, unless what it was planned from changed: the caller then
-// says what becomes of them.
-func (s *ingestSource) stop(reason graphhistory.ResetReason) {
+// end tells the source to end, with the reason its units are reset for, and does not wait: it writes no frame after the one it may be writing but the resets.
+// It tells no window: the source does as it ends.
+func (s *ingestSource) end(reason graphhistory.ResetReason) {
 	s.mu.Lock()
 	if s.stopReason == "" {
 		s.stopReason = reason
 	}
 	s.mu.Unlock()
 	s.cancel()
+}
+
+// stop ends the source, with the reason its units are reset for, and waits until it has reset them. The keys it fed are forgotten, unless what it was planned from changed: the caller then
+// says what becomes of them.
+func (s *ingestSource) stop(reason graphhistory.ResetReason) {
+	s.end(reason)
 	s.changed()
 	<-s.done
 	if reason != graphhistory.ResetBindingChanged {
