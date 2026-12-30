@@ -28,20 +28,21 @@ type modelResource struct {
 }
 
 type modelUnit struct {
-	gen      int
-	listing  bool
+	gen     int
+	listing bool
+}
+
+type modelCell struct {
+	session  uint64
+	polled   bool
+	units    map[string]*modelUnit
+	members  map[modelName]*modelResource
 	indexed  bool
 	failed   bool
 	whole    bool
 	listedAt time.Time
-}
-
-type modelCell struct {
-	session uint64
-	polled  bool
-	units   map[string]*modelUnit
-	members map[modelName]*modelResource
-	last    modelUnit
+	taken    bool
+	settle   bool
 }
 
 type modelType struct{ connection, typ string }
@@ -52,7 +53,7 @@ type model struct {
 
 func newModel() *model { return &model{cells: make(map[modelType]*modelCell)} }
 
-func (m *model) claim(source graphextract.KeySource, create bool) *modelCell {
+func (m *model) claim(source graphextract.KeySource, create bool, keeps func(scope string) bool) *modelCell {
 	key := modelType{connection: source.Connection, typ: source.Type}
 	c := m.cells[key]
 	switch {
@@ -60,10 +61,54 @@ func (m *model) claim(source graphextract.KeySource, create bool) *modelCell {
 		return c
 	case c != nil && c.session > source.Session, !create:
 		return nil
+	case c != nil && c.indexed && keeps != nil:
+		for name := range c.members {
+			if !keeps(name.scope) {
+				delete(c.members, name)
+			}
+		}
+		c.suspend()
+		c.session, c.polled, c.taken = source.Session, source.Polled, true
+		return c
 	}
 	c = &modelCell{session: source.Session, polled: source.Polled, units: make(map[string]*modelUnit), members: make(map[modelName]*modelResource)}
 	m.cells[key] = c
 	return c
+}
+
+// sweep lets go of what was not named since the generation of its unit began.
+func (c *modelCell) sweep() {
+	for name, held := range c.members {
+		if held.gen != c.units[held.unit].gen {
+			delete(c.members, name)
+		}
+	}
+}
+
+func (c *modelCell) listing() bool {
+	for _, u := range c.units {
+		if u.listing {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *modelCell) suspend() {
+	for _, u := range c.units {
+		if !u.listing {
+			u.gen++
+		}
+	}
+	if c.settle {
+		c.sweep()
+	}
+	for _, u := range c.units {
+		u.gen++
+		u.listing = false
+	}
+	c.failed, c.settle, c.taken = true, false, false
+	c.prune()
 }
 
 func (c *modelCell) unit(name string) *modelUnit {
@@ -73,7 +118,7 @@ func (c *modelCell) unit(name string) *modelUnit {
 	return c.units[name]
 }
 
-// A unit has no identity of its own after its last key is gone and no listing is open. The result of the last list belongs to the type.
+// A unit has no identity of its own after its last key is gone and no listing is open.
 func (c *modelCell) prune() {
 	for unit, u := range c.units {
 		if u.listing {
@@ -111,10 +156,12 @@ func (c *modelCell) put(unit string, in graphextract.KeyMember) {
 	c.members[name] = &modelResource{unit: unit, gen: u.gen, keys: keys}
 }
 
-func (m *model) follow(source graphextract.KeySource) { m.claim(source, true) }
+func (m *model) follow(source graphextract.KeySource, keeps func(scope string) bool) {
+	m.claim(source, true, keeps)
+}
 
 func (m *model) begin(source graphextract.KeySource, unit string) {
-	if c := m.claim(source, true); c != nil {
+	if c := m.claim(source, true, nil); c != nil {
 		u := c.unit(unit)
 		u.gen++
 		u.listing = true
@@ -122,89 +169,78 @@ func (m *model) begin(source graphextract.KeySource, unit string) {
 }
 
 func (m *model) part(source graphextract.KeySource, unit string, members []graphextract.KeyMember) {
-	if c := m.claim(source, false); c != nil {
+	if c := m.claim(source, false, nil); c != nil {
 		for _, in := range members {
 			c.put(unit, in)
 		}
 	}
 }
 
-func (m *model) end(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
-	c := m.claim(source, false)
-	if c == nil || c.units[unit] == nil {
+func (m *model) end(source graphextract.KeySource, whole bool, listed time.Time) {
+	c := m.claim(source, false, nil)
+	if c == nil {
 		return
 	}
-	u := c.units[unit]
-	if complete {
-		for name, held := range c.members {
-			if held.unit == unit && held.gen != u.gen {
-				delete(c.members, name)
-			}
+	for _, u := range c.units {
+		if !u.listing {
+			u.gen++
 		}
+		u.listing = false
 	}
-	u.listing, u.indexed, u.failed, u.whole, u.listedAt = false, true, false, complete, listed
-	c.last = *u
+	if whole || c.settle {
+		c.sweep()
+	}
+	c.indexed, c.failed, c.whole, c.listedAt, c.settle, c.taken = true, false, whole, listed, false, false
 	c.prune()
 }
 
 func (m *model) update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
-	if c := m.claim(source, false); c != nil {
-		for _, in := range upserts {
-			c.put(unit, in)
-		}
+	if c := m.claim(source, false, nil); c != nil {
 		for _, gone := range removes {
 			delete(c.members, modelName{scope: gone.Scope, name: gone.Name})
 		}
 		c.prune()
+		for _, in := range upserts {
+			c.put(unit, in)
+		}
 	}
 }
 
-func (m *model) reset(source graphextract.KeySource, unit string, reason graphhistory.ResetReason) {
-	c := m.claim(source, false)
-	if c == nil {
-		return
+func (m *model) suspended(source graphextract.KeySource) {
+	if c := m.claim(source, false, nil); c != nil && (c.polled || c.indexed || c.listing()) {
+		c.suspend()
 	}
-	u := c.units[unit]
-	if u == nil {
-		if c.last.indexed && reason != graphhistory.ResetStopped {
-			c.last.failed = true
-		}
-		return
+}
+
+func (m *model) settled(source graphextract.KeySource) {
+	c := m.cells[modelType{connection: source.Connection, typ: source.Type}]
+	switch {
+	case c == nil:
+	case c.listing():
+		c.settle = true
+	default:
+		c.sweep()
+		c.prune()
 	}
-	if u.listing || (u.indexed && !u.failed && reason != graphhistory.ResetStopped) {
-		u.listing, u.failed, c.last.failed = false, true, true
-	}
-	c.prune()
 }
 
 func (m *model) forget(source graphextract.KeySource) {
-	if c := m.claim(source, false); c != nil {
+	if c := m.claim(source, false, nil); c != nil {
 		delete(m.cells, modelType{connection: source.Connection, typ: source.Type})
 	}
 }
 
-// state is what the model says of a type.
-func (c *modelCell) state() (Phase, time.Time, bool) {
-	listing, failed, indexed, whole := false, c.last.failed, c.last.indexed, c.last.whole
-	listedAt := c.last.listedAt
-	for _, u := range c.units {
-		listing, failed = listing || u.listing, failed || u.failed
-		if u.indexed {
-			indexed, whole = true, whole && u.whole
-			if listedAt.IsZero() || u.listedAt.Before(listedAt) {
-				listedAt = u.listedAt
-			}
-		}
-	}
+// phase is what the model says of a type.
+func (c *modelCell) phase() Phase {
 	switch {
-	case listing:
-		return Listing, listedAt, whole && indexed
-	case failed:
-		return Failed, listedAt, whole && indexed
-	case indexed:
-		return Indexed, listedAt, whole
+	case c.listing(), c.taken:
+		return Listing
+	case c.failed:
+		return Failed
+	case c.indexed:
+		return Indexed
 	}
-	return Cold, listedAt, false
+	return Cold
 }
 
 // The world the frames are made of.
@@ -216,10 +252,6 @@ func worldNames() []string       { return []string{"n1", "n2", "n3", "n4"} }
 func worldKinds() []string       { return []string{"k1", "k2"} }
 func worldValues() []string      { return []string{"v1", "v2", "v3"} }
 func worldRels() []string        { return []string{"", "r1"} }
-
-func worldReasons() []graphhistory.ResetReason {
-	return []graphhistory.ResetReason{graphhistory.ResetStopped, graphhistory.ResetContinuityLost, graphhistory.ResetOverflow}
-}
 
 // chooser makes the choices of a run of frames, from a random source or from the bytes a fuzzer made.
 type chooser interface {
@@ -274,10 +306,14 @@ func gonesOf(c chooser) []graphextract.KeyGone {
 func frame(c chooser, x *Index, m *model, step int) string {
 	source, unit := sourceOf(c), pickOf(c, worldUnits())
 	listed := epoch().Add(time.Duration(step) * time.Minute)
-	switch c.pick(7) {
+	switch c.pick(8) {
 	case 0:
-		x.Follow(source)
-		m.follow(source)
+		var keeps func(scope string) bool
+		if c.pick(2) == 0 {
+			keeps = func(scope string) bool { return scope == "s1" }
+		}
+		x.Follow(source, keeps)
+		m.follow(source, keeps)
 		return "follow"
 	case 1:
 		x.Begin(source, unit)
@@ -290,8 +326,8 @@ func frame(c chooser, x *Index, m *model, step int) string {
 		return "part"
 	case 3:
 		complete := c.pick(2) == 0
-		x.End(source, unit, complete, listed)
-		m.end(source, unit, complete, listed)
+		x.End(source, complete, listed)
+		m.end(source, complete, listed)
 		return "end"
 	case 4:
 		upserts, gones := membersOf(c), gonesOf(c)
@@ -299,10 +335,13 @@ func frame(c chooser, x *Index, m *model, step int) string {
 		m.update(source, unit, upserts, gones)
 		return "update"
 	case 5:
-		reason := pickOf(c, worldReasons())
-		x.Reset(source, unit, reason)
-		m.reset(source, unit, reason)
-		return "reset"
+		x.Suspend(source)
+		m.suspended(source)
+		return "suspend"
+	case 6:
+		x.Settle(source.Plugin, source.Connection, source.Type)
+		m.settled(source)
+		return "settle"
 	default:
 		x.Forget(source)
 		m.forget(source)
@@ -321,10 +360,9 @@ func agree(t *testing.T, x *Index, m *model, after string) {
 			if cell == nil {
 				continue
 			}
-			phase, listedAt, whole := cell.state()
-			assert.Equal(t, phase, state.Phase, "%s: the phase of %s of %s", after, typ, connection)
-			assert.Equal(t, listedAt, state.ListedAt, "%s: when %s of %s was listed", after, typ, connection)
-			assert.Equal(t, whole, state.Whole, "%s: whether the list of %s of %s was whole", after, typ, connection)
+			assert.Equal(t, cell.phase(), state.Phase, "%s: the phase of %s of %s", after, typ, connection)
+			assert.Equal(t, cell.listedAt, state.ListedAt, "%s: when %s of %s was listed", after, typ, connection)
+			assert.Equal(t, cell.whole, state.Whole, "%s: whether the list of %s of %s was whole", after, typ, connection)
 			assert.Equal(t, cell.polled, state.Polled)
 			assert.Equal(t, len(cell.members), state.Resources, "%s: the resources of %s of %s", after, typ, connection)
 			assert.Zero(t, state.Dropped)

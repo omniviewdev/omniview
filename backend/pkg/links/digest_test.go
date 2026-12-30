@@ -59,7 +59,7 @@ func TestLinkIndexOwnsTheUnitNameAndForgetsItWithItsLastMember(t *testing.T) {
 	scope := strings.Repeat("n", 4096)[:4]
 	x.Begin(source, scope)
 	x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "g", holds(kindSerial, "a"))})
-	x.End(source, scope, true, epoch())
+	x.End(source, true, epoch())
 
 	units := x.find("acme", "east").cells["gadgets"].units
 	require.Len(t, units, 1)

@@ -208,7 +208,7 @@ func TestAnExplanationSaysWhatTheKeysOfTwoResourcesSay(t *testing.T) {
 	cold := linktest.Resource{ID: "cold", Plugin: "globex", Environment: globexEnv, Type: "cold-widgets", Name: "cold-1"}
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{withOther, widget("far", farName, false, false), differs, bare, cold, holdsOther("holds-other", "other-holder")}, 1, bothAgents())
 	w.wholly()
-	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "cold-widgets", Session: 1, Polled: false})
+	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "cold-widgets", Session: 1, Polled: false}, nil)
 	window := invocation.NewScope(invocation.KindWindow)
 
 	explained, err := w.explain(window, "gadget", "far", ExplainRequest{})
@@ -489,7 +489,7 @@ func TestAFindByIdentifierReadsAcrossConnectionsAndNoFurtherThanTheCallerMay(t *
 	cold := linktest.Resource{ID: "cold", Plugin: "globex", Environment: globexEnv, Type: "cold-widgets", Name: "cold-1"}
 	marked := newHubWorld(t, rules, nil, []linktest.Resource{referrer, holder("far", "far-widget", false), cold}, 1)
 	marked.wholly()
-	marked.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "cold-widgets", Session: 1, Polled: false})
+	marked.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "cold-widgets", Session: 1, Polled: false}, nil)
 	notKnown, err := find(marked, window, FindRequest{Identifier: groupID})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"far-widget"}, namesOf(notKnown))

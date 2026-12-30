@@ -34,10 +34,10 @@ func (r *ingressRig) linkSource(rules []graphhistory.KeyLinkRule) *worldSource {
 // feedType tells the index that a connection lists a type whose members bear a key, as the ingest does.
 func feedType(source *worldSource, plugin, connection, typ string) {
 	key := graphextract.KeySource{Plugin: plugin, Connection: connection, Type: typ, Session: 1, Polled: false}
-	source.Follow(key)
+	source.Follow(key, nil)
 	source.Begin(key, "")
 	source.Part(key, "", []graphextract.KeyMember{{Scope: "", Name: typ + "-1", Keys: []graphhistory.Key{{Kind: graphhistorytest.KeyVPCID, Value: "sg-0", Relationship: ""}}}})
-	source.End(key, "", true, time.Unix(1, 0))
+	source.End(key, true, time.Unix(1, 0))
 }
 
 // changesOfIngress asks for the changes of the Ingress, since the history began, as a window does.

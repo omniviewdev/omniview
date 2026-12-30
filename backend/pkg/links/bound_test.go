@@ -109,14 +109,14 @@ func TestLinkIndexReleasesEmptyUnitsAndBoundsOpenOnes(t *testing.T) {
 	limits.ConnectionBytes, limits.ConnectionResources = 512, 0
 	x := bounded(t, limits)
 	source := from("east", "gadgets", 1)
-	x.Follow(source)
+	x.Follow(source, nil)
 	sh := x.find("acme", "east")
 	base := sh.used
 	for i := range 100 {
 		scope := fmt.Sprintf("ns=%d", i)
 		x.Begin(source, scope)
 		x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "x")})
-		x.End(source, scope, true, epoch())
+		x.End(source, true, epoch())
 	}
 	assert.Empty(t, sh.cells["gadgets"].units)
 	assert.Equal(t, base, sh.used)
@@ -130,9 +130,7 @@ func TestLinkIndexReleasesEmptyUnitsAndBoundsOpenOnes(t *testing.T) {
 	assert.Greater(t, sh.used, base)
 	assert.LessOrEqual(t, sh.used, limits.ConnectionBytes)
 	assert.Less(t, len(sh.cells["gadgets"].units), 100)
-	for i := range 100 {
-		x.End(source, fmt.Sprintf("ns=%d", i), true, epoch())
-	}
+	x.End(source, true, epoch())
 	assert.Empty(t, sh.cells["gadgets"].units)
 	assert.Equal(t, base, sh.used)
 	state := stateOf(t, x, "east", "gadgets")

@@ -104,9 +104,9 @@ func newLentPage(t *testing.T) lentPage {
 	indexOf(rig, "busy", "pods", "held", vpcHeld())
 	index := rig.ingest.linkIndex.index.Load()
 	nodes := graphextract.KeySource{Plugin: "p1", Connection: "busy", Type: "nodes", Session: 1, Polled: false}
-	index.Follow(nodes)
+	index.Follow(nodes, nil)
 	index.Begin(nodes, "")
-	index.End(nodes, "", true, time.Unix(1, 0))
+	index.End(nodes, true, time.Unix(1, 0))
 	indexOf(rig, "busy", "nodes", "held-node", vpcHeld())
 	ctx := invocation.WithNativeWindowID(context.WithValue(context.Background(), application.WindowKey, host.window), host.window.ID())
 	return lentPage{rig: rig, reads: reads, manifests: manifests, ctx: ctx, window: host.window}
@@ -696,7 +696,7 @@ func (p lentPage) listNodes() {
 	}
 	held.mu.Unlock()
 	index := p.rig.ingest.linkIndex.index.Load()
-	index.Follow(lentNodes())
+	index.Follow(lentNodes(), nil)
 	index.Begin(lentNodes(), "")
 }
 
@@ -721,7 +721,7 @@ func TestALentAnswerRestsOnTheListingOfTheLentType(t *testing.T) {
 	end := func(page lentPage) {
 		index := page.rig.ingest.linkIndex.index.Load()
 		index.Part(lentNodes(), "", []graphextract.KeyMember{{Scope: "", Name: "held-node", Incarnation: "uid-held-node", Keys: []graphhistory.Key{vpcHeld()}}})
-		index.End(lentNodes(), "", true, time.Unix(2, 0))
+		index.End(lentNodes(), true, time.Unix(2, 0))
 	}
 	read := func(t *testing.T, at int) (graphquery.AskAnswer, int) {
 		return readWhile(t, at, keyedNodes(), func(page lentPage) {

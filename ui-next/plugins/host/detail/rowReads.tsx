@@ -67,7 +67,8 @@ type Count = {
   readonly n: number;
   readonly atLeast: boolean;
   readonly first: Linked | 'withheld' | undefined;
-  readonly indexing: boolean;
+  /** Why the index of keys may not know them all, and nothing where it does. */
+  readonly indexing: string | undefined;
   readonly readAt: number;
   readonly stale?: true;
 };
@@ -138,6 +139,23 @@ function linkedOf(node: GraphNode | undefined): Linked | 'withheld' | undefined 
   };
 }
 
+/**
+ * Why links of a type may be missing, by the states that the index names of it. A type that is polled is known as of its last listing; the others named are not all known: some are being listed, or
+ * what was listed last failed or left some out, which can stay so.
+ */
+function indexingOf(answered: GraphLinked, type: string): string | undefined {
+  const waited = (answered.coverage.indexing ?? []).filter(
+    (one) => one.type === type && one.state !== 'indexed',
+  );
+  if (waited.length === 0) {
+    return undefined;
+  }
+
+  return waited.every((one) => one.state === 'failed')
+    ? 'Not all could be read.'
+    : 'Still listing.';
+}
+
 function countOf(answered: GraphLinked, index: number, type: string): Answer {
   const root = answered.roots[index];
   if (root === undefined || !root.found) {
@@ -149,10 +167,7 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
     readAt: Date.now(),
     atLeast: root.count.atLeast,
     first: linkedOf(root.nodes[0]),
-    // A type that is polled is known as of its last listing; the others named are not known yet.
-    indexing:
-      answered.coverage.indexing?.some((one) => one.type === type && one.state !== 'indexed') ===
-      true,
+    indexing: indexingOf(answered, type),
   };
 }
 
@@ -433,8 +448,7 @@ function LinkedCell({
   }
 
   if ('missing' in answer || answer.n === 0) {
-    const why =
-      'missing' in answer ? answer.missing : answer.indexing ? 'Still listing.' : 'Not known.';
+    const why = 'missing' in answer ? answer.missing : (answer.indexing ?? 'Not known.');
     return (
       <MissingValue
         state={why === 'Not permitted.' ? 'refused' : 'unknown'}

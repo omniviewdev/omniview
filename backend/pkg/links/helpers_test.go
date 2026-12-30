@@ -71,10 +71,10 @@ func epoch() time.Time { return time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC) }
 
 // list tells the index a complete list of a whole type, as the ingest tells one: the type is followed, then listed in one part.
 func list(x *Index, source graphextract.KeySource, listed time.Time, members ...graphextract.KeyMember) {
-	x.Follow(source)
+	x.Follow(source, nil)
 	x.Begin(source, "")
 	x.Part(source, "", members)
-	x.End(source, "", true, listed)
+	x.End(source, true, listed)
 }
 
 func resourceOf(connection, typ, name string) Resource {

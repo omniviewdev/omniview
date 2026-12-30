@@ -2535,7 +2535,7 @@ export enum IndexState {
     IndexIndexed = "indexed",
 
     /**
-     * IndexFailed means the last list failed: what is held is the last that was seen.
+     * IndexFailed means the last list failed, or did not read all of the type: what is held is the last that was seen, and may not be all.
      */
     IndexFailed = "failed",
 };

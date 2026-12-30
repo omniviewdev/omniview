@@ -301,7 +301,7 @@ export const STUBS = {
 };
 
 /**
- * The state of the host's index of the keys that links are made from: some of it is not all listed (`building`), the last list failed, or it is as of the time of its last list, for a type that nothing keeps current. A connection is never named: what is said is
+ * The state of the host's index of the keys that links are made from: some of it is not all listed (`building`), the last list failed or left some out, or it is as of the time of its last list, for a type that nothing keeps current. A connection is never named: what is said is
  * that the links are not all known, or are as of a time.
  */
 export type IndexState = 'building' | 'failed' | 'as-of';
@@ -314,7 +314,7 @@ export const INDEX = {
       icon: 'triangle-alert',
       label: STATUS_LINE.marks.linksIndexing.label,
       description:
-        'The links that some connections make are not all known now: the last list of their keys failed, so what is shown is as of the last list that worked.',
+        'The links that some connections make are not all known now: the last list of their keys failed or left some out.',
     } satisfies MarkWords,
     'as-of': {
       icon: 'history',

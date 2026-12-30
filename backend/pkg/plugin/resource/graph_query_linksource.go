@@ -191,24 +191,14 @@ func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	return out
 }
 
-// LiveScopes never promotes a missing recording to a live population. Only a current keys-only source can supply one.
-func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
+// LiveOnly says so by the plan of the connection, also while one source of the type takes the place of another.
+func (s graphLinkSource) LiveOnly(plugin, connection, typ string) bool {
 	held := s.ingest.connection(plugin, connection)
-	if held == nil || held.planOutdated() {
-		return nil, false
+	if held == nil {
+		return false
 	}
-	held.mu.Lock()
-	source := held.sources[typ]
-	held.mu.Unlock()
-	if source == nil || !source.typ.keysOnly || !source.alive() || source.ctx.Err() != nil || source.refused.Load() {
-		return nil, false
-	}
-	source.watching.Lock()
-	defer source.watching.Unlock()
-	if !source.observed.following {
-		return nil, true
-	}
-	return source.observed.units, true
+	plan, _ := held.currentPlan()
+	return slices.ContainsFunc(plan.keyOnly, func(t ingestType) bool { return t.typ == typ })
 }
 
 // HostNodes lists the nodes with keys that the writers of the host listed last.

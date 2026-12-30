@@ -197,7 +197,7 @@ func TestIngressBeforeTheFirstListSaysTheAWSEndIsBeingIndexedAndAfterItSaysAsOfW
 	}
 	for _, typ := range awsFixtureTypes {
 		w.src.Forget(source(typ))
-		w.src.Follow(source(typ))
+		w.src.Follow(source(typ), nil)
 	}
 
 	hood := w.readHood(ingressWeb, 1)
@@ -220,7 +220,7 @@ func TestIngressBeforeTheFirstListSaysTheAWSEndIsBeingIndexedAndAfterItSaysAsOfW
 		}
 		w.src.Begin(source(typ), "")
 		w.src.Part(source(typ), "", keyMembers(members))
-		w.src.EndPoll(source(typ), true, listed)
+		w.src.End(source(typ), true, listed)
 	}
 
 	hood = w.readHood(ingressWeb, 1)
@@ -324,10 +324,10 @@ func TestIngressASecondConnectionToTheSameClusterReadsTheSameLinks(t *testing.T)
 		}
 		for typ, members := range listed {
 			key := graphextract.KeySource{Plugin: "kubernetes", Connection: twin.Key.Connection, Type: typ, Session: 1, Polled: false}
-			w.src.Follow(key)
+			w.src.Follow(key, nil)
 			w.src.Begin(key, "")
 			w.src.Part(key, "", keyMembers(members))
-			w.src.End(key, "", true, time.Unix(1, 0))
+			w.src.End(key, true, time.Unix(1, 0))
 		}
 		hub, upkeep := New(Config{
 			Reader: w.ref, Policy: linkPolicy(accesstest.NewSources(append(slices.Clone(w.sources), twin)...)), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: w.failures,

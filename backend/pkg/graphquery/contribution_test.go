@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -252,7 +253,7 @@ func TestAFarEndOfAPendingTypeOrPastTheMostConnectionsIsNotAnsweredNo(t *testing
 	w := shared(t, 1, 0, false)
 	w.hub.links = stillListing{LinkSource: w.hub.links, typ: "certificates"}
 	got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
-	assert.Equal(t, LinkedUnknown, got.Asks[0].Linked, "a type that is being listed")
+	assert.Equal(t, LinkedUnknown, got.Asks[0].Linked, "a type that is being listed for the first time")
 	assert.Empty(t, got.Asks[0].Nodes)
 
 	// The certificates' connection is the one past the most a call reads.
@@ -275,7 +276,7 @@ func TestAFarEndOfAPendingTypeOrPastTheMostConnectionsIsNotAnsweredNo(t *testing
 	assert.Empty(t, got.Asks[0].Nodes)
 }
 
-// stillListing is a source that is still listing one type.
+// stillListing is a source that is listing one type for the first time.
 type stillListing struct {
 	LinkSource
 	typ string
@@ -285,7 +286,7 @@ func (l stillListing) States(into []links.TypeState) []links.TypeState {
 	states := l.LinkSource.States(into)
 	for i := range states {
 		if states[i].Type == l.typ {
-			states[i].Phase = links.Listing
+			states[i].Phase, states[i].ListedAt, states[i].Whole = links.Listing, time.Time{}, false
 		}
 	}
 	return states
@@ -401,11 +402,8 @@ type lost struct {
 	typ string
 }
 
-func (l lost) LiveScopes(plugin, connection, typ string) ([]string, bool) {
-	if typ == l.typ {
-		return nil, false
-	}
-	return l.LinkSource.LiveScopes(plugin, connection, typ)
+func (l lost) LiveOnly(plugin, connection, typ string) bool {
+	return typ != l.typ && l.LinkSource.LiveOnly(plugin, connection, typ)
 }
 
 func TestAnEndThatTheReachNoLongerCoversIsNoRow(t *testing.T) {

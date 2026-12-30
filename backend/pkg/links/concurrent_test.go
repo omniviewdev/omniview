@@ -16,7 +16,7 @@ import (
 func worker(x *Index, connection string, rounds int) {
 	source := from(connection, "gadgets", 1)
 	other := from(connection, "widgets", 2)
-	x.Follow(other)
+	x.Follow(other, nil)
 	for round := range rounds {
 		members := make([]graphextract.KeyMember, 0, 10)
 		for i := range 10 {

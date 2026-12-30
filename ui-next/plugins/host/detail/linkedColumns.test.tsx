@@ -673,6 +673,20 @@ const picture = (row: string) => {
     : `${mark.getAttribute('data-ov-words') ?? 'none'}: ${String(mark.getAttribute('data-ov-tip'))}`;
 };
 
+/** No link found, while the index names the type in these states, one for each of some connections. */
+const listedAs =
+  (...states: readonly string[]): typeof host.answer =>
+  (request) => {
+    const made = answered({ found: true, n: 0, atLeast: true }, true)(request);
+    const indexing = states.map((state) => ({
+      plugin: 'acme',
+      connection: 'east',
+      type: 'gears',
+      state,
+    }));
+    return { ...made, data: { ...made.data, coverage: { ...made.data.coverage, indexing } } };
+  };
+
 it.each([
   [
     'history off',
@@ -685,6 +699,12 @@ it.each([
   [
     'still listing',
     answered({ found: true, n: 0, atLeast: true }, true),
+    'Not known: Still listing.',
+  ],
+  ['read in part', listedAs('failed'), 'Not known: Not all could be read.'],
+  [
+    'read in part here and listed there',
+    listedAs('failed', 'listing'),
     'Not known: Still listing.',
   ],
   ['found none', answered({ found: true, n: 0 }), '0'],

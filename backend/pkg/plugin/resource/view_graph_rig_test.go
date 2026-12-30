@@ -416,9 +416,9 @@ func (r *graphArmRig) linkPods() {
 	require.NoError(r.t, r.history.SetKeyLinkRules(r.t.Context(), r.ingest.ruleSet.rules()))
 	for _, connection := range []string{"busy", "quiet"} {
 		source := graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}
-		index.Follow(source)
+		index.Follow(source, nil)
 		index.Begin(source, "")
-		index.End(source, "", true, time.Unix(1, 0))
+		index.End(source, true, time.Unix(1, 0))
 		r.updateLinkedPod(connection, "linked")
 	}
 }

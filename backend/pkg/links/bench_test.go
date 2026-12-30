@@ -76,13 +76,13 @@ func benchBuild(shape benchShape) *Index {
 	}
 	x := New(limits)
 	source := from("estate", "resources", 1)
-	x.Follow(source)
+	x.Follow(source, nil)
 	x.Begin(source, "")
 	const part = 512
 	for start := 0; start < shape.resources; start += part {
 		x.Part(source, "", benchMembers(shape, start, min(start+part, shape.resources)))
 	}
-	x.End(source, "", true, epoch())
+	x.End(source, true, epoch())
 	return x
 }
 

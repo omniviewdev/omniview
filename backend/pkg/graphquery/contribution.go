@@ -402,17 +402,12 @@ func (h *Hub) keysOfSubject(self links.Resource) subjectKeys {
 	slices.SortFunc(of.keys, compareKeys)
 	// A subject that is in the index has its keys. One that is not has none when its type is listed whole, or declares none.
 	of.known = held || slices.ContainsFunc(h.links.States(nil), func(state links.TypeState) bool {
-		return state.Plugin == of.self.Plugin && state.Connection == of.self.Connection && state.Type == of.self.Type && listedAll(&state)
+		return state.Plugin == of.self.Plugin && state.Connection == of.self.Connection && state.Type == of.self.Type && state.Complete()
 	})
 	if declared, planned := h.declares(of.self.Plugin, of.self.Connection, of.self.Type); planned && !declared {
 		of.known = true
 	}
 	return of
-}
-
-// listedAll says that the index holds every resource of a type: a list of it ended, whole, and the index left none out.
-func listedAll(state *links.TypeState) bool {
-	return state.Phase == links.Indexed && state.Whole && state.Dropped == 0
 }
 
 // declares says whether a type of a connection declares keys, and then whether the host has planned the connection, without which it cannot say.
@@ -529,8 +524,7 @@ func (h *Hub) endsFor(ctx context.Context, contributor invocation.Principal, pag
 			if state.Plugin != key.Plugin || state.Connection != key.Connection {
 				return false
 			}
-			_, listed := h.links.LiveScopes(key.Plugin, key.Connection, state.Type)
-			return listed
+			return h.links.LiveOnly(key.Plugin, key.Connection, state.Type)
 		})
 	}
 	keys := h.contributorKeys(contributor)
@@ -559,8 +553,8 @@ const (
 	endUnread
 )
 
-// of names a resource of the index as the incarnation that the index holds of it, and as none while it holds none. It is read when its type is listed now and the reach covers it: a
-// population that is recorded by its scope, and one that is followed for its keys alone by a current listing of its scope.
+// of names a resource of the index as the incarnation that the index holds of it, and as none while it holds none. It is read when a list of its type ended once and the reach covers it: a
+// population that is recorded by its scope, and one that is followed for its keys alone, or that the history does not read just now, by what the index holds of it.
 func (e *farEnds) of(ctx context.Context, far links.Resource, incarnation string) (Resource, endState) {
 	var none Resource
 	h := e.hub
@@ -568,7 +562,7 @@ func (e *farEnds) of(ctx context.Context, far links.Resource, incarnation string
 		return none, endRefused
 	}
 	if !slices.ContainsFunc(e.states, func(state links.TypeState) bool {
-		return state.Plugin == far.Plugin && state.Connection == far.Connection && state.Type == far.Type && state.Phase == links.Indexed
+		return state.Plugin == far.Plugin && state.Connection == far.Connection && state.Type == far.Type && state.Shown()
 	}) {
 		return none, endUnread
 	}
@@ -578,17 +572,17 @@ func (e *farEnds) of(ctx context.Context, far links.Resource, incarnation string
 	}
 	switch _, why := e.reach.Ref(far.Plugin, route, reference); why {
 	case access.Reads:
-	case access.NeverRecorded:
-		scopes, listed := h.links.LiveScopes(far.Plugin, far.Connection, far.Type)
-		if !listed {
+	case access.NotObserved:
+		if !awaited(e.reach, access.Key{Plugin: far.Plugin, Connection: far.Connection}, far.Type) {
 			return none, endUnread
 		}
-		if !slices.Contains(scopes, "") && !slices.Contains(scopes, far.Scope) {
-			return none, endRefused
+	case access.NeverRecorded:
+		if !h.links.LiveOnly(far.Plugin, far.Connection, far.Type) {
+			return none, endUnread
 		}
 	case access.NotPermitted, access.Unlisted:
 		return none, endRefused
-	case access.NotConnected, access.NotObserved, access.Capped:
+	case access.NotConnected, access.Capped:
 		return none, endUnread
 	}
 	provider, authority, bound := h.links.Binding(ctx, far.Plugin, far.Connection, far.Type)
@@ -689,9 +683,9 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 			switch {
 			case i < 0:
 				out = append(out, Indexing{Plugin: one.Plugin, Connection: one.Connection, Type: kind, State: IndexCold, Polled: false, Stale: false, ListedAt: "", Dropped: 0})
-			case !listedAll(&l.states[i]):
+			case !l.states[i].Complete():
 				out = append(out, Indexing{
-					Plugin: one.Plugin, Connection: one.Connection, Type: kind, State: indexStateOf(l.states[i].Phase), Polled: l.states[i].Polled, Stale: false,
+					Plugin: one.Plugin, Connection: one.Connection, Type: kind, State: indexStateOf(&l.states[i]), Polled: l.states[i].Polled, Stale: false,
 					ListedAt: instantOf(l.states[i].ListedAt), Dropped: l.states[i].Dropped,
 				})
 			}
