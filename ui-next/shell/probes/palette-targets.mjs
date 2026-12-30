@@ -77,9 +77,24 @@ export const SEARCH = [
   },
 ];
 
+/** A kind of the palette is one of the kit's plain tabs: no edge, muted words on no fill, and the chosen one a quiet fill and no line under it. */
+const KIND_LOOK = {
+  look: {
+    color: 'var(--ov-fg-muted)',
+    backgroundColor: 'transparent',
+    borderTopColor: 'transparent',
+  },
+  chosen: {
+    color: 'var(--ov-fg)',
+    backgroundColor: 'var(--ov-selection-quiet)',
+    borderTopColor: 'transparent',
+  },
+};
+
 /**
  * The paint of the parts, exactly: which computed properties are read of which part (the first element, or the `index`-th of an `all` part). `row` 0 is the active row in every scene that has rows.
  * A colour is read as the engine computes it (`rgb(...)`), so the two sides compare as strings.
+ * `look` is where the look of the window left the mock by a rule of the theme: the part is held to that rule instead, as the value has it at the part itself. `chosen` is the same for the kind that is chosen.
  */
 export const STYLES = [
   {
@@ -91,6 +106,8 @@ export const STYLES = [
       'borderTopLeftRadius',
       'boxShadow',
     ],
+    // What floats has a ground and a corner of its own.
+    look: { backgroundColor: 'var(--ov-fill)', borderTopLeftRadius: 'var(--ov-radius-floating)' },
   },
   {
     name: 'input',
@@ -107,11 +124,13 @@ export const STYLES = [
       'fontSize',
       'fontWeight',
     ],
+    ...KIND_LOOK,
   },
   {
     name: 'kind',
     index: 1,
     props: ['color', 'backgroundColor', 'borderTopColor', 'fontSize', 'fontWeight'],
+    ...KIND_LOOK,
   },
   {
     name: 'results',
@@ -123,26 +142,49 @@ export const STYLES = [
       'paddingBottom',
       'paddingLeft',
     ],
+    look: { borderTopColor: 'var(--ov-border-subtle)' },
   },
   {
     name: 'label',
     index: 0,
     props: ['color', 'fontSize', 'fontWeight', 'lineHeight', 'paddingLeft'],
+    look: { color: 'var(--ov-fg-muted)' },
   },
   {
     name: 'row',
     index: 0,
     props: ['backgroundColor', 'color', 'fontSize', 'fontWeight', 'borderTopLeftRadius'],
+    // The chosen row: the fill of what is chosen where the keys go, and the inks that read on it.
+    look: {
+      backgroundColor: 'var(--ov-chosen-fill)',
+      color: 'var(--ov-fg)',
+      borderTopLeftRadius: 'var(--ov-radius-row)',
+    },
   },
   { name: 'row', index: 1, props: ['backgroundColor', 'color', 'fontSize', 'fontWeight'] },
-  { name: 'rowBody', index: 0, props: ['color', 'fontSize'] },
-  { name: 'rowIcon', index: 0, props: ['color'] },
-  { name: 'band', props: ['color', 'fontSize', 'lineHeight', 'paddingLeft'] },
+  {
+    name: 'rowBody',
+    index: 0,
+    props: ['color', 'fontSize'],
+    look: { color: 'var(--ov-fg-muted)' },
+  },
+  { name: 'rowIcon', index: 0, props: ['color'], look: { color: 'var(--ov-icon)' } },
+  {
+    name: 'band',
+    props: ['color', 'fontSize', 'lineHeight', 'paddingLeft'],
+    look: { color: 'var(--ov-fg-muted)' },
+  },
   {
     name: 'foot',
     props: ['color', 'fontSize', 'lineHeight', 'borderTopColor', 'borderTopWidth', 'paddingLeft'],
+    look: { color: 'var(--ov-fg-muted)', borderTopColor: 'var(--ov-border-subtle)' },
   },
-  { name: 'hint', index: 0, props: ['color', 'fontSize', 'columnGap'] },
+  {
+    name: 'hint',
+    index: 0,
+    props: ['color', 'fontSize', 'columnGap'],
+    look: { color: 'var(--ov-fg-muted)' },
+  },
   {
     name: 'search',
     props: [
@@ -153,6 +195,7 @@ export const STYLES = [
       'paddingLeft',
       'columnGap',
     ],
+    look: { borderTopLeftRadius: 'var(--ov-radius-control)' },
   },
 ];
 
@@ -222,8 +265,22 @@ export function readStyles(page, parts, side) {
         const element = [...document.querySelectorAll(selector)][style.index ?? 0];
         if (element === undefined) continue;
         const computed = getComputedStyle(element);
-        out[style.index === undefined ? style.name : `${style.name}#${style.index}`] =
-          Object.fromEntries(style.props.map((prop) => [prop, computed[prop]]));
+        const resolved = (rules) =>
+          Object.fromEntries(
+            Object.entries(rules ?? {}).map(([prop, value]) => {
+              const sample = element.appendChild(document.createElement('i'));
+              sample.style[prop] = value;
+              const got = getComputedStyle(sample)[prop];
+              sample.remove();
+              return [prop, got];
+            }),
+          );
+        out[style.index === undefined ? style.name : `${style.name}#${style.index}`] = {
+          ...Object.fromEntries(style.props.map((prop) => [prop, computed[prop]])),
+          ...(which === 'mock'
+            ? {}
+            : { look: resolved(style.look), chosen: resolved(style.chosen) }),
+        };
       }
       return out;
     },

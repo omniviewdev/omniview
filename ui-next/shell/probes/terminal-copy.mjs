@@ -10,6 +10,7 @@
 // Every section waits for a state and never for a time. A control plants one fault in the page.
 import { createHost } from './terminal-host.mjs';
 import { AXE } from './harness.mjs';
+import { settled } from '../../../packages/kit/probes/probe-lib.mjs';
 import { serveContext } from './terminal-serve.mjs';
 
 const LINUX = () => {
@@ -362,7 +363,14 @@ export function createCopySections({ check, note, report, runAxe }) {
         await page.screenshot({ path: `${process.env.SHOTS}/paste-${engine}-${vp}.png` });
       let found = ['no dialog'];
       if (asked) {
+        await settled(page);
         await page.addScriptTag({ path: AXE });
+        // A dialog fades in: what is read half way is no color of it.
+        await page.evaluate(async () => {
+          const asked =
+            document.querySelector('dialog[open]')?.getAnimations({ subtree: true }) ?? [];
+          await Promise.allSettled(asked.map(({ finished }) => finished));
+        });
         found = await runAxe(page, '[data-shell-part="pastePrompt"]');
       }
 

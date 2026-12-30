@@ -538,6 +538,7 @@ export function createPanesSections({ check, note, report, runAxe }) {
         .concat(one.getAttribute('aria-description') ?? '')
         .join(' ')
         .trim(),
+      html: one.outerHTML.slice(0, 400),
     }));
     await page.keyboard.press('Escape');
     return said;
@@ -1438,7 +1439,7 @@ export function createPanesSections({ check, note, report, runAxe }) {
       if (!last.disabled)
         problems.push('Split terminal does not say it cannot when no other pane fits');
       else if (!/No room/.test(last.described))
-        problems.push(`it says ${JSON.stringify(last.described)}, not why (no room)`);
+        problems.push(`it says ${JSON.stringify(last.described)}, not why (no room): ${last.html}`);
       if (host.log.created.length !== before)
         problems.push('a press with no room started a terminal');
       if (Math.min(...widthsOf(shown)) < 79.5)

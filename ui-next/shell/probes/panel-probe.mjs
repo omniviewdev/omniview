@@ -43,10 +43,31 @@ import {
   NATIVE_VIEWPORTS,
   SAMPLER,
   buildFixtures,
-  open,
+  open as openPage,
   serveFixtures,
   sleep,
 } from './harness.mjs';
+
+/** Every page is opened at 2:35 in the morning, as the reference was: a card says since when a session is connected, and its width is that of the time's figures. */
+const CLOCK = `{
+  const early = new Date();
+  const late = early.getTime() - early.setHours(2, 35, 0, 0);
+  const now = Date.now;
+  const Real = Date;
+  window.Date = class extends Real {
+    constructor(...at) {
+      super(...(at.length === 0 ? [now() - late] : at));
+    }
+    static now() {
+      return now() - late;
+    }
+  };
+}`;
+const open = (browser, url, viewport, options = {}) =>
+  openPage(browser, url, viewport, {
+    ...options,
+    init: options.init === undefined ? CLOCK : `${CLOCK}\n;${options.init}`,
+  });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REFERENCE = path.join(here, 'panel-reference.json');
@@ -934,7 +955,7 @@ const CARD = () => {
     actions: rect(actions),
     buttons: actions === null ? [] : [...actions.querySelectorAll('button')].map(rect),
     texts: [...content.querySelectorAll('[data-ov-part="label"], [data-ov-part="value"]')].map(
-      (el) => el.textContent.trim().replace(/\s+since \d\d:\d\d/, ' since HH:MM'),
+      (el) => el.textContent.trim().replace(/\s+since \d{1,2}:\d\d(?: [AP]M)?/, ' since HH:MM'),
     ),
     // Where the card is against the window: it is never partly outside it.
     inside:
@@ -2041,7 +2062,7 @@ const CARD_HELD = () => {
     })),
     printed: [...content.querySelectorAll('p')].map(text),
     values: [...content.querySelectorAll('[data-ov-part="value"]')].map((el) =>
-      text(el).replace(/\s+since \d\d:\d\d/, ' since HH:MM'),
+      text(el).replace(/\s+since \d{1,2}:\d\d(?: [AP]M)?/, ' since HH:MM'),
     ),
     buttons: [...content.querySelectorAll('button')].map((button) => {
       const box = button.getBoundingClientRect();

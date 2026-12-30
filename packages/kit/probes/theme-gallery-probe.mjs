@@ -2,7 +2,13 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { COLOR_ROLES, COLOR_ROLE_GROUPS as groups, THEME_COLOR_ROLES } from '../tokens/manifest.ts';
+import {
+  COLOR_ROLES,
+  COLOR_ROLE_GROUPS as groups,
+  RADII,
+  THEME_COLOR_ROLES,
+} from '../tokens/manifest.ts';
+import { groundProperties } from '../src/theme/grounds.ts';
 import { THEME_PALETTES } from '../src/generated/themePalettes.ts';
 import { buildEditorFixture } from './editor-fixture-build.mjs';
 import { awaitFonts, launch } from './probe-lib.mjs';
@@ -71,15 +77,23 @@ async function inspectAssignments(gallery, draft) {
       return [s.fontWeight, s.fontStyle, s.textDecorationLine];
     });
   assert.deepEqual(await type(), ['600', 'italic', 'underline']);
-  const radius = () => gallery.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
-  const round = await radius();
+  // The corner of a menu: that of a sheet follows the window's, which no shape changes.
+  const radius = () =>
+    gallery
+      .getByRole('list', { name: 'Resource commands' })
+      .evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+  assert.equal(await radius(), `${RADII.round.floating}px`, 'A radius preset sets the geometry');
   await draft(colors);
   assert.deepEqual(
     await type(),
     ['400', 'normal', 'none'],
     'Removing a syntax style repaints the mounted token',
   );
-  assert.notEqual(await radius(), round, 'Removing a radius preset restores the default geometry');
+  assert.equal(
+    await radius(),
+    `${RADII.default.floating}px`,
+    'Removing a radius preset restores the default geometry',
+  );
 
   const ansi = await gallery
     .getByRole('list', { name: 'ANSI colors' })
@@ -359,13 +373,13 @@ async function inspectStories(page, gallery, engine, viewport) {
           [...ctx.getImageData(Math.floor(img.width / 2), y, 1, 1).data].slice(0, 3);
         return { edge: rgb(3), fill: rgb(5) };
       }, shot.toString('base64'));
-      assert.deepEqual(
-        sample.fill,
-        rgb(theme.colors['selection-active']),
-        `${name}: selected face`,
-      );
-      const edge = high ? 'border-control' : 'selection-active';
-      assert.deepEqual(sample.edge, rgb(theme.colors[edge]), `${name}: high-contrast indicator`);
+      // What is chosen has the accent, darkened until its text reads: the rule of the theme (`grounds.ts`), and in high contrast the theme's own role.
+      const chosen = new Map(
+        groundProperties({ ...theme, contrast: high ? 'high' : 'normal' }),
+      ).get('selection');
+      assert.deepEqual(sample.fill, rgb(chosen), `${name}: selected face`);
+      const edge = high ? theme.colors['border-control'] : chosen;
+      assert.deepEqual(sample.edge, rgb(edge), `${name}: high-contrast indicator`);
     }
     if (process.env.GALLERY_SCREENSHOTS) {
       const dir = path.resolve(process.env.GALLERY_SCREENSHOTS, engine, viewport);

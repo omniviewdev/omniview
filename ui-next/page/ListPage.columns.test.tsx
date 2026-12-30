@@ -312,7 +312,8 @@ describe('ListPage: sizing a column moves no column', () => {
         [SCOPE]: {
           columns: [
             { id: 'name' },
-            { id: 'state', width: 152 },
+            // A column of words has its share of the room, and is sized from there.
+            { id: 'state', width: 341 },
             { id: 'count', width: 88 },
             { id: 'note' },
           ],
@@ -341,10 +342,10 @@ describe('ListPage: sizing a column moves no column', () => {
         [SCOPE]: {
           columns: [
             { id: 'name' },
-            { id: 'note', width: 88 },
+            // The columns between the first and the last have the room, and are sized from there.
+            { id: 'note', width: 357 },
             { id: 'count', hidden: true },
-            // The last column has what the name leaves, and is sized from there.
-            { id: 'state', width: 405 },
+            { id: 'state', width: 128 },
           ],
         },
         [OTHER]: { columns: [{ id: 'x' }] },

@@ -181,6 +181,7 @@ const APP: Column = {
   header: 'App',
   fit: 'fixed',
   width: 112,
+  text: text((row) => row.app),
   cell: cell((row) => row.app),
 };
 const OPENED: Column = {

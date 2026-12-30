@@ -26,7 +26,7 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { awaitFonts, launch } from './probe-lib.mjs';
+import { awaitFonts, launch, settled } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
@@ -351,8 +351,8 @@ async function steps(page, engine, where, size) {
 
     // axe (colour contrast included, which jsdom cannot judge) in Void and Light
     if (theme !== 'solarized-light') {
-      if (!(await page.evaluate(() => typeof window.axe !== 'undefined')))
-        await page.addScriptTag({ path: AXE });
+      await settled(page);
+      await page.addScriptTag({ path: AXE });
       const found = await page.evaluate(async () => {
         const result = await window.axe.run(
           document.querySelector('dialog[data-ov-part="sheet"][open]'),

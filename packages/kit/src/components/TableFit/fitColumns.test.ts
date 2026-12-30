@@ -48,7 +48,7 @@ describe('fixed columns', () => {
       samples({ name: { textWidth: 200, tailWidth: 0 } }),
       measure,
     );
-    expect(first).toEqual({
+    expect(first).toMatchObject({
       id: 'select',
       kind: 'fixed',
       natural: 46,

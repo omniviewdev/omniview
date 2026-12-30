@@ -355,7 +355,7 @@ const run =
   (row: Row): ReactElement | null =>
     isSection(row) ? null : cell(row);
 
-/** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, and the name takes the rest: nothing a run says moves a column. */
+/** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, which only a long name of a connection makes more of, and the table shares what is left. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
     id: 'operation',
@@ -403,6 +403,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     header: 'Connection',
     fit: 'fixed',
     width: 176,
+    lead: 20,
+    text: (row) => (isSection(row) ? '' : [placeOf(row), row.scope].filter(Boolean).join(' / ')),
     cell: run((row) => <PlaceCell row={row} />),
   },
   {
@@ -430,12 +432,6 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   },
 ];
 
-/** What a view with room to spare gives the words that are longest. */
-const wider = (by: Readonly<Record<string, number>>) =>
-  COLUMNS.map((column) =>
-    column.width === undefined ? column : { ...column, width: column.width + (by[column.id] ?? 0) },
-  );
-
 const without = (...ids: readonly string[]) => COLUMNS.filter(({ id }) => !ids.includes(id));
 
 /** Beside the run that is shown, which says the rest. */
@@ -443,8 +439,6 @@ const BESIDE = without('progress', 'target', 'source', 'actions');
 
 /** What a view of at least this width has room for, the name included. Under the last one the run that is shown takes the place of the list. */
 const ROOMS = [
-  [1320, wider({ progress: 120, target: 72 })],
-  [1200, wider({ progress: 56, target: 40 })],
   [1080, COLUMNS],
   [960, without('source')],
   [760, without('source', 'target')],

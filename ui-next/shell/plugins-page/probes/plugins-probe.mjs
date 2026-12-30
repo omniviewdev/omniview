@@ -181,7 +181,8 @@ function tileColours(accents) {
   for (const accent of ['', ...accents]) {
     const hue = accent === '' ? 'var(--ov-fg-muted)' : `var(--ov-brand-${accent})`;
     probe.style.color = hue;
-    probe.style.backgroundColor = `color-mix(in srgb, ${hue} 24%, var(--ov-bg-island))`;
+    // A tint of what the tile stands on, whatever that is: a page, a group or a chosen row.
+    probe.style.backgroundColor = `color-mix(in srgb, ${hue} 24%, transparent)`;
     const cs = getComputedStyle(probe);
     out[accent] = { glyph: cs.color, fill: cs.backgroundColor };
   }
@@ -279,46 +280,55 @@ const TAB = (engine) => (engine === 'webkit' && process.platform === 'darwin' ? 
 const report = { tokens: {}, a11y: {}, keyboard: {}, perf: {}, notes: [], seconds: {} };
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// tokens: the page writes no colour of its own. In void every colour a part of the page paints (its text and glyphs, its fills, its edges, its rings, every element under the page and under the confirm) is the value of some token of the kit's
-// colour table; in a light theme it must paint what that token is THERE. The kit's colour roles (78) come from its generated table. A part whose void colour is the value of two tokens (the island and the dialog are one grey in void) may paint
-// either of them in the light theme. The one composite is the tile's fill (24% of its hue over the island), compared with the same rule read from the tokens in each theme (`tileColours`). The theme is flipped with the root attribute, as the kit's
+// tokens: the page writes no colour of its own. In void every colour a part of the page paints (its text and glyphs, its fills, its edges, its rings, every element under the page and under the confirm) is the value of some token of the kit
+// where the part stands (a ground gives its names values of its own); in a light theme it must paint what that token is THERE. A part whose void colour is the value of two tokens (the island and the dialog are one grey in void) may paint
+// either of them in the light theme. The one composite is the tile's fill (24% of its hue, over whatever it stands on), compared with the same rule read from the tokens in each theme (`tileColours`). The theme is flipped with the root attribute, as the kit's
 // own probes do: nothing re-renders, so a colour that follows the theme follows it by the cascade alone.
-// The roles of the table, and two values the kit mixes from them: the resting edge and the surface of a section's panel.
-const ROLE_LIST = readFileSync(
-  path.join(repo, 'packages/kit/src/generated/tokenNames.ts'),
-  'utf8',
-).match(/export const COLOR_ROLES = \[([^\]]*)\]/)[1];
+// Every name the kit's two stylesheets give a value: a ground (`data-ov-area`) and what is chosen have fills and inks that are no role of the table. A name that is no colour is left out where it is read.
 const COLOUR_TOKENS = [
-  '--ov-border-rest',
-  '--ov-surface-content-cover',
-  ...[...ROLE_LIST.matchAll(/'([a-z0-9-]+)'/g)].map((role) => `--ov-${role[1]}`),
+  ...new Set(
+    ['generated/tokens.css', 'styles/base.css'].flatMap((file) =>
+      [
+        ...readFileSync(path.join(repo, 'packages/kit/src', file), 'utf8').matchAll(
+          /^\s*(--ov-[a-z0-9-]+):/gm,
+        ),
+      ].map(([, name]) => name),
+    ),
+  ),
 ];
 if (COLOUR_TOKENS.length < 70)
   throw new Error(
-    `the kit's colour roles could not be read from packages/kit/src/generated/tokenNames.ts (${String(COLOUR_TOKENS.length)} found)`,
+    `the names of the kit's stylesheets could not be read (${String(COLOUR_TOKENS.length)} found)`,
   );
 
-/** Page side: the value of each token as a computed colour in the theme the page is in now; a name that is not a colour reads back as the scratch element's own `rgb(1, 2, 3)` and is left out. */
-function resolveTokens(tokenNames) {
-  const wrap = document.createElement('div');
-  wrap.style.cssText = 'position:fixed;visibility:hidden;color:rgb(1, 2, 3)';
-  const probe = document.createElement('span');
-  wrap.append(probe);
-  document.body.append(wrap);
-  const out = {};
-  for (const name of tokenNames) {
-    probe.style.color = `var(${name})`;
-    const value = getComputedStyle(probe).color;
-    if (value !== 'rgb(1, 2, 3)') out[name] = value;
-  }
-
-  wrap.remove();
-  return out;
-}
-
-/** Page side: every colour a laid-out element of the page (and of the confirm) paints: its text colour where it has text or is a glyph, its fill, each edge that is drawn, its ring. */
-function colours() {
+/** Page side: every colour a laid-out element of the page (and of the confirm) paints: its text colour where it has text or is a glyph, its fill, each edge that is drawn, its ring. With each, the
+ *  tokens as they are at the part and around it (`places`, into `at`): a part is painted with the names it has, and one that is a ground gives them values of its own. A name that is no colour reads back as the scratch element's own `rgb(1, 2, 3)`. */
+function colours(tokenNames) {
   const out = [];
+  const at = [];
+  const known = new Map();
+  const placeOf = (el) => {
+    const cs = getComputedStyle(el);
+    const values = tokenNames.map((token) => cs.getPropertyValue(token)).join('|');
+    let place = known.get(values);
+    if (place === undefined) {
+      const wrap = document.createElement('i');
+      wrap.style.cssText = 'position:fixed;visibility:hidden;color:rgb(1, 2, 3)';
+      const samples = tokenNames.map((token) => {
+        const sample = document.createElement('i');
+        sample.style.cssText = `transition:none;color:var(${token})`;
+        return sample;
+      });
+      wrap.append(...samples);
+      el.append(wrap);
+      const got = samples.map((sample) => getComputedStyle(sample).color);
+      wrap.remove();
+      place = at.push(got.map((value) => (value === 'rgb(1, 2, 3)' ? null : value))) - 1;
+      known.set(values, place);
+    }
+
+    return place;
+  };
   const name = (el) => {
     const part = el.getAttribute('data-pl-part');
     if (part !== null) return part;
@@ -340,6 +350,7 @@ function colours() {
     const add = (prop, value) => {
       if (value !== 'rgba(0, 0, 0, 0)')
         out.push({
+          places: [placeOf(el), placeOf(el.parentElement ?? el)],
           part: name(el),
           prop,
           value,
@@ -368,7 +379,7 @@ function colours() {
       add('outline-color', cs.outlineColor);
   }
 
-  return out;
+  return { paints: out, at };
 }
 
 async function tokensSection(browser, engine, viewportName, viewport, origin, perturb) {
@@ -380,8 +391,7 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
     const where = `${engine} ${viewportName} ${scene}`;
     const opened = await scenePage(browser, origin, viewport, scene);
     const { page } = opened;
-    const inVoid = await page.evaluate(colours);
-    const tokensVoid = await page.evaluate(resolveTokens, COLOUR_TOKENS);
+    const { paints: inVoid, at: tokensVoid } = await page.evaluate(colours, COLOUR_TOKENS);
     const accents = [
       ...new Set(
         inVoid.filter((paint) => paint.tile && paint.accent !== '').map((paint) => paint.accent),
@@ -393,15 +403,15 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
     // A control pins a colour of the page after the theme was flipped, as a part that paints a colour of its own does.
     if (perturb?.cssLight !== undefined) await page.addStyleTag({ content: perturb.cssLight });
     await settleFrames(page);
-    const inLight = await page.evaluate(colours);
-    const tokensLight = await page.evaluate(resolveTokens, COLOUR_TOKENS);
+    const { paints: inLight, at: tokensLight } = await page.evaluate(colours, COLOUR_TOKENS);
     const tonesLight = await page.evaluate(tileColours, accents);
     count(A);
-    if (Object.keys(tokensVoid).length < 70)
+    const resolved = (tokensVoid[0] ?? []).filter((value) => value !== null).length;
+    if (resolved < 70)
       fail(
         A,
         where,
-        `only ${String(Object.keys(tokensVoid).length)} of the kit's ${String(COLOUR_TOKENS.length)} colour tokens resolve to a colour: the page's theme is not what it should be`,
+        `only ${String(resolved)} of the kit's ${String(COLOUR_TOKENS.length)} colour tokens resolve to a colour: the page's theme is not what it should be`,
       );
     if (
       inVoid.length !== inLight.length ||
@@ -435,20 +445,27 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
         return;
       }
 
-      const same = COLOUR_TOKENS.filter((token) => tokensVoid[token] === paint.value);
+      // Each token that is the part's colour in void, with what it is in the light theme, in the same place.
+      const same = paint.places.flatMap((place, side) =>
+        COLOUR_TOKENS.flatMap((token, k) =>
+          tokensVoid[place][k] === paint.value
+            ? [[token, tokensLight[inLight[index].places[side]][k]]]
+            : [],
+        ),
+      );
       if (same.length === 0) {
         fail(
           A,
           where,
-          `${paint.part} ${paint.prop}: paints ${paint.value} in void, which is the value of no token of the kit: a colour of its own`,
+          `${paint.part} ${paint.prop}: paints ${paint.value} in void, which is the value of no token of the kit there: a colour of its own`,
         );
-      } else if (!same.some((token) => tokensLight[token] === now)) {
+      } else if (!same.some(([, light]) => light === now)) {
         fail(
           A,
           where,
-          `${paint.part} ${paint.prop}: ${paint.value} in void is ${same.join(' or ')}; in the light theme it paints ${now}, not ${[...new Set(same.map((token) => tokensLight[token]))].join(' or ')}`,
+          `${paint.part} ${paint.prop}: ${paint.value} in void is ${same.map(([token]) => token).join(' or ')}; in the light theme it paints ${now}, not ${[...new Set(same.map(([, light]) => light))].join(' or ')}`,
         );
-      } else if (same.every((token) => tokensLight[token] !== paint.value)) {
+      } else if (now !== paint.value) {
         changed += 1;
       }
     });

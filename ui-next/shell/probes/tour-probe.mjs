@@ -50,7 +50,7 @@ const textReference = JSON.parse(readFileSync(path.join(here, 'mock-strip-text.j
 const PERTURBATIONS = {
   'slot-wide': {
     section: 'names',
-    expected: /^names .*: the room a label is given beside its count differs from the mock's/,
+    expected: /^names .*: the slot of a count holds more than its digits/,
   },
   'names-no-tip': {
     section: 'names',
@@ -141,12 +141,16 @@ const READ_NAMES = () => {
   return { sidebar: rect(document.querySelector('[data-shell-region="sidebar"]')), rows };
 };
 
+/** A row of the sidebar is drawn 6 px inside it on both sides (`--ov-spacing-6`), so that the fill of the chosen one is a shape of its own with the frame around it. The mock's rows run from edge to edge. */
+const ROW_INSET = 12;
+/** The count whose digits are the room a slot keeps. */
+const TWO_DIGITS = NAMES_COUNTS.findIndex(({ text }) => text === '12');
+
 /**
  * The room a sidebar label gets beside its count, against the mock's own tree (S3, demo finding D7). Five neutral labels beside four counts, in the sidebar the shell draws (244 px, the mock's default) and in the mock's `H.tree`
- * of the same rows (mock-sidebar.json): the row, the glyph, the label and the digits sit where the mock's do; the label and the slot of its count share the row as the mock's label and count do (the same indent, gaps and
- * padding); the slot holds three characters, the mock's two digits and the tilde the host puts before an estimate (the mock's own widest count of three characters is the measure), no more, because a label has the room
- * that is left; and the label of a count that fills the slot is cut when the mock's is and is not when it is not. A count the slot has room to spare for leaves the label less room than the mock's, by what the slot keeps: Q2a's
- * rule that a count which arrives moves no label. A label that is cut says its whole name when it is pointed at, as the mock's does, and one that is not says nothing.
+ * of the same rows (mock-sidebar.json): the glyph, the label and the digits sit in the row where the mock's do; the row is 6 px shorter on each side (`ROW_INSET`), and the label and the slot of its count share what is left as the
+ * mock's label and count do (the same indent, gaps and padding); the slot holds two digits, which is what it keeps while a count is on its way (strip-probe.mjs, `SLOT`), or its own when it has more, and no more, because a label has
+ * the room that is left. A label is cut when its text is longer than that room and only then. One that is cut says its whole name when it is pointed at, as the mock's does, and one that is not says nothing.
  */
 async function names(browser, engine, viewportName, viewport, origin) {
   const where = `names ${engine} ${viewportName}`;
@@ -186,10 +190,7 @@ async function names(browser, engine, viewportName, viewport, origin) {
       where,
       `the sidebar is ${text(got.sidebar?.[2] ?? 0)} wide, the mock's is ${text(mock.sidebar[2])}`,
     );
-  // The widest count of three characters the mock draws, which is what the slot holds: the digits of "~12" are the one a window shows most.
   const widest = NAMES_COUNTS.findIndex(({ approximate }) => approximate === true);
-  const wanted = sidebarReference.data[engine][viewportName].rows[`0-${String(widest)}`].count[2];
-  const slots = [];
   for (const [l, label] of NAMES_LABELS.entries()) {
     for (const [c, count] of NAMES_COUNTS.entries()) {
       const id = `${String(l)}-${String(c)}`;
@@ -203,7 +204,7 @@ async function names(browser, engine, viewportName, viewport, origin) {
       // Where the parts of the row sit: the indent of the glyph and of the label from the row's start, the row's width, and where the digits end (7 px inside the row's end, as the mock's count does).
       const from = (box, row_) => box[0] - row_[0];
       const parts = [
-        ['the row', s.row[2], m.row[2]],
+        ['the row', s.row[2], m.row[2] - ROW_INSET],
         ['the glyph', from(s.glyph, s.row), from(m.glyph, m.row)],
         ['the label', from(s.label, s.row), from(m.label, m.row)],
         ["the label's text", s.text, m.text],
@@ -217,33 +218,24 @@ async function names(browser, engine, viewportName, viewport, origin) {
         if (!near(here_, there))
           fail(where, `${name} of ${row} sits ${text(here_)} in, the mock's ${text(there)}`);
       // The label and the slot of its count share the row as the mock's label and count do: what the slot holds is what the label has less.
-      if (!near(s.label[2] + s.slot[2], m.label[2] + m.count[2]))
+      if (!near(s.label[2] + s.slot[2], m.label[2] + m.count[2] - ROW_INSET))
         fail(
           where,
           `the label and the count of ${row} do not share the row as the mock's do: ${text(s.label[2])} and ${text(s.slot[2])} against ${text(m.label[2])} and ${text(m.count[2])}`,
         );
-      slots.push(s.slot[2]);
-      if (REMOVE !== 'slot-wide') {
-        // A count that fills the slot (three characters) leaves the label the room it has in the mock, and so cuts it when the mock's is cut and not when it is not.
-        if (c >= 2 && s.cut !== m.cut)
-          fail(
-            where,
-            `the room a label is given beside its count differs from the mock's: ${row} is ${s.cut ? '' : 'not '}cut here and ${m.cut ? '' : 'not '}cut in the mock (room ${text(s.label[2])}, the mock's ${text(m.label[2])})`,
-          );
-      }
+      const holds = Math.max(s.digits[2], got.rows[`0-${String(TWO_DIGITS)}`]?.digits[2] ?? 0);
+      if (REMOVE !== 'slot-wide' && !(s.slot[2] >= holds - 0.05 && s.slot[2] <= holds + 1))
+        fail(
+          where,
+          `the slot of a count holds more than its digits, or less: ${row} has ${text(s.slot[2])}, wanted ${text(holds)}`,
+        );
+      if (s.cut !== s.text > s.label[2] + 1)
+        fail(
+          where,
+          `the label of ${row} is ${s.cut ? '' : 'not '}cut, with ${text(s.text)} of text in ${text(s.label[2])}`,
+        );
     }
   }
-  // The slot is held at one width for every count that fits it, and that width is the mock's widest count of three characters and no more: a label is given the room that is left.
-  if (new Set(slots.map((width) => width.toFixed(2))).size !== 1)
-    fail(
-      where,
-      `the slot of a count is not held at one width whatever the count: ${[...new Set(slots.map(text))].join(', ')}`,
-    );
-  if (REMOVE !== 'slot-wide' && !(slots[0] >= wanted - 0.01 && slots[0] <= wanted + 2))
-    fail(
-      where,
-      `the room a label is given beside its count differs from the mock's: the slot holds ${text(slots[0] ?? 0)}, the mock's widest count of three characters is ${text(wanted)}`,
-    );
 
   // A label that is cut says its whole name when it is pointed at, and one that is not says nothing: the kit's tooltip, the mock's clipped-cell tip (it measures when the pointer arrives, never in advance).
   const tipped = async (id, wait) => {
@@ -313,7 +305,17 @@ const READ_TEXT = () => {
     // A title that says its kind is in two parts of its own: the name (its head and tail) and the kind, which is in the one line of the title or on the clipped second.
     const second = title.children[1] ?? null;
     const kinded = second !== null && second.textContent.startsWith(' · ');
-    const end = kinded ? (head.children[1] ?? null) : null;
+    // The name before the kind is the kit's `MiddleEllipsis`: a cut one is drawn as one string (`data-ov-fit`), its beginning, an ellipsis and the end that is kept, and holds the whole name for a reader.
+    const cutName = kinded ? head.querySelector('[data-ov-shape="split"][data-ov-cut]') : null;
+    const drawn = cutName?.getAttribute('data-ov-fit') ?? '';
+    const drawnWidth = () => {
+      const sample = cutName.parentElement.appendChild(document.createElement('span'));
+      sample.style.cssText = 'position: absolute; white-space: pre';
+      sample.textContent = drawn;
+      const { width } = sample.getBoundingClientRect();
+      sample.remove();
+      return width;
+    };
     const box = title.getBoundingClientRect();
     const kind = !kinded
       ? null
@@ -321,16 +323,8 @@ const READ_TEXT = () => {
           whole:
             second.getBoundingClientRect().top >= box.bottom - 0.5 ||
             second.getBoundingClientRect().right <= box.right + 0.5,
-          tail: end === null ? '' : end.textContent,
-          // Room in the head that its own letters do not fill, where the head is not cut: a space inside a name.
-          gap:
-            end === null || head.children[0].scrollWidth > head.children[0].clientWidth
-              ? 0
-              : r2(head.children[0].getBoundingClientRect().width - textWidth(head.children[0])),
-          tailWhole:
-            end === null ||
-            (end.scrollWidth <= end.clientWidth + 1 &&
-              end.getBoundingClientRect().right <= box.right + 0.5),
+          tail: drawn.slice(drawn.lastIndexOf('…') + 1),
+          tailWhole: cutName === null || (drawn !== '' && drawnWidth() <= cutName.clientWidth + 1),
         };
     return {
       kind,
@@ -460,8 +454,6 @@ async function titles(browser, engine, viewportName, viewport, origin) {
     got.forEach((tab, index) => {
       if (tab.kind === null) return;
       const subject = `"${pages[index].title}"`;
-      if (tab.kind.gap > 1)
-        fail(where, `a name that fits has a space of ${String(tab.kind.gap)} px in it: ${subject}`);
       if (!tab.kind.whole)
         fail(where, `the kind of ${subject} is drawn in part: it is whole or not there`);
       if (
