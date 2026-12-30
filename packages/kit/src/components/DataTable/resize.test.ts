@@ -34,7 +34,7 @@ const text = (id: string, natural: number, floor = 72): FitInput => ({
   floor,
 });
 
-const select = fixed('select', 46, { utility: true });
+const select = fixed('select', 28, { utility: true });
 const commands = fixed('actions', 40, { trailing: true });
 const withCommands = [
   select,
@@ -60,7 +60,7 @@ describe('the plan while a column is dragged', () => {
     expect(plan.widths[3]).toBeLessThan(resting.widths[3] ?? 0);
     // What is fixed never moves.
     expect([plan.widths[0], plan.widths[4], plan.widths[5], plan.widths[6]]).toEqual([
-      46, 72, 80, 40,
+      28, 72, 80, 40,
     ]);
   });
 
@@ -90,16 +90,16 @@ describe('how far a column may be dragged where narrowing it pins more', () => {
     expect(planFit(inputs, 900).pinned).toEqual([true, false, true, false, false]);
   });
 
-  it('is held to the run of widths where those pins hold, and not to the floor the first pin that narrowing adds would leave it: 345 to 758 px of 900', () => {
+  it('is held to the run of widths where those pins hold, and not to the floor the first pin that narrowing adds would leave it: 363 to 776 px of 900', () => {
     const resting = planFit(inputs, 900);
     const { floor, ceiling } = limits(900);
 
     // The selection column, the column before the identity and the identity take half of 900 px at 344: it is pinned with them from there down.
-    expect(floor).toBe(345);
+    expect(floor).toBe(363);
     expect(planWith(inputs, NAME, floor, 900).pinned).toEqual(resting.pinned);
     expect(planWith(inputs, NAME, floor - 1, 900).pinned).toEqual([true, true, true, false, false]);
-    // The selection column and the identity leave 96 px of the 900 for the rest at 758: past it nothing is pinned.
-    expect(ceiling).toBe(758);
+    // The selection column and the identity leave 96 px of the 900 for the rest at 776: past it nothing is pinned.
+    expect(ceiling).toBe(776);
     expect(planWith(inputs, NAME, ceiling, 900).pinned).toEqual(resting.pinned);
     expect(planWith(inputs, NAME, ceiling + 1, 900).pinned.some((pinned) => pinned)).toBe(false);
     expect(floor).toBeLessThanOrEqual(resting.widths[NAME] ?? 0);
@@ -136,8 +136,8 @@ describe('how far a column may be dragged', () => {
     for (const available of [700, 1117]) {
       const inputs = withoutCommands;
       const { ceiling } = limits(inputs, IDENTITY, available);
-      // The selection column is pinned with it: 46 px.
-      expect(ceiling).toBe(Math.min(MAX_WIDTH, available - 96 - 46));
+      // The selection column is pinned with it: 28 px.
+      expect(ceiling).toBe(Math.min(MAX_WIDTH, available - 96 - 28));
       const pinned = planFit(inputs, available).pinned;
       expect(planWith(inputs, IDENTITY, ceiling, available).pinned).toEqual(pinned);
     }
@@ -146,7 +146,7 @@ describe('how far a column may be dragged', () => {
   it('and one pixel more would drop the pinned set', () => {
     const inputs = withoutCommands;
     const { ceiling } = limits(inputs, IDENTITY, 700);
-    expect(ceiling).toBe(558);
+    expect(ceiling).toBe(576);
     expect(planWith(inputs, IDENTITY, ceiling + 1, 700).pinned.some((pinned) => pinned)).toBe(
       false,
     );
@@ -154,7 +154,7 @@ describe('how far a column may be dragged', () => {
 
   it('holds it lower by the commands that end the row, which the planner keeps in reach before it keeps the identity pinned', () => {
     const { ceiling } = limits(withCommands, IDENTITY, 700);
-    expect(ceiling).toBe(700 - 96 - 46 - 40);
+    expect(ceiling).toBe(700 - 96 - 28 - 40);
     expect(planWith(withCommands, IDENTITY, ceiling, 700).pinned).toEqual(
       planFit(withCommands, 700).pinned,
     );

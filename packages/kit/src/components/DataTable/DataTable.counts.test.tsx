@@ -674,7 +674,7 @@ describe('columns the person chose', () => {
     const table = mount({ layout: layoutOf(['attempts']) });
     table.settle();
     table.set({ layout: layoutOf(['attempts'], { widths: { state: 200 } }) });
-    // The width took effect: the state column is 200 px, in a table without the selection and attempts columns' slots (46 + name + 59 + 200 + 59).
+    // The width took effect: the state column is 200 px, in a table without the selection and attempts columns' slots (28 + name + 59 + 200 + 59).
     expect(widthsOf(table.view.container)[3]).toBe(200);
     expect(cellCalls).toBe(0);
     expect(stateCalls).toBe(0);

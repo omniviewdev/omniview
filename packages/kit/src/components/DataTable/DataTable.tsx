@@ -110,7 +110,7 @@ function widthGiven<TRow>(
 
 /** The width the menu button adds to the commands that end a row. */
 const MENU_ROOM = 30;
-const SELECTION_WIDTH = 46;
+const SELECTION_WIDTH = 28;
 /** What the identity column makes room for in a nested table: the chevron, its gap and two levels of indent. A deeper name is cut sooner. */
 const NEST_ROOM = 52;
 const NO_ROWS: never[] = [];

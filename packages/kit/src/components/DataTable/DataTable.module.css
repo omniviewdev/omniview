@@ -451,8 +451,7 @@
   .head[data-ov-kind='select'],
   .cell[data-ov-kind='select'] {
     padding-block: 0;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge and 10 px cell insets are outside the spacing scale (design 13) */
-    padding-inline: 12px 10px;
+    padding-inline: var(--ov-spacing-4) 0;
   }
 
   .check {
@@ -700,8 +699,7 @@
     align-items: center;
     align-self: stretch;
     width: var(--ov-row-target);
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge and 10 px cell insets are outside the spacing scale (design 13) */
-    padding-inline: 12px 10px;
+    padding-inline: var(--ov-spacing-4) 0;
   }
 
   .boxPlace + .nest {
