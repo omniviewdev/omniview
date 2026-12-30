@@ -18,6 +18,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * Change gives an open view of a union binding other connections. Those that stay are not read again and keep their views, and those that gave no rows are tried again: the binding that the
+ * view has asks for that alone. A binding of another type, scope or representation is refused: it is another list. Nothing is connected.
+ */
+export function Change(id: string, binding: string): $CancellablePromise<void> {
+    return $Call.ByID(509433345, id, binding);
+}
+
+/**
  * Close closes one of the window's views. An id that is none, or another window's, is no error and no effect.
  */
 export function Close(id: string): $CancellablePromise<void> {

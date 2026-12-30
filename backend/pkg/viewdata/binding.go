@@ -34,6 +34,8 @@ const (
 	SourceProblems Source = "problems"
 	// SourceOrganization is what a person organized their connections into: a part of what Home shows.
 	SourceOrganization Source = "organization"
+	// SourceUnion is a collection of resources of one type in several connections of one plugin, read from their source sessions.
+	SourceUnion Source = "union"
 	// SourceTelemetry is a name that the format reserves for the telemetry arm. A binding that uses it is refused as unsupported until the signals phase adds the arm.
 	SourceTelemetry Source = "telemetry"
 )
@@ -49,7 +51,7 @@ const (
 	UpdatesNone Updates = "none"
 )
 
-// Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding], [SchemaBinding], [CountsBinding], [ProblemsBinding] and [OrganizationBinding]. It is
+// Binding is one decoded binding: a value of one of the arm types [ResourcesBinding], [ObjectBinding], [GraphBinding], [ReadBinding], [SchemaBinding], [CountsBinding], [ProblemsBinding], [OrganizationBinding] and [UnionBinding]. It is
 // plain data, copied by value, and never changed after [Decode] returns it. MarshalJSON writes the canonical wire form, including reader choices. Use it directly
 // or use encoding/json/v2: encoding/json.Marshal adds HTML escaping that can take a binding over its byte cap.
 //
@@ -175,6 +177,19 @@ type OrganizationBinding struct {
 	Page int
 }
 
+// UnionBinding is a collection of resources of one type in several connections of one plugin. Only a window of the host reads it.
+type UnionBinding struct {
+	// Plugin is the plugin of the connections, and Type the type of its catalog that is read in each.
+	Plugin, Type string
+	// Connections are those that were chosen, in the order in which they were: where there is no room for all, the last ones give way. Folder is the key of a folder of Home
+	// instead: the list has those of its connections, and of the folders in it, that are of the plugin, and follows it.
+	Connections []string
+	Folder      string
+	// Scope and Representation are as in a [ResourcesBinding], and the same for every connection.
+	Scope          resourcev2.QueryScope
+	Representation string
+}
+
 const (
 	// ReadHome is what the first page of the app shows.
 	ReadHome = "home"
@@ -233,6 +248,9 @@ func (ProblemsBinding) Source() Source { return SourceProblems }
 
 // Source reports [SourceOrganization].
 func (OrganizationBinding) Source() Source { return SourceOrganization }
+
+// Source reports [SourceUnion].
+func (UnionBinding) Source() Source { return SourceUnion }
 
 // The wire forms. A field that a reader chooses for itself is a pointer, so that the key leaves it out and the value writes it.
 
@@ -316,6 +334,23 @@ type organizationWire struct {
 
 func (b OrganizationBinding) wire() organizationWire {
 	return organizationWire{Binding: BindingVersion, Source: SourceOrganization, Read: b.Read, Plugin: b.Plugin, Connection: b.Connection, Folder: b.Folder, Page: b.Page}
+}
+
+type unionWire struct {
+	Binding        string                `json:"binding"`
+	Source         Source                `json:"source"`
+	Plugin         string                `json:"plugin"`
+	Type           string                `json:"type"`
+	Connections    []string              `json:"connections,omitempty"`
+	Folder         string                `json:"folder,omitempty"`
+	Scope          resourcev2.QueryScope `json:"scope,omitempty"`
+	Representation string                `json:"representation,omitempty"`
+}
+
+func (b UnionBinding) wire() unionWire {
+	return unionWire{
+		Binding: BindingVersion, Source: SourceUnion, Plugin: b.Plugin, Type: b.Type, Connections: b.Connections, Folder: b.Folder, Scope: b.Scope, Representation: b.Representation,
+	}
 }
 
 func (b ResourcesBinding) wire() resourcesWire {
@@ -403,6 +438,9 @@ func (b ProblemsBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b
 // MarshalJSON writes the canonical wire form of the binding.
 func (b OrganizationBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
 
+// MarshalJSON writes the canonical wire form of the binding.
+func (b UnionBinding) MarshalJSON() ([]byte, error) { return marshalBinding(b) }
+
 func marshalBinding(b Binding) ([]byte, error) {
 	_, data, err := b.checked()
 	return data, err
@@ -471,6 +509,13 @@ func (b ProblemsBinding) checked() (Binding, []byte, error) {
 }
 
 func (b OrganizationBinding) checked() (Binding, []byte, error) {
+	if err := b.validate(); err != nil {
+		return nil, nil, err
+	}
+	return checkedWire(b, b.wire())
+}
+
+func (b UnionBinding) checked() (Binding, []byte, error) {
 	if err := b.validate(); err != nil {
 		return nil, nil, err
 	}

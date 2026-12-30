@@ -31,8 +31,12 @@ func (s *sourceSession) stageRowLocked(header *sourceMemberHeader) {
 }
 
 // offerRowsLocked wakes the view's worker for the first rows of a loading session, and then for each full chunk of them. It does nothing for a view that waits for its listener, or that reads a
-// part: the session of a part holds its snapshot. The caller holds the session's lock.
+// part: the session of a part holds its snapshot. A connection of a list of several gives its first rows once, whole. The caller holds the session's lock.
 func (v *sourceView) offerRowsLocked() {
+	if v.member != nil {
+		v.member.tell(v) // How many rows there are at least: a list that has no room for them reads no more.
+		return
+	}
 	if v.session.hasSnapshot || v.awaitListener || v.part != nil {
 		return
 	}

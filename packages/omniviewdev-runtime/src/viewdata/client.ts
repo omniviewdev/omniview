@@ -58,6 +58,8 @@ export const Sync = (viewId: string) => invoke<void>('Sync', viewId);
 /** Reads the upstream of one of the window's views again, once for every reader of it. */
 /** Answers the mark of the request (HostSourceStatus.answers), zero for a view whose verdicts carry none. */
 export const Refresh = (viewId: string) => invoke<number>('Refresh', viewId);
+/** Gives an open list of several connections other ones: `binding` is its binding as text, of the same type, scope and representation. Those that stay are not read again; those that gave no rows are tried again. */
+export const Change = (viewId: string, binding: string) => invoke<void>('Change', viewId, binding);
 /** Closes one of the window's views. */
 export const Close = (viewId: string) => invoke<void>('Close', viewId);
 /** Tells the host that the panel of one of the window's views is shown or hidden. */

@@ -26,7 +26,7 @@ import {
 import { addListener } from '../listen';
 
 /** The sources whose answer is told whole. */
-export type AnswerSource = 'schema' | 'counts' | 'problems' | 'organization';
+export type AnswerSource = 'schema' | 'counts' | 'problems' | 'organization' | 'union';
 
 /** A host that breaks the order of a view's events more than this often in the window of time fails the view, so that it never loops. */
 const MAX_RESYNCS = 3;
@@ -86,17 +86,24 @@ async function openHostView(
   }
 }
 
+/** The view of an answer. */
+export interface AnswerViewClient extends SourceViewClient {
+  /** Goes on with another binding, of a source whose views can: a `union`. A view that is opened again is opened for it. */
+  change(binding: string): Promise<void>;
+}
+
 /**
- * Opens the view of a `schema`, a `counts`, a `problems` or an `organization` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
+ * Opens the view of a `schema`, a `counts`, a `problems`, an `organization` or a `union` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
  * the host builds it again: an event out of order makes the view ask for a new delivery, at most three times in 10 s. An event that tells the answer and an event that tells only the state are told alike, and an equal one changes
  * nothing (the answer and the state are the same objects, and nothing renders), unless the view was not steadily `ready` since its last fresh answer: then an equal answer is fresh (`answers`) and tells the readers. It shares the store's one
  * listener for the window's topic, and its reopen after a reconnect.
  */
 export async function openAnswerView(
-  { request }: ViewOpen,
+  { request: asked }: ViewOpen,
   source: AnswerSource,
   signal?: AbortSignal,
-): Promise<SourceViewClient> {
+): Promise<AnswerViewClient> {
+  let request = asked;
   let opened = await openHostView(request, signal);
   let snapshot: SourceViewSnapshot = {
     records: new Map(),
@@ -334,7 +341,7 @@ export async function openAnswerView(
   const stopReconnect = onEventsReconnect(() => {
     void reopen().catch(() => {});
   });
-  const client: SourceViewClient = {
+  const client: AnswerViewClient = {
     get mode() {
       return opened.mode;
     },
@@ -356,6 +363,20 @@ export async function openAnswerView(
       } catch (error) {
         if (closed || view !== opened || recovery) return recovery;
         if (parseAppError(error).code === 'NOT_FOUND') return reopen(true);
+        throw error;
+      }
+    },
+    async change(binding) {
+      const before = request;
+      request = { ...request, binding };
+      if (recovery) return recovery;
+      const view = opened;
+      try {
+        await ViewData.Change(view.viewId, binding);
+      } catch (error) {
+        if (closed || view !== opened || recovery) return recovery;
+        if (parseAppError(error).code === 'NOT_FOUND') return reopen(true);
+        request = before;
         throw error;
       }
     },

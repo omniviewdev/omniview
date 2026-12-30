@@ -16,6 +16,7 @@
 //	schema      plugin, connection, type, path
 //	problems    plugin, filter, limit
 //	organization read, page, plugin, connection
+//	union       plugin, type, connections, folder, scope, representation
 //	telemetry   reserved
 //
 // The members are:
@@ -38,6 +39,11 @@
 // The members of organization are: read, home, which is what the first page of the app shows, or card, which is what a person said of the one connection that plugin and connection name; and page, of home alone, counted from zero, because a window is told a small answer sooner than a large
 // one. Each answer says how many pages there are and the version of what they are pages of, and a reader puts pages of one version together. Only a window of the host reads it: the UI of
 // a plugin, an agent and an automation are refused.
+//
+// The members of union are: plugin and type, which name one type of one plugin; connections, at most [MaxUnionConnections] of it in the order in which a person chose them, or folder, the key of a folder of Home, and
+// never both; and scope and representation, as in resources, for every connection alike. It needs a projection that names fields, so that nothing is told that its page does not read, and only a window of the host
+// opens it. Its view tells how each connection stands ([UnionPayload]) and never a row: the rows of a connection come in a view of its own, which the payload names. The connections of an open view can be
+// changed ([Service.Change]), and those that stay are not read again.
 //
 // An answer is read again when the list changes and not because time passed: a since or until of a filter is worked out then.
 //

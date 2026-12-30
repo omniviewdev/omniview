@@ -424,6 +424,7 @@ func keepsListOnFailure(ctx context.Context) bool {
 func (c *controller) connectionListChanged(pluginID string) {
 	c.graphIngest.Load().hostChangedFor(pluginID)
 	c.evidence.tellShown(pluginID)
+	c.viewOwners.connectionsChanged()
 }
 
 // settleFailedList is what a transaction that failed does to the list of the generation. A plugin that failed may have changed

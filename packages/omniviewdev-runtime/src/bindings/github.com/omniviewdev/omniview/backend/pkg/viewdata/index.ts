@@ -36,5 +36,9 @@ export {
     StateSource,
     Truncation,
     TypeCount,
+    UnionMember,
+    UnionOther,
+    UnionPayload,
+    UnionState,
     ViewRecord
 } from "./models.js";

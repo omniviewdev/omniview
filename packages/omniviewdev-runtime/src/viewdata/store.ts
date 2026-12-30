@@ -562,6 +562,12 @@ export interface ViewOpen {
   readonly readAction?: boolean;
   /** The connection the view reads through: a view that holds a target issues roots for it, once it follows its source. */
   readonly connection?: string;
+  /** A view that the host opened already, for a list of several connections, which owns it: it is opened once and not again. `lost` says that it is gone, and `arriving` how many rows of a snapshot have come whose end has not. */
+  readonly given?: {
+    readonly opened: ViewDataOpened;
+    readonly lost: () => void;
+    readonly arriving: (rows: number) => void;
+  };
 }
 
 /**
@@ -595,7 +601,7 @@ export function openView(spec: ViewOpen, signal?: AbortSignal): Promise<SourceVi
 }
 
 async function startView(
-  { request: asked, pluginID, resourceType, connection, readAction }: ViewOpen,
+  { request: asked, pluginID, resourceType, connection, readAction, given }: ViewOpen,
   initial: SyncSpan,
   signal?: AbortSignal,
 ): Promise<SourceViewClient> {
@@ -607,7 +613,7 @@ async function startView(
       : (JSON.parse(asked.projection) as BindingProjection).fields;
   let opened: ViewDataOpened;
   try {
-    opened = await openViewOf(request, initial, signal);
+    opened = given?.opened ?? (await openViewOf(request, initial, signal));
   } catch (error) {
     initial.end('open', rejection(error));
     throw openSourceDenial(error) ?? error;
@@ -1177,6 +1183,7 @@ async function startView(
           staging.set(record.key, shared);
           shareVisuals(shared, held);
         }
+        given?.arriving(staging.size);
         // Rows that carry a status are of a source that is still read, and are shown at once. The list is drawn once more when the snapshot ends, not at each chunk.
         // After a failure of the sync only that end shows rows again.
         if (event.status && !snapshot.complete && !membershipFailure) {
@@ -1395,6 +1402,10 @@ async function startView(
 
   function reopen(reason: 'missing' | 'reconnect' | 'refresh' = 'missing') {
     if (closed) return Promise.resolve();
+    if (given) {
+      given.lost();
+      return Promise.resolve();
+    }
     // Also where no new view is opened for it (a view that stands failed or refused).
     lost++;
     wake();

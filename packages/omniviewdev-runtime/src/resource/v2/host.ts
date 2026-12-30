@@ -19,6 +19,7 @@ import type { AppError } from '../../errors/types';
 import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
 import type { CountsAnswer, ProblemsAnswer } from '../../viewdata/binding';
+import type { UnionAnswer } from '../../viewdata/unionView';
 import type { SchemaAnswer } from './schema';
 import type { PlainBody } from './value';
 
@@ -134,6 +135,7 @@ export interface ViewDataEvent {
     | 'counts'
     | 'problems'
     | 'organization'
+    | 'union'
     | 'answer'
     | 'delta';
   records?: ViewDataRecord[];
@@ -156,6 +158,8 @@ export interface ViewDataEvent {
   problems?: ProblemsAnswer;
   /** The answer of an `organization` binding. The host's own window alone reads it, and knows its shape. */
   organization?: unknown;
+  /** How the connections of a `union` binding stand, whole (`viewdata/unionView.ts`). */
+  union?: UnionAnswer;
   /** The answer of a `read` binding: the output of its action, told with a snapshot and with each later answer that differs from the one before. */
   read?: { value: Value };
   /** What the graph arm tells: the answer of the read in full (`answer`), or one delta of the watch of a feed (`delta`), as the hub writes it. */

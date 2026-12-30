@@ -314,6 +314,11 @@ export class Event {
     "organization"?: OrganizationPayload | null;
 
     /**
+     * Union says how the connections of a union binding stand.
+     */
+    "union"?: UnionPayload | null;
+
+    /**
      * State is the one state of the binding that the event is of (DataState).
      */
     "state"?: DataState | null;
@@ -354,6 +359,7 @@ export class Event {
         const $$createField17_0 = $$createType28;
         const $$createField18_0 = $$createType30;
         const $$createField19_0 = $$createType32;
+        const $$createField20_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
@@ -394,8 +400,11 @@ export class Event {
         if ("organization" in $$parsedSource) {
             $$parsedSource["organization"] = $$createField18_0($$parsedSource["organization"]);
         }
+        if ("union" in $$parsedSource) {
+            $$parsedSource["union"] = $$createField19_0($$parsedSource["union"]);
+        }
         if ("state" in $$parsedSource) {
-            $$parsedSource["state"] = $$createField19_0($$parsedSource["state"]);
+            $$parsedSource["state"] = $$createField20_0($$parsedSource["state"]);
         }
         return new Event($$parsedSource as Partial<Event>);
     }
@@ -543,9 +552,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType34;
-        const $$createField4_0 = $$createType35;
-        const $$createField5_0 = $$createType37;
+        const $$createField3_0 = $$createType36;
+        const $$createField4_0 = $$createType37;
+        const $$createField5_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -666,7 +675,7 @@ export class Opened {
     "mode": string;
 
     /**
-     * PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of an event.
+     * PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and no event of the view itself holds it. A list of several connections (KindUnion) tells the views of its connections in its own events, which only its window can read.
      */
     "pullCursor": string;
 
@@ -706,7 +715,7 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
-        const $$createField3_0 = $$createType38;
+        const $$createField3_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -790,20 +799,20 @@ export class OrganizationPayload {
      * Creates a new OrganizationPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): OrganizationPayload {
-        const $$createField0_0 = $$createType39;
-        const $$createField2_0 = $$createType41;
-        const $$createField3_0 = $$createType43;
-        const $$createField4_0 = $$createType44;
-        const $$createField5_0 = $$createType46;
-        const $$createField6_0 = $$createType44;
-        const $$createField8_0 = $$createType47;
-        const $$createField9_0 = $$createType44;
-        const $$createField10_0 = $$createType49;
-        const $$createField11_0 = $$createType51;
+        const $$createField0_0 = $$createType41;
+        const $$createField2_0 = $$createType43;
+        const $$createField3_0 = $$createType45;
+        const $$createField4_0 = $$createType46;
+        const $$createField5_0 = $$createType48;
+        const $$createField6_0 = $$createType46;
+        const $$createField8_0 = $$createType49;
+        const $$createField9_0 = $$createType46;
+        const $$createField10_0 = $$createType51;
+        const $$createField11_0 = $$createType53;
         const $$createField12_0 = $$createType18;
-        const $$createField13_0 = $$createType53;
-        const $$createField14_0 = $$createType55;
-        const $$createField15_0 = $$createType57;
+        const $$createField13_0 = $$createType55;
+        const $$createField14_0 = $$createType57;
+        const $$createField15_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("version" in $$parsedSource) {
             $$parsedSource["version"] = $$createField0_0($$parsedSource["version"]);
@@ -946,8 +955,8 @@ export class PlainRecord {
      * Creates a new PlainRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): PlainRecord {
-        const $$createField0_0 = $$createType58;
-        const $$createField3_0 = $$createType59;
+        const $$createField0_0 = $$createType60;
+        const $$createField3_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1026,7 +1035,7 @@ export class ProblemRow {
      * Creates a new ProblemRow instance from a string or object.
      */
     static createFrom($$source: any = {}): ProblemRow {
-        const $$createField10_0 = $$createType60;
+        const $$createField10_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField10_0($$parsedSource["subject"]);
@@ -1057,8 +1066,8 @@ export class ProblemSubject {
      * Creates a new ProblemSubject instance from a string or object.
      */
     static createFrom($$source: any = {}): ProblemSubject {
-        const $$createField4_0 = $$createType61;
-        const $$createField6_0 = $$createType63;
+        const $$createField4_0 = $$createType63;
+        const $$createField6_0 = $$createType65;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -1112,7 +1121,7 @@ export class ProblemsPayload {
      * Creates a new ProblemsPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): ProblemsPayload {
-        const $$createField0_0 = $$createType65;
+        const $$createField0_0 = $$createType67;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -1197,9 +1206,9 @@ export class ReadRecord {
      * Creates a new ReadRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadRecord {
-        const $$createField2_0 = $$createType66;
-        const $$createField3_0 = $$createType68;
-        const $$createField5_0 = $$createType69;
+        const $$createField2_0 = $$createType68;
+        const $$createField3_0 = $$createType70;
+        const $$createField5_0 = $$createType71;
         const $$createField7_0 = $$createType18;
         const $$createField9_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -1350,10 +1359,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType71;
-        const $$createField9_0 = $$createType73;
-        const $$createField10_0 = $$createType74;
-        const $$createField11_0 = $$createType76;
+        const $$createField8_0 = $$createType73;
+        const $$createField9_0 = $$createType75;
+        const $$createField10_0 = $$createType76;
+        const $$createField11_0 = $$createType78;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -1562,6 +1571,247 @@ export class TypeCount {
 }
 
 /**
+ * UnionMember is one connection of a list.
+ */
+export class UnionMember {
+    "connection": string;
+    "name"?: string;
+    "state": UnionState;
+
+    /**
+     * Code is the reviewed code of a failure, and Since is when what is shown was so, of a connection that is stale.
+     */
+    "code"?: string;
+    "since"?: string;
+
+    /**
+     * Rows is how many it gave, and Complete says that those are all.
+     */
+    "rows": number;
+    "complete"?: boolean;
+
+    /**
+     * MaySameAs is a connection before it in the list that may lead to the same system: all that is known of the two is equal. It is a hint for a person and no proof, since a system that was restored from a copy of another
+     * says the same of itself. The rows of both are told.
+     */
+    "maySameAs"?: string;
+
+    /**
+     * View is the view that gives its rows, for the window to sync. A window drops the rows of a view that is no longer named.
+     */
+    "view"?: Opened | null;
+
+    /** Creates a new UnionMember instance. */
+    constructor($$source: Partial<UnionMember> = {}) {
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = UnionState.$zero;
+        }
+        if (!("rows" in $$source)) {
+            this["rows"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnionMember instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnionMember {
+        const $$createField8_0 = $$createType80;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("view" in $$parsedSource) {
+            $$parsedSource["view"] = $$createField8_0($$parsedSource["view"]);
+        }
+        return new UnionMember($$parsedSource as Partial<UnionMember>);
+    }
+}
+
+/**
+ * UnionOther is a connection of the folder that the list does not read.
+ */
+export class UnionOther {
+    "plugin": string;
+    "connection": string;
+    "name"?: string;
+
+    /** Creates a new UnionOther instance. */
+    constructor($$source: Partial<UnionOther> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnionOther instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnionOther {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UnionOther($$parsedSource as Partial<UnionOther>);
+    }
+}
+
+/**
+ * UnionPayload is what the union arm tells a window, whole each time.
+ */
+export class UnionPayload {
+    /**
+     * Members are the connections of the list, in the order in which they were chosen or stand in the folder.
+     */
+    "members": UnionMember[];
+
+    /**
+     * Name is that of the folder, and FolderGone says that it is no longer there: the list keeps the connections that it had.
+     */
+    "name"?: string;
+    "folderGone"?: boolean;
+
+    /**
+     * Others are the connections of the folder that are of other plugins. Unnamed counts those that nobody can name yet, and Unsure says that the rule of the folder does not say all.
+     */
+    "others"?: UnionOther[];
+    "unnamed"?: number;
+    "unsure"?: boolean;
+
+    /**
+     * MaxRows is the most rows that the list holds: what a connection that is too large was measured by.
+     */
+    "maxRows": number;
+
+    /** Creates a new UnionPayload instance. */
+    constructor($$source: Partial<UnionPayload> = {}) {
+        if (!("members" in $$source)) {
+            this["members"] = [];
+        }
+        if (!("maxRows" in $$source)) {
+            this["maxRows"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnionPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnionPayload {
+        const $$createField0_0 = $$createType82;
+        const $$createField3_0 = $$createType84;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("members" in $$parsedSource) {
+            $$parsedSource["members"] = $$createField0_0($$parsedSource["members"]);
+        }
+        if ("others" in $$parsedSource) {
+            $$parsedSource["others"] = $$createField3_0($$parsedSource["others"]);
+        }
+        return new UnionPayload($$parsedSource as Partial<UnionPayload>);
+    }
+}
+
+/**
+ * UnionState says how a connection of a list stands. Of every state but [UnionReady] and [UnionStale] the window shows no row.
+ */
+export enum UnionState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The states of a connection of a list. They are declared together, in one block of one file.
+     *
+     * UnionWaiting: the host reads some connections at a time, and this one is not among them yet.
+     */
+    UnionWaiting = "waiting",
+
+    /**
+     * UnionReading: it is being read, and has given nothing.
+     */
+    UnionReading = "reading",
+
+    /**
+     * UnionReady: its rows are there and are kept current.
+     */
+    UnionReady = "ready",
+
+    /**
+     * UnionStale: it stopped answering. Its rows are those of Since.
+     */
+    UnionStale = "stale",
+
+    /**
+     * UnionNotConnected: it was never connected, or a person disconnected it. Reading a list connects nothing.
+     */
+    UnionNotConnected = "notConnected",
+
+    /**
+     * UnionConnecting: somebody connects it now.
+     */
+    UnionConnecting = "connecting",
+
+    /**
+     * UnionNeedsSignIn: it waits for a person to sign in.
+     */
+    UnionNeedsSignIn = "needsSignIn",
+
+    /**
+     * UnionNoAnswer: it did not answer in time.
+     */
+    UnionNoAnswer = "noAnswer",
+
+    /**
+     * UnionDenied: the person may not list the type there.
+     */
+    UnionDenied = "denied",
+
+    /**
+     * UnionAccessLost: it gave rows, and the access to them ended.
+     */
+    UnionAccessLost = "accessLost",
+
+    /**
+     * UnionKindNotServed: it has no such type.
+     */
+    UnionKindNotServed = "kindNotServed",
+
+    /**
+     * UnionTooLarge: it holds more than the host lists of one connection, or than is left of the list.
+     */
+    UnionTooLarge = "tooLarge",
+
+    /**
+     * UnionFailed: it could not be read, and Code says of what class that is.
+     */
+    UnionFailed = "failed",
+
+    /**
+     * UnionMoved: its name leads to another system now, which a person has not confirmed.
+     */
+    UnionMoved = "moved",
+
+    /**
+     * UnionRemoved: its plugin no longer lists it.
+     */
+    UnionRemoved = "removed",
+
+    /**
+     * UnionPluginOff: its plugin does not run.
+     */
+    UnionPluginOff = "pluginOff",
+
+    /**
+     * UnionOverCount: the folder has more connections than one list reads, and this one is past them.
+     */
+    UnionOverCount = "overCount",
+};
+
+/**
  * ViewRecord is one resource as a view tells its window. It is a [HostRecord] without what every record of one view repeats, and with what the reader asked of the record.
  * 
  * The route and the label of the target are the view's. A view tells them once: in the answer to its open ([Opened]) and in the event that ends each of its snapshots ([Event]), and the
@@ -1610,9 +1860,9 @@ export class ViewRecord {
      * Creates a new ViewRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ViewRecord {
-        const $$createField2_0 = $$createType66;
-        const $$createField3_0 = $$createType68;
-        const $$createField5_0 = $$createType69;
+        const $$createField2_0 = $$createType68;
+        const $$createField3_0 = $$createType70;
+        const $$createField5_0 = $$createType71;
         const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
@@ -1663,49 +1913,57 @@ const $$createType27 = ProblemsPayload.createFrom;
 const $$createType28 = $Create.Nullable($$createType27);
 const $$createType29 = OrganizationPayload.createFrom;
 const $$createType30 = $Create.Nullable($$createType29);
-const $$createType31 = DataState.createFrom;
+const $$createType31 = UnionPayload.createFrom;
 const $$createType32 = $Create.Nullable($$createType31);
-const $$createType33 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType33 = DataState.createFrom;
 const $$createType34 = $Create.Nullable($$createType33);
-const $$createType35 = resourcev2$0.Count.createFrom;
-const $$createType36 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = resourcev2$0.ReadTarget.createFrom;
-const $$createType39 = organization$0.Version.createFrom;
-const $$createType40 = organization$0.Row.createFrom;
-const $$createType41 = $Create.Array($$createType40);
-const $$createType42 = organization$0.Ask.createFrom;
+const $$createType35 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType36 = $Create.Nullable($$createType35);
+const $$createType37 = resourcev2$0.Count.createFrom;
+const $$createType38 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);
+const $$createType40 = resourcev2$0.ReadTarget.createFrom;
+const $$createType41 = organization$0.Version.createFrom;
+const $$createType42 = organization$0.Row.createFrom;
 const $$createType43 = $Create.Array($$createType42);
-const $$createType44 = organization$0.Shelf.createFrom;
-const $$createType45 = organization$0.Folder.createFrom;
-const $$createType46 = $Create.Array($$createType45);
-const $$createType47 = organization$0.Look.createFrom;
-const $$createType48 = organization$0.App.createFrom;
-const $$createType49 = $Create.Array($$createType48);
-const $$createType50 = organization$0.Unread.createFrom;
+const $$createType44 = organization$0.Ask.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = organization$0.Shelf.createFrom;
+const $$createType47 = organization$0.Folder.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = organization$0.Look.createFrom;
+const $$createType50 = organization$0.App.createFrom;
 const $$createType51 = $Create.Array($$createType50);
-const $$createType52 = organization$0.Last.createFrom;
-const $$createType53 = $Create.Nullable($$createType52);
-const $$createType54 = organization$0.Card.createFrom;
+const $$createType52 = organization$0.Unread.createFrom;
+const $$createType53 = $Create.Array($$createType52);
+const $$createType54 = organization$0.Last.createFrom;
 const $$createType55 = $Create.Nullable($$createType54);
-const $$createType56 = organization$0.FolderCard.createFrom;
+const $$createType56 = organization$0.Card.createFrom;
 const $$createType57 = $Create.Nullable($$createType56);
-const $$createType58 = resourcev2$0.ResourceReference.createFrom;
-const $$createType59 = resourcev2$0.Representation.createFrom;
-const $$createType60 = ProblemSubject.createFrom;
-const $$createType61 = $Create.Nullable($$createType58);
-const $$createType62 = resourcev2$0.Part.createFrom;
-const $$createType63 = $Create.Nullable($$createType62);
-const $$createType64 = ProblemRow.createFrom;
-const $$createType65 = $Create.Array($$createType64);
-const $$createType66 = PlainRecord.createFrom;
-const $$createType67 = derived$0.Visuals.createFrom;
-const $$createType68 = $Create.Nullable($$createType67);
-const $$createType69 = $Create.Map($Create.Any, $Create.Any);
-const $$createType70 = SchemaDocument.createFrom;
-const $$createType71 = $Create.Nullable($$createType70);
-const $$createType72 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType58 = organization$0.FolderCard.createFrom;
+const $$createType59 = $Create.Nullable($$createType58);
+const $$createType60 = resourcev2$0.ResourceReference.createFrom;
+const $$createType61 = resourcev2$0.Representation.createFrom;
+const $$createType62 = ProblemSubject.createFrom;
+const $$createType63 = $Create.Nullable($$createType60);
+const $$createType64 = resourcev2$0.Part.createFrom;
+const $$createType65 = $Create.Nullable($$createType64);
+const $$createType66 = ProblemRow.createFrom;
+const $$createType67 = $Create.Array($$createType66);
+const $$createType68 = PlainRecord.createFrom;
+const $$createType69 = derived$0.Visuals.createFrom;
+const $$createType70 = $Create.Nullable($$createType69);
+const $$createType71 = $Create.Map($Create.Any, $Create.Any);
+const $$createType72 = SchemaDocument.createFrom;
 const $$createType73 = $Create.Nullable($$createType72);
-const $$createType74 = $Create.Array($$createType72);
-const $$createType75 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType76 = $Create.Nullable($$createType75);
+const $$createType74 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType75 = $Create.Nullable($$createType74);
+const $$createType76 = $Create.Array($$createType74);
+const $$createType77 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType78 = $Create.Nullable($$createType77);
+const $$createType79 = Opened.createFrom;
+const $$createType80 = $Create.Nullable($$createType79);
+const $$createType81 = UnionMember.createFrom;
+const $$createType82 = $Create.Array($$createType81);
+const $$createType83 = UnionOther.createFrom;
+const $$createType84 = $Create.Array($$createType83);
