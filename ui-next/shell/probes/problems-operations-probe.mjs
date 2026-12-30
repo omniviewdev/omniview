@@ -76,6 +76,8 @@ import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 
 /** The parts of the strip of tool tabs that a count changes. */
 const IN_TAB = ['panelTools', 'toolCount', 'toolBadge'];
+/** While the panel is closed its tools are words in the status bar too, each with its count (#2710): the word of the tool it was last on is the toggle. */
+const IN_WORD = [...IN_TAB, 'panelToggle'];
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mock = JSON.parse(readFileSync(path.join(here, 'mock-problems-operations.json'), 'utf8'));
 const VIEWPORTS = {
@@ -754,7 +756,7 @@ async function tick(page, kind, where) {
 // hidden (development build): a tool nobody looks at costs nothing while its feed goes on.
 const HIDING = [
   { name: 'another tool on screen', query: () => 'tool=terminal' },
-  { name: 'the panel closed', query: (kind) => `tool=${kind}&open=0` },
+  { name: 'the panel closed', query: (kind) => `tool=${kind}&open=0`, counted: IN_WORD },
   { name: 'the other tool on screen', query: (kind) => `tool=${OTHER[kind]}` },
 ];
 
@@ -860,8 +862,9 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
               }),
               [LABEL[kind], event.held.toString()],
             );
-            const inTab = read.changes.filter((part) => IN_TAB.includes(part)).length;
-            const elsewhere = read.changes.filter((part) => !IN_TAB.includes(part));
+            const counted = hiding.counted ?? IN_TAB;
+            const inTab = read.changes.filter((part) => counted.includes(part)).length;
+            const elsewhere = read.changes.filter((part) => !counted.includes(part));
             const wantRoot = event.tab ? 1 : 0;
             report.hidden[`${where} ${name} ${event.what}`] = {
               root: after.root - before.root,

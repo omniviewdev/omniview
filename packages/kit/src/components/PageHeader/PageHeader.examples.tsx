@@ -6,6 +6,7 @@ import {
   PageLineProvider,
   SearchField,
   Stack,
+  TabPanel,
   Tabs,
   ViewFrame,
   WorkspaceToolbar,
@@ -449,7 +450,7 @@ export const OperationLive = () => {
   };
 
   return (
-    <Stack gap={12}>
+    <Stack gap={12} data-example-wide="">
       {withOperation(record)}
       <Stack direction="row" gap={8}>
         <Button
@@ -559,6 +560,7 @@ export const LineOfList = () => {
   return (
     <PageLineProvider before={<Button variant="ghost">All groups</Button>}>
       <DataView<Item>
+        data-example-wide=""
         label="Items"
         header={<PageHeader title="Items" commands={detailCommands} />}
         toolbar={
@@ -581,33 +583,37 @@ export const LineOfList = () => {
 export const LineOfDetail = () => {
   const [selected, setSelected] = useState('overview');
   return (
-    <PageLineProvider>
-      <ViewFrame
-        label="orders-api content"
-        header={
-          <PageHeader
-            path={path}
-            title="orders-api"
-            state={{ role: 'running', label: 'Running' }}
-            facts={facts}
-            commands={detailCommands}
-          />
-        }
-        tabs={
-          <Tabs
-            id="detail-in-a-line"
-            label="Sections"
-            selected={selected}
-            onSelect={setSelected}
-            tabs={[
-              { id: 'overview', label: 'Overview' },
-              { id: 'events', label: 'Events' },
-            ]}
-          />
-        }
-      >
-        The section that is shown.
-      </ViewFrame>
-    </PageLineProvider>
+    <div className={styles.page} data-example-wide="">
+      <PageLineProvider>
+        <ViewFrame
+          label="orders-api content"
+          header={
+            <PageHeader
+              path={path}
+              title="orders-api"
+              state={{ role: 'running', label: 'Running' }}
+              facts={facts}
+              commands={detailCommands}
+            />
+          }
+          tabs={
+            <Tabs
+              id="detail-in-a-line"
+              label="Sections"
+              selected={selected}
+              onSelect={setSelected}
+              tabs={[
+                { id: 'overview', label: 'Overview' },
+                { id: 'events', label: 'Events' },
+              ]}
+            />
+          }
+        >
+          <TabPanel id="detail-in-a-line" selected={selected}>
+            The section that is shown.
+          </TabPanel>
+        </ViewFrame>
+      </PageLineProvider>
+    </div>
   );
 };

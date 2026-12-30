@@ -326,7 +326,7 @@ export function Tabs({
             id={tabId(id, tab.id)}
             className={styles.tab}
             aria-selected={isSelected}
-            aria-controls={panelId(id)}
+            aria-controls={isSelected ? panelId(id) : undefined}
             tabIndex={tab.id === stop ? 0 : -1}
             data-ov-part="tab"
             data-ov-selected={isSelected ? 'true' : undefined}
