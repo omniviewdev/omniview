@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import { focusSearch } from '../../shared/entry';
+import { fadeOut } from '../../shared/fadeOut';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';
 
 export type PopupPlacement = MenuPlacement & { readonly width: number };
@@ -55,6 +56,12 @@ export function usePopup({
     ) {
       element.showPopover();
     }
+
+    return () => {
+      if (element !== null) {
+        fadeOut(element);
+      }
+    };
   }, []);
 
   // Measured and placed: from what the anchor and the window are now, and from the popup's own height.

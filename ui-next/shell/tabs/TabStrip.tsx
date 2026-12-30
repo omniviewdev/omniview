@@ -5,6 +5,7 @@ import { isNativeWindow } from '../core/native';
 import type { TabId } from '../core/tabs';
 import { useMaybeNotices } from '../notices/context';
 import { copyToClipboard } from '../panel/logs/clipboard';
+import { useSlide } from '../frame/useSlide';
 import { stripReceiver } from '../stripDrag';
 import { StripListSeat } from '../StripListSeat';
 import { useTablist } from '../tablist';
@@ -18,6 +19,8 @@ import styles from './TabStrip.module.css';
 // The list of all tabs and its button, read once there are tabs that could be out of view.
 const loadAllTabs = async () => (await import('../stripLists')).AllTabs;
 const NOTHING = {};
+const tabOf = (face: HTMLElement) =>
+  face.querySelector<HTMLElement>('[data-tab-id]')?.dataset.tabId ?? face.dataset.tabId;
 
 type TabStripProps = {
   readonly prefix: string;
@@ -63,6 +66,13 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
     onClose: (id) => store.close(id).status === 'done',
     onMove,
     onDragOut: windows?.dragOut,
+  });
+  // The tabs that a move pushes aside, and the one that is let go, slide to their places. A tab that opens or closes makes it another set, and nothing slides.
+  useSlide(ref, {
+    items: ':scope > *',
+    nameOf: tabOf,
+    arrangement: ids.join(' '),
+    group: [...ids].sort().join(' '),
   });
   useEffect(() => {
     const strip = ref.current;

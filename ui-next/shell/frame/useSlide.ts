@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 const running = new WeakMap<Element, Animation>();
 
 /** The kit's short time in milliseconds, whichever unit the engine says it in: none where motion is reduced. */
-function shortOf(element: HTMLElement): number {
+export function shortOf(element: HTMLElement): number {
   const said = getComputedStyle(element)
     .getPropertyValue(tokenVar('--ov-duration-short').slice(4, -1))
     .trim();

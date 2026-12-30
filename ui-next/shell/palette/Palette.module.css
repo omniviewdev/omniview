@@ -28,6 +28,7 @@
     border: 0;
     background-color: transparent;
     color: inherit;
+    animation: none;
   }
 
   .scrim::backdrop {

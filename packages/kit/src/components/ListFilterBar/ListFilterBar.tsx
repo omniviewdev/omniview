@@ -20,6 +20,7 @@ import { IconButton } from '../IconButton';
 import { GAP, MARGIN } from '../Menu/placement';
 import { SearchField } from '../SearchField';
 import { FieldFace, useFieldSummary, type RefreshSelections } from './FieldSummary';
+import { fadeOut } from '../../shared/fadeOut';
 import styles from './ListFilterBar.module.css';
 
 export type ListFilterBarRule =
@@ -313,6 +314,7 @@ function usePanelPlacement(
     visual?.addEventListener('resize', place);
     visual?.addEventListener('scroll', place);
     return () => {
+      fadeOut(element);
       observer?.disconnect();
       win.removeEventListener('resize', place);
       win.removeEventListener('scroll', scroll, true);

@@ -3,6 +3,7 @@ import {
   EmptyState,
   Icon,
   RovingGroup,
+  fadeOut,
   menuTrigger,
   useMenu,
   type MenuItem,
@@ -210,6 +211,7 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
     focusInto(list.current, element);
     store.hold('center', true);
     return () => {
+      fadeOut(element);
       store.hold('center', false);
       const active = element.ownerDocument.activeElement;
       if (

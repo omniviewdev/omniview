@@ -1,7 +1,7 @@
 @layer ov.components {
   /* The sheet: a modal surface in the window (the mock's `.dlg`, its header and body anatomy; `.sheet > .hd` for the header's 41 px). The dialog is the scrim, as the command palette's is: a native dialog opened
-     with showModal() is in the browser's top layer, so no z-index is needed and the page behind it is inert, and it covers the whole window. It is only the place the frame hangs in. Nothing here moves: no
-     transition, no animation, so reduced motion has nothing to change.
+     with showModal() is in the browser's top layer, so no z-index is needed and the page behind it is inert, and it covers the whole window. It is only the place the frame hangs in. It comes as every
+     dialog does (styles/base.css) and fades as it goes (`shared/fadeOut.ts`), in the time of the motion tokens, which is none under reduced motion.
 
      The page behind it is dimmed by the one scrim of every dialog (styles/base.css). */
   .scrim[open] {
