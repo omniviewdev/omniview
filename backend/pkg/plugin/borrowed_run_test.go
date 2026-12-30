@@ -85,8 +85,11 @@ type borrowedRun struct {
 	resources connshare.Resources
 	mu        sync.Mutex
 	settings  string
+	own       string // The settings of the borrower's own connections.
 	// closed says that the owner's object holds what the plan writes.
 	closed atomic.Bool
+	// meanwhile, where there is one, happens once the borrower wrote the owner's object and before it answers.
+	meanwhile func()
 }
 
 const borrowedRunConnection = "cluster"
@@ -99,7 +102,7 @@ func noInput() resourcev2.Value {
 func newBorrowedRun(t *testing.T) *borrowedRun {
 	t.Helper()
 	rig := &borrowedRun{
-		read: make(chan error, 1), given: make(chan resourcev2.Value, 1), sent: make(chan string, 2), asked: make(chan access.Confirmation, 1), settings: "one",
+		read: make(chan error, 1), given: make(chan resourcev2.Value, 1), sent: make(chan string, 2), asked: make(chan access.Confirmation, 1), settings: "one", own: "lab",
 	}
 	pm := newTestManager(t)
 	state := appstate.NewTestService(t)
@@ -246,12 +249,30 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 			PlanAction: planClose,
 			Action: func(ctx context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 				if request.Action == "poke" {
-					rig.read <- writeBorrowed(ctx, request.Route)
+					written := writeBorrowed(ctx, request.Route)
+					if rig.meanwhile != nil {
+						rig.meanwhile()
+					}
+					rig.read <- written
 					return resourcev2.Value{Kind: "null"}, nil
 				}
 				rig.given <- request.Input
 				rig.read <- readBorrowed(ctx, request.Route)
 				return resourcev2.Value{Kind: "null"}, nil
+			},
+		},
+		// Connections of its own, one with the ID of the lent one.
+		Lifecycle: &resourcev2.Lifecycle[string]{
+			LoadConnections: func(context.Context) ([]sdktypes.Connection, error) {
+				rig.mu.Lock()
+				defer rig.mu.Unlock()
+				data := map[string]any{"server": rig.own}
+				return []sdktypes.Connection{{ID: borrowedRunConnection, Name: "Lab", Data: data, Target: rig.own}, {ID: "other", Name: "Other", Data: data}}, nil
+			},
+			CreateClient:  func(context.Context, sdktypes.Connection) (*string, error) { return new("own"), nil },
+			DestroyClient: func(context.Context, *string) error { return nil },
+			CheckConnection: func(_ context.Context, connection sdktypes.Connection, _ *string) (sdktypes.ConnectionStatus, error) {
+				return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusConnected, Connection: &connection}, nil
 			},
 		},
 	}, binding)
@@ -427,6 +448,59 @@ func TestAPersonsBorrowedRunListsAndUpdatesTheOwnersConnectionThroughTheBroker(t
 	require.Equal(t, []string{"Items"}, (<-rig.asked).Borrowed.Reach)
 }
 
+// The borrower may have a connection of its own with the ID of the lent one. What becomes of that one is nothing to a run on the other.
+func TestABorrowedRunStandsWhenTheBorrowersOwnConnectionOfTheSameIDChanges(t *testing.T) {
+	for name, change := range map[string]func(*borrowedRun, context.Context) error{
+		"nothing": func(*borrowedRun, context.Context) error { return nil },
+		"another is stopped": func(rig *borrowedRun, ctx context.Context) error {
+			_, err := rig.ctrl.StopConnection(ctx, "gadgets", "other")
+			return err
+		},
+		"it is stopped": func(rig *borrowedRun, ctx context.Context) error {
+			_, err := rig.ctrl.StopConnection(ctx, "gadgets", borrowedRunConnection)
+			return err
+		},
+		"it reaches another system, and waits for the person": func(rig *borrowedRun, ctx context.Context) error {
+			rig.mu.Lock()
+			rig.own = "moved"
+			rig.mu.Unlock()
+			_, err := rig.ctrl.LoadConnections(ctx, "gadgets")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newBorrowedRun(t)
+			host := testBorrowedRunContext(t)
+			_, err := rig.ctrl.LoadConnections(host, "gadgets")
+			require.NoError(t, err)
+			for _, id := range []string{borrowedRunConnection, "other"} {
+				_, err = rig.ctrl.StartConnection(host, "gadgets", id)
+				require.NoError(t, err)
+			}
+			service, owner, offered := rig.person(t)
+			descriptor := offered["poke"]
+			changed := make(chan error, 2)
+			rig.meanwhile = func() { changed <- change(rig, host) }
+			request, err := json.Marshal(resourcev2.ActionRequest{
+				Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: "poke", ExpectedDescriptor: &descriptor, Input: noInput(),
+			})
+			require.NoError(t, err)
+			_, err = service.Run(owner, "gadgets", "unary", string(request))
+			require.NoError(t, err)
+			require.NoError(t, <-rig.read)
+			require.NoError(t, <-changed)
+			<-rig.sent
+			<-rig.sent
+			<-rig.asked
+
+			// The next run starts on the lent connection as if there were no other.
+			_, err = service.Run(owner, "gadgets", "unary", string(request))
+			require.NoError(t, err)
+			require.NoError(t, <-rig.read)
+		})
+	}
+}
+
 // What was observed of the owner's connection before its configuration changed is not what a grant is made on.
 func TestAnObservationFromBeforeAReconfigureIsReset(t *testing.T) {
 	rig := newBorrowedRun(t)
@@ -480,24 +554,67 @@ func TestAPersonsPlanIsAskedAndWrittenByTheHost(t *testing.T) {
 	}
 }
 
-func plansAndAsks(t *testing.T, run func(*actions.Service, context.Context, string) (actions.RunResult, error)) {
+// planRequest is a run of the planned action on one object of the lent connection.
+func (rig *borrowedRun) planRequest(t *testing.T, descriptor *sdkaction.Descriptor) string {
 	t.Helper()
-	rig := newBorrowedRun(t)
-	service, owner, offered := rig.person(t)
-	descriptor := offered["drain"]
 	target, err := rig.resources.ResolveTarget(testBorrowedRunContext(t), "widgets", hostresource.ResolveTargetRequest{
 		Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Type: "opaque/items", Representation: "native",
 	})
 	require.NoError(t, err)
 	request, err := json.Marshal(map[string]any{
 		"token": "6f3c1f0e-5d0a-4c0b-9a53-0c5a4f0f7a11",
-		"route": resourcev2.AccessRoute{Connection: borrowedRunConnection}, "action": "drain", "expectedDescriptor": &descriptor, "input": noInput(),
+		"route": resourcev2.AccessRoute{Connection: borrowedRunConnection}, "action": "drain", "expectedDescriptor": descriptor, "input": noInput(),
 		"chosen": []resourcev2.ResourceReference{{Address: resourcev2.ResourceAddress{
 			Provider: "widgets-provider", Authority: target.Target.Authority, Type: "opaque/items", ID: "ip-10-0-1-7", Scope: []resourcev2.ScopeEntry{},
 		}, Incarnation: new("uid-1")}},
 	})
 	require.NoError(t, err)
-	result, err := run(service, owner, string(request))
+	return string(request)
+}
+
+// An end of the borrower's own connection with the ID of the lent one is under way: a run on the lent one starts, whatever its lane. Of the lent one itself none does.
+func TestABorrowedRunIsHeldByTheEndOfItsOwnersConnectionAlone(t *testing.T) {
+	for _, action := range []string{"poke", "drain"} {
+		for plugin, refused := range map[string]bool{"gadgets": false, "widgets": true} {
+			t.Run(action+" while the one of "+plugin+" ends", func(t *testing.T) {
+				rig := newBorrowedRun(t)
+				service, owner, offered := rig.person(t)
+				descriptor, lane := offered[action], "unary"
+				encoded, err := json.Marshal(resourcev2.ActionRequest{
+					Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: action, ExpectedDescriptor: &descriptor, Input: noInput(),
+				})
+				require.NoError(t, err)
+				request := string(encoded)
+				if action == "drain" {
+					request, lane = rig.planRequest(t, &descriptor), "plan"
+				}
+				ends, ok := rig.ctrl.(interface {
+					Endings(ask actions.EndWindow) *actions.Endings
+				})
+				require.True(t, ok)
+				release, _, err := ends.Endings(nil).PrepareConnection(t.Context(), plugin, borrowedRunConnection, "Disconnect", "disconnect")
+				require.NoError(t, err)
+				defer release()
+				_, err = service.Run(owner, "gadgets", lane, request)
+				if refused {
+					require.ErrorContains(t, err, "is being stopped")
+					require.Empty(t, rig.sent)
+					return
+				}
+				require.NoError(t, err)
+				require.NotEmpty(t, rig.sent)
+			})
+		}
+	}
+}
+
+func plansAndAsks(t *testing.T, run func(*actions.Service, context.Context, string) (actions.RunResult, error)) {
+	t.Helper()
+	rig := newBorrowedRun(t)
+	service, owner, offered := rig.person(t)
+	descriptor := offered["drain"]
+	request := rig.planRequest(t, &descriptor)
+	result, err := run(service, owner, request)
 	require.NoError(t, err)
 	require.NotNil(t, result.Record)
 	asked := <-rig.asked
