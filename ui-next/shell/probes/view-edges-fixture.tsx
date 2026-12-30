@@ -5,6 +5,10 @@
 //   ?view=table        a `DataTable` that fills a pane, under a header and over its footer
 //   ?view=frame-table  the same table in a `ViewFrame` that it fills
 //   ?view=document     a `DocumentLayout` that fills a `ViewFrame`: the text and the side with its facts
+//   ?view=own          a plugin's page in a pane that scrolls its cards itself and says nothing of it (`auto`)
+//   ?view=own-full     the same, as wide as `100%`
+//   ?view=own-frame    a plugin's page in a `frame` that scrolls as a whole, with a padding of its own
+//   ?view=sheet        a dialog whose body is cards
 //   &long=1            more than the window is high (without it nothing scrolls)
 //   &bars=over         the bars of the system lie over the content, as on a Mac without a mouse
 import '@omniviewdev/kit/styles.css';
@@ -17,6 +21,7 @@ import {
   MenuHost,
   PageHeader,
   SectionCard,
+  Sheet,
   Stack,
   ThemeProvider,
   ViewFrame,
@@ -136,6 +141,46 @@ const VIEWS: Record<
     ),
   },
 };
+Object.assign(VIEWS, {
+  own: {
+    layout: 'pane',
+    page: () => (
+      <div className={styles.column}>
+        <Header />
+        <div className={styles.own} data-own="">
+          <Cards />
+        </div>
+      </div>
+    ),
+  },
+  'own-full': {
+    layout: 'pane',
+    page: () => (
+      <div className={styles.column}>
+        <Header />
+        <div className={`${styles.own} ${styles.full}`} data-own="">
+          <Cards />
+        </div>
+      </div>
+    ),
+  },
+  'own-frame': {
+    layout: 'frame',
+    page: () => (
+      <div className={styles.whole} data-own="">
+        <Cards />
+      </div>
+    ),
+  },
+  sheet: {
+    layout: 'document',
+    page: () => (
+      <Sheet title="Items" size="standard" onClose={() => undefined}>
+        <Cards />
+      </Sheet>
+    ),
+  },
+} satisfies typeof VIEWS);
 const view = VIEWS[params.get('view') ?? 'sections'];
 const Page = view.page;
 

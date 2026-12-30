@@ -9,14 +9,14 @@ export const units = [
     env: { REPORT: '$RUNNER_TEMP/view-edges-probe.json' },
     seconds: 150,
   },
-  // Each control is one change to the page before it is read, and passes only when the assertion that it is named for sees it: a body with a gutter of its own (`inset`), a bar with no lane kept (`still`), a lane as wide as the system's bar
+  // Each control is one change to the page before it is read, and passes only when the assertion that it is named for sees it: a body with a gutter of its own, and a plugin's own scroller that the page host did not find (`inset`), a bar with no lane kept (`still`), a lane as wide as the system's bar
   // (`lane`), and the lane of a view on a list of rows (`rows`).
   {
     id: 'view-edges-controls',
     name: 'Probe that the probe of the edges sees a view whose edges are wrong',
     script: 'ui-next/shell/probes/view-edges-probe.mjs',
     plants: 'page',
-    controls: ['padded-body', 'late-bar', 'system-bar', 'wide-row-lane'],
+    controls: ['padded-body', 'own-unfound', 'late-bar', 'system-bar', 'wide-row-lane'],
     seconds: 60,
   },
 ];

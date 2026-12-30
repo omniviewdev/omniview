@@ -15,8 +15,7 @@
   .inspector,
   .preview {
     min-inline-size: 0;
-    padding: var(--ov-spacing-12);
-    overflow: auto;
+    padding-block: var(--ov-spacing-12);
   }
 
   .inspector {

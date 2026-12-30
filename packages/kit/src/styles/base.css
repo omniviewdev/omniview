@@ -178,13 +178,18 @@
 
   /*
    * The edges of a view. Its content stands `--ov-view-inset` off both sides, and the lane of a scrollbar lies within the right one, there before the bar, so that nothing moves when the bar comes. The frame of a view says it
-   * (`ViewFrame`, the page host, a pane beside another); a page or a part asks for it by the attribute and writes no gutter, width or inset of its own.
+   * (`ViewFrame`, the page host, a pane beside another); a page or a part asks for it by the attribute and writes no gutter, width or inset of its own. The page host finds what a page scrolls without saying so (`found`, ui-next/shell/tabs/ownScrollers.ts).
    *   data-ov-inset           a frame that does not scroll itself: it keeps the inset, and tells what scrolls in it how far it may reach into the right one
    *   data-ov-scrolls='pane'  what scrolls and is the frame at once
    *   data-ov-scrolls='view'  what fills a frame and scrolls, with its rings inside its rows (a table, a list): its lane is the frame's right inset
    *   data-ov-scrolls='body'  what fills a frame and holds parts with rings around them (cards, a text): the lane is that of a page
    *   data-ov-scrolls='rows'  a list whose rows stand 6 px off its edges: the lane lies over what is empty there
    */
+  /* What stands in a scroller has no inset to reach into: the scroller has it. */
+  [data-ov-scrolls] > * {
+    --_ov-scroll-bleed: 0px;
+  }
+
   [data-ov-inset] {
     --_ov-scroll-bleed: var(--ov-scroll-lane-wide);
 

@@ -79,8 +79,7 @@
     flex-direction: column;
     gap: var(--ov-spacing-12);
     min-block-size: 0;
-    padding: var(--ov-spacing-12);
-    overflow-y: auto;
+    padding-block: var(--ov-spacing-12);
     overflow-wrap: anywhere;
   }
 

@@ -94,7 +94,11 @@ export function SheetFrame({
           }}
         />
       </div>
-      <div className={styles.body} data-ov-part="body">
+      <div
+        className={styles.body}
+        data-ov-part="body"
+        data-ov-scrolls={size === 'settings' ? undefined : 'pane'}
+      >
         {children}
       </div>
       {hasFooter ? (

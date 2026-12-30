@@ -140,8 +140,7 @@
      grid above, whose caller lays out its own scrollers. */
   .frame:not([data-ov-size='settings']) .body {
     display: block;
-    padding: var(--ov-spacing-12);
-    overflow: auto;
+    padding-block: var(--ov-spacing-12);
   }
 
   /* The footer, the lane of the actions (a FormActions): outside the body, so it never scrolls away, and 12 px in from the edge on every side (the mock's `.dlg > .ft`). */

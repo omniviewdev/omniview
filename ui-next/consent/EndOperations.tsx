@@ -59,6 +59,7 @@ export function EndOperations({
     <div
       ref={root}
       className={styles.root}
+      data-ov-inset=""
       data-ov-area="content"
       role="alertdialog"
       aria-labelledby={titleId}
@@ -73,6 +74,7 @@ export function EndOperations({
       <div
         ref={scroller}
         className={styles.scroll}
+        data-ov-scrolls="body"
         role="region"
         aria-label="Activity"
         data-ov-scroll-region=""

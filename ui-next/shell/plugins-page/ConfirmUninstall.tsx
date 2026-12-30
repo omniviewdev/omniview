@@ -68,7 +68,7 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
             data-pl-part="confirm-close"
           />
         </div>
-        <div className={styles.body}>
+        <div className={styles.body} data-ov-scrolls="pane">
           <div id={introId} data-pl-part="confirm-body">
             <Text as="p">{words.intro}</Text>
           </div>

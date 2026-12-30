@@ -22,6 +22,7 @@ import { DraftTab } from '../useHeldDraft';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
 import { useActiveId, useLocation, useMountedIds, useTabsSelector } from './hooks';
 import { PageSurfaceContext, useSuspendedModals } from './modals';
+import { followOwnScrollers } from './ownScrollers';
 import { usePageEntry } from './pageFocus';
 import styles from './PageHost.module.css';
 import { SettleContext, StagedPageContext } from './settle';
@@ -371,6 +372,15 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
   const step = useTabsSelector(store, (state) => state.tabs[id]?.history.index);
   const place = `${String(step)}|${key ?? ''}`;
   useScrollRestore(root, memory, place, visible && ordinary);
+  // A document scrolls in the region of the page host itself. A page that was not drawn yet has no slot.
+  const drawnHere = location !== undefined && key !== undefined;
+  useLayoutEffect(
+    () =>
+      visible && shown !== 'document' && root.current !== null
+        ? followOwnScrollers(root.current)
+        : undefined,
+    [root, shown, visible, drawnHere],
+  );
   if (location === undefined || key === undefined) {
     return null;
   }

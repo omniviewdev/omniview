@@ -79,7 +79,7 @@ export function ReportView({ report, codec }: ReportViewProps) {
         data-report-part="window"
         data-category={category}
       >
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           <Text tone="muted">
             Nothing leaves this computer until you press Send. You choose what goes in and can look
             at every part of it. You can also save the bundle to a file instead.

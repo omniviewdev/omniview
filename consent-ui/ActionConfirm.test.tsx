@@ -2313,7 +2313,7 @@ describe('a question with none of the new members', () => {
     privateChannel(Response.json({ request: person, challenge }));
     render(<ConsentPage Confirm={ActionConfirm} />);
     expect(outline(await findPrompt())).toMatchInlineSnapshot(`
-      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" data-ov-area="content" role="alertdialog"
+      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" data-ov-area="content" data-ov-inset="" role="alertdialog"
         header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
           div class="_title" id="id-3"
             h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
@@ -2349,7 +2349,7 @@ describe('a question with none of the new members', () => {
                 "Asked by"
               dd
                 "IDE window"
-        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
+        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" data-ov-scrolls="body" role="region" tabindex="0"
           div class="_message" id="id-2"
             p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
               bdi
@@ -2381,7 +2381,7 @@ describe('a question with none of the new members', () => {
     privateChannel(Response.json({ request, challenge }));
     render(<ConsentPage Confirm={ActionConfirm} />);
     expect(outline(await findDialog())).toMatchInlineSnapshot(`
-      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" data-ov-area="content" role="alertdialog"
+      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" data-ov-area="content" data-ov-inset="" role="alertdialog"
         header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
           div class="_title" id="id-3"
             h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
@@ -2419,7 +2419,7 @@ describe('a question with none of the new members', () => {
                 span class="Chip-module_root" data-ov-shape="static" data-ov-tone="warning"
                   span class="Chip-module_label" data-ov-clip=""
                     "External agent"
-        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
+        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" data-ov-scrolls="body" role="region" tabindex="0"
           div class="_message" id="id-2"
             p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
               bdi

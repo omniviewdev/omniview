@@ -23,14 +23,22 @@ const PARTS = {
   table: { header: HEADER, table: TABLE, foot: '[data-edge="foot"]' },
   'frame-table': { header: HEADER, table: TABLE },
   document: { header: HEADER, facts: CARDS },
+  own: { header: HEADER, cards: CARDS },
+  'own-full': { header: HEADER, cards: CARDS },
+  'own-frame': { cards: CARDS },
+  sheet: { cards: CARDS },
 };
 const INSET = 12;
 const ROWS = 6;
 const CONTROLS = {
   'padded-body': ['inset', '[data-ov-part="section-card"] { margin-inline-end: 17px !important; }'],
+  'own-unfound': [
+    'inset',
+    '[data-own] { margin-inline-end: 0 !important; padding-inline-end: 0 !important; }',
+  ],
   'late-bar': [
     'still',
-    '[data-shell-part="page"], [data-ov-scroll-region] { overflow-y: auto !important; }',
+    '[data-shell-part="page"], [data-ov-scroll-region], [data-ov-scrolls] { overflow-y: auto !important; }',
   ],
   'system-bar': ['lane', ':root *::-webkit-scrollbar { inline-size: 17px !important; }'],
   'wide-row-lane': [
@@ -50,12 +58,19 @@ const widths = (process.env.WIDTHS ?? (control ? '1440' : '1000,1440,1568,1920')
   .map(Number);
 
 /** The edges, in px from those of the sheet (and of the sidebar): the left of the first and the right of the last of each part, and the lanes of what scrolls. */
-const READ = (parts) => {
+const READ = ([parts, inSheet]) => {
   const r = (value) => Math.round(value * 100) / 100;
-  const sheet = document
-    .querySelector('[data-shell-part="page"]')
-    .closest('[data-ov-area="content"]')
-    .getBoundingClientRect();
+  const surface = document.querySelector('[data-shell-part="page"]');
+  const around = inSheet
+    ? document.querySelector('dialog[open] [data-ov-area="floating"]')
+    : surface.closest('[data-ov-area="content"]');
+  const outer = around.getBoundingClientRect();
+  // Within its border.
+  const sheet = {
+    left: outer.left + around.clientLeft,
+    right: outer.right - around.clientLeft,
+    width: outer.width,
+  };
   const edges = (elements, box) => {
     const rects = elements
       .map((el) => {
@@ -71,8 +86,11 @@ const READ = (parts) => {
           r(box.right - Math.max(...rects.map(({ right }) => right))),
         ];
   };
-  const page = document.querySelector('[data-shell-part="page"]');
-  const lanes = [page, ...page.querySelectorAll('[data-ov-scroll-region]')]
+  const page = inSheet ? around : surface;
+  const lanes = [
+    page,
+    ...page.querySelectorAll('[data-ov-scroll-region], [data-ov-scrolls], [data-own]'),
+  ]
     .filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY))
     .map((el) => ({
       lane: el.offsetWidth - el.clientWidth - 2 * el.clientLeft,
@@ -119,7 +137,7 @@ for (const engine of engines) {
           );
           if (control) await page.addStyleTag({ content: CONTROLS[control][1] });
           await sleep(150);
-          const got = await page.evaluate(READ, PARTS[view]);
+          const got = await page.evaluate(READ, [PARTS[view], view === 'sheet']);
           report[where] = got;
           reads.push(got);
           for (const error of errors) fail('error', where, error);

@@ -1149,6 +1149,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
     <div
       ref={root}
       className={styles.root}
+      data-ov-inset=""
       data-ov-area="content"
       role="alertdialog"
       aria-labelledby={titleId}
@@ -1304,6 +1305,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
       <div
         ref={scroller}
         className={styles.scroll}
+        data-ov-scrolls="body"
         role="region"
         data-ov-scroll-region=""
         aria-label="Question details"

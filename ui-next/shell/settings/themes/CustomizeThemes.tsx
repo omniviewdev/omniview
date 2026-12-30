@@ -451,7 +451,7 @@ function ThemeEditor({
   const content =
     draft && family && records && result && variant ? (
       <div className={styles.layout}>
-        <aside className={styles.inspector} aria-label="Theme editor">
+        <aside className={styles.inspector} data-ov-scrolls="pane" aria-label="Theme editor">
           <div className={styles.identity}>
             <Field label="Personal theme" layout="stacked" disabledReason={busyReason}>
               <Select
@@ -527,7 +527,7 @@ function ThemeEditor({
             </p>
           )}
         </aside>
-        <section className={styles.preview} aria-label="Live preview">
+        <section className={styles.preview} data-ov-scrolls="pane" aria-label="Live preview">
           <Text as="h3" variant="title">
             Live preview
           </Text>

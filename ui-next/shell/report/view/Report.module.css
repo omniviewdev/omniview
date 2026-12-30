@@ -19,8 +19,7 @@
     flex-direction: column;
     gap: var(--ov-spacing-16);
     min-block-size: 0;
-    padding: var(--ov-spacing-16);
-    overflow: auto;
+    padding-block: var(--ov-spacing-16);
   }
 
   .section {
@@ -122,7 +121,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-8);
-    padding: var(--ov-spacing-12) var(--ov-spacing-16);
+    padding: var(--ov-spacing-12);
     border-block-start: 1px solid var(--ov-border-subtle);
   }
 

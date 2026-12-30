@@ -85,4 +85,26 @@
   .layer[data-page-layer='staged'][data-layout='frame'] {
     padding-inline: 0;
   }
+
+  /*
+   * What a page scrolls itself and says nothing of, as a plugin that was published before the frame had a lane (`ownScrollers.ts` marks it and binds the padding that it has at its end). It gets the lane that a part of the kit asks for (`data-ov-scrolls`, the kit's
+   * base styles), here, where it is over the plugin's own `overflow: auto`. The rules of a plugin are in a layer under this one.
+   */
+  .content :global([data-ov-scrolls='found']) {
+    --_reach: var(--_ov-scroll-bleed, 0px);
+
+    /* stylelint-disable-next-line ov/page-layout, declaration-property-value-allowed-list -- into the inset of its frame */
+    margin-inline-end: calc(-1 * var(--_reach));
+    /* stylelint-disable-next-line ov/page-layout, declaration-property-value-allowed-list -- what the lane leaves of the inset and of its own padding */
+    padding-inline-end: max(
+      0px,
+      calc(var(--_own-end, 0px) + var(--_reach) - var(--ov-scroll-lane))
+    );
+    overflow-y: scroll;
+  }
+
+  /* One that says `100%` does not grow by a margin. */
+  .content :global([data-ov-scrolls='found'][data-ov-full]) {
+    inline-size: calc(100% + var(--_reach));
+  }
 }

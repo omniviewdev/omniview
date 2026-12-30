@@ -6,4 +6,28 @@
     min-block-size: 0;
     min-inline-size: 0;
   }
+
+  .column {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .own {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: auto;
+  }
+
+  .full {
+    inline-size: 100%;
+  }
+
+  .whole {
+    block-size: 100%;
+    padding: var(--ov-spacing-12);
+    overflow: auto;
+  }
 }

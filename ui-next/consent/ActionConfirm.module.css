@@ -14,7 +14,7 @@
     flex-direction: column;
     block-size: 100dvh;
     min-block-size: 0;
-    padding: var(--ov-spacing-20) var(--ov-spacing-12) var(--ov-spacing-16);
+    padding-block: var(--ov-spacing-20) var(--ov-spacing-16);
     overflow: hidden;
     color: var(--ov-fg);
   }
@@ -65,7 +65,6 @@
   .scroll {
     flex: 1 1 0;
     min-block-size: 0;
-    overflow-y: auto;
   }
 
   /* What the action reaches is two rows, which stay in view however long the header is. */

@@ -721,6 +721,6 @@
   },
   "ui-next/shell/probes/view-edges-probe.mjs": {
     "probe": true,
-    "controls": ["padded-body", "late-bar", "system-bar", "wide-row-lane"]
+    "controls": ["padded-body", "own-unfound", "late-bar", "system-bar", "wide-row-lane"]
   }
 }

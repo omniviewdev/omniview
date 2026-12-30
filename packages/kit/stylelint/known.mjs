@@ -232,5 +232,5 @@ export const LANE_OWNERS = {
   'ui-next/shell/palette/Palette.module.css': 2,
   'ui-next/shell/settings/view/Body.module.css': 1,
   'ui-next/shell/settings/view/Page.module.css': 1,
-  'ui-next/shell/tabs/PageHost.module.css': 2,
+  'ui-next/shell/tabs/PageHost.module.css': 5,
 };
