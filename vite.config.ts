@@ -181,7 +181,10 @@ const componentTests = [
 // - `perf.test.ts`, by name: the files that assert a wall-clock budget (`performance.now() - start < 100`), a bound set for the forks pool. In a VM context one keystroke of the palette took 393 ms on CI against its
 //   100 ms bound (globals are slower there, and a pause counts in full). A file that asserts a time budget is named `perf.test.ts` and stays here.
 // A file that a VM context cannot run fails at once, and loudly, so a new one is found the first time it runs: add it here with the reason.
-const compiledTests = ['ui-next/plugins/host/relationships/LinkedActions.test.tsx'];
+const compiledTests = [
+  'ui-next/plugins/host/relationships/LinkedActions.test.tsx',
+  'ui-next/shell/chrome/BarItems.test.tsx',
+];
 const forksOnly = [
   'ui-next/vite-optimizer.test.ts',
   'ui-next/shell/core/native.test.ts',

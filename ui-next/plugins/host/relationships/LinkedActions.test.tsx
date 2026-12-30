@@ -9,7 +9,7 @@ import type {
 } from '@omniviewdev/runtime/models';
 import type { ActionDescriptor, DataState } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
@@ -321,9 +321,16 @@ const buttons = () =>
   screen
     .queryAllByRole('button', { name: /^Actions of / })
     .map((button) => button.getAttribute('aria-label') ?? button.textContent);
-const press = async (user: User, name = 'Actions of g') => {
+const pressAlone = async (user: User, name = 'Actions of g') => {
   await user.click(screen.getByRole('button', { name }));
   await flush();
+};
+/** Opens the menu and waits for what it reads, however long that takes: a record that is told before it would be the first one, which is the one the opening stands for. */
+const press = async (user: User, name?: string) => {
+  await pressAlone(user, name);
+  await waitFor(() => {
+    expect(offers('Reading…')).toBe(false);
+  });
 };
 
 const menu = () => screen.getByRole('menu', { hidden: true });
@@ -548,7 +555,7 @@ describe('what a menu reads', () => {
   it('is still reading while the connection is connecting, and retains nothing of a kind it does not read', async () => {
     world.readiness = { phase: 'connecting' };
     const connecting = await open();
-    await press(connecting.user);
+    await pressAlone(connecting.user);
     expectSaid('Reading…');
     cleanup();
 
@@ -581,7 +588,7 @@ describe('what a menu reads', () => {
   it('offers the actions that are listed after the kind is known', async () => {
     const { list, store } = late();
     const { user } = await open(one, { store });
-    await press(user);
+    await pressAlone(user);
     expectSaid('Reading…');
 
     list.resolve([
@@ -595,15 +602,16 @@ describe('what a menu reads', () => {
         streaming: false,
       },
     ]);
-    await flush();
 
-    expect(offers('Restart')).toBe(true);
+    await waitFor(() => {
+      expect(offers('Restart')).toBe(true);
+    });
   });
 
   it('says so when the list of actions cannot be read', async () => {
     const { list, store } = late();
     const { user } = await open(one, { store });
-    await press(user);
+    await pressAlone(user);
 
     list.reject(new Error('no answer'));
     await flush();
@@ -614,7 +622,7 @@ describe('what a menu reads', () => {
   it('is still reading while the connection is being checked', async () => {
     world.readiness = { phase: 'checking' };
     const { user } = await open();
-    await press(user);
+    await pressAlone(user);
 
     expectSaid('Reading…');
   });
@@ -650,7 +658,7 @@ describe('what a menu reads', () => {
     'tells no actions apart from actions not read: the catalog is %s',
     async (catalog, sentence) => {
       const { user } = await open(one, { items: () => [], catalog });
-      await press(user);
+      await pressAlone(user);
 
       expectSaid(sentence);
     },
@@ -662,7 +670,7 @@ describe('what a menu reads', () => {
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own
       kindOf: () => Object.assign(new Promise<LinkedKind>(() => undefined), { cancel }),
     });
-    await press(user);
+    await pressAlone(user);
     expect(cancel).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
     await flush();
@@ -882,7 +890,9 @@ describe('a menu that is opened', () => {
     const button = screen.getByRole('button', { name: 'Actions of g' });
     // A pressed button takes no focus of its own in every engine: a click alone, as such an engine sends it.
     fireEvent.click(button, { detail: 1 });
-    await flush();
+    await waitFor(() => {
+      expect(offers('Scale…')).toBe(true);
+    });
     fireEvent.click(entry('Scale…'));
     await flush();
     await publish({ incarnation: 'uid-10' });
