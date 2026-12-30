@@ -2,6 +2,7 @@ import { Button } from '@omniviewdev/kit';
 import { useId, useRef, useSyncExternalStore } from 'react';
 import type { CloseResult } from '../../core/panel';
 import { restoreFocus } from '../../palette/focus';
+import { ConnectionInWords } from '../../organization/environment';
 import { useModalFocus } from '../../useModalFocus';
 import { focusTab } from '../focus';
 import type { ClosePrompt as Prompt, CloseGuard } from './closeGuard';
@@ -44,6 +45,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
   const ids = useId();
   const titleId = `${ids}-title`;
   const bodyId = `${ids}-body`;
+  const nameId = `${ids}-name`;
 
   const dialog = useModalFocus('[data-close-prompt="cancel"]', (_, remembered) => {
     return () => {
@@ -79,7 +81,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
       className={styles.scrim}
       role="alertdialog"
       aria-labelledby={titleId}
-      aria-describedby={bodyId}
+      aria-describedby={`${nameId} ${bodyId}`}
       data-shell-part="closePrompt"
       onCancel={(event) => {
         // Escape: the browser would close the dialog itself, and the guard would still be asking.
@@ -97,9 +99,12 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
         <h2 id={titleId} className={styles.title}>
           {prompt.question.title}
         </h2>
-        <p className={styles.name} dir="auto">
-          {prompt.name}
-        </p>
+        <div id={nameId} className={styles.who}>
+          <p className={styles.name} dir="auto">
+            {prompt.name}
+          </p>
+          <ConnectionInWords of={prompt.of} />
+        </div>
         <p id={bodyId} className={styles.body}>
           {prompt.question.body}
         </p>

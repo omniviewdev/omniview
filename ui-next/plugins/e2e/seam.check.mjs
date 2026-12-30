@@ -15220,9 +15220,11 @@ async function terminalCloseBusy({ page, base, engine, wire, streams, note }, id
       return element === null
         ? null
         : {
+            // Described by whose session it is, and then by what happens.
             body:
-              document.getElementById(element.getAttribute('aria-describedby') ?? '')
-                ?.textContent ?? '',
+              document.getElementById(
+                (element.getAttribute('aria-describedby') ?? '').split(' ').at(-1),
+              )?.textContent ?? '',
             session: element.querySelector('p')?.textContent ?? '',
             focus: document.activeElement?.textContent ?? '',
           };

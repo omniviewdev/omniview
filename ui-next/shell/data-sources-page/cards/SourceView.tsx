@@ -2,7 +2,6 @@ import {
   brandMarkOfIconName,
   Button,
   Checkbox,
-  ConfirmDialog,
   Field,
   isIconName,
   KeyValue,
@@ -47,6 +46,7 @@ import { typedInEdit, type Edit, type Tried } from '../state';
 import { refusedFields, sentenceOf } from '../words';
 import styles from './Cards.module.css';
 import { healthOf, stoppedNames } from './Overview';
+import { Question } from '../../Question';
 
 type Props = {
   readonly page: Page;
@@ -502,7 +502,8 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
         </div>
       </Stack>
       {asking === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of="draft"
           title="Discard your changes?"
           icon="pencil"
           tier="plain"

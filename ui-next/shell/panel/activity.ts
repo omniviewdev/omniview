@@ -122,6 +122,10 @@ export type ActivityRecordLike = {
   readonly via?: 'host' | 'process' | 'page' | undefined;
   /** The plugin that the page of a message says it is of, which proves nothing. */
   readonly page?: string | undefined;
+  /** The connection of another plugin that it borrowed: `source` names none then. */
+  readonly lender?:
+    | { readonly pluginID?: string | undefined; readonly connectionID?: string | undefined }
+    | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;

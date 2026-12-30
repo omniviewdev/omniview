@@ -235,11 +235,8 @@ async function main() {
         const inter = Object.keys(delivery.requests).filter((name) =>
           /Inter-(Regular|SemiBold)/.test(name),
         );
-        if (inter.length !== (MAC ? 0 : 2))
-          fail(
-            where,
-            `${MAC ? 'a Mac asks for no Inter file' : 'the two Inter files are both requested'}, and these were: ${inter.join(', ')}`,
-          );
+        if (inter.length !== 2)
+          fail(where, `the two Inter files were not both requested: ${inter.join(', ')}`);
         for (const response of responses) {
           if (response.status !== 200 || !/^font\/woff2/.test(response.type ?? ''))
             fail(where, `${response.url} answered ${response.status} ${response.type}, not a font`);

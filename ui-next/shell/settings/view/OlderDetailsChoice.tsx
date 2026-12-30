@@ -1,10 +1,11 @@
-import { Chip, ConfirmDialog, Text, type IdentityRef } from '@omniviewdev/kit';
+import { Chip, Text, type IdentityRef } from '@omniviewdev/kit';
 import type {
   GraphHistoryConnectionOlderDetails,
   GraphHistoryOlderDetails,
 } from '@omniviewdev/runtime/models';
 import { CHOICE } from './historyWords';
 import styles from './OlderDetailsChoice.module.css';
+import { Question } from '../../Question';
 
 // The warning of a choice about older details, shown when a person makes it and not before: what removing deletes and what stays, that keeping leaves the older details readable, and what stopping keeps. Nothing is sent before the person
 // confirms, and the types the choice is for (and the other connections whose history it is) are the chips of the dialog, so that the person confirms exactly what the row showed.
@@ -42,7 +43,8 @@ export function OlderDetailsChoice({
   // Stopping a removal that has removed nothing has nothing that stays removed to say.
   const stays = choice.kind === 'stop' && removed === 0 ? undefined : words.stays;
   return (
-    <ConfirmDialog
+    <Question
+      of={{ plugin: choice.entry.pluginID, key: choice.entry.connection, name: connection.name }}
       title={words.title}
       icon={choice.kind === 'remove' ? 'eraser' : 'archive'}
       tone={choice.kind === 'remove' ? 'danger' : 'neutral'}

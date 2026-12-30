@@ -695,6 +695,9 @@ func takenOver(parent Recording, children []Recording) {
 	recordPredispatchSnapshot(parent, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 }
 
+// askerLeft is why the rest of a plan was not written.
+const askerLeft = "The window that asked was closed or reloaded, so the rest were not written."
+
 // writePlanned writes the targets in the plan's order, each once, and records what became of each. It answers how many
 // are now as the plan said, and what became of those a write was sent for. window is the call that pressed: once it is
 // over, by Cancel or a window that went, what is being written runs to its end and nothing more is sent.
@@ -759,7 +762,10 @@ func (h *Hub) writePlanned(
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
-	tally.own = errors.Is(context.Cause(window), errPlanStopped)
+	tally.own = pressStopped(window)
+	if tally.skipped > 0 && window.Err() != nil && !tally.own && !stoppedByPerson(parent) {
+		tally.own, tally.said = true, []string{askerLeft} // It is no failure of the run.
+	}
 	tally.finish(parent, parent.Current().Presentation.Title)
 	return written, wrote
 }

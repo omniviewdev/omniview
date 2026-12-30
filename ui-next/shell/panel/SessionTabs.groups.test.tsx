@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installPopover, teardown } from '../notices/testing';
 import { StaticShell } from '../testing';
 import { staticPanel, type StaticSession } from './testing';
+import { EnvironmentsContext } from '../organization/environment';
 
 // The sessions of a connection stand together, and what closes one of them leaves the keyboard where a person expects it.
 
@@ -33,15 +34,18 @@ function mount(sessions: readonly StaticSession[]) {
       open: true,
       sessions,
     }),
-    environments: {
-      of: (_plugin: string, key: string) => (key === 'south' ? production : undefined),
-      follow: () => () => undefined,
-    },
   };
   render(
-    <MenuHost>
-      <StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} />
-    </MenuHost>,
+    <EnvironmentsContext
+      value={{
+        of: (_plugin, key) => (key === 'south' ? production : undefined),
+        follow: () => () => undefined,
+      }}
+    >
+      <MenuHost>
+        <StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} />
+      </MenuHost>
+    </EnvironmentsContext>,
   );
   return { store: panel.store, user: userEvent.setup() };
 }

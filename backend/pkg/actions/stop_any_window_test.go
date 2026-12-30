@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"slices"
 	"strconv"
 	"testing"
@@ -317,4 +319,21 @@ func TestAnotherWindowEndsTheWatchingOfARunAtOnce(t *testing.T) {
 	requireOneState(t, records, "cancelled")
 	require.True(t, records.Snapshot().Records[0].Unfollowed)
 	require.Empty(t, provider.stops, "the plugin's cancel was called")
+}
+
+// The window draws this very request: consent-ui/ActionConfirm.test.tsx.
+func TestTheStopOfARunOnABorrowedConnectionNamesTheLenders(t *testing.T) {
+	stops := newAskedRig(t, sdkaction.EffectWrite, false).hub.Stops()
+	record := stopRecord("one")
+	record.Task = &sdkactivity.Task{CancelEffect: "stop"}
+	record.Source.ConnectionID = ""
+	record.Lender = &sdkactivity.Source{PluginID: "beta", ConnectionID: "north"}
+	c := stops.confirmation(stopTarget(record), record)
+	require.Equal(t, access.ConnectionRef{Plugin: "beta", Connection: "north"}, c.Connection)
+	c.ID, c.SessionID, c.InvocationID = "question", "session", "invocation"
+	encoded, err := json.MarshalIndent(c, "", "  ")
+	require.NoError(t, err)
+	want, err := os.ReadFile("testdata/stop-borrowed.json")
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), string(encoded))
 }

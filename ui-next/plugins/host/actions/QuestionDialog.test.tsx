@@ -144,7 +144,7 @@ it('asks in one small dialog: the title, what goes with it, where it is, Cancel 
     },
   });
   expect(
-    screen.getByRole('dialog', { name: 'Delete web?', description: '3 gadgets depend on it' }),
+    screen.getByRole('dialog', { name: 'Delete web?', description: /3 gadgets depend on it$/ }),
   ).toBeDefined();
   expect(words()).toContain('North lab');
   expect(words()).toContain('payments');
@@ -256,7 +256,7 @@ it('says what is deleted before the host has answered, from what the window hold
   expect(
     screen.getByRole('dialog', {
       name: 'Delete Gadget web?',
-      description: 'This cannot be undone.',
+      description: /This cannot be undone\.$/,
     }),
   ).toBeDefined();
   expect(screen.queryByRole('textbox')).toBeNull();

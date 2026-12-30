@@ -28,6 +28,11 @@
     font-weight: 600;
   }
 
+  /* The mark follows the last word of the name and goes with no part of it. */
+  .marked > :last-child {
+    vertical-align: -2px;
+  }
+
   .kind {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

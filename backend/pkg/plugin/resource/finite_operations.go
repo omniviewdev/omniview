@@ -594,7 +594,11 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	var sent bool
 	var consent *actions.DeleteConsent
 	defer func() {
-		finishMutation(retErr, sent, request.Operation == string(resourcev2.OperationDelete), consent)
+		deletion := request.Operation == string(resourcev2.OperationDelete)
+		finishMutation(retErr, sent, deletion, consent)
+		if sent && !deletion && !request.DryRun { // The end of a delete is that of its run.
+			c.sources.wroteWithoutRun(pluginID, request)
+		}
 	}()
 	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(pluginID, request))
 	if err != nil {

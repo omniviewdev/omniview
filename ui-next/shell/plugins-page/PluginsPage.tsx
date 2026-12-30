@@ -1,4 +1,4 @@
-import { ConfirmDialog, Text } from '@omniviewdev/kit';
+import { Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -66,6 +66,7 @@ import { useSharedCatalog, type SharedSource } from './sharedRegistry';
 import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
 import { addListener } from '../../listen';
+import { Question } from '../Question';
 
 // Read when a person first asks to uninstall.
 const UninstallConfirm = lazy(async () =>
@@ -903,7 +904,8 @@ function PluginsPageView({
         </Suspense>
       )}
       {requested === null ? null : (
-        <ConfirmDialog
+        <Question
+          of="plugin"
           {...askWords(requested)}
           data-pl-part="release-confirmation"
           icon="download"
@@ -963,7 +965,8 @@ function PluginsPageView({
         />
       )}
       {localPreview === null ? null : (
-        <ConfirmDialog
+        <Question
+          of="plugin"
           title={`Link ${localPreview.name.trim() || localPreview.id}?`}
           icon="download"
           message="Omniview will build and run code from this folder. Link only a project you trust."

@@ -1,11 +1,13 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Environment } from '../organization/types';
+import { NOT_READ, UNKNOWN } from '../doubt';
 import type { TabContext } from '../core/tabs';
 import { staticTabs } from '../testing';
 import { PanelProvider } from './context';
 import { SessionPlace, useOtherPage } from './SessionPlace';
 import { BodyFrame, staticPanel } from './testing';
+import { EnvironmentsContext } from '../organization/environment';
 
 afterEach(cleanup);
 
@@ -30,16 +32,15 @@ function draw(context: TabContext | undefined, environment?: Environment) {
     [page('North', at('north')), page('South', at('south')), page('Home')],
     0,
   );
-  const panel = {
-    ...staticPanel(),
-    environments: { of: () => environment, follow: () => () => undefined },
-  };
+  const panel = { ...staticPanel() };
   render(
-    <PanelProvider panel={panel}>
-      <BodyFrame tabs={tabs}>
-        <Place context={context} />
-      </BodyFrame>
-    </PanelProvider>,
+    <EnvironmentsContext value={{ of: () => environment, follow: () => () => undefined }}>
+      <PanelProvider panel={panel}>
+        <BodyFrame tabs={tabs}>
+          <Place context={context} />
+        </BodyFrame>
+      </PanelProvider>
+    </EnvironmentsContext>,
   );
   return tabs;
 }
@@ -65,6 +66,15 @@ describe('whose session it is', () => {
     cleanup();
     draw(at('north'), { word: 'Production' });
     expect(screen.getByText('Production')).toHaveAttribute('data-production');
+  });
+
+  it('says no word before the first answer', () => {
+    draw(at('north'), NOT_READ);
+    expect(place()).toHaveTextContent(/^\S*\s*north\s*orders\/app$/);
+    expect(document.querySelector('[data-shell-part="plate"]')).toBeNull();
+    cleanup();
+    draw(at('north'), UNKNOWN);
+    expect(screen.getByText(UNKNOWN.word)).toBeInTheDocument();
   });
 
   it('says that the page is of another connection beside all it says, in a place that is there before', () => {

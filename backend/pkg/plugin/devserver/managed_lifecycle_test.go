@@ -282,3 +282,24 @@ func TestStaleManagedGenerationReportsConflict(t *testing.T) {
 		})
 	}
 }
+
+// The records are in place when only their folder could not be synced: the server that was started goes on.
+func TestViteRecordsAreSavedWhenTheFolderCannotBeSynced(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every folder")
+	}
+	allocator := newTestPortAllocator(t)
+	allocator.pids[15173] = devcontract.ProcessIdentity{PID: 12345}
+	folder := allocator.stateRoot.ResolvePath("")
+	require.NoError(t, os.Chmod(folder, 0o300))
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	require.ErrorIs(t, allocator.stateRoot.ReplaceFile("probe", nil), appstate.ErrDirectoryNotSynced)
+
+	var told error
+	allocator.unsynced = func(err error) { told = err }
+	require.NoError(t, allocator.SavePIDs())
+	require.ErrorIs(t, told, appstate.ErrDirectoryNotSynced)
+	saved, err := allocator.stateRoot.ReadFile(devserverPIDFileName)
+	require.NoError(t, err)
+	require.Contains(t, string(saved), "12345")
+}

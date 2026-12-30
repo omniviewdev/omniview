@@ -1,6 +1,5 @@
 import {
   Button,
-  ConfirmDialog,
   ErrorBody,
   Field,
   GroupHeader,
@@ -24,6 +23,7 @@ import {
 } from '../../registryDirectory';
 import styles from './PluginRegistrySettings.module.css';
 import { useHeldDraft } from '../../useHeldDraft';
+import { Question } from '../../Question';
 
 type Edit =
   | { readonly kind: 'registry'; readonly registry?: ConfiguredRegistry }
@@ -391,7 +391,8 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
           </div>
         ) : null}
         {confirmation === undefined ? null : (
-          <ConfirmDialog
+          <Question
+            of="registry"
             title={
               removing
                 ? `Remove ${confirmation.name}?`

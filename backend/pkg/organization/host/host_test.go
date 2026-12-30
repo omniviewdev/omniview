@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/organization"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
@@ -191,6 +193,55 @@ func TestHomeFollowsWhatTheKubernetesPluginSaves(t *testing.T) {
 	(*Kept)(nil).read("kubernetes")
 }
 
+// A question of the host says what the windows say of a connection, also of one that is on no page.
+func TestAQuestionSaysTheEnvironmentOfItsConnection(t *testing.T) {
+	var service *organization.Service
+	environments := Environments(func() *organization.Service { return service })
+	of := func(plugin, connection string) string {
+		said := environments(access.ConnectionRef{Plugin: plugin, Connection: connection})
+		if said == nil {
+			return ""
+		}
+		production := "?"
+		if said.Production != nil {
+			production = strconv.FormatBool(*said.Production)
+		}
+		return said.Word + " " + production + " " + said.Doubt
+	}
+	assert.Equal(t, "Not known here ? unread", of("kubernetes", "a"), "a host that cannot read any of it")
+
+	service = Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	assert.Equal(t, "Not known here ? unread", of("kubernetes", "a"), "before the documents of the plugin were read")
+	saved := &savedData{values: map[string]any{"identities.v1": map[string]any{"version": 1.0, "entries": map[string]any{
+		"a": map[string]any{"environment": "production"}, "b": map[string]any{"environment": "staging"},
+	}}}, failed: map[string]bool{}}
+	kept := &Kept{service: service, data: saved, log: logging.NewNop()}
+	kept.read("kubernetes")
+	assert.Equal(t, "Production true ", of("kubernetes", "a"))
+	assert.Equal(t, "Staging false ", of("kubernetes", "b"))
+	assert.Empty(t, of("kubernetes", "c"), "nobody said a word of it")
+	saved.failed["identities.v1"] = true
+	kept.read("kubernetes")
+	assert.Equal(t, "Production true unread", of("kubernetes", "a"), "the last word stays, with its doubt")
+	assert.Equal(t, "Not known here ? unread", of("kubernetes", "c"))
+
+	was := uint64(0)
+	_, err := service.Change(organization.As(t.Context(), "person"), organization.Change{Operation: "x", Seen: 0, Steps: []organization.Step{{
+		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "environment", Value: jsontext.Value(`"production"`), Was: &was,
+	}}})
+	require.NoError(t, err)
+	assert.Equal(t, "Production true ", of("acme", "c"))
+	assert.Empty(t, of("acme", "d"))
+	for _, connection := range []string{"a", "b", "c"} {
+		card, row := service.Card("kubernetes", connection).Says, service.Environment("kubernetes", connection)
+		if card.Word != "" {
+			assert.Equal(t, *card, row, "as the panel has it")
+		}
+	}
+}
+
 func TestAReadThatFailedIsMadeAgainAndLosesNoMark(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
@@ -226,6 +277,16 @@ func TestAReadThatFailedIsMadeAgainAndLosesNoMark(t *testing.T) {
 		assert.Equal(t, 1, reads(time.Hour), "nobody writes, and it is read again")
 		assert.Equal(t, "Production", says().Word)
 		assert.False(t, says().Unread)
+
+		// A file that somebody broke by hand can be read and says nothing. Nobody hears that it was mended.
+		for _, broken := range []any{"nonsense", map[string]any{"version": 1.0, "entries": map[string]any{"a": map[string]any{"environment": 7.0}}}} {
+			saved.set("identities.v1", broken)
+			kept.read("kubernetes")
+			assert.True(t, says().Unread)
+			saved.set("identities.v1", map[string]any{"version": 1.0, "entries": map[string]any{"a": map[string]any{"environment": "production"}}})
+			assert.Equal(t, 1, reads(time.Hour), "%v is read again", broken)
+			assert.False(t, says().Unread)
+		}
 
 		saved.fail("identities.v1", true)
 		kept.read("kubernetes")
@@ -267,6 +328,12 @@ func (s *savedData) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reads
+}
+
+func (s *savedData) set(key string, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.values[key] = value
 }
 
 func (s *savedData) fail(key string, failed bool) {

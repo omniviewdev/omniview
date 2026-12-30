@@ -32,6 +32,8 @@ type PIDTracker struct {
 	pids      map[string]devcontract.ProcessIdentity
 	removed   map[string]bool
 	stateRoot *appstate.ScopedRoot
+	// unsynced is told of records that are in place and whose folder could not be synced. It may be nil.
+	unsynced func(error)
 }
 
 func NewPIDTracker(root *appstate.ScopedRoot) *PIDTracker {
@@ -182,7 +184,7 @@ func (t *PIDTracker) write(data map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	return t.writeOwnershipFile(b)
+	return t.replace(pluginPIDFileName, b)
 }
 
 func (t *PIDTracker) CleanupStale(logger logging.Logger) {
@@ -242,14 +244,23 @@ func (t *PIDTracker) CleanupStale(logger logging.Logger) {
 		delete(data, id)
 	}
 	if b, err = json.Marshal(data); err == nil {
-		if err = t.writeOwnershipFile(b); err != nil {
+		if err = t.replace(pluginPIDFileName, b); err != nil {
 			telemetryutil.LogError(context.Background(), logger, logging.LevelWarn, "persist retained plugin ownership records", err)
 		}
 	}
 }
 
-func (t *PIDTracker) writeOwnershipFile(data []byte) error {
-	return t.stateRoot.ReplaceFile(pluginPIDFileName, data)
+// replace gives a file of the records new content. One that is in place and may not outlast a crash of the machine is written: no process outlasts that
+// crash either, and a lost id is made again (releaseID).
+func (t *PIDTracker) replace(name string, data []byte) error {
+	err := t.stateRoot.ReplaceFile(name, data)
+	if errors.Is(err, appstate.ErrDirectoryNotSynced) {
+		if t.unsynced != nil {
+			t.unsynced(err)
+		}
+		return nil
+	}
+	return err
 }
 
 // releaseIDFileName holds the id that a release build records its plugins' processes under. It has no workspace, and the id is for the records and for nothing else: it is in no environment.
@@ -269,7 +280,7 @@ func (t *PIDTracker) releaseID() (string, error) {
 		return "", err
 	}
 	id := uuid.NewString()
-	return id, t.stateRoot.ReplaceFile(releaseIDFileName, []byte(id))
+	return id, t.replace(releaseIDFileName, []byte(id))
 }
 
 // releaseOwned says that a record of this workspace id is a release build's own.

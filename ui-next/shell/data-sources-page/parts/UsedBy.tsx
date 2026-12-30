@@ -2,7 +2,6 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   Checkbox,
-  ConfirmDialog,
   Disclosure,
   Notice,
   SearchField,
@@ -19,6 +18,7 @@ import type { Routes, Snapshot } from '../reader';
 import type { Binding, Claim, Target } from '../types';
 import styles from './UsedBy.module.css';
 import { sharedWords } from '../words';
+import { Question } from '../../Question';
 
 // The connections that can read a source, which of them do, and where each of them reads each signal from. A binding tells the source's plugin of a connection's resources, so the host asks a person before it adds one; removing one takes reach
 // away at once, with the values saved with it, so the page asks. Nothing is shown as bound or chosen until the list says so.
@@ -436,7 +436,8 @@ export function UsedBy({
         })}
       </Stack>
       {removing === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of={removing.about}
           title="Remove this binding?"
           icon="unplug"
           tier="plain"

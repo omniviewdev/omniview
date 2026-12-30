@@ -1432,6 +1432,12 @@ export function createFollowupSections({ check, note, runAxe, helpers }) {
         5000,
       );
       const after = await tabsOf(page);
+      // The page's farewell travels on its own, and may come after the page was replaced.
+      await until(
+        () => host.log.detaches.length,
+        (count) => count >= detaches + 2,
+        8000,
+      );
       check(
         'reattach.bfcache-real',
         each.every((outcomes) => outcomes.length === 1 && outcomes[0] === 'ready') &&

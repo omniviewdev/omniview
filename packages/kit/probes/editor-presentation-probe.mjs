@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { buildEditorFixture } from './editor-fixture-build.mjs';
-import { ENGINES } from './probe-lib.mjs';
+import { launch } from './probe-lib.mjs';
 import { serve } from './serve.mjs';
 
 const fixture = 'packages/kit/probes/editor-presentation-fixture.html';
@@ -364,7 +364,7 @@ try {
   }
 
   for (const engine of (process.env.ENGINES ?? 'chromium,webkit').split(',').filter(Boolean)) {
-    const browser = await ENGINES[engine].launch();
+    const browser = await launch(engine);
     try {
       for (const variant of regression ? [] : ['', 'large&narrow']) {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

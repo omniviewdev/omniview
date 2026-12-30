@@ -1,9 +1,10 @@
-import { Button, ConfirmDialog, Text } from '@omniviewdev/kit';
+import { Button, Text } from '@omniviewdev/kit';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { SharedRegistry } from '../registryDirectory';
 import type { SharedSource } from './sharedRegistry';
 import styles from './SharedAccount.module.css';
+import { Question } from '../Question';
 
 const FAILED = 'Could not start the sign-in. Try again.';
 
@@ -98,7 +99,8 @@ export function SharedAccount({
         </Button>
       )}
       {waiting === null || signIn.open !== waiting.code ? null : (
-        <ConfirmDialog
+        <Question
+          of="account"
           title="Sign in to Omniview"
           icon="external-link"
           message="Check that the browser shows this code, then approve it with the GitHub account that was invited."

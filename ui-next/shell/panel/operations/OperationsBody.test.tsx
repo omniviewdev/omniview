@@ -1145,7 +1145,10 @@ describe('what a person can do', () => {
       cancel: async () => answer.promise,
     });
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
-    expect(await question()).toHaveTextContent('north / dock');
+    expect(await question()).toHaveTextContent(
+      // The connection once, on a line of its own.
+      /^((?!north).)*dock((?!north).)*north((?!north).)*$/,
+    );
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));

@@ -34,7 +34,7 @@ const (
 	ClearedFix = "The check does not fire on it now."
 	GoneFix    = "The object is gone."
 	deniedFix  = "The provider does not allow this action on it."
-	windowGone = "The window that asked was closed or reloaded, so the rest were not tried."
+	askerGone  = "It changed since the yes, and the window that asked was closed or reloaded, so it could not be asked again."
 	lostSight  = "The findings could not be checked any more, so the rest were not tried."
 	replaced   = "The connection or its plugin changed, so the rest were not tried."
 )
@@ -139,7 +139,7 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, beside
 		last := outcome.Record
 		outcome, err = h.askAndFix(asking, window, plugin, build, pass, beside, round > 0, round != maxPlanRounds-1)
 		outcome.Record = cmp.Or(outcome.Record, last)
-		if !errors.Is(err, errPlanMoved) || window.Err() != nil {
+		if !errors.Is(err, errPlanMoved) || askerIsGone(ctx, window) {
 			return outcome, err
 		}
 	}
@@ -367,6 +367,13 @@ func (h *Hub) askAndFix(
 		return outcome, err
 	}
 	defer approval.end()
+	approval.outliveWindow(requests)
+	// The call of the window tells of a stop too.
+	defer context.AfterFunc(window, func() {
+		if pressStopped(window) {
+			approval.batch.stop()
+		}
+	})()
 	// The person said yes: what is made again after it is the run's own time, and no question that waits.
 	parent.Observe(ActionSnapshot{Sequence: 1, Event: plannedEvent(sdkaction.EventReady), Terminal: false, ResultUnavailable: false})
 	// What is made again has its own time, with that of a dry run for each: a person who reads many objects may have
@@ -385,9 +392,12 @@ func (h *Hub) askAndFix(
 		writeCtx, err = approval.commit()
 	}
 	if err != nil {
-		if more && errors.Is(err, errPlanMoved) {
+		switch {
+		case errors.Is(err, errPlanMoved) && askerIsGone(asking, window) && !pressStopped(window):
+			nobodyToAsk(parent, children)
+		case more && errors.Is(err, errPlanMoved):
 			takenOver(parent, children)
-		} else {
+		default:
 			finishBatchRefusal(approval.ctx, parent, children, err)
 		}
 		return outcome, err
@@ -397,7 +407,12 @@ func (h *Hub) askAndFix(
 	approval.batch.stopGently(func() { stop(errPlanStopped) })
 	writeCtx, cancel := context.WithCancel(writeCtx)
 	defer cancel()
-	defer context.AfterFunc(asking, cancel)()
+	// The yes was to all of them: only a stop ends them, and not the end of the call that asked.
+	defer context.AfterFunc(window, func() {
+		if pressStopped(window) {
+			cancel()
+		}
+	})()
 	outcome.Message, outcome.Done = h.writeFixes(writeCtx, window, plugin, now, beside.Record, approval, parent, children)
 	return outcome, nil
 }
@@ -476,8 +491,7 @@ func (h *Hub) writeFixes(
 	// ended is why the run ends before the rest, empty while it goes on.
 	ended := ""
 	for i, child := range children {
-		// A window that is gone admits no further write: those are not tried, and are no runs that failed.
-		if i >= len(pass.targets) || ended != "" || approval.windowGone(ctx, window) || ctx.Err() != nil || h.consentLifetime.Err() != nil {
+		if i >= len(pass.targets) || ended != "" || pressStopped(window) || ctx.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -521,23 +535,36 @@ func (h *Hub) writeFixes(
 			ended = replaced
 		}
 	}
-	tally.own = tally.own || errors.Is(context.Cause(window), errPlanStopped)
+	tally.own = tally.own || pressStopped(window)
 	tally.leave(left)
 	tally.said = append(leftWords(left, name), said...)
-	if why := untried(&tally, ended, approval.windowGone(ctx, window), parent); why != "" {
+	if why := untried(&tally, ended, parent); why != "" {
 		tally.said = append(tally.said, why)
 	}
 	tally.reason = reasons.String()
-	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
+	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	title := parent.Current().Presentation.Title
 	return tally.presentation(title).Message, tally.finish(parent, title) == sdkaction.EventComplete
 }
 
-// windowGone says that the window that asked is gone: it was closed, or its call has ended, or what it is of is not
-// current any more, which may be known before its lifetime ends.
-func (a *batchApproval) windowGone(ctx, call context.Context) bool {
-	return a.principal.WindowLifetime().Err() != nil || call.Err() != nil ||
-		ctx.Err() == nil && errors.Is(invocation.Recheck(ctx), context.Canceled)
+// pressStopped says that the person stopped the run whose call is window. That call also ends when its window closes or reloads, which stops nothing.
+func pressStopped(window context.Context) bool {
+	return errors.Is(context.Cause(window), errPlanStopped)
+}
+
+// askerIsGone says that nobody can be asked again: the call that asked, which is window, is over, or its window is closed.
+func askerIsGone(ctx, window context.Context) bool {
+	asker, _ := invocation.PrincipalOf(ctx)
+	return window.Err() != nil || asker.WindowLifetime().Err() != nil
+}
+
+// nobodyToAsk ends a run whose yes was to another plan than the one that holds now, where the window that would be asked again is gone.
+func nobodyToAsk(parent Recording, children []Recording) {
+	for _, child := range children {
+		markBatchSkipped(child)
+	}
+	tally := batchTally{ofFixes: true, own: true, skipped: len(children), said: []string{askerGone}} //nolint:exhaustruct // The rest is zero.
+	tally.finish(parent, parent.Current().Presentation.Title)
 }
 
 // leave counts the findings that nothing was written for, by what became of them.
@@ -555,15 +582,11 @@ func (t *batchTally) leave(left []access.PlannedLeft) {
 }
 
 // untried is why the rest were not tried, empty where all were, or where the person knows, as they stopped the run.
-func untried(tally *batchTally, ended string, gone bool, parent Recording) string {
-	switch {
-	case tally.skipped == 0 || tally.own || stoppedByPerson(parent):
+func untried(tally *batchTally, ended string, parent Recording) string {
+	if tally.skipped == 0 || tally.own || stoppedByPerson(parent) {
 		return ""
-	case ended == "" && gone:
-		return windowGone
-	default:
-		return ended
 	}
+	return ended
 }
 
 // finishSettled ends the run of a finding that needed no write any more: nothing was sent for it.

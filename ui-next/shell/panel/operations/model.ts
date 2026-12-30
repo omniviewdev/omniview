@@ -333,6 +333,19 @@ export function reasonOf({ presentation: { message, details } }: ActivityRecordL
     : failureText(cleanText(said, MESSAGE)).text;
 }
 
+/** The connection that a run changes: the one of its source, which the window calls `target`, or the one that its plugin borrowed. */
+function reachedBy(
+  { source, lender }: ActivityRecordLike,
+  target: string | undefined,
+  resolve: SourceResolver,
+): Operation['on'] {
+  const { pluginID: plugin = '', connectionID: key = '' } = lender ?? source;
+  const name = lender === undefined ? target : resolve.connection(plugin, key);
+  return plugin === '' || key === ''
+    ? undefined
+    : { plugin, key, name: name ?? 'Connection not known' };
+}
+
 function rowOf(
   id: string,
   record: TaskRecord,
@@ -449,6 +462,7 @@ function rowOf(
     ...(plugin === undefined || connection === undefined || target === undefined
       ? {}
       : { connection: { kind: 'connection', plugin, connection } }),
+    on: reachedBy(record, target, resolve),
     startedAt: Date.parse(record.createdAt),
     ...(record.answeredAt === undefined ? {} : { answeredAt: Date.parse(record.answeredAt) }),
     endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),

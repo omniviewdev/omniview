@@ -17,6 +17,8 @@ export type ConfirmSubject = {
   readonly name: string;
   /** The connection it is: its tile stands before the name. */
   readonly identity?: IdentityRef | undefined;
+  /** A word that a person must not miss, beside the name: that the connection is production. It is read with the dialog. */
+  readonly mark?: ReactNode;
   /** What it is ("Connection"): the first words of a muted line under the name. */
   readonly kind?: string | undefined;
   /** More about it, after the kind in the same line: "Region 1 · production". */
@@ -48,6 +50,8 @@ type ConfirmBase = {
   readonly tone?: ButtonTone | undefined;
   /** Content below the message, for example the items named by a bulk action or the outcome of each item. */
   readonly details?: ReactNode;
+  /** Where it happens, after the details: the connection and what is said of it. It is read with the dialog. */
+  readonly place?: ReactNode;
   /** `pending` keeps the dialog open while the submitted action runs; `result` offers only dismissal. Omit for a confirmation that may be dismissed while busy. */
   readonly phase?: 'pending' | 'result' | undefined;
   /** The confirm command is busy and does nothing until the operation ends. Without a `pending` phase, Cancel and Close still ask to leave. */
@@ -95,6 +99,7 @@ export function ConfirmDialog({
   confirmLabel,
   tone = 'neutral',
   details,
+  place,
   phase,
   busy,
   error,
@@ -103,6 +108,8 @@ export function ConfirmDialog({
   ...rest
 }: ConfirmDialogProps) {
   const messageId = useId();
+  const subjectId = useId();
+  const placeId = useId();
   const [typed, setTyped] = useState('');
   const awaiting = phase === 'pending';
   const finished = phase === 'result';
@@ -125,13 +132,20 @@ export function ConfirmDialog({
           .filter((part) => part !== undefined && part !== '')
           .join(' · ');
 
+  // What is said of the connection is heard before what happens to it.
+  const described = [
+    subject?.mark === undefined ? undefined : subjectId,
+    place === undefined ? undefined : placeId,
+    message === undefined ? undefined : messageId,
+  ].filter((id) => id !== undefined);
+
   return (
     <Sheet
       {...dataAttributes(rest)}
       title={title}
       icon={icon}
       size="narrow"
-      describedBy={message === undefined ? undefined : messageId}
+      describedBy={described.length === 0 ? undefined : described.join(' ')}
       onClose={onCancel}
       closeDisabledReason={awaiting ? 'Working' : undefined}
       footer={
@@ -178,7 +192,13 @@ export function ConfirmDialog({
               <Avatar identity={subject.identity} size={28} />
             )}
             <div className={styles.who}>
-              <strong className={styles.name}>{subject.name}</strong>
+              {subject.mark === undefined ? (
+                <strong className={styles.name}>{subject.name}</strong>
+              ) : (
+                <span id={subjectId} className={styles.marked}>
+                  <strong className={styles.name}>{subject.name}</strong> {subject.mark}
+                </span>
+              )}
               {kindLine === '' ? null : <span className={styles.kind}>{kindLine}</span>}
             </div>
             {subject.status === undefined ? null : (
@@ -194,6 +214,7 @@ export function ConfirmDialog({
           </p>
         )}
         {details}
+        {place === undefined ? null : <div id={placeId}>{place}</div>}
         {phrase === undefined ? null : (
           <Field
             // A question's own text says what it does ('Type 30 to delete').

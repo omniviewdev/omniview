@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
@@ -110,8 +111,8 @@ func (d *document) wordOf(id WordID) Word {
 	return word
 }
 
-// unknownWord is what is shown for an environment whose word is not there.
-const unknownWord = "Not known here"
+// UnknownWord is what is shown for an environment whose word is not there, or cannot be read.
+const UnknownWord = access.NotKnownHere
 
 // keepWords gives each usual word that a card uses a row, so that the file holds every word that it names: a build that does not know the word refuses the file, or could not say what it is. No undo takes the row away. A
 // change that leaves a card with a word that is not there is refused, but for a card that has it, or had it before the change that is undone.

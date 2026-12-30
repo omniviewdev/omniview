@@ -97,9 +97,9 @@ func TestAMutationOutlivesTheCallThatAskedForIt(t *testing.T) {
 	}
 }
 
-// Closing the window lets the delete that was sent finish, through the plugin's own call, and sends no further one.
-func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
-	// Eight go at once; the two after them had not been read when the window closed, and are not sent.
+// Closing the window ends nothing of a delete that was said yes to: what is sent finishes, and the rest is read again and sent.
+func TestADeleteOfSeveralOutlivesItsWindow(t *testing.T) {
+	// Eight go at once; the two after them had not been read when the window closed.
 	for _, ids := range [][]string{{"one"}, {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}} {
 		t.Run(strconv.Itoa(len(ids)), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -149,14 +149,9 @@ func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
 				<-done
 
 				require.NoError(t, err)
-				atOnce := min(len(ids), 8)
-				require.ElementsMatch(t, ids[:atOnce], sent)
+				require.ElementsMatch(t, ids, sent)
 				for i, outcome := range result.Delete.Outcomes {
-					want := "accepted"
-					if i >= atOnce {
-						want = "skipped"
-					}
-					require.Equal(t, want, outcome.Status, ids[i])
+					require.Equal(t, "accepted", outcome.Status, ids[i])
 				}
 			})
 		})
