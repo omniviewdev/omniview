@@ -30,7 +30,7 @@
 
   .content {
     grid-column: 4;
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     /* Flex stretches the page to the space left after WebKit adds the vertical scrollbar. */
     display: flex;
     flex-direction: column;

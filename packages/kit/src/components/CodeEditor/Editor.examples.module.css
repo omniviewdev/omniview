@@ -3,7 +3,7 @@
     height: 320px;
     min-width: 0;
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     overflow: hidden;
   }
 

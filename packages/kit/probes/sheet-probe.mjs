@@ -303,7 +303,7 @@ async function steps(page, engine, where, size) {
         shadow: [frameStyle.boxShadow, resolve('box-shadow', 'var(--ov-shadow-popup)')],
         radius: [
           frameStyle.borderTopLeftRadius,
-          resolve('border-radius', 'var(--ov-radius-popup)'),
+          resolve('border-radius', 'var(--ov-radius-floating)'),
         ],
         edgeWidth: frameStyle.borderTopWidth,
         veil: {

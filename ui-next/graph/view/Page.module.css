@@ -43,7 +43,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 0;
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     color: var(--ov-fg);
   }
 

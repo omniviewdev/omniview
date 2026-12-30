@@ -6,20 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  liveSurface,
   useAppearanceCapabilities,
   useThemePreview,
   WindowAppearance,
   type AppearanceSource,
 } from './appearance';
-import {
-  useLivePreview,
-  type LivePreview,
-  type PreviewChannel,
-  type PreviewMessage,
-} from './livePreview';
 import { useRegistryThemePreview } from './registryThemePreview';
-import { mount, settle, teardown } from './shell/settings/testing';
 import type { ThemeCatalogRead, ThemeCatalogSource } from './themeCatalog';
 
 const root = document.documentElement;
@@ -32,12 +24,7 @@ function snapshot(
   return {
     revision,
     preferences: {
-      windowMaterial: 'glass',
-      glassStyle: 'clear',
-      chromeOpacity: 62,
-      contentOpacity: 94,
-      menuOpacity: 90,
-      sheetOpacity: 96,
+      glass: true,
       theme: 'light',
       themeMode: 'fixed',
       themeDark: 'void',
@@ -49,14 +36,7 @@ function snapshot(
       tabLabels: 'full',
       ...preferences,
     },
-    material: {
-      effective: 'in-page',
-      glass: false,
-      translucent: true,
-      forcedOpaque: false,
-      reason: 'unsupported',
-      ...material,
-    },
+    material: { glass: true, available: true, forcedOpaque: false, reason: '', ...material },
   };
 }
 
@@ -120,473 +100,11 @@ function Consumer() {
 afterEach(() => {
   cleanup();
   // Two readers in one document each restore what the other had painted.
-  for (const name of root.getAttributeNames().filter((name) => name.startsWith('data-ov-'))) {
+  for (const name of root.getAttributeNames().filter((name) => name.startsWith('data-'))) {
     root.removeAttribute(name);
   }
 
   vi.restoreAllMocks();
-});
-
-/** The animation frames, held: a test runs them when it means a frame to pass. */
-function frames() {
-  const queue = new Map<number, FrameRequestCallback>();
-  let next = 0;
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-    next += 1;
-    queue.set(next, callback);
-    return next;
-  });
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => queue.delete(id));
-  return {
-    pending: () => queue.size,
-    run: () => {
-      const due = [...queue.values()];
-      queue.clear();
-      act(() => {
-        for (const callback of due) {
-          callback(0);
-        }
-      });
-    },
-  };
-}
-
-function SinkProbe({ into }: { readonly into: { current: LivePreview | undefined } }) {
-  into.current = useLivePreview();
-  return null;
-}
-
-describe('live preview of a surface percentage', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  async function mountWithSink() {
-    const fx = client();
-    fx.read.mockResolvedValue(snapshot(1));
-    const clock = frames();
-    const sink: { current: LivePreview | undefined } = { current: undefined };
-    const mounted = render(
-      <WindowAppearance source={fx.source}>
-        <SinkProbe into={sink} />
-      </WindowAppearance>,
-    );
-    await waitFor(() => {
-      expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-    });
-    clock.run();
-    return { fx, clock, live: sink.current!, mounted };
-  }
-
-  it('paints the latest value once a frame through the attribute a saved value uses, and writes nothing in between', async () => {
-    const { clock, live } = await mountWithSink();
-    for (const value of [10, 20, 30.4]) {
-      live.preview('appearance.chromeOpacity', value);
-    }
-
-    expect(clock.pending()).toBe(1);
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
-    expect(root).toHaveAttribute('data-ov-content-opacity', '94');
-  });
-
-  it('declares which settings preview: the four percentages, nothing else', async () => {
-    const { clock, live } = await mountWithSink();
-    for (const setting of [
-      'appearance.chromeOpacity',
-      'appearance.contentOpacity',
-      'appearance.menuOpacity',
-      'appearance.sheetOpacity',
-    ]) {
-      expect(live.supports(setting)).toBe(true);
-    }
-
-    expect(live.supports('appearance.theme')).toBe(false);
-    live.preview('appearance.theme', 5);
-    expect(clock.pending()).toBe(0);
-  });
-
-  it('keeps the preview over a snapshot that arrives during the drag, even at the saved value, until the gesture ends', async () => {
-    const { fx, clock, live } = await mountWithSink();
-    live.preview('appearance.chromeOpacity', 62);
-    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 40, menuOpacity: 50 }));
-    await act(async () => {
-      fx.change(2);
-    });
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '50');
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-    live.end('appearance.chromeOpacity');
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '40');
-  });
-
-  it('shows the saved value again at once when the save failed, and holds the value until the host is read when it took', async () => {
-    const { fx, clock, live } = await mountWithSink();
-    live.preview('appearance.chromeOpacity', 30);
-    clock.run();
-    live.release(live.commit('appearance.chromeOpacity')!, 'failed');
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-    live.preview('appearance.chromeOpacity', 30);
-    clock.run();
-    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 31 }));
-    await act(async () => {
-      live.release(live.commit('appearance.chromeOpacity')!, 'saved');
-    });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '31');
-  });
-
-  it('keeps a value of unknown fate until the next read with news', async () => {
-    const { fx, clock, live } = await mountWithSink();
-    live.preview('appearance.chromeOpacity', 30);
-    live.release(live.commit('appearance.chromeOpacity')!, 'unknown');
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
-    fx.read.mockResolvedValue(snapshot(2));
-    await act(async () => {
-      fx.change(2);
-    });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-  });
-
-  it.each(['saved', 'failed'] as const)(
-    'ignores an earlier gesture that settles "%s" while a later one is under the thumb',
-    async (outcome) => {
-      const { clock, live } = await mountWithSink();
-      live.preview('appearance.chromeOpacity', 30);
-      const first = live.commit('appearance.chromeOpacity')!;
-      live.preview('appearance.chromeOpacity', 45);
-      await act(async () => {
-        live.release(first, outcome);
-      });
-      clock.run();
-      expect(root).toHaveAttribute('data-ov-chrome-opacity', '45');
-    },
-  );
-
-  it('renders nothing for a preview', async () => {
-    const fx = client();
-    fx.read.mockResolvedValue(snapshot(1));
-    const clock = frames();
-    const commits = vi.fn();
-    const sink: { current: LivePreview | undefined } = { current: undefined };
-    render(
-      <WindowAppearance source={fx.source}>
-        <Profiler id="shell" onRender={commits}>
-          <SinkProbe into={sink} />
-          <Consumer />
-        </Profiler>
-      </WindowAppearance>,
-    );
-    await screen.findByText('light:no-glass:normal');
-    const before = commits.mock.calls.length;
-    sink.current!.preview('appearance.chromeOpacity', 10);
-    clock.run();
-    sink.current!.end('appearance.chromeOpacity');
-    clock.run();
-    expect(commits).toHaveBeenCalledTimes(before);
-  });
-
-  it('does not preview a row of the table that has no `live`', () => {
-    const rows = [
-      {
-        setting: 'appearance.menuOpacity',
-        preference: 'menuOpacity',
-        attribute: 'data-ov-menu-opacity',
-      },
-    ] as const;
-    expect(liveSurface('appearance.menuOpacity', rows)).toBeUndefined();
-    expect(liveSurface('appearance.menuOpacity')).toBeDefined();
-  });
-
-  it('leaves no frame outstanding when the window goes with a preview pending', async () => {
-    const { clock, live, mounted } = await mountWithSink();
-    live.preview('appearance.chromeOpacity', 30);
-    expect(clock.pending()).toBe(1);
-    mounted.unmount();
-    expect(clock.pending()).toBe(0);
-  });
-});
-
-/** The app's windows as one channel: every listener, the sender's own included, hears every message. */
-function channel() {
-  const listeners = new Set<(message: unknown) => void>();
-  const sent: PreviewMessage[] = [];
-  const previews: PreviewChannel = {
-    send: (message) => {
-      sent.push(message);
-      for (const listener of [...listeners]) {
-        listener(message);
-      }
-    },
-    listen: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-  return { previews, sent };
-}
-
-describe('a preview in another window of the app', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  /** `receiver` has read its appearance and paints; `sender` never gets an answer, so it paints nothing: what the root shows is the receiver's. */
-  async function twoWindows() {
-    const clock = frames();
-    const bus = channel();
-    const receiver = client();
-    receiver.read.mockResolvedValue(snapshot(1));
-    render(
-      <WindowAppearance source={{ ...receiver.source, previews: bus.previews }}>
-        {null}
-      </WindowAppearance>,
-    );
-    await waitFor(() => {
-      expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-    });
-    const sender = client();
-    sender.read.mockReturnValue(new Promise(() => undefined));
-    const sink: { current: LivePreview | undefined } = { current: undefined };
-    const mounted = render(
-      <WindowAppearance source={{ ...sender.source, previews: bus.previews }}>
-        <SinkProbe into={sink} />
-      </WindowAppearance>,
-    );
-    const step = () => {
-      // The sender's frame sends; the receiver's frame paints.
-      clock.run();
-      clock.run();
-    };
-
-    return { bus, receiver, clock, step, live: sink.current!, mounted };
-  }
-
-  it('sends the latest value once a frame and paints it once a frame there', async () => {
-    const { bus, clock, live } = await twoWindows();
-    for (const value of [10, 20, 30]) {
-      live.preview('appearance.contentOpacity', value);
-    }
-
-    expect(bus.sent).toEqual([]);
-    clock.run();
-    expect(bus.sent).toHaveLength(1);
-    expect(root).toHaveAttribute('data-ov-content-opacity', '94');
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-content-opacity', '30');
-  });
-
-  it('gives the saved value back when the gesture ends there', async () => {
-    const { step, live } = await twoWindows();
-    live.preview('appearance.menuOpacity', 30);
-    step();
-    live.end('appearance.menuOpacity');
-    step();
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '90');
-  });
-
-  it('follows the save there: held until this window has read it, dropped at once when it failed', async () => {
-    const { receiver, step, live } = await twoWindows();
-    live.preview('appearance.menuOpacity', 30);
-    step();
-    live.release(live.commit('appearance.menuOpacity')!, 'failed');
-    step();
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '90');
-    live.preview('appearance.menuOpacity', 30);
-    step();
-    const token = live.commit('appearance.menuOpacity')!;
-    step();
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '30');
-    receiver.read.mockResolvedValue(snapshot(2, { menuOpacity: 31 }));
-    await act(async () => {
-      live.release(token, 'saved');
-    });
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '31');
-  });
-
-  it.each(['is closed', 'reloads or closes its page'])(
-    'drops the hold when the sending window %s mid-drag',
-    async (how) => {
-      const { step, live, mounted } = await twoWindows();
-      live.preview('appearance.sheetOpacity', 30);
-      step();
-      if (how === 'is closed') {
-        mounted.unmount();
-      } else {
-        act(() => {
-          window.dispatchEvent(new Event('pagehide'));
-        });
-      }
-
-      step();
-      expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
-    },
-  );
-
-  it('drops the hold of a sender that died silently when this window gets the focus', async () => {
-    const { bus, clock } = await twoWindows();
-    act(() => {
-      bus.previews.send({
-        from: 'gone',
-        seq: 1,
-        setting: 'appearance.sheetOpacity',
-        hold: { value: 30, state: 'open' },
-      });
-    });
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-sheet-opacity', '30');
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-    });
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
-  });
-
-  it('ignores a message that arrives after a later one of the same window, and one that is not a preview', async () => {
-    const { bus, clock } = await twoWindows();
-    act(() => {
-      bus.previews.send({ from: 'other', seq: 2, setting: 'appearance.sheetOpacity', hold: null });
-      bus.previews.send({
-        from: 'other',
-        seq: 1,
-        setting: 'appearance.sheetOpacity',
-        hold: { value: 30, state: 'open' },
-      });
-      bus.previews.send({ setting: 'appearance.sheetOpacity' } as unknown as PreviewMessage);
-    });
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
-  });
-});
-
-describe('a drag in Settings over the real reader', () => {
-  afterEach(() => {
-    teardown();
-    vi.unstubAllGlobals();
-  });
-
-  const pointer = { button: 0, isPrimary: true, pointerId: 4 };
-  const input = () =>
-    screen.getByRole<HTMLInputElement>('slider', { name: 'Window frame opacity' });
-  const move = (value: number) => fireEvent.input(input(), { target: { value: String(value) } });
-  const painted = () => root.getAttribute('data-ov-chrome-opacity');
-
-  async function open() {
-    const fx = client();
-    fx.read.mockResolvedValue(snapshot(1));
-    const clock = frames();
-    const m = await mount({
-      values: { 'appearance.windowMaterial': 'translucent' },
-      wrapper: ({ children }) => <WindowAppearance source={fx.source}>{children}</WindowAppearance>,
-    });
-    await waitFor(() => {
-      expect(painted()).toBe('62');
-    });
-    /** Another window saves: both the settings host and the appearance reader hear of it. */
-    const elsewhere = async (value: number) => {
-      fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: value }));
-      act(() => {
-        m.host.change('appearance.chromeOpacity', value);
-      });
-      await act(async () => {
-        fx.change(2);
-      });
-      await settle(m.clock);
-    };
-
-    return { fx, clock, m, elsewhere };
-  }
-
-  it.each(['returns to the start and releases', 'presses Escape'])(
-    'shows the value saved elsewhere mid-drag when the person %s',
-    async (how) => {
-      const { clock, m, elsewhere } = await open();
-      fireEvent.pointerDown(input(), pointer);
-      move(30);
-      await elsewhere(40);
-      clock.run();
-      expect(painted()).toBe('30');
-      if (how === 'presses Escape') {
-        fireEvent.keyDown(input(), { key: 'Escape' });
-      } else {
-        move(62);
-      }
-
-      fireEvent.pointerUp(input(), pointer);
-      clock.run();
-      expect(painted()).toBe('40');
-      expect(input().valueAsNumber).toBe(40);
-      expect(m.host.calls.commit).toEqual([]);
-    },
-  );
-
-  it.each([true, false])(
-    'keeps the second drag under the thumb when the first save settles (took: %s)',
-    async (took) => {
-      const { fx, clock, m } = await open();
-      const first = Promise.withResolvers<void>();
-      const answer = m.host.client.commit.bind(m.host.client);
-      vi.spyOn(m.host.client, 'commit').mockImplementationOnce(async (...args) => {
-        await first.promise;
-        return answer(...args);
-      });
-      fireEvent.pointerDown(input(), pointer);
-      move(30);
-      fireEvent.pointerUp(input(), pointer);
-      fireEvent.pointerDown(input(), pointer);
-      move(45);
-      clock.run();
-      fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: took ? 30 : 62 }));
-      await act(async () => {
-        if (took) {
-          first.resolve();
-        } else {
-          first.reject(new Error('disk unavailable'));
-        }
-      });
-      await settle(m.clock);
-      clock.run();
-      expect(painted()).toBe('45');
-      fireEvent.keyDown(input(), { key: 'Escape' });
-    },
-  );
-
-  it('gives the saved value back when the row goes mid-drag', async () => {
-    const { clock, m } = await open();
-    fireEvent.pointerDown(input(), pointer);
-    move(30);
-    clock.run();
-    expect(painted()).toBe('30');
-    fireEvent.click(screen.getByRole('treeitem', { name: 'General' }));
-    await settle(m.clock);
-    expect(screen.queryByRole('slider', { name: 'Window frame opacity' })).not.toBeInTheDocument();
-    clock.run();
-    expect(painted()).toBe('62');
-  });
-
-  it('holds the released value when the session is disposed before the save answers', async () => {
-    const { fx, clock, m } = await open();
-    vi.spyOn(m.host.client, 'commit').mockReturnValue(new Promise(() => undefined));
-    fireEvent.pointerDown(input(), pointer);
-    move(30);
-    fireEvent.pointerUp(input(), pointer);
-    await act(async () => {
-      m.session.dispose();
-    });
-    await settle(m.clock);
-    clock.run();
-    expect(painted()).toBe('30');
-    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 30 }));
-    await act(async () => {
-      fx.change(2);
-    });
-    expect(painted()).toBe('30');
-  });
 });
 
 describe('committed window appearance', () => {
@@ -683,7 +201,7 @@ describe('committed window appearance', () => {
           <Consumer />
         </WindowAppearance>,
       );
-      await screen.findByText(`${id}:no-glass:normal`);
+      await screen.findByText(`${id}:glass:normal`);
       expect(root).toHaveAttribute('data-ov-theme', id);
       expect(document.adoptedStyleSheets).toHaveLength(1);
       expect(document.adoptedStyleSheets[0]).toMatchObject({
@@ -700,7 +218,7 @@ describe('committed window appearance', () => {
         );
       });
       expect(dropCache).not.toHaveBeenCalled();
-      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(root).toHaveAttribute('data-ov-glass');
       const revision = root.getAttribute('data-ov-theme-revision');
       const ownedSheet = document.adoptedStyleSheets[0];
       read.mockResolvedValueOnce(reply('added', [owner, other]));
@@ -739,7 +257,7 @@ describe('committed window appearance', () => {
       expect(confirm).not.toHaveBeenCalledWith(id, 'unreadable', fixed, true);
       expect(dropCache).not.toHaveBeenCalled();
       expect(root).toHaveAttribute('data-ov-theme-revision', revision);
-      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(root).toHaveAttribute('data-ov-glass');
       expect(document.adoptedStyleSheets).toEqual([ownedSheet]);
 
       read.mockResolvedValueOnce(reply('unrelated', [unreadable, other]));
@@ -769,8 +287,8 @@ describe('committed window appearance', () => {
       });
       expect(root).toHaveAttribute('data-ov-theme', id);
       expect(root.getAttribute('data-ov-theme-revision')).not.toBe(revision);
-      expect(root).toHaveAttribute('data-ov-material', 'opaque');
-      expect(screen.getByText(`${id}:no-glass:forced`)).toBeInTheDocument();
+      expect(root).not.toHaveAttribute('data-ov-glass');
+      expect(screen.getByText(`${id}:glass:forced`)).toBeInTheDocument();
       expect(document.adoptedStyleSheets).toHaveLength(1);
       const editedSheet = document.adoptedStyleSheets[0];
       expect(editedSheet).not.toBe(ownedSheet);
@@ -794,7 +312,7 @@ describe('committed window appearance', () => {
         refresh?.();
       });
       expect(root).toHaveAttribute('data-ov-theme', 'void');
-      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(root).toHaveAttribute('data-ov-glass');
       expect(dropCache).toHaveBeenCalledWith('void', 'removed', fixed);
       await act(async () => {
         confirmation.resolve();
@@ -812,10 +330,11 @@ describe('committed window appearance', () => {
     }
   });
 
-  it('paints the per-window fallback, uses the persisted theme axes, and changes pure tint without a React commit', async () => {
+  it('paints the persisted theme axes, and turns the glass off and on without a React commit', async () => {
     const fx = client();
     const commits = vi.fn();
-    fx.read.mockResolvedValue(snapshot(1));
+    const shown = { glass: true, available: true };
+    fx.read.mockResolvedValue(snapshot(1, {}, shown));
     render(
       <WindowAppearance source={fx.source}>
         <Profiler id="shell" onRender={commits}>
@@ -823,30 +342,42 @@ describe('committed window appearance', () => {
         </Profiler>
       </WindowAppearance>,
     );
-    await screen.findByText('light:no-glass:normal');
+    await screen.findByText('light:glass:normal');
     expect(root).toHaveAttribute('data-ov-theme', 'light');
     expect(root).toHaveAttribute('data-ov-density', 'compact');
     expect(root).toHaveAttribute('data-ov-text-size', '110');
-    expect(root).toHaveAttribute('data-ov-material', 'in-page');
+    expect(root).toHaveAttribute('data-ov-glass');
     const before = commits.mock.calls.length;
-    const style = root.getAttribute('style');
-    fx.read.mockResolvedValue(
-      snapshot(2, { chromeOpacity: 0, contentOpacity: 100, menuOpacity: 1, sheetOpacity: 99 }),
-    );
+    fx.read.mockResolvedValue(snapshot(2, { glass: false }, shown));
     await act(async () => {
       fx.change(2);
     });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '0');
-    expect(root).toHaveAttribute('data-ov-content-opacity', '100');
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '1');
-    expect(root).toHaveAttribute('data-ov-sheet-opacity', '99');
-    expect(root.getAttribute('style')).toBe(style);
+    expect(root).not.toHaveAttribute('data-ov-glass');
     expect(commits).toHaveBeenCalledTimes(before);
     await act(async () => {
       fx.change(1);
       fx.change(2);
     });
     expect(fx.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks every window that is behind another app, and only then', async () => {
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const fx = client();
+    fx.read.mockReturnValue(new Promise(() => undefined));
+    const mounted = render(<WindowAppearance source={fx.source}>{null}</WindowAppearance>);
+    expect(root).toHaveAttribute('data-window-inactive');
+    focused.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(root).not.toHaveAttribute('data-window-inactive');
+    // The focus went into a frame of this window: the window still has it.
+    fireEvent.blur(window);
+    expect(root).not.toHaveAttribute('data-window-inactive');
+    focused.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(root).toHaveAttribute('data-window-inactive');
+    mounted.unmount();
+    expect(root).not.toHaveAttribute('data-window-inactive');
   });
 
   it('projects committed motion overrides without re-rendering consumers, and restores system mode', async () => {
@@ -860,7 +391,7 @@ describe('committed window appearance', () => {
         </Profiler>
       </WindowAppearance>,
     );
-    await screen.findByText('light:no-glass:normal');
+    await screen.findByText('light:glass:normal');
     expect(root).toHaveAttribute('data-ov-motion', 'reduced');
     const before = commits.mock.calls.length;
     for (const [revision, motion] of [
@@ -891,46 +422,47 @@ describe('committed window appearance', () => {
     await waitFor(() => {
       expect(fx.read).toHaveBeenCalledTimes(1);
     });
-    expect(root).not.toHaveAttribute('data-ov-material');
-    fx.read.mockResolvedValueOnce(snapshot(6, { chromeOpacity: 42 }));
+    expect(root).not.toHaveAttribute('data-ov-motion');
+    fx.read.mockResolvedValueOnce(snapshot(6, { motion: 'reduced' }));
     await act(async () => {
       fx.change(6);
     });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '42');
+    expect(root).toHaveAttribute('data-ov-motion', 'reduced');
     await act(async () => {
       delayed.resolve(snapshot(5));
     });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '42');
+    expect(root).toHaveAttribute('data-ov-motion', 'reduced');
     fx.read.mockRejectedValueOnce(new Error('unavailable'));
     await act(async () => {
       fx.change(7);
     });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '42');
-    fx.read.mockResolvedValueOnce(snapshot(1, { chromeOpacity: 13 }));
+    expect(root).toHaveAttribute('data-ov-motion', 'reduced');
+    fx.read.mockResolvedValueOnce(snapshot(1, { motion: 'normal' }));
     await act(async () => {
       fx.reconnect();
     });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '13');
+    expect(root).toHaveAttribute('data-ov-motion', 'normal');
     mounted.unmount();
     await act(async () => {
       fx.change(2);
       fx.reconnect();
     });
     expect(fx.read).toHaveBeenCalledTimes(4);
-    expect(root).not.toHaveAttribute('data-ov-material');
+    expect(root).not.toHaveAttribute('data-ov-motion');
   });
 
   it('keeps a not-ready window solid and recovers a missed native transition when shown again', async () => {
     const fx = client();
-    fx.read.mockResolvedValueOnce(snapshot(1, {}, { effective: 'opaque', reason: 'not-ready' }));
+    fx.read.mockResolvedValueOnce(snapshot(1, {}, { available: true, reason: 'not-ready' }));
     render(
       <WindowAppearance source={fx.source}>
         <Consumer />
       </WindowAppearance>,
     );
-    await waitFor(() => expect(root).toHaveAttribute('data-ov-material', 'opaque'));
+    await screen.findByText('light:glass:normal');
+    expect(root).not.toHaveAttribute('data-ov-glass');
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    fx.read.mockResolvedValueOnce(snapshot(2, {}, { effective: 'glass', glass: true, reason: '' }));
+    fx.read.mockResolvedValueOnce(snapshot(2, {}, { glass: true, available: true, reason: '' }));
     await act(async () => {
       fx.change(2);
     });
@@ -941,7 +473,7 @@ describe('committed window appearance', () => {
       window.dispatchEvent(new Event('focus'));
     });
     expect(fx.read).toHaveBeenCalledTimes(2);
-    expect(root).toHaveAttribute('data-ov-material', 'glass');
+    expect(root).toHaveAttribute('data-ov-glass');
     expect(screen.getByText('light:glass:normal')).toBeInTheDocument();
   });
 
@@ -968,14 +500,14 @@ describe('committed window appearance', () => {
         <Consumer />
       </WindowAppearance>,
     );
-    await screen.findByText('solarized-light:no-glass:normal');
+    await screen.findByText('solarized-light:glass:normal');
 
     media('(prefers-color-scheme: dark)', true);
-    expect(screen.getByText('dark:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText('dark:glass:normal')).toBeInTheDocument();
 
     media('(prefers-contrast: more)', true);
-    expect(screen.getByText('dark:no-glass:forced')).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'opaque');
+    expect(screen.getByText('dark:glass:forced')).toBeInTheDocument();
+    expect(root).not.toHaveAttribute('data-ov-glass');
     expect(confirm).toHaveBeenLastCalledWith(
       'dark',
       'themes',
@@ -984,9 +516,9 @@ describe('committed window appearance', () => {
     );
 
     media('(prefers-color-scheme: dark)', false);
-    expect(screen.getByText('solarized-light:no-glass:forced')).toBeInTheDocument();
+    expect(screen.getByText('solarized-light:glass:forced')).toBeInTheDocument();
     media('(prefers-contrast: more)', false);
-    expect(root).toHaveAttribute('data-ov-material', 'in-page');
+    expect(root).toHaveAttribute('data-ov-glass');
     expect(fx.read).toHaveBeenCalledTimes(1);
 
     const selections = confirm.mock.calls.length;
@@ -994,10 +526,10 @@ describe('committed window appearance', () => {
     await act(async () => {
       fx.change(2);
     });
-    expect(screen.getByText('solarized-light:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText('solarized-light:glass:normal')).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(selections);
     media('(prefers-color-scheme: dark)', true);
-    expect(screen.getByText('carbon:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText('carbon:glass:normal')).toBeInTheDocument();
 
     fx.read.mockResolvedValueOnce(
       snapshot(3, { ...preferences, themeMode: 'fixed', themeDark: 'carbon' }),
@@ -1005,9 +537,9 @@ describe('committed window appearance', () => {
     await act(async () => {
       fx.change(3);
     });
-    expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText('obsidian:glass:normal')).toBeInTheDocument();
     media('(prefers-color-scheme: dark)', false);
-    expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText('obsidian:glass:normal')).toBeInTheDocument();
   });
 
   it.each([
@@ -1080,18 +612,18 @@ describe('committed window appearance', () => {
         </WindowAppearance>,
       );
       media('(prefers-color-scheme: dark)', dark);
-      await screen.findByText(`${active}:no-glass:normal`);
+      await screen.findByText(`${active}:glass:normal`);
       await waitFor(() => {
         expect(dropCache).toHaveBeenCalledTimes(1);
       });
 
       await user.click(screen.getByRole('button', { name: 'Preview' }));
-      expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
-      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(screen.getByText(`${id}:glass:normal`)).toBeInTheDocument();
+      expect(root).toHaveAttribute('data-ov-glass');
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(dropCache).toHaveBeenCalledTimes(1);
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+      expect(screen.getByText(`${active}:glass:normal`)).toBeInTheDocument();
       expect(save).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole('button', { name: 'Preview' }));
@@ -1101,16 +633,16 @@ describe('committed window appearance', () => {
       await act(async () => {
         commit.resolve(true);
       });
-      expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
+      expect(screen.getByText(`${id}:glass:normal`)).toBeInTheDocument();
       await act(async () => {
         authoritative.resolve(snapshot(2, { ...preferences, [slot]: id }));
       });
-      expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+      expect(screen.getByText(`${active}:glass:normal`)).toBeInTheDocument();
       expect(confirm).toHaveBeenCalledTimes(1);
 
       media('(prefers-color-scheme: dark)', !dark);
-      expect(screen.getByText(`${id}:no-glass:forced`)).toBeInTheDocument();
-      expect(root).toHaveAttribute('data-ov-material', 'opaque');
+      expect(screen.getByText(`${id}:glass:forced`)).toBeInTheDocument();
+      expect(root).not.toHaveAttribute('data-ov-glass');
       expect(confirm).toHaveBeenLastCalledWith(
         id,
         'themes',
@@ -1118,7 +650,7 @@ describe('committed window appearance', () => {
         false,
       );
       media('(prefers-color-scheme: dark)', dark);
-      expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+      expect(screen.getByText(`${active}:glass:normal`)).toBeInTheDocument();
     },
   );
 
@@ -1263,38 +795,37 @@ describe('committed window appearance', () => {
     }
   });
 
-  it('draws solid surfaces while the person reduces transparency, keeps their material and opacities, and gives them back when it is turned off', async () => {
+  it('draws a solid window while the person reduces transparency, and gives the glass back when that is turned off', async () => {
     const fx = client();
-    fx.read.mockResolvedValueOnce(snapshot(1, {}, { effective: 'glass', glass: true }));
+    fx.read.mockResolvedValueOnce(snapshot(1, {}, { glass: true, available: true }));
     render(
       <WindowAppearance source={fx.source}>
         <Consumer />
       </WindowAppearance>,
     );
     await screen.findByText('light:glass:normal');
-    expect(root).toHaveAttribute('data-ov-material', 'glass');
+    expect(root).toHaveAttribute('data-ov-glass');
 
     fx.read.mockResolvedValueOnce(
-      snapshot(2, { reduceTransparency: true }, { effective: 'glass', glass: true }),
+      snapshot(2, { reduceTransparency: true }, { glass: true, available: true }),
     );
     await act(async () => {
       fx.change(2);
     });
     expect(screen.getByText('light:glass:forced')).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'opaque');
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    expect(root).not.toHaveAttribute('data-ov-glass');
 
     fx.read.mockResolvedValueOnce(
-      snapshot(3, { reduceTransparency: false }, { effective: 'glass', glass: true }),
+      snapshot(3, { reduceTransparency: false }, { glass: true, available: true }),
     );
     await act(async () => {
       fx.change(3);
     });
     expect(screen.getByText('light:glass:normal')).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'glass');
+    expect(root).toHaveAttribute('data-ov-glass');
   });
 
-  it('reacts to local accessibility and high-contrast themes without mutating the saved surface values', async () => {
+  it('reacts to local accessibility and high-contrast themes without mutating the saved choice', async () => {
     const fx = client();
     const events = new EventTarget();
     let solid = false;
@@ -1305,32 +836,33 @@ describe('committed window appearance', () => {
       removeEventListener: events.removeEventListener.bind(events),
     });
     vi.spyOn(window, 'matchMedia').mockReturnValue(media);
-    fx.read.mockResolvedValueOnce(snapshot(1));
+    fx.read.mockResolvedValueOnce(snapshot(1, {}, { glass: true, available: true }));
     render(
       <WindowAppearance source={fx.source}>
         <Consumer />
       </WindowAppearance>,
     );
-    await screen.findByText('light:no-glass:normal');
+    await screen.findByText('light:glass:normal');
     solid = true;
     act(() => {
       events.dispatchEvent(new Event('change'));
     });
-    expect(screen.getByText('light:no-glass:forced')).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'opaque');
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    expect(screen.getByText('light:glass:forced')).toBeInTheDocument();
+    expect(root).not.toHaveAttribute('data-ov-glass');
     solid = false;
     act(() => {
       events.dispatchEvent(new Event('change'));
     });
-    expect(root).toHaveAttribute('data-ov-material', 'in-page');
+    expect(root).toHaveAttribute('data-ov-glass');
     expect(fx.read).toHaveBeenCalledTimes(1);
-    fx.read.mockResolvedValueOnce(snapshot(2, { theme: 'high-contrast-dark' }));
+    fx.read.mockResolvedValueOnce(
+      snapshot(2, { theme: 'high-contrast-dark' }, { glass: true, available: true }),
+    );
     await act(async () => {
       fx.change(2);
     });
-    expect(screen.getByText('high-contrast-dark:no-glass:forced')).toBeInTheDocument();
-    expect(root).toHaveAttribute('data-ov-material', 'opaque');
+    expect(screen.getByText('high-contrast-dark:glass:forced')).toBeInTheDocument();
+    expect(root).not.toHaveAttribute('data-ov-glass');
   });
 });
 
@@ -1474,7 +1006,7 @@ describe('the zoom items of the native menu', () => {
         <Consumer />
       </WindowAppearance>,
     );
-    await screen.findByText('light:no-glass:normal');
+    await screen.findByText('light:glass:normal');
     await waitFor(() => {
       expect(listener).toBeDefined();
     });

@@ -36,7 +36,7 @@
 
   .draft {
     border: 1px solid var(--ov-border-control);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
   }
 
   .draftName,
@@ -124,7 +124,7 @@
     max-width: 360px;
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
   }
 
   .asideHead {

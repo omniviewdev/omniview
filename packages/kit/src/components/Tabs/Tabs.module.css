@@ -58,7 +58,7 @@
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
     border: 1px solid transparent;
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -118,7 +118,7 @@
     min-height: var(--ov-control-height);
     padding: var(--ov-spacing-2);
     border: 1px solid var(--ov-tab-inactive-border);
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     background-color: var(--ov-tab-inactive-bg);
     scroll-padding: 0;
   }

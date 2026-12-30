@@ -10,7 +10,7 @@
     margin: 0;
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background-color: transparent;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

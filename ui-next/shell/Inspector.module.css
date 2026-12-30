@@ -5,7 +5,7 @@
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
   }
 
   /* As the page island: a region that takes the focus from a program is a target and not a control, so it paints no ring (the mock's `.sheet[tabindex='-1']:focus { outline: 0 }`). */

@@ -148,7 +148,7 @@
     inline-size: 48px;
     block-size: 48px;
     margin-inline-end: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill-quiet);
   }
 

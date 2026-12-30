@@ -204,7 +204,7 @@
       inline-size: 24px;
       block-size: 16px;
       border: 1px solid var(--_edge);
-      border-radius: var(--ov-radius-popup);
+      border-radius: var(--ov-radius-pill);
       background-color: var(--_thumb);
     }
 
@@ -213,7 +213,7 @@
       inline-size: 24px;
       block-size: 16px;
       border: 1px solid var(--_edge);
-      border-radius: var(--ov-radius-popup);
+      border-radius: var(--ov-radius-pill);
       background-color: var(--_thumb);
     }
   }

@@ -172,7 +172,7 @@
     inline-size: 24px;
     block-size: 18px;
     border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-fg-over-accent);
     color: var(--ov-fill);
     font-size: var(--ov-fs-12);

@@ -8,7 +8,7 @@
     min-width: 0;
     margin: 0;
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-fill);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -33,7 +33,7 @@
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
     border-bottom: 1px solid var(--ov-border-subtle);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
-    border-radius: calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px) 0 0;
+    border-radius: var(--ov-radius-inner) var(--ov-radius-inner) 0 0;
     background-color: var(--ov-fill-quiet);
   }
 
@@ -41,7 +41,7 @@
   .lane:last-child {
     border-bottom: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
-    border-radius: calc(var(--ov-radius-popup) - 1px);
+    border-radius: var(--ov-radius-inner);
   }
 
   .lane > [data-ov-part='group'] {
@@ -223,7 +223,7 @@
     min-width: 0;
     overflow: clip;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
-    border-radius: 0 0 calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px);
+    border-radius: 0 0 var(--ov-radius-inner) var(--ov-radius-inner);
   }
 
   .body[data-ov-pad='true'] {

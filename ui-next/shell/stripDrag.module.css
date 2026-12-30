@@ -30,7 +30,7 @@
     place-items: center;
     box-sizing: border-box;
     border: 2px solid var(--ov-accent);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     background-color: var(--ov-hover);
   }
 
@@ -42,7 +42,7 @@
     content: 'New window';
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     background-color: var(--ov-fill);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

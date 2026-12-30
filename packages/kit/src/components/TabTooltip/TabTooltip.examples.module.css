@@ -7,7 +7,7 @@
     max-width: min(336px, 100%);
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     background-color: var(--ov-fill);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

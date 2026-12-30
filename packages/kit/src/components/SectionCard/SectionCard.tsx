@@ -214,6 +214,7 @@ export function SectionCard({
     <div
       {...dataAttributes(rest)}
       className={styles.root}
+      data-ov-area="group"
       data-ov-part="section-card"
       data-ov-framed={rows === undefined ? undefined : ''}
     >

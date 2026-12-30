@@ -60,15 +60,10 @@ export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush
   setting('density', 'text', 'Density', '', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
   setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
   setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),
-  setting('windowMaterial', 'text', 'Window material', 'Whether the window is solid or lets the desktop show through. The four opacity settings below apply only when it is not Opaque.', 'opaque', { options: opts(['opaque', 'Opaque'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']), group: 'window-material', order: 8 }),
-  setting('glassStyle', 'text', 'Glass style', 'How much of the desktop shows through Liquid Glass.', 'regular', { options: opts(['regular', 'Regular'], ['clear', 'Clear']), group: 'window-material', order: 9, display: 'segmented', visibleWhen: { setting: 'windowMaterial', equals: 'glass' } }),
-  setting('chromeOpacity', 'integer', 'Window frame opacity', 'How solid the window frame is: top bar, rail, status bar, gaps, and the title strips of Settings and reports. 0 shows the desktop through it.', 62, { group: 'opacity', order: 10, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
-  setting('contentOpacity', 'integer', 'Sidebar and page opacity', 'How solid the sidebar, page, inspector and bottom panel are. The window frame lies under them, so the desktop shows only if both are see-through.', 94, { group: 'opacity', order: 11, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
-  setting('menuOpacity', 'integer', 'Menu and picker opacity', 'How solid menus, pickers and the filter panel are. 0 shows what is behind them, 100 is solid.', 90, { group: 'opacity', order: 12, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
-  setting('sheetOpacity', 'integer', 'Dialog and sheet opacity', 'How solid dialogs, sheets, popovers, hover cards, the command palette and the Settings window are. 0 shows what is behind them, 100 is solid.', 96, { group: 'opacity', order: 13, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
-  setting('motion', 'text', 'Motion', '', 'system', { options: opts(['system', 'Follow system'], ['normal', 'Normal'], ['reduced', 'Reduced']), group: 'accessibility', order: 14 }),
-  setting('reduceTransparency', 'toggle', 'Reduce transparency', 'Draw every surface of the window solid, whatever its material and opacity settings say. Those choices are kept for when this is off.', false, { group: 'accessibility', order: 15 }),
-], { order: 10, groups: [{ id: 'theme', label: 'Theme', order: 1 }, { id: 'layout-text', label: 'Layout & Text', order: 2 }, { id: 'window-material', label: 'Window Material', order: 3 }, { id: 'opacity', label: 'Opacity', parent: 'window-material', order: 1 }, { id: 'accessibility', label: 'Accessibility', order: 4 }] });
+  setting('glass', 'toggle', 'Glass', 'Let the desktop show through the frame and the sidebar. Pages are solid.', true, { group: 'window', order: 8 }),
+  setting('motion', 'text', 'Motion', '', 'system', { options: opts(['system', 'Follow system'], ['normal', 'Normal'], ['reduced', 'Reduced']), group: 'accessibility', order: 9 }),
+  setting('reduceTransparency', 'toggle', 'Reduce transparency', 'Draw the window solid, whatever Glass says. That choice is kept for when this is off.', false, { group: 'accessibility', order: 10 }),
+], { order: 10, groups: [{ id: 'theme', label: 'Theme', order: 1 }, { id: 'layout-text', label: 'Layout & Text', order: 2 }, { id: 'window', label: 'Window', order: 3 }, { id: 'accessibility', label: 'Accessibility', order: 4 }] });
 
 export const TERMINAL = category('terminal', 'Terminal', '', 'LuSquareTerminal', [
   setting('defaultShell', 'text', 'Startup shell', '', '/bin/zsh', { group: 'shell', order: 1 }),
@@ -404,7 +399,6 @@ export function fakeSession(dispose: () => void = () => undefined): SettingsSess
     subscribe: () => () => undefined,
     load: () => undefined,
     refresh: () => undefined,
-    resetMaterial: async () => false,
     changedSinceOpen: () => [],
     revertToOpen: async () => false,
     validate: async () => ({ valid: true }),

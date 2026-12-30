@@ -134,7 +134,7 @@ pre {
   overflow: auto;
   padding: 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-tab);
+  border-radius: var(--ov-radius-control);
   color: var(--ov-fg-editor);
   background: var(--ov-bg-editor);
   font: 0.81rem/1.6 var(--ov-font-code);

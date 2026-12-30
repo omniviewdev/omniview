@@ -90,7 +90,7 @@
   .panel {
     display: flex;
     box-sizing: border-box;
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     box-shadow: var(--ov-shadow-popup);
   }
 

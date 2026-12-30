@@ -25,10 +25,16 @@
     --ov-spacing-24: 24px;
     --ov-radius-mark: 3px;
     --ov-radius-control: 6px;
-    --ov-radius-tab: 6px;
     --ov-radius-group: 10px;
+    --ov-radius-floating: 12px;
+    --ov-radius-sheet: 12px;
+    --ov-radius-window: 18px;
+    --ov-radius-pill: 999px;
+    --ov-radius-tab: 6px;
     --ov-radius-popup: 12px;
     --ov-radius-island: 12px;
+    --ov-radius-row: var(--ov-radius-control);
+    --ov-radius-inner: var(--ov-radius-control);
     --ov-height-24: 24px;
     --ov-height-28: 28px;
     --ov-height-32: 32px;
@@ -302,7 +308,7 @@
     --ov-fill-raised: #424345;
     --ov-fg-faint: #8D9095;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #FFFFFF0D;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #FFFFFF17;
     --ov-selection: #3871E1;
     --ov-selection-fg: #FFFFFF;
@@ -324,6 +330,7 @@
     --_frame-icon: #C3C5CB;
     --_sheet: #191A1C;
     --_sheet-group: #252527;
+    --_band: #FFFFFF0D;
     --_sheet-fg: #D1D3D9;
     --_sheet-fg-muted: #9FA2A8;
     --_sheet-fg-faint: #8D9095;
@@ -492,7 +499,7 @@
     --ov-fill-raised: #47474A;
     --ov-fg-faint: #8D969B;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #FFFFFF0D;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #FFFFFF17;
     --ov-selection: #226CF7;
     --ov-selection-fg: #FFFFFF;
@@ -514,6 +521,7 @@
     --_frame-icon: #CCCED2;
     --_sheet: #1E1F22;
     --_sheet-group: #292A2D;
+    --_band: #FFFFFF0D;
     --_sheet-fg: #DFE1E5;
     --_sheet-fg-muted: #A3A6AC;
     --_sheet-fg-faint: #8D969B;
@@ -682,7 +690,7 @@
     --ov-fill-raised: #FFFFFF;
     --ov-fg-faint: #686A7A;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #0000000A;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #00000017;
     --ov-selection: #2B6EF0;
     --ov-selection-fg: #FFFFFF;
@@ -704,6 +712,7 @@
     --_frame-icon: #343538;
     --_sheet: #FFFFFF;
     --_sheet-group: #F7F7F7;
+    --_band: #0000000A;
     --_sheet-fg: #1E1F22;
     --_sheet-fg-muted: #5F6269;
     --_sheet-fg-faint: #686A7A;
@@ -872,7 +881,7 @@
     --ov-fill-raised: #3A3A3B;
     --ov-fg-faint: #838A8E;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #FFFFFF0D;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #FFFFFF17;
     --ov-selection: #7856F7;
     --ov-selection-fg: #FFFFFF;
@@ -894,6 +903,7 @@
     --_frame-icon: #C3C3C7;
     --_sheet: #0F0F10;
     --_sheet-group: #1B1B1C;
+    --_band: #FFFFFF0D;
     --_sheet-fg: #D7D7DB;
     --_sheet-fg-muted: #929399;
     --_sheet-fg-faint: #838A8E;
@@ -1062,7 +1072,7 @@
     --ov-fill-raised: #45474B;
     --ov-fg-faint: #88939B;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #FFFFFF0D;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #FFFFFF17;
     --ov-selection: #1E76D2;
     --ov-selection-fg: #FFFFFF;
@@ -1084,6 +1094,7 @@
     --_frame-icon: #C3C6CD;
     --_sheet: #1C1F24;
     --_sheet-group: #272A2F;
+    --_band: #FFFFFF0D;
     --_sheet-fg: #D5D9E0;
     --_sheet-fg-muted: #99A2AF;
     --_sheet-fg-faint: #88939B;
@@ -1252,7 +1263,7 @@
     --ov-fill-raised: #244952;
     --ov-fg-faint: #7BA0A5;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #FFFFFF0D;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #FFFFFF0D;
     --ov-selection: #2079BA;
     --ov-selection-fg: #FFFFFF;
@@ -1274,6 +1285,7 @@
     --_frame-icon: #B5BFC0;
     --_sheet: #002B36;
     --_sheet-group: #0D3640;
+    --_band: #FFFFFF0D;
     --_sheet-fg: #AAB2B2;
     --_sheet-fg-muted: #9BA4A6;
     --_sheet-fg-faint: #7BA0A5;
@@ -1442,7 +1454,7 @@
     --ov-fill-raised: #FFFFFF;
     --ov-fg-faint: #576C5A;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: #0000000A;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #0000000F;
     --ov-selection: #2079BA;
     --ov-selection-fg: #FFFFFF;
@@ -1464,6 +1476,7 @@
     --_frame-icon: #4F5D60;
     --_sheet: #FDF6E3;
     --_sheet-group: #F5EFDC;
+    --_band: #0000000A;
     --_sheet-fg: #47575E;
     --_sheet-fg-muted: #55636B;
     --_sheet-fg-faint: #576C5A;
@@ -1632,7 +1645,7 @@
     --ov-fill-raised: #000000;
     --ov-fg-faint: #979797;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: transparent;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #FFFFFF17;
     --ov-selection: #294960;
     --ov-selection-fg: #FFFFFF;
@@ -1654,6 +1667,7 @@
     --_frame-icon: #E6E6E6;
     --_sheet: #000000;
     --_sheet-group: #000000;
+    --_band: transparent;
     --_sheet-fg: #FFFFFF;
     --_sheet-fg-muted: #CCCCCC;
     --_sheet-fg-faint: #979797;
@@ -1822,7 +1836,7 @@
     --ov-fill-raised: #FFFFFF;
     --ov-fg-faint: #585858;
     --ov-link-text: var(--ov-link);
-    --ov-row-alternate: transparent;
+    --ov-row-alternate: var(--_band);
     --ov-hover: #00000017;
     --ov-selection: #93ADC8;
     --ov-selection-fg: #000000;
@@ -1844,6 +1858,7 @@
     --_frame-icon: #1A1A1A;
     --_sheet: #FFFFFF;
     --_sheet-group: #FFFFFF;
+    --_band: transparent;
     --_sheet-fg: #000000;
     --_sheet-fg-muted: #333333;
     --_sheet-fg-faint: #585858;
@@ -1857,6 +1872,8 @@
   [data-ov-area='window'] {
     --ov-fill: var(--_frame-ground);
     --_group: var(--_frame-group);
+    --ov-radius-inner: max(0px, calc(var(--ov-radius-window) - 1px));
+    --ov-radius-row: var(--ov-radius-control);
     --ov-fg: var(--_frame-fg);
     --ov-fg-muted: var(--_frame-fg-muted);
     --ov-fg-faint: var(--_frame-fg-faint);
@@ -1865,10 +1882,14 @@
   [data-ov-area='sidebar'] {
     --ov-fill: transparent;
     --ov-row-height: var(--_sidebar-row);
+    --ov-row-alternate: transparent;
   }
   [data-ov-area='content'] {
     --ov-fill: var(--_sheet);
     --_group: var(--_sheet-group);
+    --ov-radius-inner: max(0px, calc(var(--ov-radius-sheet) - 1px));
+    --ov-radius-row: var(--ov-radius-control);
+    --ov-row-alternate: var(--_band);
     --ov-fg: var(--_sheet-fg);
     --ov-fg-muted: var(--_sheet-fg-muted);
     --ov-fg-faint: var(--_sheet-fg-faint);
@@ -1879,6 +1900,9 @@
   [data-ov-area='floating'] {
     --ov-fill: var(--_float);
     --_group: var(--_float-group);
+    --ov-radius-inner: max(0px, calc(var(--ov-radius-floating) - 1px));
+    --ov-radius-row: max(var(--ov-radius-mark), calc(var(--ov-radius-floating) - 4px));
+    --ov-row-alternate: transparent;
     --ov-fg: var(--_sheet-fg);
     --ov-fg-muted: var(--_sheet-fg-muted);
     --ov-fg-faint: var(--_sheet-fg-faint);
@@ -1888,6 +1912,9 @@
   }
   [data-ov-area='group'] {
     --ov-fill: var(--_group);
+    --ov-radius-inner: max(0px, calc(var(--ov-radius-group) - 1px));
+    --ov-radius-row: max(var(--ov-radius-mark), calc(var(--ov-radius-group) - 4px));
+    --ov-row-alternate: transparent;
   }
   [data-ov-area='list'] {
     --ov-link-text: var(--ov-fg);

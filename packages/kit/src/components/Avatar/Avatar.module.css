@@ -95,7 +95,7 @@
 
   .root[data-ov-size='24'] > .box {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- between the 4 of 20 px and the 6 of 28 */
-    border-radius: 5px;
+    border-radius: var(--ov-radius-control);
   }
 
   .root[data-ov-size='28'] {
@@ -105,7 +105,7 @@
   }
 
   .root[data-ov-size='28'] > .box {
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
   }
 
   .root[data-ov-size='40'] {
@@ -117,7 +117,7 @@
   }
 
   .root[data-ov-size='40'] > .box {
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
   }
 
   .root[data-ov-tone='blue'] {

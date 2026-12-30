@@ -20,7 +20,12 @@ import {
   LAYOUT_TOKENS,
   LEAVING_FILLS,
   LINE_HEIGHTS,
+  LEAVING_RADII,
+  NESTED_RADII,
   RADII,
+  radiiOf,
+  ROW_INSET,
+  SHAPE_SCALES,
   SHADOWS,
   SIDEBAR_ROW,
   SPACING,
@@ -52,7 +57,9 @@ export function tokenNames(): readonly string[] {
     ...FONT_SIZES.map((size) => name(`fs-${size}`)),
     ...LINE_HEIGHTS.map((size) => name(`lh-${size}`)),
     ...SPACING.map((step) => name(`spacing-${step}`)),
-    ...Object.keys(RADII).map((role) => name(`radius-${role}`)),
+    ...[...Object.keys(RADII), ...NESTED_RADII, ...Object.keys(LEAVING_RADII)].map((role) =>
+      name(`radius-${role}`),
+    ),
     ...HEIGHTS.map((height) => name(`height-${height}`)),
     name('control-height'),
     ...Object.keys(FIELD_WIDTHS).map((role) => name(`field-width-${role}`)),
@@ -98,9 +105,10 @@ export function renderThemePalettes(themes: readonly ThemeDefinition[]): string 
     ([target, source, operation]) =>
       `  [${quote(target)}, ${quote(source)}${operation === undefined ? '' : `, ${quote(operation)}`}],`,
   );
-  const radii = Object.entries(RADII)
-    .map(([role, radius]) => `${quote(role)}: ${radius}`)
-    .join(', ');
+  const shapes = (Object.keys(SHAPE_SCALES) as Array<keyof typeof SHAPE_SCALES>).map(
+    (shape) =>
+      `  ${shape}: { ${Array.from(radiiOf(shape), ([role, radius]) => `${quote(role)}: ${radius}`).join(', ')} },`,
+  );
   return [
     `// ${BANNER}`,
     'export const THEME_PALETTES = [',
@@ -109,7 +117,10 @@ export function renderThemePalettes(themes: readonly ThemeDefinition[]): string 
     'export const THEME_COLOR_DERIVATIONS = [',
     ...derivations,
     '] as const;',
-    `export const THEME_RADII = { ${radii} } as const;`,
+    '/** The radii of each shape a theme can choose. */',
+    'export const THEME_RADII = {',
+    ...shapes,
+    '} as const;',
     `export const THEME_TOKEN_PREFIX = ${quote(TOKEN_PREFIX)};`,
     '',
   ].join('\n');
@@ -144,6 +155,16 @@ function areaRules(): string {
     [name('link-text'), `var(${name('link')})`],
     [name('font-code'), 'var(--_font-code)'],
   ];
+  // The corners of what lies in an area follow its own.
+  const corners = (role: keyof typeof RADII): ReadonlyArray<readonly [string, string]> => [
+    [name('radius-inner'), `max(0px, calc(var(${name(`radius-${role}`)}) - 1px))`],
+    [
+      name('radius-row'),
+      role === 'group' || role === 'floating'
+        ? `max(var(${name('radius-mark')}), calc(var(${name(`radius-${role}`)}) - ${px(ROW_INSET)}))`
+        : `var(${name('radius-control')})`,
+    ],
+  ];
   const quiet = `var(${name('fg')})`;
   const chosen = `var(${name('selection-fg')})`;
   return [
@@ -151,25 +172,35 @@ function areaRules(): string {
     rule('window', [
       [name('fill'), 'var(--_frame-ground)'],
       ['--_group', 'var(--_frame-group)'],
+      ...corners('window'),
       ...inks('frame'),
     ]),
     rule('sidebar', [
       [name('fill'), 'transparent'],
       [name('row-height'), 'var(--_sidebar-row)'],
+      [name('row-alternate'), 'transparent'],
     ]),
     rule('content', [
       [name('fill'), 'var(--_sheet)'],
       ['--_group', 'var(--_sheet-group)'],
+      ...corners('sheet'),
+      [name('row-alternate'), 'var(--_band)'],
       ...inks('sheet'),
       ...text,
     ]),
     rule('floating', [
       [name('fill'), 'var(--_float)'],
       ['--_group', 'var(--_float-group)'],
+      ...corners('floating'),
+      [name('row-alternate'), 'transparent'],
       ...inks('sheet'),
       ...text,
     ]),
-    rule('group', [[name('fill'), 'var(--_group)']]),
+    rule('group', [
+      [name('fill'), 'var(--_group)'],
+      ...corners('group'),
+      [name('row-alternate'), 'transparent'],
+    ]),
     rule('list', [
       [name('link-text'), `var(${name('fg')})`],
       [name('font-code'), `var(${name('font-ui')})`],
@@ -252,10 +283,12 @@ export function renderTokensCss(
             `calc(${px(size)} * var(${name('text-scale')}))`,
           ]),
           ...SPACING.map((step): [string, string] => [name(`spacing-${step}`), px(step)]),
-          ...Object.entries(RADII).map(([role, size]): [string, string] => [
+          ...Array.from(radiiOf('default'), ([role, size]): [string, string] => [
             name(`radius-${role}`),
             px(size),
           ]),
+          [name('radius-row'), `var(${name('radius-control')})`],
+          [name('radius-inner'), `var(${name('radius-control')})`],
           ...HEIGHTS.map((height): [string, string] => [name(`height-${height}`), px(height)]),
           [name('control-height'), px(CONTROL_HEIGHT)],
           ...Object.entries(FIELD_WIDTHS).map(([role, size]): [string, string] => [
@@ -403,7 +436,7 @@ export function renderTokenNames(
   const asNumber = (value: string | number): string => String(value);
   const allNames = tokenNames();
   const textSizes = Object.keys(TEXT_SIZES);
-  const radiusRoles = Object.keys(RADII);
+  const radiusRoles = [...Object.keys(RADII), ...NESTED_RADII];
   const durations = Object.entries(DURATIONS)
     .map(([role, ms]) => `${quote(role)}: ${ms}`)
     .join(', ');

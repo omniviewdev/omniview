@@ -128,7 +128,7 @@
 .example-card {
   overflow: hidden;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-sheet);
   background: var(--ov-bg-island);
 }
 .preview-bar {
@@ -422,7 +422,7 @@ html:has(.preview-stage[aria-modal]) {
   position: relative;
   overflow-x: auto;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-sheet);
   background: var(--ov-bg-island);
   scrollbar-color: var(--ov-border-control) var(--ov-bg-island);
 }
@@ -528,7 +528,7 @@ html:has(.preview-stage[aria-modal]) {
   z-index: 3;
   margin-bottom: 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-sheet);
   background: var(--ov-bg-window);
   overflow: hidden;
 }
@@ -740,7 +740,7 @@ html:has(.preview-stage[aria-modal]) {
   height: 100%;
   padding: 10px 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-sheet);
   background: var(--ov-bg-island);
 }
 .related-list a:hover {
@@ -768,7 +768,7 @@ html:has(.preview-stage[aria-modal]) {
   gap: 1px;
   min-width: 0;
   padding: 8px 12px;
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-sheet);
 }
 .prev-next a:hover {
   background: var(--ov-hover-row);
@@ -849,7 +849,7 @@ html:has(.preview-stage[aria-modal]) {
   margin-top: 8px;
 }
 .skeleton-block {
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-sheet);
   background: var(--ov-bg-island);
   box-shadow: inset 0 0 0 1px var(--ov-border-popup);
 }

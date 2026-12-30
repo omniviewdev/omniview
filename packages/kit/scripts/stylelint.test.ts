@@ -30,7 +30,7 @@ describe('the stylelint config accepts a stylesheet that uses the closed scales 
         gap: var(--ov-spacing-8);
         padding: var(--ov-spacing-4) var(--ov-spacing-12);
         margin: 0 auto;
-        border-radius: var(--ov-radius-island);
+        border-radius: var(--ov-radius-sheet);
         width: var(--ov-field-width-normal);
       }
       .b { border-radius: 50%; fill: var(--_swatch); }

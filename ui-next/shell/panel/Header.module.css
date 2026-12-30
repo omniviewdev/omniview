@@ -65,7 +65,7 @@
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid transparent;
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
     font: inherit;
@@ -134,7 +134,7 @@
     min-inline-size: 0;
     min-block-size: 28px;
     border: 1px solid transparent;
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
     scroll-snap-align: start;
   }
@@ -194,8 +194,8 @@
     padding-inline: var(--ov-spacing-6) var(--ov-spacing-4);
     border: 0;
     border-inline-start: 1px solid transparent;
-    border-start-start-radius: var(--ov-radius-tab);
-    border-end-start-radius: var(--ov-radius-tab);
+    border-start-start-radius: var(--ov-radius-control);
+    border-end-start-radius: var(--ov-radius-control);
     border-start-end-radius: 0;
     border-end-end-radius: 0;
     background-color: transparent;

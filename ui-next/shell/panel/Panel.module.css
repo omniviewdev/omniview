@@ -70,7 +70,7 @@
     min-block-size: 0;
     block-size: clamp(120px, var(--_size, var(--_default)), calc(100vh - 312px));
     overflow: clip;
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
   }
 
   .panel[data-maximized] {

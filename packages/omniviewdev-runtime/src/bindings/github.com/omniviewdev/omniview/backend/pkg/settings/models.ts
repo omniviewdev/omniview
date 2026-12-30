@@ -10,26 +10,28 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as settings$0 from "../../../../plugin-sdk/settings/models.js";
 
 /**
- * AppearanceMaterial describes what this window can actually render. Capabilities
- * do not replace the user's portable preferences when a platform falls back.
+ * AppearanceMaterial is what this window shows, which can be less than the person asked for: the choice is kept.
  */
 export class AppearanceMaterial {
-    "effective": string;
+    /**
+     * Glass says that the desktop shows through the ground of this window now.
+     */
     "glass": boolean;
-    "translucent": boolean;
+
+    /**
+     * Available says that it can on this system.
+     */
+    "available": boolean;
     "forcedOpaque": boolean;
     "reason": string;
 
     /** Creates a new AppearanceMaterial instance. */
     constructor($$source: Partial<AppearanceMaterial> = {}) {
-        if (!("effective" in $$source)) {
-            this["effective"] = "";
-        }
         if (!("glass" in $$source)) {
             this["glass"] = false;
         }
-        if (!("translucent" in $$source)) {
-            this["translucent"] = false;
+        if (!("available" in $$source)) {
+            this["available"] = false;
         }
         if (!("forcedOpaque" in $$source)) {
             this["forcedOpaque"] = false;
@@ -51,12 +53,7 @@ export class AppearanceMaterial {
 }
 
 export class AppearancePreferences {
-    "windowMaterial": string;
-    "glassStyle": string;
-    "chromeOpacity": number;
-    "contentOpacity": number;
-    "menuOpacity": number;
-    "sheetOpacity": number;
+    "glass": boolean;
     "theme": string;
     "themeMode": string;
     "themeDark": string;
@@ -67,29 +64,14 @@ export class AppearancePreferences {
     "tabLabels": string;
 
     /**
-     * ReduceTransparency asks for solid surfaces whatever material and opacities are chosen. The choices are kept.
+     * ReduceTransparency asks for a solid window whatever Glass says. That choice is kept.
      */
     "reduceTransparency": boolean;
 
     /** Creates a new AppearancePreferences instance. */
     constructor($$source: Partial<AppearancePreferences> = {}) {
-        if (!("windowMaterial" in $$source)) {
-            this["windowMaterial"] = "";
-        }
-        if (!("glassStyle" in $$source)) {
-            this["glassStyle"] = "";
-        }
-        if (!("chromeOpacity" in $$source)) {
-            this["chromeOpacity"] = 0;
-        }
-        if (!("contentOpacity" in $$source)) {
-            this["contentOpacity"] = 0;
-        }
-        if (!("menuOpacity" in $$source)) {
-            this["menuOpacity"] = 0;
-        }
-        if (!("sheetOpacity" in $$source)) {
-            this["sheetOpacity"] = 0;
+        if (!("glass" in $$source)) {
+            this["glass"] = false;
         }
         if (!("theme" in $$source)) {
             this["theme"] = "";

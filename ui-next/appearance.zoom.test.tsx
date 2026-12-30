@@ -32,12 +32,7 @@ let revision = 1;
 const answer = (): AppearanceSnapshot => ({
   revision,
   preferences: {
-    windowMaterial: 'opaque',
-    glassStyle: 'regular',
-    chromeOpacity: 62,
-    contentOpacity: 94,
-    menuOpacity: 90,
-    sheetOpacity: 96,
+    glass: false,
     theme: 'light',
     themeMode: 'fixed',
     themeDark: 'void',
@@ -48,13 +43,7 @@ const answer = (): AppearanceSnapshot => ({
     motion: 'system',
     tabLabels: 'full',
   },
-  material: {
-    effective: 'in-page',
-    glass: false,
-    translucent: true,
-    forcedOpaque: false,
-    reason: 'unsupported',
-  },
+  material: { glass: false, available: false, forcedOpaque: false, reason: 'unsupported' },
 });
 
 type Committed = Awaited<ReturnType<typeof SettingsService.Commit>>;

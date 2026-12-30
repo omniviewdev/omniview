@@ -20,7 +20,7 @@
     padding-block: 0;
     padding-inline: var(--ov-spacing-8);
     border: 0;
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background-color: transparent;
     color: var(--ov-fg);
     font: inherit;
@@ -56,7 +56,7 @@
     margin: 0;
     padding: 0;
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     overflow: hidden;
@@ -159,7 +159,7 @@
     min-block-size: 40px;
     padding-block: var(--ov-spacing-4);
     padding-inline: var(--ov-spacing-8);
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-row);
   }
 
   .row[data-active] {

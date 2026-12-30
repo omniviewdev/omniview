@@ -5,7 +5,7 @@
     min-width: 0;
     padding: var(--ov-spacing-12);
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     color: var(--ov-fg);
   }
 
@@ -13,7 +13,7 @@
     min-width: 0;
     overflow: hidden;
     border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
   }
 
   .chrome {
@@ -77,7 +77,7 @@
     flex-direction: column;
     min-width: 0;
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-group);
   }
 
   .heading {
@@ -127,7 +127,7 @@
     flex: 1;
     margin: 0;
     padding: var(--ov-spacing-12);
-    border-radius: 0 0 var(--ov-radius-island) var(--ov-radius-island);
+    border-radius: 0 0 var(--ov-radius-sheet) var(--ov-radius-sheet);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-18);
@@ -317,7 +317,7 @@
   .tooltip,
   .dialog {
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     box-shadow: var(--ov-shadow-popup);
   }
 

@@ -12,7 +12,6 @@ export type ThemeGalleryDefinition = Pick<CompiledThemeDefinition, 'scheme' | 'c
 };
 
 const groups = [['colors', COLOR_ROLES]] as const;
-const radii = Object.entries(THEME_RADII);
 const fallback = {
   dark: THEME_PALETTES[0].colors,
   light: THEME_PALETTES.find((theme) => theme.id === 'light')!.colors,
@@ -32,9 +31,13 @@ export function galleryPaint(
   }
 
   // Don't inherit the installed theme's optional radius preset.
-  const scale = presets?.shape === 'sharp' ? 0.5 : presets?.shape === 'round' ? 1.5 : 1;
+  const shape =
+    presets?.shape === 'sharp' || presets?.shape === 'round' ? presets.shape : 'default';
   const properties = new Map(
-    radii.map(([role, radius]) => [`${THEME_TOKEN_PREFIX}radius-${role}`, `${radius * scale}px`]),
+    Object.entries(THEME_RADII[shape]).map(([role, radius]) => [
+      `${THEME_TOKEN_PREFIX}radius-${role}`,
+      `${radius}px`,
+    ]),
   );
   const rule = renderThemeRule(
     { id, scheme: mode, contrast, colors: safe ?? colors },

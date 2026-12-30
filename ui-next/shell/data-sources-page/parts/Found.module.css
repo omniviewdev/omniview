@@ -1,7 +1,7 @@
 @layer ov.shell {
   .found {
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-fill-quiet);
   }
 

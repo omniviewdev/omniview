@@ -42,7 +42,7 @@
     flex-shrink: 0;
     width: 26px;
     height: 16px;
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-border-control);
     pointer-events: none;
   }

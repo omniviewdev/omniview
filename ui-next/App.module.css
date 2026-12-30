@@ -9,7 +9,7 @@
   .island {
     flex: 1;
     padding: var(--ov-spacing-24);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
   }
 
   .rows {

@@ -21,7 +21,7 @@
     pointer-events: auto;
     padding: var(--ov-spacing-4);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     box-shadow: var(--ov-shadow-popup);
   }
 

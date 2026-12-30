@@ -18,7 +18,7 @@ export function prepareFirstPaint(container: HTMLElement): FirstPaint {
   // show through. The first themed surface is always opaque.
   const appearance = data && {
     ...data.appearance,
-    material: { ...data.appearance.material, effective: 'opaque' },
+    material: { ...data.appearance.material, glass: false },
   };
   const catalog = data?.catalog && preloadThemeCatalog(data.catalog, document);
   let released = false;

@@ -8,7 +8,7 @@
     height: 480px;
     overflow: hidden;
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
   }
 
   /* The parts page lays its examples out in cells of about 200 px, which is less than a panel's width: a panel's figure takes two cells. */

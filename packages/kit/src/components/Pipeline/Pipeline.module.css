@@ -60,7 +60,7 @@
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
     appearance: none;
     border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

@@ -36,7 +36,7 @@
     max-inline-size: calc(100vw - 32px);
     padding: var(--ov-spacing-16);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

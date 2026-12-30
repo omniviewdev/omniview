@@ -44,7 +44,7 @@
     min-block-size: var(--ov-spacing-24);
     min-inline-size: var(--ov-spacing-24);
     border: var(--ov-spacing-2) solid transparent;
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-pill);
     /* stylelint-disable-next-line function-disallowed-list, declaration-property-value-allowed-list -- the one place a rest and a hover state of a theme grey are mixed, so no theme needs a role for each */
     background-color: color-mix(in srgb, var(--ov-border-raised) 50%, transparent);
     background-clip: content-box;

@@ -9,7 +9,7 @@
     width: 32px;
     height: 32px;
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     background-color: var(--ov-fill-quiet);
   }
 

@@ -11,7 +11,7 @@
     min-width: 0;
     padding: var(--ov-spacing-12);
     border: 1px solid var(--_border);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background-color: var(--_bg);
     color: var(--ov-fg);
     font-size: var(--ov-fs-13);

@@ -1,6 +1,13 @@
 // Closed scales for every stylesheet of the new trees: `packages/kit/src` and `ui-next`. Each allow-list is built from the token
 // manifest, so a step added to a scale is allowed here by the same commit that generates its token. Built-in rules only.
-import { FONT_SIZES, LEAVING, LINE_HEIGHTS, RADII, SPACING } from './tokens/manifest.ts';
+import {
+  FONT_SIZES,
+  LEAVING,
+  LINE_HEIGHTS,
+  NESTED_RADII,
+  RADII,
+  SPACING,
+} from './tokens/manifest.ts';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
 const DEPTH_MATH =
@@ -18,7 +25,7 @@ const leavingMessage = (property, value) => {
   const name = new RegExp(LEAVING_USE.slice(1, -1).replace('(?:', '(')).exec(value)?.[1];
   return name === undefined
     ? `Unexpected value "${value}" for property "${property}"`
-    : `var(--ov-${name}) in ${property} is a color, not a place, and leaves: read ${LEAVING[name]}. The area an element declares (data-ov-area) gives it its value.`;
+    : `var(--ov-${name}) in ${property} names how something looks, not what it is, and leaves: read ${LEAVING[name]}. The area an element declares (data-ov-area) gives it its value.`;
 };
 const disallowedValues = (entries) => [entries, { message: leavingMessage }];
 
@@ -33,7 +40,7 @@ const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)
 const layout = `(?:${layoutName}|${layoutCalc})`;
 // A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it.
 const bleed = `calc\\(-1 \\* ${spacing}\\)`;
-const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
+const radius = `var\\(--ov-radius-(?:${alternatives([...Object.keys(RADII), ...NESTED_RADII])})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
 // Any white space between two values: the formatter wraps a long shorthand onto a second line.
 const sides = (value) => `/^${value}(?:\\s+${value}){0,3}$/`;

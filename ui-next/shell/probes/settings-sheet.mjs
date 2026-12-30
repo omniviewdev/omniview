@@ -522,7 +522,7 @@ async function paintPart(env) {
         edge: [fs.borderTopColor, resolve('border-top-color', 'var(--ov-border-popup)')],
         text: [getComputedStyle(title).color, resolve('color', 'var(--ov-fg)')],
         shadow: [fs.boxShadow, resolve('box-shadow', 'var(--ov-shadow-popup)')],
-        radius: [fs.borderTopLeftRadius, resolve('border-radius', 'var(--ov-radius-popup)')],
+        radius: [fs.borderTopLeftRadius, resolve('border-radius', 'var(--ov-radius-floating)')],
         edgeWidth: fs.borderTopWidth,
         veil: {
           dialog: getComputedStyle(dialog).backgroundColor,

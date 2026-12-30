@@ -46,7 +46,7 @@
   .frame {
     min-width: 480px;
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
   }
 
   .map {
@@ -74,11 +74,11 @@
   }
 
   .map thead th:first-child {
-    border-start-start-radius: var(--ov-radius-popup);
+    border-start-start-radius: var(--ov-radius-group);
   }
 
   .map thead th:last-child {
-    border-start-end-radius: var(--ov-radius-popup);
+    border-start-end-radius: var(--ov-radius-group);
   }
 
   .map thead th:first-child {

@@ -12,7 +12,7 @@
     padding-block: var(--ov-spacing-12);
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-24);
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-tab);
+    border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

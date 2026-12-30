@@ -42,7 +42,6 @@ export type ThemePaint = {
 
 const syntaxStyles = new Set<string>(THEME_SYNTAX_STYLES);
 const groups = [['colors', COLOR_ROLES]] as const;
-const radii = Object.entries(THEME_RADII);
 
 const refuse = (issue: ThemeAdmissionIssue): Refused => ({ ok: false, issues: [issue] });
 
@@ -151,11 +150,13 @@ export function compileDefinition(
   }
 
   if (shape !== 'default') {
-    const scale = shape === 'sharp' ? 0.5 : 1.5;
-    for (const [role, radius] of radii) {
+    for (const [role, radius] of Object.entries(THEME_RADII[shape])) {
       const property = `${THEME_TOKEN_PREFIX}radius-${role}`;
-      properties.set(property, `${radius * scale}px`);
-      resets.set(property, `${radius}px`);
+      const own = THEME_RADII.default[role as keyof typeof THEME_RADII.default];
+      if (radius !== own) {
+        properties.set(property, `${radius}px`);
+        resets.set(property, `${own}px`);
+      }
     }
   }
 

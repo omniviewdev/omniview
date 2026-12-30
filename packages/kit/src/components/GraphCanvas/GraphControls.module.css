@@ -6,7 +6,7 @@
     max-width: 100%;
     padding: var(--ov-spacing-4);
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     background-color: var(--ov-fill);
   }
 

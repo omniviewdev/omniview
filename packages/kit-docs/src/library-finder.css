@@ -43,7 +43,7 @@
   width: 100%;
   padding: 3px 8px;
   border: 1px solid transparent;
-  border-radius: var(--ov-radius-tab);
+  border-radius: var(--ov-radius-control);
   background: none;
   color: var(--ov-fg);
   font: inherit;
@@ -89,7 +89,7 @@
   display: block;
   padding: 3px 8px;
   border: 1px solid transparent;
-  border-radius: var(--ov-radius-tab);
+  border-radius: var(--ov-radius-control);
   color: var(--ov-fg-muted);
   font-size: 0.88rem;
   line-height: 20px;

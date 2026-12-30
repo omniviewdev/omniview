@@ -278,7 +278,7 @@ describe('Popover', () => {
 
     const surface = declarationsOf(css, '.panel');
     expect(surface['background-color']).toBeUndefined();
-    expect(surface['border-radius']).toBe('var(--ov-radius-popup)');
+    expect(surface['border-radius']).toBe('var(--ov-radius-floating)');
     expect(surface['box-shadow']).toBe('var(--ov-shadow-popup)');
     expect(surface.border).toBe('1px solid var(--ov-border-popup)');
     expect(declarationsOf(css, ".trigger[aria-expanded='true']")['--_bg']).toBe(

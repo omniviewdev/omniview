@@ -357,86 +357,15 @@ describe('a setting that applies when it is chosen', () => {
   });
 });
 
-describe('material reset', () => {
-  it('serializes one group transaction, without locking unrelated settings or sending a second reset', async () => {
-    const host = fakeHost({ 'appearance.windowMaterial': 'glass', 'appearance.menuOpacity': 55 });
-    const clock = manualClock();
-    const release = deferred<void>();
-    const client: SettingsClient = {
-      ...host.client,
-      commit: async (scope, values) => {
-        if (Object.keys(values).length > 1) {
-          await release.promise;
-        }
-
-        return host.client.commit(scope, values);
-      },
-    };
-    const session = createSettingsSession({ client, scheduler: clock.scheduler });
-    await clock.flush();
-    const { form } = ready(session);
-    const reset = session.resetMaterial();
-    expect(form.setValue('appearance.menuOpacity', 61)).toEqual({
-      status: 'refused',
-      reason: 'locked',
-    });
-    expect(await session.resetMaterial()).toBe(false);
-    form.setValue('appearance.density', 'compact');
-    await clock.flush();
-    release.resolve();
-    expect(await reset).toBe(true);
-    await clock.flush();
-    expect(host.calls.commit).toEqual([
-      { 'appearance.density': 'compact' },
-      {
-        'appearance.windowMaterial': 'opaque',
-        'appearance.glassStyle': 'regular',
-        'appearance.chromeOpacity': 62,
-        'appearance.contentOpacity': 94,
-        'appearance.menuOpacity': 90,
-        'appearance.sheetOpacity': 96,
-      },
-    ]);
-    expect(fieldOf(session, 'appearance.density').value).toBe('compact');
-    expect(fieldOf(session, 'appearance.windowMaterial').value).toBe('opaque');
-    expect(await session.resetMaterial()).toBe(false);
-    expect(host.calls.commit).toHaveLength(2);
-    session.dispose();
-  });
-
-  it('leaves the applied values intact after a refusal, and restores the controls for another attempt', async () => {
-    const { session, host } = await rig({
-      'appearance.windowMaterial': 'translucent',
-      'appearance.contentOpacity': 32,
-    });
-    host.next.commit = async () => {
-      throw new Error('unreachable');
-    };
-
-    expect(await session.resetMaterial()).toBe(false);
-    expect(fieldOf(session, 'appearance.contentOpacity')).toMatchObject({
-      value: 32,
-      enabled: true,
-      dirty: false,
-    });
-    expect(await session.resetMaterial()).toBe(true);
-    expect(fieldOf(session, 'appearance.contentOpacity')).toMatchObject({
-      value: 94,
-      enabled: false,
-    });
-    session.dispose();
-  });
-});
-
 describe('revert to what the window opened with', () => {
   it('writes every changed setting back in one commit, and counts only the ones the host holds differently', async () => {
     const { session, host, clock } = await rig({ 'appearance.density': 'comfortable' });
-    const ids = ['appearance.density', 'appearance.windowMaterial'];
+    const ids = ['appearance.density', 'appearance.glass'];
     expect(session.changedSinceOpen(ids)).toEqual([]);
     const { form } = ready(session);
     form.setValue('appearance.density', 'compact');
     await clock.flush();
-    form.setValue('appearance.windowMaterial', 'translucent');
+    form.setValue('appearance.glass', false);
     await clock.flush();
     expect(session.changedSinceOpen(ids)).toEqual(ids);
     const commits = host.calls.commit.length;
@@ -445,7 +374,7 @@ describe('revert to what the window opened with', () => {
     expect(host.calls.commit).toHaveLength(commits + 1);
     expect(host.calls.commit.at(-1)).toEqual({
       'appearance.density': 'comfortable',
-      'appearance.windowMaterial': 'opaque',
+      'appearance.glass': true,
     });
     expect(session.changedSinceOpen(ids)).toEqual([]);
     expect(await session.revertToOpen(ids)).toBe(false);

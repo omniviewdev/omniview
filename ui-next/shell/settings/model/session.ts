@@ -10,7 +10,6 @@ import {
   type SubmitPayload,
 } from '../../core/fields';
 import { modelOf, type SettingsModel } from './adapter';
-import { MATERIAL_FIELDS, materialResetBlock } from './material';
 import { createPluginPages, type SettingsPlugins } from './pluginPages';
 import {
   HOST_SCOPE,
@@ -56,8 +55,6 @@ export type ScopeSession = {
   readonly load: () => void;
   /** Asks the host what it holds now and gives it to the form: a window that was hidden and is shown again. A no-op until the first load has finished. */
   readonly refresh: () => void;
-  /** Restores only the material fields to their declared defaults, in one host transaction. */
-  readonly resetMaterial: () => Promise<boolean>;
   /** Which of `ids` the host holds a different value for than when this session first read it (secrets and read-only settings never count). Read it again when the form changes. */
   readonly changedSinceOpen: (ids: readonly string[]) => readonly string[];
   /** Writes back, in one host transaction, the value each of `ids` held when this session first read it. False when nothing was written. */
@@ -352,47 +349,6 @@ function createScopeSession(
     ok: true,
     values: await commitPatch(values),
   });
-
-  const resetMaterial = async (): Promise<boolean> => {
-    if (
-      scope.kind !== 'host' ||
-      disposed ||
-      state.phase !== 'ready' ||
-      materialResetBlock(state.form) !== undefined
-    ) {
-      return false;
-    }
-
-    const { form } = state;
-    const defaults = Object.fromEntries(
-      MATERIAL_FIELDS.map((id) => [id, form.field(id)!.default!]),
-    );
-    for (const id of MATERIAL_FIELDS) {
-      form.setFieldLock(id, { reason: 'Reset in progress.', source: 'condition', readonly: false });
-    }
-
-    try {
-      const values = await commitPatch(defaults);
-      if (!disposed && values !== null) {
-        form.rebase(values);
-        for (const id of MATERIAL_FIELDS) {
-          if (form.field(id)?.dirty) {
-            form.revert(id);
-          }
-        }
-      }
-
-      return true;
-    } catch {
-      return false;
-    } finally {
-      for (const id of MATERIAL_FIELDS) {
-        form.setFieldLock(id, undefined);
-      }
-
-      finishPatch();
-    }
-  };
 
   /** Gives the form what the host holds now: a field with no draft follows, one with a draft keeps it, and says it was changed under it. */
   const follow = (form: FormStore, model: SettingsModel): void => {
@@ -693,7 +649,6 @@ function createScopeSession(
     subscribe: (listener) => addListener(listeners, listener),
     load,
     changed,
-    resetMaterial,
     changedSinceOpen,
     revertToOpen,
     browse: (fieldId) => {

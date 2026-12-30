@@ -1,17 +1,9 @@
 import { Button, Notice, Pending } from '@omniviewdev/kit';
-import { createContext, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
 import { deferredPart, PartBoundary } from '../../../plugins/host/pages/deferredPart';
 import { lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
-import type { FormStore } from '../../core/fields';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
-import {
-  GLASS_STYLE,
-  MATERIAL_FIELDS,
-  materialResetBlock,
-  WINDOW_MATERIAL,
-} from '../model/material';
-import type { ScopeSession } from '../model/session';
 import { CustomizeThemes } from '../themes/CustomizeThemes';
 import { useWorkspacePages } from '../workspacePages';
 import { hostAgentAccess } from '../agentAccessService';
@@ -120,34 +112,6 @@ function AgentAccessPage({
   );
 }
 
-function ResetMaterial({
-  form,
-  session,
-}: {
-  readonly form: FormStore;
-  readonly session: ScopeSession;
-}) {
-  const blocked = useSyncExternalStore(form.subscribe, () => materialResetBlock(form));
-  const [failed, setFailed] = useState(false);
-  return (
-    <div className={styles.action}>
-      <Button
-        size="row"
-        icon="rotate-ccw"
-        data-settings-part="reset-material"
-        disabledReason={blocked}
-        onClick={async () => {
-          setFailed(false);
-          setFailed(!(await session.resetMaterial()));
-        }}
-      >
-        Reset material settings
-      </Button>
-      {failed ? <span role="alert">Couldn’t reset material settings.</span> : null}
-    </div>
-  );
-}
-
 function ThemeActions() {
   const openPage = useWorkspacePages();
   return (
@@ -169,22 +133,16 @@ function ThemeActions() {
   );
 }
 
-/** Capabilities lock controls; they never rewrite a saved preference. */
-function useMaterialRules(fieldId: string): RowRules {
-  const { glass, translucent, forcedOpaque } = useAppearanceCapabilities();
-  const solid = forcedOpaque || !translucent ? 'Transparency unavailable.' : undefined;
-  if (fieldId === WINDOW_MATERIAL) {
-    return {
-      unavailableOption: (value) =>
-        (value === 'glass' && !glass) || (value === 'translucent' && !translucent),
-    };
-  }
-
-  if (fieldId === GLASS_STYLE) {
-    return { disabledReason: glass ? solid : 'Liquid Glass unavailable.' };
-  }
-
-  return { disabledReason: solid };
+/** What the system cannot show locks the control; it never rewrites the choice. */
+function useGlassRules(): RowRules {
+  const { glass, forcedOpaque } = useAppearanceCapabilities();
+  return {
+    disabledReason: forcedOpaque
+      ? 'Off while the window is solid for contrast or transparency.'
+      : glass
+        ? undefined
+        : 'Needs macOS 26 or later.',
+  };
 }
 
 /** The host's slots, with the views of plugins as `views` loads them, the policy for agents of `agents`, the updates of `updates` and the agent server of `server` (the window's own unless a test gives its own). */
@@ -279,14 +237,13 @@ export function createHostSlots(
       />
     ),
   });
-  // Each of these says in a line what surface it paints, beside the sketch of it behind the info button; the rows stay concise otherwise.
   slots.registerPolicy({
-    id: 'host:material',
-    fields: MATERIAL_FIELDS,
+    id: 'host:glass',
+    fields: ['appearance.glass'],
     concise: true,
     helpLine: true,
     rollback: true,
-    useRules: (fieldId) => useMaterialRules(fieldId),
+    useRules: useGlassRules,
   });
   slots.registerPolicy({
     id: 'host:appearance-live',
@@ -310,13 +267,6 @@ export function createHostSlots(
     render: ({ form }) => <UpdatesSettings client={updates} form={form} />,
   });
   slots.registerGroup({ id: 'appearance/theme', render: () => <ThemeActions /> });
-  slots.registerGroup({
-    id: 'appearance/opacity',
-    render: ({ form, session, fields }) =>
-      MATERIAL_FIELDS.every((id) => fields.includes(id)) ? (
-        <ResetMaterial form={form} session={session} />
-      ) : null,
-  });
   return slots;
 }
 

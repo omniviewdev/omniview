@@ -300,6 +300,9 @@ export const LEAVING = {
   'selection-active': '--ov-selection',
   'selection-inactive': '--ov-selection-quiet',
   'fg-secondary': '--ov-fg-faint',
+  'radius-tab': '--ov-radius-control',
+  'radius-popup': '--ov-radius-floating',
+  'radius-island': '--ov-radius-sheet',
 } as const;
 
 /** The names of planes that installed plugins still read, each the ground it was. No style of the kit or the host reads one. */
@@ -336,7 +339,7 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
  * - `fill`: the ground itself, opaque but in a sidebar; a sticky part paints it.
  * - `fill-quiet`: a field, a button, a count, a well at rest. `fill-raised`: the chosen part of a well, a knob.
  * - `link-text`: the word of a link; `link` stays the colour of marks.
- * - `row-alternate`: every second row of a table.
+ * - `row-alternate`: every second row of a table on a sheet; nothing in a sidebar, a group and what floats.
  * - `hover`: under the pointer, laid over what is there.
  * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
  * - `chosen-fill`: what an element with `data-ov-chosen` paints; the rules choose between the two.
@@ -402,8 +405,61 @@ export const DEFAULT_TEXT_SIZE: TextSize = '100';
 /** The closed spacing scale in pixels (`--ov-spacing-N`). `10` exists only as a table cell's interior inset and is not a step. */
 export const SPACING = [2, 4, 6, 8, 12, 16, 20, 24] as const;
 
-/** Radii by owner, in pixels (`--ov-radius-<role>`); `50%` (dots, avatars, rings) is a keyword, not a token. */
-export const RADII = { mark: 3, control: 6, tab: 6, group: 10, popup: 12, island: 12 } as const;
+/** The room between the edge of a window and its sheets, in pixels. */
+export const FRAME_GAP = 6;
+
+/**
+ * Radii by what the corner belongs to, in pixels (`--ov-radius-<role>`); `50%` (dots, avatars, rings) is a keyword, not a token.
+ *
+ * - `window`: the system's own corner of a window. A theme does not change it.
+ * - `sheet`: a page, a panel or an inspector. Its corner runs along the window's: the window's less the gap between them.
+ * - `floating`: a menu, a popup, a dialog. `group`: a card on a sheet. `control`: what is pressed or typed in. `mark`: a small bar, a check box, a badge.
+ * - `pill`: round ends at any height.
+ *
+ * Two are not here because they follow from where an element stands (`areaRules`): `row`, a highlight that lies in its area at a small distance, and
+ * `inner`, what fills a bordered box to its line. Inner is outer less the distance, never less than `mark` for a row.
+ */
+export const RADII = {
+  mark: 3,
+  control: 6,
+  group: 10,
+  floating: 12,
+  sheet: 12,
+  window: 18,
+  pill: 999,
+} as const;
+/** The distance of a highlight from the edge of the area it lies in. */
+export const ROW_INSET = 4;
+/** Radii that follow from the area (`--ov-radius-row`, `--ov-radius-inner`). */
+export const NESTED_RADII = ['row', 'inner'] as const;
+/** Radii that no shape of a theme changes: the system draws the one, and the other is round already. */
+const FIXED_RADII: ReadonlySet<string> = new Set(['window', 'pill']);
+
+/** The names of radii that installed plugins still read, each the role it was. */
+export const LEAVING_RADII = {
+  tab: 'control',
+  popup: 'floating',
+  island: 'sheet',
+} as const satisfies Record<string, keyof typeof RADII>;
+
+/** The factor of each shape that a theme can choose. */
+export const SHAPE_SCALES = { sharp: 0.5, default: 1, round: 1.5 } as const;
+
+/** Every radius of one shape by name, those that leave last. A sheet's never passes the corner that runs along the window's. */
+export function radiiOf(shape: keyof typeof SHAPE_SCALES): ReadonlyMap<string, number> {
+  const scaled = new Map<string, number>(
+    Object.entries(RADII).map(([role, radius]) => [
+      role,
+      FIXED_RADII.has(role) ? radius : radius * SHAPE_SCALES[shape],
+    ]),
+  );
+  scaled.set('sheet', Math.min(scaled.get('sheet') ?? 0, RADII.window - FRAME_GAP));
+  for (const [former, role] of Object.entries(LEAVING_RADII)) {
+    scaled.set(former, scaled.get(role) ?? 0);
+  }
+
+  return scaled;
+}
 
 /** The one scale of heights for controls and bars, in pixels (`--ov-height-N`): a control in a row, a control, a bar, the row over a window. */
 export const HEIGHTS = [24, 28, 32, 40] as const;

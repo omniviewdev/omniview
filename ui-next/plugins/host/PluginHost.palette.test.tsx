@@ -174,24 +174,13 @@ describe('Change theme through the shell palette', () => {
         textSize: '100',
         tabLabels: 'short',
         motion: 'system',
-        windowMaterial: 'opaque',
-        glassStyle: 'clear',
-        chromeOpacity: 90,
-        contentOpacity: 90,
-        menuOpacity: 90,
-        sheetOpacity: 90,
+        glass: false,
         reduceTransparency: false,
       };
       return {
         revision,
         preferences,
-        material: {
-          effective: 'opaque',
-          glass: false,
-          translucent: false,
-          forcedOpaque: false,
-          reason: '',
-        },
+        material: { glass: false, available: false, forcedOpaque: false, reason: '' },
       };
     };
 

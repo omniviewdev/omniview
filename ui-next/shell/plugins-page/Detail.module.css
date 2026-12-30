@@ -9,7 +9,7 @@
     padding: var(--ov-spacing-12);
     overflow: hidden;
     container: plugin-detail / inline-size;
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
     color: var(--ov-fg);
   }
 

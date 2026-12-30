@@ -44,7 +44,7 @@
     grid-template-columns: 48px minmax(0, 1fr) var(--ov-spacing-16);
     align-items: center;
     max-inline-size: 100%;
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     padding-block: var(--ov-spacing-4);
   }
 

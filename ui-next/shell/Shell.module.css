@@ -69,7 +69,7 @@
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-sheet);
   }
 
   /* The mock draws no ring on the island (frame__island:focus-visible { outline: 0 }): the page inside is what the focus is for. */

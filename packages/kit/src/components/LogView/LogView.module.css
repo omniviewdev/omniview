@@ -810,7 +810,7 @@
     min-height: 32px;
     padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-12);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-floating);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);

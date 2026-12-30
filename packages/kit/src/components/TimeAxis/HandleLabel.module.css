@@ -7,7 +7,7 @@
     block-size: 18px;
     padding-inline: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-island);
+    border-radius: var(--ov-radius-pill);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);

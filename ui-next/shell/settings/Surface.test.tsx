@@ -100,7 +100,7 @@ describe('the pages', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Appearance' })).toBeInTheDocument();
     expect(
       screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent),
-    ).toEqual(['Theme', 'Layout & Text', 'Window Material', 'Opacity', 'Accessibility']);
+    ).toEqual(['Theme', 'Layout & Text', 'Window', 'Accessibility']);
     expect(screen.queryByText(/Only backgrounds change|Active (here|in this window)/i)).toBeNull();
   });
 
@@ -171,11 +171,7 @@ describe('the pages', () => {
       'appearance.density',
       'appearance.textSize',
       'appearance.tabLabels',
-      'appearance.windowMaterial',
-      'appearance.chromeOpacity',
-      'appearance.contentOpacity',
-      'appearance.menuOpacity',
-      'appearance.sheetOpacity',
+      'appearance.glass',
       'appearance.motion',
       'appearance.reduceTransparency',
     ]);

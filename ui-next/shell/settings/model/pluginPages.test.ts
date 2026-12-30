@@ -84,7 +84,6 @@ describe('installed settings providers', () => {
     const session = open();
     await clock.flush();
     const form = ready(plugin(session, 'appearance')).form;
-    expect(await plugin(session, 'appearance').resetMaterial()).toBe(false);
     form.setValue(key, 'violet');
     expect((await form.commit(key)).status).toBe('applied');
     await clock.flush();

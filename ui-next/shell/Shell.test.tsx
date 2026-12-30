@@ -72,24 +72,6 @@ afterEach(() => {
   cleanup();
 });
 
-describe('a window without the system focus', () => {
-  it('is marked on blur and unmarked on focus', () => {
-    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    renderShell();
-    const shell = document.querySelector('[data-shell-part="window"]');
-
-    focused.mockReturnValue(false);
-    fireEvent.blur(window);
-    expect(shell).toHaveAttribute('data-window-inactive');
-    expect(document.documentElement).not.toHaveAttribute('data-window-inactive');
-
-    focused.mockReturnValue(true);
-    fireEvent.focus(window);
-    expect(shell).not.toHaveAttribute('data-window-inactive');
-    focused.mockRestore();
-  });
-});
-
 describe('regions are landmarks with names', () => {
   it('names the window, the sidebar, the page and the status bar from the registration', () => {
     renderShell();

@@ -63,17 +63,23 @@ export const SPACING_STEPS = [
 export type RadiusRole =
   | 'mark'
   | 'control'
-  | 'tab'
   | 'group'
-  | 'popup'
-  | 'island';
+  | 'floating'
+  | 'sheet'
+  | 'window'
+  | 'pill'
+  | 'row'
+  | 'inner';
 export const RADIUS_ROLES = [
   'mark',
   'control',
-  'tab',
   'group',
-  'popup',
-  'island',
+  'floating',
+  'sheet',
+  'window',
+  'pill',
+  'row',
+  'inner',
 ] as const satisfies readonly RadiusRole[];
 
 export const DURATIONS = { 'short': 150, 'exit': 120, 'move': 240, 'pulse': 600 } as const;
@@ -406,8 +412,14 @@ export type TokenName =
   | '--ov-spacing-24'
   | '--ov-radius-mark'
   | '--ov-radius-control'
-  | '--ov-radius-tab'
   | '--ov-radius-group'
+  | '--ov-radius-floating'
+  | '--ov-radius-sheet'
+  | '--ov-radius-window'
+  | '--ov-radius-pill'
+  | '--ov-radius-row'
+  | '--ov-radius-inner'
+  | '--ov-radius-tab'
   | '--ov-radius-popup'
   | '--ov-radius-island'
   | '--ov-height-24'
@@ -637,8 +649,14 @@ export const TOKEN_NAMES = [
   '--ov-spacing-24',
   '--ov-radius-mark',
   '--ov-radius-control',
-  '--ov-radius-tab',
   '--ov-radius-group',
+  '--ov-radius-floating',
+  '--ov-radius-sheet',
+  '--ov-radius-window',
+  '--ov-radius-pill',
+  '--ov-radius-row',
+  '--ov-radius-inner',
+  '--ov-radius-tab',
   '--ov-radius-popup',
   '--ov-radius-island',
   '--ov-height-24',

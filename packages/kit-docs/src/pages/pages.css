@@ -98,7 +98,7 @@
   overflow-wrap: anywhere;
   padding: 6px 12px;
   border: 1px solid var(--ov-border-control);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-popup);
   box-shadow: var(--ov-shadow-popup);
   font-size: 0.82rem;
@@ -190,7 +190,7 @@
   margin-top: 6px;
   padding: 4px 4px 4px 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-editor);
 }
 .command code {
@@ -201,7 +201,7 @@
   position: relative;
   margin-top: 6px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   overflow: hidden;
 }
 .code-block pre {
@@ -246,7 +246,7 @@
   height: 100%;
   padding: 10px 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
 }
 .page-cards a:hover,
@@ -473,7 +473,7 @@
   scroll-padding-top: 6rem;
   scroll-padding-left: 13rem;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
   scrollbar-color: var(--ov-border-control) var(--ov-bg-island);
 }
@@ -598,7 +598,7 @@
   gap: 4px;
   padding: 14px 16px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
   font-size: 0.84rem;
 }
@@ -627,7 +627,7 @@
 .ramp {
   display: grid;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
 }
 .ramp-row {
@@ -737,7 +737,7 @@
   gap: 4px;
   padding: 14px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
   font-size: 0.84rem;
 }
@@ -753,7 +753,7 @@
   height: 64px;
   margin-bottom: 10px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-popup);
 }
 .motion-track {
@@ -762,7 +762,7 @@
   height: 28px;
   margin-bottom: 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
 }
 .motion-dot {
@@ -793,7 +793,7 @@
 .density-card {
   padding: 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
 }
 .density-card h3 {
@@ -809,7 +809,7 @@
 .mock-table {
   overflow: hidden;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   font-size: var(--ov-fs-13);
 }
 .mock-head,
@@ -844,7 +844,7 @@
   width: 6.25rem;
   padding: 14px 4px 8px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
   color: var(--ov-icon);
   font: inherit;
@@ -887,7 +887,7 @@
   margin-top: 16px;
   padding: 12px 16px;
   border: 1px solid var(--ov-border-control);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-popup);
   box-shadow: var(--ov-shadow-popup);
 }
@@ -897,7 +897,7 @@
   place-items: center;
   width: 96px;
   height: 96px;
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
   color: var(--ov-icon);
 }
@@ -949,7 +949,7 @@
   grid-template-rows: auto 1fr;
   overflow: hidden;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
   scroll-margin-top: calc(var(--header-height) + 16px);
 }
@@ -989,7 +989,7 @@
   gap: 6px;
   padding: 10px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
 }
 .mini-title,
@@ -1104,7 +1104,7 @@
   max-height: min(76dvh, 760px);
   overflow: auto;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-island);
+  border-radius: var(--ov-radius-group);
 }
 
 /* The exports that are asked for most. */
@@ -1121,7 +1121,7 @@
   gap: 2px;
   padding: 8px 12px;
   border: 1px solid var(--ov-border-popup);
-  border-radius: var(--ov-radius-popup);
+  border-radius: var(--ov-radius-group);
   background: var(--ov-bg-island);
 }
 .api-pinned a:hover {

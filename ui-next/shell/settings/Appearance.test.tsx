@@ -1,151 +1,19 @@
 import { ThemeCatalog, ThemeProvider } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PropsWithChildren } from 'react';
-import { LivePreviewContext, type LivePreview } from '../../livePreview';
 import { fakeHost, fakeWindows } from './model/testing';
 import { mount, settle, teardown } from './testing';
 import SettingsWindow from './window';
 
-const capabilities = vi.hoisted(() => ({ glass: false, translucent: true, forcedOpaque: false }));
+const capabilities = vi.hoisted(() => ({ glass: true, forcedOpaque: false }));
 vi.mock('../../appearance', () => ({
   useAppearanceCapabilities: () => capabilities,
   useThemePreview: () => undefined,
 }));
 
 afterEach(() => {
-  Object.assign(capabilities, { glass: false, translucent: true, forcedOpaque: false });
+  Object.assign(capabilities, { glass: true, forcedOpaque: false });
   teardown();
-});
-
-const range = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name });
-const drag = { pointerId: 4, isPrimary: true, pointerType: 'mouse', button: 0 };
-const move = (input: HTMLInputElement, value: number) =>
-  fireEvent.input(input, { target: { value: String(value) } });
-
-/** A window's preview sink that records what a row sends it, for the settings it declares live. */
-function sink(live: readonly string[]) {
-  const calls: Array<readonly [string, ...Array<string | number>]> = [];
-  const gestures = new Map<number, string>();
-  const value: LivePreview = {
-    supports: (setting) => live.includes(setting),
-    preview: (setting, percent) => calls.push(['preview', setting, percent]),
-    end: (setting) => calls.push(['end', setting]),
-    commit: (setting) => {
-      if (!live.includes(setting)) {
-        return undefined;
-      }
-
-      gestures.set(gestures.size + 1, setting);
-      return gestures.size;
-    },
-    release: (gesture, outcome) => calls.push(['release', gestures.get(gesture)!, outcome]),
-  };
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <LivePreviewContext.Provider value={value}>{children}</LivePreviewContext.Provider>
-  );
-  return { calls, wrapper };
-}
-
-describe('Live preview while dragging', () => {
-  const material = { 'appearance.windowMaterial': 'translucent' };
-
-  it('previews each step, sends the form nothing until release, then one commit and a release that says it took', async () => {
-    const live = sink(['appearance.chromeOpacity']);
-    const m = await mount({ values: material, wrapper: live.wrapper });
-    const input = range('Window frame opacity');
-    fireEvent.pointerDown(input, drag);
-    for (const value of [77, 100, 8, 0]) {
-      move(input, value);
-    }
-
-    expect(live.calls).toEqual(
-      [77, 100, 8, 0].map((value) => ['preview', 'appearance.chromeOpacity', value]),
-    );
-    expect(m.host.calls.commit).toEqual([]);
-    fireEvent.pointerUp(input, drag);
-    await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([{ 'appearance.chromeOpacity': 0 }]);
-    expect(live.calls.slice(4)).toEqual([['release', 'appearance.chromeOpacity', 'saved']]);
-  });
-
-  it('ends the gesture on Escape, and neither commits nor releases', async () => {
-    const live = sink(['appearance.menuOpacity']);
-    const m = await mount({ values: material, wrapper: live.wrapper });
-    const input = range('Menu and picker opacity');
-    fireEvent.pointerDown(input, drag);
-    move(input, 22);
-    fireEvent.keyDown(input, { key: 'Escape' });
-    fireEvent.pointerUp(input, drag);
-    expect(live.calls).toEqual([
-      ['preview', 'appearance.menuOpacity', 22],
-      ['preview', 'appearance.menuOpacity', 90],
-      ['end', 'appearance.menuOpacity'],
-    ]);
-    expect(m.host.calls.commit).toEqual([]);
-  });
-
-  it('tells the sink a refused save did not take, so the saved value shows again', async () => {
-    const live = sink(['appearance.sheetOpacity']);
-    const m = await mount({ values: material, wrapper: live.wrapper });
-    m.host.next.commit = async () => {
-      throw new Error('disk unavailable');
-    };
-
-    move(range('Dialog and sheet opacity'), 40);
-    await settle(m.clock);
-    expect(live.calls.at(-1)).toEqual(['release', 'appearance.sheetOpacity', 'failed']);
-  });
-
-  it('sends the sink nothing for a setting the window does not declare live, and still commits it', async () => {
-    const live = sink(['appearance.chromeOpacity']);
-    const m = await mount({ values: material, wrapper: live.wrapper });
-    const input = range('Sidebar and page opacity');
-    fireEvent.pointerDown(input, drag);
-    move(input, 50);
-    fireEvent.pointerUp(input, drag);
-    await settle(m.clock);
-    expect(live.calls).toEqual([]);
-    expect(m.host.calls.commit).toEqual([{ 'appearance.contentOpacity': 50 }]);
-  });
-});
-
-describe('Where each background setting shows', () => {
-  const surfaces = [
-    ['Window frame opacity', /top bar/],
-    ['Sidebar and page opacity', /sidebar/],
-    ['Menu and picker opacity', /menus/],
-    ['Dialog and sheet opacity', /dialogs/],
-    ['Window material', /desktop show through/],
-  ] as const;
-
-  it('says where each shows on its row, with no reserved lane and no "Saved."', async () => {
-    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    for (const [, words] of surfaces) {
-      expect(screen.getByText(words)).toBeInTheDocument();
-    }
-
-    move(range('Sidebar and page opacity'), 40);
-    await settle(m.clock);
-    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-  });
-
-  it('opens the picture from an info button, and Escape closes it alone and gives the focus back', async () => {
-    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    for (const [label, words] of surfaces) {
-      const button = screen.getByRole('button', { name: `Where ${label} shows` });
-      await m.user.click(button);
-      // By selector: the test setup's stand-in for the top layer leaves jsdom believing the popover is shut, which gives it no accessible name.
-      const panel = () =>
-        document.querySelector(`[role="dialog"][aria-label="Where ${label} shows"]`);
-      expect(panel()?.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toMatch(words);
-      await m.user.keyboard('{Escape}');
-      expect(panel()).toBeNull();
-      expect(button).toHaveFocus();
-    }
-
-    expect(m.onClose).not.toHaveBeenCalled();
-  });
 });
 
 describe('Theme', () => {
@@ -539,192 +407,30 @@ describe('Layout & Text', () => {
   });
 });
 
-describe('Window material', () => {
-  it('keeps unavailable saved choices visible without relabelling the requested material', async () => {
-    const m = await mount({
-      values: { 'appearance.windowMaterial': 'glass', 'appearance.glassStyle': 'clear' },
-    });
-    const material = screen.getByRole('combobox', { name: 'Window material' });
-    expect(material).toHaveValue('glass');
-    expect(screen.getByRole('option', { name: 'Liquid Glass' })).toBeDisabled();
-    expect(
-      within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', {
-        name: 'Clear',
-      }),
-    ).toBeChecked();
-    expect(range('Sidebar and page opacity')).not.toHaveAttribute('aria-disabled');
-    expect(m.host.calls.commit).toEqual([]);
-  });
+describe('Glass', () => {
+  const glass = () => screen.getByRole('switch', { name: 'Glass' });
 
-  it('shows the glass style only for glass, and keeps the four percentages through a change of material', async () => {
-    capabilities.glass = true;
+  it('is one switch, on, that says what the desktop shows through, and saves each press', async () => {
     const m = await mount();
-    const material = screen.getByRole('combobox', { name: 'Window material' });
-    const surfaces = within(screen.getByRole('region', { name: 'Opacity' }));
-    const percentages = () =>
-      surfaces.getAllByRole<HTMLInputElement>('slider').map((input) => input.valueAsNumber);
-    expect(screen.queryByRole('radiogroup', { name: 'Glass style' })).not.toBeInTheDocument();
-    expect(percentages()).toEqual([62, 94, 90, 96]);
-    await m.user.selectOptions(material, 'glass');
+    expect(glass()).toBeChecked();
+    expect(screen.getByText(/through the frame and the sidebar/)).toBeInTheDocument();
+    await m.user.click(glass());
     await settle(m.clock);
-    await m.user.click(
-      within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', {
-        name: 'Clear',
-      }),
-    );
-    await m.user.selectOptions(material, 'opaque');
-    await settle(m.clock);
-    expect(screen.queryByRole('radiogroup', { name: 'Glass style' })).not.toBeInTheDocument();
-    expect(percentages()).toEqual([62, 94, 90, 96]);
-    expect(m.host.calls.commit).toEqual([
-      { 'appearance.windowMaterial': 'glass' },
-      { 'appearance.glassStyle': 'clear' },
-      { 'appearance.windowMaterial': 'opaque' },
-    ]);
+    expect(glass()).not.toBeChecked();
+    expect(m.host.calls.commit).toEqual([{ 'appearance.glass': false }]);
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
   });
 
-  it('locks the opacity sliders while the window material is opaque, and frees them for translucent and glass', async () => {
+  it.each([
+    ['the system has none', { glass: false, forcedOpaque: false }, /macOS 26/],
+    ['the window is solid for contrast', { glass: true, forcedOpaque: true }, /contrast/],
+  ])('is locked and says why where %s, and keeps the choice', async (_, state, words) => {
+    Object.assign(capabilities, state);
     const m = await mount();
-    for (const name of [
-      'Window frame opacity',
-      'Sidebar and page opacity',
-      'Menu and picker opacity',
-      'Dialog and sheet opacity',
-    ]) {
-      expect(range(name)).toHaveAttribute('aria-disabled', 'true');
-    }
-
-    const input = range('Sidebar and page opacity');
-    move(input, 20);
+    expect(glass()).toBeChecked();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    await m.user.click(glass());
+    expect(glass()).toBeChecked();
     expect(m.host.calls.commit).toEqual([]);
-    teardown();
-    for (const material of ['translucent', 'glass']) {
-      await mount({ values: { 'appearance.windowMaterial': material } });
-      expect(range('Sidebar and page opacity')).not.toHaveAttribute('aria-disabled', 'true');
-      teardown();
-    }
-  });
-
-  it('honors a system opacity override without a preference write', async () => {
-    capabilities.forcedOpaque = true;
-    const m = await mount({
-      values: { 'appearance.windowMaterial': 'translucent', 'appearance.contentOpacity': 79 },
-    });
-    const input = range('Sidebar and page opacity');
-    expect(input).toHaveAttribute('aria-disabled', 'true');
-    expect(input.valueAsNumber).toBe(79);
-    move(input, 20);
-    expect(input.valueAsNumber).toBe(79);
-    expect(m.host.calls.commit).toEqual([]);
-  });
-
-  it('previews in one slider and sends one changed integer only on release', async () => {
-    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    const state = m.session.getState();
-    if (state.phase !== 'ready') {
-      throw new Error('Settings not ready');
-    }
-
-    const before = state.form.getSnapshot();
-    const input = range('Window frame opacity');
-    fireEvent.pointerDown(input, drag);
-    for (const value of [77, 100, 8, 0]) {
-      move(input, value);
-    }
-
-    expect(input).toHaveAttribute('aria-valuetext', '0%');
-    expect(state.form.getSnapshot()).toBe(before);
-    expect(m.host.calls.commit).toEqual([]);
-    fireEvent.pointerUp(input, drag);
-    await settle(m.clock);
-    expect(m.host.calls.validate).toEqual([]);
-    expect(m.host.calls.commit).toEqual([{ 'appearance.chromeOpacity': 0 }]);
-    expect(input.valueAsNumber).toBe(0);
-  });
-
-  it('takes the latest committed value on Escape during a drag, without closing Settings or sending a change', async () => {
-    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    const input = range('Menu and picker opacity');
-    fireEvent.pointerDown(input, drag);
-    move(input, 22);
-    act(() => {
-      m.host.change('appearance.menuOpacity', 76);
-    });
-    await settle(m.clock);
-    expect(input.valueAsNumber).toBe(22);
-    fireEvent.keyDown(input, { key: 'Escape' });
-    fireEvent.pointerUp(input, drag);
-    expect(input.valueAsNumber).toBe(76);
-    expect(m.host.calls.commit).toEqual([]);
-    expect(m.onClose).not.toHaveBeenCalled();
-  });
-
-  it('cancels an unfinished native-window gesture on host hide, even without a document visibility event', async () => {
-    const host = fakeHost({ 'appearance.windowMaterial': 'translucent' });
-    const windows = fakeWindows({
-      requestId: 1,
-      target: '/settings?category=appearance',
-      visible: true,
-    });
-    render(<SettingsWindow client={host.client} windows={windows.client} />);
-    const input = await screen.findByRole<HTMLInputElement>('slider', {
-      name: 'Dialog and sheet opacity',
-    });
-    fireEvent.pointerDown(input, drag);
-    move(input, 42);
-    expect(input.valueAsNumber).toBe(42);
-    await act(async () => {
-      windows.emit({ ...windows.state, visible: false });
-    });
-    await act(async () => {
-      windows.emit({ ...windows.state, visible: true });
-    });
-    fireEvent.pointerUp(document.body, drag);
-    expect(range('Dialog and sheet opacity').valueAsNumber).toBe(96);
-    expect(host.calls.commit).toEqual([]);
-  });
-
-  it('rolls a refused adjustment back and shows the error instead of presenting it as saved', async () => {
-    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    m.host.next.commit = async () => {
-      throw new Error('disk unavailable');
-    };
-
-    const input = range('Sidebar and page opacity');
-    move(input, 40);
-    await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([{ 'appearance.contentOpacity': 40 }]);
-    expect(input.valueAsNumber).toBe(94);
-    expect(input).toHaveAttribute('aria-invalid', 'true');
-    move(input, 100);
-    await settle(m.clock);
-    expect(input.valueAsNumber).toBe(100);
-    expect(input).not.toHaveAttribute('aria-invalid');
-  });
-
-  it('resets the six material preferences in one write, including inactive sliders, without resetting layout', async () => {
-    const m = await mount({
-      values: {
-        'appearance.contentOpacity': 48,
-        'appearance.glassStyle': 'clear',
-        'appearance.density': 'compact',
-      },
-    });
-    const reset = screen.getByRole('button', { name: 'Reset material settings' });
-    await m.user.click(reset);
-    await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([
-      {
-        'appearance.windowMaterial': 'opaque',
-        'appearance.glassStyle': 'regular',
-        'appearance.chromeOpacity': 62,
-        'appearance.contentOpacity': 94,
-        'appearance.menuOpacity': 90,
-        'appearance.sheetOpacity': 96,
-      },
-    ]);
-    expect(range('Sidebar and page opacity').valueAsNumber).toBe(94);
-    expect(screen.getByRole('radio', { name: 'Compact' })).toBeChecked();
-    expect(reset).toHaveAttribute('aria-disabled', 'true');
   });
 });

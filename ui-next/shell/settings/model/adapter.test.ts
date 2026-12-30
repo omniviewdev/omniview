@@ -121,8 +121,7 @@ describe('the pages', () => {
     expect(model.schema.sections.map((section) => section.id)).toEqual([
       'appearance/theme',
       'appearance/layout-text',
-      'appearance/window-material',
-      'appearance/opacity',
+      'appearance/window',
       'appearance/accessibility',
       'general/language-region',
       'general/startup',
@@ -185,27 +184,6 @@ describe('a field is the id a commit takes, and its kind follows what the host d
     const field = one.schema.sections[0]?.fields[0];
     expect(field).toMatchObject({ kind: 'number' });
     expect(field?.constraints?.integer).toBeUndefined();
-  });
-
-  it('renders only the four declared surface percentages as bounded sliders, not remotely checked typed numbers', () => {
-    for (const [key, value] of [
-      ['chromeOpacity', 62],
-      ['contentOpacity', 94],
-      ['menuOpacity', 90],
-      ['sheetOpacity', 96],
-    ] as const) {
-      const field = fieldOf(`appearance.${key}`);
-      expect(field).toMatchObject({
-        kind: 'number',
-        display: 'slider',
-        unit: '%',
-        constraints: { integer: true, max: 100 },
-        default: value,
-      });
-      expect(field?.validate).toBeUndefined();
-    }
-
-    expect(fieldOf('terminal.fontSize')?.display).toBeUndefined();
   });
 
   it('does not synthesize material settings in hosts that do not declare them', () => {
@@ -297,50 +275,17 @@ describe('what is not drawn, and why', () => {
       'appearance.density',
       'appearance.textSize',
       'appearance.tabLabels',
-      'appearance.windowMaterial',
-      'appearance.glassStyle',
-      'appearance.chromeOpacity',
-      'appearance.contentOpacity',
-      'appearance.menuOpacity',
-      'appearance.sheetOpacity',
+      'appearance.glass',
       'appearance.motion',
       'appearance.reduceTransparency',
     ]);
   });
 
-  it('nests a group in its parent group, after it, one level deeper', () => {
-    const sections = model.schema.sections.filter((section) =>
-      section.id?.startsWith('appearance/'),
-    );
-    expect(
-      sections.map((section) => [section.id, section.label, section.parent, section.depth]),
-    ).toEqual([
-      [sectionId('appearance', 'theme'), 'Theme', undefined, 1],
-      [sectionId('appearance', 'layout-text'), 'Layout & Text', undefined, 1],
-      [sectionId('appearance', 'window-material'), 'Window Material', undefined, 1],
-      [
-        sectionId('appearance', 'opacity'),
-        'Opacity',
-        sectionId('appearance', 'window-material'),
-        2,
-      ],
-      [sectionId('appearance', 'accessibility'), 'Accessibility', undefined, 1],
-    ]);
-  });
-
-  it('maps the declared metadata: slider bounds and unit, a condition with its reason, and the groups the setting names', () => {
-    expect(fieldOf('appearance.menuOpacity')).toMatchObject({
-      kind: 'number',
-      display: 'slider',
-      unit: '%',
-      constraints: { integer: true, max: 100 },
-      default: 90,
-      group: 'opacity',
-    });
-    expect(fieldOf('appearance.menuOpacity')?.validate).toBeUndefined();
-    expect(fieldOf('appearance.glassStyle')?.visibleWhen).toEqual({
-      field: 'appearance.windowMaterial',
-      equals: 'glass',
+  it('maps the declared metadata: a condition with its reason, and the groups the setting names', () => {
+    expect(fieldOf('appearance.glass')).toMatchObject({
+      kind: 'boolean',
+      default: true,
+      group: 'window',
     });
     expect(fieldOf('developer.pprof_port')?.enabledWhen).toMatchObject({
       any: [{ field: 'developer.pprof_enabled' }, { field: 'developer.plugin_pprof_enabled' }],

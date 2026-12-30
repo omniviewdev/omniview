@@ -144,7 +144,7 @@
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-16);
     border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-popup);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill);
   }
 
