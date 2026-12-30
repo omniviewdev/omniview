@@ -33,7 +33,6 @@ function badges(initial: Readonly<Record<string, ToolBadge | undefined>> = {}) {
       };
     },
     of: (tool) => held[tool],
-    counts: (tool) => tool === 'problems',
   };
   return {
     source,
