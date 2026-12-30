@@ -200,8 +200,8 @@ func (c *controller) healthReturned(pluginID, connectionID string) {
 
 // healthShown says that a call of a window failed for a reason that can pass, and is no source that the host opens again by itself: if
 // the connection fails now, the window has to hear that it answers again.
-func (c *controller) healthShown(pluginID, connectionID string) {
-	m := &c.health
+func (b *connectionBook) healthShown(pluginID, connectionID string) {
+	m := &b.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if entry := m.entries[healthKey{pluginID, connectionID}]; entry != nil {
@@ -225,8 +225,8 @@ const (
 )
 
 // healthNow says how the connection stands since its last check.
-func (c *controller) healthNow(pluginID, connectionID string) healthStanding {
-	m := &c.health
+func (b *connectionBook) healthNow(pluginID, connectionID string) healthStanding {
+	m := &b.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch entry := m.entries[healthKey{pluginID, connectionID}]; {
@@ -275,9 +275,9 @@ func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatu
 }
 
 // healthUntrack stops watching a connection: it was stopped, its start failed, or it is gone.
-func (c *controller) healthUntrack(pluginID, connectionID string) {
+func (b *connectionBook) healthUntrack(pluginID, connectionID string) {
 	key := healthKey{pluginID, connectionID}
-	m := &c.health
+	m := &b.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if entry := m.entries[key]; entry != nil {
@@ -289,17 +289,17 @@ func (c *controller) healthUntrack(pluginID, connectionID string) {
 }
 
 // healthPruneLocked stops watching every connection of the plugin that its list no longer holds. The caller holds connsMu
-// and has just written c.connections[pluginID].
-func (c *controller) healthPruneLocked(pluginID string) {
-	m := &c.health
+// and has just written b.connections[pluginID].
+func (b *connectionBook) healthPruneLocked(pluginID string) {
+	m := &b.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.entries) == 0 {
 		return
 	}
-	listed := make(map[string]struct{}, len(c.connections[pluginID]))
-	for i := range c.connections[pluginID] {
-		listed[c.connections[pluginID][i].ID] = struct{}{}
+	listed := make(map[string]struct{}, len(b.connections[pluginID]))
+	for i := range b.connections[pluginID] {
+		listed[b.connections[pluginID][i].ID] = struct{}{}
 	}
 	for key, entry := range m.entries {
 		if key.plugin != pluginID {
@@ -339,21 +339,21 @@ func (c *controller) LoginPending(pluginID, connectionID string) bool {
 }
 
 // connectionLost reports whether a connection is told as lost.
-func (c *controller) connectionLost(pluginID, connectionID string) bool {
-	c.health.mu.Lock()
-	defer c.health.mu.Unlock()
-	entry := c.health.entries[healthKey{pluginID, connectionID}]
+func (b *connectionBook) connectionLost(pluginID, connectionID string) bool {
+	b.health.mu.Lock()
+	defer b.health.mu.Unlock()
+	entry := b.health.entries[healthKey{pluginID, connectionID}]
 	return entry != nil && entry.lost != nil
 }
 
 // withHealth says that a connection the plugin reports CONNECTED is not answering, where the plugin's own report cannot: it
 // reads FAILED with the public error of what the last checks found, and since when. It runs after withStartFailure, which
 // leaves a CONNECTED connection alone.
-func (c *controller) withHealth(pluginID string, state *ConnectionState) {
+func (b *connectionBook) withHealth(pluginID string, state *ConnectionState) {
 	if state.Readiness != types.ConnectionStatusConnected {
 		return
 	}
-	m := &c.health
+	m := &b.health
 	m.mu.Lock()
 	entry := m.entries[healthKey{pluginID, state.Connection.ID}]
 	var lost *apperror.AppError
@@ -441,13 +441,13 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 
 // duringLogin is what a check answered, for a connection whose last word was that a login is awaited: one that ran out of time waited for that login as
 // well, and says nothing of the server.
-func (c *controller) duringLogin(key healthKey, status types.ConnectionStatus, err error) (types.ConnectionStatus, error) {
+func (b *connectionBook) duringLogin(key healthKey, status types.ConnectionStatus, err error) (types.ConnectionStatus, error) {
 	if !ranOutOfTime(status, err) {
 		return status, err
 	}
-	c.health.mu.Lock()
-	defer c.health.mu.Unlock()
-	if entry := c.health.entries[key]; entry == nil || entry.pending != pendingLogin {
+	b.health.mu.Lock()
+	defer b.health.mu.Unlock()
+	if entry := b.health.entries[key]; entry == nil || entry.pending != pendingLogin {
 		return status, err
 	}
 	return types.ConnectionStatus{Connection: status.Connection, Status: types.ConnectionStatusPending, Error: "", Details: loggingDetails, WaitsFor: types.ConnectionWaitsForLogin}, nil
@@ -530,8 +530,8 @@ func (c *controller) healthSilent(key healthKey, token uint64) {
 }
 
 // healthAnswered is when something of the connection's server last answered a check, and the zero time where it has no check.
-func (c *controller) healthAnswered(pluginID, connectionID string) time.Time {
-	m := &c.health
+func (b *connectionBook) healthAnswered(pluginID, connectionID string) time.Time {
+	m := &b.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if entry := m.entries[healthKey{pluginID, connectionID}]; entry != nil {
@@ -542,8 +542,8 @@ func (c *controller) healthAnswered(pluginID, connectionID string) time.Time {
 
 // healthEntryOf is the entry a window's check belongs to, taken before the check runs: a stop and a start while it runs make
 // another entry, and the check's answer says nothing of that one.
-func (c *controller) healthEntryOf(pluginID, connectionID string) *healthEntry {
-	m := &c.health
+func (b *connectionBook) healthEntryOf(pluginID, connectionID string) *healthEntry {
+	m := &b.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.entries[healthKey{pluginID, connectionID}]

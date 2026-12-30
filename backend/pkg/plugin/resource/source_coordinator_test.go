@@ -608,7 +608,8 @@ func TestSourceCoordinatorPendingOpenCancellation(t *testing.T) {
 
 func TestSourceViewOverflowResetsGeneration(t *testing.T) {
 	emitter := newRecordingEmitter()
-	ctrl := &controller{emitter: emitter}
+	ctrl := newJoinedController()
+	ctrl.emitter = emitter
 	session := &sourceSession{coordinator: newSourceCoordinator(ctrl), pluginGeneration: &pluginState{generationID: "generation"}, members: make(map[string]sourceMember), hasSnapshot: true}
 	tellViewsTo(session.coordinator, emitter)
 	view := newSourceView(session, "view", "owner", "target")

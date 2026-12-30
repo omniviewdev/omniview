@@ -421,10 +421,10 @@ func keepsListOnFailure(ctx context.Context) bool {
 // connectionListChanged tells the writers of the host environment that the list the host holds of a plugin's connections changed without the plugin listing them: a profile that a person saved,
 // imported, reset or removed, a load that failed, a connection that was retired. The host environment records what the host lists, so the writers list the plugin again, and a node does not keep
 // the keys of a target that its connection no longer points at, or a connection that is gone, until something else lists the plugin. It never waits, and tells nobody when the host has no history.
-func (c *controller) connectionListChanged(pluginID string) {
-	c.graphIngest.Load().hostChangedFor(pluginID)
-	c.evidence.tellShown(pluginID)
-	c.viewOwners.connectionsChanged()
+func (b *connectionBook) connectionListChanged(pluginID string) {
+	b.history().hostChangedFor(pluginID)
+	b.evidence.tellShown(pluginID)
+	b.viewOwners.connectionsChanged()
 }
 
 // settleFailedList is what a transaction that failed does to the list of the generation. A plugin that failed may have changed
@@ -468,19 +468,19 @@ func (c *controller) settleFailedList(pluginID string, generation *pluginState, 
 // successful listing has replaced yet. A connection that was started between two failures is kept with every client
 // configuration it was held with, at most two: two that differ cannot both agree with what is listed next, which retires
 // it whatever a third would say. Caller holds connsMu.
-func (c *controller) keepBaselineLocked(pluginID string) {
-	if len(c.connections[pluginID]) == 0 {
+func (b *connectionBook) keepBaselineLocked(pluginID string) {
+	if len(b.connections[pluginID]) == 0 {
 		return
 	}
-	kept := c.lostConnections[pluginID]
+	kept := b.lostConnections[pluginID]
 	if kept == nil {
-		if c.lostConnections == nil {
-			c.lostConnections = make(map[string]map[string][]types.Connection)
+		if b.lostConnections == nil {
+			b.lostConnections = make(map[string]map[string][]types.Connection)
 		}
-		kept = make(map[string][]types.Connection, len(c.connections[pluginID]))
-		c.lostConnections[pluginID] = kept
+		kept = make(map[string][]types.Connection, len(b.connections[pluginID]))
+		b.lostConnections[pluginID] = kept
 	}
-	for _, connection := range c.connections[pluginID] {
+	for _, connection := range b.connections[pluginID] {
 		held := kept[connection.ID]
 		if len(held) == 0 || len(held) == 1 && !resourcev2.SameConnectionClientConfig(held[0], connection) {
 			kept[connection.ID] = append(held, connection)
@@ -866,7 +866,7 @@ func (c *controller) tellClientEnded(pluginID, connectionID string, status types
 // configuration that sends reads elsewhere ([resourcev2.SameConnectionClientConfig]) than any the host holds or held. A
 // change of how a connection is shown or orchestrated moves nothing. A retirement that removes a connection takes it out
 // of both (removeRetiredConnection).
-func (c *controller) movedConnections(pluginID string, listed []types.Connection) ([]string, []string) {
+func (b *connectionBook) movedConnections(pluginID string, listed []types.Connection) ([]string, []string) {
 	now := make(map[string]int, len(listed))
 	for i := range listed {
 		now[listed[i].ID] = i
@@ -885,12 +885,12 @@ func (c *controller) movedConnections(pluginID string, listed []types.Connection
 			judged[held.ID] = true
 		}
 	}
-	for _, connection := range c.getConnections(pluginID) {
+	for _, connection := range b.getConnections(pluginID) {
 		judge(connection)
 	}
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	lost := c.lostConnections[pluginID]
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	lost := b.lostConnections[pluginID]
 	for _, id := range slices.Sorted(maps.Keys(lost)) {
 		for _, held := range lost[id] {
 			judge(held)

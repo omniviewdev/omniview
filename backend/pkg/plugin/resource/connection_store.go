@@ -24,7 +24,7 @@ import (
 // plugin runs, change the file, install the entries, let go. No wait leaves a goroutine behind. A stop does not need the lock to count: it
 // says so first, and a change that began before it is called off at the last moment before it replaces or removes the file.
 //
-// The order of the locks: controller.syncMu, then pluginEntries.lock, then one of the leaves (connectionStore.mu, pluginEntries.mu,
+// The order of the locks: pluginEntries.lock, never under connectionBook.syncMu, then one of the leaves (connectionStore.mu, pluginEntries.mu,
 // connectionLooks.proposing, which may be held for a look at connectionStore.mu, the image store's). The profile lock may be held for forget alone. No path that holds pluginEntries.lock
 // takes syncMu: a change lets the lock go before it tells the windows. It may read pluginsMu and connsMu, whose holders wait for no
 // pluginEntries.lock. The names' lock and the looks' lock are never held together.
