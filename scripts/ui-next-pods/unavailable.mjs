@@ -111,18 +111,28 @@ export function recordRequests(page, { graceMs = 10_000 } = {}) {
     }
     heard();
   });
+  // One deadline for the whole wait, however much arrives in it. A response that arrives while the bodies are read adds its own and may send another Close, so both are looked at again.
   const settled = async () => {
-    await new Promise((resolve) => {
-      const backstop = setTimeout(resolve, graceMs);
-      heard = () => {
-        if (!waits()) {
-          clearTimeout(backstop);
-          resolve();
-        }
-      };
-      heard();
+    let overdue = false;
+    let backstop;
+    const deadline = new Promise((resolve) => {
+      backstop = setTimeout(() => {
+        overdue = true;
+        resolve();
+      }, graceMs);
     });
-    await Promise.all(bodies.splice(0));
+    do {
+      while (!overdue && waits()) {
+        await Promise.race([
+          deadline,
+          new Promise((resolve) => {
+            heard = resolve;
+          }),
+        ]);
+      }
+      await Promise.all(bodies.splice(0));
+    } while (!overdue && (bodies.length > 0 || waits()));
+    clearTimeout(backstop);
   };
   return { failures, closed, settled };
 }

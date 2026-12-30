@@ -185,7 +185,8 @@ const verdict = (requests) => refusedRequests(requests.failures, requests.closed
 
 test('the recorder keeps each refused request with what was asked, what was answered and which session it was of, and counts as closed only a Close that the host took', async () => {
   const page = fakePage();
-  const requests = recordRequests(page);
+  // Close `a` is refused for good, so the wait ends by its backstop: everything has answered already.
+  const requests = recordRequests(page, { graceMs: 1 });
   page.send(ENUMERATE).answer(200);
   page.send(ENUMERATE).answer(422, ADMISSION);
   page.send(close('a')).answer(422, CANCELLED);
@@ -239,6 +240,36 @@ test('the verdict waits for the Close that the runtime sends once the call that 
   page.send(close('a')).answer(200);
   await promise;
   assert.deepEqual(verdict(requests), []);
+});
+
+test('the verdict waits for the body of a refusal that arrives while it reads another', async () => {
+  const page = fakePage();
+  const requests = recordRequests(page);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  page.send(opening('a')).answer(422, first.promise);
+  page.send(close('a')).answer(200);
+  const { state, promise, turn } = await watched(requests);
+  page.send(close('a')).answer(422, second.promise);
+  first.resolve(GONE);
+  await turn();
+  assert.equal(state.done, false, 'the body of the second refusal is not yet read');
+  second.resolve(GONE);
+  await promise;
+  assert.deepEqual(verdict(requests), []);
+});
+
+test('negative control: a Close on its way holds the verdict with nothing refused before it, and one the host then refuses is reported', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = fakePage();
+  const requests = recordRequests(page);
+  const closing = page.send(close('a'));
+  const { state, promise } = await watched(requests);
+  assert.equal(state.done, false, 'the Close has no answer yet');
+  closing.answer(422, notFound('The call is not allowed.').replaceAll('not-found', 'forbidden'));
+  t.mock.timers.tick(10_000);
+  await promise;
+  assert.equal(verdict(requests).length, 1);
 });
 
 test('negative control: a Close that fails, and a session no Close ends, do not hold the verdict for good and stay refused', async () => {
