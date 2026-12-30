@@ -27,9 +27,7 @@ if (control && !Object.hasOwn(CONTROLS, control)) throw new Error(`Unknown contr
 const TAB = '[data-shell-part="tab"]';
 const LIST = '[data-shell-part="switcher"]';
 const CELL = '[data-shell-part="headerCell"]';
-const served = process.env.BASE
-  ? { base: process.env.BASE, stop: () => undefined }
-  : await serveFrame();
+const served = await serveFrame();
 /** Notes in each frame where everything of the strip is drawn, from now on: the tabs, what the one on screen lies on, the crosses and the new-tab control. */
 const record = (ms) => {
   const frames = [];

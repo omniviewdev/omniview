@@ -11,8 +11,9 @@ const { build, loadConfigFromFile, mergeConfig } = await import('vite');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 
-/** Builds the fixture into a folder of its own. `base` is the address of its page, and `stop` ends the server and takes the folder away. */
+/** Builds the fixture into a folder of its own. `base` is the address of its page, and `stop` ends the server and takes the folder away. A page that is served by now, `BASE`, is taken as it is. */
 export async function serveFrame() {
+  if (process.env.BASE) return { base: process.env.BASE, stop: () => undefined };
   const dist = mkdtempSync(path.join(os.tmpdir(), 'frame-'));
   const loaded = await loadConfigFromFile(
     { command: 'build', mode: 'production' },
