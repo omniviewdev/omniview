@@ -146,13 +146,11 @@
     --ov-fg: #E1E1E1;
     --ov-fg-muted: #A6A6A6;
     --ov-fg-secondary: #959595;
-    --ov-fg-disabled: #505050;
     --ov-fg-editor: #CACACA;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #1E1E1E;
     /* icon */
     --ov-icon: #CECECE;
-    --ov-icon-disabled: #595959;
     --ov-icon-active: #FFFFFF;
     /* border */
     --ov-border-popup: #3B3B3B;
@@ -304,10 +302,12 @@
     --ov-shadow-color: #000000;
     /* grounds */
     --ov-accent: #0A72E8;
+    --ov-fg-disabled: #FFFFFF54;
+    --ov-icon-disabled: #FFFFFF54;
     --ov-graph-selected: #0A72E8;
     --ov-fill: #1E1E1E;
     --ov-fill-quiet: #FFFFFF12;
-    --ov-fill-raised: #474747;
+    --ov-fill-raised: #525252;
     --ov-fg-faint: #959595;
     --ov-link-text: var(--ov-link);
     --ov-row-alternate: var(--_band);
@@ -342,6 +342,7 @@
     --_frame-warning-fg: #D9A14B;
     --_frame-error-fg: #F68C92;
     --_sheet: #1E1E1E;
+    --_card: #303030;
     --_sheet-group: #292929;
     --_band: #FFFFFF0D;
     --_sheet-fg: #E1E1E1;
@@ -379,12 +380,10 @@
     --ov-fg: #1F1F1F;
     --ov-fg-muted: #626262;
     --ov-fg-secondary: #6B6B6B;
-    --ov-fg-disabled: #C3C3C3;
     --ov-fg-editor: #3A3A3A;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #FFFFFF;
     --ov-icon: #353535;
-    --ov-icon-disabled: #B8B8B8;
     --ov-icon-active: #1F1F1F;
     --ov-border-popup: #DEDEDE;
     --ov-border-control: #878787;
@@ -516,6 +515,8 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #0068DC;
+    --ov-fg-disabled: #0000005C;
+    --ov-icon-disabled: #0000005C;
     --ov-graph-selected: #0068DC;
     --ov-fill: #FFFFFF;
     --ov-fill-quiet: #0000000D;
@@ -554,6 +555,7 @@
     --_frame-warning-fg: #865600;
     --_frame-error-fg: #BC1835;
     --_sheet: #FFFFFF;
+    --_card: #EDEDED;
     --_sheet-group: #F7F7F7;
     --_band: #0000000A;
     --_sheet-fg: #1F1F1F;
@@ -591,12 +593,10 @@
     --ov-fg: #D1D3D9;
     --ov-fg-muted: #9FA2A8;
     --ov-fg-secondary: #8D9095;
-    --ov-fg-disabled: #4C4F56;
     --ov-fg-editor: #BCBEC4;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #191A1C;
     --ov-icon: #C3C5CB;
-    --ov-icon-disabled: #5F6269;
     --ov-icon-active: #FFFFFF;
     --ov-border-popup: #33353B;
     --ov-border-control: #707378;
@@ -728,10 +728,12 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #3871E1;
+    --ov-fg-disabled: #FFFFFF54;
+    --ov-icon-disabled: #FFFFFF54;
     --ov-graph-selected: #3871E1;
     --ov-fill: #191A1C;
     --ov-fill-quiet: #FFFFFF12;
-    --ov-fill-raised: #424345;
+    --ov-fill-raised: #4E4F50;
     --ov-fg-faint: #8D9095;
     --ov-link-text: var(--ov-link);
     --ov-row-alternate: var(--_band);
@@ -766,6 +768,7 @@
     --_frame-warning-fg: #D89E47;
     --_frame-error-fg: #FB878D;
     --_sheet: #191A1C;
+    --_card: #353537;
     --_sheet-group: #252527;
     --_band: #FFFFFF0D;
     --_sheet-fg: #D1D3D9;
@@ -803,12 +806,10 @@
     --ov-fg: #DFE1E5;
     --ov-fg-muted: #A3A6AC;
     --ov-fg-secondary: #8D969B;
-    --ov-fg-disabled: #4E5055;
     --ov-fg-editor: #C8CACE;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #1E1F22;
     --ov-icon: #CCCED2;
-    --ov-icon-disabled: #57595E;
     --ov-icon-active: #FFFFFF;
     --ov-border-popup: #393B3E;
     --ov-border-control: #76777A;
@@ -940,10 +941,12 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #226CF7;
+    --ov-fg-disabled: #FFFFFF57;
+    --ov-icon-disabled: #FFFFFF57;
     --ov-graph-selected: #226CF7;
     --ov-fill: #1E1F22;
     --ov-fill-quiet: #FFFFFF12;
-    --ov-fill-raised: #47474A;
+    --ov-fill-raised: #525355;
     --ov-fg-faint: #8D969B;
     --ov-link-text: var(--ov-link);
     --ov-row-alternate: var(--_band);
@@ -978,6 +981,7 @@
     --_frame-warning-fg: #DAA34F;
     --_frame-error-fg: #F69095;
     --_sheet: #1E1F22;
+    --_card: #2E2F31;
     --_sheet-group: #292A2D;
     --_band: #FFFFFF0D;
     --_sheet-fg: #DFE1E5;
@@ -1015,12 +1019,10 @@
     --ov-fg: #1E1F22;
     --ov-fg-muted: #5F6269;
     --ov-fg-secondary: #686A7A;
-    --ov-fg-disabled: #C2C3C6;
     --ov-fg-editor: #393A3D;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #FFFFFF;
     --ov-icon: #343538;
-    --ov-icon-disabled: #B7B8BC;
     --ov-icon-active: #1E1F22;
     --ov-border-popup: #DDDEE0;
     --ov-border-control: #878789;
@@ -1152,6 +1154,8 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #2B6EF0;
+    --ov-fg-disabled: #0000005E;
+    --ov-icon-disabled: #0000005E;
     --ov-graph-selected: #2B6EF0;
     --ov-fill: #FFFFFF;
     --ov-fill-quiet: #0000000D;
@@ -1190,6 +1194,7 @@
     --_frame-warning-fg: #865600;
     --_frame-error-fg: #BE1936;
     --_sheet: #FFFFFF;
+    --_card: #EDEDED;
     --_sheet-group: #F7F7F7;
     --_band: #0000000A;
     --_sheet-fg: #1E1F22;
@@ -1227,12 +1232,10 @@
     --ov-fg: #D7D7DB;
     --ov-fg-muted: #929399;
     --ov-fg-secondary: #838A8E;
-    --ov-fg-disabled: #404043;
     --ov-fg-editor: #BFBFC3;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #0F0F10;
     --ov-icon: #C3C3C7;
-    --ov-icon-disabled: #49494C;
     --ov-icon-active: #FFFFFF;
     --ov-border-popup: #303034;
     --ov-border-control: #727276;
@@ -1364,10 +1367,12 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #7856F7;
+    --ov-fg-disabled: #FFFFFF4F;
+    --ov-icon-disabled: #FFFFFF4F;
     --ov-graph-selected: #7856F7;
     --ov-fill: #0F0F10;
     --ov-fill-quiet: #FFFFFF12;
-    --ov-fill-raised: #3A3A3B;
+    --ov-fill-raised: #464647;
     --ov-fg-faint: #838A8E;
     --ov-link-text: var(--ov-link);
     --ov-row-alternate: var(--_band);
@@ -1402,6 +1407,7 @@
     --_frame-warning-fg: #D59637;
     --_frame-error-fg: #F57E84;
     --_sheet: #0F0F10;
+    --_card: #2C2C2D;
     --_sheet-group: #1B1B1C;
     --_band: #FFFFFF0D;
     --_sheet-fg: #D7D7DB;
@@ -1439,12 +1445,10 @@
     --ov-fg: #D5D9E0;
     --ov-fg-muted: #99A2AF;
     --ov-fg-secondary: #88939B;
-    --ov-fg-disabled: #4B5058;
     --ov-fg-editor: #C8CCCF;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #1C1F24;
     --ov-icon: #C3C6CD;
-    --ov-icon-disabled: #535962;
     --ov-icon-active: #FFFFFF;
     --ov-border-popup: #33373E;
     --ov-border-control: #72757A;
@@ -1576,10 +1580,12 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #1E76D2;
+    --ov-fg-disabled: #FFFFFF54;
+    --ov-icon-disabled: #FFFFFF54;
     --ov-graph-selected: #1E76D2;
     --ov-fill: #1C1F24;
     --ov-fill-quiet: #FFFFFF12;
-    --ov-fill-raised: #45474B;
+    --ov-fill-raised: #505356;
     --ov-fg-faint: #88939B;
     --ov-link-text: var(--ov-link);
     --ov-row-alternate: var(--_band);
@@ -1614,6 +1620,7 @@
     --_frame-warning-fg: #D99F49;
     --_frame-error-fg: #F68B90;
     --_sheet: #1C1F24;
+    --_card: #2C2F33;
     --_sheet-group: #272A2F;
     --_band: #FFFFFF0D;
     --_sheet-fg: #D5D9E0;
@@ -1651,12 +1658,10 @@
     --ov-fg: #AAB2B2;
     --ov-fg-muted: #9BA4A6;
     --ov-fg-secondary: #7BA0A5;
-    --ov-fg-disabled: #32535A;
     --ov-fg-editor: #ACB2B3;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #002B36;
     --ov-icon: #849596;
-    --ov-icon-disabled: #3B5A61;
     --ov-icon-active: #FFFFFF;
     --ov-border-popup: #123E49;
     --ov-border-control: #648087;
@@ -1788,6 +1793,8 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #227ABB;
+    --ov-fg-disabled: #FFFFFF57;
+    --ov-icon-disabled: #FFFFFF57;
     --ov-graph-selected: #227ABB;
     --ov-fill: #002B36;
     --ov-fill-quiet: #FFFFFF12;
@@ -1826,6 +1833,7 @@
     --_frame-warning-fg: #DBA553;
     --_frame-error-fg: #F79398;
     --_sheet: #002B36;
+    --_card: #0F3842;
     --_sheet-group: #0D3640;
     --_band: #FFFFFF0D;
     --_sheet-fg: #AAB2B2;
@@ -1863,12 +1871,10 @@
     --ov-fg: #47575E;
     --ov-fg-muted: #55636B;
     --ov-fg-secondary: #576C5A;
-    --ov-fg-disabled: #C3C7BF;
     --ov-fg-editor: #4F5559;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #FFFFFF;
     --ov-icon: #66797D;
-    --ov-icon-disabled: #B9BFB8;
     --ov-icon-active: #586E75;
     --ov-border-popup: #E3DFCE;
     --ov-border-control: #85837A;
@@ -2000,6 +2006,8 @@
     --ov-identity-red: #C94348;
     --ov-shadow-color: #000000;
     --ov-accent: #2079BA;
+    --ov-fg-disabled: #0000005E;
+    --ov-icon-disabled: #0000005E;
     --ov-graph-selected: #2079BA;
     --ov-fill: #FDF6E3;
     --ov-fill-quiet: #0000000D;
@@ -2038,6 +2046,7 @@
     --_frame-warning-fg: #825500;
     --_frame-error-fg: #B81C35;
     --_sheet: #FDF6E3;
+    --_card: #EBE5D3;
     --_sheet-group: #F5EFDC;
     --_band: #0000000A;
     --_sheet-fg: #47575E;
@@ -2075,12 +2084,10 @@
     --ov-fg: #FFFFFF;
     --ov-fg-muted: #CCCCCC;
     --ov-fg-secondary: #979797;
-    --ov-fg-disabled: #767676;
     --ov-fg-editor: #E0E0E0;
     --ov-fg-over-accent: #000000;
     --ov-fg-on-data: #000000;
     --ov-icon: #E6E6E6;
-    --ov-icon-disabled: #5C5C5C;
     --ov-icon-active: #FFFFFF;
     --ov-border-popup: #FFFFFF;
     --ov-border-control: #FFFFFF;
@@ -2212,6 +2219,8 @@
     --ov-identity-red: #F56B6C;
     --ov-shadow-color: #000000;
     --ov-accent: #6FC3FF;
+    --ov-fg-disabled: #767676;
+    --ov-icon-disabled: #5C5C5C;
     --ov-graph-selected: #6FC3FF;
     --ov-fill: #000000;
     --ov-fill-quiet: #000000;
@@ -2250,6 +2259,7 @@
     --_frame-warning-fg: #FFC04D;
     --_frame-error-fg: #FF8A8A;
     --_sheet: #000000;
+    --_card: #000000;
     --_sheet-group: #000000;
     --_band: transparent;
     --_sheet-fg: #FFFFFF;
@@ -2287,12 +2297,10 @@
     --ov-fg: #000000;
     --ov-fg-muted: #333333;
     --ov-fg-secondary: #585858;
-    --ov-fg-disabled: #757575;
     --ov-fg-editor: #1F1F1F;
     --ov-fg-over-accent: #FFFFFF;
     --ov-fg-on-data: #FFFFFF;
     --ov-icon: #1A1A1A;
-    --ov-icon-disabled: #A3A3A3;
     --ov-icon-active: #000000;
     --ov-border-popup: #000000;
     --ov-border-control: #000000;
@@ -2424,6 +2432,8 @@
     --ov-identity-red: #A7202D;
     --ov-shadow-color: #000000;
     --ov-accent: #0F4A85;
+    --ov-fg-disabled: #757575;
+    --ov-icon-disabled: #A3A3A3;
     --ov-graph-selected: #0F4A85;
     --ov-fill: #FFFFFF;
     --ov-fill-quiet: #FFFFFF;
@@ -2462,6 +2472,7 @@
     --_frame-warning-fg: #7D4E00;
     --_frame-error-fg: #7D001C;
     --_sheet: #FFFFFF;
+    --_card: #FFFFFF;
     --_sheet-group: #FFFFFF;
     --_band: transparent;
     --_sheet-fg: #000000;
@@ -2560,6 +2571,7 @@
     --ov-fg-muted: var(--ov-selection-fg);
     --ov-icon: var(--ov-selection-fg);
     --ov-link: var(--ov-selection-fg);
+    --ov-accent: var(--ov-selection-fg);
     --ov-border-subtle: var(--ov-selection-fg);
     --ov-border-control: var(--ov-selection-fg);
     --ov-success-fg: var(--ov-selection-fg);
@@ -2597,6 +2609,7 @@
     --ov-fg-faint: var(--ov-selection-fg);
     --ov-link-text: var(--ov-selection-fg);
     --ov-icon-mark: var(--ov-selection);
+    --ov-fg-over-accent: var(--ov-selection);
     --ov-status-healthy-tint: var(--ov-selection);
     --ov-status-running-tint: var(--ov-selection);
     --ov-status-progress-tint: var(--ov-selection);

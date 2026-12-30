@@ -62,24 +62,13 @@
     background-color: var(--ov-hover);
   }
 
-  /* The plain strip's selection is the underline of an editor's tool tabs: no fill and no edge, muted text on the others, and a 2 px accent bar across the face's width on the
-     strip's bottom edge. */
-  .root:not([data-ov-variant='segmented']) > .tab:not([data-ov-folded]) {
-    position: relative;
+  /* What is chosen has one look: the quiet fill, as a tool of the panel. */
+  .root:not([data-ov-variant='segmented']) > .tab[data-ov-selected='true'] {
+    background-color: var(--ov-selection-quiet);
   }
 
   .root:not([data-ov-variant='segmented']) > .tab:not([data-ov-selected]) {
     color: var(--ov-fg-muted);
-  }
-
-  /* The face is centred in a strip of 40 px, more where the face and its air are taller: the offset reaches the strip's edge in both (the containing block is the face less its 1 px edges). A border, not a fill, so that forced colours keep the bar. */
-  .root:not([data-ov-variant='segmented']) > .tab[data-ov-selected='true']::after {
-    content: '';
-    position: absolute;
-    inset-inline: -1px;
-    bottom: min(calc(50% - 20px), calc(-1px - var(--ov-spacing-6)));
-    border-block-end: 2px solid var(--ov-accent);
-    pointer-events: none;
   }
 
   /* The glyph takes the icon role on a face that is not selected; the selected face's glyph is the text colour. */
@@ -156,4 +145,13 @@
   }
 
   /* A count after the label is the kit's count box (a `Count`), which paints itself: the face holds it as a flex item 4 px from the label (the space between them is collapsed by the face), so a count is one box everywhere. */
+
+  /* The system's colours paint no fill. */
+  @media (forced-colors: active) {
+    .tab[data-ov-selected='true'] {
+      --_system-accent: Highlight;
+
+      border-color: var(--_system-accent);
+    }
+  }
 }

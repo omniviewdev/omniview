@@ -26,7 +26,7 @@
 
   /* The frame's columns: rail, sidebar, the gutter after it, the page island, and the right region with the gutter before it. A region the registration does not declare has no track, and no gutter. */
   .frame {
-    --_rail: 0px;
+    --_rail-track: 0px;
     --_sidebar: 0px;
     --_gutter: 0px;
     --_inspector-gutter: 0px;
@@ -34,7 +34,7 @@
     grid-column: 2;
     grid-row: 2;
     display: grid;
-    grid-template-columns: var(--_rail) var(--_sidebar) var(--_gutter) minmax(0, 1fr) var(
+    grid-template-columns: var(--_rail-track) var(--_sidebar) var(--_gutter) minmax(0, 1fr) var(
         --_inspector-gutter
       ) var(--_inspector);
     min-inline-size: 0;
@@ -46,7 +46,7 @@
   }
 
   .frame[data-rail] {
-    --_rail: 45px;
+    --_rail-track: 45px;
   }
 
   /* The sidebar's track is its own inline size: 244 px by default, the width the user chose, or its 40 px column (Sidebar.module.css). */

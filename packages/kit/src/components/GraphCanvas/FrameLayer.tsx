@@ -59,29 +59,25 @@ function useHues(choices: FrameDecoration['choices']): ReadonlyMap<string, strin
   }, [choices]);
 }
 
-type FillProps = Pick<FrameDecoration, 'groups' | 'choices' | 'runs'> & {
-  readonly overview: boolean;
-};
+type FillProps = Pick<FrameDecoration, 'groups' | 'choices' | 'runs'>;
 
-/** The tint of a frame, in the overview, and of each outline of a boundary. It lies under the lines and the cards, so that a line is never dimmed by the frame or the boundary it crosses. */
-export const FrameFills = memo(function FrameFills({ groups, choices, runs, overview }: FillProps) {
+/** The fill of a frame, and of each outline of a boundary. It lies under the lines and the cards, so that a line is never dimmed by the frame or the boundary it crosses. */
+export const FrameFills = memo(function FrameFills({ groups, choices, runs }: FillProps) {
   const hues = useHues(choices);
   return (
     <>
-      {overview
-        ? groups.map(({ id, box, hue }) => (
-            <g key={id} className={styles.region} data-ov-part="frame-fill" data-ov-hue={hue}>
-              <rect
-                className={styles.fill}
-                x={box.x0}
-                y={box.y0}
-                width={box.x1 - box.x0}
-                height={box.y1 - box.y0}
-                rx={FRAME_RADIUS}
-              />
-            </g>
-          ))
-        : null}
+      {groups.map(({ id, box, hue }) => (
+        <g key={id} className={styles.region} data-ov-part="frame-fill" data-ov-hue={hue}>
+          <rect
+            className={styles.fill}
+            x={box.x0}
+            y={box.y0}
+            width={box.x1 - box.x0}
+            height={box.y1 - box.y0}
+            rx={FRAME_RADIUS}
+          />
+        </g>
+      ))}
       {runs.map(({ id, part, box }) => (
         <g
           key={`${id}:${String(part)}`}

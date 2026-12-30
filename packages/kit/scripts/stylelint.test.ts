@@ -491,8 +491,14 @@ describe('the rules of the look', () => {
     expect(await lint(code)).toEqual([]);
   });
 
+  it('refuse a private name that the theme has for its own', async () => {
+    const file = 'src/components/Badge/Badge.module.css';
+    expect(await lint('.a { --_rail: 0px; }', file)).toEqual(['ov/theme-names']);
+    expect(await lint('.a { --_rail-track: 0px; }', file)).toEqual([]);
+  });
+
   it('hold a file to its listed number, and ask for a lower one when it does better', async () => {
-    const file = 'src/components/Tabs/Tabs.module.css';
+    const file = 'src/components/AxisHead/AxisHead.module.css';
     const line = '.a { border-block-end: 2px solid var(--ov-accent); }';
     expect(await lint(line, file)).toEqual([]);
     expect(await lint(`${line} ${line.replace('.a', '.b')}`, file)).toContain('ov/accent-place');

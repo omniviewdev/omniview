@@ -19,8 +19,9 @@
     justify-content: center;
     gap: var(--ov-spacing-4);
     padding: 0 var(--ov-spacing-8);
-    border: 1px solid var(--ov-graph-ring);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
+    background-color: var(--_card);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
@@ -290,7 +291,6 @@
   .item[data-ov-form='pill'] {
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-pill);
-    border-color: var(--_hue);
     background-color: var(--_tint);
   }
 
@@ -411,10 +411,12 @@
   }
 
   .item[data-ov-state='removed'] {
+    border-color: var(--ov-graph-ring);
     border-style: dashed;
   }
 
   .item:is([data-ov-state='unknown'], [data-ov-state='unavailable']) {
+    border-color: var(--ov-graph-ring);
     border-style: dotted;
   }
 
@@ -584,11 +586,10 @@
   .item[data-ov-block] {
     --_px: calc(1px / var(--_zoom, 1));
 
-    background-color: var(--ov-fill);
+    background-color: var(--_card);
   }
 
   .item[data-ov-block]:where(:not([data-ov-mark])) {
-    border-color: var(--ov-graph-ring);
     border-width: var(--_px);
   }
 
@@ -653,8 +654,9 @@
     opacity: 0.58;
   }
 
+  /* The one the page is about, in the ink of text: no colour that could pass for a status. */
   .item[data-ov-centre] {
-    box-shadow: inset 0 0 0 1px var(--_hue);
+    box-shadow: inset 0 0 0 1px var(--ov-fg-muted);
   }
 
   .item[data-ov-hovered],

@@ -371,6 +371,7 @@ export const CHOSEN_INKS: readonly ColorRole[] = [
   'fg-muted',
   'icon',
   'link',
+  'accent',
   'border-subtle',
   'border-control',
   'success-fg',
@@ -382,10 +383,11 @@ export const CHOSEN_INKS: readonly ColorRole[] = [
   ...coreColorRoleGroups.brand,
 ];
 
-/** What lies under a state's glyph takes the row's own fill there, as the glyph takes its ink. */
-export const CHOSEN_GROUNDS: readonly ColorRole[] = roleKeys(colorSources.status).filter((role) =>
-  role.endsWith('-tint'),
-);
+/** What lies under a state's glyph, and what is written on the accent, take the row's own fill there, as the glyph and the accent take its ink. */
+export const CHOSEN_GROUNDS: readonly ColorRole[] = [
+  'fg-over-accent',
+  ...roleKeys(colorSources.status).filter((role) => role.endsWith('-tint')),
+];
 
 /**
  * Font families. On a Mac the system's own, which only WebKit there knows by these names; elsewhere the faces that the kit ships under its aliases (`Int UI Inter` 400

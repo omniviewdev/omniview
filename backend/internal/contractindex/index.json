@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 88,
+      "revision": 89,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:fb82c22b56ca58fee4f4f4d99ae9a2af4c2c88a98c3a767162d820f9bab7c28b",
+      "digest": "sha256:e062b220a39f737e9edc73b34277eaceb256897ce276c07d1316779fa31bf20a",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6393,6 +6393,10 @@
         {
           "key": "export:elapsedSince",
           "since": 0
+        },
+        {
+          "key": "export:fadeOut",
+          "since": 89
         },
         {
           "key": "export:fieldColumn",

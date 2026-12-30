@@ -7,7 +7,7 @@ export const CLOSED_LINES = {
   'src/components/Checkbox/Checkbox.module.css': 1,
   'src/components/DataTable/DataTable.module.css': 3,
   'src/components/GlyphPicker/GlyphPicker.module.css': 1,
-  'src/components/GraphCanvas/FlowCard.module.css': 5,
+  'src/components/GraphCanvas/FlowCard.module.css': 4,
   'src/components/GraphCanvas/GraphCanvas.module.css': 2,
   'src/components/GraphCanvas/GraphControls.module.css': 1,
   'src/components/GraphCanvas/WaitingView.module.css': 1,
@@ -50,7 +50,7 @@ export const CLOSED_LINES = {
   'ui-next/shell/whats-new/whatsNew.module.css': 1,
 };
 
-/** The accent (`ov/accent-place`): primary commands, checked controls, the line of a page's tab, progress and charts, the place of a drop. */
+/** The accent (`ov/accent-place`): primary commands, checked controls, progress and charts, the place of a drop. */
 export const ACCENTS = {
   'src/components/ActivityTrack/ActivityTrack.module.css': 1,
   'src/components/AxisHead/AxisHead.module.css': 1,
@@ -75,7 +75,6 @@ export const ACCENTS = {
   'src/components/Slider/Slider.module.css': 1,
   'src/components/Sortable/Sortable.module.css': 1,
   'src/components/SwatchPicker/SwatchPicker.module.css': 1,
-  'src/components/Tabs/Tabs.module.css': 1,
   'src/components/TimeAxis/TimeAxis.module.css': 1,
   'src/components/Timeline/Timeline.module.css': 2,
   'src/components/Toggle/Toggle.module.css': 1,

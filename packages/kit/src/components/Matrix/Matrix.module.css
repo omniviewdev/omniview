@@ -39,15 +39,15 @@
   .root[data-ov-windowed] {
     --_head-row: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
     --_head-height: var(--_head-row);
-    --_frame: 2px;
+    --_rim: 2px;
 
     position: relative;
     max-block-size: calc(
-      2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height)
+      2 * var(--_rim) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height)
     );
     overflow: auto;
     overflow-anchor: none;
-    border: var(--_frame) solid transparent;
+    border: var(--_rim) solid transparent;
     border-radius: var(--ov-radius-group);
     outline: 1px solid var(--ov-edge);
     outline-offset: -1px;

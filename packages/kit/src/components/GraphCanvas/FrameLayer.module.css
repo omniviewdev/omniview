@@ -76,27 +76,23 @@
     --_frame-ink: var(--ov-data-gray);
   }
 
+  /* A frame is told by its fill, as a group of a page is; high contrast draws its edge. Only a kind that a dash names has a line, in the quiet ink of a separator. */
   .outline {
     fill: none;
-    stroke: var(--_frame-ink);
+    stroke: var(--ov-edge);
     stroke-width: 1;
   }
 
-  .region[data-ov-nested][data-ov-kind='custom'] .outline {
-    stroke-dasharray: 4 3;
-  }
-
-  .region[data-ov-kind='scope'] .outline {
-    stroke-width: 1.75;
+  .region:is([data-ov-kind='network'], [data-ov-kind='placement'], [data-ov-kind='ownership'])
+    .outline {
+    stroke: var(--ov-border-control);
   }
 
   .region[data-ov-kind='network'] .outline {
-    stroke-width: 1.5;
     stroke-dasharray: 8 4;
   }
 
   .region[data-ov-kind='placement'] .outline {
-    stroke-width: 1.5;
     stroke-dasharray: 1 4;
     stroke-linecap: round;
   }
@@ -116,10 +112,6 @@
   .name {
     fill: var(--ov-fg);
     font-weight: 600;
-  }
-
-  .region[data-ov-hue] .name {
-    fill: var(--_frame-ink);
   }
 
   .note {
@@ -142,6 +134,12 @@
 
   /* The tints lie under the lines and the cards, in a layer of their own. The outlines, names and tags are over the lines. */
   .fill {
+    fill: var(--ov-fill-quiet);
+    fill-opacity: 0.7;
+  }
+
+  /* From afar the words are too small to say which frame is which, so its hue does. */
+  [data-ov-zoom='overview'] .fill {
     fill: var(--_frame-tint);
     fill-opacity: 0.4;
   }
@@ -199,7 +197,6 @@
     }
 
     .name,
-    .region[data-ov-hue] .name,
     .note,
     .laneName,
     .count,

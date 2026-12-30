@@ -432,7 +432,6 @@ const Content = memo(function Content({
             groups={groups}
             choices={decoration.choices}
             runs={complete?.runs ?? NO_RUNS}
-            overview={overview}
           />
         ) : null}
         {scene.rings.length > 0 && (

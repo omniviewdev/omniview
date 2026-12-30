@@ -1,7 +1,7 @@
 @layer ov.components {
   /* The canvas: a box that fills what it is given. The drawing and the engine's box fill it; the tools, the key, and the banners the caller passes sit over it. The past has its own ground and a thin info border. */
   .root {
-    --_band: 0px;
+    --_rim: 0px;
     --_graph-ground: var(--ov-graph-canvas);
 
     position: relative;
@@ -39,7 +39,7 @@
   /* A time nobody observed, or before the history starts: ONE signal on the canvas, a band of hatching in the warning colour round the frame, drawn as the gaps of the axis and the list are (a 135 degree hatch). The inside is the plain ground, so the
      labels stay as readable as in the past; the band lies under the drawing and takes no pointer, and what sits over the canvas keeps clear of it. */
   .root[data-ov-time='gap'] {
-    --_band: 10px;
+    --_rim: 10px;
 
     box-shadow: inset 0 0 0 1px var(--ov-status-attention);
   }
@@ -49,7 +49,7 @@
     position: absolute;
     inset: 0;
     box-sizing: border-box;
-    border: var(--_band) solid transparent;
+    border: var(--_rim) solid transparent;
     background:
       linear-gradient(var(--_graph-ground), var(--_graph-ground)) padding-box,
       repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 6px)
@@ -122,8 +122,8 @@
 
   .bundle {
     position: absolute;
-    inset-inline-start: calc(var(--ov-spacing-8) + var(--_band));
-    top: calc(var(--ov-spacing-8) + var(--_band));
+    inset-inline-start: calc(var(--ov-spacing-8) + var(--_rim));
+    top: calc(var(--ov-spacing-8) + var(--_rim));
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -251,8 +251,8 @@
   .key {
     position: absolute;
     grid-area: 2 / 1 / 3 / 2;
-    bottom: calc(var(--ov-spacing-8) + var(--_band));
-    left: calc(var(--ov-spacing-8) + var(--_band));
+    bottom: calc(var(--ov-spacing-8) + var(--_rim));
+    left: calc(var(--ov-spacing-8) + var(--_rim));
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -262,7 +262,7 @@
   /* The non-drawing states have no tools to share the row with a banner. */
   .overlay {
     position: absolute;
-    left: calc(var(--ov-spacing-8) + var(--_band));
+    left: calc(var(--ov-spacing-8) + var(--_rim));
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-4);
@@ -274,13 +274,13 @@
   }
 
   .overlay[data-ov-at='top'] {
-    top: calc(var(--ov-spacing-8) + var(--_band));
-    right: calc(var(--ov-spacing-8) + var(--_band));
+    top: calc(var(--ov-spacing-8) + var(--_rim));
+    right: calc(var(--ov-spacing-8) + var(--_rim));
   }
 
   .overlay[data-ov-at='bottom'] {
-    right: calc(var(--ov-spacing-8) + var(--_band));
-    bottom: calc(var(--ov-spacing-8) + var(--_band));
+    right: calc(var(--ov-spacing-8) + var(--_rim));
+    bottom: calc(var(--ov-spacing-8) + var(--_rim));
   }
 
   /* What is said to a screen reader and not shown. */

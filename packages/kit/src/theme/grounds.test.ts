@@ -69,6 +69,23 @@ describe('the grounds of a theme', () => {
     expect(contrastRatio(mix(ring, at('fill'), share(ring)), at('fill'))).toBeGreaterThanOrEqual(3);
   });
 
+  it.each(themes)('$id: a disabled word is made out on every ground', (theme) => {
+    const ground = of(theme);
+    const at = (name: string) => ground.get(name) ?? '';
+    for (const place of ['--_frame', '--_sheet', '--_sheet-group', '--_float', '--_float-group']) {
+      const quiet = at('fill-quiet');
+      for (const under of [at(place), mix(quiet, at(place), share(quiet))]) {
+        for (const name of ['fg-disabled', 'icon-disabled']) {
+          const ink = at(name);
+          expect(
+            contrastRatio(mix(ink, under, share(ink)), under),
+            `${name} on ${place}`,
+          ).toBeGreaterThanOrEqual(2.35);
+        }
+      }
+    }
+  });
+
   it.each(themes)('$id: text reads on a row under the pointer and on every second one', (theme) => {
     const ground = of(theme);
     const sheet = ground.get('fill') ?? '';
