@@ -194,11 +194,11 @@ function compareScene(where, scene, mock, shell, labels) {
   const [mockGlyph, shellGlyph] = [first(mock, 'searchGlyph'), first(shell, 'searchGlyph')];
   near('search right edge', rightEdge(mockSearch), rightEdge(shellSearch), [0, 1], 1, 'keys');
   const size = (rect) => (rect === null ? null : [0, 0, rect[2], rect[3]]);
-  // The one height of a control (`--ov-height-28`).
-  near('search face', [0, 0, 28, 28], size(shellSearch), [2, 3], 0.5);
+  // The one height of a control (`--ov-height-28`), and 5 px beside its glyph.
+  near('search face', [0, 0, 30, 28], size(shellSearch), [2, 3], 0.5);
   near(
     "search glyph from the control's left edge",
-    [4, 4, 20, 20],
+    [5, 4, 20, 20],
     inside(shellSearch, shellGlyph),
   );
   keyWidth('search control', mockSearch, shellSearch);
@@ -427,14 +427,18 @@ async function platformFontsOf(page) {
   }
 }
 
-/** The palette has 112 px more room for identities, less the lane of the list's scrollbar in what stands in the list; its vertical tracks and within-frame offsets are unchanged. */
+/** What the list's inset is more than the mock's, in px. */
+const INSET = 4;
+
+/** The palette has 112 px more room for identities, less the lane of the list's scrollbar in what stands in the list, which begins 12 px from its edge as in every view (`--ov-view-inset`; the mock's 8); its vertical tracks and within-frame offsets are unchanged. */
 function resizedReference(parts, lane) {
   const adjusted = { ...parts };
   for (const [names, offset, added] of [
     [['frame', 'input', 'kinds', 'results', 'band', 'foot'], -56, 112],
-    [['note', 'group', 'label', 'row', 'rowText'], -56, 112 - lane],
-    [['glyph', 'glyphSvg', 'chips', 'chip', 'kind', 'rowIcon', 'hint'], -56, 0],
-    [['rowBody', 'rowMeta'], 56 - lane, 0],
+    [['note', 'group', 'label', 'row', 'rowText'], -56 + INSET, 112 - lane],
+    [['glyph', 'glyphSvg', 'chips', 'chip', 'kind', 'hint'], -56, 0],
+    [['rowIcon'], -56 + INSET, 0],
+    [['rowBody', 'rowMeta'], 56 + INSET - lane, 0],
   ]) {
     for (const name of names)
       adjusted[name] = parts[name].map(([x, y, width, height]) => [

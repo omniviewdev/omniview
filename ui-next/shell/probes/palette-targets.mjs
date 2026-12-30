@@ -142,7 +142,11 @@ export const STYLES = [
       'paddingBottom',
       'paddingLeft',
     ],
-    look: { borderTopColor: 'var(--ov-border-subtle)' },
+    look: {
+      borderTopColor: 'var(--ov-border-subtle)',
+      paddingLeft: 'var(--ov-view-inset)',
+      paddingRight: 'var(--ov-view-inset-end)',
+    },
   },
   {
     name: 'label',

@@ -49,7 +49,7 @@ body { margin: 0; }
 #group { width: 30px; height: 60px; }
 .mark { height: 100%; background: var(--ov-accent); }
 </style><div id="desktop"><div id="window" data-ov-area="window"><div id="sidebar" data-ov-area="sidebar"></div>
-<div data-ov-area="content"><div class="region" id="region" style="height: 120px">
+<div data-ov-area="content"><div class="region" id="region" data-ov-scrolls="view" style="height: 120px">
   <table class="table" style="--_table-width: 300px; --_pin-0: 0px"><colgroup>${'<col class="col" style="--_width: 100px">'.repeat(3)}</colgroup>
   <thead><tr><th class="head" data-ov-pin="0" id="pinnedHead"></th><th class="head"></th><th class="head" id="head"></th></tr></thead>
   <tbody><tr class="row">${'<td class="cell"><div class="mark"></div></td>'.repeat(3)}</tr>${'<tr class="row"><td class="cell" data-ov-pin="0" data-id="pinned"></td><td class="cell"><div class="mark"></div></td><td class="cell" data-id="plain"></td></tr>'.repeat(4)}</tbody></table>
