@@ -122,7 +122,7 @@ describe('KeyValue', () => {
     const { container } = render(
       <KeyValue
         rows={[
-          { label: 'Selector', value: 'app=orders-api', mono: true },
+          { label: 'Selector', value: 'app=orders-api', code: true },
           { label: 'Name', value: 'orders-api' },
         ]}
       />,
@@ -163,7 +163,7 @@ describe('KeyValue', () => {
       ),
     ).toBe(8);
     // a code value adds its span; a missing value adds its dash
-    expect(count(<KeyValue rows={[{ label: 'Name', value: 'orders-api', mono: true }]} />)).toBe(6);
+    expect(count(<KeyValue rows={[{ label: 'Name', value: 'orders-api', code: true }]} />)).toBe(6);
     expect(count(<KeyValue rows={[{ label: 'Name' }]} />)).toBe(6);
   });
 
@@ -182,7 +182,7 @@ describe('KeyValue', () => {
       { rows: [] },
       { rows: [{ label: 'Name', value: 'orders-api' }], columns: 3, labelWidth: 96 },
       {
-        rows: [{ label: 'Name', value: <b>x</b>, mono: true, wide: true }],
+        rows: [{ label: 'Name', value: <b>x</b>, code: true, wide: true }],
         columns: undefined,
         labelWidth: undefined,
       },
@@ -310,8 +310,8 @@ const MATRIX: Readonly<Record<string, Row>> = {
     columns: '1',
     values: ['orders-api', 'checkout', '2026-11-13 09:42'],
   },
-  TwoColumns: { labels: DETAILS, columns: '2', code: 2, values: DETAIL_VALUES },
-  ThreeColumns: { labels: DETAILS, columns: '3', code: 2, values: DETAIL_VALUES },
+  TwoColumns: { labels: DETAILS, columns: '2', values: DETAIL_VALUES },
+  ThreeColumns: { labels: DETAILS, columns: '3', values: DETAIL_VALUES },
   LabelWidth96: {
     labels: ['Name', 'Group'],
     columns: '1',
@@ -353,15 +353,14 @@ const MATRIX: Readonly<Record<string, Row>> = {
     values: ['orders-api', 'checkout', 'north-yard'],
   },
   CodeValue: {
-    labels: ['Identifier', 'Selector'],
+    labels: ['Digest', 'Command'],
     columns: '1',
     code: 2,
-    values: ['i-02048ad7d2f67a78c', 'app=orders-api,tier=backend'],
+    values: ['sha256:8b8dd1f2c4a97e6d', 'orders-api serve --port 8080'],
   },
   LongValueWrapping: {
     labels: ['Description', 'Image'],
     columns: '1',
-    code: 1,
     values: [
       'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment, one line at a time.',
       'registry.example.io/platform/orders-api/orders-api-worker:1.8.2-rc1-with-a-very-long-tag',

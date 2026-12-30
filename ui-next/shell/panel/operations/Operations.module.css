@@ -217,7 +217,7 @@
     font: inherit;
     text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .link:hover {

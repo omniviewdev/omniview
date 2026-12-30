@@ -13,7 +13,7 @@
     white-space: nowrap;
   }
 
-  .root[data-ov-mono='true'] {
+  .root[data-ov-code='true'] {
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
   }

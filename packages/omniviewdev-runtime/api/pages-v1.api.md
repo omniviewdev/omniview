@@ -7,7 +7,6 @@
 import type { BarChartSeries } from '@omniviewdev/kit';
 import type { Cell } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
-import type { DataColor } from '@omniviewdev/kit';
 import type { DataTableAlign } from '@omniviewdev/kit';
 import type { DataTableColumn } from '@omniviewdev/kit';
 import type { DataTableLayout } from '@omniviewdev/kit';
@@ -611,7 +610,7 @@ export type InspectRecordV1 = {
 export type InspectRowV1 = {
     readonly label: string;
     readonly value: string | readonly string[];
-    readonly mono?: boolean | undefined;
+    readonly code?: boolean | undefined;
     readonly copy?: boolean | undefined;
 };
 
@@ -1438,7 +1437,6 @@ export type ShellTreeNode = {
     readonly connected?: boolean | undefined;
     readonly count?: ShellCount | null | undefined;
     readonly status?: ShellRowStatus | undefined;
-    readonly tone?: DataColor | undefined;
     readonly expanded?: boolean | undefined;
     readonly children?: readonly ShellTreeNode[];
 };

@@ -28,14 +28,14 @@ describe('clipText', () => {
 describe('clipCell', () => {
   it('clips the text and the tip of a text cell, each to its own limit, and keeps what it is', () => {
     const clipped = clipCell(
-      { kind: 'text', text: 'a'.repeat(600), tip: 'b'.repeat(600), mono: true },
+      { kind: 'text', text: 'a'.repeat(600), tip: 'b'.repeat(600), code: true },
       0,
     );
 
-    expect(clipped).toMatchObject({ kind: 'text', mono: true });
+    expect(clipped).toMatchObject({ kind: 'text', code: true });
     expect(clipped).toEqual({
       kind: 'text',
-      mono: true,
+      code: true,
       text: `${'a'.repeat(511)}${CLIP_MARK}`,
       tip: `${'b'.repeat(511)}${CLIP_MARK}`,
     });

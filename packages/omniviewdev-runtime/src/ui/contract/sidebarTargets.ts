@@ -1,4 +1,4 @@
-import { DATA_COLORS, type DataColor, type StatusRole } from '@omniviewdev/kit';
+import type { StatusRole } from '@omniviewdev/kit';
 import type { ShellRowStatus, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from './visualRef.js';
 
@@ -34,7 +34,6 @@ type Fields = {
   readonly params?: unknown;
   readonly connection?: unknown;
   readonly status?: unknown;
-  readonly tone?: unknown;
 };
 
 const isText = (value: unknown): value is string =>
@@ -134,48 +133,30 @@ export function validStatus(status: unknown): status is ShellRowStatus {
   return typeof role === 'string' && Object.hasOwn(ROLES, role) && isText(label);
 }
 
-/** Whether a colour is one of the kit's data palette. */
-export const validTone = (tone: unknown): tone is DataColor =>
-  typeof tone === 'string' && (DATA_COLORS as readonly string[]).includes(tone);
-
-/** What is not valid in how a row is dressed (its `status` and its `tone`), in the sentences admission uses: each starts with the member. */
+/** What is not valid in how a row is dressed (its `status`), in the sentences admission uses: each starts with the member. */
 export function dressProblems(node: SidebarNodeV1): readonly string[] {
-  const { status, tone } = node as Fields;
-  return [
-    ...(status === undefined || validStatus(status)
-      ? []
-      : ["status is not { role, label }: a role of the kit's Status and a label"]),
-    ...(tone === undefined || validTone(tone)
-      ? []
-      : [`tone is not a colour of the kit's data palette: ${DATA_COLORS.join(', ')}`]),
-  ];
+  const { status } = node as Fields;
+  return status === undefined || validStatus(status)
+    ? []
+    : ["status is not { role, label }: a role of the kit's Status and a label"];
 }
 
-/** The node as the shell may draw it: without a `status` or a `tone` that is not valid, which cost the row that member and nothing else (the shell draws only what it can). The node itself when both are fine. */
+/** The node as the shell may draw it: without a `status` that is not valid, which costs the row that member and nothing else (the shell draws only what it can). The node itself when it is fine. */
 export function dressed(node: SidebarNodeV1): SidebarNodeV1 {
-  const { status, tone } = node as Fields;
+  const { status } = node as Fields;
   const { visual } = node as { readonly visual?: unknown };
-  const badStatus = status !== undefined && !validStatus(status);
-  const badTone = tone !== undefined && !validTone(tone);
   // A visual that is no key of the window's store is dropped, as admission refuses one in the static skeleton: the entry keeps its glyph.
   if (visual !== undefined && !isVisualKey(visual)) {
     const { visual: _dropped, ...rest } = node;
     return dressed(rest);
   }
 
-  if (!badStatus && !badTone) {
+  if (status === undefined || validStatus(status)) {
     return node;
   }
 
   const copy = { ...node };
-  if (badStatus) {
-    Reflect.deleteProperty(copy, 'status');
-  }
-
-  if (badTone) {
-    Reflect.deleteProperty(copy, 'tone');
-  }
-
+  Reflect.deleteProperty(copy, 'status');
   return copy;
 }
 

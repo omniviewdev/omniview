@@ -12,13 +12,13 @@ export function FailureFacts({
   readonly rows: ReadonlyArray<{
     readonly label: string;
     readonly value: string;
-    readonly mono?: boolean;
+    readonly code?: boolean;
   }>;
 }) {
   const current = connections.kind === 'ready' ? connections.current : undefined;
   return (
     <KeyValue
-      rows={rows.map(({ label, value, mono }) => ({
+      rows={rows.map(({ label, value, code }) => ({
         label,
         value:
           label === FAILURE.connection && current !== undefined ? (
@@ -26,7 +26,7 @@ export function FailureFacts({
           ) : (
             value
           ),
-        mono,
+        code,
       }))}
     />
   );

@@ -49,13 +49,6 @@ export const Linked = () => (
 /** No glyph: a chip that only names, where the column beside it already says the kind. */
 export const WithoutGlyph = () => <ResourceChip kind="Document">quarterly-report</ResourceChip>;
 
-/** A path or an identifier in the code face. */
-export const Mono = () => (
-  <ResourceChip icon="folder" mono>
-    /var/lib/reports/data
-  </ResourceChip>
-);
-
 /** A short name with the words of the tip: the chip says "Token" and the tip says what it is. The tip always starts with the whole name. */
 export const WithTip = () => (
   <ResourceChip kind="Account" icon="shield-check" tip="Expires in 3 days">
@@ -79,7 +72,7 @@ export const Narrow = () => (
         >
           quarterly-report-for-the-reconciliation-team-7x5nx
         </ResourceChip>
-        <ResourceChip icon="folder" mono tail={12}>
+        <ResourceChip icon="folder" tail={12}>
           /var/lib/reports/plugins/shared/mounts/data
         </ResourceChip>
       </Stack>
@@ -175,13 +168,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     text: (row) => row.owners.map((item) => item.label).join(' '),
     cell: (row) => (row.first ? <ChipRow items={row.owners} /> : null),
   },
-  {
-    id: 'path',
-    header: 'Path',
-    fit: 'flex',
-    text: (row) => [{ text: row.path, font: 'mono' }],
-    cell: (row) => <code>{row.path}</code>,
-  },
+  { id: 'path', header: 'Path', fit: 'flex', text: (row) => row.path, cell: (row) => row.path },
   {
     id: 'access',
     header: 'Access',

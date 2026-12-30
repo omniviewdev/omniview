@@ -58,11 +58,7 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
               />
             ),
           },
-          ...(row.slot === ''
-            ? []
-            : [
-                { label: SLOTS.facts.slot, value: row.slotTitle, mono: row.slotTitle === row.slot },
-              ]),
+          ...(row.slot === '' ? [] : [{ label: SLOTS.facts.slot, value: row.slotTitle }]),
           ...(row.slotNote === '' ? [] : [{ label: 'Used for', value: row.slotNote }]),
           ...(row.takes.length === 0
             ? []

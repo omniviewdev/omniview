@@ -2,6 +2,21 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## The ink of lists: `mono` is `code`, and a row's glyph has no color of its own (BREAKING)
+
+Removed, because a page of code faces and colored glyphs is hard to read and looks like no app of the system: `mono` on every part that shows a value, `tone` of a sidebar entry, and `accent` and `tone` of the kit's `Tree`.
+
+| Removed | Now |
+| --- | --- |
+| `mono` of a `text` cell, a `KeyValue` row, a fact of a `PageHeader`, a row of a quick view, `ValueChange`, `SensitiveValue` | `code`, only for what is code or is compared letter by letter: a command, an expression, a hash, an ARN. A name, a number, an address, a port and a version have neither |
+| `mono` of `Chip`, `Link`, `ResourceChip`, `ResourceRef`, `BarList` and an option of a `ValuePicker` | nothing: they are in the interface face |
+| `font: 'mono'` of a run a column measures | nothing: a list has one face |
+| `tone` of a sidebar entry, `accent` and `tone` of `Tree` | nothing: `status` says a state |
+
+- A list (`DataTable`, `ListRows`, `BarList`) draws no code face, whatever a cell or a stylesheet of a plugin asks for with `--ov-font-code`, and a link in it is in the text color, underlined under the pointer.
+- The `tone` of a kind shows on a picture of 24 px or more: a page's title, a card, a picker. A smaller one is in the icon color. Keep giving it.
+- An installed plugin needs no change to run: what it still sends is admitted and draws nothing. A plugin that sends `code` needs a host that has it, so raise its least host version in the same release.
+
 ## A sidebar can have more trees
 
 Nothing was removed. `SidebarV1.panes` is new and optional: more trees under the main one (`SidebarPaneV1`), as many as the plugin has, each in a pane that a person sizes, closes and opens, and that the window remembers.

@@ -417,7 +417,7 @@ export function failureRowsOf(
   problem: Problem,
   connection: string,
   explain = false,
-): ReadonlyArray<{ readonly label: string; readonly value: string; readonly mono?: boolean }> {
+): ReadonlyArray<{ readonly label: string; readonly value: string; readonly code?: boolean }> {
   return [
     {
       label: FAILURE.what,
@@ -427,6 +427,6 @@ export function failureRowsOf(
     ...(connection === '' ? [] : [{ label: FAILURE.connection, value: connection }]),
     ...(problem.requestId === undefined
       ? []
-      : [{ label: FAILURE.request, value: problem.requestId, mono: true }]),
+      : [{ label: FAILURE.request, value: problem.requestId, code: true }]),
   ];
 }

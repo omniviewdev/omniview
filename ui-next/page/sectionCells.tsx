@@ -408,7 +408,7 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
       // One line whatever the value is: a text is cut in the middle, and any other cell at its end.
       const value =
         shown.kind === 'text' ? (
-          <div className={shown.mono === true ? styles.code : styles.tail}>
+          <div className={shown.code === true ? styles.code : styles.tail}>
             <MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis>
           </div>
         ) : (
@@ -430,7 +430,7 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
         label,
         value:
           shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>,
-        mono: shown.mono,
+        code: shown.code,
         wide,
       };
     }
@@ -533,7 +533,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
       title:
         ofTheHost(own(row, 'title')) ??
-        (heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined
+        (heading?.kind === 'text' && heading.code !== true && heading.tip === undefined
           ? heading.text
           : drawn(heading, 'No title')),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
@@ -582,7 +582,7 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
   }
 
   if (cell.kind === 'text') {
-    return [{ text: cell.text, ...(cell.mono === true ? { font: 'mono' as const } : {}) }];
+    return cell.text;
   }
 
   if (cell.kind === 'ref') {
@@ -611,7 +611,6 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
           cell.unit ?? 'none',
           cell.precision === undefined ? undefined : { precision: cell.precision },
         ),
-        font: 'mono',
       },
     ];
   }
@@ -732,7 +731,7 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       }
 
       return (
-        <div className={cell.mono === true ? styles.code : styles.tail}>
+        <div className={cell.code === true ? styles.code : styles.tail}>
           <MiddleEllipsis tail={keep} data-ov-tip={cell.tip ?? cell.text}>
             {cell.text}
           </MiddleEllipsis>

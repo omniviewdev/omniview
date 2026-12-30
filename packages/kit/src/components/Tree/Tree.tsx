@@ -75,8 +75,6 @@ export type TreeNode = {
   readonly count?: number | null | undefined;
   /** The count is an estimate: drawn "~89" and named "89 approximately" (the name keeps the count right after the label, as the row shows them, so that a speech-input user's "Label 89" is in it). */
   readonly countApproximate?: boolean | undefined;
-  /** A hue of the data palette that tints the row's glyph. Absent: the tree's `accent`, else the icon colour. */
-  readonly tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'cyan' | 'gray' | undefined;
   /** The row's state, the role's glyph in the status column. The label is its word: read, and the glyph's tip. */
   readonly status?:
     | { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined }
@@ -125,8 +123,6 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
   readonly onIntent?:
     | ((id: string, node: Node, phase: 'on' | 'off', how: 'pointer' | 'focus') => void)
     | undefined;
-  /** The brand hue of the glyphs. */
-  readonly accent?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' | undefined;
   /** A row was activated: Enter or Space on a leaf, or a double click on any row. */
   readonly onActivate?: ((id: string, node: Node) => void) | undefined;
   /** The search whose matches are marked in the labels. The rows are the caller's to filter (`filterTree` of `@omniviewdev/kit/tree`). */
@@ -232,7 +228,6 @@ const Row = memo(function Row({
       data-ov-depth={level - 1}
       data-ov-chosen={selected ? '' : undefined}
       data-ov-emphasis={node.emphasis}
-      data-ov-tone={node.tone}
       style={{ '--_depth': inset ? level : level - 1, '--_row': index }}
     >
       <span className={styles.disclosure} data-ov-part="disclosure" aria-hidden="true">
@@ -343,7 +338,6 @@ export function Tree<Node extends TreeNode = TreeNode>({
   onAuxSelect,
   holdFocus,
   onIntent,
-  accent,
   onActivate,
   matcher,
   trailing,
@@ -724,7 +718,6 @@ export function Tree<Node extends TreeNode = TreeNode>({
       tabIndex={rows.length === 0 ? -1 : undefined}
       data-ov-height={height}
       data-ov-surface={surface}
-      data-ov-accent={accent}
       onMouseDown={onMouseDown}
       onAuxClick={onAuxClick}
       onPointerOver={onPointer('on')}

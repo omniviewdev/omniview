@@ -89,16 +89,6 @@ describe('as text', () => {
     expect(tipsOf(container)[0]).toBe('Access token for the account');
   });
 
-  it('draws the code face for an identifier, and the glyph before the name', () => {
-    const { container } = render(
-      <ResourceChip mono icon="folder">
-        /var/lib/reports
-      </ResourceChip>,
-    );
-    expect(container.querySelector('[data-ov-mono="true"]')).not.toBeNull();
-    expect(container.querySelector('svg')).not.toBeNull();
-  });
-
   it('passes data attributes to its box', () => {
     render(<ResourceChip data-testid="chip">reports</ResourceChip>);
     expect(screen.getByTestId('chip').getAttribute('data-ov-part')).toBe('resource-chip');

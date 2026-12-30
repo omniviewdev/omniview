@@ -264,7 +264,7 @@ describe('the widths of the columns', () => {
     expect(out.widths[1]).toBe(last(80 * 5));
   });
 
-  it('has the canvas set its text up once for the page: one short string in each of the three faces, whatever the number of tables', () => {
+  it('has the canvas set its text up once for the page: one short string in each of the two sizes, whatever the number of tables', () => {
     const page = document.implementation.createHTMLDocument('page');
     const host = () => page.body.appendChild(page.createElement('div'));
     let warm = 0;
@@ -275,9 +275,9 @@ describe('the widths of the columns', () => {
 
     const out: Probe = { widths: [] };
     render(<Table data={rows(4, 4)} epoch={24} out={out} />, { container: host() });
-    expect(warm).toBe(3);
+    expect(warm).toBe(2);
     render(<Table data={rows(4, 4)} epoch={24} out={out} />, { container: host() });
-    expect(warm).toBe(3);
+    expect(warm).toBe(2);
   });
 
   it('read the font of the scope: the canvas is asked in the face the table is drawn in', () => {

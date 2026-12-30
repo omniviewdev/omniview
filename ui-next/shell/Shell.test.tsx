@@ -22,7 +22,6 @@ const registration: ShellRegistration = {
     ],
     open: ['group'],
     current: 'widgets',
-    accent: 'blue',
   },
   scope: [
     { label: 'Connection', icon: 'server', text: 'north' },
@@ -501,14 +500,6 @@ describe('the sidebar tree', () => {
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('treeitem', { name: 'Widgets, 90' })).toBeInTheDocument();
-  });
-
-  it('tints the glyphs with the accent the registration names, and draws none without one', () => {
-    renderShell();
-    expect(screen.getByRole('tree')).toHaveAttribute('data-ov-accent', 'blue');
-    cleanup();
-    renderShell({ ...registration, sidebar: { ...registration.sidebar!, accent: undefined } });
-    expect(screen.getByRole('tree')).not.toHaveAttribute('data-ov-accent');
   });
 });
 

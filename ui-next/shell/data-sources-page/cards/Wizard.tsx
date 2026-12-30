@@ -79,7 +79,7 @@ export function Wizard({
                 labelWidth={96}
                 rows={[
                   { label: 'Gives', value: <GivesStrip gives={adding.gives} /> },
-                  { label: 'Address', value: adding.address, mono: true },
+                  { label: 'Address', value: adding.address },
                   { label: 'Sign-in', value: adding.signs },
                   { label: 'Test', value: adding.tested },
                   { label: 'Used by', value: adding.shared },

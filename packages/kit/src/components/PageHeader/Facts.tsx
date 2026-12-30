@@ -275,7 +275,7 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
         data-ov-link={fact.to === undefined ? undefined : ''}
         data-ov-folded={out ? '' : undefined}
         inert={out}
-        data-ov-mono={fact.mono === true ? '' : undefined}
+        data-ov-code={fact.code === true ? '' : undefined}
       >
         {fact.identity !== undefined ? (
           <Avatar identity={fact.identity} size={16} />

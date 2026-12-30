@@ -1,4 +1,4 @@
-import type { DataColor, IconName, IdentityRef, StatusRole } from '@omniviewdev/kit';
+import type { IconName, IdentityRef, StatusRole } from '@omniviewdev/kit';
 
 /**
  * A count that is only about right: the number of entries the source estimates there are (the API's own count of a collection it did not read to the end). It is drawn with a tilde before its
@@ -30,7 +30,7 @@ export type ShellTreeNode = {
    * pack that styles a type styles the entry in the sidebar too. `icon` is what draws until the store has a visual for it, and for an entry with no key. Absent: the entry draws `icon` as it is.
    */
   readonly visual?: string | undefined;
-  /** The connection the entry is (`connectionIdentity`): its tile is drawn in place of `icon`, `visual` and `tone`, in the tree, the collapsed sidebar and its menus. */
+  /** The connection the entry is (`connectionIdentity`): its tile is drawn in place of `icon` and `visual`, in the tree, the collapsed sidebar and its menus. */
   readonly identity?: IdentityRef | undefined;
   /** The connection of `identity` is connected: a dot in the corner of its tile, for a row that says no state. */
   readonly connected?: boolean | undefined;
@@ -42,11 +42,6 @@ export type ShellTreeNode = {
   readonly count?: ShellCount | null | undefined;
   /** A badge at the end of the row, after the count: the state the entry is in (KL5; `ShellRowStatus`). At most one. Absent: none. */
   readonly status?: ShellRowStatus | undefined;
-  /**
-   * The colour of the row's glyph (KL5): a hue of the kit's data palette, which is what the kit's avatars and swatches are painted from, so a row can say what it is (one connection from another) by a colour that follows the theme.
-   * The hue never carries a meaning alone: the label beside it does. Absent: the glyph takes the tree's accent, else the icon colour of the theme.
-   */
-  readonly tone?: DataColor | undefined;
   /**
    * A group that starts open (KL7): the tree opens it once, the first time it has the group on screen (when it mounts, when the group arrives with a later answer of the plugin, or when it comes into view inside a group that was closed), and from then on what the person did with it is theirs: a group
    * they closed is not opened again by a later answer, nor by the tree coming back (the window's memory of its trees). Initial state only; a leaf has no use for it. Absent: the group starts closed, unless the host opens it or it holds the current entry.

@@ -135,7 +135,7 @@ export function WorkspaceSample() {
                     labelWidth={96}
                     rows={[
                       { label: 'State', value: specimens[detail.role].label },
-                      { label: 'Revision', value: 'r104', mono: true },
+                      { label: 'Revision', value: 'r104' },
                       { label: 'Owner', value: 'Core services' },
                     ]}
                   />

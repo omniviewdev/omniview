@@ -95,14 +95,6 @@ const PARTS: ReadonlyArray<readonly [string, ReactNode, number, boolean]> = [
     false,
   ],
   [
-    'chip-mono',
-    <Chip mono data-bl-part="">
-      0.1.0
-    </Chip>,
-    18,
-    false,
-  ],
-  [
     'chip-count',
     <Chip count={3} data-bl-part="">
       Failed
@@ -268,7 +260,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
     id: 'path',
     header: 'Path',
     fit: 'flex',
-    text: () => [{ text: '/etc/ssl/chain.pem', font: 'mono' }],
+    text: () => '/etc/ssl/chain.pem',
     cell: () => <code data-bl-cell="path">/etc/ssl/chain.pem</code>,
   },
 ];
@@ -290,12 +282,12 @@ function Table() {
 const FACTS: readonly KeyValueRow[] = [
   { id: 'text', label: 'Owner', value: 'payments' },
   { id: 'status', label: 'State', value: <Status role="error">Failed</Status> },
-  { id: 'mono', label: 'Image', value: 'registry.example/orders:1.4.2', mono: true },
+  { id: 'code', label: 'Digest', value: 'sha256:8b8dd1f2c4a9', code: true },
   {
     id: 'path',
     label: 'Source',
     value: <MiddleEllipsis path>/private/tmp/workspace/plugins/orders-broken</MiddleEllipsis>,
-    mono: true,
+    code: true,
   },
 ];
 

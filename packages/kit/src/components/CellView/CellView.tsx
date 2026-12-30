@@ -50,25 +50,26 @@ const MARKS = {
 // The kinds that need no hook are plain functions that return their part, not components: a cell is one fiber of `CellView` and its part, and a list of 50,000 of them does not hold a fiber for each step in between.
 
 /** The words of a text or a reference. A long one keeps its end; the others are one line cut at its end, whole in the tip. `clip` is what makes a link shrink to its text and stop at the cell's edge. */
-function words(text: string, mono: boolean, tip: string | undefined, clip: boolean): ReactElement {
-  if (!mono && text.length > LONG_TEXT) {
+function words(
+  text: string,
+  face: 'text' | 'code' | 'figure',
+  tip: string | undefined,
+  clip: boolean,
+): ReactElement {
+  if (face !== 'code' && text.length > LONG_TEXT) {
     return <MiddleEllipsis data-ov-tip={tip}>{text}</MiddleEllipsis>;
   }
 
   return (
-    <span
-      className={mono ? styles.mono : styles.text}
-      data-ov-clip={clip ? '' : undefined}
-      data-ov-tip={tip ?? text}
-    >
+    <span className={styles[face]} data-ov-clip={clip ? '' : undefined} data-ov-tip={tip ?? text}>
       {text}
     </span>
   );
 }
 
 /** A figure or an amount: its text, or the dash when the formatter has none. */
-const figure = (shown: string, mono: boolean): ReactElement =>
-  shown === '' ? <MissingValue /> : words(shown, mono, undefined, false);
+const figure = (shown: string): ReactElement =>
+  shown === '' ? <MissingValue /> : words(shown, 'figure', undefined, false);
 
 function statusOf(cell: StatusCell): ReactElement {
   // Work that waits to start is drawn with the clock, work under way with the loader (the status part's own rule).
@@ -108,7 +109,7 @@ function ElapsedView({
 }
 
 function refOf({ text, to, tip }: RefCell): ReactElement {
-  const name = words(text, false, tip, true);
+  const name = words(text, 'text', tip, true);
   return to === undefined ? name : <Link to={to}>{name}</Link>;
 }
 
@@ -323,7 +324,7 @@ export function cellTip(cell: Cell, now: number = Date.now()): string | undefine
 export function CellView({ cell }: CellViewProps): ReactNode {
   switch (cell.kind) {
     case 'text':
-      return words(cell.text, cell.mono === true, cell.tip, false);
+      return words(cell.text, cell.code === true ? 'code' : 'text', cell.tip, false);
     case 'status':
       return statusOf(cell);
     case 'age':
@@ -346,10 +347,9 @@ export function CellView({ cell }: CellViewProps): ReactNode {
           cell.unit ?? 'none',
           cell.precision === undefined ? undefined : { precision: cell.precision },
         ),
-        true,
       );
     case 'quantity':
-      return figure(formatUnit(cell.value, cell.unit), false);
+      return figure(formatUnit(cell.value, cell.unit));
     case 'ratio':
       return ratioOf(cell);
     case 'tags':

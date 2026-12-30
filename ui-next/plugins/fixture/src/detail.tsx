@@ -50,11 +50,7 @@ const PARTS: readonly Part[] = [
 
 const PART_COLUMNS: ReadonlyArray<DetailTableColumn<Part>> = [
   { id: 'name', header: 'Part', cell: (row) => ({ kind: 'text', text: row.name }) },
-  {
-    id: 'source',
-    header: 'Source',
-    cell: (row) => ({ kind: 'text', text: row.source, mono: true }),
-  },
+  { id: 'source', header: 'Source', cell: (row) => ({ kind: 'text', text: row.source }) },
   {
     id: 'ports',
     header: 'Ports',
@@ -128,7 +124,7 @@ function sectionsOf(group: string, { replicas, reads }: Controls): readonly Deta
       },
     },
     { label: 'Reads', cell: { kind: 'text', text: String(reads) } },
-    { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true } },
+    { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend' } },
     { label: 'Owner', cell: { kind: 'none' } },
   ];
   const parts = {
@@ -195,7 +191,7 @@ function viewOf(name: string, group: string, controls: Controls): DetailView {
       { text: 'Item' },
       { text: group },
       { text: '3d' },
-      { text: 'a1b2c3d4', mono: true, copy: { label: 'identifier', onCopy: () => undefined } },
+      { text: 'a1b2c3d4', code: true, copy: { label: 'identifier', onCopy: () => undefined } },
     ],
     commands: {
       primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: controls.scale },

@@ -55,7 +55,7 @@ export const Mono = () => (
     <SensitiveValue
       label="API_TOKEN"
       size={14}
-      mono
+      code
       reveal={later('tok_0f3a9c71d2b6')}
       resetKey="v1"
     />
@@ -113,7 +113,7 @@ export const Document = () => (
     <SensitiveValue
       label="TLS_CERTIFICATE"
       size={DOCUMENT.length}
-      mono
+      code
       reveal={later(DOCUMENT)}
       resetKey="v1"
     />
@@ -233,7 +233,7 @@ const entryColumns: ReadonlyArray<DataTableColumn<Entry>> = [
       <SensitiveValue
         label={entry.name}
         size={32}
-        mono
+        code
         reveal={later(valueOf(entry), 50)}
         resetKey={entry.key}
       />

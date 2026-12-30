@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { MenuHost, VisualSourceProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -28,13 +25,6 @@ const group = (id: string, label: string, children: readonly ShellTreeNode[]): S
   icon: 'layers',
   children,
 });
-const kitCss = readFileSync(
-  path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../packages/kit/src/components/Tree/Tree.module.css',
-  ),
-  'utf8',
-);
 
 type Props = Partial<Parameters<typeof Tree>[0]>;
 
@@ -45,7 +35,6 @@ function renderTree(nodes: readonly ShellTreeNode[], props: Props = {}) {
       nodes={nodes}
       open={['things']}
       current={undefined}
-      accent={undefined}
       onChoose={undefined}
       {...props}
       {...over}
@@ -172,19 +161,6 @@ describe('the badge and the colour of an entry (KL5)', () => {
       screen.getByRole('treeitem', { name: 'Beta, 2' }).querySelector('[data-ov-part="status"]'),
     ).toBeNull();
   });
-
-  it('says the colour a glyph is tinted with as a data attribute the stylesheet reads, on the entry that names one and on no other', () => {
-    renderTree(
-      [group('things', 'Things', [{ ...entry('a', 'Alpha'), tone: 'green' }, entry('b', 'Beta')])],
-      { accent: 'blue' },
-    );
-
-    expect(screen.getByRole('treeitem', { name: 'Alpha' })).toHaveAttribute(
-      'data-ov-tone',
-      'green',
-    );
-    expect(screen.getByRole('treeitem', { name: 'Beta' })).not.toHaveAttribute('data-ov-tone');
-  });
 });
 
 describe('the glyph of an entry that names a visual key', () => {
@@ -196,7 +172,6 @@ describe('the glyph of an entry that names a visual key', () => {
           nodes={nodes}
           open={['things']}
           current={undefined}
-          accent={undefined}
           onChoose={undefined}
           {...props}
         />
@@ -206,8 +181,6 @@ describe('the glyph of an entry that names a visual key', () => {
   const glyphOf = (name: string) =>
     row(name).querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph');
   const pictureOf = (name: string) => row(name).querySelector('img')?.getAttribute('src');
-  const toneOf = (name: string) =>
-    row(name).querySelector('[data-ov-part="glyph"] [data-ov-tone]')?.getAttribute('data-ov-tone');
 
   it("is what the window's store has for the key (a glyph, or a picture) in place of the glyph the entry carries, and the entry's own where the store has nothing for the key or the entry names none", () => {
     const visuals = fakeVisuals({
@@ -249,25 +222,6 @@ describe('the glyph of an entry that names a visual key', () => {
       'type:acme/a',
       'type:acme/b',
     ]);
-  });
-
-  it("leaves the colour of the glyph to the row: the tile names no tone of its own unless the store's visual does (a pack's), and the tree's stylesheet has a tile without one take the colour the row gives its glyph", () => {
-    const visuals = fakeVisuals({ 'type:acme/purple': { icon: 'database', tone: 'purple' } });
-    draw(
-      [
-        group('things', 'Things', [
-          { ...entry('a', 'Alpha'), visual: 'type:acme/x', tone: 'amber' },
-          { ...entry('b', 'Beta'), visual: 'type:acme/purple', tone: 'amber' },
-        ]),
-      ],
-      visuals,
-      { accent: 'blue' },
-    );
-
-    expect(row('Alpha')).toHaveAttribute('data-ov-tone', 'amber');
-    expect(toneOf('Alpha')).toBe('neutral');
-    expect(toneOf('Beta')).toBe('purple');
-    expect(kitCss).toMatch(/\.glyph > \[data-ov-tone='neutral'\] \{\s*color: inherit;\s*\}/);
   });
 
   it('draws again only the entry whose key the store changed', () => {
@@ -784,7 +738,6 @@ describe('the menu of an entry', () => {
             nodes={[group('things', 'Things', [entry('widgets', 'Widgets')])]}
             open={['things']}
             current={undefined}
-            accent={undefined}
             onChoose={onChoose}
           />
         </TabsProvider>

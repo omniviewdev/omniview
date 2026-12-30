@@ -541,7 +541,7 @@ export function Facts({
           none
         ) : (
           <span className={styles.fact}>
-            <KindTile icon="box" size={20} visual={tile} />
+            <KindTile icon="box" size={24} visual={tile} />
             {words}
           </span>
         )}
@@ -644,7 +644,7 @@ export function Precedence({
         {line(
           yours,
           yours ? (
-            <KindTile icon="box" size={20} visual={tile} />
+            <KindTile icon="box" size={24} visual={tile} />
           ) : (
             <Icon name="circle-minus" size={16} />
           ),
@@ -656,7 +656,7 @@ export function Precedence({
           ? null
           : line(
               !yours && pack.enabled,
-              <KindTile icon="box" size={20} visual={tileOf(item.base)} />,
+              <KindTile icon="box" size={24} visual={tileOf(item.base)} />,
               pack.name,
               <span className={styles.code}>
                 {item.kind === 'rule' ? item.id : styledWords(item.type.target.type)}

@@ -14,8 +14,8 @@ export const SAMPLE_TAIL = 100;
 /** For each run of text of a column (and for its kept ends), the rows that hold the longest distinct strings that are measured. */
 export const SAMPLE_LONGEST = 16;
 
-/** The faces a cell draws: its text, its small second line, and a monospaced value. */
-export type FitFont = 'text' | 'small' | 'mono';
+/** The sizes a cell draws: its text, and its small second line. A list has one face (`data-ov-area="list"`), so none is for code. */
+export type FitFont = 'text' | 'small';
 
 /** The width of a string in a face, in px. */
 export type TextMeasurer = (text: string, font: FitFont) => number;
@@ -27,6 +27,9 @@ export type TextRun = {
   /** What the cell draws beside the text, in px (the edge, the padding and the glyph of a chip): no measure of the text sees it. */
   readonly extra?: number | undefined;
 };
+
+/** The size of a run. Anything a plugin sends that is not one, as the `mono` of plugins built before 0.39, is the text of the list. */
+const fontOf = (run: TextRun): FitFont => (run.font === 'small' ? 'small' : 'text');
 
 /** A column to measure: how to read its text from a row, and how many trailing characters stay whole when it is cut. */
 export type SampledColumn<TRow> = {
@@ -161,7 +164,7 @@ export function longestIndexes<TRow>(
         for (const run of content) {
           position += 1;
           if (run.text !== '') {
-            const list = listOf(`${position}|${run.font ?? 'text'}`);
+            const list = listOf(`${position}|${fontOf(run)}`);
             if (admits(list, count, run.text.length)) {
               enter(list, count, run.text.length, index, run.text);
             }
@@ -204,7 +207,7 @@ function glyphsFor(measure: TextMeasurer): Record<FitFont, Glyphs> {
   let glyphs = glyphsOf.get(measure);
   if (glyphs === undefined) {
     const face = (): Glyphs => ({ advance: new Map(), widest: 0, unbounded: false });
-    glyphs = { text: face(), small: face(), mono: face() };
+    glyphs = { text: face(), small: face() };
     glyphsOf.set(measure, glyphs);
   }
 
@@ -350,7 +353,7 @@ export function measureSample<TRow>(
           continue;
         }
 
-        const font = run.font ?? 'text';
+        const font = fontOf(run);
         const extra = run.extra ?? 0;
         const key = `${font}|${extra}|${run.text}`;
         if (!texts.has(key)) {
@@ -415,17 +418,14 @@ export type MeasuringContext = {
 
 /**
  * A measurer over a canvas context, with the CSS font of each face. Widths are rounded up to whole pixels (a column never gets one pixel
- * too few), and a width is remembered per face and string.
+ * too few), and a width is remembered per face and string. A canvas has no `font-variant-numeric`, and figures in a column are drawn at
+ * one width, that of the zero: every digit is measured as one.
  */
 export function createTextMeasurer(
   fonts: Readonly<Record<FitFont, string>>,
   context: MeasuringContext,
 ): TextMeasurer {
-  const remembered: Record<FitFont, Map<string, number>> = {
-    text: new Map(),
-    small: new Map(),
-    mono: new Map(),
-  };
+  const remembered: Record<FitFont, Map<string, number>> = { text: new Map(), small: new Map() };
   return (text, font) => {
     const cache = remembered[font];
     let width = cache.get(text);
@@ -434,7 +434,7 @@ export function createTextMeasurer(
         context.font = fonts[font];
       }
 
-      width = Math.ceil(context.measureText(text).width);
+      width = Math.ceil(context.measureText(text.replaceAll(/\d/gu, '0')).width);
       // A cache that is allowed to grow without bound is a leak; names repeat, so a few thousand entries is a long memory.
       if (cache.size >= 4096) {
         cache.clear();
@@ -455,7 +455,7 @@ export function warmTextMeasurer(
   fonts: Readonly<Record<FitFont, string>>,
   context: MeasuringContext,
 ): void {
-  for (const font of ['text', 'small', 'mono'] as const) {
+  for (const font of ['text', 'small'] as const) {
     context.font = fonts[font];
     context.measureText('Hg');
   }

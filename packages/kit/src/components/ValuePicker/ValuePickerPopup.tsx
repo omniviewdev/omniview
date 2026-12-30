@@ -613,7 +613,6 @@ export function ValuePickerPopup({
         size={count}
         label={label}
         description={option?.description}
-        mono={option?.mono}
         visual={option?.visual}
         identity={option?.identity}
         reason={reasonOf(option)}

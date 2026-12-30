@@ -135,7 +135,7 @@ function rowOf(given: unknown, index: number): InspectorPanelRow {
   return {
     label,
     value: text(value, LIMITS.value, `the value of ${where}`, copy),
-    mono: optional(row.mono, (flagged) => flag(flagged, `mono of ${where}`)),
+    code: optional(row.code, (flagged) => flag(flagged, `code of ${where}`)),
     copyLabel: copy ? label : undefined,
   };
 }

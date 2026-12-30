@@ -60,7 +60,6 @@ describe('Link', () => {
       expect(link.hasAttribute(attribute), attribute).toBe(false);
     }
 
-    expect(link.hasAttribute('data-ov-mono')).toBe(false);
     expect(container.querySelectorAll('*')).toHaveLength(1);
   });
 
@@ -78,19 +77,6 @@ describe('Link', () => {
       </LinkProvider>,
     );
     expect(screen.getByRole('link').getAttribute('href')).toBe('#/groups/');
-  });
-
-  it('marks the code face with a data attribute, and only when asked', () => {
-    const { link, rerender, handler } = renderLink({ mono: true });
-    expect(link).toHaveProperty('dataset.ovMono', 'true');
-    rerender(
-      <LinkProvider handler={handler}>
-        <Link to={TARGET} mono={false}>
-          orders-api
-        </Link>
-      </LinkProvider>,
-    );
-    expect(screen.getByRole('link').hasAttribute('data-ov-mono')).toBe(false);
   });
 
   describe('activation', () => {
@@ -254,12 +240,11 @@ describe('Link', () => {
     expect(link.getAttribute('tabindex')).toBe('0');
   });
 
-  it('has closed props: a target, children, mono; no className, no style, no title, no href of its own', () => {
+  it('has closed props: a target, children; no className, no style, no title, no href of its own', () => {
     // Types only: these are never rendered.
     const accepted: LinkProps[] = [
       { to: TARGET, children: 'orders-api' },
-      { to: { page: 'items' }, children: 'orders-api', mono: true },
-      { to: { page: 'items', params: undefined }, children: 'orders-api', mono: undefined },
+      { to: { page: 'items', params: undefined }, children: 'orders-api' },
     ];
     // @ts-expect-error className is not a prop of a kit part
     const withClass: LinkProps = { to: TARGET, children: 'x', className: 'x' };
@@ -294,11 +279,9 @@ type Row = {
   readonly links: readonly string[];
   /** The text the example reads as. */
   readonly text: string;
-  readonly mono?: boolean;
 };
 const MATRIX: Readonly<Record<string, Row>> = {
   InSentence: { links: ['north-yard'], text: 'Owned by thenorth-yardgroup, which runs it.' },
-  Mono: { links: ['orders-api-7d8c6f49b-x7k2m'], text: 'orders-api-7d8c6f49b-x7k2m', mono: true },
   ClippedByNarrowBox: {
     links: ['orders-reconciliation-worker-6f9d8b7c5d-x7k2m'],
     text: 'orders-reconciliation-worker-6f9d8b7c5d-x7k2m',
@@ -744,7 +727,6 @@ describe('Link examples: the a11y matrix', () => {
         expect(link.tabIndex).toBe(0);
         link.focus();
         expect(document.activeElement).toBe(link);
-        expect(link.hasAttribute('data-ov-mono')).toBe(row.mono === true);
       }
 
       expect(container.textContent?.replace(/\s+/g, ' ').trim()).toBe(row.text);
@@ -791,21 +773,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Link.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Link stylesheet', () => {
-  it("draws the code face of the mock's `.mono`: 13/18, no ligatures, and a heading keeps its own size", () => {
-    expect(rule(".root[data-ov-mono='true']")).toMatchObject({
-      'font-family': 'var(--ov-font-code)',
-      'font-size': 'var(--ov-fs-13)',
-      'line-height': 'var(--ov-lh-18)',
-      'font-variant-ligatures': 'none',
-    });
-    for (const heading of ['h1', 'h2', 'h3', 'h4']) {
-      expect(rule(`${heading} .root[data-ov-mono='true']`), heading).toEqual({
-        'font-size': 'inherit',
-        'line-height': 'inherit',
-      });
-    }
-  });
-
   it("makes the anchor a box of the line's width that holds a clipping child, so a name inside can be cut", () => {
     expect(rule('.root:has(> [data-ov-clip])')).toEqual({
       display: 'inline-block',

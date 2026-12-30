@@ -49,8 +49,6 @@ export type BarListProps = {
   readonly rows: readonly BarListRow[];
   /** The value of a full track: a row at or above it fills the track. Default: the largest value, so that the longest bar fills it. Lists that are compared pass the same. */
   readonly max?: number | undefined;
-  /** The labels are identifiers (a name, an address, a port): the code face. */
-  readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 /** Thousands are grouped with a comma, as the kit's counts are, the same in every locale of the window. */
@@ -96,7 +94,7 @@ function segmentsOf(parts: readonly BarListPart[], percentOf: (value: number) =>
  * @category Charts & metrics
  * @icon arrow-up-wide-narrow
  */
-export function BarList({ label, rows, max, mono = false, ...rest }: BarListProps) {
+export function BarList({ label, rows, max, ...rest }: BarListProps) {
   if (rows.length === 0) {
     return null;
   }
@@ -121,7 +119,7 @@ export function BarList({ label, rows, max, mono = false, ...rest }: BarListProp
       role="list"
       aria-label={label}
       data-ov-part="bar-list"
-      data-ov-mono={mono ? 'true' : undefined}
+      data-ov-area="list"
     >
       {rows.map((row) => {
         const figure = row.valueText ?? NUMBER.format(amountOf(row));

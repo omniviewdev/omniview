@@ -35,14 +35,9 @@
     min-width: 0;
   }
 
-  .name[data-ov-mono='true'] {
-    font-family: var(--ov-font-code);
-    font-variant-ligatures: none;
-  }
-
   /* A link: the colour of a link for the name, underlined while the pointer is on it, as every other link is. The kind keeps its own. */
   a > .root .name {
-    color: var(--ov-link);
+    color: var(--ov-link-text);
   }
 
   a:hover > .root .name {

@@ -219,7 +219,7 @@ function ValueArea({
                   label={labelOf(view, cell)}
                   reveal={cell.secret.reveal}
                   resetKey={cell.secret.resetKey}
-                  mono
+                  code
                 />
               )}
             </span>
@@ -256,7 +256,7 @@ function ValueArea({
           reveal={secret.reveal}
           resetKey={secret.resetKey}
           onShownChange={onShownChange}
-          mono
+          code
         />
       </span>
     );

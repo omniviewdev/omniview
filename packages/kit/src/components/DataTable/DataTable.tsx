@@ -789,6 +789,7 @@ export function DataTable<TRow>({
       className={styles.region}
       role="region"
       aria-label={label}
+      data-ov-area="list"
       data-ov-scroll-region=""
       data-ov-chooser=""
       tabIndex={0}

@@ -8,7 +8,6 @@ import type {
   TreeNode,
 } from '@omniviewdev/kit';
 import type {
-  ShellAccent,
   ShellRowStatus,
   ShellScopeFace,
   ShellTreeNode,
@@ -33,8 +32,6 @@ export type ShellSidebar = {
   readonly open?: readonly string[];
   /** The entry of the page on screen: selected, and where the tree's tab stop starts. Absent when no entry stands for the page: none is selected. */
   readonly current?: string | undefined;
-  /** The colour of the tree's glyphs (the mock's tile colour, one per plugin). Absent: the icon colour of the theme. */
-  readonly accent?: ShellAccent | undefined;
   /** More trees under this one, each in a pane the person sizes, closes and opens. Absent: one tree, with no pane around it. Empty: a sidebar whose panes have nothing now, so the main tree stands alone in its pane and stays the same tree when they come. A sidebar that has panes and no `nodes` draws the panes alone. */
   readonly panes?: readonly ShellSidebarPane[] | undefined;
   /** Every tree from the top, by its pane's id, the main one (`MAIN_PANE`) among them. Absent: the main one first, then `panes`. */

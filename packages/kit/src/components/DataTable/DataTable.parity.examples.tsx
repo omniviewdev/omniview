@@ -241,7 +241,7 @@ const tailOf = (name: string) =>
 /** The name of a workload: a link, so in the link colour, cut in the middle when it does not fit (the kit's part keeps its end whole). */
 function Name({ name, tail }: { readonly name: string; readonly tail: number }) {
   return (
-    <span className={styles.name} data-part="name">
+    <span data-part="name">
       <MiddleEllipsis tail={tail === 0 ? undefined : tail} data-part="cut">
         {name}
       </MiddleEllipsis>
@@ -351,7 +351,7 @@ const workloadColumns = (inspectWidth: number): ReadonlyArray<DataTableColumn<Wo
     width: 59,
     align: 'end',
     sortKey: (row) => row.ready,
-    cell: (row) => <span className={styles.mono}>{row.ready}</span>,
+    cell: (row) => row.ready,
   },
   {
     id: 'state',
@@ -369,7 +369,7 @@ const workloadColumns = (inspectWidth: number): ReadonlyArray<DataTableColumn<Wo
     align: 'end',
     sortKey: (row) => row.restarts,
     sortKind: 'number',
-    cell: (row) => <span className={styles.mono}>{row.restarts}</span>,
+    cell: (row) => row.restarts,
   },
   {
     id: 'age',
@@ -447,14 +447,7 @@ const heldColumns = (
   first: DataTableColumn<Workload>,
 ): ReadonlyArray<DataTableColumn<Workload>> => [
   first,
-  {
-    id: 'ready',
-    header: 'Ready',
-    fit: 'fixed',
-    width: 59,
-    align: 'end',
-    cell: (row) => <span className={styles.mono}>{row.ready}</span>,
-  },
+  { id: 'ready', header: 'Ready', fit: 'fixed', width: 59, align: 'end', cell: (row) => row.ready },
   { id: 'age', header: 'Age', fit: 'fixed', width: 47, cell: (row) => row.age },
 ];
 const identityColumns = heldColumns({ ...nameOfWorkload, sortKey: undefined });
@@ -553,14 +546,7 @@ const CONTAINERS: readonly Container[] = [
 const getContainerKey = (row: Container) => row.name;
 const containerColumns: ReadonlyArray<DataTableColumn<Container>> = [
   { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
-  {
-    id: 'ready',
-    header: 'Ready',
-    fit: 'fixed',
-    width: 59,
-    align: 'end',
-    cell: (row) => <span className={styles.mono}>{row.ready}</span>,
-  },
+  { id: 'ready', header: 'Ready', fit: 'fixed', width: 59, align: 'end', cell: (row) => row.ready },
   {
     id: 'restarts',
     header: 'Restarts',

@@ -66,22 +66,17 @@ describe('what a leaf opens', () => {
 });
 
 describe('how a row is dressed', () => {
-  it('is left as it is when its badge and colour can be drawn, and is without a badge or a colour that cannot, which cost the row nothing else', () => {
-    const fine = leaf('a', {
-      status: { role: 'attention', label: 'Needs sign-in' },
-      tone: 'amber',
-    });
+  it('is left as it is when its badge can be drawn, and is without one that cannot, which costs the row nothing else', () => {
+    const fine = leaf('a', { status: { role: 'attention', label: 'Needs sign-in' } });
     expect(dressProblems(fine)).toEqual([]);
     expect(dressed(fine)).toBe(fine);
 
     const bad = leaf('b', {
       count: 3,
       status: { role: 'bogus', label: '' } as unknown as SidebarNodeV1['status'],
-      tone: 'magenta' as unknown as SidebarNodeV1['tone'],
     });
     expect(dressProblems(bad)).toEqual([
       "status is not { role, label }: a role of the kit's Status and a label",
-      "tone is not a colour of the kit's data palette: blue, green, amber, red, purple, cyan, gray",
     ]);
     expect(dressed(bad)).toEqual({ id: 'b', label: 'b', icon: 'box', count: 3 });
   });

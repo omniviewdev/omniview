@@ -5,12 +5,11 @@ import { compareText } from '../values';
 
 // What the history recorded of a resource in one version, as data: its labels, its details, and when the version began and ended. The versions of a list are newest first, as the host gives them. Pure.
 
-/** A line of the details a version recorded: its name, its value, and whether the value is an identifier. A value that is `undefined` was recorded as nothing. `items`: the value is a list of scalars, drawn as its items (`value` holds the same list as one line of text); `moreItems`: how many it holds past the ones listed. */
+/** A line of the details a version recorded: its name and its value. A value that is `undefined` was recorded as nothing. `items`: the value is a list of scalars, drawn as its items (`value` holds the same list as one line of text); `moreItems`: how many it holds past the ones listed. */
 export type RecordedFact = {
   readonly id: string;
   readonly label: string;
   readonly value: string | undefined;
-  readonly mono: boolean;
   readonly items?: readonly string[];
   readonly moreItems?: number;
 };
@@ -111,17 +110,11 @@ export function attributeFacts(
     facts: entries.slice(0, MOST_DETAILS).map(([key, value]) => {
       const list = listItems(value);
       return list === undefined
-        ? {
-            id: key,
-            label: key,
-            value: valueText(value),
-            mono: typeof value === 'string' && value !== '',
-          }
+        ? { id: key, label: key, value: valueText(value) }
         : {
             id: key,
             label: key,
             value: list.items.join(', '),
-            mono: true,
             items: list.items,
             moreItems: list.more,
           };

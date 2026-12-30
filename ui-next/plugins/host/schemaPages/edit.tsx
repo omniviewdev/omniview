@@ -250,7 +250,7 @@ function sideRow(label: string, side: Side, from: number): KeyValueRow {
 
   return {
     label,
-    mono: true,
+    code: true,
     value:
       side.text === ''
         ? '""'

@@ -10,7 +10,7 @@ import { packageSize } from './ReleasePanels';
 
 // Manifest and listing facts are descriptive. Only the host's install receipt establishes provenance.
 
-type Fact = { readonly label: string; readonly value: ReactNode; readonly mono?: boolean };
+type Fact = { readonly label: string; readonly value: ReactNode };
 
 function sourceOf(plugin: Installed): string {
   if (plugin.builtin) {
@@ -158,7 +158,7 @@ export function DetailsCard({
       label: 'Provides',
       value: installed === undefined ? '' : capabilityList(installed.capabilities),
     },
-    { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url), mono: true },
+    { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url) },
   ];
 
   return (

@@ -32,7 +32,7 @@
         {
           "id": "field:big",
           "label": "Big",
-          "cell": { "kind": "text", "text": "9223372036854775807", "mono": true }
+          "cell": { "kind": "text", "text": "9223372036854775807" }
         },
         { "id": "field:paused", "label": "Paused", "cell": { "kind": "bool", "value": false } },
         {

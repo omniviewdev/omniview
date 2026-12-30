@@ -70,11 +70,10 @@ function factsOf(plugin: Plugin, stages: readonly StageFact[]): readonly KeyValu
       label: FACTS.source,
       value:
         plugin.source === '' ? undefined : <MiddleEllipsis path>{plugin.source}</MiddleEllipsis>,
-      mono: true,
     },
   ];
   if (plugin.ui) {
-    rows.push({ id: 'dev-server', label: FACTS.devServer, value: plugin.devServer, mono: true });
+    rows.push({ id: 'dev-server', label: FACTS.devServer, value: plugin.devServer });
   }
 
   if (plugin.backend) {

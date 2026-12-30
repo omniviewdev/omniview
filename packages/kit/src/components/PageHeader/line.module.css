@@ -123,7 +123,7 @@
   button.above {
     border-radius: var(--ov-radius-control);
     color: var(--ov-link);
-    cursor: pointer;
+    cursor: default;
   }
 
   button.above:hover {

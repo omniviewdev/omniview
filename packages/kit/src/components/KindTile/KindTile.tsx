@@ -4,7 +4,7 @@ import { Icon, isIconName, type IconName, type IconSize } from '../Icon';
 import { useThemeScheme } from '../../theme/ThemeProvider';
 import styles from './KindTile.module.css';
 
-/** The colour of the glyph: the icon role, or one of the brand hues of the design (13 GL1; the seven hues of the token scale). */
+/** The hue of a kind: the icon role, or one of the brand hues of the design (13 GL1; the seven hues of the token scale). It shows on a tile of 24 or 32 px; a smaller one is drawn in the icon role. */
 export type KindTileTone =
   | 'neutral'
   | 'orange'
@@ -210,11 +210,7 @@ export function KindTile({
     >
       <Art visual={visual} fallback={icon} size={size === 32 ? 24 : size === 24 ? 20 : 16} />
       {badge === undefined ? null : (
-        <span
-          className={styles.badge}
-          data-ov-tone={badge.tone ?? 'neutral'}
-          data-ov-plate={badge.plate}
-        >
+        <span className={styles.badge} data-ov-plate={badge.plate}>
           <Art visual={badge} fallback={badge.fallback} size={12} />
         </span>
       )}

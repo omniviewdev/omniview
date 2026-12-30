@@ -13,7 +13,7 @@
     color: var(--ov-link);
     font: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .root:hover {

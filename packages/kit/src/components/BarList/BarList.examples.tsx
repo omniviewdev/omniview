@@ -20,7 +20,6 @@ const findings = (label: string, errors: number, warnings: number): BarListRow =
 export const Parts = () => (
   <BarList
     label="Findings per member"
-    mono
     rows={[
       findings('prod-main', 2, 3),
       findings('data-main', 2, 1),
@@ -47,10 +46,10 @@ const PRESSURE: readonly BarListRow[] = [
   used('stage-private-1a', 42),
 ];
 
-/** Shares of one scale (percent of addresses in use, `max` 100), the fullest first: a state tone says the level, the figure says the number. The labels are identifiers, in the code face. */
+/** Shares of one scale (percent of addresses in use, `max` 100), the fullest first: a state tone says the level, the figure says the number. */
 export const Default = () => (
   <div className={styles.frame}>
-    <BarList label="Address pressure" rows={PRESSURE} max={100} mono />
+    <BarList label="Address pressure" rows={PRESSURE} max={100} />
   </div>
 );
 
@@ -64,7 +63,7 @@ const DESTINATIONS: readonly BarListRow[] = [
 /** A top list with no scale of its own: the largest value fills the track, and the figure is in the caller's unit. */
 export const TopList = () => (
   <div className={styles.frame}>
-    <BarList label="Top destinations through the gateway" rows={DESTINATIONS} mono />
+    <BarList label="Top destinations through the gateway" rows={DESTINATIONS} />
   </div>
 );
 
@@ -93,7 +92,6 @@ export const Links = () => (
           to: { page: 'segment', params: { id: row.label } },
         }))}
         max={100}
-        mono
       />
     </div>
   </LinkProvider>

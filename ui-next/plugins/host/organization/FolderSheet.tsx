@@ -226,7 +226,6 @@ function Filling({
                 value: row.id,
                 label: row.name,
                 description: row.app,
-                mono: false,
                 identity: row.identity,
                 disabledReason:
                   folder !== undefined && inside.has(row.id)

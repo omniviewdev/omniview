@@ -586,7 +586,7 @@
     background-color: transparent;
     color: var(--ov-link);
     font: inherit;
-    cursor: pointer;
+    cursor: default;
   }
 
   .linkButton::after {

@@ -364,12 +364,12 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
     }
   });
 
-  it('draws a mono fact in the code face, and a glyph before it', () => {
+  it('draws a fact that is code in the code face, and a glyph before it', () => {
     const { container } = render(
-      header({ facts: [{ text: 'i-0a1b2c3d', mono: true, icon: 'server' }] }),
+      header({ facts: [{ text: 'i-0a1b2c3d', code: true, icon: 'server' }] }),
     );
     const fact = container.querySelector<HTMLElement>('[data-ov-fact]')!;
-    expect(fact.getAttribute('data-ov-mono')).toBe('');
+    expect(fact.getAttribute('data-ov-code')).toBe('');
     expect(fact.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('server');
   });
 

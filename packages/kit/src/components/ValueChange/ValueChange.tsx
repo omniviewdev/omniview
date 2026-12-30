@@ -8,8 +8,8 @@ export type ValueChangeProps = {
   readonly from?: string | undefined;
   /** The value after ("0.37.0"). */
   readonly to: string;
-  /** The values are identifiers (a tag, a digest, a path): the code face. */
-  readonly mono?: boolean | undefined;
+  /** The values are compared letter by letter (a hash): the code face. */
+  readonly code?: boolean | undefined;
 } & DataAttributes;
 
 /**
@@ -19,14 +19,14 @@ export type ValueChangeProps = {
  * @category Chips & badges
  * @icon arrow-right
  */
-export function ValueChange({ from, to, mono = false, ...rest }: ValueChangeProps) {
+export function ValueChange({ from, to, code = false, ...rest }: ValueChangeProps) {
   const moved = from !== undefined && from.trim() !== '' && from !== to;
   return (
     <span
       {...dataAttributes(rest)}
       className={styles.root}
       data-ov-part="value-change"
-      data-ov-mono={mono ? 'true' : undefined}
+      data-ov-code={code ? 'true' : undefined}
     >
       {moved ? (
         <>

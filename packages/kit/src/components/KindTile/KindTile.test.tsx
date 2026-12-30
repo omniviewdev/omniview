@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
@@ -167,7 +167,7 @@ describe('KindTile', () => {
     }
   });
 
-  it('puts a badge in the corner: its own art over its fallback, its own tone, and nothing else of the tile changes', () => {
+  it('puts a badge in the corner: its own art over its fallback, and nothing else of the tile changes', () => {
     const { container, rerender } = render(<KindTile icon="square-terminal" size={16} />);
     const tile = container.firstElementChild as HTMLElement;
     const before = [
@@ -185,7 +185,6 @@ describe('KindTile', () => {
     ]).toEqual(before);
     const badge = tile.lastElementChild as HTMLElement;
     expect(badge.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
-    expect(badge.getAttribute('data-ov-tone')).toBe('neutral');
 
     rerender(
       <KindTile
@@ -195,7 +194,6 @@ describe('KindTile', () => {
       />,
     );
     expect(badge.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('database');
-    expect(badge.getAttribute('data-ov-tone')).toBe('teal');
 
     rerender(
       <KindTile
@@ -323,17 +321,16 @@ describe('the KindTile stylesheet', () => {
       'mask-size': 'contain',
     });
   });
-  it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
+  it('draws the glyph and the badge in the icon role, and the glyph in the hue of its tone from 24 px up, at no smaller size', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
-    expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');
-    for (const tone of TONES.filter((entry) => entry !== 'neutral')) {
-      expect(rule(`.root[data-ov-tone='${tone}']`), tone).toEqual({
-        '--_tone': `var(--ov-brand-${tone})`,
-      });
-      expect(rule(`.badge[data-ov-tone='${tone}']`), tone).toEqual({
-        '--_tone': `var(--ov-brand-${tone})`,
-      });
-    }
+    expect(rule('.badge').color).toBe('var(--ov-icon)');
+    const toned = cssRules(css).filter(({ selector }) => selector.includes('data-ov-tone'));
+    expect(toned.map(({ selector, declarations }) => [selector, declarations])).toEqual(
+      TONES.filter((entry) => entry !== 'neutral').map((tone) => [
+        `.root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='${tone}']`,
+        { '--_tone': `var(--ov-brand-${tone})` },
+      ]),
+    );
   });
 });
 

@@ -279,7 +279,7 @@ function Toolbar({ model, state, say }: PanelProps) {
       </Button>
       {running ? <Button onClick={model.cancelStatement}>{STATEMENT.cancel}</Button> : null}
       {own !== undefined ? (
-        <Chip tone="neutral" icon="clock" mono={own.written} tip={STATEMENT.at.own}>
+        <Chip tone="neutral" icon="clock" tip={STATEMENT.at.own}>
           {own.text}
         </Chip>
       ) : request.at === undefined ? (
@@ -474,11 +474,9 @@ function Footer({ model, footer, again, onLimit }: FooterProps) {
       <div className={styles.footerStart}>
         <StatusSummary label={STATEMENT.footer} items={footer.start} />
         {footer.limit === undefined ? null : onLimit === undefined ? (
-          <Chip tone="neutral" mono>
-            {footer.limit}
-          </Chip>
+          <Chip tone="neutral">{footer.limit}</Chip>
         ) : (
-          <Chip tone="neutral" mono tip={STATEMENT.limit} onClick={onLimit}>
+          <Chip tone="neutral" tip={STATEMENT.limit} onClick={onLimit}>
             {footer.limit}
           </Chip>
         )}

@@ -179,7 +179,7 @@ describe('the cells of a section', () => {
       title: 'States',
       rows: [
         { label: 'Health', cell: { kind: 'status', label: 'Degraded', role: 'attention' } },
-        { label: 'Serial', cell: { kind: 'text', text: 'LX-0042', mono: true } },
+        { label: 'Serial', cell: { kind: 'text', text: 'LX-0042', code: true } },
         { label: 'Quota', cell: { kind: 'quantity', value: 1_572_864, unit: 'bytes' } },
         { label: 'Spare', cell: { kind: 'none' } },
       ],
@@ -209,7 +209,7 @@ describe('the cells of a section', () => {
         { label: 'Strategy', cell: text(long) },
         {
           label: 'Selector',
-          cell: { kind: 'text', text: 'app=orders-api', mono: true, tip: 'the selector' },
+          cell: { kind: 'text', text: 'app=orders-api', code: true, tip: 'the selector' },
         },
       ],
     };
@@ -527,7 +527,7 @@ describe('a long text', () => {
       id: 'pair',
       kind: 'kv',
       title: 'Pair',
-      rows: [{ label: 'Image', cell: { kind: 'text', text: long, mono: true } }],
+      rows: [{ label: 'Image', cell: { kind: 'text', text: long, code: true } }],
     };
     const row: DetailSection = {
       id: 'row',
@@ -540,7 +540,7 @@ describe('a long text', () => {
       kind: 'table',
       title: 'Cells',
       columns: [
-        { id: 'image', header: 'Image', cell: () => ({ kind: 'text', text: long, mono: true }) },
+        { id: 'image', header: 'Image', cell: () => ({ kind: 'text', text: long, code: true }) },
       ],
       rows: BAYS,
       getRowKey: (bay: Bay) => bay.key,
@@ -752,7 +752,7 @@ describe('a long text', () => {
           id: 'path',
           header: 'Path',
           keepEnd: () => 8,
-          cell: () => ({ kind: 'text', text: long, mono: true }),
+          cell: () => ({ kind: 'text', text: long, code: true }),
         },
       ],
       rows: BAYS,
@@ -1402,7 +1402,7 @@ describe('the columns of a table', () => {
           id: 'image',
           header: 'Image',
           keepEnd: () => 8,
-          cell: () => ({ kind: 'text', text: image, mono: true }),
+          cell: () => ({ kind: 'text', text: image, code: true }),
         },
       ],
       rows: BAYS,

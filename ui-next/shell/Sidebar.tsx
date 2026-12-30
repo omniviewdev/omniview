@@ -299,7 +299,6 @@ function SidebarRegion({
               auxiliary={sidebar.auxiliary}
               open={sidebar.open}
               current={sidebar.current}
-              accent={sidebar.accent}
               memory={memory}
               memoryKey={treeKey}
               onChoose={onChoose}

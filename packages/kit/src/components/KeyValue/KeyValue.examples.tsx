@@ -19,8 +19,8 @@ const details: readonly KeyValueRow[] = [
   { label: 'Created', value: '2026-11-13 09:42' },
   { label: 'Replicas', value: '3 desired, 3 ready' },
   { label: 'Strategy', value: 'Rolling update' },
-  { label: 'Selector', value: 'app=orders-api', mono: true },
-  { label: 'Image', value: 'registry.example.io/orders-api:1.8.2', mono: true },
+  { label: 'Selector', value: 'app=orders-api' },
+  { label: 'Image', value: 'registry.example.io/orders-api:1.8.2' },
   { label: 'Owner', value: 'north-yard' },
 ];
 
@@ -123,12 +123,12 @@ export const LinkValue = () => (
   </LinkProvider>
 );
 
-/** The code face for an identifier or a selector. */
+/** The code face for what is code, or is compared letter by letter. */
 export const CodeValue = () => (
   <KeyValue
     rows={[
-      { label: 'Identifier', value: 'i-02048ad7d2f67a78c', mono: true },
-      { label: 'Selector', value: 'app=orders-api,tier=backend', mono: true },
+      { label: 'Digest', value: 'sha256:8b8dd1f2c4a97e6d', code: true },
+      { label: 'Command', value: 'orders-api serve --port 8080', code: true },
     ]}
   />
 );
@@ -146,7 +146,6 @@ export const LongValueWrapping = () => (
         label: 'Image',
         value:
           'registry.example.io/platform/orders-api/orders-api-worker:1.8.2-rc1-with-a-very-long-tag',
-        mono: true,
       },
     ]}
   />

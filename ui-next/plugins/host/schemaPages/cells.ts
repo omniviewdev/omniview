@@ -75,7 +75,7 @@ export function cellAt(
       const amount = Number(text);
       return kind === 'double' || Number.isSafeInteger(amount)
         ? { kind: 'number', value: amount }
-        : { kind: 'text', text, mono: true };
+        : { kind: 'text', text };
     }
 
     case 'bool':

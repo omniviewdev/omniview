@@ -1084,12 +1084,12 @@ export type CustomPageContextV1 = ContextV1 & {
 };
 
 /**
- * One fact of a quick view (LH4c): a label and its value, text or a short list of texts (drawn as chips). `mono` draws a text in the code face (an identifier). `copy` puts a Copy control after a text value that is not empty, named "Copy <label>" from the label: the host copies through its own clipboard function and tells the person; a list has none.
+ * One fact of a quick view (LH4c): a label and its value, text or a short list of texts (drawn as chips). `code` draws a text in the code face (a hash, an ARN). `copy` puts a Copy control after a text value that is not empty, named "Copy <label>" from the label: the host copies through its own clipboard function and tells the person; a list has none.
  */
 export type InspectRowV1 = {
   readonly label: string;
   readonly value: string | readonly string[];
-  readonly mono?: boolean | undefined;
+  readonly code?: boolean | undefined;
   readonly copy?: boolean | undefined;
 };
 

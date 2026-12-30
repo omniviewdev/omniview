@@ -43,8 +43,8 @@ export type SensitiveValueProps = {
   readonly resetKey: string;
   /** Told whenever the value comes to be shown or is covered again, for a caller that names what holds the part. It is told no value. */
   readonly onShownChange?: ((shown: boolean) => void) | undefined;
-  /** The value is an identifier or a token: the code face. */
-  readonly mono?: boolean | undefined;
+  /** The value is read letter by letter, as a token or a line of a file is: the code face. */
+  readonly code?: boolean | undefined;
 } & DataAttributes;
 
 /** What the part draws for a value that is covered: a fixed mask, never as long as the value, so that the page does not tell how long it is. */
@@ -152,7 +152,7 @@ export function SensitiveValue({
   unavailable,
   resetKey,
   onShownChange,
-  mono,
+  code,
   ...rest
 }: SensitiveValueProps): ReactElement {
   const [held, setHeld] = useState<Held | null>(null);
@@ -301,7 +301,7 @@ export function SensitiveValue({
       data-ov-part="sensitive-value"
       data-ov-sensitive=""
       data-ov-state={state}
-      data-ov-mono={mono === true ? 'true' : undefined}
+      data-ov-code={code === true ? 'true' : undefined}
     >
       {hasToggle ? (
         <IconButton

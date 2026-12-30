@@ -343,7 +343,7 @@ describe('the connections fixture with a landing', () => {
     expect(setParams).not.toHaveBeenCalled();
   });
 
-  it('answers a navigator on the pages that are read in no connection, which the host keeps whole, and nothing on a page of a connection: the filters with their counts, and the connections, in a group that starts open, with a colour and, on the one that needs a look, a badge (KL5, KL7); the filters carry the order the page is in', () => {
+  it('answers a navigator on the pages that are read in no connection, which the host keeps whole, and nothing on a page of a connection: the filters with their counts, and the connections, in a group that starts open and, on the one that needs a look, a badge (KL5, KL7); the filters carry the order the page is in', () => {
     const view: ConnectionsViewV1 = { loaded: true, failed: false, connections: [north, south] };
     const worked = async (): Promise<ConnectionVerbResultV1> => Promise.resolve({ ok: true });
     const connections: ConnectionsHostV1 = {
@@ -391,7 +391,6 @@ describe('the connections fixture with a landing', () => {
         icon: 'server',
         identity: { visual: `conn:fixture-f-conn/${north.key}`, name: 'north' },
         connected: true,
-        tone: 'green',
         connection: north.key,
       },
       {
@@ -399,7 +398,6 @@ describe('the connections fixture with a landing', () => {
         label: 'south',
         icon: 'server',
         identity: { visual: `conn:fixture-f-conn/${south.key}`, name: 'south' },
-        tone: 'amber',
         connection: south.key,
         status: { role: 'attention', label: 'Needs sign-in' },
       },

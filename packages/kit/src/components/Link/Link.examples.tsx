@@ -57,15 +57,6 @@ export const InSentence = () => (
   </LinkProvider>
 );
 
-/** An identifier or a selector: the code face. */
-export const Mono = () => (
-  <LinkProvider handler={QUIET}>
-    <Link mono to={{ page: 'items', params: { name: 'orders-api' } }}>
-      orders-api-7d8c6f49b-x7k2m
-    </Link>
-  </LinkProvider>
-);
-
 /** A long name in a box narrower than it: the start gives way with an ellipsis and the end stays whole. The link is the name, no wider. */
 export const ClippedByNarrowBox = () => (
   <LinkProvider handler={QUIET}>

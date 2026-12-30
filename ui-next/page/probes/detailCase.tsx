@@ -168,7 +168,7 @@ const view: DetailView = {
     { text: 'Item' },
     { text: 'north-yard' },
     { text: '3d' },
-    { text: '8f2a1c9e', mono: true, copy: { label: 'identifier', onCopy: noop } },
+    { text: '8f2a1c9e', code: true, copy: { label: 'identifier', onCopy: noop } },
   ],
   commands: {
     primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: noop },
@@ -206,10 +206,7 @@ const view: DetailView = {
               cell: { kind: 'text', text: '3 desired · 3 ready · 3 up to date' },
             },
             { label: 'History limit', cell: { kind: 'text', text: '10 revisions' } },
-            {
-              label: 'Selector',
-              cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true },
-            },
+            { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend' } },
             { label: 'Owner', cell: { kind: 'none' } },
           ],
         },
@@ -279,7 +276,6 @@ const registration: ShellRegistration = {
     ],
     open: ['group'],
     current: 'entry',
-    accent: 'blue',
   },
   scope: [
     { label: 'Connection', icon: 'server', text: 'north' },
@@ -334,10 +330,7 @@ const figures: DetailView = {
               label: 'Strategy',
               cell: { kind: 'text', text: 'RollingUpdate · surge 25% · unavailable 25%' },
             },
-            {
-              label: 'Selector',
-              cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true },
-            },
+            { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend' } },
           ],
         },
         {

@@ -58,7 +58,7 @@ describe('the admission of a quick view record', () => {
       meta: ' north\n  1 ',
       status: { role: 'progress', label: 'Starting\u200b', queued: true },
       rows: [
-        { label: 'ID', value: 'w\u200b-1', mono: true, copy: true },
+        { label: 'ID', value: 'w\u200b-1', code: true, copy: true },
         { label: 'Tags', value: ['a', ' ', 'b'], copy: true },
         { label: 'Note', value: '' },
       ],
@@ -74,9 +74,9 @@ describe('the admission of a quick view record', () => {
       meta: 'north 1',
       status: { label: 'Starting', role: 'progress', queued: true },
       rows: [
-        { label: 'ID', value: 'w-1', mono: true, copyLabel: 'ID' },
+        { label: 'ID', value: 'w-1', code: true, copyLabel: 'ID' },
         { label: 'Tags', value: ['a', 'b'] },
-        { label: 'Note', value: '', mono: undefined, copyLabel: undefined },
+        { label: 'Note', value: '', code: undefined, copyLabel: undefined },
       ],
       notice: { tone: 'warning', title: 'Heads up', message: 'Careful.' },
       primary: {

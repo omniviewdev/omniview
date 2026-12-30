@@ -1,5 +1,5 @@
 @layer ov.components {
-  /* A glyph in a square: no edge, no fill, the control radius. The glyph is ink, so it takes the colour of the tile; the tone sets it.
+  /* A glyph in a square: no edge, no fill, the control radius. The glyph is ink, in the icon colour. The tone of its kind shows only where the picture stands alone, from 24 px up: in a row, a tree or a chip the words say what the thing is.
      In a line of text the tile is centred on the capitals of the words around it, as a glyph is: its baseline is the bottom edge of its
      artwork (the first thing in its box), which is centred in the square, so the artwork's own centring (16 px in the tiles of 16 and 20,
      20 px in the tile of 24) centres the tile. */
@@ -83,8 +83,6 @@
 
   /* The corner mark: 8 px of art in a 1 px ring of the surface colour, over the glyph's corner and outside the layout. */
   .badge {
-    --_tone: var(--ov-icon);
-
     position: absolute;
     inset-block-end: -2px;
     inset-inline-end: -2px;
@@ -98,7 +96,7 @@
     border: 1px solid var(--ov-fill);
     border-radius: var(--ov-radius-mark);
     background-color: var(--ov-fill);
-    color: var(--_tone);
+    color: var(--ov-icon);
     pointer-events: none;
   }
 
@@ -179,38 +177,31 @@
     white-space: nowrap;
   }
 
-  .root[data-ov-tone='orange'],
-  .badge[data-ov-tone='orange'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='orange'] {
     --_tone: var(--ov-brand-orange);
   }
 
-  .root[data-ov-tone='green'],
-  .badge[data-ov-tone='green'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='green'] {
     --_tone: var(--ov-brand-green);
   }
 
-  .root[data-ov-tone='blue'],
-  .badge[data-ov-tone='blue'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='blue'] {
     --_tone: var(--ov-brand-blue);
   }
 
-  .root[data-ov-tone='purple'],
-  .badge[data-ov-tone='purple'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='purple'] {
     --_tone: var(--ov-brand-purple);
   }
 
-  .root[data-ov-tone='pink'],
-  .badge[data-ov-tone='pink'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='pink'] {
     --_tone: var(--ov-brand-pink);
   }
 
-  .root[data-ov-tone='red'],
-  .badge[data-ov-tone='red'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='red'] {
     --_tone: var(--ov-brand-red);
   }
 
-  .root[data-ov-tone='teal'],
-  .badge[data-ov-tone='teal'] {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])[data-ov-tone='teal'] {
     --_tone: var(--ov-brand-teal);
   }
 }

@@ -552,7 +552,7 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
       status: { role: 'healthy', label: 'Ready' },
       rows: [
         { label: 'Kind', value: 'Widget' },
-        { label: 'ID', value: `widget-${name}`, mono: true, copy: true },
+        { label: 'ID', value: `widget-${name}`, copy: true },
         { label: 'Tags', value: [name, 'lobby'] },
       ],
       ...(name === 'beta'

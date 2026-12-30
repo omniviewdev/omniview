@@ -14,8 +14,8 @@ export type KeyValueRow = {
   readonly label: string;
   /** Drawn as given (text, a Status, a Link, a MiddleEllipsis). Absent, null or an empty string: the missing value's dash (`MissingValue`, named "No <label lower case>"). */
   readonly value?: ReactNode;
-  /** The value in the code face (an identifier, a selector). */
-  readonly mono?: boolean | undefined;
+  /** The value is code, or is compared letter by letter (a command, an expression, a hash, an ARN): the code face. A name, a number, an address, a port and a version are words. */
+  readonly code?: boolean | undefined;
   /** Spans every column of a many-column list. */
   readonly wide?: boolean | undefined;
 };
@@ -60,7 +60,7 @@ function reachCutValues(root: HTMLElement): void {
   }
 }
 
-function content({ label, value, mono }: KeyValueRow, line: boolean): ReactNode {
+function content({ label, value, code }: KeyValueRow, line: boolean): ReactNode {
   if (value === undefined || value === null || value === '') {
     return <MissingValue name={`No ${label.toLowerCase()}`} />;
   }
@@ -72,7 +72,7 @@ function content({ label, value, mono }: KeyValueRow, line: boolean): ReactNode 
     ) : (
       value
     );
-  return mono === true ? <span className={styles.code}>{shown}</span> : shown;
+  return code === true ? <span className={styles.code}>{shown}</span> : shown;
 }
 
 /**

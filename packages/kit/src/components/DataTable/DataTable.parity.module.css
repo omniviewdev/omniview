@@ -26,18 +26,13 @@
     white-space: nowrap;
   }
 
-  /* A name is a link: the mock's `a.link`. */
-  .name {
-    color: var(--ov-link);
-  }
-
   .group {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
   }
 
-  /* A value in the code face with the command that copies it after it. */
+  /* A value with the command that copies it after it. */
   .identifier {
     display: inline-flex;
     align-items: center;
@@ -45,7 +40,6 @@
     min-width: 0;
     max-width: 100%;
     vertical-align: top;
-    font-family: var(--ov-font-code);
   }
 
   .identifierText {
@@ -64,9 +58,5 @@
     flex: none;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token, not a step of the spacing scale */
     margin-block: calc(-1 * var(--ov-row-pad));
-  }
-
-  .mono {
-    font-family: var(--ov-font-code);
   }
 }

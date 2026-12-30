@@ -441,24 +441,3 @@ describe('ValuePicker', () => {
     expect(labels()).toEqual(['Item 4999']);
   });
 });
-
-describe('the second line of an option', () => {
-  it('is in the code face, but where the option says that it is words, its reason too', () => {
-    render(
-      <Harness
-        options={[
-          { value: 'a', label: 'Alpha', description: 'account-1' },
-          { value: 'b', label: 'Beta', description: 'Accounts', mono: false },
-          { value: 'c', label: 'Gamma', disabledReason: 'Already in it', mono: false },
-        ]}
-      />,
-    );
-    open();
-    const face = (text: string) => screen.getByText(text).getAttribute('data-ov-face');
-    expect([face('account-1'), face('Accounts'), face('Already in it')]).toEqual([
-      null,
-      'ui',
-      'ui',
-    ]);
-  });
-});

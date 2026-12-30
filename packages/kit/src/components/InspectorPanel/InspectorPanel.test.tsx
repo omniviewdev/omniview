@@ -360,8 +360,8 @@ describe('InspectorPanel', () => {
         onClose={noop}
         rows={[
           { label: 'Region', value: 'north-1' },
-          { label: 'Identifier', value: 'i-02048ad7', mono: true },
-          { label: 'Labels', value: ['checkout', 'backend'], mono: true },
+          { label: 'Identifier', value: 'i-02048ad7', code: true },
+          { label: 'Labels', value: ['checkout', 'backend'], code: true },
           { label: 'Owner' },
           { label: 'Groups', value: [] },
         ]}
@@ -391,7 +391,7 @@ describe('InspectorPanel', () => {
   it('puts a Copy button, named for its copyLabel, after a text value and hands the value to onCopy; none without onCopy, or for a list or a missing value', () => {
     const onCopy = vi.fn();
     const rows = [
-      { label: 'Identifier', value: 'i-02048ad7', mono: true, copyLabel: 'identifier' },
+      { label: 'Identifier', value: 'i-02048ad7', code: true, copyLabel: 'identifier' },
       { label: 'Labels', value: ['checkout'], copyLabel: 'labels' },
       { label: 'Owner', copyLabel: 'owner' },
       { label: 'Region', value: 'north-1' },

@@ -15,7 +15,6 @@ import {
   readTarget,
   SCHEMA_LIST_PAGE,
   validStatus,
-  validTone,
   type Params,
 } from './sidebarTargets.js';
 import { isVisualKey } from './visualRef.js';
@@ -1473,7 +1472,6 @@ function isSame(given: Raw, was: Raw): boolean {
     given.page === was.page &&
     given.connection === was.connection &&
     given.visual === was.visual &&
-    given.tone === was.tone &&
     given.expanded === was.expanded &&
     given.connected === was.connected &&
     (given.identity === was.identity ||
@@ -1493,7 +1491,7 @@ function isSame(given: Raw, was: Raw): boolean {
 
 /** The copy of one node, of the contract's own members and no other: the one there was while nothing changed. Or what is wrong with one of them. */
 function plainNode(given: Raw, was: Raw | undefined): ReadNode {
-  const { id, label, icon, page, params, connection, children, status, tone, visual } = given;
+  const { id, label, icon, page, params, connection, children, status, visual } = given;
   if (
     typeof id !== 'string' ||
     typeof label !== 'string' ||
@@ -1524,7 +1522,6 @@ function plainNode(given: Raw, was: Raw | undefined): ReadNode {
   put('identity', identityOf(given.identity));
   put('connected', given.connected === true ? true : undefined);
   put('count', countOf(given.count));
-  put('tone', tone === was?.tone || validTone(tone) ? tone : undefined);
   put('status', status !== undefined && validStatus(status) ? { ...status } : undefined);
   put('expanded', given.expanded === true ? true : undefined);
   put('keywords', wordsOf(given));
@@ -1673,8 +1670,8 @@ export function readNodes(
 
 /**
  * The nodes a hook answered that open something of this contribution, as the shell may draw them: a dynamic entry that opens nothing would be a stub, and the page of an object opens nothing without parameters that name one. A leaf opens a page of the contribution (its `id`'s or
- * the one `page` names, with its `params`) or one of the plugin's connections (KL5); one that is not a valid way of saying so is left out (`sidebarTargets.ts`: a leaf opens one thing), and what a row is dressed with that the shell cannot draw (a `status` or a
- * `tone` that is not valid) is taken off it and costs the row nothing else. A group that is left with nothing to open is left out. `bound` says whether the tree is read in a connection: where it is not, an object is one of the connection its leaf names.
+ * the one `page` names, with its `params`) or one of the plugin's connections (KL5); one that is not a valid way of saying so is left out (`sidebarTargets.ts`: a leaf opens one thing), and what a row is dressed with that the shell cannot draw (a `status`
+ * that is not valid) is taken off it and costs the row nothing else. A group that is left with nothing to open is left out. `bound` says whether the tree is read in a connection: where it is not, an object is one of the connection its leaf names.
  */
 export function openable(
   nodes: readonly SidebarNodeV1[],

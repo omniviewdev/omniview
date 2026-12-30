@@ -76,7 +76,7 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The version in the code face, as the mock draws it: one box that holds its words (12/16, a 1 px subtle edge, the control radius, 6 px inside), which the Plugins page probe holds to the mock's paint. */
+  /* The version, as the mock draws it: one box that holds its words (12/16, a 1 px subtle edge, the control radius, 6 px inside), which the Plugins page probe holds to the mock's paint. */
   .version {
     display: inline-block;
     box-sizing: border-box;
@@ -88,9 +88,8 @@
     border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
-    font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
-    font-variant-ligatures: none;
+    font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
     text-overflow: ellipsis;
     white-space: nowrap;

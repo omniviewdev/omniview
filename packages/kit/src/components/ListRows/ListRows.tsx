@@ -104,6 +104,7 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
       role="list"
       aria-label={label}
       data-ov-part="list-rows"
+      data-ov-area="list"
       data-ov-icon={rows.some((row) => drawn(iconOf(row))) ? 'true' : undefined}
       data-ov-meta={rows.some((row) => drawn(row.meta)) ? 'true' : undefined}
       data-ov-aside={rows.some((row) => drawn(row.aside)) ? 'true' : undefined}

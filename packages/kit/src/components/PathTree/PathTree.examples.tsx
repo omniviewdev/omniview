@@ -91,10 +91,10 @@ const KEYS: readonly PathTreeRow[] = [
       <KeyValue
         columns={2}
         rows={[
-          { label: 'app.ini', value: '2.1 KiB', mono: true },
-          { label: 'tls.crt', value: '1.4 KiB', mono: true },
-          { label: 'providers.yaml', value: '312 B', mono: true },
-          { label: 'datasources.yaml', value: '840 B', mono: true },
+          { label: 'app.ini', value: '2.1 KiB' },
+          { label: 'tls.crt', value: '1.4 KiB' },
+          { label: 'providers.yaml', value: '312 B' },
+          { label: 'datasources.yaml', value: '840 B' },
         ]}
       />
     ),
