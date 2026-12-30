@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 
@@ -187,7 +186,7 @@ func (d *DevelopmentFile) Create(ctx context.Context, scope KeyID) (Key, error) 
 	}
 	err = writeAndClose(file, material)
 	if err == nil {
-		err = d.syncDirectory()
+		err = d.root.SyncDirectory(".")
 	}
 	if err != nil {
 		// What was made here is this call's: the file did not exist before.
@@ -245,29 +244,10 @@ func (d *DevelopmentFile) Delete(ctx context.Context, scope KeyID) error {
 	if err = d.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return ErrUnavailable
 	}
-	if d.syncDirectory() != nil {
+	if d.root.SyncDirectory(".") != nil {
 		return ErrUnavailable
 	}
 	return nil
-}
-
-// syncDirectory flushes the directory entries of the root to the disk. A file
-// system that cannot flush a directory says so with EINVAL or ENOTSUP, and there
-// is nothing more to do there. Windows has no directory flush.
-func (d *DevelopmentFile) syncDirectory() error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	directory, err := d.root.OpenFile(".", os.O_RDONLY, 0)
-	if err != nil {
-		return err
-	}
-	syncErr := directory.Sync()
-	closeErr := directory.Close()
-	if syncErr != nil && !errors.Is(syncErr, syscall.EINVAL) && !errors.Is(syncErr, syscall.ENOTSUP) {
-		return syncErr
-	}
-	return closeErr
 }
 
 // writeAndClose writes data to file, flushes it and closes it.

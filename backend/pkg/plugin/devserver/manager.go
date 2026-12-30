@@ -124,6 +124,9 @@ func NewDevServerManager(
 func (m *DevServerManager) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	m.app = application.Get()
 	m.ctx = ctx
+	m.ports.unsynced = func(err error) {
+		telemetryutil.LogError(ctx, m.logger, logging.LevelWarn, "the folder of the dev server records could not be synced", err)
+	}
 
 	// Kill any stale Vite dev server processes left over from a previous
 	// unclean shutdown (crash, SIGKILL, etc.). These zombie node processes
